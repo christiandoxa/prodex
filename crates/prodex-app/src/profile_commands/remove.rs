@@ -12,11 +12,11 @@ use std::path::PathBuf;
 
 use crate::{
     AppPaths, AppState, AppStateIoExt, ProfileEntry, RemoveProfileArgs, audit_log_event,
-    invalidate_pending_runtime_saves, load_runtime_continuation_journal_with_recovery,
-    remove_versioned_json_file_with_backup_under, reset_runtime_continuations,
-    rewrite_unavailable_profile_bindings, runtime_continuation_journal_file_path,
-    runtime_continuation_journal_last_good_file_path, runtime_random_token,
-    save_runtime_continuation_journal_for_profiles, update_existing_runtime_continuations,
+    invalidate_pending_runtime_saves, remove_versioned_json_file_with_backup_under,
+    reset_runtime_continuations, rewrite_unavailable_profile_bindings,
+    runtime_continuation_journal_file_path, runtime_continuation_journal_last_good_file_path,
+    runtime_random_token, update_existing_runtime_continuation_journal,
+    update_existing_runtime_continuations,
 };
 
 #[derive(Debug)]
@@ -54,20 +54,9 @@ pub(crate) fn persist_pruned_profile_runtime_sidecars(
         rewrite_unavailable_profile_bindings(continuations, profiles);
     })?;
 
-    let journal_exists = runtime_continuation_journal_file_path(paths).exists()
-        || runtime_continuation_journal_last_good_file_path(paths).exists();
-    if journal_exists {
-        let mut journal = load_runtime_continuation_journal_with_recovery(paths, profiles)?.value;
+    update_existing_runtime_continuation_journal(paths, profiles, |journal| {
         rewrite_unavailable_profile_bindings(&mut journal.continuations, profiles);
-        save_runtime_continuation_journal_for_profiles(
-            paths,
-            &journal.continuations,
-            profiles,
-            journal.saved_at,
-        )?;
-    }
-
-    Ok(())
+    })
 }
 
 pub(crate) fn finalize_recovered_profile_removals(

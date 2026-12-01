@@ -56,7 +56,7 @@ fn runtime_continuations_update_retries_on_fresh_data() {
 }
 
 #[test]
-fn runtime_continuation_journal_first_write_is_fenced_after_missing_read() {
+fn runtime_continuation_journal_first_save_merges_concurrent_creation() {
     let _env = TestEnvVarGuard::lock();
     let temp_dir = TestDir::new();
     let (paths, profiles) = first_write_fence_fixture(&temp_dir);
@@ -86,6 +86,9 @@ fn runtime_continuation_journal_first_write_is_fenced_after_missing_read() {
         expected
     );
 }
+
+#[path = "continuations/journal_removal.rs"]
+mod journal_removal;
 
 fn first_write_fence_fixture(temp_dir: &TestDir) -> (AppPaths, BTreeMap<String, ProfileEntry>) {
     let paths = AppPaths {
@@ -487,7 +490,7 @@ fn runtime_state_snapshot_retry_does_not_resurrect_released_response_binding() {
 }
 
 #[test]
-fn runtime_continuation_journal_save_retries_stale_generation() {
+fn runtime_continuation_journal_preserves_concurrent_session_release() {
     let _env = TestEnvVarGuard::lock();
     let temp_dir = TestDir::new();
     let (paths, profiles) = first_write_fence_fixture(&temp_dir);
@@ -523,12 +526,12 @@ fn runtime_continuation_journal_save_retries_stale_generation() {
             &competing_profiles,
             now,
         )
-        .expect("concurrent release should save before the stale merge");
+        .expect("concurrent release should save first");
     })));
 
     let (incoming, _) = first_write_fence_stores(now);
     save_runtime_continuation_journal_for_profiles(&paths, &incoming, &profiles, now)
-        .expect("journal save should retry stale generation");
+        .expect("journal save should merge the concurrent release");
 
     let durable = read_versioned_json_file_with_backup::<RuntimeContinuationJournal>(
         &runtime_continuation_journal_file_path(&paths),
@@ -545,7 +548,7 @@ fn runtime_continuation_journal_save_retries_stale_generation() {
     assert_eq!(
         saved.statuses.session_release_epochs.get(session_id),
         Some(&now),
-        "the stale merge must preserve the concurrent session release"
+        "the merge must preserve the concurrent session release"
     );
     assert!(!saved.session_id_bindings.contains_key(session_id));
 }
@@ -600,7 +603,7 @@ fn runtime_continuation_journal_save_for_profiles_preserves_bindings_without_sta
 }
 
 #[test]
-fn runtime_continuation_journal_retry_does_not_resurrect_released_response_binding() {
+fn runtime_continuation_journal_does_not_resurrect_released_response_binding() {
     let temp_dir = TestDir::isolated();
     let paths = AppPaths {
         root: temp_dir.path.join("prodex"),
@@ -673,7 +676,7 @@ fn runtime_continuation_journal_retry_does_not_resurrect_released_response_bindi
         ..RuntimeContinuationStore::default()
     };
     save_runtime_continuation_journal(&paths, &incoming, now)
-        .expect("journal save should retry stale generation");
+        .expect("journal save should preserve the released response status");
 
     let loaded = load_runtime_continuation_journal_with_recovery(&paths, &state.profiles)
         .expect("journal should reload")

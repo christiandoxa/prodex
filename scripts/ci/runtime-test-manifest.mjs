@@ -918,7 +918,7 @@ export const RUNTIME_CI_TEST_CASES = [
     tags: CONTINUATION_TAGS,
   },
   {
-    name: "runtime_continuation_journal_save_retries_stale_generation",
+    name: "runtime_continuation_journal_preserves_concurrent_session_release",
     tags: CONTINUATION_TAGS,
   },
   {
@@ -926,7 +926,19 @@ export const RUNTIME_CI_TEST_CASES = [
     tags: CONTINUATION_TAGS,
   },
   {
-    name: "runtime_continuation_journal_retry_does_not_resurrect_released_response_binding",
+    name: "runtime_continuation_journal_does_not_resurrect_released_response_binding",
+    tags: CONTINUATION_TAGS,
+  },
+  {
+    name: "runtime_continuation_journal_late_writer_cannot_restore_removed_owner",
+    tags: CONTINUATION_TAGS,
+  },
+  {
+    name: "runtime_continuation_journal_preserves_recreated_generation_after_removal",
+    tags: CONTINUATION_TAGS,
+  },
+  {
+    name: "runtime_continuation_journal_session_release_leaves_removed_pair_absent",
     tags: CONTINUATION_TAGS,
   },
 ];

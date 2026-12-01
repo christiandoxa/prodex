@@ -298,13 +298,7 @@ pub(crate) fn read_versioned_json_file_with_backup_or_default<T>(
 where
     T: Default + for<'de> Deserialize<'de>,
 {
-    if path
-        .try_exists()
-        .with_context(|| format!("failed to inspect {}", path.display()))?
-        || backup_path
-            .try_exists()
-            .with_context(|| format!("failed to inspect {}", backup_path.display()))?
-    {
+    if versioned_json_file_exists(path, backup_path)? {
         return read_versioned_json_file_with_backup(path, backup_path);
     }
     Ok(RecoveredVersionedLoad {
@@ -312,6 +306,15 @@ where
         generation: 0,
         recovered_from_backup: false,
     })
+}
+
+fn versioned_json_file_exists(path: &Path, backup_path: &Path) -> Result<bool> {
+    Ok(path
+        .try_exists()
+        .with_context(|| format!("failed to inspect {}", path.display()))?
+        || backup_path
+            .try_exists()
+            .with_context(|| format!("failed to inspect {}", backup_path.display()))?)
 }
 
 pub(crate) fn write_versioned_json_file_with_backup<T>(
@@ -355,6 +358,48 @@ where
     save_versioned_json_file(path, backup_path, value, None)
 }
 
+/// Reads and updates a versioned sidecar under its write lock.
+/// An absent pair enters the callback as `None`. Returning `None` skips publishing a new generation.
+pub(crate) fn update_versioned_json_file_with_backup<T>(
+    path: &Path,
+    backup_path: &Path,
+    update: impl FnOnce(Option<T>) -> Result<Option<T>>,
+) -> Result<()>
+where
+    T: Serialize + for<'de> Deserialize<'de>,
+{
+    let _lock = acquire_versioned_json_write_lock(path)?;
+    let (existing, generation) = if versioned_json_file_exists(path, backup_path)? {
+        let (value, generation) = read_json_file_with_backup_unlocked(
+            path,
+            backup_path,
+            parse_versioned_json_or_raw::<T>,
+        )?
+        .value;
+        (Some(value), generation)
+    } else {
+        (None, 0)
+    };
+
+    if let Some(value) = update(existing)? {
+        write_versioned_json_file_with_backup(
+            path,
+            backup_path,
+            generation.saturating_add(1),
+            &value,
+        )?;
+    }
+    Ok(())
+}
+
+fn acquire_versioned_json_write_lock(path: &Path) -> Result<JsonFileLock> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create {}", parent.display()))?;
+    }
+    acquire_json_file_lock(path)
+}
+
 fn save_versioned_json_file<T>(
     path: &Path,
     backup_path: &Path,
@@ -364,11 +409,7 @@ fn save_versioned_json_file<T>(
 where
     T: Serialize + for<'de> Deserialize<'de>,
 {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
-    }
-    let _lock = acquire_json_file_lock(path)?;
+    let _lock = acquire_versioned_json_write_lock(path)?;
     let current_generation = runtime_sidecar_generation_from_disk(path, backup_path)?;
     if let Some(expected_generation) = expected_generation
         && current_generation != expected_generation

@@ -8,6 +8,7 @@ use super::{
     runtime_continuation_journal_last_good_file_path, runtime_continuations_file_path,
     runtime_continuations_last_good_file_path, runtime_sidecar_generation_error_is_stale,
     runtime_take_fault_injection, save_versioned_json_file_at_generation,
+    update_versioned_json_file_with_backup,
 };
 use anyhow::{Result, bail};
 use chrono::Local;
@@ -232,40 +233,67 @@ pub(crate) fn save_runtime_continuation_journal_for_profiles(
     profiles: &BTreeMap<String, ProfileEntry>,
     saved_at: i64,
 ) -> Result<()> {
-    let durable_profiles = load_app_state_profiles_read_only(paths)?;
-    let profiles = durable_profiles.as_ref().unwrap_or(profiles);
-    let mut incoming = compact_runtime_continuation_store(continuations.clone(), profiles);
-    rewrite_unavailable_profile_bindings(&mut incoming, profiles);
-    for attempt in 0..=RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT {
-        let mut existing = load_versioned_runtime_continuation_journal(paths, profiles)?;
-        rewrite_unavailable_profile_bindings(&mut existing.value.continuations, profiles);
-        let journal = RuntimeContinuationJournal {
-            saved_at: saved_at.max(existing.value.saved_at),
-            continuations: merge_runtime_continuation_store(
-                &existing.value.continuations,
-                &incoming,
-                profiles,
-            ),
-        };
-        #[cfg(test)]
-        if let Some(before_write) = BEFORE_CONTINUATION_JOURNAL_WRITE.take() {
-            before_write();
-        }
-        match save_versioned_json_file_at_generation(
-            &runtime_continuation_journal_file_path(paths),
-            &runtime_continuation_journal_last_good_file_path(paths),
-            &journal,
-            existing.generation,
-        ) {
-            Ok(()) => return Ok(()),
-            Err(err)
-                if runtime_sidecar_generation_error_is_stale(&err)
-                    && attempt < RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT =>
-            {
-                continue;
-            }
-            Err(err) => return Err(err),
-        }
+    update_runtime_continuation_journal(paths, profiles, |_| {
+        Some(RuntimeContinuationJournal {
+            saved_at,
+            continuations: continuations.clone(),
+        })
+    })
+}
+
+pub(crate) fn update_existing_runtime_continuation_journal(
+    paths: &AppPaths,
+    profiles: &BTreeMap<String, ProfileEntry>,
+    update: impl FnOnce(&mut RuntimeContinuationJournal),
+) -> Result<()> {
+    update_runtime_continuation_journal(paths, profiles, |existing| {
+        let mut incoming = existing?.clone();
+        incoming.continuations =
+            compact_runtime_continuation_store(incoming.continuations, profiles);
+        update(&mut incoming);
+        Some(incoming)
+    })
+}
+
+fn update_runtime_continuation_journal(
+    paths: &AppPaths,
+    profiles: &BTreeMap<String, ProfileEntry>,
+    prepare_incoming: impl FnOnce(
+        Option<&RuntimeContinuationJournal>,
+    ) -> Option<RuntimeContinuationJournal>,
+) -> Result<()> {
+    #[cfg(test)]
+    if let Some(before_write) = BEFORE_CONTINUATION_JOURNAL_WRITE.take() {
+        before_write();
     }
-    Ok(())
+
+    update_versioned_json_file_with_backup(
+        &runtime_continuation_journal_file_path(paths),
+        &runtime_continuation_journal_last_good_file_path(paths),
+        |existing| {
+            let Some(incoming) = prepare_incoming(existing.as_ref()) else {
+                return Ok(None);
+            };
+            // Profile removal commits the registry before acquiring the journal lock.
+            // Read it under the journal lock without taking the state lock used by session cleanup.
+            let durable_profiles = load_app_state_profiles_read_only(paths)?;
+            let profiles = durable_profiles.as_ref().unwrap_or(profiles);
+            let prepare = |mut journal: RuntimeContinuationJournal| {
+                journal.continuations =
+                    compact_runtime_continuation_store(journal.continuations, profiles);
+                rewrite_unavailable_profile_bindings(&mut journal.continuations, profiles);
+                journal
+            };
+            let existing = prepare(existing.unwrap_or_default());
+            let incoming = prepare(incoming);
+            Ok(Some(RuntimeContinuationJournal {
+                saved_at: incoming.saved_at.max(existing.saved_at),
+                continuations: merge_runtime_continuation_store(
+                    &existing.continuations,
+                    &incoming.continuations,
+                    profiles,
+                ),
+            }))
+        },
+    )
 }

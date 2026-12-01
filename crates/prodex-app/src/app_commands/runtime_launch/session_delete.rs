@@ -79,19 +79,10 @@ fn clear_codex_session_continuation_sidecars(
         clear_codex_session_continuations(continuations, session_id, compact_key, now);
     })?;
 
-    let journal_exists = runtime_continuation_journal_file_path(paths).exists()
-        || runtime_continuation_journal_last_good_file_path(paths).exists();
-    if journal_exists {
-        let mut journal = load_runtime_continuation_journal_with_recovery(paths, profiles)?.value;
+    update_existing_runtime_continuation_journal(paths, profiles, |journal| {
         clear_codex_session_continuations(&mut journal.continuations, session_id, compact_key, now);
-        save_runtime_continuation_journal_for_profiles(
-            paths,
-            &journal.continuations,
-            profiles,
-            now.max(journal.saved_at),
-        )?;
-    }
-    Ok(())
+        journal.saved_at = now;
+    })
 }
 
 fn clear_codex_session_continuations(
