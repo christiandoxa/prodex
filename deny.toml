@@ -45,12 +45,10 @@ skip = [
     { name = "cpufeatures", version = "0.2.17", reason = "AES, Argon2, Polyval, and SHA-1 compatibility stack" },
     { name = "crypto-common", version = "0.1.7", reason = "older AEAD, cipher, digest, and universal-hash stack" },
     { name = "digest", version = "0.10.7", reason = "Blake2 and SHA-1 compatibility stack" },
-    { name = "getrandom", version = "0.2.17", reason = "deadpool/JWT/rand_core 0.6 compatibility stack" },
     { name = "hmac", version = "0.12.1", reason = "Secret Service keyring backend compatibility stack" },
     { name = "inout", version = "0.1.4", reason = "Secret Service cipher compatibility stack" },
     { name = "sha2", version = "0.10.9", reason = "Secret Service keyring backend compatibility stack" },
     { name = "syn", version = "2.0.119", reason = "serde_derive has moved to syn 3 while the remaining proc-macro ecosystem still uses syn 2" },
-    { name = "wasi", version = "0.11.1+wasi-snapshot-preview1", reason = "getrandom 0.2 and mio target dependency" },
     { name = "windows-link", version = "=0.2.1", reason = "Jiff and windows-sys 0.61 still require windows-link 0.2" },
     { name = "windows-sys", version = "=0.61.2", reason = "Tokio, socket2, and windows-native-keyring-store still require windows-sys 0.61" },
 ]
