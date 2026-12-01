@@ -11,8 +11,6 @@ pub use profile_schedule::profile_schedule_batch;
 pub use crate::runtime_decisions::*;
 
 mod auto_redeem;
-mod bound_overload;
-pub use bound_overload::bound_overload_retry_delay;
 mod candidate_plan;
 pub use candidate_plan::runtime_candidate_plan_batch;
 mod compatibility_surface;
