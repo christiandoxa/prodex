@@ -426,7 +426,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/live_log_record.mojo");
         sources.push("../../mojo/prodex_core/runtime_doctor_plan.mojo");
         sources.push("../../mojo/prodex_core/runtime_doctor_marker.mojo");
-        sources.push("../../mojo/prodex_core/runtime_doctor_render.mojo");
         sources.push("../../mojo/prodex_core/super_expose.mojo");
         sources.push("../../mojo/prodex_core/super_expose_tunnel_version.mojo");
         sources.push("../../mojo/prodex_core/super_expose_tools.mojo");

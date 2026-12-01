@@ -211,10 +211,6 @@ pub use runtime_doctor_marker::*;
 #[path = "rich/runtime_doctor_bindings.rs"]
 mod runtime_doctor_bindings;
 pub use runtime_doctor_bindings::*;
-#[path = "rich/runtime_doctor_render.rs"]
-mod runtime_doctor_render;
-pub use runtime_doctor_render::*;
-
 #[path = "rich/runtime_doctor_binding_display.rs"]
 mod runtime_doctor_binding_display;
 pub use runtime_doctor_binding_display::{
