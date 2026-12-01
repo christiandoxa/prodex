@@ -166,12 +166,6 @@ struct OpenAiCompatKernelFfiInput {
 const _: () = assert!(std::mem::size_of::<OpenAiCompatKernelFfiInput>() == 512);
 
 unsafe extern "C" {
-    fn prodex_openai_compat_sse_envelope_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
-    ) -> i64;
     fn prodex_mojo_openai_compat_kernel_v1(
         abi_version: i64,
         input: u64,
@@ -560,7 +554,7 @@ pub fn openai_compat_rtk_arguments(
         .map_err(|_| OpenAiCompatError::Mojo(MojoError::InvalidOutput))
 }
 
-/// Compiled strict chat-completions SSE envelope decision.
+/// Strict chat-completions SSE envelope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenAiCompatSseEnvelope<'a> {
     Unsupported,
@@ -568,44 +562,16 @@ pub enum OpenAiCompatSseEnvelope<'a> {
     Json(&'a str),
 }
 
-/// Apply only the borrowed span and event kind selected by compiled Mojo.
-/// UTF-8 transport acquisition and Serde JSON decoding stay with Rust.
+/// Recognize the frame and return the original payload for the JSON decoder.
 pub fn openai_compat_sse_envelope(event: &str) -> Result<OpenAiCompatSseEnvelope<'_>, MojoError> {
-    ensure_rich_abi()?;
-    let mut result = [-7_i64; 3];
-    match unsafe {
-        prodex_openai_compat_sse_envelope_v1(
-            RICH_ABI_VERSION,
-            mojo_pointer_address(event.as_ptr()),
-            i64::try_from(event.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(result.as_mut_ptr()),
-        )
-    } {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    match result {
-        [0, 0, 0] => Ok(OpenAiCompatSseEnvelope::Unsupported),
-        [kind @ (1 | 2), start, end] if start == 6 && end >= start => {
-            let start = usize::try_from(start).map_err(|_| MojoError::InvalidOutput)?;
-            let end = usize::try_from(end).map_err(|_| MojoError::InvalidOutput)?;
-            let payload = event.get(start..end).ok_or(MojoError::InvalidOutput)?;
-            if end.checked_add(2) != Some(event.len()) {
-                return Err(MojoError::InvalidOutput);
-            }
-            if kind == 1 {
-                if payload != "[DONE]" {
-                    return Err(MojoError::InvalidOutput);
-                }
-                Ok(OpenAiCompatSseEnvelope::Done)
-            } else {
-                Ok(OpenAiCompatSseEnvelope::Json(payload))
-            }
-        }
-        _ => Err(MojoError::InvalidOutput),
-    }
+    let payload = event
+        .strip_prefix("data: ")
+        .and_then(|frame| frame.strip_suffix("\n\n"));
+    Ok(match payload {
+        None => OpenAiCompatSseEnvelope::Unsupported,
+        Some("[DONE]") => OpenAiCompatSseEnvelope::Done,
+        Some(payload) => OpenAiCompatSseEnvelope::Json(payload),
+    })
 }
 
 /// Builds one normalized Responses SSE event in Mojo.
@@ -625,7 +591,7 @@ mod sse_envelope_tests {
     use super::*;
 
     #[test]
-    fn compiled_chat_compat_sse_envelope_preserves_exact_framing_and_done() {
+    fn chat_compat_sse_envelope_preserves_exact_framing_and_done() {
         use OpenAiCompatSseEnvelope::{Done, Json, Unsupported};
         for (source, expected) in [
             ("data: [DONE]\n\n", Done),
@@ -652,33 +618,5 @@ mod sse_envelope_tests {
                 "{source:?}"
             );
         }
-    }
-
-    #[test]
-    fn compiled_chat_compat_sse_envelope_abi_fails_without_mutating_output() {
-        let source = "data: [DONE]\n\n";
-        let mut output = [73_i64; 3];
-        let ptr = source.as_ptr() as usize as u64;
-        let dest = output.as_mut_ptr() as usize as u64;
-        for (abi, address, len, destination, status) in [
-            (5, ptr, source.len() as i64, dest, 4),
-            (6, 0, source.len() as i64, dest, 1),
-            (6, ptr, -1, dest, 1),
-            (6, ptr, source.len() as i64, 0, 1),
-        ] {
-            assert_eq!(
-                unsafe { prodex_openai_compat_sse_envelope_v1(abi, address, len, destination) },
-                status,
-            );
-            assert_eq!(output, [73; 3]);
-        }
-        let malformed = [255_u8, 254];
-        assert_eq!(
-            unsafe {
-                prodex_openai_compat_sse_envelope_v1(6, malformed.as_ptr() as usize as u64, 2, dest)
-            },
-            1,
-        );
-        assert_eq!(output, [73; 3]);
     }
 }
