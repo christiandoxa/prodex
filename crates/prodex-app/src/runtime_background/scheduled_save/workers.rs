@@ -151,6 +151,10 @@ pub(crate) fn runtime_continuation_journal_save_worker_loop(
                                 queued_at.elapsed().as_millis().to_string(),
                             ),
                             runtime_proxy_log_field("stage", "write"),
+                            runtime_proxy_log_field(
+                                "os_error",
+                                runtime_scheduled_save_os_error(&err),
+                            ),
                             runtime_proxy_log_field("error", runtime_scheduled_save_error(&err)),
                         ],
                     ),

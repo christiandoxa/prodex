@@ -434,6 +434,13 @@ fn runtime_scheduled_save_error(err: &anyhow::Error) -> String {
     redaction_redact_secret_like_text(&format!("{err:#}"))
 }
 
+fn runtime_scheduled_save_os_error(err: &anyhow::Error) -> String {
+    err.chain()
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .find_map(std::io::Error::raw_os_error)
+        .map_or_else(|| "none".to_owned(), |code| code.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -448,5 +455,22 @@ mod tests {
         assert!(message.contains("state save failed"));
         assert!(message.contains("Authorization: Bearer <redacted>"));
         assert!(!message.contains("scheduled-save-token"));
+    }
+
+    #[test]
+    fn journal_save_diagnostics_render_native_error_code_without_path() {
+        let error = anyhow::Error::new(std::io::Error::from_raw_os_error(5))
+            .context("failed to replace /fake-private-path/state.json");
+        let message = runtime_proxy_structured_log_message(
+            "continuation_journal_save_error",
+            [
+                runtime_proxy_log_field("os_error", runtime_scheduled_save_os_error(&error)),
+                runtime_proxy_log_field("error", runtime_scheduled_save_error(&error)),
+            ],
+        );
+        assert_eq!(
+            message,
+            "continuation_journal_save_error os_error=5 error=<redacted>"
+        );
     }
 }

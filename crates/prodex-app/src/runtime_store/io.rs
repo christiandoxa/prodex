@@ -507,16 +507,17 @@ pub(crate) fn replace_file_atomic(from: &Path, to: &Path) -> io::Result<()> {
     maybe_inject_runtime_store_rename_failure(to)?;
 
     use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
     use windows_sys::Win32::Storage::FileSystem::{
         MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
     };
 
-    let from = from
+    let from_wide = from
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
         .collect::<Vec<_>>();
-    let to = to
+    let to_wide = to
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
@@ -525,13 +526,19 @@ pub(crate) fn replace_file_atomic(from: &Path, to: &Path) -> io::Result<()> {
     // for the call.
     if unsafe {
         MoveFileExW(
-            from.as_ptr(),
-            to.as_ptr(),
+            from_wide.as_ptr(),
+            to_wide.as_ptr(),
             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
         )
     } == 0
     {
-        return Err(io::Error::last_os_error());
+        let error = io::Error::last_os_error();
+        // Rust's Windows rename can replace an already-open destination when
+        // the reader shares delete access. The staged contents were synced above.
+        if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) {
+            return fs::rename(from, to);
+        }
+        return Err(error);
     }
     Ok(())
 }

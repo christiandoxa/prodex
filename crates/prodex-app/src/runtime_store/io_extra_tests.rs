@@ -1,5 +1,5 @@
 use super::*;
-use crate::TestEnvVarGuard;
+use crate::{TestEnvVarGuard, TestTempDir};
 
 fn temp_root(name: &str) -> PathBuf {
     let nanos = SystemTime::now()
@@ -31,6 +31,34 @@ fn sidecar_generation_recovery_repairs_corrupt_primary() {
     assert_eq!(fs::read_to_string(&path).unwrap(), backup);
     assert_eq!(fs::read_to_string(&backup_path).unwrap(), backup);
     let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn sidecar_atomic_replace_preserves_open_readers() {
+    let _env = TestEnvVarGuard::lock();
+    let directory = TestTempDir::new("prodex-sidecar-readers-test");
+    let path = directory.path().join("runtime.json");
+    let backup = last_good_file_path(&path);
+    let old = serde_json::json!({"source": "old"});
+    let new = serde_json::json!({"source": "new"});
+    save_versioned_json_file_at_generation(&path, &backup, &old, 0).unwrap();
+    let open_readers = [
+        fs::File::open(&path).unwrap(),
+        fs::File::open(&backup).unwrap(),
+    ];
+
+    save_versioned_json_file_at_generation(&path, &backup, &new, 1)
+        .expect("atomic replacement must succeed with delete-sharing readers");
+
+    for reader in open_readers {
+        let open: VersionedJson<serde_json::Value> = serde_json::from_reader(reader).unwrap();
+        assert_eq!((open.generation, open.value), (1, old.clone()));
+    }
+    for path in [path, backup] {
+        let current: VersionedJson<serde_json::Value> =
+            serde_json::from_reader(fs::File::open(path).unwrap()).unwrap();
+        assert_eq!((current.generation, current.value), (2, new.clone()));
+    }
 }
 
 #[test]
