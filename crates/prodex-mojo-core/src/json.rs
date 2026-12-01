@@ -142,6 +142,7 @@ pub use self::gemini_contents::{GeminiContentOperation, gemini_content_hardening
 pub use deepseek_function_tools::{DeepSeekFunctionToolOperation, deepseek_function_tool_policy};
 mod copilot_catalog;
 mod kiro_catalog;
+pub(crate) mod tree;
 pub use self::copilot_catalog::copilot_model_catalog_json;
 mod main_catalog_projection;
 pub use main_catalog_projection::main_catalog_projection_json;

@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 static GEMINI_PROVIDER_CORE_SEMANTIC_COMPACT_INSTRUCTIONS: OnceLock<String> = OnceLock::new();
 
-/// Legacy accessor backed by the Mojo request kernel.
+/// Instructions used by the Gemini semantic compact request.
 pub fn gemini_provider_core_semantic_compact_instructions() -> &'static str {
     GEMINI_PROVIDER_CORE_SEMANTIC_COMPACT_INSTRUCTIONS
         .get_or_init(|| {
@@ -53,4 +53,46 @@ pub fn gemini_provider_core_semantic_compact_summary(
     };
     String::from_utf8(summary)
         .map_err(|err| format!("Mojo Gemini compact response summary was not UTF-8: {err}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gemini_provider_core_semantic_compact_summary;
+
+    #[test]
+    fn gemini_semantic_compact_summary_uses_first_nonblank_format_in_trace_response() {
+        let mut value = serde_json::json!({
+            "traceId": "trace_test",
+            "output_text": "outer summary",
+            "response": {
+                "choices": [
+                    {"message": {"content": "  \u{2003}"}},
+                    {"message": {"content": "later choice"}},
+                ],
+                "output": [
+                    {"type": "function_call", "content": "tool output"},
+                    {"type": "message", "content": [
+                        {"type": "output_text", "text": " résumé "},
+                        {"type": "legacy_text", "text": "\u{85}next step\u{3000}"},
+                    ]},
+                ],
+                "candidates": [{"content": {"parts": [{"text": "Gemini summary"}]}}],
+                "output_text": "direct summary",
+            },
+        });
+        assert_eq!(
+            gemini_provider_core_semantic_compact_summary(&value, 42).unwrap(),
+            "résumé\nnext step"
+        );
+        value["response"]["output"] = serde_json::Value::Null;
+        assert_eq!(
+            gemini_provider_core_semantic_compact_summary(&value, 42).unwrap(),
+            "Gemini summary"
+        );
+        value["traceId"] = serde_json::Value::Null;
+        assert_eq!(
+            gemini_provider_core_semantic_compact_summary(&value, 42).unwrap(),
+            "outer summary"
+        );
+    }
 }
