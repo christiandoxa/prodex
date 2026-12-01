@@ -13,32 +13,6 @@ unsafe extern "C" {
         operation_count_address: u64,
         profile_count_address: u64,
     ) -> i64;
-    fn prodex_profile_import_auth_journal_commit_v1(
-        abi_version: i64,
-        profile_exists: i64,
-        codex_home_matches: i64,
-        state_after_known: i64,
-        has_next_state: i64,
-        email_matches: i64,
-        provider_matches: i64,
-        auth_matches: i64,
-        secret_files_match: i64,
-    ) -> i64;
-    fn prodex_profile_import_recovery_plan_v1(
-        abi_version: i64,
-        is_removal: i64,
-        recover_removals: i64,
-        persisted_state_known: i64,
-        committed: i64,
-    ) -> i64;
-    fn prodex_profile_import_home_action_v1(
-        abi_version: i64,
-        action_kind: i64,
-        committed: i64,
-        source_exists: i64,
-        destination_exists: i64,
-        rollback_remove: i64,
-    ) -> i64;
     fn prodex_profile_import_provider_transition_v1(
         abi_version: i64,
         source_address: u64,
@@ -51,48 +25,6 @@ unsafe extern "C" {
 pub struct ProfileImportLifecycleOrder {
     pub operation_indices: Vec<usize>,
     pub profile_indices: Vec<usize>,
-}
-
-/// Inputs used to decide whether an auth update journal describes committed state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ProfileImportAuthJournalCommitInput {
-    pub profile_exists: bool,
-    pub codex_home_matches: bool,
-    pub state_after_known: bool,
-    pub has_next_state: bool,
-    pub email_matches: bool,
-    pub provider_matches: bool,
-    pub auth_matches: bool,
-    pub secret_files_match: bool,
-}
-
-/// Recovery action selected from a validated lifecycle snapshot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProfileImportRecoveryAction {
-    Skip,
-    Commit,
-    Rollback,
-}
-
-/// Host filesystem action selected for one lifecycle home mutation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProfileImportHomeAction {
-    Noop,
-    Promote,
-    RestoreSource,
-    CleanupSource,
-    CleanupDestination,
-    CleanupBoth,
-}
-
-/// Lifecycle home mutation kind supplied by the host effect adapter.
-#[repr(i64)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProfileImportHomeActionKind {
-    Promote = 0,
-    Create = 1,
-    Cleanup = 2,
-    Quarantine = 3,
 }
 
 /// Provider transition selected for an existing imported profile.
@@ -202,92 +134,6 @@ pub fn profile_import_journal_order(
     Ok(order)
 }
 
-/// Ask Mojo whether all journaled post-update fields match the current host snapshot.
-pub fn profile_import_auth_journal_is_committed(
-    input: ProfileImportAuthJournalCommitInput,
-) -> Result<bool, MojoError> {
-    ensure_rich_abi()?;
-    let status = unsafe {
-        prodex_profile_import_auth_journal_commit_v1(
-            ABI_IMPORT_LIFECYCLE_VERSION,
-            i64::from(input.profile_exists),
-            i64::from(input.codex_home_matches),
-            i64::from(input.state_after_known),
-            i64::from(input.has_next_state),
-            i64::from(input.email_matches),
-            i64::from(input.provider_matches),
-            i64::from(input.auth_matches),
-            i64::from(input.secret_files_match),
-        )
-    };
-    match status {
-        0 => Ok(true),
-        1 => Ok(false),
-        99 => Err(MojoError::InvalidInput),
-        100 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Ask Mojo whether a lifecycle journal should be skipped, committed, or rolled back.
-pub fn profile_import_recovery_action(
-    is_removal: bool,
-    recover_removals: bool,
-    persisted_state_known: bool,
-    committed: bool,
-) -> Result<ProfileImportRecoveryAction, MojoError> {
-    ensure_rich_abi()?;
-    let status = unsafe {
-        prodex_profile_import_recovery_plan_v1(
-            ABI_IMPORT_LIFECYCLE_VERSION,
-            i64::from(is_removal),
-            i64::from(recover_removals),
-            i64::from(persisted_state_known),
-            i64::from(committed),
-        )
-    };
-    match status {
-        0 => Ok(ProfileImportRecoveryAction::Skip),
-        1 => Ok(ProfileImportRecoveryAction::Commit),
-        2 => Ok(ProfileImportRecoveryAction::Rollback),
-        99 => Err(MojoError::InvalidInput),
-        100 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Ask Mojo which bounded host filesystem action follows a lifecycle snapshot.
-pub fn profile_import_home_action(
-    action_kind: ProfileImportHomeActionKind,
-    committed: bool,
-    source_exists: bool,
-    destination_exists: bool,
-    rollback_remove: bool,
-) -> Result<ProfileImportHomeAction, MojoError> {
-    ensure_rich_abi()?;
-    let status = unsafe {
-        prodex_profile_import_home_action_v1(
-            ABI_IMPORT_LIFECYCLE_VERSION,
-            action_kind as i64,
-            i64::from(committed),
-            i64::from(source_exists),
-            i64::from(destination_exists),
-            i64::from(rollback_remove),
-        )
-    };
-    match status {
-        0 => Ok(ProfileImportHomeAction::Noop),
-        1 => Ok(ProfileImportHomeAction::Promote),
-        2 => Ok(ProfileImportHomeAction::RestoreSource),
-        3 => Ok(ProfileImportHomeAction::CleanupSource),
-        4 => Ok(ProfileImportHomeAction::CleanupDestination),
-        5 => Ok(ProfileImportHomeAction::CleanupBoth),
-        99 => Err(MojoError::InvalidInput),
-        100 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 /// Ask Mojo whether two serialized provider labels can update one profile.
 pub fn profile_import_provider_transition(
     source_provider: &str,
@@ -344,96 +190,6 @@ mod tests {
             )
             .unwrap(),
             vec![2, 1, 0]
-        );
-    }
-
-    #[test]
-    fn profile_import_auth_journal_commit_requires_every_match() {
-        let committed = ProfileImportAuthJournalCommitInput {
-            profile_exists: true,
-            codex_home_matches: true,
-            state_after_known: true,
-            has_next_state: true,
-            email_matches: true,
-            provider_matches: true,
-            auth_matches: true,
-            secret_files_match: true,
-        };
-        assert!(profile_import_auth_journal_is_committed(committed).unwrap());
-        assert!(
-            !profile_import_auth_journal_is_committed(ProfileImportAuthJournalCommitInput {
-                auth_matches: false,
-                ..committed
-            })
-            .unwrap()
-        );
-        assert!(
-            !profile_import_auth_journal_is_committed(ProfileImportAuthJournalCommitInput {
-                has_next_state: false,
-                ..committed
-            })
-            .unwrap()
-        );
-    }
-
-    #[test]
-    fn profile_import_recovery_and_home_actions_are_mojo_owned() {
-        assert_eq!(
-            profile_import_recovery_action(false, true, true, true).unwrap(),
-            ProfileImportRecoveryAction::Commit
-        );
-        assert_eq!(
-            profile_import_recovery_action(true, false, true, true).unwrap(),
-            ProfileImportRecoveryAction::Skip
-        );
-        assert_eq!(
-            profile_import_recovery_action(false, true, false, false).unwrap(),
-            ProfileImportRecoveryAction::Rollback
-        );
-
-        assert_eq!(
-            profile_import_home_action(
-                ProfileImportHomeActionKind::Promote,
-                true,
-                true,
-                false,
-                false,
-            )
-            .unwrap(),
-            ProfileImportHomeAction::Promote
-        );
-        assert_eq!(
-            profile_import_home_action(
-                ProfileImportHomeActionKind::Promote,
-                false,
-                true,
-                true,
-                true,
-            )
-            .unwrap(),
-            ProfileImportHomeAction::CleanupBoth
-        );
-        assert_eq!(
-            profile_import_home_action(
-                ProfileImportHomeActionKind::Quarantine,
-                false,
-                false,
-                true,
-                false,
-            )
-            .unwrap(),
-            ProfileImportHomeAction::RestoreSource
-        );
-        assert_eq!(
-            profile_import_home_action(
-                ProfileImportHomeActionKind::Create,
-                true,
-                false,
-                true,
-                false,
-            )
-            .unwrap(),
-            ProfileImportHomeAction::Noop
         );
     }
 

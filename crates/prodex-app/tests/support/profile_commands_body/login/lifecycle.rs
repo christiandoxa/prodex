@@ -91,10 +91,14 @@ fn login_lifecycle_recovery_removes_uncommitted_new_profile_home() {
     let paths = profile_commands_test_paths(&target_dir.path);
     let login_home = paths.managed_profiles_root.join(".login-test");
     let cleanup_home = paths.managed_profiles_root.join(".login-cleanup");
+    let restore_home = paths.managed_profiles_root.join(".login-restore");
+    let restore_destination = paths.managed_profiles_root.join("restore-profile");
     let codex_home = paths.managed_profiles_root.join("main");
     create_codex_home_if_missing(&login_home).expect("temporary login home should exist");
     create_codex_home_if_missing(&cleanup_home).expect("cleanup home should exist");
+    create_codex_home_if_missing(&restore_home).expect("restorable home should exist");
     fs::write(login_home.join("auth.json"), "pending").expect("pending auth should be written");
+    fs::write(restore_home.join("marker.txt"), "synthetic").expect("marker should be written");
     let desired = ProfileEntry {
         codex_home: codex_home.clone(),
         managed: true,
@@ -122,6 +126,11 @@ fn login_lifecycle_recovery_removes_uncommitted_new_profile_home() {
             crate::profile_commands::import_export::ProfileLifecycleHomeAction::Cleanup {
                 path: cleanup_home.display().to_string(),
             },
+            crate::profile_commands::import_export::ProfileLifecycleHomeAction::Promote {
+                source: restore_home.display().to_string(),
+                destination: restore_destination.display().to_string(),
+                rollback: crate::profile_commands::import_export::ProfileLifecyclePromoteRollback::RestoreSource,
+            },
         ],
         auth_journal_paths: Vec::new(),
     };
@@ -130,6 +139,8 @@ fn login_lifecycle_recovery_removes_uncommitted_new_profile_home() {
     )
     .unwrap();
     persist_login_home(&login_home, &codex_home).expect("login home should be promoted");
+    persist_login_home(&restore_home, &restore_destination)
+        .expect("restorable home should be promoted");
 
     let mut state = AppState::default();
     let recovered = crate::profile_commands::import_export::recover_profile_lifecycle_journals(
@@ -149,6 +160,11 @@ fn login_lifecycle_recovery_removes_uncommitted_new_profile_home() {
     assert!(
         !codex_home.exists(),
         "rollback should remove the uncommitted profile home"
+    );
+    assert!(!restore_destination.exists());
+    assert_eq!(
+        fs::read_to_string(restore_home.join("marker.txt")).unwrap(),
+        "synthetic"
     );
     assert!(!lifecycle_path.exists());
 }
@@ -197,12 +213,10 @@ fn login_lifecycle_recovery_detects_partial_api_key_profile_file_deletion() {
         crate::profile_commands::import_export::ProfileAuthUpdate {
             next_auth_json: Some(new_auth.clone()),
             next_provider_json: Some(serde_json::to_string(&ProfileProvider::Openai).unwrap()),
-            next_secret_files: vec![
-                prodex_profile_export::ImportedExistingProfileFileUpdate {
-                    path: ".prodex-profile.toml".to_string(),
-                    text: None,
-                },
-            ],
+            next_secret_files: vec![prodex_profile_export::ImportedExistingProfileFileUpdate {
+                path: ".prodex-profile.toml".to_string(),
+                text: None,
+            }],
             previous_secret_file_paths: &[".prodex-profile.toml"],
             temporary_home: None,
         },

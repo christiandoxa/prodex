@@ -250,20 +250,7 @@ pub(crate) fn recover_profile_lifecycle_journals_locked(
     let mut recovery = ProfileLifecycleRecovery::default();
     for path in prodex_profile_export::profile_lifecycle_journal_paths(&paths.root)? {
         let journal = prodex_profile_export::read_profile_lifecycle_journal(&path)?;
-        let is_removal = journal.operation == "remove";
-        let initial_action = prodex_mojo_core::profile_export::profile_import_recovery_action(
-            is_removal,
-            recover_removals,
-            false,
-            false,
-        )
-        .map_err(|error| {
-            anyhow::anyhow!("Mojo profile-import recovery decision failed: {error:?}")
-        })?;
-        if matches!(
-            initial_action,
-            prodex_mojo_core::profile_export::ProfileImportRecoveryAction::Skip
-        ) {
+        if journal.operation == "remove" && !recover_removals {
             continue;
         }
         let plan: ProfileLifecyclePlan =
@@ -279,44 +266,27 @@ pub(crate) fn recover_profile_lifecycle_journals_locked(
             } else {
                 None
             };
-        let committed = match persisted_state.as_ref() {
-            Some(persisted_state) => {
-                lifecycle_state_matches(
-                    persisted_state,
-                    &plan.profile_states,
-                    &plan.next_active_profile,
-                    true,
-                )? && auth_journals_match_committed(persisted_state, &auth_journals)?
-                    && lifecycle_home_actions_match_committed(&plan.home_actions)
-            }
-            None => false,
-        };
-
-        let action = prodex_mojo_core::profile_export::profile_import_recovery_action(
-            is_removal,
-            recover_removals,
-            persisted_state.is_some(),
-            committed,
-        )
-        .map_err(|error| {
-            anyhow::anyhow!("Mojo profile-import recovery decision failed: {error:?}")
-        })?;
-        match action {
-            prodex_mojo_core::profile_export::ProfileImportRecoveryAction::Skip => continue,
-            prodex_mojo_core::profile_export::ProfileImportRecoveryAction::Commit => {
-                finish_committed_lifecycle(
-                    paths,
-                    path,
-                    &journal.operation,
-                    &plan,
-                    persisted_state.as_ref(),
-                    &auth_journals,
-                    &mut recovery,
-                )?;
-            }
-            prodex_mojo_core::profile_export::ProfileImportRecoveryAction::Rollback => {
-                rollback_lifecycle(paths, state, &path, &plan, &auth_journals)?;
-            }
+        if let Some(persisted_state) = persisted_state.as_ref()
+            && lifecycle_state_matches(
+                persisted_state,
+                &plan.profile_states,
+                &plan.next_active_profile,
+                true,
+            )?
+            && auth_journals_match_committed(persisted_state, &auth_journals)?
+            && lifecycle_home_actions_match_committed(&plan.home_actions)
+        {
+            finish_committed_lifecycle(
+                paths,
+                path,
+                &journal.operation,
+                &plan,
+                persisted_state,
+                &auth_journals,
+                &mut recovery,
+            )?;
+        } else {
+            rollback_lifecycle(paths, state, &path, &plan, &auth_journals)?;
         }
         recovery.recovered += 1;
     }
@@ -328,7 +298,7 @@ fn finish_committed_lifecycle(
     path: PathBuf,
     operation: &str,
     plan: &ProfileLifecyclePlan,
-    persisted_state: Option<&AppState>,
+    persisted_state: &AppState,
     auth_journals: &[(
         PathBuf,
         prodex_profile_export::ImportedExistingProfileAuthUpdateJournal,
@@ -346,13 +316,11 @@ fn finish_committed_lifecycle(
         recovery.pending_removal_journals.push(path);
         return Ok(());
     }
-    let auth_state =
-        persisted_state.context("committed profile lifecycle has no persisted state")?;
     remove_lifecycle_journal(&path)?;
     for (journal_path, _) in auth_journals {
         super::import::lifecycle_support::cleanup_profile_import_auth_journal(
             paths,
-            auth_state,
+            persisted_state,
             journal_path,
         )?;
     }

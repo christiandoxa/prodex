@@ -59,68 +59,56 @@ pub(super) fn finish_home_actions(
     committed: bool,
 ) -> Result<()> {
     for action in actions {
-        let (kind, source, destination, rollback_remove) = match action {
+        let (source, destination) = match action {
             ProfileLifecycleHomeAction::Promote {
                 source,
                 destination,
-                rollback,
-            } => (
-                prodex_mojo_core::profile_export::ProfileImportHomeActionKind::Promote,
-                source.as_str(),
-                destination.as_str(),
-                matches!(rollback, ProfileLifecyclePromoteRollback::Remove),
-            ),
-            ProfileLifecycleHomeAction::Create { path } => (
-                prodex_mojo_core::profile_export::ProfileImportHomeActionKind::Create,
-                path.as_str(),
-                path.as_str(),
-                false,
-            ),
-            ProfileLifecycleHomeAction::Cleanup { path } => (
-                prodex_mojo_core::profile_export::ProfileImportHomeActionKind::Cleanup,
-                path.as_str(),
-                path.as_str(),
-                false,
-            ),
-            ProfileLifecycleHomeAction::Quarantine { source, quarantine } => (
-                prodex_mojo_core::profile_export::ProfileImportHomeActionKind::Quarantine,
-                source.as_str(),
-                quarantine.as_str(),
-                false,
-            ),
+                ..
+            } => (source, destination),
+            ProfileLifecycleHomeAction::Create { path }
+            | ProfileLifecycleHomeAction::Cleanup { path } => (path, path),
+            ProfileLifecycleHomeAction::Quarantine { source, quarantine } => (source, quarantine),
         };
         let source = Path::new(source);
         let destination = Path::new(destination);
-        let decision = prodex_mojo_core::profile_export::profile_import_home_action(
-            kind,
-            committed,
-            lifecycle_path_exists(source)?,
-            lifecycle_path_exists(destination)?,
-            rollback_remove,
-        )
-        .map_err(|error| anyhow::anyhow!("Mojo profile-import home decision failed: {error:?}"))?;
-        match decision {
-            prodex_mojo_core::profile_export::ProfileImportHomeAction::Noop => {}
-            prodex_mojo_core::profile_export::ProfileImportHomeAction::Promote => {
-                promote_home(source, destination)?;
+        let source_exists = lifecycle_path_exists(source)?;
+        let destination_exists = lifecycle_path_exists(destination)?;
+        match action {
+            ProfileLifecycleHomeAction::Create { .. } if committed => {}
+            ProfileLifecycleHomeAction::Create { .. }
+            | ProfileLifecycleHomeAction::Cleanup { .. } => remove_home(destination)?,
+            ProfileLifecycleHomeAction::Promote { .. } if committed => {
+                if source_exists && destination_exists {
+                    remove_home(source)?;
+                } else if source_exists {
+                    promote_home(source, destination)?;
+                }
             }
-            prodex_mojo_core::profile_export::ProfileImportHomeAction::RestoreSource => {
-                fs::rename(destination, source).with_context(|| {
-                    format!(
-                        "failed to restore temporary profile home {}",
-                        source.display()
-                    )
-                })?;
-            }
-            prodex_mojo_core::profile_export::ProfileImportHomeAction::CleanupSource => {
-                remove_home(source)?;
-            }
-            prodex_mojo_core::profile_export::ProfileImportHomeAction::CleanupDestination => {
-                remove_home(destination)?;
-            }
-            prodex_mojo_core::profile_export::ProfileImportHomeAction::CleanupBoth => {
+            ProfileLifecycleHomeAction::Promote {
+                rollback: ProfileLifecyclePromoteRollback::Remove,
+                ..
+            } => {
                 remove_home(source)?;
                 remove_home(destination)?;
+            }
+            ProfileLifecycleHomeAction::Quarantine { .. } if committed => {
+                remove_home(source)?;
+                remove_home(destination)?;
+            }
+            ProfileLifecycleHomeAction::Promote { .. }
+            | ProfileLifecycleHomeAction::Quarantine { .. } => {
+                if destination_exists {
+                    if source_exists {
+                        remove_home(destination)?;
+                    } else {
+                        fs::rename(destination, source).with_context(|| {
+                            format!(
+                                "failed to restore temporary profile home {}",
+                                source.display()
+                            )
+                        })?;
+                    }
+                }
             }
         }
     }

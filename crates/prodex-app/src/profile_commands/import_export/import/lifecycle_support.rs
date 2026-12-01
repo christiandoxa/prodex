@@ -307,33 +307,20 @@ pub(crate) fn recover_imported_auth_update_journals_locked(
 
     let mut recovered = 0;
     for (journal_path, journal) in journals {
-        let committed = imported_auth_update_journal_is_committed(state, &journal)?;
-        let action = prodex_mojo_core::profile_export::profile_import_recovery_action(
-            false, true, true, committed,
-        )
-        .map_err(|error| {
-            anyhow::anyhow!("Mojo profile-import recovery decision failed: {error:?}")
-        })?;
-        match action {
-            prodex_mojo_core::profile_export::ProfileImportRecoveryAction::Skip => {}
-            prodex_mojo_core::profile_export::ProfileImportRecoveryAction::Commit => {
-                if let Some(temporary_home) = journal.temporary_home.as_deref() {
-                    let _ = fs::remove_dir_all(temporary_home);
-                }
-                let _ = fs::remove_file(&journal_path);
-                recovered += 1;
+        if imported_auth_update_journal_is_committed(state, &journal)? {
+            if let Some(temporary_home) = journal.temporary_home.as_deref() {
+                let _ = fs::remove_dir_all(temporary_home);
             }
-            prodex_mojo_core::profile_export::ProfileImportRecoveryAction::Rollback => {
-                let update =
-                    imported_auth_update_from_journal(paths, state, &journal_path, &journal)?;
-                super::rollback_imported_auth_updates(state, &[update])?;
-                if let Some(temporary_home) = journal.temporary_home.as_deref() {
-                    let _ = fs::remove_dir_all(temporary_home);
-                }
-                prodex_profile_export::cleanup_profile_import_auth_update_journal(&journal_path);
-                recovered += 1;
+            let _ = fs::remove_file(&journal_path);
+        } else {
+            let update = imported_auth_update_from_journal(paths, state, &journal_path, &journal)?;
+            super::rollback_imported_auth_updates(state, &[update])?;
+            if let Some(temporary_home) = journal.temporary_home.as_deref() {
+                let _ = fs::remove_dir_all(temporary_home);
             }
+            prodex_profile_export::cleanup_profile_import_auth_update_journal(&journal_path);
         }
+        recovered += 1;
     }
 
     let _ = fs::remove_dir(&journal_root);
@@ -448,64 +435,37 @@ pub(crate) fn imported_auth_update_journal_is_committed(
     {
         validate_exported_secret_file_path(secret_file, &journal.profile_name)?;
     }
-    let profile = state.profiles.get(&journal.profile_name);
-    let profile_exists = profile.is_some();
-    let codex_home_matches = profile
-        .is_some_and(|profile| profile.codex_home.as_path() == Path::new(&journal.codex_home));
+    let Some(profile) = state.profiles.get(&journal.profile_name) else {
+        return Ok(false);
+    };
     let has_next_state = journal.next_email.is_some()
         || journal.next_auth_json.is_some()
         || journal.next_provider_json.is_some()
         || !journal.next_secret_files.is_empty();
-    let email_matches = profile.is_some_and(|profile| profile.email == journal.next_email);
-    let can_compare_files = profile_exists
-        && codex_home_matches
-        && journal.state_after_known
-        && has_next_state
-        && email_matches;
-
-    let mut provider_matches = true;
-    if can_compare_files
-        && let (Some(profile), Some(next_provider_json)) =
-            (profile, journal.next_provider_json.as_deref())
+    if profile.codex_home.as_path() != Path::new(&journal.codex_home)
+        || !journal.state_after_known
+        || !has_next_state
+        || profile.email != journal.next_email
     {
-        provider_matches = serde_json::to_value(&profile.provider)?
-            == serde_json::from_str::<serde_json::Value>(next_provider_json)?;
+        return Ok(false);
     }
-    let mut auth_matches = true;
-    if can_compare_files
-        && provider_matches
-        && let (Some(profile), Some(next_auth_json)) = (profile, journal.next_auth_json.as_deref())
+    if let Some(next_provider_json) = journal.next_provider_json.as_deref()
+        && serde_json::to_value(&profile.provider)?
+            != serde_json::from_str::<serde_json::Value>(next_provider_json)?
     {
-        auth_matches =
-            read_auth_json_text(&profile.codex_home)? == Some(next_auth_json.to_string());
+        return Ok(false);
     }
-    let mut secret_files_match = true;
-    if can_compare_files
-        && provider_matches
-        && auth_matches
-        && let Some(profile) = profile
+    if let Some(next_auth_json) = journal.next_auth_json.as_deref()
+        && read_auth_json_text(&profile.codex_home)?.as_deref() != Some(next_auth_json)
     {
-        for secret_file in &journal.next_secret_files {
-            if read_optional_secret_text_file(&profile.codex_home.join(&secret_file.path))?
-                != secret_file.text
-            {
-                secret_files_match = false;
-                break;
-            }
+        return Ok(false);
+    }
+    for secret_file in &journal.next_secret_files {
+        if read_optional_secret_text_file(&profile.codex_home.join(&secret_file.path))?
+            != secret_file.text
+        {
+            return Ok(false);
         }
     }
-
-    prodex_mojo_core::profile_export::profile_import_auth_journal_is_committed(
-        prodex_mojo_core::profile_export::ProfileImportAuthJournalCommitInput {
-            profile_exists,
-            codex_home_matches,
-            state_after_known: journal.state_after_known,
-            has_next_state,
-            email_matches,
-            provider_matches,
-            auth_matches,
-            secret_files_match,
-        },
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo profile-import journal decision failed: {error:?}"))
+    Ok(true)
 }
