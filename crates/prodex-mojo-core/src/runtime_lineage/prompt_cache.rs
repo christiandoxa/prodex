@@ -7,15 +7,6 @@ pub enum PromptCacheEvent {
     Hit(u64),
 }
 
-impl PromptCacheEvent {
-    fn abi(self) -> (i64, u64) {
-        match self {
-            Self::Remember => (0, 0),
-            Self::Hit(tokens) => (1, tokens),
-        }
-    }
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum PromptCacheKey<'a> {
     NoKey,
@@ -45,75 +36,20 @@ pub struct PromptCacheUpdatePlan {
     pub cached_input_tokens: u64,
 }
 
-unsafe extern "C" {
-    fn prodex_prompt_cache_key_v1(
-        version: i64,
-        hit: i64,
-        tokens: u64,
-        key_address: u64,
-        key_length: i64,
-        output_address: u64,
-        capacity: i64,
-    ) -> i64;
-    fn prodex_prompt_cache_update_v1(
-        version: i64,
-        hit: i64,
-        present: i64,
-        same_owner: i64,
-        previous_bound_at: i64,
-        previous_tokens: u64,
-        tokens: u64,
-        now: i64,
-        output_address: u64,
-        capacity: i64,
-    ) -> i64;
-}
-
-fn check_status(status: i64) -> Result<(), MojoError> {
-    match status {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        3 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 /// Normalizes a key after applying zero-token observation precedence.
 pub fn prepare_prompt_cache_key(
     key: Option<&str>,
     event: PromptCacheEvent,
 ) -> Result<PromptCacheKey<'_>, MojoError> {
-    let key = key.unwrap_or_default();
-    let length = i64::try_from(key.len()).map_err(|_| MojoError::InvalidInput)?;
-    let (hit, tokens) = event.abi();
-    let mut output = [u64::MAX; 3];
-    check_status(unsafe {
-        prodex_prompt_cache_key_v1(
-            1,
-            hit,
-            tokens,
-            key.as_ptr() as u64,
-            length,
-            output.as_mut_ptr() as u64,
-            3,
-        )
-    })?;
-    match output {
-        [0, 0, 0] if !matches!(event, PromptCacheEvent::Hit(0)) => Ok(PromptCacheKey::NoKey),
-        [1, 0, 0] if matches!(event, PromptCacheEvent::Hit(0)) => {
-            Ok(PromptCacheKey::NoCachedTokens)
-        }
-        [2, start, end] if !matches!(event, PromptCacheEvent::Hit(0)) => {
-            let start = usize::try_from(start).map_err(|_| MojoError::InvalidOutput)?;
-            let end = usize::try_from(end).map_err(|_| MojoError::InvalidOutput)?;
-            key.get(start..end)
-                .filter(|value| !value.is_empty())
-                .map(PromptCacheKey::Value)
-                .ok_or(MojoError::InvalidOutput)
-        }
-        _ => Err(MojoError::InvalidOutput),
+    if matches!(event, PromptCacheEvent::Hit(0)) {
+        return Ok(PromptCacheKey::NoCachedTokens);
     }
+    let key = key.unwrap_or_default().trim();
+    Ok(if key.is_empty() {
+        PromptCacheKey::NoKey
+    } else {
+        PromptCacheKey::Value(key)
+    })
 }
 
 /// Plans an update from non-secret owner-equality, timestamp and token facts.
@@ -122,33 +58,36 @@ pub fn plan_prompt_cache_update(
     existing: Option<PromptCacheBindingFacts>,
     now: i64,
 ) -> Result<PromptCacheUpdatePlan, MojoError> {
-    let (hit, tokens) = event.abi();
-    let mut output = [u64::MAX; 3];
-    check_status(unsafe {
-        prodex_prompt_cache_update_v1(
-            1,
-            hit,
-            i64::from(existing.is_some()),
-            i64::from(existing.is_some_and(|binding| binding.same_owner)),
-            existing.map_or(0, |binding| binding.bound_at),
-            existing.map_or(0, |binding| binding.cached_input_tokens),
-            tokens,
-            now,
-            output.as_mut_ptr() as u64,
-            3,
-        )
-    })?;
-    let owner = match output[0] {
-        0 if existing.is_none() => PromptCacheOwnerUpdate::Inserted,
-        1 if existing.is_some() => PromptCacheOwnerUpdate::Changed,
-        2 if existing.is_some() => PromptCacheOwnerUpdate::Unchanged,
-        3 if existing.is_some() => PromptCacheOwnerUpdate::Preserved,
-        _ => return Err(MojoError::InvalidOutput),
+    use PromptCacheOwnerUpdate::{Changed, Inserted, Preserved, Unchanged};
+
+    let tokens = match event {
+        PromptCacheEvent::Remember => 0,
+        PromptCacheEvent::Hit(0) => return Err(MojoError::InvalidInput),
+        PromptCacheEvent::Hit(tokens) => tokens,
+    };
+    let (owner, bound_at, cached_input_tokens) = match existing {
+        None => (Inserted, now, tokens),
+        Some(binding) if binding.same_owner => (
+            Unchanged,
+            binding.bound_at.max(now),
+            binding.cached_input_tokens.max(tokens),
+        ),
+        // A recorded hit protects the owner from a remember or an equal or weaker hit.
+        Some(binding)
+            if binding.cached_input_tokens > 0 && tokens <= binding.cached_input_tokens =>
+        {
+            (
+                Preserved,
+                binding.bound_at.max(now),
+                binding.cached_input_tokens,
+            )
+        }
+        Some(_) => (Changed, now, tokens),
     };
     Ok(PromptCacheUpdatePlan {
         owner,
-        bound_at: output[1] as i64,
-        cached_input_tokens: output[2],
+        bound_at,
+        cached_input_tokens,
     })
 }
 
