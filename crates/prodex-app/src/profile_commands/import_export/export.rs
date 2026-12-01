@@ -1,5 +1,6 @@
 use super::super::kiro::{
-    KIRO_CREDENTIALS_FILE, KIRO_MODEL_CATALOG_FILE, prepare_kiro_cli_data_dir,
+    KIRO_CREDENTIALS_FILE, KIRO_MODEL_CATALOG_FILE, parse_kiro_model_catalog_text,
+    prepare_kiro_cli_data_dir,
 };
 use super::super::manage::print_profile_panel;
 use super::passwords::{resolve_export_password, resolve_export_password_mode};
@@ -119,10 +120,11 @@ fn exported_provider_secret_files(
             )?];
             let model_catalog_path = profile.codex_home.join(KIRO_MODEL_CATALOG_FILE);
             if model_catalog_path.is_file() {
-                files.push(read_exported_secret_file(
-                    &profile.codex_home,
-                    KIRO_MODEL_CATALOG_FILE,
-                )?);
+                let catalog =
+                    read_exported_secret_file(&profile.codex_home, KIRO_MODEL_CATALOG_FILE)?;
+                parse_kiro_model_catalog_text(&catalog.text)
+                    .with_context(|| format!("failed to validate {KIRO_MODEL_CATALOG_FILE}"))?;
+                files.push(catalog);
             }
             Ok(files)
         }

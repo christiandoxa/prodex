@@ -20,11 +20,6 @@
     "reason": "HTTP continuation, tool-output, compact session affinity, and hard binding identity regressions remain capped in the shared route harness."
   },
   {
-    "file": "crates/prodex-app/tests/support/profile_commands_body/export.rs",
-    "maxLines": 944,
-    "reason": "Profile export regression fixtures include bounded v1/v2 migration and resource-exhaustion cases; capped until provider-specific scenarios split from shared helpers."
-  },
-  {
     "file": "crates/prodex-provider-core/src/deepseek_bridge/tests.rs",
     "maxLines": 1123,
     "reason": "DeepSeek input-item and reasoning fixtures moved to focused sibling modules; remaining request, response, stream, tool-call, usage, and error conformance regressions stay colocated until split by fixture family."

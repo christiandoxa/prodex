@@ -6,6 +6,8 @@ use std::thread::JoinHandle;
 
 #[path = "profile_commands_body/export.rs"]
 mod export;
+#[path = "profile_commands_body/export_kiro.rs"]
+mod export_kiro;
 #[path = "profile_commands_body/import.rs"]
 mod import;
 #[path = "profile_commands_body/lifecycle.rs"]
