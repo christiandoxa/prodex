@@ -1,9 +1,7 @@
 use crate::app_state::{AppStateIoExt, ProfileProviderExt};
 use crate::{AppPaths, AppState};
 use anyhow::{Context, Result};
-use prodex_mojo_core::rich::{
-    RuntimeUsageLimitInputFormat, ascii_casefold_equal_exact, runtime_session_usage_limit_marker,
-};
+use prodex_mojo_core::rich::{RuntimeUsageLimitInputFormat, runtime_session_usage_limit_marker};
 use rusqlite::OptionalExtension;
 use std::fs::{self};
 use std::path::{Path, PathBuf};
@@ -161,10 +159,8 @@ impl GoalUsageLimitMonitor {
             self.usage_limit_pending = true;
             self.next_retry_at = Instant::now();
         }
-        if normalized.is_some_and(|status| {
-            ascii_casefold_equal_exact(status, "active")
-                .expect("Mojo goal-status comparison failed")
-        }) && !self.usage_limit_pending
+        if normalized.is_some_and(|status| status.eq_ignore_ascii_case("active"))
+            && !self.usage_limit_pending
         {
             self.armed = true;
             return Ok(None);
@@ -173,10 +169,7 @@ impl GoalUsageLimitMonitor {
             .as_ref()
             .is_some_and(|(_, updated_at_ms)| *updated_at_ms >= self.started_at_ms);
         if !self.usage_limit_pending
-            && normalized.is_some_and(|status| {
-                ascii_casefold_equal_exact(status, "usage_limited")
-                    .expect("Mojo goal-status comparison failed")
-            })
+            && normalized.is_some_and(|status| status.eq_ignore_ascii_case("usage_limited"))
             && (self.armed || current_attempt_hit_limit)
             && (self.last_goal_update_ms != self.suppressed_goal_update_ms)
         {
@@ -615,11 +608,7 @@ fn goal_status_is_resumable(status: &str) -> bool {
         ("complete", NativeGoalStatus::Complete),
     ]
     .into_iter()
-    .find_map(|(wire, tag)| {
-        ascii_casefold_equal_exact(status, wire)
-            .expect("Mojo native goal-status comparison failed")
-            .then_some(tag)
-    })
+    .find_map(|(wire, tag)| status.eq_ignore_ascii_case(wire).then_some(tag))
     .unwrap_or(NativeGoalStatus::Unknown);
     prodex_mojo_core::launch::in_place_recovery_action(
         true,
@@ -627,9 +616,7 @@ fn goal_status_is_resumable(status: &str) -> bool {
         true,
         tag,
         true,
-    )
-    .expect("Mojo native goal recovery eligibility failed")
-        == InPlaceRecoveryAction::ResumeGoal
+    ) == InPlaceRecoveryAction::ResumeGoal
 }
 
 #[cfg(test)]

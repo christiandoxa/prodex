@@ -14,7 +14,7 @@ fn observation() -> NativeRecoveryWireInput<'static> {
 }
 
 #[test]
-fn compiled_native_wire_recovery_preserves_statuses_and_signed_budget_boundaries() {
+fn native_wire_recovery_preserves_statuses_and_signed_budget_boundaries() {
     use InPlaceRecoveryAction::{ContinueTurn, Defer, ResumeGoal, Stop};
     for (thread, quiescent) in [
         (Some("idle"), true),
@@ -48,7 +48,7 @@ fn compiled_native_wire_recovery_preserves_statuses_and_signed_budget_boundaries
             };
             assert_eq!(
                 in_place_recovery_action_from_wire(input),
-                Ok(if quiescent { expected } else { Defer }),
+                if quiescent { expected } else { Defer },
                 "{thread:?} {goal:?}"
             );
         }
@@ -73,7 +73,7 @@ fn compiled_native_wire_recovery_preserves_statuses_and_signed_budget_boundaries
                 tokens_used: used,
                 ..observation()
             }),
-            Ok(expected),
+            expected,
             "{limit:?} {used:?}"
         );
     }
@@ -86,7 +86,7 @@ fn compiled_native_wire_recovery_preserves_statuses_and_signed_budget_boundaries
                 tokens_used: Some(-10),
                 ..observation()
             }),
-            Ok(ResumeGoal)
+            ResumeGoal
         );
     }
     for (expected_goal, expected) in [(true, Stop), (false, ContinueTurn)] {
@@ -100,45 +100,7 @@ fn compiled_native_wire_recovery_preserves_statuses_and_signed_budget_boundaries
                 tokens_used: None,
                 ..observation()
             }),
-            Ok(expected)
-        );
-    }
-}
-
-#[test]
-fn compiled_native_wire_abi_rejects_invalid_versions_counts_flags_and_views() {
-    let mut statuses = views(&[Some("idle"), Some("blocked")]).unwrap();
-    let address = statuses.as_ptr() as u64;
-    for (version, input, count, flags, expected) in [
-        (2, 0, 0, 0, -3),
-        (1, 0, 2, 0, -2),
-        (1, address + 1, 2, 0, -2),
-        (1, address, 1, 0, -2),
-        (1, address, 3, 0, -2),
-        (1, address, -1, 0, -2),
-        (1, address, 2, -1, -2),
-        (1, address, 2, 64, -2),
-    ] {
-        assert_eq!(
-            unsafe { prodex_launch_native_recovery_wire_v1(version, input, count, flags, 0, 0) },
             expected
-        );
-    }
-    let original = statuses[0];
-    let invalid_utf8 = [255_u8];
-    for (input, length, valid_utf8) in [
-        (original.address, original.length, 2),
-        (original.address, original.length, 0),
-        (0, 1, 1),
-        (original.address, u64::MAX, 1),
-        (invalid_utf8.as_ptr() as u64, 1, 1),
-    ] {
-        statuses[0].address = input;
-        statuses[0].length = length;
-        statuses[0].valid_utf8 = valid_utf8;
-        assert_eq!(
-            unsafe { prodex_launch_native_recovery_wire_v1(1, address, 2, 0, 0, 0) },
-            -2
         );
     }
 }

@@ -20,27 +20,25 @@ pub enum RecoveryObservationAction {
     Arm,
 }
 
-#[repr(i64)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeGoalStatus {
-    Absent = 0,
-    Active = 1,
-    Blocked = 2,
-    UsageLimited = 3,
-    Paused = 4,
-    BudgetLimited = 5,
-    Complete = 6,
-    Unknown = 7,
+    Absent,
+    Active,
+    Blocked,
+    UsageLimited,
+    Paused,
+    BudgetLimited,
+    Complete,
+    Unknown,
 }
 
-#[repr(i64)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeThreadStatus {
-    Unknown = 0,
-    Idle = 1,
-    SystemError = 2,
-    Active = 3,
-    NotLoaded = 4,
+    Unknown,
+    Idle,
+    SystemError,
+    Active,
+    NotLoaded,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,18 +47,6 @@ pub enum InPlaceRecoveryAction {
     Stop,
     ResumeGoal,
     ContinueTurn,
-}
-
-unsafe extern "C" {
-    fn prodex_launch_in_place_recovery_v2(
-        abi: i64,
-        verified: i64,
-        thread_status: i64,
-        expected_goal: i64,
-        goal_status: i64,
-        budget_available: i64,
-    ) -> i64;
-
 }
 
 /// Keep the cursor for repeated hooks and retain the canonical root session.
@@ -126,34 +112,35 @@ pub const fn recovery_observation_action(
     }
 }
 
-pub fn in_place_recovery_action(
+pub const fn in_place_recovery_action(
     verified: bool,
     thread_status: NativeThreadStatus,
     expected_goal: bool,
     goal_status: NativeGoalStatus,
     budget_available: bool,
-) -> Result<InPlaceRecoveryAction, MojoError> {
-    decode_in_place_recovery_action(unsafe {
-        prodex_launch_in_place_recovery_v2(
-            2,
-            i64::from(verified),
-            thread_status as i64,
-            i64::from(expected_goal),
-            goal_status as i64,
-            i64::from(budget_available),
+) -> InPlaceRecoveryAction {
+    use InPlaceRecoveryAction as Action;
+    use NativeGoalStatus as Goal;
+    // Codex reports running work and pending approvals or input as Active.
+    if !verified
+        || !matches!(
+            thread_status,
+            NativeThreadStatus::Idle | NativeThreadStatus::SystemError
         )
-    })
-}
-
-fn decode_in_place_recovery_action(result: i64) -> Result<InPlaceRecoveryAction, MojoError> {
-    match result {
-        0 => Ok(InPlaceRecoveryAction::Defer),
-        1 => Ok(InPlaceRecoveryAction::Stop),
-        2 => Ok(InPlaceRecoveryAction::ResumeGoal),
-        3 => Ok(InPlaceRecoveryAction::ContinueTurn),
-        -3 => Err(MojoError::AbiMismatch),
-        -2 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
+    {
+        return Action::Defer;
+    }
+    match goal_status {
+        Goal::Absent if !expected_goal => Action::ContinueTurn,
+        Goal::Active | Goal::Blocked | Goal::UsageLimited if budget_available => Action::ResumeGoal,
+        Goal::Absent
+        | Goal::Active
+        | Goal::Blocked
+        | Goal::UsageLimited
+        | Goal::Paused
+        | Goal::BudgetLimited
+        | Goal::Complete
+        | Goal::Unknown => Action::Stop,
     }
 }
 
@@ -209,42 +196,34 @@ mod tests {
         for status in [Active, Blocked, UsageLimited] {
             assert_eq!(
                 in_place_recovery_action(true, NativeThreadStatus::Idle, true, status, true),
-                Ok(ResumeGoal)
+                ResumeGoal
             );
             assert_eq!(
                 in_place_recovery_action(true, NativeThreadStatus::Active, true, status, true),
-                Ok(Defer)
+                Defer
             );
             assert_eq!(
                 in_place_recovery_action(false, NativeThreadStatus::Idle, true, status, true),
-                Ok(Defer)
+                Defer
             );
             assert_eq!(
                 in_place_recovery_action(true, NativeThreadStatus::Idle, true, status, false),
-                Ok(Stop)
+                Stop
             );
         }
         for status in [Paused, BudgetLimited, Complete, Unknown] {
             assert_eq!(
                 in_place_recovery_action(true, NativeThreadStatus::Idle, true, status, true),
-                Ok(Stop)
+                Stop
             );
         }
         assert_eq!(
             in_place_recovery_action(true, NativeThreadStatus::Idle, true, Absent, true),
-            Ok(Stop)
+            Stop
         );
         assert_eq!(
             in_place_recovery_action(true, NativeThreadStatus::Idle, false, Absent, true),
-            Ok(ContinueTurn)
-        );
-        assert_eq!(
-            unsafe { prodex_launch_in_place_recovery_v2(1, 1, 1, 1, 1, 1) },
-            -3
-        );
-        assert_eq!(
-            unsafe { prodex_launch_in_place_recovery_v2(2, 2, 1, 1, 1, 1) },
-            -2
+            ContinueTurn
         );
     }
 
@@ -259,7 +238,7 @@ mod tests {
                     NativeGoalStatus::Blocked,
                     true
                 ),
-                Ok(InPlaceRecoveryAction::ResumeGoal)
+                InPlaceRecoveryAction::ResumeGoal
             );
             assert_eq!(
                 in_place_recovery_action(
@@ -269,7 +248,7 @@ mod tests {
                     NativeGoalStatus::Absent,
                     true
                 ),
-                Ok(InPlaceRecoveryAction::ContinueTurn)
+                InPlaceRecoveryAction::ContinueTurn
             );
             for stopped_goal in [
                 NativeGoalStatus::Paused,
@@ -278,7 +257,7 @@ mod tests {
             ] {
                 assert_eq!(
                     in_place_recovery_action(true, thread_status, true, stopped_goal, true),
-                    Ok(InPlaceRecoveryAction::Stop)
+                    InPlaceRecoveryAction::Stop
                 );
             }
         }
@@ -295,13 +274,9 @@ mod tests {
                     NativeGoalStatus::Blocked,
                     true
                 ),
-                Ok(InPlaceRecoveryAction::Defer)
+                InPlaceRecoveryAction::Defer
             );
         }
-        assert_eq!(
-            unsafe { prodex_launch_in_place_recovery_v2(2, 1, 5, 1, 2, 1) },
-            -2
-        );
     }
 }
 

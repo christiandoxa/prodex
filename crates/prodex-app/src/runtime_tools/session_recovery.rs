@@ -199,24 +199,25 @@ fn read_native_recovery_plan(
         return Err(NativeRecoveryOutcome::Stopped);
     }
     let budget = goal.and_then(|goal| goal.get("tokenBudget"));
-    in_place_recovery_action_from_wire(NativeRecoveryWireInput {
-        thread_status: thread
-            .get("status")
-            .and_then(|status| status.get("type"))
-            .and_then(Value::as_str),
-        expected_goal,
-        goal_present: goal.is_some(),
-        goal_status: goal
-            .and_then(|goal| goal.get("status"))
-            .and_then(Value::as_str),
-        token_budget_present: budget.is_some(),
-        token_budget_is_null: budget.is_some_and(Value::is_null),
-        token_budget: budget.and_then(Value::as_i64),
-        tokens_used: goal
-            .and_then(|goal| goal.get("tokensUsed"))
-            .and_then(Value::as_i64),
-    })
-    .map_err(|_| NativeRecoveryOutcome::Stopped)
+    Ok(in_place_recovery_action_from_wire(
+        NativeRecoveryWireInput {
+            thread_status: thread
+                .get("status")
+                .and_then(|status| status.get("type"))
+                .and_then(Value::as_str),
+            expected_goal,
+            goal_present: goal.is_some(),
+            goal_status: goal
+                .and_then(|goal| goal.get("status"))
+                .and_then(Value::as_str),
+            token_budget_present: budget.is_some(),
+            token_budget_is_null: budget.is_some_and(Value::is_null),
+            token_budget: budget.and_then(Value::as_i64),
+            tokens_used: goal
+                .and_then(|goal| goal.get("tokensUsed"))
+                .and_then(Value::as_i64),
+        },
+    ))
 }
 
 fn native_mutation_confirmed(
