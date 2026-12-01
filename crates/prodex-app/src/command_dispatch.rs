@@ -1,5 +1,6 @@
 use anyhow::Result;
 use prodex_cli::{Commands, ProfileCommands, SuperArgs};
+use prodex_mojo_core::app_command_policy::AppCommandStartupPlan;
 use prodex_runtime_launch::prodex_dry_run_requested;
 
 use crate::app_commands::{
@@ -107,17 +108,15 @@ fn command_startup_policy_input(
     }
 }
 
-pub(crate) fn command_startup_policy(
-    command: &Commands,
-) -> prodex_mojo_core::app_command_policy::AppCommandStartupPlan {
+pub(crate) fn command_startup_policy(command: &Commands) -> AppCommandStartupPlan {
     prodex_mojo_core::app_command_policy::startup_plan(command_startup_policy_input(command))
         .expect("Mojo app command startup policy returned invalid output")
 }
 
-pub(crate) fn execute_command(command: Commands) -> Result<()> {
+pub(crate) fn execute_command(command: Commands, policy: &AppCommandStartupPlan) -> Result<()> {
     let _insecure_file_access =
         profile_command_requests_insecure(&command).then(secret_store::allow_insecure_file_access);
-    if command_runs_profile_lifecycle_recovery(&command) {
+    if policy.run_profile_lifecycle_recovery {
         recover_pending_profile_lifecycle()?;
     }
     match command {
@@ -143,10 +142,6 @@ pub(crate) fn execute_command(command: Commands) -> Result<()> {
         Commands::McpJsonlBridge(args) => handle_mcp_jsonl_bridge(args),
         Commands::SubAgentExec(args) => handle_sub_agent_exec(args),
     }
-}
-
-fn command_runs_profile_lifecycle_recovery(command: &Commands) -> bool {
-    command_startup_policy(command).run_profile_lifecycle_recovery
 }
 
 fn profile_command_requests_insecure(command: &Commands) -> bool {
@@ -195,9 +190,7 @@ fn execute_super(mut args: SuperArgs) -> Result<()> {
 mod tests {
     use prodex_cli::parse_cli_command_from;
 
-    use super::{
-        command_runs_profile_lifecycle_recovery, command_startup_policy, command_uses_native_agy,
-    };
+    use super::{command_startup_policy, command_uses_native_agy};
 
     #[test]
     fn super_dry_run_skips_startup_side_effects() {
@@ -218,29 +211,30 @@ mod tests {
         ])
         .expect("native tail dry-run should parse");
 
-        assert!(command_startup_policy(&native).super_dry_run);
-        assert!(command_startup_policy(&native_tail).super_dry_run);
-        assert!(!command_startup_policy(&native).show_update_notice);
-        assert!(!crate::housekeeping::command_runs_auto_runtime_housekeeping(&native));
-        assert!(command_startup_policy(&codex).super_dry_run);
-        assert!(!command_startup_policy(&codex).show_update_notice);
-        assert!(!crate::housekeeping::command_runs_auto_runtime_housekeeping(&codex));
+        for command in [&native, &native_tail, &codex] {
+            let policy = command_startup_policy(command);
+            assert!(policy.super_dry_run);
+            assert!(!policy.show_update_notice);
+            assert!(!policy.run_auto_housekeeping);
+        }
     }
 
     #[test]
     fn info_is_read_only_startup_surface() {
         let command = parse_cli_command_from(["prodex", "info"]).unwrap();
-        assert!(!command_runs_profile_lifecycle_recovery(&command));
-        assert!(!command_startup_policy(&command).show_update_notice);
-        assert!(!crate::housekeeping::command_runs_auto_runtime_housekeeping(&command));
+        let policy = command_startup_policy(&command);
+        assert!(!policy.run_profile_lifecycle_recovery);
+        assert!(!policy.show_update_notice);
+        assert!(!policy.run_auto_housekeeping);
     }
 
     #[test]
     fn log_is_read_only_startup_surface() {
         let command = parse_cli_command_from(["prodex", "log", "last"]).unwrap();
-        assert!(!command_runs_profile_lifecycle_recovery(&command));
-        assert!(!command_startup_policy(&command).show_update_notice);
-        assert!(!crate::housekeeping::command_runs_auto_runtime_housekeeping(&command));
+        let policy = command_startup_policy(&command);
+        assert!(!policy.run_profile_lifecycle_recovery);
+        assert!(!policy.show_update_notice);
+        assert!(!policy.run_auto_housekeeping);
     }
 
     #[test]
@@ -248,7 +242,7 @@ mod tests {
         let command =
             parse_cli_command_from(["prodex", "__mcp-jsonl-bridge", "codebase-memory-mcp"])
                 .unwrap();
-        assert!(!command_runs_profile_lifecycle_recovery(&command));
+        assert!(!command_startup_policy(&command).run_profile_lifecycle_recovery);
     }
 
     #[test]
@@ -270,9 +264,10 @@ mod tests {
 
         for command in [&direct, &tail] {
             assert!(command_uses_native_agy(command));
-            assert!(!command_runs_profile_lifecycle_recovery(command));
-            assert!(!command_startup_policy(command).show_update_notice);
-            assert!(!crate::housekeeping::command_runs_auto_runtime_housekeeping(command));
+            let policy = command_startup_policy(command);
+            assert!(!policy.run_profile_lifecycle_recovery);
+            assert!(!policy.show_update_notice);
+            assert!(!policy.run_auto_housekeeping);
         }
     }
 

@@ -157,7 +157,9 @@ fn ordinary_command_repairs_pending_profile_lifecycle_before_consuming_state() {
     write_secret_text_file(&profile_home.join("auth.json"), &new_auth)
         .expect("partial credential update should be written");
 
-    crate::command_dispatch::execute_command(crate::Commands::Current)
+    let command = crate::Commands::Current;
+    let policy = crate::command_dispatch::command_startup_policy(&command);
+    crate::command_dispatch::execute_command(command, &policy)
         .expect("ordinary command should repair before loading profile state");
 
     assert_eq!(
@@ -203,7 +205,9 @@ fn native_dry_run_leaves_pending_profile_lifecycle_untouched() {
     ])
     .expect("native dry-run should parse");
 
-    crate::command_dispatch::execute_command(command).expect("native dry-run should succeed");
+    let policy = crate::command_dispatch::command_startup_policy(&command);
+    crate::command_dispatch::execute_command(command, &policy)
+        .expect("native dry-run should succeed");
 
     assert!(
         lifecycle_path.exists(),

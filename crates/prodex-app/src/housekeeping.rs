@@ -75,14 +75,7 @@ fn add_cleanup_counts(summary: &mut ProdexCleanupSummary, counts: ProdexCleanupC
     summary.delete_failures += counts.delete_failures;
 }
 
-pub(crate) fn command_runs_auto_runtime_housekeeping(command: &Commands) -> bool {
-    crate::command_dispatch::command_startup_policy(command).run_auto_housekeeping
-}
-
-pub(crate) fn schedule_prodex_auto_runtime_housekeeping(command: &Commands) {
-    if !command_runs_auto_runtime_housekeeping(command) {
-        return;
-    }
+pub(crate) fn schedule_prodex_auto_runtime_housekeeping() {
     let _ = thread::Builder::new()
         .name("prodex-housekeeping".to_string())
         .spawn(|| {

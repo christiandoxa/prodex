@@ -240,7 +240,9 @@ fn profile_remove_recovers_after_continuation_sidecar_failure() {
         "PRODEX_RUNTIME_LOG_DIR",
         &runtime_log_dir.display().to_string(),
     );
-    crate::command_dispatch::execute_command(crate::Commands::Profile(ProfileCommands::List))
+    let command = crate::Commands::Profile(ProfileCommands::List);
+    let policy = crate::command_dispatch::command_startup_policy(&command);
+    crate::command_dispatch::execute_command(command, &policy)
         .expect("profile list should finalize committed remove recovery");
 
     assert!(!profile_home.exists());

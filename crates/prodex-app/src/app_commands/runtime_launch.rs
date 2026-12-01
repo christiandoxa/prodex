@@ -400,34 +400,23 @@ impl RuntimeProxyStartupFactory {
         }
 
         let runtime_upstream_base_url = quota_base_url(request.base_url)?;
-        let response_governance_enabled =
+        let force_http_responses =
             RuntimeConfig::from_env_policy_and_cli(paths)?.force_http_response_transport();
-        if request.presidio_redaction_enabled || request.smart_context_enabled {
+        let proxy_required = request.force_runtime_proxy || force_http_responses;
+        let fixed = !request.allow_auto_rotate;
+        let rewrites_requests = request.presidio_redaction_enabled || request.smart_context_enabled;
+        if rewrites_requests || (proxy_required && fixed) {
             return Ok(Some(start_runtime_proxy_endpoint(
                 paths,
                 state,
                 selection,
                 request,
                 runtime_upstream_base_url,
-                !request.allow_auto_rotate,
+                fixed,
                 preferred_listen_addr,
             )?));
         }
-        if (request.force_runtime_proxy || response_governance_enabled)
-            && !request.allow_auto_rotate
-        {
-            return Ok(Some(start_runtime_proxy_endpoint(
-                paths,
-                state,
-                selection,
-                request,
-                runtime_upstream_base_url,
-                true,
-                preferred_listen_addr,
-            )?));
-        }
-        if request.force_runtime_proxy
-            || response_governance_enabled
+        if proxy_required
             || should_enable_runtime_rotation_proxy(
                 state,
                 &selection.selected_profile_name,
@@ -741,14 +730,11 @@ fn runtime_proxy_endpoint_state<'a>(
     fixed: bool,
 ) -> Result<Cow<'a, AppState>> {
     if fixed {
-        fixed_runtime_proxy_state(state, &selection.selected_profile_name).map(Cow::Owned)
+        prodex_runtime_launch::fixed_runtime_proxy_state(state, &selection.selected_profile_name)
+            .map(Cow::Owned)
     } else {
         Ok(Cow::Borrowed(state))
     }
-}
-
-fn fixed_runtime_proxy_state(state: &AppState, profile_name: &str) -> Result<AppState> {
-    prodex_runtime_launch::fixed_runtime_proxy_state(state, profile_name)
 }
 
 fn runtime_launch_effective_gemini_thinking_budget_tokens(

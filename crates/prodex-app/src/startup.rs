@@ -67,10 +67,10 @@ fn run() -> Result<()> {
         }
     }
     validate_command_runtime_policy(&command)?;
-    if initialize_home {
-        schedule_prodex_auto_runtime_housekeeping(&command);
+    if initialize_home && policy.run_auto_housekeeping {
+        schedule_prodex_auto_runtime_housekeeping();
     }
-    command_dispatch::execute_command(command)
+    command_dispatch::execute_command(command, &policy)
 }
 
 fn command_uses_minimal_startup(command: &Commands, policy: &AppCommandStartupPlan) -> bool {
