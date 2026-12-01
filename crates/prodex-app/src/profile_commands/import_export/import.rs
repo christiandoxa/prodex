@@ -17,7 +17,7 @@ use super::secrets::{
 use super::*;
 
 pub(super) mod lifecycle_support;
-use self::lifecycle_support::{build_import_lifecycle_plan, validate_import_provider_transition};
+use self::lifecycle_support::build_import_lifecycle_plan;
 
 struct StagedImportCleanup<'a> {
     staged_profiles: &'a [StagedImportedProfile],
@@ -673,11 +673,13 @@ fn stage_existing_profile_update(
         .profiles
         .get(target_profile_name)
         .with_context(|| format!("profile '{}' is missing", target_profile_name))?;
-    validate_import_provider_transition(
-        target_profile_name,
-        existing.provider.label(),
-        exported.provider.label(),
-    )?;
+    let existing_provider = existing.provider.label();
+    let incoming_provider = exported.provider.label();
+    if existing_provider != incoming_provider {
+        bail!(
+            "profile '{target_profile_name}' already exists with provider '{existing_provider}' and cannot be imported as '{incoming_provider}'"
+        );
+    }
     if plan_inputs[source_index].supports_codex_runtime {
         prodex_profile_export::queue_profile_import_auth_update(
             auth_updates,

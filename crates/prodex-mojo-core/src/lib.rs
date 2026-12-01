@@ -152,9 +152,6 @@ pub mod optional_tools_policy;
 pub mod profile_export;
 #[cfg(feature = "mojo-runtime")]
 pub mod profile_identity;
-#[cfg(all(feature = "mojo-runtime", feature = "mojo-rich"))]
-#[path = "profile_export/import_lifecycle.rs"]
-mod profile_import_lifecycle;
 #[cfg(feature = "mojo-runtime")]
 pub mod profile_ui_policy;
 #[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]

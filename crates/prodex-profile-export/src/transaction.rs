@@ -1,9 +1,60 @@
-use std::fmt;
 use std::path::PathBuf;
+use std::{cmp::Reverse, fmt};
 
 use serde::{Deserialize, Serialize};
 
-use crate::IMPORT_AUTH_UPDATE_JOURNAL_VERSION;
+use crate::{IMPORT_AUTH_UPDATE_JOURNAL_VERSION, PROFILE_EXPORT_MAX_PROFILES};
+
+const PROFILE_IMPORT_LIFECYCLE_MAX_OPERATIONS: usize = PROFILE_EXPORT_MAX_PROFILES * 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileImportOrderError {
+    TooManyOperations,
+    EmptyName,
+}
+
+impl fmt::Display for ProfileImportOrderError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooManyOperations => write!(
+                formatter,
+                "profile import lifecycle supports at most {PROFILE_IMPORT_LIFECYCLE_MAX_OPERATIONS} operations"
+            ),
+            Self::EmptyName => {
+                formatter.write_str("profile import lifecycle names must not be empty")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ProfileImportOrderError {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileImportLifecycleOrder {
+    pub operation_indices: Vec<usize>,
+    pub profile_indices: Vec<usize>,
+}
+
+/// Order mutation indices by name and retain the first input index for each distinct name.
+pub fn profile_import_lifecycle_order(
+    profile_names: &[&str],
+) -> Result<ProfileImportLifecycleOrder, ProfileImportOrderError> {
+    if profile_names.len() > PROFILE_IMPORT_LIFECYCLE_MAX_OPERATIONS {
+        return Err(ProfileImportOrderError::TooManyOperations);
+    }
+    if profile_names.iter().any(|name| name.is_empty()) {
+        return Err(ProfileImportOrderError::EmptyName);
+    }
+
+    let mut operation_indices: Vec<usize> = (0..profile_names.len()).collect();
+    operation_indices.sort_unstable_by_key(|&index| (profile_names[index], index));
+    let mut profile_indices = operation_indices.clone();
+    profile_indices.dedup_by_key(|index| profile_names[*index]);
+    Ok(ProfileImportLifecycleOrder {
+        operation_indices,
+        profile_indices,
+    })
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct ImportedExistingProfileAuthUpdate {
@@ -214,6 +265,26 @@ impl ImportedExistingProfileAuthUpdateJournal {
             created_at,
         }
     }
+}
+
+/// Recover newest auth journals first, retaining the existing path and input-order tie breaks.
+pub fn sort_profile_import_auth_journals(
+    journals: &mut [(PathBuf, ImportedExistingProfileAuthUpdateJournal)],
+) -> Result<(), ProfileImportOrderError> {
+    if journals.len() > PROFILE_IMPORT_LIFECYCLE_MAX_OPERATIONS {
+        return Err(ProfileImportOrderError::TooManyOperations);
+    }
+
+    // Recovery reverses the ascending order of the legacy timestamp and path keys, including ties.
+    journals.reverse();
+    journals.sort_by_cached_key(|(path, journal)| {
+        Reverse(format!(
+            "{}\0{}",
+            journal.created_at,
+            path.to_string_lossy()
+        ))
+    });
+    Ok(())
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

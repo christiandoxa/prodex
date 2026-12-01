@@ -1,6 +1,72 @@
 use super::*;
 
 #[test]
+fn profile_import_lifecycle_order_keeps_the_first_mutation_for_each_name() {
+    let names = ["重复", "alpha", "重复", "beta", "alpha"];
+
+    assert_eq!(
+        profile_import_lifecycle_order(&names).unwrap(),
+        ProfileImportLifecycleOrder {
+            operation_indices: vec![1, 4, 3, 0, 2],
+            profile_indices: vec![1, 3, 0],
+        }
+    );
+}
+
+#[test]
+fn profile_import_lifecycle_order_rejects_excessive_or_empty_names() {
+    let max_operations = PROFILE_EXPORT_MAX_PROFILES * 3;
+    let mut names = vec!["test-profile"; max_operations];
+    let order = profile_import_lifecycle_order(&names).unwrap();
+    assert_eq!(
+        order.operation_indices,
+        (0..max_operations).collect::<Vec<_>>()
+    );
+    assert_eq!(order.profile_indices, vec![0]);
+
+    names.push("");
+    assert_eq!(
+        profile_import_lifecycle_order(&names),
+        Err(ProfileImportOrderError::TooManyOperations)
+    );
+    assert_eq!(
+        profile_import_lifecycle_order(&["test-profile", ""]),
+        Err(ProfileImportOrderError::EmptyName)
+    );
+}
+
+#[test]
+fn import_auth_update_journal_sort_preserves_recovery_tie_breaks() {
+    let older = "2026-01-01T00:00:00Z";
+    let newer = "2026-01-02T00:00:00Z";
+    let mut journals = [
+        ("older", "b.json", older),
+        ("first", "b.json", newer),
+        ("second", "b.json", newer),
+        ("lower-path", "a.json", newer),
+    ]
+    .map(|(name, path, timestamp)| {
+        (
+            PathBuf::from(path),
+            ImportedExistingProfileAuthUpdateJournal::new(
+                name.into(),
+                "/home/test-user/test-profile".into(),
+                None,
+                None,
+                timestamp.into(),
+            ),
+        )
+    });
+
+    sort_profile_import_auth_journals(&mut journals).unwrap();
+
+    assert_eq!(
+        journals.map(|(_, journal)| journal.profile_name),
+        ["second", "first", "lower-path", "older"]
+    );
+}
+
+#[test]
 fn import_auth_update_journal_constructor_sets_current_version() {
     let journal = ImportedExistingProfileAuthUpdateJournal::new(
         "main".to_string(),

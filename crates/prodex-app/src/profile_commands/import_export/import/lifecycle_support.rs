@@ -13,27 +13,6 @@ use crate::{
     read_auth_json_text,
 };
 
-pub(super) fn validate_import_provider_transition(
-    profile_name: &str,
-    existing_provider: &str,
-    incoming_provider: &str,
-) -> Result<()> {
-    match prodex_mojo_core::profile_export::profile_import_provider_transition(
-        incoming_provider,
-        existing_provider,
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo profile-import provider decision failed: {error:?}"))?
-    {
-        prodex_mojo_core::profile_export::ProfileImportProviderTransition::Compatible => Ok(()),
-        prodex_mojo_core::profile_export::ProfileImportProviderTransition::Mismatch => bail!(
-            "profile '{}' already exists with provider '{}' and cannot be imported as '{}'",
-            profile_name,
-            existing_provider,
-            incoming_provider,
-        ),
-    }
-}
-
 pub(super) fn build_import_lifecycle_plan(
     state: &AppState,
     payload: &ProfileExportPayload,
@@ -66,17 +45,11 @@ pub(super) fn build_import_lifecycle_plan(
         .iter()
         .map(ImportLifecycleMutation::profile_name)
         .collect::<Vec<_>>();
-    let order = prodex_mojo_core::profile_export::profile_import_lifecycle_order(&mutation_names)
-        .map_err(|error| {
-        anyhow::anyhow!("Mojo profile-import lifecycle plan failed: {error:?}")
-    })?;
+    let order = prodex_profile_export::profile_import_lifecycle_order(&mutation_names)?;
 
     let mut desired = state.clone();
     for mutation_index in &order.operation_indices {
-        match mutations
-            .get(*mutation_index)
-            .context("Mojo import lifecycle operation index is invalid")?
-        {
+        match &mutations[*mutation_index] {
             ImportLifecycleMutation::Staged(staged) => {
                 desired.profiles.insert(
                     staged.name.clone(),
@@ -118,10 +91,7 @@ pub(super) fn build_import_lifecycle_plan(
             .profile_indices
             .iter()
             .map(|index| {
-                let name = mutations
-                    .get(*index)
-                    .context("Mojo import lifecycle profile index is invalid")?
-                    .profile_name();
+                let name = mutations[*index].profile_name();
                 lifecycle_profile_state(name, state.profiles.get(name), desired.profiles.get(name))
             })
             .collect::<Result<Vec<_>>>()?,
@@ -281,29 +251,7 @@ pub(crate) fn recover_imported_auth_update_journals_locked(
         imported_auth_update_from_journal(paths, state, &journal_path, &journal)?;
         journals.push((journal_path, journal));
     }
-    let created_at = journals
-        .iter()
-        .map(|(_, journal)| journal.created_at.as_str())
-        .collect::<Vec<_>>();
-    let journal_paths = journals
-        .iter()
-        .map(|(path, _)| path.to_string_lossy().into_owned())
-        .collect::<Vec<_>>();
-    let path_views = journal_paths.iter().map(String::as_str).collect::<Vec<_>>();
-    let order =
-        prodex_mojo_core::profile_export::profile_import_journal_order(&created_at, &path_views)
-            .map_err(|error| {
-                anyhow::anyhow!("Mojo profile-import journal order failed: {error:?}")
-            })?;
-    journals = order
-        .into_iter()
-        .map(|index| {
-            journals
-                .get(index)
-                .cloned()
-                .with_context(|| "Mojo profile-import journal index is invalid")
-        })
-        .collect::<Result<Vec<_>>>()?;
+    prodex_profile_export::sort_profile_import_auth_journals(&mut journals)?;
 
     let mut recovered = 0;
     for (journal_path, journal) in journals {

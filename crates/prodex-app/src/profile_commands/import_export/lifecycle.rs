@@ -377,7 +377,6 @@ pub(super) fn lifecycle_referenced_auth_journals(paths: &AppPaths) -> Result<BTr
 
 fn validate_auth_journal_paths(paths: &AppPaths, plan: &ProfileLifecyclePlan) -> Result<()> {
     let root = prodex_profile_export::profile_import_auth_update_journal_root(&paths.root);
-    let mut paths_for_policy = Vec::with_capacity(plan.auth_journal_paths.len());
     for path in &plan.auth_journal_paths {
         let path = Path::new(path);
         if !path_is_strictly_under_root(&root, path)
@@ -391,16 +390,13 @@ fn validate_auth_journal_paths(paths: &AppPaths, plan: &ProfileLifecyclePlan) ->
             );
         }
         prodex_profile_export::validate_profile_import_auth_update_journal_path(path)?;
-        paths_for_policy.push(path.to_string_lossy().into_owned());
     }
-    let path_views = paths_for_policy
+    let path_views = plan
+        .auth_journal_paths
         .iter()
         .map(String::as_str)
         .collect::<Vec<_>>();
-    let order = prodex_mojo_core::profile_export::profile_import_lifecycle_order(&path_views)
-        .map_err(|error| {
-            anyhow::anyhow!("Mojo profile lifecycle journal decision failed: {error:?}")
-        })?;
+    let order = prodex_profile_export::profile_import_lifecycle_order(&path_views)?;
     if order.profile_indices.len() != path_views.len() {
         bail!("profile lifecycle auth journal path is duplicated");
     }
@@ -533,9 +529,7 @@ fn validate_plan(paths: &AppPaths, operation: &str, plan: &ProfileLifecyclePlan)
         .iter()
         .map(|profile| profile.name.as_str())
         .collect::<Vec<_>>();
-    let order = prodex_mojo_core::profile_export::profile_import_lifecycle_order(&names).map_err(
-        |error| anyhow::anyhow!("Mojo profile lifecycle name decision failed: {error:?}"),
-    )?;
+    let order = prodex_profile_export::profile_import_lifecycle_order(&names)?;
     if order.profile_indices.len() != names.len() {
         bail!("profile lifecycle journal repeats a profile");
     }
