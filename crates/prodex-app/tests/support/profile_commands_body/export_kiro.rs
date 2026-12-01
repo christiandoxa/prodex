@@ -221,6 +221,29 @@ fn profile_import_kiro_reads_provider_metadata_from_local_cli_state() {
         }
         other => panic!("expected kiro provider, got {other:?}"),
     }
+
+    connection
+        .execute(
+            "UPDATE auth_kv SET value = ?1",
+            [r#"{"access_token":"updated-test-token"}"#],
+        )
+        .expect("kiro token should be refreshed");
+    handle_import_profiles(ImportProfileArgs {
+        path: PathBuf::from("kiro"),
+        name: None,
+        activate: false,
+        insecure: false,
+    })
+    .expect("re-importing the existing Kiro identity should succeed");
+    let updated = AppState::load(&paths).expect("updated state should load");
+    assert_eq!(updated.profiles.len(), 1);
+    assert_eq!(updated.active_profile.as_deref(), Some("kiro-main"));
+    let secret = read_kiro_auth_secret(&updated.profiles["kiro-main"].codex_home)
+        .expect("updated Kiro secret should be readable");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&secret.auth_json).unwrap()["access_token"],
+        "updated-test-token"
+    );
 }
 
 fn seed_kiro_export_profile(source_paths: &AppPaths, catalog: &str) -> (AppState, String) {

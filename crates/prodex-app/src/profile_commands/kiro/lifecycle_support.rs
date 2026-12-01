@@ -488,7 +488,7 @@ pub(crate) fn handle_import_kiro_profile(args: &ImportProfileArgs) -> Result<()>
                 model_catalog_refreshed,
             )?;
             audit_kiro_import(&state, existing_name, &context, true)?;
-            existing_name.to_string()
+            return Ok(());
         }
         KiroImportAction::Create => {
             let requested = args
