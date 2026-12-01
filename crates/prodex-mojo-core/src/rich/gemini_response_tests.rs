@@ -14,7 +14,7 @@ fn completed_tool_call_input<'a>(
 }
 
 #[test]
-fn stream_completed_tool_call_item_emits_exact_mojo_bytes_for_each_branch() {
+fn stream_completed_tool_call_item_preserves_exact_bytes_for_each_branch() {
     let mut ordinary = completed_tool_call_input("call_1", "plain_tool", r#"{"text":"雪"}"#);
     ordinary.signature = Some("signature-🌱");
     let expected_ordinary = r#"{"type":"function_call","call_id":"call_1","name":"plain_tool","arguments":"{\"text\":\"雪\"}","gemini_thought_signature":"signature-🌱"}"#;
@@ -372,5 +372,64 @@ fn buffered_response_preserves_suppression_and_validation_order() {
     assert_eq!(
         gemini_buffered_response_kernel(input),
         Err(GeminiBufferedResponseError::Kernel(MojoError::InvalidInput)),
+    );
+}
+
+#[test]
+fn streamed_tool_items_keep_overlapping_separators_and_explicit_namespace() {
+    let mut added =
+        GeminiResponseKernelInput::new(GeminiResponseKernelOperation::StreamAddedToolCallItem);
+    added.name = Some("雪---");
+    assert_eq!(
+        gemini_response_kernel(added).unwrap(),
+        "{\"type\":\"function_call\",\"call_id\":\"\",\"name\":\"-\",\"namespace\":\"雪\"}"
+            .as_bytes(),
+    );
+    added.namespace = Some("");
+    assert_eq!(
+        gemini_response_kernel(added).unwrap(),
+        "{\"type\":\"function_call\",\"call_id\":\"\",\"name\":\"雪---\",\"namespace\":\"\"}"
+            .as_bytes(),
+    );
+    added.name = Some("apply_patch");
+    assert_eq!(gemini_response_kernel(added).unwrap(), b"null");
+
+    let completed = completed_tool_call_input("call", "mcp__local____", "{}");
+    assert_eq!(
+        gemini_response_kernel(completed).unwrap(),
+        br#"{"type":"function_call","call_id":"call","name":"_","arguments":"{}","namespace":"mcp__local_"}"#,
+    );
+}
+
+#[test]
+fn stream_tool_calls_keep_optional_ids_and_original_delta_fragments() {
+    let mut call = GeminiResponseKernelInput::new(GeminiResponseKernelOperation::StreamToolCall);
+    call.sequence_number = u64::MAX;
+    call.summary_index = 12;
+    call.name = Some("");
+    call.reason_present = true;
+    call.signature = Some("");
+    assert_eq!(
+        gemini_response_kernel(call).unwrap(),
+        br#"{"call_id":"call_gemini_18446744073709551615_12","name":"","arguments":"","thought_signature":""}"#,
+    );
+    call.call_id = Some("");
+    call.reason_present = false;
+    assert_eq!(
+        gemini_response_kernel(call).unwrap(),
+        br#"{"call_id":"","name":"tool_call","arguments":"","thought_signature":""}"#,
+    );
+
+    let mut delta =
+        GeminiResponseKernelInput::new(GeminiResponseKernelOperation::StreamFunctionCallDelta);
+    delta.response = Some(r#"{"name":3,"name":"","id":"\u2000","args": { "x" : "\uD83C\uDF31" }}"#);
+    assert_eq!(
+        gemini_response_kernel(delta).unwrap(),
+        br#"{"name":"","arguments":"{ \"x\" : \"\\uD83C\\uDF31\" }"}"#,
+    );
+    delta.response = Some(r#"{"id":" \u0078 ","args":null}"#);
+    assert_eq!(
+        gemini_response_kernel(delta).unwrap(),
+        br#"{"explicit_call_id":" \u0078 ","name":"tool_call","arguments":"null"}"#,
     );
 }

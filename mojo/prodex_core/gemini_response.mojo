@@ -10,7 +10,6 @@ from json_view import (
     deepseek_json_skip_ws,
     deepseek_json_value_end,
 )
-from kiro import kiro_raw_string_nonblank
 from parsed_json import (
     JSON_ARRAY,
     JSON_NULL,
@@ -27,7 +26,7 @@ from parsed_json import (
     pj_text,
     pj_valid,
 )
-from rich_text import rich_trim_bounds, rich_view_valid
+from rich_text import rich_view_valid
 from rich_types import ProdexRichStringView, rich_view_ptr
 
 comptime PRODEX_RICH_ABI_VERSION: Int64 = 6
@@ -39,24 +38,8 @@ comptime GEMINI_KERNEL_STATUS_UTF8: Int64 = 2
 comptime GEMINI_KERNEL_STATUS_CAPACITY: Int64 = 3
 comptime GEMINI_KERNEL_STATUS_ABI: Int64 = 4
 
-comptime GEMINI_FUNCTION_CALL_ITEM: Int64 = 18
-comptime GEMINI_RAW_FUNCTION_CALL_ITEM: Int64 = 19
-comptime GEMINI_ADDED_FUNCTION_CALL_ITEM: Int64 = 20
-comptime GEMINI_CHAT_FUNCTION_CALL_ITEM: Int64 = 21
-comptime GEMINI_TOOL_SEARCH_CALL_ITEM: Int64 = 31
-comptime GEMINI_CUSTOM_TOOL_CALL_ITEM: Int64 = 32
-comptime GEMINI_STREAM_FUNCTION_CALL_DELTA: Int64 = 36
-comptime GEMINI_STREAM_TOOL_CALL: Int64 = 37
 comptime GEMINI_STREAM_EVENT_TRANSFORM: Int64 = 46
-comptime GEMINI_STREAM_COMPLETED_TOOL_CALL_ITEM: Int64 = 47
 comptime GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE: Int64 = 48
-
-
-
-
-
-
-comptime GEMINI_STREAM_ADDED_TOOL_CALL_ITEM: Int64 = 53
 
 @fieldwise_init
 struct ProdexGeminiResponseKernelInput(Copyable):
@@ -243,29 +226,12 @@ def gemini_put_view_range(
     return True
 
 
-def gemini_put_u64(
-    writer: Pointer[mut=True, GeminiResponseWriter, _], value: UInt64
-) -> Bool:
-    if value == 0:
-        return gemini_put_byte(writer, 48)
-    var divisor: UInt64 = 1
-    while value / divisor >= 10:
-        divisor *= 10
-    var remaining = value
-    while divisor > 0:
-        if not gemini_put_byte(writer, UInt8(remaining / divisor) + 48):
-            return False
-        remaining %= divisor
-        divisor /= 10
-    return True
-
-
 def gemini_views_valid(
     input: ProdexGeminiResponseKernelInput, maximum_bytes: Int64
 ) -> Bool:
     return (
-        input.operation >= GEMINI_FUNCTION_CALL_ITEM
-        and input.operation <= GEMINI_STREAM_ADDED_TOOL_CALL_ITEM
+        input.operation >= GEMINI_STREAM_EVENT_TRANSFORM
+        and input.operation <= GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE
         and input.response_id_present >= 0
         and input.response_id_present <= 1
         and input.call_id_present >= 0
@@ -308,160 +274,6 @@ def gemini_views_valid(
         and rich_view_valid(input.arguments, maximum_bytes)
         and rich_view_valid(input.citations, maximum_bytes)
     )
-
-
-def gemini_tool_name_split(view: ProdexRichStringView) -> Array[Int64, 2]:
-    var result = Array[Int64, 2](fill=-1)
-    var length = Int64(view.len)
-    if length < 2:
-        return result^
-    var ptr = rich_view_ptr(view)
-    var index = length - 2
-    while index >= 0:
-        if ptr[unsafe_offset=index] == 45 and ptr[unsafe_offset=index + 1] == 45:
-            var prefix = ProdexRichStringView(view.ptr, UInt(index))
-            var suffix = ProdexRichStringView(
-                view.ptr + UInt(index + 2), UInt(length - index - 2)
-            )
-            var prefix_bounds = rich_trim_bounds(prefix)
-            var suffix_bounds = rich_trim_bounds(suffix)
-            if prefix_bounds[0] < prefix_bounds[1] and suffix_bounds[0] < suffix_bounds[1]:
-                result[0] = index
-                result[1] = index + 2
-                return result^
-        index -= 1
-    if length < 5 or ptr[unsafe_offset=0] != 109 or ptr[unsafe_offset=1] != 99 or ptr[unsafe_offset=2] != 112 or ptr[unsafe_offset=3] != 95 or ptr[unsafe_offset=4] != 95:
-        return result^
-    index = length - 2
-    while index >= 5:
-        if ptr[unsafe_offset=index] == 95 and ptr[unsafe_offset=index + 1] == 95:
-            var suffix = ProdexRichStringView(
-                view.ptr + UInt(index + 2), UInt(length - index - 2)
-            )
-            var suffix_bounds = rich_trim_bounds(suffix)
-            if suffix_bounds[0] < suffix_bounds[1]:
-                result[0] = index
-                result[1] = index + 2
-                return result^
-        index -= 1
-    return result^
-
-
-def gemini_view_equals(view: ProdexRichStringView, literal: StringSlice) -> Bool:
-    if view.len != UInt(literal.byte_length()):
-        return False
-    var actual = rich_view_ptr(view)
-    var expected = literal.unsafe_ptr()
-    for index in range(Int64(view.len)):
-        if actual[unsafe_offset=index] != expected[unsafe_offset=index]:
-            return False
-    return True
-
-
-def gemini_view_starts_with(view: ProdexRichStringView, prefix: StringSlice) -> Bool:
-    if view.len < UInt(prefix.byte_length()):
-        return False
-    var actual = rich_view_ptr(view)
-    var expected = prefix.unsafe_ptr()
-    for index in range(Int64(prefix.byte_length())):
-        if actual[unsafe_offset=index] != expected[unsafe_offset=index]:
-            return False
-    return True
-
-
-def gemini_put_tool_name(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    if input.namespace_present == 1:
-        return gemini_put_json_string(writer, input.name)
-    var bounds = gemini_tool_name_split(input.name)
-    if bounds[0] < 0:
-        return gemini_put_json_string(writer, input.name)
-    return gemini_put_json_string_range(writer, input.name, bounds[1], Int64(input.name.len))
-
-
-def gemini_put_tool_namespace(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    if input.namespace_present == 1:
-        return gemini_put_literal(writer, StringSlice(',"namespace":')) and gemini_put_json_string(writer, input.namespace)
-    var bounds = gemini_tool_name_split(input.name)
-    if bounds[0] < 0:
-        return True
-    return (
-        gemini_put_literal(writer, StringSlice(',"namespace":'))
-        and gemini_put_json_string_range(writer, input.name, 0, bounds[0])
-    )
-
-
-def gemini_put_tool_item(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    if not gemini_put_literal(writer, StringSlice('{"type":"function_call","call_id":')):
-        return False
-    if not gemini_put_json_string(writer, input.call_id):
-        return False
-    if not gemini_put_literal(writer, StringSlice(',"name":')) or not gemini_put_tool_name(writer, input):
-        return False
-    if not gemini_put_literal(writer, StringSlice(',"arguments":')) or not gemini_put_json_string(writer, input.arguments):
-        return False
-    if not gemini_put_tool_namespace(writer, input):
-        return False
-    if input.signature_present == 1:
-        if not gemini_put_literal(writer, StringSlice(',"gemini_thought_signature":')) or not gemini_put_json_string(writer, input.signature):
-            return False
-    return gemini_put_byte(writer, 125)
-
-
-def gemini_put_tool_search_item(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    return (
-        gemini_put_literal(writer, StringSlice('{"type":"tool_search_call","call_id":'))
-        and gemini_put_json_string(writer, input.call_id)
-        and gemini_put_literal(writer, StringSlice(',"execution":"client","arguments":'))
-        and gemini_put_view(writer, input.arguments)
-        and gemini_put_byte(writer, 125)
-    )
-
-
-def gemini_put_custom_tool_item(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    return (
-        gemini_put_literal(writer, StringSlice('{"type":"custom_tool_call","call_id":'))
-        and gemini_put_json_string(writer, input.call_id)
-        and gemini_put_literal(writer, StringSlice(',"name":'))
-        and gemini_put_json_string(writer, input.name)
-        and gemini_put_literal(writer, StringSlice(',"input":'))
-        and gemini_put_json_string(writer, input.arguments)
-        and gemini_put_byte(writer, 125)
-    )
-
-
-def gemini_put_stream_completed_tool_call_item(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    # These existing ABI flags are operation-local here: argument JSON validity and blocked status.
-    if input.reason_present == 1:
-        return (
-            gemini_put_literal(writer, StringSlice('{"type":"message","role":"assistant","content":[{"type":"output_text","text":'))
-            and gemini_put_json_string(writer, input.message)
-            and gemini_put_literal(writer, StringSlice("}]}"))
-        )
-    if input.created_at_present == 1 and gemini_view_equals(input.name, StringSlice("tool_search")):
-        return gemini_put_tool_search_item(writer, input)
-    if input.created_at_present == 1 and gemini_view_equals(input.name, StringSlice("apply_patch")):
-        var custom_tool_input = input.copy()
-        custom_tool_input.arguments = input.response.copy()
-        return gemini_put_custom_tool_item(writer, custom_tool_input)
-    return gemini_put_tool_item(writer, input)
 
 
 def gemini_grounding_first_candidate(tree: ParsedJson) -> Int64:
@@ -913,92 +725,6 @@ def gemini_put_grounding_web_search_call(
     return True
 
 
-def gemini_put_stream_identifier(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    prefix: StringSlice,
-    request_id: UInt64,
-    item_index: UInt64,
-    include_item_index: Bool,
-) -> Bool:
-    if not gemini_put_byte(writer, 34) or not gemini_put_literal(writer, prefix):
-        return False
-    if not gemini_put_u64(writer, request_id):
-        return False
-    if include_item_index:
-        if not gemini_put_byte(writer, 95) or not gemini_put_u64(writer, item_index):
-            return False
-    return gemini_put_byte(writer, 34)
-
-
-def gemini_put_stream_name(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    name: ProdexRichStringView,
-    name_present: Bool,
-) -> Bool:
-    if not name_present:
-        return gemini_put_literal(writer, StringSlice('"tool_call"'))
-    return gemini_put_json_string(writer, name)
-
-
-def gemini_put_stream_function_call_delta(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    if input.response.len == 0:
-        return False
-    var source = input.response.copy()
-    var root = gemini_raw_root(source)
-    if not gemini_raw_bounds_present(root):
-        return False
-    var name = gemini_raw_member(source, root, StringSlice("name"))
-    var args = gemini_raw_member(source, root, StringSlice("args"))
-    if not gemini_put_byte(writer, 123):
-        return False
-    var call_id = gemini_raw_member(source, root, StringSlice("id"))
-    if kiro_raw_string_nonblank(source, call_id):
-        if not gemini_put_literal(writer, StringSlice('"explicit_call_id":')) or not gemini_put_view_range(writer, source, call_id[0], call_id[1]) or not gemini_put_byte(writer, 44):
-            return False
-    if not gemini_put_literal(writer, StringSlice('"name":')):
-        return False
-    if gemini_raw_string_present(source, name):
-        if not gemini_put_view_range(writer, source, name[0], name[1]):
-            return False
-    elif not gemini_put_literal(writer, StringSlice('"tool_call"')):
-        return False
-    if not gemini_put_literal(writer, StringSlice(',"arguments":')):
-        return False
-    if gemini_raw_bounds_present(args):
-        if not gemini_put_json_string_range(writer, source, args[0], args[1]):
-            return False
-    elif not gemini_put_literal(writer, StringSlice('"{}"')):
-        return False
-    return gemini_put_byte(writer, 125)
-
-
-def gemini_put_stream_tool_call(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    if not gemini_put_literal(writer, StringSlice('{"call_id":')):
-        return False
-    if input.call_id_present == 1:
-        if not gemini_put_json_string(writer, input.call_id):
-            return False
-    elif not gemini_put_stream_identifier(
-        writer, StringSlice("call_gemini_"), input.sequence_number, input.summary_index, True
-    ):
-        return False
-    if not gemini_put_literal(writer, StringSlice(',"name":')) or not gemini_put_stream_name(writer, input.name, input.reason_present == 1):
-        return False
-    if not gemini_put_literal(writer, StringSlice(',"arguments":')) or not gemini_put_json_string(writer, input.arguments):
-        return False
-    if input.signature_present == 1:
-        if not gemini_put_literal(writer, StringSlice(',"thought_signature":')) or not gemini_put_json_string(writer, input.signature):
-            return False
-    return gemini_put_byte(writer, 125)
-
-
-
 def gemini_raw_bounds_present(bounds: Array[Int64, 2]) -> Bool:
     return bounds[0] >= 0 and bounds[1] > bounds[0]
 
@@ -1329,53 +1055,10 @@ def gemini_write_operation(
     input: ProdexGeminiResponseKernelInput,
 ) -> Bool:
     var operation = input.operation
-    if operation == GEMINI_FUNCTION_CALL_ITEM:
-        return gemini_put_tool_item(writer, input)
-    if operation == GEMINI_RAW_FUNCTION_CALL_ITEM:
-        return gemini_put_tool_item(writer, input)
-    if operation == GEMINI_TOOL_SEARCH_CALL_ITEM:
-        return gemini_put_tool_search_item(writer, input)
-    if operation == GEMINI_CUSTOM_TOOL_CALL_ITEM:
-        return gemini_put_custom_tool_item(writer, input)
-    if operation == GEMINI_STREAM_ADDED_TOOL_CALL_ITEM:
-        if gemini_view_equals(input.name, StringSlice("tool_search")) or gemini_view_equals(input.name, StringSlice("apply_patch")):
-            return gemini_put_literal(writer, StringSlice("null"))
-    if operation == GEMINI_ADDED_FUNCTION_CALL_ITEM or operation == GEMINI_STREAM_ADDED_TOOL_CALL_ITEM:
-        if not gemini_put_literal(writer, StringSlice('{"type":"function_call","call_id":')):
-            return False
-        if not gemini_put_json_string(writer, input.call_id) or not gemini_put_literal(writer, StringSlice(',"name":')):
-            return False
-        if not gemini_put_tool_name(writer, input):
-            return False
-        if not gemini_put_tool_namespace(writer, input):
-            return False
-        if input.signature_present == 1:
-            if not gemini_put_literal(writer, StringSlice(',"gemini_thought_signature":')) or not gemini_put_json_string(writer, input.signature):
-                return False
-        return gemini_put_byte(writer, 125)
-    if operation == GEMINI_CHAT_FUNCTION_CALL_ITEM:
-        if not gemini_put_literal(writer, StringSlice('{"id":')) or not gemini_put_json_string(writer, input.call_id):
-            return False
-        if not gemini_put_literal(writer, StringSlice(',"type":"function","function":{"name":')):
-            return False
-        if not gemini_put_json_string(writer, input.name) or not gemini_put_literal(writer, StringSlice(',"arguments":')):
-            return False
-        if not gemini_put_json_string(writer, input.arguments) or not gemini_put_literal(writer, StringSlice("}")):
-            return False
-        if input.signature_present == 1:
-            if not gemini_put_literal(writer, StringSlice(',"gemini_thought_signature":')) or not gemini_put_json_string(writer, input.signature):
-                return False
-        return gemini_put_byte(writer, 125)
-    if operation == GEMINI_STREAM_FUNCTION_CALL_DELTA:
-        return gemini_put_stream_function_call_delta(writer, input)
-    if operation == GEMINI_STREAM_TOOL_CALL:
-        return gemini_put_stream_tool_call(writer, input)
     if operation == GEMINI_STREAM_EVENT_TRANSFORM:
         return gemini_put_raw_stream_event_transform(writer, input)
     if operation == GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE:
         return gemini_put_function_call_delta_signature(writer, input)
-    if operation == GEMINI_STREAM_COMPLETED_TOOL_CALL_ITEM:
-        return gemini_put_stream_completed_tool_call_item(writer, input)
     return False
 
 

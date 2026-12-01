@@ -51,3 +51,29 @@ pub(crate) fn split_flat_namespace(name: &str) -> Option<(&str, &str)> {
     let namespace_end = prefix.len() + namespace.len();
     Some((&name[..namespace_end], local))
 }
+
+/// Gemini response names accept overlapping separators and search earlier pairs
+/// when the final pair has a blank side. Chat request names use their own rule.
+#[cfg(feature = "mojo-rich")]
+pub(crate) fn split_gemini_namespace(name: &str) -> Option<(&str, &str)> {
+    for (index, pair) in name.as_bytes().windows(2).enumerate().rev() {
+        if pair == b"--" {
+            let (namespace, local) = (&name[..index], &name[index + 2..]);
+            if !namespace.trim().is_empty() && !local.trim().is_empty() {
+                return Some((namespace, local));
+            }
+        }
+    }
+
+    let prefix = "mcp__";
+    let suffix = name.strip_prefix(prefix)?;
+    for (index, pair) in suffix.as_bytes().windows(2).enumerate().rev() {
+        if pair == b"__" {
+            let local = &suffix[index + 2..];
+            if !local.trim().is_empty() {
+                return Some((&name[..prefix.len() + index], local));
+            }
+        }
+    }
+    None
+}

@@ -20,6 +20,8 @@ mod shapes;
 mod status;
 #[path = "gemini_response/stream_ids.rs"]
 mod stream_ids;
+#[path = "gemini_response/tool_calls.rs"]
+mod tool_calls;
 pub use chat_assistant::{
     GEMINI_CHAT_ASSISTANT_MAX_INPUT_BYTES, GeminiChatAssistantResponseOperation,
     gemini_chat_assistant_response_kernel,
@@ -47,15 +49,10 @@ pub enum GeminiResponseKernelOperation {
     MessageItem = 15,
     OutputMessageItem = 16,
     ResponseValue = 17,
-    FunctionCallItem = 18,
-    RawFunctionCallItem = 19,
-    AddedFunctionCallItem = 20,
     ChatFunctionCallItem = 21,
     BufferedResponse = 26,
     StreamAssistantMessage = 29,
     StreamOutputItems = 30,
-    ToolSearchCallItem = 31,
-    CustomToolCallItem = 32,
     FinishReasonFailure = 33,
     FinishReasonIncomplete = 34,
     PromptFeedbackFailure = 35,
@@ -331,7 +328,12 @@ pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Ve
         BufferedResponse => Some(containers::write_buffered),
         StreamAssistantMessage => Some(containers::write_stream_assistant),
         StreamOutputItems => Some(containers::write_stream_output_items),
-        _ => None,
+        StreamAddedToolCallItem => Some(tool_calls::write_added),
+        StreamCompletedToolCallItem => Some(tool_calls::write_completed),
+        ChatFunctionCallItem => Some(tool_calls::write_chat_call),
+        StreamToolCall => Some(tool_calls::write_stream_call),
+        StreamFunctionCallDelta => Some(tool_calls::write_function_delta),
+        StreamEventTransform | FunctionCallArgumentsDeltaWithThoughtSignature => None,
     };
     if let Some(write) = native {
         let input_bytes = gemini_kernel_input_bytes(&input)?;

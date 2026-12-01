@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use crate::MojoError;
 use crate::json_scan::output::JsonOutput;
 
-use super::{GeminiResponseKernelInput, GeminiResponseKernelOperation};
+use super::{GeminiResponseKernelInput, GeminiResponseKernelOperation, tool_calls};
 
 pub(super) fn write_uuid(
     output: &mut JsonOutput,
@@ -39,15 +39,24 @@ pub(super) fn write_fallback_id(
         GeminiResponseKernelOperation::StreamFallbackResponseId => {
             output.append(br#""resp_gemini_"#)?;
             output.unsigned(input.sequence_number)?;
+            output.append(b"\"")
         }
         GeminiResponseKernelOperation::StreamFallbackToolCallId => {
-            output.append(br#""call_gemini_"#)?;
-            output.unsigned(input.sequence_number)?;
-            output.append(b"_")?;
-            output.unsigned(input.summary_index)?;
+            write_tool_call_id(output, input.sequence_number, input.summary_index)
         }
-        _ => return Err(MojoError::InvalidInput),
+        _ => Err(MojoError::InvalidInput),
     }
+}
+
+pub(super) fn write_tool_call_id(
+    output: &mut JsonOutput,
+    request_id: u64,
+    item_index: u64,
+) -> Result<(), MojoError> {
+    output.append(br#""call_gemini_"#)?;
+    output.unsigned(request_id)?;
+    output.append(b"_")?;
+    output.unsigned(item_index)?;
     output.append(b"\"")
 }
 
@@ -55,11 +64,9 @@ pub(super) fn write_arguments_delta_policy(
     output: &mut JsonOutput,
     input: GeminiResponseKernelInput<'_>,
 ) -> Result<(), MojoError> {
-    output.append(
-        if matches!(input.name, Some("tool_search" | "apply_patch")) {
-            b"false"
-        } else {
-            b"true"
-        },
-    )
+    output.append(if tool_calls::is_special_tool(input.name) {
+        b"false"
+    } else {
+        b"true"
+    })
 }

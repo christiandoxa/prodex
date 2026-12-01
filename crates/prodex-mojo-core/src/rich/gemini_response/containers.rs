@@ -11,7 +11,7 @@ fn append_array_items(output: &mut JsonOutput, array: &str) -> Result<(), MojoEr
     output.append(items.as_bytes())
 }
 
-fn write_message(
+pub(super) fn write_message(
     output: &mut JsonOutput,
     text: Option<&str>,
     content: &str,

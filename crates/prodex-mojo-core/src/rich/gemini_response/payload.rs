@@ -30,7 +30,10 @@ pub(super) fn first_candidate(candidates: &str) -> Option<&str> {
     array_entries(candidates, 0).ok()?.next()?.ok()
 }
 
-fn fields<'a, const N: usize>(object: &'a str, names: [&str; N]) -> [Option<&'a str>; N] {
+pub(super) fn fields<'a, const N: usize>(
+    object: &'a str,
+    names: [&str; N],
+) -> [Option<&'a str>; N] {
     let mut selected = [None; N];
     let Ok(members) = object_members(object, 0) else {
         return selected;
