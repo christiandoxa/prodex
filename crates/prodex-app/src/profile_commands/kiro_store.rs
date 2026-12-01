@@ -4,7 +4,6 @@ use super::{
 };
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, FixedOffset};
-use prodex_mojo_core::kiro_import_policy::{KiroAuthStoreAction, kiro_auth_store_action};
 use prodex_mojo_core::profile_identity::is_trimmed_nonempty;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::Value;
@@ -61,24 +60,13 @@ pub(crate) fn prepare_kiro_cli_data_dir(codex_home: &Path) -> Result<(PathBuf, K
             (Some(_), None) => true,
             _ => false,
         };
-        match kiro_auth_store_action(
-            incoming_expiry.is_some(),
-            true,
-            stored_expiry.is_some(),
-            incoming_is_newer,
-        )
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro auth-store decision failed: {error:?}"))?
-        {
-            KiroAuthStoreAction::UseIncoming => {
-                if secret.auth_json != stored_auth {
-                    write_kiro_cli_data_dir(&data_dir, &secret)?;
-                }
-            }
-            KiroAuthStoreAction::UseStored if secret.auth_json != stored_auth => {
+        if secret.auth_json != stored_auth {
+            if incoming_is_newer {
+                write_kiro_cli_data_dir(&data_dir, &secret)?;
+            } else {
                 secret.auth_json = stored_auth;
                 write_kiro_auth_secret(codex_home, &secret)?;
             }
-            KiroAuthStoreAction::UseStored => {}
         }
     } else {
         write_kiro_cli_data_dir(&data_dir, &secret)?;

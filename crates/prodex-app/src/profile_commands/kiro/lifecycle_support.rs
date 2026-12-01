@@ -18,10 +18,6 @@ use crate::{
     managed_profile_home_path, prepare_managed_codex_home, prepare_profile_codex_home,
 };
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::kiro_import_policy::{
-    KiroAuthKeySource, KiroAuthKind, KiroImportAction, KiroImportActionError, kiro_auth_key_source,
-    kiro_auth_kind, kiro_import_action, kiro_profile_match,
-};
 use prodex_mojo_core::profile_identity::{
     ProfileNameValidation, first_present_identity_source, is_trimmed_nonempty,
     optional_nonempty_trimmed_casefold_equal, profile_name_candidate, profile_name_from_email,
@@ -100,98 +96,68 @@ fn find_kiro_profile_by_identity(
     state: &AppState,
     context: &KiroImportContext,
 ) -> Result<Option<String>> {
-    let mut names = Vec::with_capacity(state.profiles.len());
-    let mut matches = Vec::with_capacity(state.profiles.len());
+    if state.profiles.len() > 65_536 {
+        bail!("Kiro identity matching supports at most 65536 profiles");
+    }
+    let mut matched = None;
     for (name, profile) in &state.profiles {
-        names.push(name);
-        let flags = match &profile.provider {
-            ProfileProvider::Kiro {
-                auth_key,
-                profile_arn,
-                profile_name,
-                ..
-            } => {
-                let auth_key_matches =
-                    trimmed_equal(auth_key, &context.auth_key).map_err(|error| {
-                        anyhow::anyhow!("Mojo Kiro auth-key match failed: {error:?}")
-                    })?;
-                let profile_arn_matches = optional_nonempty_trimmed_casefold_equal(
-                    profile_arn.as_deref(),
-                    context.profile_arn.as_deref(),
-                )
-                .map_err(|error| anyhow::anyhow!("Mojo Kiro ARN match failed: {error:?}"))?;
-                let profile_name_matches = optional_nonempty_trimmed_casefold_equal(
-                    profile_name.as_deref(),
-                    context.profile_name.as_deref(),
-                )
-                .map_err(|error| {
-                    anyhow::anyhow!("Mojo Kiro profile-name match failed: {error:?}")
-                })?;
-                i64::from(auth_key_matches)
-                    | (i64::from(profile_arn_matches) << 1)
-                    | (i64::from(profile_name_matches) << 2)
-            }
-            ProfileProvider::Openai
-            | ProfileProvider::Gemini { .. }
-            | ProfileProvider::Anthropic { .. }
-            | ProfileProvider::Copilot { .. }
-            | ProfileProvider::Agy { .. } => 0,
+        let ProfileProvider::Kiro {
+            auth_key,
+            profile_arn,
+            profile_name,
+            ..
+        } = &profile.provider
+        else {
+            continue;
         };
-        matches.push(flags);
+        let auth_key_matches = trimmed_equal(auth_key, &context.auth_key)
+            .map_err(|error| anyhow::anyhow!("Mojo Kiro auth-key match failed: {error:?}"))?;
+        let profile_arn_matches = optional_nonempty_trimmed_casefold_equal(
+            profile_arn.as_deref(),
+            context.profile_arn.as_deref(),
+        )
+        .map_err(|error| anyhow::anyhow!("Mojo Kiro ARN match failed: {error:?}"))?;
+        let profile_name_matches = optional_nonempty_trimmed_casefold_equal(
+            profile_name.as_deref(),
+            context.profile_name.as_deref(),
+        )
+        .map_err(|error| anyhow::anyhow!("Mojo Kiro profile-name match failed: {error:?}"))?;
+        if auth_key_matches && profile_arn_matches && profile_name_matches {
+            matched.get_or_insert(name);
+        }
     }
-    let index = kiro_profile_match(&matches)
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro identity match failed: {error:?}"))?;
-    Ok(index.and_then(|index| names.get(index).map(|name| (*name).clone())))
+    Ok(matched.cloned())
 }
 
-#[cfg(test)]
-fn validate_existing_kiro_import_name(
-    existing_name: &str,
-    requested_name: Option<&str>,
-) -> Result<()> {
-    let (present, valid, matches) = kiro_requested_name_facts(existing_name, requested_name)?;
-    match kiro_import_action(true, present, valid, matches) {
-        Ok(KiroImportAction::Update) => Ok(()),
-        Err(KiroImportActionError::InvalidRequestedName) => {
-            bail!("invalid Kiro profile name")
-        }
-        Err(KiroImportActionError::ExistingNameMismatch) => {
-            bail!(
-                "Kiro identity is already imported as profile '{}'",
-                existing_name
-            )
-        }
-        Err(KiroImportActionError::Mojo(error)) => {
-            Err(anyhow::anyhow!("Mojo Kiro import action failed: {error:?}"))
-        }
-        Ok(KiroImportAction::Create) => Err(anyhow::anyhow!(
-            "Mojo returned create for an existing Kiro identity"
-        )),
-    }
-}
-
-fn kiro_requested_name_facts(
-    existing_name: &str,
-    requested_name: Option<&str>,
-) -> Result<(bool, bool, bool)> {
+fn validate_kiro_import_name<'a>(
+    existing_name: Option<&str>,
+    requested_name: Option<&'a str>,
+) -> Result<Option<&'a str>> {
     let Some(requested_name) = requested_name else {
-        return Ok((false, true, true));
+        return Ok(None);
     };
     let present = is_trimmed_nonempty(requested_name)
         .map_err(|error| anyhow::anyhow!("Mojo Kiro profile-name presence failed: {error:?}"))?;
     if !present {
-        return Ok((false, true, true));
+        return Ok(None);
     }
     let requested_name = requested_name.trim();
-    let valid = matches!(
-        validate_profile_name(requested_name).map_err(|error| anyhow::anyhow!(
-            "Mojo Kiro profile-name validation failed: {error:?}"
-        ))?,
-        ProfileNameValidation::Valid
-    );
-    let matches = trimmed_equal(requested_name, existing_name)
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro profile-name comparison failed: {error:?}"))?;
-    Ok((true, valid, matches))
+    let valid = validate_profile_name(requested_name)
+        .map_err(|error| anyhow::anyhow!("Mojo Kiro profile-name validation failed: {error:?}"))?;
+    if valid != ProfileNameValidation::Valid {
+        bail!("Kiro profile name is invalid");
+    }
+    if let Some(existing_name) = existing_name
+        && !trimmed_equal(requested_name, existing_name).map_err(|error| {
+            anyhow::anyhow!("Mojo Kiro profile-name comparison failed: {error:?}")
+        })?
+    {
+        bail!(
+            "Kiro identity is already imported as profile '{}'",
+            existing_name
+        );
+    }
+    Ok(Some(requested_name))
 }
 
 fn resolve_kiro_import_context() -> Result<KiroImportContext> {
@@ -232,8 +198,12 @@ fn resolve_kiro_import_context() -> Result<KiroImportContext> {
         })?,
         None => false,
     };
-    let auth_kind = kiro_auth_kind(auth_source, start_url.is_some(), start_url_is_builder)
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro auth-kind classification failed: {error:?}"))?;
+    let auth_kind = match auth_source {
+        Some(KiroAuthKeySource::Social) => "social",
+        Some(KiroAuthKeySource::ExternalIdp) => "external-idp",
+        _ if start_url.is_some() && !start_url_is_builder => "identity-center",
+        _ => "builder-id",
+    };
     let whoami_email = whoami.as_ref().map(parse_kiro_email).transpose()?.flatten();
     let profile_email = profile.as_ref().and_then(|profile| profile.user_id.clone());
     let email = first_kiro_value([
@@ -243,13 +213,7 @@ fn resolve_kiro_import_context() -> Result<KiroImportContext> {
 
     Ok(KiroImportContext {
         auth_key,
-        auth_kind: match auth_kind {
-            KiroAuthKind::Social => "social",
-            KiroAuthKind::ExternalIdp => "external-idp",
-            KiroAuthKind::IdentityCenter => "identity-center",
-            KiroAuthKind::BuilderId => "builder-id",
-        }
-        .to_string(),
+        auth_kind: auth_kind.to_owned(),
         raw_auth_json: raw_token,
         email,
         profile_arn: profile.as_ref().map(|profile| profile.arn.clone()),
@@ -275,6 +239,13 @@ fn first_kiro_value(values: [Option<String>; 2]) -> Result<Option<String>> {
     Ok(index.and_then(|index| values.into_iter().nth(index).flatten()))
 }
 
+#[derive(Clone, Copy)]
+enum KiroAuthKeySource {
+    Social,
+    ExternalIdp,
+    OtherPriority,
+}
+
 fn read_kiro_auth_token(
     connection: &Connection,
 ) -> Result<(String, String, Option<KiroAuthKeySource>)> {
@@ -292,21 +263,20 @@ fn read_kiro_auth_token(
                 (!value.is_empty()).then_some(value)
             });
     }
-    let source = kiro_auth_key_source(values.each_ref().map(Option::is_some))
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro auth-key precedence failed: {error:?}"))?;
-    if let Some(source) = source {
-        let index = match source {
-            KiroAuthKeySource::Social => 0,
-            KiroAuthKeySource::ExternalIdp => 1,
-            KiroAuthKeySource::OtherPriority => 2,
-        };
-        let value = values[index]
-            .take()
-            .context("Mojo selected a missing Kiro credential")?;
+    if let Some((index, value)) = values
+        .into_iter()
+        .enumerate()
+        .find_map(|(index, value)| value.map(|value| (index, value)))
+    {
+        let sources = [
+            KiroAuthKeySource::Social,
+            KiroAuthKeySource::ExternalIdp,
+            KiroAuthKeySource::OtherPriority,
+        ];
         return Ok((
-            KIRO_AUTH_KEY_PRIORITY[index].to_string(),
+            KIRO_AUTH_KEY_PRIORITY[index].to_owned(),
             value,
-            Some(source),
+            Some(sources[index]),
         ));
     }
 
@@ -401,108 +371,71 @@ pub(crate) fn handle_import_kiro_profile(args: &ImportProfileArgs) -> Result<()>
     let _lock = acquire_profile_lifecycle_lock(&paths)?;
     let (mut state, _) = load_profile_state_with_profile_recovery_locked(&paths, true)?;
     let existing_name = find_kiro_profile_by_identity(&state, &context)?;
-    let requested_facts = kiro_requested_name_facts(
-        existing_name.as_deref().unwrap_or_default(),
-        args.name.as_deref(),
-    )?;
-    let action = kiro_import_action(
-        existing_name.is_some(),
-        requested_facts.0,
-        requested_facts.1,
-        requested_facts.2,
-    )
-    .map_err(|error| match error {
-        KiroImportActionError::InvalidRequestedName => {
-            anyhow::anyhow!("Kiro profile name is invalid")
-        }
-        KiroImportActionError::ExistingNameMismatch => anyhow::anyhow!(
-            "Kiro identity is already imported as profile '{}'",
-            existing_name.as_deref().unwrap_or_default()
-        ),
-        KiroImportActionError::Mojo(error) => {
-            anyhow::anyhow!("Mojo Kiro import action failed: {error:?}")
-        }
-    })?;
-    let profile_name = match action {
-        KiroImportAction::Update => {
-            let existing_name = existing_name
-                .as_deref()
-                .context("Mojo selected Kiro update without a matching profile")?;
-            let activate = should_activate_profile(state.active_profile.is_some(), args.activate)
-                .map_err(|error| {
-                anyhow::anyhow!("Mojo Kiro activation decision failed: {error:?}")
-            })?;
-            let profile = state
-                .profiles
-                .get(existing_name)
-                .with_context(|| format!("profile '{}' is missing", existing_name))?;
-            let desired_profile = ProfileEntry {
-                email: context.email.clone(),
-                provider: provider.clone(),
-                ..profile.clone()
-            };
-            let profile_home = profile.codex_home.clone();
-            let (lifecycle_path, auth_journal_path) = prepare_existing_profile_lifecycle(
-                &paths,
-                "import",
-                &state,
-                existing_name,
-                &desired_profile,
-                if activate {
-                    Some(existing_name.to_string())
-                } else {
-                    state.active_profile.clone()
-                },
-                ProfileAuthUpdate {
-                    next_auth_json: None,
-                    next_provider_json: Some(serde_json::to_string(&desired_profile.provider)?),
-                    next_secret_files: vec![
-                        prodex_profile_export::ImportedExistingProfileFileUpdate {
-                            path: KIRO_CREDENTIALS_FILE.to_string(),
-                            text: Some(serde_json::to_string_pretty(&auth_secret)?),
-                        },
-                    ],
-                    previous_secret_file_paths: &[KIRO_CREDENTIALS_FILE],
-                    temporary_home: None,
-                },
-            )?;
-            prepare_profile_codex_home(&paths, profile)?;
-            write_kiro_auth_secret(&profile_home, &auth_secret)?;
-            let profile = state
-                .profiles
-                .get_mut(existing_name)
-                .with_context(|| format!("profile '{}' is missing", existing_name))?;
-            *profile = desired_profile;
+    let requested_name = validate_kiro_import_name(existing_name.as_deref(), args.name.as_deref())?;
+    if let Some(existing_name) = existing_name.as_deref() {
+        let activate = should_activate_profile(state.active_profile.is_some(), args.activate)
+            .map_err(|error| anyhow::anyhow!("Mojo Kiro activation decision failed: {error:?}"))?;
+        let profile = state
+            .profiles
+            .get(existing_name)
+            .with_context(|| format!("profile '{}' is missing", existing_name))?;
+        let desired_profile = ProfileEntry {
+            email: context.email.clone(),
+            provider: provider.clone(),
+            ..profile.clone()
+        };
+        let profile_home = profile.codex_home.clone();
+        let (lifecycle_path, auth_journal_path) = prepare_existing_profile_lifecycle(
+            &paths,
+            "import",
+            &state,
+            existing_name,
+            &desired_profile,
             if activate {
-                activate_profile(&mut state, existing_name);
-            }
-            state.save(&paths)?;
-            let model_catalog_refreshed =
-                write_kiro_model_catalog_snapshot(&profile_home, &auth_secret).is_ok();
-            cleanup_profile_lifecycle_and_auth_journal(&lifecycle_path, &auth_journal_path)?;
-            render_kiro_import_result(
-                &state,
-                existing_name,
-                &context,
-                true,
-                model_catalog_refreshed,
-            )?;
-            audit_kiro_import(&state, existing_name, &context, true)?;
-            return Ok(());
+                Some(existing_name.to_string())
+            } else {
+                state.active_profile.clone()
+            },
+            ProfileAuthUpdate {
+                next_auth_json: None,
+                next_provider_json: Some(serde_json::to_string(&desired_profile.provider)?),
+                next_secret_files: vec![prodex_profile_export::ImportedExistingProfileFileUpdate {
+                    path: KIRO_CREDENTIALS_FILE.to_string(),
+                    text: Some(serde_json::to_string_pretty(&auth_secret)?),
+                }],
+                previous_secret_file_paths: &[KIRO_CREDENTIALS_FILE],
+                temporary_home: None,
+            },
+        )?;
+        prepare_profile_codex_home(&paths, profile)?;
+        write_kiro_auth_secret(&profile_home, &auth_secret)?;
+        let profile = state
+            .profiles
+            .get_mut(existing_name)
+            .with_context(|| format!("profile '{}' is missing", existing_name))?;
+        *profile = desired_profile;
+        if activate {
+            activate_profile(&mut state, existing_name);
         }
-        KiroImportAction::Create => {
-            let requested = args
-                .name
-                .as_deref()
-                .filter(|_| requested_facts.0)
-                .map(str::trim);
-            match requested {
-                Some(name) => name.to_string(),
-                None => default_kiro_profile_name(&paths, &state, &context)?,
-            }
-        }
-    };
+        state.save(&paths)?;
+        let model_catalog_refreshed =
+            write_kiro_model_catalog_snapshot(&profile_home, &auth_secret).is_ok();
+        cleanup_profile_lifecycle_and_auth_journal(&lifecycle_path, &auth_journal_path)?;
+        render_kiro_import_result(
+            &state,
+            existing_name,
+            &context,
+            true,
+            model_catalog_refreshed,
+        )?;
+        audit_kiro_import(&state, existing_name, &context, true)?;
+        return Ok(());
+    }
 
+    let profile_name = match requested_name {
+        Some(name) => name.to_owned(),
+        None => default_kiro_profile_name(&paths, &state, &context)?,
+    };
     let activate = should_activate_profile(state.active_profile.is_some(), args.activate)
         .map_err(|error| anyhow::anyhow!("Mojo Kiro activation decision failed: {error:?}"))?;
     let codex_home = managed_profile_home_path(&paths, &profile_name)?;
@@ -571,7 +504,7 @@ mod tests {
 
     #[test]
     fn kiro_import_rejects_a_different_name_for_an_existing_identity() {
-        let error = validate_existing_kiro_import_name("kiro-main", Some("kiro-alt"))
+        let error = validate_kiro_import_name(Some("kiro-main"), Some("kiro-alt"))
             .expect_err("a differing requested name must not be ignored");
 
         assert!(
@@ -579,16 +512,16 @@ mod tests {
                 .to_string()
                 .contains("already imported as profile 'kiro-main'")
         );
-        assert!(validate_existing_kiro_import_name("kiro-main", Some("kiro-main")).is_ok());
+        assert!(validate_kiro_import_name(Some("kiro-main"), Some("kiro-main")).is_ok());
     }
 
     #[test]
-    fn kiro_import_new_identity_selects_create_action_for_a_valid_name() {
-        let facts = kiro_requested_name_facts("", Some("kiro-new")).unwrap();
+    fn kiro_import_new_identity_validates_the_requested_name() {
         assert_eq!(
-            kiro_import_action(false, facts.0, facts.1, facts.2).unwrap(),
-            KiroImportAction::Create
+            validate_kiro_import_name(None, Some("  kiro-new ")).unwrap(),
+            Some("kiro-new")
         );
+        assert!(validate_kiro_import_name(None, Some("../kiro")).is_err());
     }
 
     #[test]

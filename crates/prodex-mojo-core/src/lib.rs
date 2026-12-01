@@ -146,8 +146,6 @@ pub mod info_render;
 #[cfg(any(feature = "mojo-runtime", feature = "mojo-provider-constraints"))]
 mod json_scan;
 #[cfg(feature = "mojo-runtime")]
-pub mod kiro_import_policy;
-#[cfg(feature = "mojo-runtime")]
 pub mod live_log_record;
 #[cfg(feature = "mojo-rich")]
 pub mod log;
