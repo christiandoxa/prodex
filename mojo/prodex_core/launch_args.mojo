@@ -17,16 +17,6 @@ comptime LAUNCH_ARGS_ABI_VERSION: Int64 = 1
 comptime LAUNCH_SCAN_SUPER_OVERRIDES: Int64 = 10
 comptime LAUNCH_FIND_SUPER_EXPOSE_ALIAS: Int64 = 11
 comptime LAUNCH_LOGIN_POLICY: Int64 = 12
-comptime LAUNCH_CLI_DEFAULT_RUN: Int64 = 13
-comptime LAUNCH_SUPER_COMPAT_ALIAS: Int64 = 16
-comptime LAUNCH_SUPER_LITERAL_BOUNDARY: Int64 = 17
-comptime LAUNCH_SUPER_POSITIONED_ALIAS: Int64 = 18
-comptime LAUNCH_CODEX_COMMAND_SERVER: Int64 = 19
-
-comptime SUPER_ALIAS_NONE: Int64 = 0
-comptime SUPER_ALIAS_GEMINI: Int64 = 1
-comptime SUPER_ALIAS_DEEPSEEK: Int64 = 2
-
 comptime LOGIN_METHOD_CHATGPT: Int64 = 0
 comptime LOGIN_METHOD_DEVICE_CODE: Int64 = 1
 comptime LOGIN_METHOD_API_KEY: Int64 = 2
@@ -265,120 +255,6 @@ def launch_find_super_expose_alias(arguments: UInt64, count: Int64) -> Int64:
     return -1
 
 
-def launch_cli_command_is_prodex(arg: LaunchArgView) -> Bool:
-    return (
-        launch_is["-h"](arg)
-        or launch_is["--help"](arg)
-        or launch_is["-V"](arg)
-        or launch_is["--version"](arg)
-        or launch_is["profile"](arg)
-        or launch_is["use"](arg)
-        or launch_is["current"](arg)
-        or launch_is["info"](arg)
-        or launch_is["status"](arg)
-        or launch_is["log"](arg)
-        or launch_is["session"](arg)
-        or launch_is["doctor"](arg)
-        or launch_is["login"](arg)
-        or launch_is["logout"](arg)
-        or launch_is["update"](arg)
-        or launch_is["quota"](arg)
-        or launch_is["redeem"](arg)
-        or launch_is["ping"](arg)
-        or launch_is["run"](arg)
-        or launch_is["super"](arg)
-        or launch_is["s"](arg)
-        or launch_is["gateway"](arg)
-        or launch_is["gui"](arg)
-        or launch_is["dashboard"](arg)
-        or launch_is["claude"](arg)
-        or launch_is["help"](arg)
-        or launch_is["__super-expose"](arg)
-        or launch_is["__runtime-broker"](arg)
-        or launch_is["__mcp-jsonl-bridge"](arg)
-        or launch_is["__sub-agent-exec"](arg)
-    )
-
-
-def launch_cli_default_run_policy(
-    arguments: UInt64,
-    count: Int64,
-    metadata: Pointer[mut=True, Int64, _],
-):
-    var should_default = True
-    if count > 1:
-        var command = launch_arg(arguments, 1)
-        if command.valid_utf8 == 1:
-            should_default = not launch_cli_command_is_prodex(command)
-    metadata[unsafe_offset=0] = Int64(should_default)
-
-
-def launch_super_compat_alias_policy(
-    arguments: UInt64,
-    count: Int64,
-    metadata: Pointer[mut=True, Int64, _],
-):
-    var alias = SUPER_ALIAS_NONE
-    if count >= 3:
-        var command = launch_arg(arguments, 1)
-        if launch_is["super"](command) or launch_is["s"](command):
-            var provider = launch_arg(arguments, 2)
-            if launch_is["gemini"](provider):
-                alias = SUPER_ALIAS_GEMINI
-            elif launch_is["deepseek"](provider):
-                alias = SUPER_ALIAS_DEEPSEEK
-    metadata[unsafe_offset=0] = alias
-
-
-def launch_super_literal_boundary_policy(
-    arguments: UInt64,
-    count: Int64,
-    metadata: Pointer[mut=True, Int64, _],
-):
-    var boundary: Int64 = -1
-    if count >= 3:
-        var command = launch_arg(arguments, 1)
-        if launch_is["super"](command) or launch_is["s"](command):
-            for index in range(2, Int(count)):
-                if launch_is["--"](launch_arg(arguments, Int64(index))):
-                    boundary = Int64(index)
-                    break
-    metadata[unsafe_offset=0] = boundary
-
-
-def launch_super_positioned_alias_policy(
-    arguments: UInt64,
-    count: Int64,
-    provider_present: Bool,
-    url_present: Bool,
-    metadata: Pointer[mut=True, Int64, _],
-):
-    var alias = SUPER_ALIAS_NONE
-    if count == 1 and not provider_present and not url_present:
-        var value = launch_arg(arguments, 0)
-        if launch_is["gemini"](value):
-            alias = SUPER_ALIAS_GEMINI
-        elif launch_is["deepseek"](value):
-            alias = SUPER_ALIAS_DEEPSEEK
-    metadata[unsafe_offset=0] = alias
-
-
-def launch_codex_command_server_policy(
-    arguments: UInt64,
-    count: Int64,
-    metadata: Pointer[mut=True, Int64, _],
-):
-    var is_server = False
-    if count > 0:
-        var command = launch_arg(arguments, 0)
-        is_server = (
-            launch_is["mcp-server"](command)
-            or launch_is["app-server"](command)
-            or launch_is["exec-server"](command)
-        )
-    metadata[unsafe_offset=0] = Int64(is_server)
-
-
 def launch_login_policy(
     arguments: UInt64,
     count: Int64,
@@ -457,11 +333,9 @@ def prodex_mojo_launch_args_v1(
     # Lengths are bounded by caller-owned storage and signed address arithmetic.
     if (
         operation < LAUNCH_SCAN_SUPER_OVERRIDES
-        or operation > LAUNCH_CODEX_COMMAND_SERVER
-        or operation == 14
-        or operation == 15
+        or operation > LAUNCH_LOGIN_POLICY
         or full_access < 0
-        or full_access > Int64(3 if operation == LAUNCH_SUPER_POSITIONED_ALIAS else 1)
+        or full_access > 1
         or count < 0
         or count > 0x7FFFFFFFFFFFFFFF // 24 - 3
         or (count > 0 and arguments == 0)
@@ -491,29 +365,6 @@ def prodex_mojo_launch_args_v1(
         return 0
     if operation == LAUNCH_LOGIN_POLICY:
         launch_login_policy(arguments, count, metadata)
-        return 0
-    if operation == LAUNCH_CLI_DEFAULT_RUN:
-        launch_cli_default_run_policy(arguments, count, metadata)
-        return 0
-    if operation == LAUNCH_SUPER_COMPAT_ALIAS:
-        launch_super_compat_alias_policy(arguments, count, metadata)
-        return 0
-    if operation == LAUNCH_SUPER_LITERAL_BOUNDARY:
-        launch_super_literal_boundary_policy(arguments, count, metadata)
-        return 0
-    if operation == LAUNCH_SUPER_POSITIONED_ALIAS:
-        if full_access > 3 or count > 1:
-            return 1
-        launch_super_positioned_alias_policy(
-            arguments,
-            count,
-            (full_access & 1) != 0,
-            (full_access & 2) != 0,
-            metadata,
-        )
-        return 0
-    if operation == LAUNCH_CODEX_COMMAND_SERVER:
-        launch_codex_command_server_policy(arguments, count, metadata)
         return 0
     if (
         capacity < count + 3

@@ -11,11 +11,9 @@ pub use runtime_feature_plan::{
 mod menu_policy;
 pub use menu_policy::{
     LoginArgumentMethod, LoginArgumentPlan, SuperPromptChoiceKey, SuperPromptLabelKind,
-    SuperPromptTextAction, SuperPromptTextKey, SuperProviderAlias, codex_command_server_subcommand,
-    default_cli_invocation_to_run, login_argument_plan, login_menu_key_plan, login_menu_layout,
-    login_menu_window_offset, positioned_super_provider_alias, super_choice_initial_index,
-    super_choice_key_plan, super_choice_visible_range, super_compat_provider_alias,
-    super_literal_boundary, super_prompt_choice_event_plan, super_prompt_choice_index,
+    SuperPromptTextAction, SuperPromptTextKey, login_argument_plan, login_menu_key_plan,
+    login_menu_layout, login_menu_window_offset, super_choice_initial_index, super_choice_key_plan,
+    super_choice_visible_range, super_prompt_choice_event_plan, super_prompt_choice_index,
     super_prompt_format_label, super_prompt_text_event_plan, super_prompt_text_prefix_length,
     super_prompt_value_index,
 };
@@ -36,11 +34,6 @@ const METADATA_WORDS: usize = 11;
 const SCAN_SUPER_OVERRIDES: i64 = 10;
 const FIND_SUPER_EXPOSE_ALIAS: i64 = 11;
 const LOGIN_POLICY: i64 = 12;
-const CLI_DEFAULT_RUN: i64 = 13;
-pub(super) const SUPER_COMPAT_ALIAS: i64 = 16;
-pub(super) const SUPER_LITERAL_BOUNDARY: i64 = 17;
-pub(super) const SUPER_POSITIONED_ALIAS: i64 = 18;
-pub(super) const CODEX_COMMAND_SERVER: i64 = 19;
 
 /// Stable tag for a Prodex-owned override found in the Codex argument tail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

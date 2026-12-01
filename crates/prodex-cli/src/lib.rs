@@ -176,14 +176,14 @@ where
 {
     let raw_args = args.into_iter().map(Into::into).collect::<Vec<_>>();
     let raw_args = reassemble_super_expose_alias(&raw_args)?;
-    let raw_args = rewrite_super_compat_args(&raw_args);
+    let raw_args = rewrite_super_compat_args(raw_args);
     let parse_args = if should_default_cli_invocation_to_run(&raw_args) {
         rewrite_cli_args_as_run(&raw_args)
     } else {
         raw_args
     };
     let command = Cli::try_parse_from(parse_args.clone())?.command;
-    let mut command = rewrite_positioned_super_alias(&parse_args, command)?;
+    let mut command = rewrite_positioned_super_alias(&parse_args, command);
     restore_super_literal_boundary(&parse_args, &mut command);
     if let Commands::Quota(args) = &mut command
         && !args.all
@@ -222,46 +222,42 @@ fn reassemble_super_expose_alias(args: &[OsString]) -> Result<Vec<OsString>, cla
     Ok(rewritten)
 }
 
-fn rewrite_positioned_super_alias(
-    args: &[OsString],
-    command: Commands,
-) -> std::result::Result<Commands, clap::Error> {
-    if super_literal_boundary(args).is_some() {
-        return Ok(command);
+fn rewrite_positioned_super_alias(args: &[OsString], mut command: Commands) -> Commands {
+    if super_literal_boundary(args).is_none()
+        && let Commands::Super(super_args) = &mut command
+        && super_args.provider.is_none()
+        && super_args.url.is_none()
+        && let Some(provider) = super_provider_alias(super_args.codex_args.first())
+    {
+        super_args.provider = Some(provider);
+        super_args.codex_args.remove(0);
     }
-    let Commands::Super(mut super_args) = command else {
-        return Ok(command);
-    };
-    let Some(alias) = super_args.codex_args.first().and_then(|arg| arg.to_str()) else {
-        return Ok(Commands::Super(super_args));
-    };
+    command
+}
 
-    let alias = prodex_mojo_core::launch::positioned_super_provider_alias(
-        Some(alias),
-        super_args.provider.is_some(),
-        super_args.url.is_some(),
-    )
-    .expect("Mojo positioned Super provider-alias policy returned invalid output");
-
-    match alias {
-        Some(prodex_mojo_core::launch::SuperProviderAlias::Gemini) => {
-            super_args.provider = Some(SuperExternalProvider::Gemini);
-            super_args.codex_args.remove(0);
-            Ok(Commands::Super(super_args))
-        }
-        Some(prodex_mojo_core::launch::SuperProviderAlias::DeepSeek) => {
-            super_args.provider = Some(SuperExternalProvider::DeepSeek);
-            super_args.codex_args.remove(0);
-            Ok(Commands::Super(super_args))
-        }
-        _ => Ok(Commands::Super(super_args)),
+fn super_provider_alias(argument: Option<&OsString>) -> Option<SuperExternalProvider> {
+    match argument.and_then(|arg| arg.to_str()) {
+        Some("gemini") => Some(SuperExternalProvider::Gemini),
+        Some("deepseek") => Some(SuperExternalProvider::DeepSeek),
+        _ => None,
     }
 }
 
+fn is_super_invocation(args: &[OsString]) -> bool {
+    matches!(
+        args.get(1).and_then(|arg| arg.to_str()),
+        Some("super" | "s")
+    )
+}
+
 fn super_literal_boundary(args: &[OsString]) -> Option<usize> {
-    let argument_views = args.iter().map(|arg| arg.to_str()).collect::<Vec<_>>();
-    prodex_mojo_core::launch::super_literal_boundary(&argument_views)
-        .expect("Mojo Super literal-boundary policy returned invalid output")
+    if !is_super_invocation(args) {
+        return None;
+    }
+    args.iter()
+        .enumerate()
+        .skip(2)
+        .find_map(|(index, arg)| (arg == "--").then_some(index))
 }
 
 fn restore_super_literal_boundary(args: &[OsString], command: &mut Commands) {
@@ -284,42 +280,55 @@ fn restore_super_literal_boundary(args: &[OsString], command: &mut Commands) {
     }
 }
 
-fn rewrite_super_compat_args(args: &[OsString]) -> Vec<OsString> {
-    let argument_views = args.iter().map(|arg| arg.to_str()).collect::<Vec<_>>();
-    let provider = prodex_mojo_core::launch::super_compat_provider_alias(&argument_views)
-        .expect("Mojo Super compatibility-alias policy returned invalid output");
-    let Some(_provider) = provider else {
-        return args.to_vec();
-    };
-
-    let mut rewritten = Vec::with_capacity(args.len() + 1);
-    rewritten.push(
-        args.first()
-            .cloned()
-            .unwrap_or_else(|| OsString::from("prodex")),
-    );
-
-    rewritten.push(args[1].clone());
-    rewritten.push(OsString::from("--provider"));
-    rewritten.extend(args.iter().skip(2).cloned());
-
-    rewritten
+fn rewrite_super_compat_args(mut args: Vec<OsString>) -> Vec<OsString> {
+    if is_super_invocation(&args) && super_provider_alias(args.get(2)).is_some() {
+        args.insert(2, "--provider".into());
+    }
+    args
 }
 
 pub fn should_default_cli_invocation_to_run(args: &[OsString]) -> bool {
-    let argument_views = [
-        args.first().and_then(|arg| arg.to_str()),
+    !matches!(
         args.get(1).and_then(|arg| arg.to_str()),
-    ];
-    prodex_mojo_core::launch::default_cli_invocation_to_run(&argument_views)
-        .expect("Mojo CLI default invocation policy returned invalid output")
+        Some(
+            "-h" | "--help"
+                | "-V"
+                | "--version"
+                | "profile"
+                | "use"
+                | "current"
+                | "info"
+                | "status"
+                | "log"
+                | "session"
+                | "doctor"
+                | "login"
+                | "logout"
+                | "update"
+                | "quota"
+                | "redeem"
+                | "ping"
+                | "run"
+                | "super"
+                | "s"
+                | "gateway"
+                | "gui"
+                | "dashboard"
+                | "claude"
+                | "help"
+                | "__super-expose"
+                | "__runtime-broker"
+                | "__mcp-jsonl-bridge"
+                | "__sub-agent-exec"
+        )
+    )
 }
 
 pub fn is_codex_command_server_subcommand(args: &[OsString]) -> bool {
-    prodex_mojo_core::launch::codex_command_server_subcommand(
+    matches!(
         args.first().and_then(|arg| arg.to_str()),
+        Some("mcp-server" | "app-server" | "exec-server")
     )
-    .expect("Mojo Codex command-server policy returned invalid output")
 }
 
 pub fn rewrite_cli_args_as_run(args: &[OsString]) -> Vec<OsString> {

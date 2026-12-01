@@ -62,6 +62,26 @@ fn expose_defaults_to_loopback_and_rejects_conflicting_tunnel_flags() {
 }
 
 #[test]
+fn reserved_commands_and_flags_do_not_default_to_codex_run() {
+    for argument in [
+        "-h",
+        "--version",
+        "dashboard",
+        "__runtime-broker",
+        "__mcp-jsonl-bridge",
+    ] {
+        assert!(!should_default_cli_invocation_to_run(&os_args(&[
+            "prodex", argument
+        ])));
+    }
+    assert!(should_default_cli_invocation_to_run(&[]));
+    assert!(should_default_cli_invocation_to_run(&os_args(&[
+        "prodex",
+        "remote-control"
+    ])));
+}
+
+#[test]
 fn super_cli_normalization_preserves_provider_aliases_and_literal_tail() {
     for provider in ["gemini", "deepseek"] {
         let command = parse_cli_command_from(["prodex", "s", provider, "exec", "review"])
