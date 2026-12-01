@@ -3,6 +3,8 @@
 mod anthropic_chat_request;
 pub use anthropic_chat_request::{AnthropicChatRequestTransform, transform_anthropic_chat_request};
 pub(crate) mod chat_tool_names;
+mod chat_tools;
+pub use chat_tools::transform_chat_tools;
 mod openai_chat_response;
 pub use openai_chat_response::{
     transform_chat_bridge_metadata, transform_chat_bridge_response, transform_chat_bridge_usage,
@@ -227,21 +229,6 @@ const _: () = {
 };
 
 unsafe extern "C" {
-    fn prodex_mojo_chat_tools_v1(
-        abi: i64,
-        operation: i64,
-        thinking: i64,
-        nodes: u64,
-        count: i64,
-        raw: u64,
-        raw_length: i64,
-        scratch: u64,
-        scratch_count: i64,
-        measuring: i64,
-        output: u64,
-        capacity: i64,
-        metadata: u64,
-    ) -> i64;
     fn prodex_provider_error_rejects_member_v1(
         abi: i64,
         nodes: u64,
@@ -511,21 +498,6 @@ pub fn provider_error_rejects_member(
         return Err(MojoError::InvalidOutput);
     }
     Ok(output[0] == 1)
-}
-
-pub fn transform_chat_tools(
-    nodes: &[JsonNode<'_>],
-    raw: &str,
-    operation: ChatToolOperation,
-    thinking: bool,
-) -> Result<Option<Vec<u8>>, MojoError> {
-    transform_json(
-        nodes,
-        raw,
-        operation as i64,
-        thinking,
-        prodex_mojo_chat_tools_v1,
-    )
 }
 
 pub(crate) type JsonKernel =

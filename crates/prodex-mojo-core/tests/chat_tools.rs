@@ -1,5 +1,4 @@
 #![cfg(feature = "mojo-rich")]
-#![allow(unsafe_code)]
 
 use prodex_mojo_core::{
     MojoError,
@@ -96,213 +95,20 @@ fn complete_json_bridge_is_reentrant() {
     });
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct View {
-    ptr: u64,
-    len: u64,
-}
-#[repr(C)]
-struct Node {
-    kind: i64,
-    child: i64,
-    next: i64,
-    parent: i64,
-    key: View,
-    text: View,
-    start: i64,
-    length: i64,
-}
-
-unsafe extern "C" {
-    fn prodex_mojo_chat_tools_v1(
-        abi: i64,
-        op: i64,
-        thinking: i64,
-        nodes: u64,
-        count: i64,
-        raw: u64,
-        raw_length: i64,
-        scratch: u64,
-        scratch_count: i64,
-        measuring: i64,
-        output: u64,
-        capacity: i64,
-        metadata: u64,
-    ) -> i64;
-}
-
 #[test]
-fn raw_json_boundary_rejects_invalid_abi_and_records_before_writes() {
-    const { assert!(std::mem::size_of::<Node>() == 80) };
-    let raw = b"null";
-    let empty = View { ptr: 0, len: 0 };
-    let node = Node {
-        kind: 0,
-        child: -1,
-        next: -1,
-        parent: -1,
-        key: empty,
-        text: empty,
-        start: 0,
-        length: 4,
-    };
-    let mut scratch = [empty];
-    let mut metadata = [33_i64; 2];
-    let mut output = [77_u8; 16];
-    let address = &node as *const Node as u64;
-    for (abi, op, thinking, nodes, count, scratch_count, measuring, capacity, expected) in [
-        (2, 0, 0, address, 1, 1, 0, 16, 4),
-        (1, 5, 0, address, 1, 1, 0, 16, 1),
-        (1, 0, 2, address, 1, 1, 0, 16, 1),
-        (1, 0, 0, 0, 1, 1, 0, 16, 1),
-        (1, 0, 0, address, -1, 1, 0, 16, 1),
-        (1, 0, 0, address, 1, 0, 0, 16, 1),
-        (1, 0, 0, address, 1, 1, 2, 16, 1),
-        (1, 0, 0, address, 1, 1, 1, 16, 1),
-    ] {
-        let status = unsafe {
-            prodex_mojo_chat_tools_v1(
-                abi,
-                op,
-                thinking,
-                nodes,
-                count,
-                raw.as_ptr() as u64,
-                4,
-                scratch.as_mut_ptr() as u64,
-                scratch_count,
-                measuring,
-                output.as_mut_ptr() as u64,
-                capacity,
-                metadata.as_mut_ptr() as u64,
-            )
-        };
-        assert_eq!(status, expected);
-        assert_eq!(metadata, [33; 2]);
-        assert_eq!(output, [77; 16]);
-    }
-    let invalid_utf8 = [0xff_u8];
-    let bad = Node {
-        text: View {
-            ptr: invalid_utf8.as_ptr() as u64,
-            len: 1,
-        },
-        ..node
-    };
-    let status = unsafe {
-        prodex_mojo_chat_tools_v1(
-            1,
-            0,
-            0,
-            &bad as *const Node as u64,
-            1,
-            raw.as_ptr() as u64,
-            4,
-            scratch.as_mut_ptr() as u64,
-            1,
-            1,
-            0,
-            0,
-            metadata.as_mut_ptr() as u64,
-        )
-    };
-    assert_eq!(status, 1);
-    assert_eq!(metadata, [33; 2]);
-}
-
-#[test]
-fn measured_json_sink_respects_every_declared_output_capacity() {
-    let namespace = "mcp__x";
-    let name = "quote\"slash\\line\nnul\0🦀";
-    let empty = View { ptr: 0, len: 0 };
-    let view = |value: &str| View {
-        ptr: value.as_ptr() as u64,
-        len: value.len() as u64,
-    };
-    let nodes = [
-        Node {
-            kind: 5,
-            child: 1,
-            next: -1,
-            parent: -1,
-            key: empty,
-            text: empty,
-            start: 0,
-            length: 2,
-        },
-        Node {
-            kind: 4,
-            child: -1,
-            next: 2,
-            parent: 0,
-            key: empty,
-            text: view(namespace),
-            start: 0,
-            length: 0,
-        },
-        Node {
-            kind: 4,
-            child: -1,
-            next: -1,
-            parent: 0,
-            key: empty,
-            text: view(name),
-            start: 0,
-            length: 0,
-        },
-    ];
-    let expected = r#""mcp__x__quote\"slash\\line\nnul\u0000🦀""#.as_bytes();
-    let mut scratch = [empty; 3];
-    let mut metadata = [-1_i64; 2];
-    let status = unsafe {
-        prodex_mojo_chat_tools_v1(
-            1,
-            4,
-            0,
-            nodes.as_ptr() as u64,
-            3,
-            b"[]".as_ptr() as u64,
-            2,
-            scratch.as_mut_ptr() as u64,
-            3,
-            1,
-            0,
-            0,
-            metadata.as_mut_ptr() as u64,
-        )
-    };
-    assert_eq!(status, 0);
-    assert_eq!(metadata, [1, expected.len() as i64]);
-    for capacity in 0..=expected.len() {
-        let mut guarded = vec![0xa5_u8; capacity + 32];
-        metadata = [-1; 2];
-        let status = unsafe {
-            prodex_mojo_chat_tools_v1(
-                1,
-                4,
-                0,
-                nodes.as_ptr() as u64,
-                3,
-                b"[]".as_ptr() as u64,
-                2,
-                scratch.as_mut_ptr() as u64,
-                3,
-                0,
-                guarded.as_mut_ptr().add(16) as u64,
-                capacity as i64,
-                metadata.as_mut_ptr() as u64,
-            )
-        };
-        assert!(guarded[..16].iter().all(|&byte| byte == 0xa5));
-        assert!(guarded[16 + capacity..].iter().all(|&byte| byte == 0xa5));
-        if capacity == expected.len() {
-            assert_eq!(status, 0);
-            assert_eq!(&guarded[16..16 + capacity], expected);
-            assert_eq!(metadata, [1, capacity as i64]);
-        } else {
-            assert_eq!(status, 3);
-            assert_eq!(metadata, [-1, -1]);
-        }
-    }
+fn flatten_name_preserves_json_escaping() {
+    let raw = r#"[" mcp__x ","quote\"slash\\line\nnul\u0000🦀"]"#;
+    let mut nodes = document(raw);
+    nodes[2].text = "quote\"slash\\line\nnul\0🦀";
+    nodes[2].raw_length = raw.len() - nodes[2].raw_start - 1;
+    let result = transform_chat_tools(&nodes, raw, ChatToolOperation::FlattenName, false).unwrap();
+    assert_eq!(
+        result,
+        Some(r#""mcp__x__quote\"slash\\line\nnul\u0000🦀""#.as_bytes().to_vec())
+    );
+    nodes[2].raw_length -= 2;
+    assert_eq!(
+        transform_chat_tools(&nodes, raw, ChatToolOperation::FlattenName, false),
+        Err(MojoError::InvalidInput)
+    );
 }
