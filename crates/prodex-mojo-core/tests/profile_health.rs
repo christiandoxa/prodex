@@ -152,7 +152,7 @@ fn backoff_merge_action_handles_missing_ties_and_signed_extremes() {
 }
 
 #[test]
-fn recovery_batch_uses_latest_profile_blocker_and_earliest_profile_across_chunks() {
+fn recovery_batch_uses_latest_profile_blocker_and_earliest_eligible_profile() {
     let healthy = ProfileRecoveryCandidate {
         eligible: true,
         retry_until: None,

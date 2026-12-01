@@ -1,5 +1,6 @@
 #[path = "profile_health/active_backoff.rs"]
 mod active_backoff;
+use active_backoff::latest_active_deadline;
 pub use active_backoff::profile_active_backoff_max;
 
 #[path = "profile_health_load.rs"]
@@ -122,12 +123,9 @@ const RUNTIME_HEALTH_SCALAR_SCORE_CLEAR: i64 = 10;
 const RUNTIME_HEALTH_SCALAR_BACKOFF_RETAIN: i64 = 12;
 const RUNTIME_HEALTH_SCALAR_BACKOFF_UPDATE_RETAIN: i64 = 13;
 const RUNTIME_HEALTH_SCALAR_BACKOFF_MERGE: i64 = 14;
-const RUNTIME_HEALTH_SCALAR_SELECTION_BACKOFF_ACTIVE: i64 = 15;
-const RUNTIME_HEALTH_SCALAR_TRANSPORT_UNTIL: i64 = 16;
 const RUNTIME_HEALTH_SCALAR_ROUTE_CIRCUIT_RETAIN: i64 = 17;
 const RUNTIME_HEALTH_SCALAR_RETRY_BACKOFF_PLAN: i64 = 18;
 const RUNTIME_HEALTH_SCALAR_TRANSPORT_BACKOFF_PLAN: i64 = 19;
-const RUNTIME_HEALTH_SCALAR_RECOVERY_AT: i64 = 20;
 
 fn runtime_health_scalar<const N: usize, const M: usize>(
     operation: i64,
@@ -369,23 +367,7 @@ pub fn profile_selection_backoff_active(
     circuit_until: Option<i64>,
     now: i64,
 ) -> Result<bool, crate::MojoError> {
-    let [value] = runtime_health_scalar::<7, 1>(
-        RUNTIME_HEALTH_SCALAR_SELECTION_BACKOFF_ACTIVE,
-        [
-            i64::from(retry_until.is_some()),
-            retry_until.unwrap_or_default(),
-            i64::from(transport_until.is_some()),
-            transport_until.unwrap_or_default(),
-            i64::from(circuit_until.is_some()),
-            circuit_until.unwrap_or_default(),
-            now,
-        ],
-    )?;
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(profile_recovery_at(retry_until, transport_until, circuit_until, now)?.is_some())
 }
 
 pub fn profile_transport_backoff_until(
@@ -393,21 +375,10 @@ pub fn profile_transport_backoff_until(
     global_until: Option<i64>,
     now: i64,
 ) -> Result<Option<i64>, crate::MojoError> {
-    let output = runtime_health_scalar::<5, 2>(
-        RUNTIME_HEALTH_SCALAR_TRANSPORT_UNTIL,
-        [
-            i64::from(route_until.is_some()),
-            route_until.unwrap_or_default(),
-            i64::from(global_until.is_some()),
-            global_until.unwrap_or_default(),
-            now,
-        ],
-    )?;
-    match output[0] {
-        0 => Ok(None),
-        1 => Ok(Some(output[1])),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(latest_active_deadline(
+        [route_until, global_until].into_iter().flatten(),
+        now,
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -469,23 +440,12 @@ pub fn profile_recovery_at(
     circuit_until: Option<i64>,
     now: i64,
 ) -> Result<Option<i64>, crate::MojoError> {
-    let output = runtime_health_scalar::<7, 2>(
-        RUNTIME_HEALTH_SCALAR_RECOVERY_AT,
-        [
-            i64::from(retry_until.is_some()),
-            retry_until.unwrap_or_default(),
-            i64::from(transport_until.is_some()),
-            transport_until.unwrap_or_default(),
-            i64::from(circuit_until.is_some()),
-            circuit_until.unwrap_or_default(),
-            now,
-        ],
-    )?;
-    match output[0] {
-        0 => Ok(None),
-        1 => Ok(Some(output[1])),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(latest_active_deadline(
+        [retry_until, transport_until, circuit_until]
+            .into_iter()
+            .flatten(),
+        now,
+    ))
 }
 
 pub fn profile_backoff_sort_key(
