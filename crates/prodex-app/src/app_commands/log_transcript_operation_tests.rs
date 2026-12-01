@@ -1,4 +1,6 @@
-use super::super::transcript_events_from_session_line;
+use super::super::{
+    log_transcript_text::normalize_transcript_safe_text, transcript_events_from_session_line,
+};
 use serde_json::{Value, json};
 
 fn show(record_type: &str, event_type: &str, mut payload: Value) -> Vec<(String, String)> {
@@ -101,10 +103,8 @@ fn operation_projection_keeps_redacted_protocol_values_and_existing_unicode_boun
 fn operation_projection_keeps_large_container_output_and_final_text_bound() {
     let output = json!({"authorization": "Bearer FAKE", "text": "東京🧭\0\n".repeat(8192)});
     let native = redaction::redaction_redact_secret_like_text(&output.to_string());
-    let native = prodex_mojo_core::log::normalize_transcript_safe_text(&native).unwrap();
-    let expected =
-        prodex_mojo_core::log::normalize_transcript_safe_text(&format!("stdout:\n{native}"))
-            .unwrap();
+    let native = normalize_transcript_safe_text(&native);
+    let expected = normalize_transcript_safe_text(&format!("stdout:\n{native}"));
     assert_eq!(
         show("event_msg", "task_complete", json!({"stdout": output})),
         vec![("terminal".to_string(), expected.clone())]

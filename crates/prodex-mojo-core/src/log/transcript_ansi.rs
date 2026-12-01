@@ -29,31 +29,11 @@ unsafe extern "C" {
         output_capacity: i64,
         written_address: u64,
     ) -> i64;
-    fn prodex_mojo_transcript_safe_text_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        facts_address: u64,
-        fact_count: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_mojo_transcript_join_user_parts_v1(
-        abi_version: i64,
-        addresses_address: u64,
-        lengths_address: u64,
-        part_count: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
 }
 
 const TRANSCRIPT_ABI_VERSION: i64 = 1;
 const TRANSCRIPT_VISIBLE_MODE_MESSAGE: i64 = 0;
 const TRANSCRIPT_VISIBLE_MODE_TOOL: i64 = 1;
-const TRANSCRIPT_SAFE_MAX_BYTES: usize = 64 * 1024;
 
 fn transcript_output_string(output: Vec<u8>, written: i64) -> Result<String, MojoError> {
     let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
@@ -115,63 +95,6 @@ pub fn normalize_transcript_visible_text(
     })?;
     let output = transcript_output_string(output, written)?;
     Ok((!output.is_empty()).then_some(output))
-}
-
-/// Remove unsafe controls and apply the transcript's 64 KiB UTF-8 byte bound
-/// after secret masking has already happened in the redaction owner.
-pub fn normalize_transcript_safe_text(input: &str) -> Result<String, MojoError> {
-    let facts = transcript_unicode_facts(input);
-    let mut output = vec![0_u8; input.len().clamp(1, TRANSCRIPT_SAFE_MAX_BYTES)];
-    let mut written = -1_i64;
-    transcript_status(unsafe {
-        prodex_mojo_transcript_safe_text_v1(
-            TRANSCRIPT_ABI_VERSION,
-            input.as_ptr() as usize as u64,
-            i64::try_from(input.len()).map_err(|_| MojoError::InvalidInput)?,
-            facts.as_ptr() as usize as u64,
-            i64::try_from(facts.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    })?;
-    transcript_output_string(output, written)
-}
-
-/// Join content parts with the exact newline separator used by Codex message
-/// delivery verification. No whitespace or redaction normalization is applied.
-pub fn join_transcript_user_parts(parts: &[&str]) -> Result<String, MojoError> {
-    let addresses = parts
-        .iter()
-        .map(|part| part.as_ptr() as usize as u64)
-        .collect::<Vec<_>>();
-    let lengths = parts
-        .iter()
-        .map(|part| i64::try_from(part.len()).map_err(|_| MojoError::InvalidInput))
-        .collect::<Result<Vec<_>, _>>()?;
-    let capacity = parts
-        .iter()
-        .enumerate()
-        .try_fold(0_usize, |total, (index, part)| {
-            total
-                .checked_add(part.len())
-                .and_then(|value| value.checked_add(usize::from(index > 0)))
-                .ok_or(MojoError::Capacity)
-        })?;
-    let mut output = vec![0_u8; capacity.max(1)];
-    let mut written = -1_i64;
-    transcript_status(unsafe {
-        prodex_mojo_transcript_join_user_parts_v1(
-            TRANSCRIPT_ABI_VERSION,
-            addresses.as_ptr() as usize as u64,
-            lengths.as_ptr() as usize as u64,
-            i64::try_from(parts.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(capacity).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    })?;
-    transcript_output_string(output, written)
 }
 
 /// Normalize ANSI CSI, OSC, arbitrary ESC scalars, CRLF and lone CR in
@@ -297,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_mojo_projects_visible_lines_and_exact_user_parts() {
+    fn compiled_mojo_projects_visible_lines() {
         assert_eq!(
             normalize_transcript_visible_text(
                 "please compare\n\nimage file: /home/test-user/.prodex/profiles/.prodex-overlay-123/attachments/a.png\nthen summarize\n",
@@ -310,22 +233,6 @@ mod tests {
             normalize_transcript_visible_text("\u{fffd}\u{fffd}\u{fffd}\u{0}bad", true).unwrap(),
             None,
         );
-        assert_eq!(
-            join_transcript_user_parts(&[" first \n", "second\t"]).unwrap(),
-            " first \n\nsecond\t",
-        );
-    }
-
-    #[test]
-    fn compiled_mojo_safe_text_preserves_controls_and_unicode_byte_bound() {
-        assert_eq!(
-            normalize_transcript_safe_text("a\u{0}b\n\t表🙂").unwrap(),
-            "a b\n\t表🙂",
-        );
-        let text = normalize_transcript_safe_text(&"é".repeat(40_000)).unwrap();
-        assert!(text.ends_with(" …[truncated]"));
-        assert!(text.len() <= 64 * 1024);
-        assert!(text.is_char_boundary(text.len()));
     }
 
     #[test]
@@ -343,19 +250,6 @@ mod tests {
         assert_eq!(
             normalize_transcript_visible_text(&text, true).unwrap(),
             None
-        );
-    }
-
-    #[test]
-    fn compiled_mojo_accepts_large_parts_and_sources_before_output_truncation() {
-        let parts = vec!["x"; 65_537];
-        assert_eq!(
-            join_transcript_user_parts(&parts).unwrap(),
-            parts.join("\n")
-        );
-        assert_eq!(
-            normalize_transcript_safe_text(&"x".repeat(4_000_001)).unwrap(),
-            format!("{} …[truncated]", "x".repeat(64 * 1024 - 16)),
         );
     }
 

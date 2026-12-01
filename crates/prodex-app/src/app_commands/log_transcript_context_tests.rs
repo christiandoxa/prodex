@@ -1,4 +1,7 @@
-use super::super::{TranscriptEvent, local_log_timestamp, transcript_events_from_session_line};
+use super::super::{
+    TranscriptEvent, local_log_timestamp, log_transcript_text::normalize_transcript_safe_text,
+    transcript_events_from_session_line,
+};
 use serde_json::{Value, json};
 
 fn records(kind: &str, payload: Value) -> Vec<TranscriptEvent> {
@@ -142,7 +145,7 @@ fn context_projection_reaches_existing_final_text_bound_after_large_unicode_inpu
         projected,
         vec![("prompt-engineering".to_string(), text.clone())]
     );
-    let final_text = prodex_mojo_core::log::normalize_transcript_safe_text(&text).unwrap();
+    let final_text = normalize_transcript_safe_text(&text);
     assert_eq!(
         records("session_meta", payload),
         vec![event("prompt-engineering", &final_text)]

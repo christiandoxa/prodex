@@ -33,8 +33,7 @@ pub use transcript::{
     sanitize_transcript_tool_name, transcript_operation_span,
 };
 pub use transcript_ansi::{
-    join_transcript_user_parts, normalize_transcript_safe_text, normalize_transcript_visible_text,
-    strip_transcript_ansi_codes, transcript_binary_like,
+    normalize_transcript_visible_text, strip_transcript_ansi_codes, transcript_binary_like,
 };
 pub use tui::{
     LogTuiHeaderLayout, LogTuiHeaderMode, LogTuiKey, LogTuiKeyPlan, LogTuiQuotaLayout,

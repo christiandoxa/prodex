@@ -1,4 +1,6 @@
-use super::log_transcript_text::{transcript_visible_message_text, transcript_visible_tool_output};
+use super::log_transcript_text::{
+    normalize_transcript_safe_text, transcript_visible_message_text, transcript_visible_tool_output,
+};
 use super::*;
 use crate::app_commands::log_format::local_log_timestamp;
 use prodex_mojo_core::json::{
@@ -112,8 +114,7 @@ pub(crate) fn transcript_events_from_session_line(line: &str) -> Vec<TranscriptE
 
 fn transcript_safe_text(text: &str) -> String {
     let redacted = redaction::redaction_redact_secret_like_text(text);
-    prodex_mojo_core::log::normalize_transcript_safe_text(&redacted)
-        .expect("compiled-in Mojo transcript safe-text normalizer failed")
+    normalize_transcript_safe_text(&redacted)
 }
 
 fn context_transcript_events(
