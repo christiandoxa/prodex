@@ -1,11 +1,13 @@
 use crate::MojoError;
+use std::cmp::Reverse;
 use std::ops::Range;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 const ABI_VERSION: i64 = 1;
 const PAIR_SET_COOKIE: i64 = 0;
 const PAIR_CALLER_NAME: i64 = 1;
-const MAX_EVICTION_TIMESTAMPS: usize = 129 * 32;
+const MAX_BYTES: usize = 1_048_576;
+const MAX_RELAY_COOKIES: usize = 4_096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CookiePairPlan {
@@ -29,13 +31,6 @@ pub enum CookieDefaultPathPlan {
 }
 
 unsafe extern "C" {
-    fn prodex_runtime_cookie_relay_order_v1(
-        abi_version: i64,
-        rows_address: u64,
-        count: i64,
-        output_address: u64,
-        output_capacity: i64,
-    ) -> i64;
     fn prodex_runtime_cookie_pair_plan_v1(
         abi_version: i64,
         mode: i64,
@@ -51,38 +46,6 @@ unsafe extern "C" {
         input_length: i64,
         max_path_bytes: i64,
         max_age_seen: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_runtime_cookie_default_path_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_runtime_cookie_path_matches_v1(
-        abi_version: i64,
-        request_address: u64,
-        request_length: i64,
-        cookie_address: u64,
-        cookie_length: i64,
-    ) -> i64;
-    fn prodex_runtime_cookie_scheme_secure_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-    ) -> i64;
-    fn prodex_runtime_cookie_host_normalize_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_runtime_cookie_oldest_timestamp_index_v1(
-        abi_version: i64,
-        timestamps_address: u64,
-        count: i64,
         output_address: u64,
     ) -> i64;
 }
@@ -104,45 +67,28 @@ pub struct CookieRelayOrderInput<'a> {
     pub name: &'a str,
 }
 
-/// Return original indices sorted longest-path-first, then cookie-name
-/// ascending, then original position. Compiled Mojo owns every comparison.
+/// Return original indices by descending path length, cookie name, and input order.
 pub fn cookie_relay_order(inputs: &[CookieRelayOrderInput<'_>]) -> Result<Vec<usize>, MojoError> {
-    if inputs.len() > 4096 {
+    if inputs.len() > MAX_RELAY_COOKIES || inputs.iter().any(|input| input.name.len() > MAX_BYTES) {
         return Err(MojoError::InvalidInput);
     }
-    let mut rows = Vec::<u64>::new();
-    rows.try_reserve_exact(inputs.len().checked_mul(3).ok_or(MojoError::Capacity)?)
-        .map_err(|_| MojoError::Capacity)?;
-    for input in inputs {
-        rows.extend([
-            u64::try_from(input.path_length).map_err(|_| MojoError::InvalidInput)?,
-            input.name.as_ptr() as usize as u64,
-            u64::try_from(input.name.len()).map_err(|_| MojoError::InvalidInput)?,
-        ]);
-    }
-    let mut indices = vec![-1_i64; inputs.len()];
-    status(unsafe {
-        prodex_runtime_cookie_relay_order_v1(
-            ABI_VERSION,
-            rows.as_ptr() as usize as u64,
-            i64::try_from(inputs.len()).map_err(|_| MojoError::InvalidInput)?,
-            indices.as_mut_ptr() as usize as u64,
-            i64::try_from(indices.len()).map_err(|_| MojoError::InvalidInput)?,
-        )
-    })?;
-    let mut seen = vec![false; inputs.len()];
+    let mut indices = Vec::new();
     indices
-        .into_iter()
-        .map(|index| {
-            let index = usize::try_from(index).map_err(|_| MojoError::InvalidOutput)?;
-            let used = seen.get_mut(index).ok_or(MojoError::InvalidOutput)?;
-            if *used {
-                return Err(MojoError::InvalidOutput);
-            }
-            *used = true;
-            Ok(index)
-        })
-        .collect()
+        .try_reserve_exact(inputs.len())
+        .map_err(|_| MojoError::Capacity)?;
+    indices.extend(0..inputs.len());
+    indices.sort_unstable_by_key(|&index| {
+        let input = &inputs[index];
+        (Reverse(input.path_length), input.name, index)
+    });
+    Ok(indices)
+}
+
+fn check_text(value: &str) -> Result<(), MojoError> {
+    if value.len() > MAX_BYTES {
+        return Err(MojoError::InvalidInput);
+    }
+    Ok(())
 }
 
 fn text_args(value: &str) -> Result<(u64, i64), MojoError> {
@@ -247,158 +193,53 @@ pub fn attribute_plan(
 }
 
 pub fn default_path_plan(path: &str) -> Result<CookieDefaultPathPlan, MojoError> {
-    let (address, length) = text_args(path)?;
-    let mut output = [0_i64; 2];
-    status(unsafe {
-        prodex_runtime_cookie_default_path_v1(
-            ABI_VERSION,
-            address,
-            length,
-            output.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    match output[0] {
-        0 => Ok(CookieDefaultPathPlan::Root),
-        1 => {
-            let end = usize::try_from(output[1]).map_err(|_| MojoError::InvalidOutput)?;
-            if end > path.len() || !path.is_char_boundary(end) {
-                return Err(MojoError::InvalidOutput);
-            }
-            Ok(CookieDefaultPathPlan::Prefix(end))
-        }
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-fn bool_status(value: i64) -> Result<bool, MojoError> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        -2 => Err(MojoError::InvalidInput),
-        -4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    check_text(path)?;
+    let Some(end) = path
+        .rfind('/')
+        .filter(|&end| end > 0 && path.starts_with('/'))
+    else {
+        return Ok(CookieDefaultPathPlan::Root);
+    };
+    Ok(CookieDefaultPathPlan::Prefix(end))
 }
 
 pub fn path_matches(request_path: &str, cookie_path: &str) -> Result<bool, MojoError> {
-    let (request_address, request_length) = text_args(request_path)?;
-    let (cookie_address, cookie_length) = text_args(cookie_path)?;
-    bool_status(unsafe {
-        prodex_runtime_cookie_path_matches_v1(
-            ABI_VERSION,
-            request_address,
-            request_length,
-            cookie_address,
-            cookie_length,
-        )
-    })
+    check_text(request_path)?;
+    check_text(cookie_path)?;
+    Ok(request_path
+        .strip_prefix(cookie_path)
+        .is_some_and(|remaining| {
+            remaining.is_empty() || cookie_path.ends_with('/') || remaining.starts_with('/')
+        }))
 }
 
 pub fn scheme_is_secure(scheme: &str) -> Result<bool, MojoError> {
-    let (address, length) = text_args(scheme)?;
-    bool_status(unsafe { prodex_runtime_cookie_scheme_secure_v1(ABI_VERSION, address, length) })
+    check_text(scheme)?;
+    Ok(matches!(scheme, "https" | "wss"))
 }
 
 pub fn normalize_host(host: &str) -> Result<Option<String>, MojoError> {
-    let (address, length) = text_args(host)?;
-    let mut output = vec![0_u8; host.len()];
-    let mut written = -1_i64;
-    status(unsafe {
-        prodex_runtime_cookie_host_normalize_v1(
-            ABI_VERSION,
-            address,
-            length,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    })?;
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    if written == 0 {
-        return Ok(None);
-    }
-    Ok(Some(
-        String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)?,
-    ))
+    check_text(host)?;
+    let host = host.trim().trim_matches('.');
+    Ok((!host.is_empty()).then(|| host.to_ascii_lowercase()))
 }
 
-fn oldest_timestamp_index_chunk(timestamps: &[SystemTime]) -> Result<Option<usize>, MojoError> {
-    // All ordering, timestamp comparison and tie-breaking stay in Mojo.
-    debug_assert!(timestamps.len() <= MAX_EVICTION_TIMESTAMPS);
-
-    let mut input = Vec::with_capacity(timestamps.len() * 3);
-    for timestamp in timestamps {
-        let (after_epoch, duration) = match timestamp.duration_since(UNIX_EPOCH) {
-            Ok(duration) => (1, duration),
-            Err(error) => (0, error.duration()),
-        };
-        input.extend([
-            after_epoch,
-            duration.as_secs(),
-            u64::from(duration.subsec_nanos()),
-        ]);
-    }
-
-    let mut output = -2_i64;
-    status(unsafe {
-        prodex_runtime_cookie_oldest_timestamp_index_v1(
-            ABI_VERSION,
-            input.as_ptr() as usize as u64,
-            i64::try_from(timestamps.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut output as *mut i64) as usize as u64,
-        )
-    })?;
-    match output {
-        -1 => Ok(None),
-        index if index >= 0 => {
-            let index = usize::try_from(index).map_err(|_| MojoError::InvalidOutput)?;
-            if index < timestamps.len() {
-                Ok(Some(index))
-            } else {
-                Err(MojoError::InvalidOutput)
-            }
-        }
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Select the oldest timestamp without a Rust ordering fallback.
-/// The Mojo ABI is bounded to keep each call deterministic; arbitrarily large
-/// candidate lists are folded by comparing Mojo-selected chunk winners.
+/// Select the oldest timestamp, retaining the first candidate on ties.
 pub fn oldest_timestamp_index(timestamps: &[SystemTime]) -> Result<Option<usize>, MojoError> {
-    let mut winner = None;
-    for (chunk_number, chunk) in timestamps.chunks(MAX_EVICTION_TIMESTAMPS).enumerate() {
-        let local_index = oldest_timestamp_index_chunk(chunk)?.ok_or(MojoError::InvalidOutput)?;
-        let candidate = chunk_number
-            .checked_mul(MAX_EVICTION_TIMESTAMPS)
-            .and_then(|base| base.checked_add(local_index))
-            .ok_or(MojoError::InvalidInput)?;
-        winner = match winner {
-            None => Some(candidate),
-            Some(previous) => {
-                // The first candidate wins ties, matching ordered Rust map
-                // traversal without reimplementing any timestamp comparison.
-                let pair = [timestamps[previous], timestamps[candidate]];
-                match oldest_timestamp_index_chunk(&pair)? {
-                    Some(0) => Some(previous),
-                    Some(1) => Some(candidate),
-                    _ => return Err(MojoError::InvalidOutput),
-                }
-            }
-        };
-    }
-    Ok(winner)
+    Ok(timestamps
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, time)| *time)
+        .map(|(index, _)| index))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::UNIX_EPOCH;
 
     #[test]
-    fn cookie_relay_mojo_preserves_path_name_and_stable_precedence() {
+    fn cookie_relay_preserves_path_name_and_stable_precedence() {
         for count in [0, 1, 2, 31, 32, 33, 4096] {
             let inputs = (0..count)
                 .map(|index| CookieRelayOrderInput {
@@ -428,110 +269,63 @@ mod tests {
     }
 
     #[test]
-    fn cookie_relay_abi_rejects_invalid_views_and_capacity_without_writing() {
-        let name = b"sid";
-        let mut rows = [1_u64, name.as_ptr() as usize as u64, name.len() as u64];
-        let mut output = -7_i64;
-        for (version, count, capacity, expected) in [
-            (ABI_VERSION + 1, 1, 1, 4),
-            (ABI_VERSION, -1, 1, 1),
-            (ABI_VERSION, 4097, 1, 1),
-            (ABI_VERSION, 1, 0, 1),
-        ] {
-            assert_eq!(
-                unsafe {
-                    prodex_runtime_cookie_relay_order_v1(
-                        version,
-                        rows.as_ptr() as usize as u64,
-                        count,
-                        (&mut output as *mut i64) as usize as u64,
-                        capacity,
-                    )
-                },
-                expected
-            );
-            assert_eq!(output, -7);
-        }
-        rows[1] = 0;
-        assert_eq!(
-            unsafe {
-                prodex_runtime_cookie_relay_order_v1(
-                    ABI_VERSION,
-                    rows.as_ptr() as usize as u64,
-                    1,
-                    (&mut output as *mut i64) as usize as u64,
-                    1,
-                )
-            },
-            1
-        );
-        assert_eq!(output, -7);
-    }
-
-    #[test]
-    fn cookie_eviction_mojo_preserves_timestamp_order_and_first_tie() {
+    fn cookie_eviction_preserves_timestamp_order_and_first_tie() {
         use std::time::Duration;
         let epoch = UNIX_EPOCH;
         assert_eq!(oldest_timestamp_index(&[]), Ok(None));
         assert_eq!(oldest_timestamp_index(&[epoch]), Ok(Some(0)));
         let cases = [
-            vec![
-                epoch + Duration::from_secs(1),
-                epoch,
-                epoch + Duration::from_secs(2),
-            ],
-            vec![epoch, epoch, epoch],
-            vec![
-                epoch - Duration::new(2, 100),
-                epoch - Duration::new(2, 200),
-                epoch,
-            ],
-            vec![
-                epoch + Duration::new(2, 100),
-                epoch + Duration::new(2, 200),
-                epoch,
-            ],
-            vec![
-                epoch - Duration::from_secs(1),
-                epoch + Duration::from_secs(1),
-            ],
+            (
+                [
+                    epoch + Duration::from_secs(1),
+                    epoch,
+                    epoch + Duration::from_secs(2),
+                ],
+                1,
+            ),
+            ([epoch, epoch, epoch], 0),
+            (
+                [
+                    epoch - Duration::new(2, 100),
+                    epoch - Duration::new(2, 200),
+                    epoch,
+                ],
+                1,
+            ),
+            (
+                [
+                    epoch + Duration::new(2, 100),
+                    epoch + Duration::new(2, 200),
+                    epoch,
+                ],
+                2,
+            ),
+            (
+                [
+                    epoch - Duration::from_secs(1),
+                    epoch + Duration::from_secs(1),
+                    epoch,
+                ],
+                0,
+            ),
         ];
-        for cases in cases {
-            let expected = cases
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, time)| *time)
-                .map(|(index, _)| index);
-            assert_eq!(oldest_timestamp_index(&cases), Ok(expected));
+        for (timestamps, expected) in cases {
+            assert_eq!(oldest_timestamp_index(&timestamps), Ok(Some(expected)));
         }
     }
 
     #[test]
-    fn cookie_eviction_mojo_handles_more_than_one_abi_chunk_without_fallback() {
+    fn cookie_eviction_handles_long_lists_and_ties() {
         use std::time::Duration;
-        for count in [
-            1,
-            32,
-            33,
-            129,
-            MAX_EVICTION_TIMESTAMPS - 1,
-            MAX_EVICTION_TIMESTAMPS,
-            MAX_EVICTION_TIMESTAMPS + 1,
-            2 * MAX_EVICTION_TIMESTAMPS + 9,
-        ] {
+        for count in [1, 32, 33, 129, 4_127, 4_128, 4_129, 8_265] {
             let mut timestamps = (0..count)
                 .map(|index| UNIX_EPOCH + Duration::from_nanos((index % 61) as u64))
                 .collect::<Vec<_>>();
-            // The oldest element deliberately sits in a later chunk.
+            // The oldest element deliberately sits at the end of the list.
             timestamps[count - 1] = UNIX_EPOCH - Duration::new(20, 8);
-            let expected = timestamps
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, time)| *time)
-                .map(|(index, _)| index);
             assert_eq!(
                 oldest_timestamp_index(&timestamps),
-                Ok(expected),
+                Ok(Some(count - 1)),
                 "count={count}"
             );
             if count > 2 {
