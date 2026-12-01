@@ -52,13 +52,12 @@ use prodex_mojo_core::rich::{SuperExposeMethod as ExposeMethod, SuperExposeTool 
 
 fn expose_route(method: &str, tool: Option<&str>) -> (ExposeMethod, ExposeTool) {
     let route = prodex_mojo_core::rich::super_expose_route(method, tool)
-        .expect("Mojo Super expose route planner returned invalid output");
+        .expect("validated Super Expose method and tool names fit the route bound");
     (route.method, route.tool)
 }
 
 fn tool_allowed(mode: SuperExposeMode, tool_name: &str) -> bool {
-    prodex_mojo_core::rich::super_expose_tool_allowed(mode.exec_only(), tool_name)
-        .expect("Mojo Super expose tool policy returned invalid output")
+    prodex_mojo_core::rich::super_expose_tool_allowed(mode.exec_only(), tool_name).unwrap_or(false)
 }
 
 pub(super) struct DispatchContext<'a> {
@@ -384,8 +383,8 @@ mod tests {
         let (method, tool) = expose_route("tools/call", Some("prodex_super_events"));
         assert_eq!(method, ExposeMethod::ToolsCall);
         assert_eq!(tool, ExposeTool::Events);
-        assert_eq!(method.label().expect("method label"), "tools_call");
-        assert_eq!(tool.label().expect("tool label"), "events");
+        assert_eq!(method.label(), "tools_call");
+        assert_eq!(tool.label(), "events");
     }
 
     #[test]

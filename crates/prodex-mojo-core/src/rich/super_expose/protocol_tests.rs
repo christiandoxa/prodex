@@ -77,7 +77,7 @@ fn route_labels_are_mojo_owned_and_canonical() {
     ] {
         let route = super_expose_route(method, None).unwrap();
         assert_eq!(route.method, expected_kind);
-        assert_eq!(route.method.label().unwrap(), expected_label);
+        assert_eq!(route.method.label(), expected_label);
     }
     for (tool, expected_kind, expected_label) in [
         ("prodex_super_start", SuperExposeTool::Start, "start"),
@@ -106,7 +106,7 @@ fn route_labels_are_mojo_owned_and_canonical() {
     ] {
         let route = super_expose_route("tools/call", Some(tool)).unwrap();
         assert_eq!(route.tool, expected_kind);
-        assert_eq!(route.tool.label().unwrap(), expected_label);
+        assert_eq!(route.tool.label(), expected_label);
     }
 }
 
