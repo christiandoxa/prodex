@@ -13,7 +13,7 @@ use super::{
     runtime_smart_context_artifact_semantic_line_index, runtime_smart_context_bounded_string,
     runtime_smart_context_line_excerpt,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
 use std::fmt::Write as _;
 
 pub(super) fn runtime_smart_context_artifact_line_index(
@@ -125,21 +125,12 @@ pub(super) fn runtime_smart_context_push_chunk_fingerprint(
     kind: &str,
     range: &RuntimeSmartContextArtifactSemanticLineRange,
 ) {
-    let plan = prodex_mojo_core::runtime_repo_map::repo_chunk_plan(
-        chunks.len(),
-        RUNTIME_SMART_CONTEXT_MAX_CHUNK_FINGERPRINTS,
-        range.byte_len,
-        range.text.len(),
-        range.content_hash == runtime_proxy_crate::smart_context_hash_text(&range.text),
-    )
-    .expect("Mojo repo-map chunk policy returned invalid output");
-    match plan {
-        prodex_mojo_core::runtime_repo_map::RepoChunkPlan::Accept => {}
-        prodex_mojo_core::runtime_repo_map::RepoChunkPlan::RejectCapacity
-        | prodex_mojo_core::runtime_repo_map::RepoChunkPlan::RejectInvalid => {
-            *complete = false;
-            return;
-        }
+    if chunks.len() >= RUNTIME_SMART_CONTEXT_MAX_CHUNK_FINGERPRINTS
+        || range.byte_len != range.text.len()
+        || range.content_hash != runtime_proxy_crate::smart_context_hash_text(&range.text)
+    {
+        *complete = false;
+        return;
     }
     chunks.push(RuntimeSmartContextArtifactChunkFingerprint {
         start: range.start,
@@ -375,21 +366,19 @@ pub(super) fn runtime_smart_context_insert_repo_map_entry(
         entry.symbol.clone(),
         entry.code.clone(),
     );
-    entries
-        .entry(key)
-        .and_modify(|current| {
-            if prodex_mojo_core::runtime_repo_map::repo_entry_should_replace(
-                entry.order,
-                current.order,
-                &entry.artifact_id,
-                &current.artifact_id,
-            )
-            .expect("Mojo repo-map entry replacement policy returned invalid output")
+    match entries.entry(key) {
+        Entry::Vacant(slot) => {
+            slot.insert(entry);
+        }
+        Entry::Occupied(mut slot) => {
+            let current = slot.get();
+            if entry.order > current.order
+                || (entry.order == current.order && entry.artifact_id < current.artifact_id)
             {
-                *current = entry.clone();
+                slot.insert(entry);
             }
-        })
-        .or_insert(entry);
+        }
+    }
 }
 
 #[cfg(test)]

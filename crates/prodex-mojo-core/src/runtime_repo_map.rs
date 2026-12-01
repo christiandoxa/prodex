@@ -32,14 +32,6 @@ unsafe extern "C" {
         target_line: i64,
         result_address: u64,
     ) -> i64;
-    fn prodex_runtime_repo_chunk_plan_v1(
-        abi_version: i64,
-        current_count: i64,
-        max_count: i64,
-        byte_len: i64,
-        text_len: i64,
-        hash_matches: i64,
-    ) -> i64;
     fn prodex_runtime_repo_path_distance_v1(
         abi_version: i64,
         start: i64,
@@ -52,15 +44,6 @@ unsafe extern "C" {
         label_length: i64,
         text_address: u64,
         text_length: i64,
-    ) -> i64;
-    fn prodex_runtime_repo_entry_replace_v1(
-        abi_version: i64,
-        incoming_order: u64,
-        current_order: u64,
-        incoming_id_address: u64,
-        incoming_id_length: i64,
-        current_id_address: u64,
-        current_id_length: i64,
     ) -> i64;
     fn prodex_runtime_repo_module_path_v1(
         abi_version: i64,
@@ -316,39 +299,6 @@ fn input_len(value: &str) -> Result<i64, MojoError> {
     i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RepoChunkPlan {
-    Accept,
-    RejectCapacity,
-    RejectInvalid,
-}
-
-pub fn repo_chunk_plan(
-    current_count: usize,
-    max_count: usize,
-    byte_len: usize,
-    text_len: usize,
-    hash_matches: bool,
-) -> Result<RepoChunkPlan, MojoError> {
-    let result = unsafe {
-        prodex_runtime_repo_chunk_plan_v1(
-            ABI_VERSION,
-            i64::try_from(current_count).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(max_count).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(byte_len).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(text_len).map_err(|_| MojoError::InvalidInput)?,
-            i64::from(hash_matches),
-        )
-    };
-    match result {
-        0 => Ok(RepoChunkPlan::Accept),
-        1 => Ok(RepoChunkPlan::RejectCapacity),
-        2 => Ok(RepoChunkPlan::RejectInvalid),
-        -1 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 pub fn repo_path_distance(start: usize, end: usize, line: usize) -> Result<usize, MojoError> {
     let result = unsafe {
         prodex_runtime_repo_path_distance_v1(
@@ -386,31 +336,6 @@ pub fn repo_symbol_kind(label: Option<&str>, text: &str) -> Result<RepoSymbolKin
         1 => Ok(RepoSymbolKind::Module),
         2 => Ok(RepoSymbolKind::Symbol),
         3 => Ok(RepoSymbolKind::Test),
-        -1 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn repo_entry_should_replace(
-    incoming_order: u64,
-    current_order: u64,
-    incoming_id: &str,
-    current_id: &str,
-) -> Result<bool, MojoError> {
-    let result = unsafe {
-        prodex_runtime_repo_entry_replace_v1(
-            ABI_VERSION,
-            incoming_order,
-            current_order,
-            incoming_id.as_ptr() as usize as u64,
-            input_len(incoming_id)?,
-            current_id.as_ptr() as usize as u64,
-            input_len(current_id)?,
-        )
-    };
-    match result {
-        0 => Ok(false),
-        1 => Ok(true),
         -1 => Err(MojoError::InvalidInput),
         _ => Err(MojoError::InvalidOutput),
     }

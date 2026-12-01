@@ -281,38 +281,9 @@ def prodex_runtime_repo_module_path_v1(
     return repo_module_from_path(source, length, output, output_capacity, written)
 
 
-comptime REPO_CHUNK_ACCEPT: Int64 = 0
-comptime REPO_CHUNK_REJECT_CAPACITY: Int64 = 1
-comptime REPO_CHUNK_REJECT_INVALID: Int64 = 2
-
 comptime REPO_SYMBOL_KIND_MODULE: Int64 = 1
 comptime REPO_SYMBOL_KIND_SYMBOL: Int64 = 2
 comptime REPO_SYMBOL_KIND_TEST: Int64 = 3
-
-
-@export("prodex_runtime_repo_chunk_plan_v1")
-def prodex_runtime_repo_chunk_plan_v1(
-    abi_version: Int64,
-    current_count: Int64,
-    max_count: Int64,
-    byte_len: Int64,
-    text_len: Int64,
-    hash_matches: Int64,
-) abi("C") -> Int64:
-    if (
-        abi_version != REPO_MAP_ABI_VERSION
-        or current_count < 0
-        or max_count < 0
-        or byte_len < 0
-        or text_len < 0
-        or (hash_matches != 0 and hash_matches != 1)
-    ):
-        return -1
-    if current_count >= max_count:
-        return REPO_CHUNK_REJECT_CAPACITY
-    if byte_len != text_len or hash_matches == 0:
-        return REPO_CHUNK_REJECT_INVALID
-    return REPO_CHUNK_ACCEPT
 
 
 @export("prodex_runtime_repo_path_distance_v1")
@@ -387,44 +358,6 @@ def repo_lexical_less(
         if left_byte > right_byte:
             return False
     return left_length < right_length
-
-
-@export("prodex_runtime_repo_entry_replace_v1")
-def prodex_runtime_repo_entry_replace_v1(
-    abi_version: Int64,
-    incoming_order: UInt64,
-    current_order: UInt64,
-    incoming_id_address: UInt,
-    incoming_id_length: Int64,
-    current_id_address: UInt,
-    current_id_length: Int64,
-) abi("C") -> Int64:
-    if (
-        abi_version != REPO_MAP_ABI_VERSION
-        or incoming_id_length < 0
-        or current_id_length < 0
-        or (incoming_id_length > 0 and incoming_id_address == 0)
-        or (current_id_length > 0 and current_id_address == 0)
-    ):
-        return -1
-    if incoming_order > current_order:
-        return 1
-    if incoming_order < current_order:
-        return 0
-    var incoming = Pointer[mut=False, UInt8, ImmUntrackedOrigin](
-        unsafe_from_address=Int(incoming_id_address)
-    )
-    var current = Pointer[mut=False, UInt8, ImmUntrackedOrigin](
-        unsafe_from_address=Int(current_id_address)
-    )
-    return Int64(
-        repo_lexical_less(
-            incoming,
-            incoming_id_length,
-            current,
-            current_id_length,
-        )
-    )
 
 
 # Nearest-path batch selection for repository symbol/error projections.

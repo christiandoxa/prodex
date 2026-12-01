@@ -1,6 +1,9 @@
 #[cfg(test)]
 mod tests {
-    use crate::runtime_state_shared::RuntimeSmartContextArtifactStore;
+    use crate::runtime_state_shared::{
+        RUNTIME_SMART_CONTEXT_SEMANTIC_SCHEMA_VERSION, RuntimeSmartContextArtifactStore,
+    };
+    use crate::test_support::TestTempDir;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -82,6 +85,53 @@ mod tests {
         assert!(!store.artifacts.contains_key(legacy_id));
         remove_smart_context_artifact_temp_files(&path);
     }
+
+    #[test]
+    fn artifact_store_recovers_from_out_of_range_persisted_chunk_byte_length() {
+        let directory = TestTempDir::new("artifact-chunk-size");
+        let path = directory.path().join("artifacts.json");
+        let text = "synthetic artifact";
+        let id = runtime_proxy_crate::smart_context_hash_text(text);
+        fs::write(
+            &path,
+            serde_json::json!({
+                "schema_version": 3,
+                "total_bytes": text.len(),
+                "artifacts": {
+                    (&id): {
+                        "id": id,
+                        "content_hash": id,
+                        "byte_len": text.len(),
+                        "text": text,
+                        "order": 1,
+                        "line_index": {
+                            "semantic_schema_version": RUNTIME_SMART_CONTEXT_SEMANTIC_SCHEMA_VERSION,
+                            "semantic_complete": true,
+                            "symbol_complete": true,
+                            "file_location_ranges": [{
+                                "start": 1,
+                                "end": 1,
+                                "byte_len": usize::MAX,
+                                "content_hash": id,
+                                "text": text,
+                            }],
+                        },
+                    },
+                },
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let loaded = RuntimeSmartContextArtifactStore::load_from_path(&path);
+        assert_eq!(loaded.get_text(&id).as_deref(), Some(text));
+        let index = loaded.chunk_index(&id).unwrap();
+        assert!(!index.complete);
+        assert_eq!(index.chunks.len(), 1);
+        assert_eq!(index.chunks[0].kind, "window");
+        assert_eq!(index.chunks[0].byte_len, text.len());
+    }
+
     fn smart_context_artifact_temp_path(name: &str) -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
