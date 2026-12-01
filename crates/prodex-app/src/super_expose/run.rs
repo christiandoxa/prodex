@@ -1,4 +1,4 @@
-use super::{bounded_text, logging::ExposeAuditLog, now_millis};
+use super::{logging::ExposeAuditLog, now_millis};
 use crate::{configure_child_process_group, terminate_child_process_tree};
 use anyhow::{Context, Result};
 use base64::Engine as _;
@@ -15,6 +15,8 @@ use std::time::Duration;
 
 const MAX_ACTIVE_RUNS: usize = 4;
 const MAX_QUEUED_RUNS: usize = 16;
+const MAX_TERMINAL_RUNS: usize = 32;
+const MAX_RUN_EVENTS: usize = 256;
 const OUTPUT_MAX_BYTES: usize = 256 * 1024;
 const MAX_RUN_EVENT_TEXT_BYTES: usize = 8 * 1024;
 
@@ -269,7 +271,7 @@ impl RunManager {
     pub(super) fn events(&self, run_id: &str, after_seq: u64, limit: usize) -> Option<RunEvents> {
         let state = self.inner.state.lock().ok()?;
         let record = state.runs.get(run_id)?;
-        events_page(record, after_seq, limit)
+        Some(events_page(record, after_seq, limit))
     }
 
     pub(super) fn cancel(&self, run_id: &str) -> Option<Value> {

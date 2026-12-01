@@ -1,19 +1,30 @@
 use super::*;
 
 pub(super) fn prune_terminal_runs(runs: &mut BTreeMap<String, RunRecord>) {
-    let facts = runs
-        .values()
-        .map(|run| prodex_mojo_core::rich::SuperRunRetentionInput {
-            terminal: run.state.terminal(),
-            created_at: run.created_at,
-            finished_at: run.finished_at,
+    let mut completed = runs
+        .iter()
+        .filter(|(_, run)| run.state.terminal())
+        .map(|(id, run)| {
+            (
+                run.finished_at.unwrap_or(run.created_at),
+                run.created_at,
+                id,
+            )
         })
         .collect::<Vec<_>>();
-    let Ok(mask) = prodex_mojo_core::rich::super_run_retention_mask(&facts) else {
+    let excess = completed.len().saturating_sub(MAX_TERMINAL_RUNS);
+    if excess == 0 {
         return;
-    };
-    let mut keep = mask.into_iter();
-    runs.retain(|_, _| keep.next() == Some(true));
+    }
+    completed.sort_unstable();
+    let evicted = completed
+        .into_iter()
+        .take(excess)
+        .map(|(_, _, id)| id.clone())
+        .collect::<Vec<_>>();
+    for id in evicted {
+        runs.remove(&id);
+    }
 }
 
 pub(super) struct SpawnedChildPipes {
@@ -147,93 +158,60 @@ pub(super) fn spawn_reader(
 
 pub(super) fn append_output(record: &mut RunRecord, event_type: &str, bytes: &[u8]) {
     let text = crate::redaction_redact_secret_like_text(&String::from_utf8_lossy(bytes));
-    let markers = record
-        .events
-        .iter()
-        .map(|event| event.event_type == "output_truncated")
-        .collect::<Vec<_>>();
-    let Ok(plan) = prodex_mojo_core::rich::super_run_output_plan(
-        prodex_mojo_core::rich::SuperRunOutputInput {
-            text: &text,
-            output_bytes: record.output.len(),
-            output_truncated: record.output_truncated,
-            next_seq: record.next_seq,
-            marker_flags: &markers,
-            event_is_marker: event_type == "output_truncated",
-            event_text_limit: MAX_RUN_EVENT_TEXT_BYTES,
-            output_limit: OUTPUT_MAX_BYTES,
-        },
-    ) else {
+    let event_end = text.floor_char_boundary(MAX_RUN_EVENT_TEXT_BYTES);
+    if event_end == 0 {
         return;
-    };
-    let Some(event_push) = plan.event_push else {
-        return;
-    };
-    record.output.push_str(&text[..plan.append_end]);
-    record.output_truncated = plan.truncated;
-    apply_event(
-        record,
-        event_type,
-        text[..plan.text_end].to_string(),
-        event_push,
-    );
-    if let Some(marker_push) = plan.marker_push {
-        apply_event(
-            record,
-            "output_truncated",
-            "output limit reached".to_string(),
-            marker_push,
-        );
+    }
+    let remaining = OUTPUT_MAX_BYTES.saturating_sub(record.output.len());
+    let append_end = text.floor_char_boundary(event_end.min(remaining));
+    record.output.push_str(&text[..append_end]);
+    record.output_truncated |= append_end < event_end;
+    append_event(record, event_type, &text[..event_end]);
+    if record.output_truncated
+        && !record
+            .events
+            .iter()
+            .any(|event| event.event_type == "output_truncated")
+    {
+        append_event(record, "output_truncated", "output limit reached");
     }
 }
 
-pub(super) fn events_page(record: &RunRecord, after_seq: u64, limit: usize) -> Option<RunEvents> {
-    let sequences = record
+pub(super) fn events_page(record: &RunRecord, after_seq: u64, limit: usize) -> RunEvents {
+    let first_seq = record
         .events
-        .iter()
-        .map(|event| event.seq)
-        .collect::<Vec<_>>();
-    let plan = prodex_mojo_core::rich::super_run_events_page_plan(
-        &sequences,
-        after_seq,
-        record.next_seq,
-        limit,
-    )
-    .ok()?;
-    Some(RunEvents {
-        events: plan
-            .indices
-            .into_iter()
-            .map(|index| record.events[index].clone())
+        .front()
+        .map_or(record.next_seq, |event| event.seq);
+    RunEvents {
+        events: record
+            .events
+            .iter()
+            .filter(|event| event.seq > after_seq)
+            .take(limit.min(MAX_RUN_EVENTS))
+            .cloned()
             .collect(),
         next_seq: record.next_seq,
-        truncated: plan.truncated,
-    })
+        truncated: after_seq.saturating_add(1) < first_seq,
+    }
 }
 
 pub(super) fn push_event(record: &mut RunRecord, event_type: &str, text: &str) {
-    let Ok(plan) =
-        prodex_mojo_core::rich::super_run_event_push_plan(record.events.len(), record.next_seq)
-    else {
-        return;
-    };
-    let text = bounded_text(text, MAX_RUN_EVENT_TEXT_BYTES);
-    apply_event(record, event_type, text, plan);
+    append_event(
+        record,
+        event_type,
+        &text[..text.floor_char_boundary(MAX_RUN_EVENT_TEXT_BYTES)],
+    );
 }
 
-fn apply_event(
-    record: &mut RunRecord,
-    event_type: &str,
-    text: String,
-    plan: prodex_mojo_core::rich::SuperRunEventPushPlan,
-) {
+fn append_event(record: &mut RunRecord, event_type: &str, text: &str) {
     record.events.push_back(RunEvent {
         seq: record.next_seq,
-        event_type: event_type.to_string(),
-        text,
+        event_type: event_type.to_owned(),
+        text: text.to_owned(),
     });
-    record.next_seq = plan.next_seq;
-    record.events.drain(..plan.drop_front);
+    record.next_seq = record.next_seq.saturating_add(1);
+    let excess = record.events.len().saturating_sub(MAX_RUN_EVENTS);
+    record.events.drain(..excess);
 }
 
 pub(super) fn summary_json(run_id: &str, record: &RunRecord) -> Value {

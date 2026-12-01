@@ -17,7 +17,7 @@ fn event_pages_keep_deque_order_and_report_gaps_for_empty_pages() {
             text: format!("event-{index}"),
         })
         .collect();
-    let page = events_page(&record, 8, 3).unwrap();
+    let page = events_page(&record, 8, 3);
     assert_eq!(
         page.events
             .iter()
@@ -27,13 +27,13 @@ fn event_pages_keep_deque_order_and_report_gaps_for_empty_pages() {
     );
     assert_eq!(page.next_seq, u64::MAX);
     assert!(!page.truncated);
-    let empty = events_page(&record, 0, 0).unwrap();
+    let empty = events_page(&record, 0, 0);
     assert!(empty.events.is_empty());
     assert!(empty.truncated);
     record.events.clear();
     record.next_seq = 100;
-    assert!(events_page(&record, 98, 5).unwrap().truncated);
-    assert!(!events_page(&record, 99, 5).unwrap().truncated);
+    assert!(events_page(&record, 98, 5).truncated);
+    assert!(!events_page(&record, 99, 5).truncated);
 }
 
 #[test]
@@ -45,13 +45,13 @@ fn event_retention_saturates_sequence_and_recovers_an_oversized_deque() {
     }
     assert_eq!(record.events.len(), 256);
     assert_eq!(record.next_seq, u64::MAX);
-    let page = events_page(&record, u64::MAX - 1, usize::MAX).unwrap();
+    let page = events_page(&record, u64::MAX - 1, usize::MAX);
     assert_eq!(page.events.len(), 256);
     assert_eq!(page.events.first().unwrap().text, "event-1");
     assert_eq!(page.events.last().unwrap().text, "event-256");
     assert!(page.events.iter().all(|event| event.seq == u64::MAX));
     assert!(!page.truncated);
-    let empty = events_page(&record, u64::MAX, usize::MAX).unwrap();
+    let empty = events_page(&record, u64::MAX, usize::MAX);
     assert!(empty.events.is_empty());
     assert!(!empty.truncated);
     record.events = (0..300)
