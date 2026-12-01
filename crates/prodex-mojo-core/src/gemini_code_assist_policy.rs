@@ -1,151 +1,47 @@
+//! Gemini Code Assist normalization and OAuth routing policy.
+
 use crate::MojoError;
 
-const ABI_VERSION: i64 = 1;
-
-unsafe extern "C" {
-    fn prodex_gemini_oauth_binding_priority_v1(
-        abi_version: i64,
-        previous_bound: i64,
-        tool_bound_address: u64,
-        tool_count: i64,
-        selected_address: u64,
-    ) -> i64;
-    fn prodex_gemini_oauth_profile_rotation_v1(
-        abi_version: i64,
-        next_index: u64,
-        eligible_address: u64,
-        profile_count: i64,
-        indices_address: u64,
-        index_capacity: i64,
-        written_address: u64,
-        next_index_address: u64,
-    ) -> i64;
-    fn prodex_gemini_oauth_model_availability_v1(
-        abi_version: i64,
-        now_ms: u64,
-        cooldown_until_address: u64,
-        count: i64,
-        mask_address: u64,
-        mask_capacity: i64,
-        any_available_address: u64,
-    ) -> i64;
-    fn prodex_gemini_oauth_model_preference_v1(
-        abi_version: i64,
-        name_views_address: u64,
-        model_count: i64,
-        preference_address: u64,
-        preference_length: i64,
-        preference_present: i64,
-        indices_address: u64,
-        index_capacity: i64,
-        written_count_address: u64,
-    ) -> i64;
-
-    fn prodex_gemini_code_assist_endpoint_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-        present_address: u64,
-    ) -> i64;
-
-    fn prodex_gemini_code_assist_tier_label_v1(
-        abi_version: i64,
-        id_address: u64,
-        id_length: i64,
-        id_present: i64,
-        name_address: u64,
-        name_length: i64,
-        name_present: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-        present_address: u64,
-    ) -> i64;
-}
-
-fn signed(value: usize) -> Result<i64, MojoError> {
-    i64::try_from(value).map_err(|_| MojoError::InvalidInput)
-}
-
-fn status(status: i64) -> Result<(), MojoError> {
-    match status {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        3 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-fn decode_optional_string(
-    output: Vec<u8>,
-    written: i64,
-    present: i64,
-) -> Result<Option<String>, MojoError> {
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    match present {
-        0 if written == 0 => Ok(None),
-        1 => String::from_utf8(output[..written].to_vec())
-            .map(Some)
-            .map_err(|_| MojoError::InvalidOutput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 pub fn normalize_gemini_code_assist_endpoint(input: &str) -> Result<Option<String>, MojoError> {
-    let mut output = vec![0_u8; input.len().max(1)];
-    let mut written = 0_i64;
-    let mut present = 0_i64;
-    status(unsafe {
-        prodex_gemini_code_assist_endpoint_v1(
-            ABI_VERSION,
-            input.as_ptr() as usize as u64,
-            signed(input.len())?,
-            output.as_mut_ptr() as usize as u64,
-            signed(output.len())?,
-            (&mut written as *mut i64) as usize as u64,
-            (&mut present as *mut i64) as usize as u64,
-        )
-    })?;
-    decode_optional_string(output, written, present)
+    let endpoint = input.trim().trim_end_matches('/');
+    Ok((!endpoint.is_empty()).then(|| endpoint.to_owned()))
 }
 
 pub fn gemini_code_assist_tier_label(
     id: Option<&str>,
     name: Option<&str>,
 ) -> Result<Option<String>, MojoError> {
-    let id_value = id.unwrap_or_default();
-    let name_value = name.unwrap_or_default();
-    let capacity = id_value
-        .len()
-        .max(name_value.len())
-        .max("standard".len())
-        .max(1);
-    let mut output = vec![0_u8; capacity];
-    let mut written = 0_i64;
-    let mut present = 0_i64;
-    status(unsafe {
-        prodex_gemini_code_assist_tier_label_v1(
-            ABI_VERSION,
-            id_value.as_ptr() as usize as u64,
-            signed(id_value.len())?,
-            i64::from(id.is_some()),
-            name_value.as_ptr() as usize as u64,
-            signed(name_value.len())?,
-            i64::from(name.is_some()),
-            output.as_mut_ptr() as usize as u64,
-            signed(output.len())?,
-            (&mut written as *mut i64) as usize as u64,
-            (&mut present as *mut i64) as usize as u64,
-        )
-    })?;
-    decode_optional_string(output, written, present)
+    if let Some(id) = id.map(str::trim).filter(|value| !value.is_empty()) {
+        return Ok(Some(match id {
+            "free-tier" => "free".to_owned(),
+            "legacy-tier" => "legacy".to_owned(),
+            "standard-tier" => "standard".to_owned(),
+            "g1-pro-tier" => "pro".to_owned(),
+            "g1-ultra-tier" => "ultra".to_owned(),
+            _ => id.strip_suffix("-tier").unwrap_or(id).to_ascii_lowercase(),
+        }));
+    }
+
+    Ok(name
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|name| {
+            [
+                ("google one ai ultra", "ultra"),
+                ("google one ai pro", "pro"),
+                ("standard", "standard"),
+                ("free", "free"),
+            ]
+            .into_iter()
+            .find_map(|(pattern, label)| {
+                name.as_bytes()
+                    .windows(pattern.len())
+                    .any(|sample| sample.eq_ignore_ascii_case(pattern.as_bytes()))
+                    .then_some(label)
+            })
+            .unwrap_or(name)
+            .to_owned()
+        }))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,39 +50,18 @@ pub enum GeminiOAuthBindingChoice {
     ToolOutput(usize),
 }
 
-/// The Mojo owner prioritizes a bound previous_response_id before the first
-/// bound tool-output call, identically for profile and model-scope affinity.
+/// Prefer a bound response, then the first bound tool output in request order.
 pub fn gemini_oauth_binding_priority(
     previous_bound: bool,
     tool_bound: &[bool],
 ) -> Result<Option<GeminiOAuthBindingChoice>, MojoError> {
-    let bits = tool_bound
-        .iter()
-        .map(|value| i64::from(*value))
-        .collect::<Vec<_>>();
-    let mut selected = i64::MIN;
-    status(unsafe {
-        prodex_gemini_oauth_binding_priority_v1(
-            ABI_VERSION,
-            i64::from(previous_bound),
-            bits.as_ptr() as usize as u64,
-            signed(bits.len())?,
-            (&mut selected as *mut i64) as usize as u64,
-        )
-    })?;
-    match selected {
-        -2 => Ok(None),
-        -1 if previous_bound => Ok(Some(GeminiOAuthBindingChoice::PreviousResponse)),
-        -1 => Err(MojoError::InvalidOutput),
-        index if index >= 0 => {
-            let index = usize::try_from(index).map_err(|_| MojoError::InvalidOutput)?;
-            match tool_bound.get(index) {
-                Some(true) => Ok(Some(GeminiOAuthBindingChoice::ToolOutput(index))),
-                _ => Err(MojoError::InvalidOutput),
-            }
-        }
-        _ => Err(MojoError::InvalidOutput),
+    if previous_bound {
+        return Ok(Some(GeminiOAuthBindingChoice::PreviousResponse));
     }
+    Ok(tool_bound
+        .iter()
+        .position(|&bound| bound)
+        .map(GeminiOAuthBindingChoice::ToolOutput))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,54 +70,24 @@ pub struct GeminiOAuthProfileRotationPlan {
     pub next_index: usize,
 }
 
-/// Compiled Mojo alone chooses round-robin start, eligible profile order,
-/// last-chance all-profile fallback and next cursor. Affinity is resolved
-/// separately before invoking this fresh-request rotation plan.
+/// Rotate in eligible-profile order and retain a last-chance sweep if all are blocked.
 pub fn gemini_oauth_profile_rotation_plan(
     next_index: usize,
     eligible: &[bool],
 ) -> Result<GeminiOAuthProfileRotationPlan, MojoError> {
-    if eligible.is_empty() {
-        return Err(MojoError::InvalidInput);
-    }
-    let input = eligible
-        .iter()
-        .map(|flag| i64::from(*flag))
-        .collect::<Vec<_>>();
-    let mut indices = vec![u64::MAX; eligible.len()];
-    let mut written = -1_i64;
-    let mut next = u64::MAX;
-    status(unsafe {
-        prodex_gemini_oauth_profile_rotation_v1(
-            ABI_VERSION,
-            u64::try_from(next_index).map_err(|_| MojoError::InvalidInput)?,
-            input.as_ptr() as usize as u64,
-            signed(input.len())?,
-            indices.as_mut_ptr() as usize as u64,
-            signed(indices.len())?,
-            (&mut written as *mut i64) as usize as u64,
-            (&mut next as *mut u64) as usize as u64,
-        )
-    })?;
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    let next_index = usize::try_from(next).map_err(|_| MojoError::InvalidOutput)?;
-    if written == 0 || written > eligible.len() || next_index >= eligible.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut seen = vec![false; eligible.len()];
-    let mut selected = Vec::with_capacity(written);
-    for &index in &indices[..written] {
-        let index = usize::try_from(index).map_err(|_| MojoError::InvalidOutput)?;
-        let entry = seen.get_mut(index).ok_or(MojoError::InvalidOutput)?;
-        if *entry {
-            return Err(MojoError::InvalidOutput);
-        }
-        *entry = true;
-        selected.push(index);
-    }
+    let last = eligible
+        .len()
+        .checked_sub(1)
+        .ok_or(MojoError::InvalidInput)?;
+    let start = next_index.min(last);
+    let any_eligible = eligible.contains(&true);
+    let indices = (start..eligible.len())
+        .chain(0..start)
+        .filter(|&index| !any_eligible || eligible[index])
+        .collect();
     Ok(GeminiOAuthProfileRotationPlan {
-        indices: selected,
-        next_index,
+        indices,
+        next_index: if start == last { 0 } else { start + 1 },
     })
 }
 
@@ -258,94 +103,42 @@ pub struct GeminiOAuthModelAvailability {
     pub any_available: bool,
 }
 
-/// Compiled Mojo decides endpoint cooldown and model unavailability for each
-/// model. The caller supplies timestamps from the Rust-owned state map.
+/// A model is eligible once both of its deadlines have passed.
 pub fn gemini_oauth_model_availability(
     deadlines: &[GeminiOAuthModelDeadline],
     now_ms: u64,
 ) -> Result<GeminiOAuthModelAvailability, MojoError> {
-    let capacity = deadlines.len().checked_mul(2).ok_or(MojoError::Capacity)?;
-    let mut raw = Vec::with_capacity(capacity);
-    for deadline in deadlines {
-        raw.extend([deadline.cooldown_until_ms, deadline.unavailable_until_ms]);
-    }
-    let mut mask = vec![-1_i64; deadlines.len()];
-    let mut any = -1_i64;
-    status(unsafe {
-        prodex_gemini_oauth_model_availability_v1(
-            ABI_VERSION,
-            now_ms,
-            raw.as_ptr() as usize as u64,
-            signed(deadlines.len())?,
-            mask.as_mut_ptr() as usize as u64,
-            signed(mask.len())?,
-            (&mut any as *mut i64) as usize as u64,
-        )
-    })?;
-    let eligible = mask
-        .into_iter()
-        .map(|item| match item {
-            0 => Ok(false),
-            1 => Ok(true),
-            _ => Err(MojoError::InvalidOutput),
+    let eligible = deadlines
+        .iter()
+        .map(|deadline| {
+            deadline.cooldown_until_ms <= now_ms && deadline.unavailable_until_ms <= now_ms
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    let any_available = match any {
-        0 => false,
-        1 => true,
-        _ => return Err(MojoError::InvalidOutput),
-    };
+        .collect::<Vec<_>>();
+    let any_available = eligible.contains(&true);
     Ok(GeminiOAuthModelAvailability {
         eligible,
         any_available,
     })
 }
 
-/// Compiled Mojo chooses the preferred model's original index, if present,
-/// then retains all nonpreferred models in original stable order. Multiple
-/// copies of the preferred model collapse to one, preserving the old policy.
+/// Move an existing exact preference to the front and collapse its duplicates.
 pub fn gemini_oauth_preferred_model_chain(
     models: &[String],
     preference: Option<&str>,
 ) -> Result<Vec<String>, MojoError> {
-    let mut views = Vec::with_capacity(models.len().checked_mul(2).ok_or(MojoError::Capacity)?);
-    for model in models {
-        views.extend([
-            model.as_ptr() as usize as u64,
-            u64::try_from(model.len()).map_err(|_| MojoError::InvalidInput)?,
-        ]);
-    }
-    let preference_value = preference.unwrap_or("");
-    let mut indices = vec![u64::MAX; models.len()];
-    let mut written = -1_i64;
-    status(unsafe {
-        prodex_gemini_oauth_model_preference_v1(
-            ABI_VERSION,
-            views.as_ptr() as usize as u64,
-            signed(models.len())?,
-            preference_value.as_ptr() as usize as u64,
-            signed(preference_value.len())?,
-            i64::from(preference.is_some()),
-            indices.as_mut_ptr() as usize as u64,
-            signed(indices.len())?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    })?;
-    let count = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if count > models.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut seen = vec![false; models.len()];
-    let mut reordered = Vec::with_capacity(count);
-    for &index in &indices[..count] {
-        let index = usize::try_from(index).map_err(|_| MojoError::InvalidOutput)?;
-        let item = models.get(index).ok_or(MojoError::InvalidOutput)?;
-        if seen[index] {
-            return Err(MojoError::InvalidOutput);
-        }
-        seen[index] = true;
-        reordered.push(item.clone());
-    }
+    let Some(preferred) =
+        preference.filter(|preferred| models.iter().any(|model| model.as_str() == *preferred))
+    else {
+        return Ok(models.to_vec());
+    };
+    let mut reordered = Vec::with_capacity(models.len());
+    reordered.push(preferred.to_owned());
+    reordered.extend(
+        models
+            .iter()
+            .filter(|model| model.as_str() != preferred)
+            .cloned(),
+    );
     Ok(reordered)
 }
 
@@ -354,7 +147,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gemini_oauth_compiled_binding_priority_preserves_response_then_first_tool() {
+    fn gemini_oauth_binding_priority_preserves_response_then_first_tool() {
         use GeminiOAuthBindingChoice::*;
         for (previous, tools, expected) in [
             (false, vec![], None),
@@ -375,25 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_oauth_compiled_binding_priority_abi_rejects_bad_shape_without_writes() {
-        let bits = [0_i64, 2_i64];
-        let bits_ptr = bits.as_ptr() as usize as u64;
-        let mut output = 37_i64;
-        let dst = (&mut output as *mut i64) as usize as u64;
-        let call = |version, previous, address, count, out| unsafe {
-            prodex_gemini_oauth_binding_priority_v1(version, previous, address, count, out)
-        };
-        assert_eq!(call(2, 1, bits_ptr, 2, dst), 4);
-        assert_eq!(call(1, 2, bits_ptr, 2, dst), 1);
-        assert_eq!(call(1, 1, bits_ptr, -1, dst), 1);
-        assert_eq!(call(1, 1, 0, 2, dst), 1);
-        assert_eq!(call(1, 1, bits_ptr, 2, 0), 1);
-        assert_eq!(call(1, 1, bits_ptr, 2, dst), 1);
-        assert_eq!(output, 37);
-    }
-
-    #[test]
-    fn gemini_oauth_compiled_profile_rotation_preserves_fairness_filter_and_last_chance() {
+    fn gemini_oauth_profile_rotation_preserves_fairness_filter_and_last_chance() {
         for (next, eligible, expected, expected_next) in [
             (0, vec![true, true, true], vec![0, 1, 2], 1),
             (1, vec![true, true, true], vec![1, 2, 0], 2),
@@ -421,42 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_oauth_compiled_profile_rotation_abi_rejects_invalid_mask_before_writes() {
-        let eligible = [1_i64, 0, 2];
-        let input = eligible.as_ptr() as usize as u64;
-        let mut indices = [91_u64; 3];
-        let mut written = 89_i64;
-        let mut next = 73_u64;
-        let out = indices.as_mut_ptr() as usize as u64;
-        let count_ptr = (&mut written as *mut i64) as usize as u64;
-        let next_ptr = (&mut next as *mut u64) as usize as u64;
-        let call = |version, data, count, output, cap, written_ptr, next_ptr| unsafe {
-            prodex_gemini_oauth_profile_rotation_v1(
-                version,
-                1,
-                data,
-                count,
-                output,
-                cap,
-                written_ptr,
-                next_ptr,
-            )
-        };
-        assert_eq!(call(2, input, 3, out, 3, count_ptr, next_ptr), 4);
-        assert_eq!(call(1, input, 0, out, 3, count_ptr, next_ptr), 1);
-        assert_eq!(call(1, 0, 3, out, 3, count_ptr, next_ptr), 1);
-        assert_eq!(call(1, input, 3, 0, 3, count_ptr, next_ptr), 1);
-        assert_eq!(call(1, input, 3, out, 2, count_ptr, next_ptr), 1);
-        assert_eq!(call(1, input, 3, out, 3, 0, next_ptr), 1);
-        assert_eq!(call(1, input, 3, out, 3, count_ptr, 0), 1);
-        assert_eq!(call(1, input, 3, out, 3, count_ptr, next_ptr), 1);
-        assert_eq!(indices, [91; 3]);
-        assert_eq!(written, 89);
-        assert_eq!(next, 73);
-    }
-
-    #[test]
-    fn gemini_oauth_compiled_availability_enforces_both_deadlines_and_clock_boundaries() {
+    fn gemini_oauth_availability_enforces_both_deadlines_and_clock_boundaries() {
         let deadlines = [
             GeminiOAuthModelDeadline {
                 cooldown_until_ms: 0,
@@ -505,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_oauth_compiled_preference_moves_existing_model_once_preserving_stable_order() {
+    fn gemini_oauth_preference_moves_existing_model_once_preserving_stable_order() {
         let models = vec![
             "gemini-3-pro-preview".to_string(),
             "東京🔥".to_string(),
@@ -543,74 +283,6 @@ mod tests {
                 .unwrap(),
             ["".to_string(), "model".to_string()],
         );
-    }
-
-    #[test]
-    fn gemini_oauth_compiled_model_policy_abi_rejects_invalid_inputs_without_mutation() {
-        let pair = [101_u64, 121_u64];
-        let deadline_addr = pair.as_ptr() as usize as u64;
-        let mut mask = [47_i64; 2];
-        let mut any = 97_i64;
-        let out = mask.as_mut_ptr() as usize as u64;
-        let any_ptr = (&mut any as *mut i64) as usize as u64;
-        let availability = |version, data, count, output, cap, any_result| unsafe {
-            prodex_gemini_oauth_model_availability_v1(
-                version, 120, data, count, output, cap, any_result,
-            )
-        };
-        assert_eq!(availability(2, deadline_addr, 1, out, 2, any_ptr), 4);
-        assert_eq!(availability(1, 0, 1, out, 2, any_ptr), 1);
-        assert_eq!(availability(1, deadline_addr, -1, out, 2, any_ptr), 1);
-        assert_eq!(availability(1, deadline_addr, 1, 0, 2, any_ptr), 1);
-        assert_eq!(availability(1, deadline_addr, 1, out, 0, any_ptr), 1);
-        assert_eq!(availability(1, deadline_addr, 1, out, 2, 0), 1);
-        assert_eq!(mask, [47; 2]);
-        assert_eq!(any, 97);
-        let model = b"test";
-        let bad = [0xff_u8];
-        let views = [model.as_ptr() as usize as u64, 4_u64];
-        let bad_views = [bad.as_ptr() as usize as u64, 1_u64];
-        let mut indices = [71_u64; 2];
-        let mut written = 83_i64;
-        let order_ptr = indices.as_mut_ptr() as usize as u64;
-        let written_ptr = (&mut written as *mut i64) as usize as u64;
-        let preference = |version, names, count, present, output, cap| unsafe {
-            prodex_gemini_oauth_model_preference_v1(
-                version,
-                names,
-                count,
-                model.as_ptr() as usize as u64,
-                4,
-                present,
-                output,
-                cap,
-                written_ptr,
-            )
-        };
-        assert_eq!(
-            preference(2, views.as_ptr() as usize as u64, 1, 1, order_ptr, 2),
-            4
-        );
-        assert_eq!(preference(1, 0, 1, 1, order_ptr, 2), 1);
-        assert_eq!(
-            preference(1, views.as_ptr() as usize as u64, -1, 1, order_ptr, 2),
-            1
-        );
-        assert_eq!(
-            preference(1, views.as_ptr() as usize as u64, 1, 2, order_ptr, 2),
-            1
-        );
-        assert_eq!(preference(1, views.as_ptr() as usize as u64, 1, 1, 0, 2), 1);
-        assert_eq!(
-            preference(1, views.as_ptr() as usize as u64, 1, 1, order_ptr, 0),
-            1
-        );
-        assert_eq!(
-            preference(1, bad_views.as_ptr() as usize as u64, 1, 1, order_ptr, 2),
-            1
-        );
-        assert_eq!(indices, [71; 2]);
-        assert_eq!(written, 83);
     }
 
     #[test]
