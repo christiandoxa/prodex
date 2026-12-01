@@ -18,7 +18,10 @@ use crate::ProfileProviderExt;
 use anyhow::Result;
 use chrono::Local;
 #[cfg(feature = "mojo-quota")]
-use prodex_runtime_quota::runtime_quota_window_usable_for_auto_rotate;
+use prodex_runtime_quota::{
+    RUNTIME_AUTO_REDEEM_PLAN_MAX_COUNT, RuntimeAutoRedeemCandidate, runtime_auto_redeem_plan,
+    runtime_quota_window_usable_for_auto_rotate,
+};
 #[cfg(feature = "mojo-quota")]
 use prodex_runtime_store::runtime_profile_transport_backoff_until_from_map;
 #[cfg(feature = "mojo-quota")]
@@ -229,10 +232,9 @@ pub(crate) fn runtime_best_auto_redeem_profile_name(
             if excluded_profiles.contains(&name) {
                 continue;
             }
-            // ponytail: fixed 256-row ABI bound; raise only with a versioned capacity review.
-            if candidates.len() >= prodex_mojo_core::runtime::RUNTIME_AUTO_REDEEM_PLAN_MAX_COUNT {
+            if candidates.len() >= RUNTIME_AUTO_REDEEM_PLAN_MAX_COUNT {
                 return Err(anyhow::anyhow!(
-                    "auto-redeem candidate count exceeds Mojo planner bound"
+                    "auto-redeem candidate count exceeds planner bound"
                 ));
             }
             if let Some(candidate) = runtime_auto_redeem_candidate(
@@ -247,13 +249,8 @@ pub(crate) fn runtime_best_auto_redeem_profile_name(
                 candidates.push(candidate);
             }
         }
-        let inputs = candidates
-            .iter()
-            .map(|(_, input)| *input)
-            .collect::<Vec<_>>();
-        let selected = prodex_mojo_core::runtime::auto_redeem_plan_batch(&inputs, now)
-            .map_err(|error| anyhow::anyhow!("Mojo auto-redeem planner failed: {error:?}"))?;
-        Ok(selected.map(|index| candidates[index].0.clone()))
+        let selected = runtime_auto_redeem_plan(candidates.iter().map(|(_, input)| *input), now)?;
+        Ok(selected.and_then(|index| candidates.into_iter().nth(index).map(|(name, _)| name)))
     }
 }
 
@@ -266,12 +263,7 @@ fn runtime_auto_redeem_candidate<'a>(
     now: i64,
     inflight_soft_limit: usize,
     profile_inflight: &BTreeMap<String, usize>,
-) -> Result<
-    Option<(
-        String,
-        prodex_mojo_core::runtime::AutoRedeemCandidateInput<'a>,
-    )>,
-> {
+) -> Result<Option<(String, RuntimeAutoRedeemCandidate<'a>)>> {
     if !runtime_auto_redeem_profile_is_available(
         runtime,
         &name,
@@ -294,26 +286,19 @@ fn runtime_auto_redeem_candidate<'a>(
     let quota_summary = runtime_quota_summary_for_route(usage, route_kind);
     let inflight_count = runtime_profile_inflight_sort_key(&name, profile_inflight);
     let health_sort_key = runtime_profile_health_score(runtime, &name, now, route_kind);
-    let input = prodex_mojo_core::runtime::AutoRedeemCandidateInput {
+    let input = RuntimeAutoRedeemCandidate {
         plan_type: usage.plan_type.as_deref(),
         available_count: usage
             .rate_limit_reset_credits
             .as_ref()
             .map(|credits| credits.available_count)
             .unwrap_or_default(),
-        weekly_status: match quota_summary.weekly.status {
-            prodex_quota::RuntimeQuotaWindowStatus::Ready => 0,
-            prodex_quota::RuntimeQuotaWindowStatus::Thin => 1,
-            prodex_quota::RuntimeQuotaWindowStatus::Critical => 2,
-            prodex_quota::RuntimeQuotaWindowStatus::Exhausted => 3,
-            prodex_quota::RuntimeQuotaWindowStatus::Unknown => 4,
-        },
-        weekly_reset_at: quota_summary.weekly.reset_at,
+        weekly: quota_summary.weekly,
         inflight_count: i64::try_from(inflight_count)
-            .map_err(|_| anyhow::anyhow!("auto-redeem in-flight count exceeds ABI"))?,
+            .map_err(|_| anyhow::anyhow!("auto-redeem in-flight count exceeds planner bound"))?,
         health_sort_key: i64::from(health_sort_key),
         order_index: i64::try_from(order_index)
-            .map_err(|_| anyhow::anyhow!("auto-redeem order exceeds ABI"))?,
+            .map_err(|_| anyhow::anyhow!("auto-redeem order exceeds planner bound"))?,
     };
     Ok(Some((name, input)))
 }

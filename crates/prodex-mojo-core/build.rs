@@ -373,7 +373,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/quota_watch_policy.mojo");
         sources.push("../../mojo/prodex_core/quota_watch_presentation.mojo");
         sources.push("../../mojo/prodex_core/external_quota.mojo");
-        sources.push("../../mojo/prodex_core/runtime_auto_redeem.mojo");
         sources.push("../../mojo/prodex_core/candidate_decision.mojo");
         sources.push("../../mojo/prodex_core/smart_context_rehydrate.mojo");
         sources.push("../../mojo/prodex_core/update_notice_policy.mojo");

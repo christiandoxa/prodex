@@ -11,33 +11,19 @@ use anyhow::Result;
 use chrono::Local;
 #[cfg(any(feature = "mojo-quota", test))]
 use prodex_domain::RequestId;
+#[cfg(feature = "mojo-quota")]
+use prodex_runtime_quota::runtime_auto_redeem_candidate_is_eligible;
 #[cfg(any(feature = "mojo-quota", test))]
 use redaction::redaction_redact_secret_like_text;
 use std::collections::BTreeSet;
 
 #[path = "auto_redeem/pool.rs"]
 mod pool;
-#[cfg(any(feature = "mojo-quota", test))]
 #[path = "auto_redeem/summary.rs"]
 mod summary;
-#[cfg(not(any(feature = "mojo-quota", test)))]
-mod summary {
-    use super::RuntimePrecommitQuotaBlockReason;
-
-    pub(crate) fn runtime_auto_redeem_precommit_reason_warrants_credit(
-        reason: RuntimePrecommitQuotaBlockReason,
-    ) -> bool {
-        matches!(
-            reason,
-            RuntimePrecommitQuotaBlockReason::ExhaustedBeforeSend
-        )
-    }
-}
 #[cfg(feature = "mojo-quota")]
 use pool::runtime_auto_redeem_pool_has_weekly_remaining_profile;
 pub(crate) use pool::runtime_best_auto_redeem_profile_name;
-#[cfg(feature = "mojo-quota")]
-use summary::runtime_auto_redeem_candidate_is_eligible;
 pub(crate) use summary::runtime_auto_redeem_precommit_reason_warrants_credit;
 #[cfg(feature = "mojo-quota")]
 use summary::runtime_auto_redeem_quota_summary_allows_retry;
@@ -195,13 +181,11 @@ pub(crate) fn runtime_auto_redeem_usage_limit_reset_credit(
         .as_ref()
         .map(|credits| credits.available_count)
         .unwrap_or_default();
-    #[cfg(feature = "mojo-quota")]
-    let warrants_credit = runtime_auto_redeem_candidate_is_eligible(
-        quota_summary,
+    if !runtime_auto_redeem_candidate_is_eligible(
+        quota_summary.weekly,
         available_count,
         Local::now().timestamp(),
-    )?;
-    if !warrants_credit {
+    ) {
         runtime_proxy_log(
             shared,
             format!(

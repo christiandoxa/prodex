@@ -1,3 +1,4 @@
+mod auto_redeem;
 mod cache;
 mod pressure;
 pub mod selection;
@@ -6,6 +7,11 @@ mod source;
 mod summary;
 mod window;
 
+pub use auto_redeem::{
+    InvalidRuntimeAutoRedeemPlanInput, RUNTIME_AUTO_REDEEM_PLAN_MAX_COUNT,
+    RuntimeAutoRedeemCandidate, runtime_auto_redeem_candidate_is_eligible,
+    runtime_auto_redeem_plan,
+};
 pub use cache::{runtime_profile_probe_cache_freshness, runtime_profile_usage_cache_is_fresh};
 pub use pressure::{
     RuntimeQuotaPressureSortKey, runtime_quota_pressure_band_for_route,

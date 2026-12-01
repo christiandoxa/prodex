@@ -1,57 +1,10 @@
 //! Auto-redeem quota summary predicates.
 
 use super::RuntimePrecommitQuotaBlockReason;
+#[cfg(any(feature = "mojo-quota", test))]
 use prodex_quota::{RuntimeQuotaSummary, RuntimeQuotaWindowStatus};
 
-#[cfg(not(feature = "mojo-quota"))]
-const RUNTIME_AUTO_REDEEM_NATURAL_RESET_GRACE_SECONDS: i64 = 5 * 60;
-
-#[cfg(not(feature = "mojo-quota"))]
-pub(super) fn runtime_auto_redeem_weekly_exhausted_reset_at(
-    summary: RuntimeQuotaSummary,
-) -> Option<i64> {
-    matches!(summary.weekly.status, RuntimeQuotaWindowStatus::Exhausted)
-        .then_some(summary.weekly.reset_at)
-        .filter(|reset_at| *reset_at != i64::MAX)
-}
-
-#[cfg(feature = "mojo-quota")]
-pub(super) fn runtime_auto_redeem_candidate_is_eligible(
-    summary: RuntimeQuotaSummary,
-    available_count: i64,
-    now: i64,
-) -> anyhow::Result<bool> {
-    let input = prodex_mojo_core::runtime::AutoRedeemCandidateInput {
-        plan_type: None,
-        available_count,
-        weekly_status: match summary.weekly.status {
-            prodex_quota::RuntimeQuotaWindowStatus::Ready => 0,
-            prodex_quota::RuntimeQuotaWindowStatus::Thin => 1,
-            prodex_quota::RuntimeQuotaWindowStatus::Critical => 2,
-            prodex_quota::RuntimeQuotaWindowStatus::Exhausted => 3,
-            prodex_quota::RuntimeQuotaWindowStatus::Unknown => 4,
-        },
-        weekly_reset_at: summary.weekly.reset_at,
-        inflight_count: 0,
-        health_sort_key: 0,
-        order_index: 0,
-    };
-    let selected = prodex_mojo_core::runtime::auto_redeem_plan_batch(&[input], now)
-        .map_err(|error| anyhow::anyhow!("Mojo auto-redeem planner failed: {error:?}"))?;
-    Ok(selected.is_some())
-}
-
-#[cfg(not(feature = "mojo-quota"))]
-pub(super) fn runtime_auto_redeem_quota_summary_warrants_credit(
-    summary: RuntimeQuotaSummary,
-    now: i64,
-) -> bool {
-    let Some(reset_at) = runtime_auto_redeem_weekly_exhausted_reset_at(summary) else {
-        return false;
-    };
-    reset_at.saturating_sub(now) > RUNTIME_AUTO_REDEEM_NATURAL_RESET_GRACE_SECONDS
-}
-
+#[cfg(any(feature = "mojo-quota", test))]
 pub(super) fn runtime_auto_redeem_quota_summary_allows_retry(summary: RuntimeQuotaSummary) -> bool {
     !matches!(
         summary.five_hour.status,
@@ -71,16 +24,10 @@ pub(crate) fn runtime_auto_redeem_precommit_reason_warrants_credit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prodex_runtime_quota::runtime_auto_redeem_candidate_is_eligible;
 
-    #[cfg(feature = "mojo-quota")]
     fn quota_summary_warrants_credit(summary: RuntimeQuotaSummary, now: i64) -> bool {
-        runtime_auto_redeem_candidate_is_eligible(summary, 1, now)
-            .expect("Mojo auto-redeem planner should return a valid result")
-    }
-
-    #[cfg(not(feature = "mojo-quota"))]
-    fn quota_summary_warrants_credit(summary: RuntimeQuotaSummary, now: i64) -> bool {
-        runtime_auto_redeem_quota_summary_warrants_credit(summary, now)
+        runtime_auto_redeem_candidate_is_eligible(summary.weekly, 1, now)
     }
 
     fn test_quota_summary(

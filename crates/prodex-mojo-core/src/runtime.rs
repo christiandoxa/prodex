@@ -10,7 +10,6 @@ pub use profile_schedule::profile_schedule_batch;
 #[cfg(feature = "mojo-runtime")]
 pub use crate::runtime_decisions::*;
 
-mod auto_redeem;
 mod candidate_plan;
 pub use candidate_plan::runtime_candidate_plan_batch;
 mod compatibility_surface;
@@ -39,10 +38,6 @@ pub use quota_route_score::{
 mod selection_planning;
 mod smart_context_pressure;
 pub mod thread_index;
-pub use auto_redeem::{
-    AutoRedeemCandidateInput, RUNTIME_AUTO_REDEEM_PLAN_MAX_COUNT, auto_redeem_plan_batch,
-    auto_redeem_plan_self_test,
-};
 pub use compatibility_surface::{
     compatibility_continuation_surface, compatibility_log_safe_value, compatibility_surface_plan,
     compatibility_tool_surface, compatibility_user_agent_display,
