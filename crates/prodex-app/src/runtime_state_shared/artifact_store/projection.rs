@@ -92,17 +92,20 @@ impl RuntimeSmartContextArtifactStore {
             };
             complete &= line_index.semantic_complete && line_index.symbol_complete;
 
-            let paths = runtime_smart_context_repo_map_paths(line_index);
-            let primary_path = (paths.len() == 1).then(|| paths[0].clone());
+            let Some(paths) = runtime_smart_context_repo_map_paths(line_index) else {
+                complete = false;
+                continue;
+            };
+            let primary_path = (paths.len() == 1).then(|| paths[0]);
             if projection_kind.includes_paths() {
                 for path in paths {
-                    let Ok(module) = runtime_smart_context_repo_map_module_from_path(Some(&path))
+                    let Ok(module) = runtime_smart_context_repo_map_module_from_path(Some(path))
                     else {
                         complete = false;
                         continue;
                     };
                     let first_path_range =
-                        runtime_smart_context_repo_map_first_path_range(line_index, &path);
+                        runtime_smart_context_repo_map_first_path_range(line_index, path);
                     runtime_smart_context_insert_repo_map_entry(
                         &mut entries,
                         RuntimeSmartContextArtifactRepoMapEntry {
@@ -113,7 +116,7 @@ impl RuntimeSmartContextArtifactStore {
                             line: first_path_range.and_then(|range| {
                                 range.line.or(range.new_start).or(range.old_start)
                             }),
-                            path: Some(path),
+                            path: Some(path.to_owned()),
                             artifact_id: artifact.id.clone(),
                             order: artifact.order,
                             range_start: first_path_range.map_or(0, |range| range.start),
@@ -131,10 +134,13 @@ impl RuntimeSmartContextArtifactStore {
                     complete = false;
                     continue;
                 };
-                let path = runtime_smart_context_repo_map_nearest_path(line_index, range.start)
-                    .or_else(|| primary_path.clone());
-                let Ok(module) =
-                    runtime_smart_context_repo_map_symbol_module(kind, path.as_deref(), &symbol)
+                let path = runtime_smart_context_repo_map_nearest_path(
+                    line_index,
+                    range.start,
+                    &mut complete,
+                )
+                .or(primary_path);
+                let Ok(module) = runtime_smart_context_repo_map_symbol_module(kind, path, &symbol)
                 else {
                     complete = false;
                     continue;
@@ -147,7 +153,7 @@ impl RuntimeSmartContextArtifactStore {
                         symbol: Some(symbol),
                         code: None,
                         line: range.line,
-                        path,
+                        path: path.map(str::to_owned),
                         artifact_id: artifact.id.clone(),
                         order: artifact.order,
                         range_start: range.start,
@@ -160,10 +166,13 @@ impl RuntimeSmartContextArtifactStore {
                 let Some(code) = range.code.clone() else {
                     continue;
                 };
-                let path = runtime_smart_context_repo_map_nearest_path(line_index, range.start)
-                    .or_else(|| primary_path.clone());
-                let Ok(module) = runtime_smart_context_repo_map_module_from_path(path.as_deref())
-                else {
+                let path = runtime_smart_context_repo_map_nearest_path(
+                    line_index,
+                    range.start,
+                    &mut complete,
+                )
+                .or(primary_path);
+                let Ok(module) = runtime_smart_context_repo_map_module_from_path(path) else {
                     complete = false;
                     continue;
                 };
@@ -175,7 +184,7 @@ impl RuntimeSmartContextArtifactStore {
                         symbol: None,
                         code: Some(code),
                         line: Some(range.start),
-                        path,
+                        path: path.map(str::to_owned),
                         artifact_id: artifact.id.clone(),
                         order: artifact.order,
                         range_start: range.start,

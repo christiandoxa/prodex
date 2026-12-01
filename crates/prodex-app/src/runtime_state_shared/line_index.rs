@@ -183,46 +183,51 @@ pub(super) fn runtime_smart_context_duplicate_chunk_fingerprints(
     Vec<RuntimeSmartContextArtifactDuplicateChunkFingerprint>,
     bool,
 ) {
-    let facts = chunks
-        .iter()
-        .map(
-            |chunk| prodex_mojo_core::runtime_repo_map::RepoDuplicateChunkInput {
-                hash: &chunk.content_hash,
-                byte_len: chunk.byte_len,
-            },
-        )
-        .collect::<Vec<_>>();
-    let plan = prodex_mojo_core::runtime_repo_map::repo_duplicate_chunk_groups(
-        &facts,
-        RUNTIME_SMART_CONTEXT_MAX_DUPLICATE_CHUNK_FINGERPRINTS,
-        RUNTIME_SMART_CONTEXT_MAX_DUPLICATE_CHUNK_OCCURRENCES,
-    )
-    .expect("compiled Mojo repo-map duplicate chunk grouping returned invalid output");
-    let duplicates = plan
-        .groups
-        .into_iter()
-        .map(|group| {
-            let original = &chunks[group.first_source];
-            RuntimeSmartContextArtifactDuplicateChunkFingerprint {
-                byte_len: original.byte_len,
-                content_hash: original.content_hash.clone(),
-                occurrence_count: group.occurrence_count,
-                occurrences: group
-                    .occurrence_indices
-                    .into_iter()
-                    .map(|index| {
-                        let original = &chunks[index];
-                        RuntimeSmartContextArtifactChunkOccurrence {
-                            start: original.start,
-                            end: original.end,
-                            kind: original.kind.clone(),
-                        }
-                    })
-                    .collect(),
-            }
-        })
-        .collect();
-    (duplicates, plan.complete)
+    const MAX_DUPLICATE_CHUNK_INPUTS: usize = 65_536;
+    if chunks.len() > MAX_DUPLICATE_CHUNK_INPUTS
+        || chunks
+            .iter()
+            .any(|chunk| i64::try_from(chunk.byte_len).is_err())
+    {
+        return (Vec::new(), false);
+    }
+
+    let mut ordered = chunks.iter().collect::<Vec<_>>();
+    ordered.sort_by(|left, right| {
+        left.content_hash
+            .cmp(&right.content_hash)
+            .then_with(|| left.byte_len.cmp(&right.byte_len))
+    });
+    let mut duplicates = Vec::new();
+    let mut complete = true;
+    for occurrences in ordered.chunk_by(|left, right| {
+        left.content_hash == right.content_hash && left.byte_len == right.byte_len
+    }) {
+        if occurrences.len() < 2 {
+            continue;
+        }
+        if duplicates.len() == RUNTIME_SMART_CONTEXT_MAX_DUPLICATE_CHUNK_FINGERPRINTS {
+            complete = false;
+            break;
+        }
+        complete &= occurrences.len() <= RUNTIME_SMART_CONTEXT_MAX_DUPLICATE_CHUNK_OCCURRENCES;
+        let first = occurrences[0];
+        duplicates.push(RuntimeSmartContextArtifactDuplicateChunkFingerprint {
+            byte_len: first.byte_len,
+            content_hash: first.content_hash.clone(),
+            occurrence_count: occurrences.len(),
+            occurrences: occurrences
+                .iter()
+                .take(RUNTIME_SMART_CONTEXT_MAX_DUPLICATE_CHUNK_OCCURRENCES)
+                .map(|chunk| RuntimeSmartContextArtifactChunkOccurrence {
+                    start: chunk.start,
+                    end: chunk.end,
+                    kind: chunk.kind.clone(),
+                })
+                .collect(),
+        });
+    }
+    (duplicates, complete)
 }
 
 pub(super) fn runtime_smart_context_limited_repo_map(
@@ -262,60 +267,64 @@ pub(super) fn runtime_smart_context_push_projection_source_ranges(
     }
 }
 
+fn repo_map_path_ranges(
+    line_index: &RuntimeSmartContextArtifactLineIndex,
+) -> Option<impl Iterator<Item = &RuntimeSmartContextArtifactSemanticLineRange>> {
+    const MAX_PATH_RANGES: usize = 1_048_576;
+    let file = &line_index.file_location_ranges;
+    let diff = &line_index.diff_hunk_ranges;
+    (file.len().saturating_add(diff.len()) <= MAX_PATH_RANGES).then(|| file.iter().chain(diff))
+}
+
 pub(super) fn runtime_smart_context_repo_map_paths(
     line_index: &RuntimeSmartContextArtifactLineIndex,
-) -> Vec<String> {
-    let paths = line_index
-        .file_location_ranges
-        .iter()
-        .chain(line_index.diff_hunk_ranges.iter())
-        .map(|range| range.path.as_deref())
+) -> Option<Vec<&str>> {
+    let mut paths = repo_map_path_ranges(line_index)?
+        .filter_map(|range| range.path.as_deref())
+        .filter(|path| !path.trim().is_empty())
         .collect::<Vec<_>>();
-    let chosen = prodex_mojo_core::runtime_repo_map::repo_map_unique_path_indices(&paths)
-        .expect("compiled Mojo repo-map canonical path selection returned invalid output");
-    chosen
-        .into_iter()
-        .map(|index| {
-            paths[index]
-                .expect("validated Mojo selected a present path")
-                .to_owned()
-        })
-        .collect()
+    // Keep the first original range when path strings compare equal.
+    paths.sort();
+    paths.dedup();
+    Some(paths)
 }
 
 pub(super) fn runtime_smart_context_repo_map_first_path_range<'a>(
     line_index: &'a RuntimeSmartContextArtifactLineIndex,
     path: &str,
 ) -> Option<&'a RuntimeSmartContextArtifactSemanticLineRange> {
-    line_index
-        .file_location_ranges
-        .iter()
-        .chain(line_index.diff_hunk_ranges.iter())
-        .find(|range| range.path.as_deref() == Some(path))
+    repo_map_path_ranges(line_index)?.find(|range| range.path.as_deref() == Some(path))
 }
 
-pub(super) fn runtime_smart_context_repo_map_nearest_path(
-    line_index: &RuntimeSmartContextArtifactLineIndex,
+pub(super) fn runtime_smart_context_repo_map_nearest_path<'a>(
+    line_index: &'a RuntimeSmartContextArtifactLineIndex,
     line: usize,
-) -> Option<String> {
-    let ranges = line_index
-        .file_location_ranges
-        .iter()
-        .chain(line_index.diff_hunk_ranges.iter())
-        .collect::<Vec<_>>();
-    let facts = ranges
-        .iter()
-        .map(
-            |range| prodex_mojo_core::runtime_repo_map::RepoNearestPathInput {
-                start: range.start,
-                end: range.end,
-                has_path: range.path.is_some(),
-            },
-        )
-        .collect::<Vec<_>>();
-    let index = prodex_mojo_core::runtime_repo_map::repo_nearest_path_index(&facts, line)
-        .expect("compiled Mojo repo-map nearest-path selection returned invalid output")?;
-    ranges[index].path.clone()
+    complete: &mut bool,
+) -> Option<&'a str> {
+    let Some(ranges) = repo_map_path_ranges(line_index) else {
+        *complete = false;
+        return None;
+    };
+    if i64::try_from(line).is_err() {
+        *complete = false;
+        return None;
+    }
+    ranges
+        .filter_map(|range| {
+            let path = range.path.as_deref()?;
+            if range.end < range.start || i64::try_from(range.end).is_err() {
+                *complete = false;
+                return None;
+            }
+            let distance = if (range.start..=range.end).contains(&line) {
+                0
+            } else {
+                range.start.abs_diff(line).min(range.end.abs_diff(line))
+            };
+            Some((distance, range.start, path))
+        })
+        .min_by_key(|&(distance, start, _)| (distance, start))
+        .map(|(_, _, path)| path)
 }
 
 const REPO_MAP_INPUT_LIMIT: usize = 4 * 1024 * 1024;
@@ -495,7 +504,7 @@ mod repo_map_name_tests {
 }
 
 #[cfg(test)]
-mod compiled_repo_nearest_path_caller_tests {
+mod repo_path_tests {
     use super::*;
 
     fn path_range(
@@ -523,7 +532,7 @@ mod compiled_repo_nearest_path_caller_tests {
     }
 
     #[test]
-    fn compiled_nearest_repo_path_considers_file_and_diff_ranges_and_start_ties() {
+    fn nearest_repo_path_considers_file_and_diff_ranges_and_start_ties() {
         let index = RuntimeSmartContextArtifactLineIndex {
             file_location_ranges: vec![
                 path_range(5, 5, Some("src/first-雪.rs")),
@@ -536,115 +545,118 @@ mod compiled_repo_nearest_path_caller_tests {
             ],
             ..Default::default()
         };
+        let mut complete = true;
         assert_eq!(
-            runtime_smart_context_repo_map_nearest_path(&index, 4).as_deref(),
+            runtime_smart_context_repo_map_nearest_path(&index, 4, &mut complete),
             Some("src/earliest.rs"),
             "equal distance prefers lower start even across range collections",
         );
         assert_eq!(
-            runtime_smart_context_repo_map_nearest_path(&index, 8).as_deref(),
+            runtime_smart_context_repo_map_nearest_path(&index, 8, &mut complete),
             Some("src/later.rs"),
         );
         assert_eq!(
-            runtime_smart_context_repo_map_nearest_path(&index, 5).as_deref(),
+            runtime_smart_context_repo_map_nearest_path(&index, 5, &mut complete),
             Some("src/first-雪.rs"),
             "equal start and distance must preserve the first input range",
         );
+        assert!(complete);
     }
 
     #[test]
-    fn compiled_nearest_repo_path_skips_missing_paths_but_preserves_empty_strings() {
+    fn nearest_repo_path_skips_missing_paths_but_preserves_empty_strings() {
         let mut index = RuntimeSmartContextArtifactLineIndex {
             file_location_ranges: vec![path_range(1, 10, None)],
             diff_hunk_ranges: vec![path_range(20, 22, None)],
             ..Default::default()
         };
-        assert_eq!(runtime_smart_context_repo_map_nearest_path(&index, 4), None);
+        let mut complete = true;
+        assert_eq!(
+            runtime_smart_context_repo_map_nearest_path(&index, 4, &mut complete),
+            None
+        );
         index.diff_hunk_ranges.push(path_range(30, 33, Some("")));
         assert_eq!(
-            runtime_smart_context_repo_map_nearest_path(&index, 4),
-            Some(String::new()),
-            "the previous filter_map accepted Some(empty path)",
+            runtime_smart_context_repo_map_nearest_path(&index, 4, &mut complete),
+            Some(""),
         );
         index.file_location_ranges.clear();
         index.diff_hunk_ranges.clear();
-        assert_eq!(runtime_smart_context_repo_map_nearest_path(&index, 4), None);
-    }
-}
-
-#[cfg(test)]
-mod compiled_repo_map_path_set_caller_tests {
-    use super::*;
-
-    fn semantic_path(path: Option<&str>) -> RuntimeSmartContextArtifactSemanticLineRange {
-        RuntimeSmartContextArtifactSemanticLineRange {
-            start: 1,
-            end: 1,
-            byte_len: 0,
-            content_hash: String::new(),
-            text: String::new(),
-            label: None,
-            path: path.map(str::to_owned),
-            line: None,
-            column: None,
-            old_start: None,
-            old_count: None,
-            new_start: None,
-            new_count: None,
-            code: None,
-            symbol: None,
-        }
+        assert_eq!(
+            runtime_smart_context_repo_map_nearest_path(&index, 4, &mut complete),
+            None
+        );
+        assert!(complete);
     }
 
     #[test]
-    fn compiled_repo_map_path_set_keeps_unique_sorted_originals_across_file_and_diff_ranges() {
+    fn nearest_repo_path_uses_healthy_rows_when_a_present_range_is_inverted() {
         let index = RuntimeSmartContextArtifactLineIndex {
             file_location_ranges: vec![
-                semantic_path(Some("src/雪.rs")),
-                semantic_path(Some("src/a.rs")),
-                semantic_path(Some("\u{2003}")),
-                semantic_path(None),
-                semantic_path(Some(" src/a.rs ")),
+                path_range(usize::MAX, 0, None),
+                path_range(5, 4, Some("src/inverted.rs")),
+                path_range(2, 3, Some("src/healthy.rs")),
+            ],
+            ..Default::default()
+        };
+        let mut complete = true;
+        assert_eq!(
+            runtime_smart_context_repo_map_nearest_path(&index, 5, &mut complete),
+            Some("src/healthy.rs"),
+        );
+        assert!(!complete);
+    }
+
+    #[test]
+    fn repo_map_path_set_keeps_unique_sorted_originals_across_file_and_diff_ranges() {
+        let index = RuntimeSmartContextArtifactLineIndex {
+            file_location_ranges: vec![
+                path_range(1, 1, Some("src/雪.rs")),
+                path_range(1, 1, Some("src/a.rs")),
+                path_range(1, 1, Some("\u{2003}")),
+                path_range(1, 1, None),
+                path_range(1, 1, Some(" src/a.rs ")),
             ],
             diff_hunk_ranges: vec![
-                semantic_path(Some("src/a.rs")),
-                semantic_path(Some("src/🦀.rs")),
-                semantic_path(Some("")),
-                semantic_path(Some("src/雪.rs")),
+                path_range(1, 1, Some("src/a.rs")),
+                path_range(1, 1, Some("src/🦀.rs")),
+                path_range(1, 1, Some("")),
+                path_range(1, 1, Some("src/雪.rs")),
             ],
             ..Default::default()
         };
         assert_eq!(
-            runtime_smart_context_repo_map_paths(&index),
+            runtime_smart_context_repo_map_paths(&index).unwrap(),
             [" src/a.rs ", "src/a.rs", "src/雪.rs", "src/🦀.rs",]
         );
         assert_eq!(
-            runtime_smart_context_repo_map_paths(&RuntimeSmartContextArtifactLineIndex::default()),
-            Vec::<String>::new(),
+            runtime_smart_context_repo_map_paths(&RuntimeSmartContextArtifactLineIndex::default())
+                .unwrap(),
+            Vec::<&str>::new(),
         );
     }
 
     #[test]
-    fn compiled_repo_map_path_set_filters_only_whitespace_not_internal_or_surrounding_spaces() {
+    fn repo_map_path_set_filters_only_whitespace_not_internal_or_surrounding_spaces() {
         let index = RuntimeSmartContextArtifactLineIndex {
             file_location_ranges: vec![
-                semantic_path(Some("\t")),
-                semantic_path(Some("  path with spaces  ")),
-                semantic_path(Some("\u{3000}")),
-                semantic_path(Some("x  y")),
-                semantic_path(Some("x  y")),
+                path_range(1, 1, Some("\t")),
+                path_range(1, 1, Some("  path with spaces  ")),
+                path_range(1, 1, Some("\u{3000}")),
+                path_range(1, 1, Some("x  y")),
+                path_range(1, 1, Some("x  y")),
             ],
             ..Default::default()
         };
         assert_eq!(
-            runtime_smart_context_repo_map_paths(&index),
+            runtime_smart_context_repo_map_paths(&index).unwrap(),
             ["  path with spaces  ", "x  y"],
         );
     }
 }
 
 #[cfg(test)]
-mod compiled_duplicate_chunk_batch_caller_tests {
+mod duplicate_chunk_tests {
     use super::*;
 
     fn fingerprint(
@@ -667,7 +679,7 @@ mod compiled_duplicate_chunk_batch_caller_tests {
     }
 
     #[test]
-    fn compiled_duplicate_chunk_batch_groups_hash_size_and_preserves_occurrences() {
+    fn duplicate_chunk_index_groups_hash_size_and_preserves_occurrences() {
         let chunks = [
             fingerprint("b", 1, 10, "window"),
             fingerprint("a", 2, 1, "error"),
@@ -718,7 +730,7 @@ mod compiled_duplicate_chunk_batch_caller_tests {
     }
 
     #[test]
-    fn compiled_duplicate_chunk_batch_reports_truncated_metadata_without_data_loss() {
+    fn duplicate_chunk_index_reports_truncated_metadata_without_data_loss() {
         let repeated = (0..9)
             .map(|index| fingerprint("duplicate", 1, index, "error"))
             .collect::<Vec<_>>();

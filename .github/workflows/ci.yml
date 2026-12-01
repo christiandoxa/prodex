@@ -186,9 +186,9 @@ jobs:
           set -euo pipefail
           archive="target/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a"
           test -s "${archive}"
-          llvm-nm -g "${archive}" | grep -F 'prodex_runtime_repo_nearest_path_v1'
+          llvm-nm -g "${archive}" | grep -F 'prodex_smart_context_symbol_index_v1'
           llvm-nm -g "${archive}" | grep -F 'prodex_mojo_abi_version'
-          llvm-nm -g "${archive}" | grep -F 'prodex_runtime_repo_duplicate_groups_v1'
+          llvm-nm -g "${archive}" | grep -F 'prodex_smart_context_store_retention_v1'
           llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
           if llvm-nm -u "${archive}" | grep -F 'KGEN_CompilerRT_'; then
             echo "Linux Mojo archive unexpectedly needs the Mojo compiler runtime" >&2
@@ -292,9 +292,9 @@ jobs:
           target='${{ matrix.target }}'
           archive="target/mojo-runtime/${target}/${{ matrix.archive_name }}"
           test -s "${archive}"
-          llvm-nm -g "${archive}" | grep -F 'prodex_runtime_repo_nearest_path_v1'
+          llvm-nm -g "${archive}" | grep -F 'prodex_smart_context_symbol_index_v1'
           llvm-nm -g "${archive}" | grep -F 'prodex_mojo_abi_version'
-          llvm-nm -g "${archive}" | grep -F 'prodex_runtime_repo_duplicate_groups_v1'
+          llvm-nm -g "${archive}" | grep -F 'prodex_smart_context_store_retention_v1'
           llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
           if [[ "${target}" == *-pc-windows-msvc ]]; then
             duplicate_weak="$(llvm-nm --format=posix "${archive}" \
@@ -2161,9 +2161,9 @@ jobs:
           test -s "${mojo_archive}"
           file "${mojo_archive}"
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_abi_version'
-          nm -g "${mojo_archive}" | grep -F 'prodex_runtime_repo_map_path_set_v1'
+          nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_semantic_index_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_model_fallback_v2'
-          nm -g "${mojo_archive}" | grep -F 'prodex_runtime_repo_nearest_path_v1'
+          nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_symbol_index_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_token_usage_summary_batch'
           if nm -u "${mojo_archive}" | grep -F 'KGEN_CompilerRT_'; then
@@ -2287,7 +2287,7 @@ jobs:
             pids+=("$!")
           }
           run_test provider-core cargo test --locked -q -p prodex-provider-core --features mojo -- --test-threads=1
-          run_test runtime-repo-only cargo test --locked -q -p prodex-mojo-core --no-default-features --features mojo-runtime --lib runtime_repo_map::compiled_nearest_path_tests -- --test-threads=1
+          run_test smart-context-symbols-only cargo test --locked -q -p prodex-mojo-core --no-default-features --features mojo-runtime --test smart_context_symbols -- --test-threads=1
           run_test runtime-launch cargo test --locked -q -p prodex-runtime-launch --features mojo -- --test-threads=1
           run_test context cargo test --locked -q -p prodex-context -- --test-threads=1
 
