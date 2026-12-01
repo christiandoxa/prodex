@@ -20,15 +20,7 @@ pub(super) fn select_runtime_launch_profile(
         request.external_provider_api_key,
     )?;
     validate_runtime_launch_upstream_base_url(&selection, request)?;
-    if selection.non_openai_model_provider.is_some() {
-        return Ok(selection);
-    }
-    if request.skip_quota_check {
-        if let Some(profile_name) =
-            persist_implicit_runtime_launch_profile_selection(state, &selection)
-        {
-            print_runtime_launch_auto_selected_profile(&profile_name)?;
-        }
+    if selection.non_openai_model_provider.is_some() || request.skip_quota_check {
         return Ok(selection);
     }
 
@@ -41,34 +33,32 @@ pub(super) fn select_runtime_launch_profile(
         run_selected_runtime_launch_preflight(paths, state, request, &mut selection)?;
     }
 
-    if let Some(profile_name) = persist_implicit_runtime_launch_profile_selection(state, &selection)
-    {
-        print_runtime_launch_auto_selected_profile(&profile_name)?;
-    }
     Ok(selection)
 }
 
-fn persist_implicit_runtime_launch_profile_selection(
+pub(super) fn record_runtime_launch_profile_selection(
+    paths: &AppPaths,
     state: &mut AppState,
     selection: &RuntimeLaunchSelection,
-) -> Option<String> {
-    if !selection.profileless_local_home
-        && !selection.explicit_profile_requested
-        && state.active_profile.as_deref() != Some(selection.selected_profile_name.as_str())
-    {
-        state.active_profile = Some(selection.selected_profile_name.clone());
-        return Some(selection.selected_profile_name.clone());
+    update: RuntimeLaunchProfileUpdate,
+) -> Result<()> {
+    if selection.profileless_local_home {
+        return Ok(());
     }
-    None
-}
-
-fn print_runtime_launch_auto_selected_profile(profile_name: &str) -> Result<()> {
-    print_runtime_launch_notice(
-        "Profile Selection",
-        vec![format!(
-            "Auto-selected profile '{profile_name}' because no active profile was available."
-        )],
-    )
+    if let Some(profile_name) = save_runtime_launch_profile_selection(
+        paths,
+        state,
+        &selection.selected_profile_name,
+        update,
+    )? {
+        print_runtime_launch_notice(
+            "Profile Selection",
+            vec![format!(
+                "Auto-selected profile '{profile_name}' because no active profile was available."
+            )],
+        )?;
+    }
+    Ok(())
 }
 
 fn run_auto_runtime_launch_preflight(
@@ -522,9 +512,12 @@ fn activate_runtime_launch_profile(
         request.model_provider_override,
         request.profile_v2_name,
     )?;
-    crate::activate_profile(state, profile_name);
-    state.save(paths)?;
-    Ok(())
+    record_runtime_launch_profile_selection(
+        paths,
+        state,
+        selection,
+        RuntimeLaunchProfileUpdate::ActivateForQuota,
+    )
 }
 
 pub(super) fn runtime_launch_profile_home(state: &AppState, profile_name: &str) -> Result<PathBuf> {

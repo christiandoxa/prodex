@@ -18,8 +18,7 @@ impl Drop for OwnedChild {
     }
 }
 
-// Pause just the first identity response. Quota requests remain independently
-// serviceable, so a blocked quota command proves local lifecycle-lock contention.
+// Pause just the first usage response so another command can finish while preflight waits.
 struct PausedUsage {
     url: String,
     paused: mpsc::Receiver<()>,
@@ -176,6 +175,53 @@ fn quota_completes_while_legacy_login_identity_is_waiting() {
     server.release.store(true, Ordering::SeqCst);
     wait_success(&mut login, "login after identity response");
     assert_eq!(read_state(&fixture.prodex_home)["active_profile"], "main");
+}
+
+#[test]
+fn run_keeps_profile_removed_during_preflight_deleted() {
+    let fixture = setup_fixture();
+    let server = PausedUsage::start();
+    let runtime_logs = fixture.prodex_home.join("test-runtime-logs");
+    let claude_home = fixture.prodex_home.join("test-claude-home");
+    let mut run = OwnedChild(spawn_prodex_with_env(
+        &fixture,
+        &[
+            "run",
+            "--profile",
+            "main",
+            "--no-auto-rotate",
+            "--no-proxy",
+            "--base-url",
+            &server.url,
+        ],
+        &[
+            ("CODEX_HOME", fixture.shared_codex_home.to_str().unwrap()),
+            ("CLAUDE_CONFIG_DIR", claude_home.to_str().unwrap()),
+            ("PRODEX_RUNTIME_LOG_DIR", runtime_logs.to_str().unwrap()),
+        ],
+    ));
+    server
+        .paused
+        .recv_timeout(Duration::from_secs(10))
+        .expect("run must reach quota preflight");
+
+    let mut remove = OwnedChild(spawn_prodex_with_env(
+        &fixture,
+        &["profile", "remove", "second"],
+        &[],
+    ));
+    wait_success(&mut remove, "remove profile while preflight waits");
+    assert!(run.0.try_wait().unwrap().is_none());
+
+    server.release.store(true, Ordering::SeqCst);
+    wait_success(&mut run, "run after concurrent profile removal");
+
+    let state = read_state(&fixture.prodex_home);
+    let profiles = state["profiles"].as_object().unwrap();
+    assert!(profiles.contains_key("main"));
+    assert!(!profiles.contains_key("second"));
+    assert_eq!(state["active_profile"], "main");
+    assert!(state["last_run_selected_at"]["main"].is_i64());
 }
 
 #[test]

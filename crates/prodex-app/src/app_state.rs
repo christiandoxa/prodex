@@ -102,9 +102,7 @@ impl AppStateIoExt for AppState {
         let loaded = Self::load_with_recovery_unlocked(paths)?;
         let compacted = compact_app_state(loaded.value.clone(), Local::now().timestamp());
         if loaded.recovered_from_backup || compacted != loaded.value {
-            let json = serde_json::to_string_pretty(&compacted)
-                .context("failed to serialize prodex state")?;
-            write_state_json_atomic(paths, &json)?;
+            write_app_state(paths, &compacted)?;
         }
         Ok(compacted)
     }
@@ -128,9 +126,61 @@ fn save_app_state(state: &AppState, paths: &AppPaths, removed: &[String]) -> Res
     }
     let merged = prodex_state::merge_app_state_for_save(existing, &desired);
     let merged = compact_app_state(merged, Local::now().timestamp());
-    let json = serde_json::to_string_pretty(&merged).context("failed to serialize prodex state")?;
-    write_state_json_atomic(paths, &json)?;
-    Ok(())
+    write_app_state(paths, &merged)
+}
+
+pub(crate) enum RuntimeLaunchProfileUpdate {
+    RecordRun,
+    RecordRunAndActivateIfUnchanged,
+    ActivateForQuota,
+}
+
+/// Returns the profile name if this update activated an implicit fallback.
+pub(crate) fn save_runtime_launch_profile_selection(
+    paths: &AppPaths,
+    observed: &mut AppState,
+    profile_name: &str,
+    update: RuntimeLaunchProfileUpdate,
+) -> Result<Option<String>> {
+    let _lock = acquire_state_file_lock(paths)?;
+    let mut current = AppState::load_with_recovery_unlocked(paths)?.value;
+    // Quota preflight runs outside the lock, so its selected profile must still match.
+    anyhow::ensure!(
+        observed
+            .profiles
+            .get(profile_name)
+            .is_some_and(|profile| current.profiles.get(profile_name) == Some(profile)),
+        "profile '{profile_name}' was removed or changed during runtime launch preparation"
+    );
+
+    match update {
+        RuntimeLaunchProfileUpdate::RecordRun
+        | RuntimeLaunchProfileUpdate::RecordRunAndActivateIfUnchanged => {
+            crate::record_run_selection(&mut current, profile_name);
+        }
+        RuntimeLaunchProfileUpdate::ActivateForQuota => {
+            activate_profile(&mut current, profile_name)
+        }
+    }
+    let activated_fallback = if matches!(
+        update,
+        RuntimeLaunchProfileUpdate::RecordRunAndActivateIfUnchanged
+    ) && current.active_profile == observed.active_profile
+    {
+        current.active_profile = Some(profile_name.to_string());
+        current.active_profile.clone()
+    } else {
+        None
+    };
+    let current = compact_app_state(current, Local::now().timestamp());
+    write_app_state(paths, &current)?;
+    *observed = current;
+    Ok(activated_fallback)
+}
+
+fn write_app_state(paths: &AppPaths, state: &AppState) -> Result<()> {
+    let json = serde_json::to_string_pretty(state).context("failed to serialize prodex state")?;
+    write_state_json_atomic(paths, &json)
 }
 
 pub(crate) fn repair_missing_active_profile(state: &mut AppState) -> Option<String> {

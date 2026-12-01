@@ -310,6 +310,69 @@ fn prepare_runtime_launch_replaces_deleted_active_profile_selection() {
 }
 
 #[test]
+fn runtime_launch_selection_respects_concurrent_profile_changes() {
+    let root = temp_dir("persist-concurrent-profile-selection");
+    let paths = AppPaths {
+        state_file: root.join("state.json"),
+        managed_profiles_root: root.join("profiles"),
+        shared_codex_root: root.join("shared-codex"),
+        legacy_shared_codex_root: root.join("shared"),
+        root,
+    };
+    let mut observed = AppState {
+        profiles: ["main", "other"]
+            .into_iter()
+            .map(|name| {
+                (
+                    name.to_owned(),
+                    ProfileEntry {
+                        codex_home: paths.root.join(name),
+                        managed: false,
+                        email: None,
+                        provider: ProfileProvider::Openai,
+                    },
+                )
+            })
+            .collect(),
+        ..AppState::default()
+    };
+    observed.save(&paths).unwrap();
+
+    let mut current = observed.clone();
+    activate_profile(&mut current, "other");
+    current.save(&paths).unwrap();
+    let activated_fallback = save_runtime_launch_profile_selection(
+        &paths,
+        &mut observed,
+        "main",
+        RuntimeLaunchProfileUpdate::RecordRunAndActivateIfUnchanged,
+    )
+    .unwrap();
+    assert_eq!(activated_fallback, None);
+    assert_eq!(observed.active_profile.as_deref(), Some("other"));
+    assert!(observed.last_run_selected_at.contains_key("main"));
+    assert_eq!(AppState::load(&paths).unwrap(), observed);
+
+    let mut replacement = observed.clone();
+    replacement.profiles.get_mut("main").unwrap().codex_home = paths.root.join("replacement");
+    replacement.save(&paths).unwrap();
+    let error = save_runtime_launch_profile_selection(
+        &paths,
+        &mut observed,
+        "main",
+        RuntimeLaunchProfileUpdate::ActivateForQuota,
+    )
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("profile 'main' was removed or changed")
+    );
+    assert_eq!(AppState::load(&paths).unwrap(), replacement);
+    fs::remove_dir_all(&paths.root).unwrap();
+}
+
+#[test]
 fn prepare_runtime_launch_allows_profileless_antigravity() {
     let root = temp_dir("profileless-antigravity");
     let _env = TestEnvVarGuard::set("PRODEX_HOME", root.to_str().unwrap());

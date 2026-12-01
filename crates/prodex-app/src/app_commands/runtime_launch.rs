@@ -188,7 +188,17 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
         let paths = AppPaths::discover()?;
         let mut state = AppState::load_and_repair(&paths)?;
         let selection = select_runtime_launch_profile(&paths, &mut state, &request)?;
+        let update = if !selection.profileless_local_home
+            && !selection.explicit_profile_requested
+            && selection.non_openai_model_provider.is_none()
+            && state.active_profile.as_deref() != Some(selection.selected_profile_name.as_str())
+        {
+            RuntimeLaunchProfileUpdate::RecordRunAndActivateIfUnchanged
+        } else {
+            RuntimeLaunchProfileUpdate::RecordRun
+        };
         emit_timing("startup.profile_resolution_ms", profile_started);
+        record_runtime_launch_profile_selection(&paths, &mut state, &selection, update)?;
 
         Ok(Self {
             request,
@@ -200,15 +210,23 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
     fn build(self) -> Result<PreparedRuntimeLaunch> {
         self.build_with_proxy_listen(true, None)
     }
-    fn build_with_terminal_output(self, terminal_output: bool) -> Result<PreparedRuntimeLaunch> {
+    fn build_with_terminal_output(
+        mut self,
+        terminal_output: bool,
+    ) -> Result<PreparedRuntimeLaunch> {
+        record_runtime_launch_profile_selection(
+            &self.paths,
+            &mut self.state,
+            &self.selection,
+            RuntimeLaunchProfileUpdate::RecordRun,
+        )?;
         self.build_with_proxy_listen(terminal_output, None)
     }
     fn build_with_proxy_listen(
-        mut self,
+        self,
         terminal_output: bool,
         preferred_listen_addr: Option<&str>,
     ) -> Result<PreparedRuntimeLaunch> {
-        self.record_selection()?;
         if terminal_output {
             self.handle_non_openai_model_provider()?;
         }
@@ -313,15 +331,6 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
                 setting.source.display_name(),
             )],
         )?;
-        Ok(())
-    }
-    fn record_selection(&mut self) -> Result<()> {
-        if self.selection.profileless_local_home {
-            return Ok(());
-        }
-
-        record_run_selection(&mut self.state, &self.selection.selected_profile_name);
-        self.state.save(&self.paths)?;
         Ok(())
     }
     fn selected_profile_is_managed(&self) -> Result<bool> {
