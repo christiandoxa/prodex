@@ -8,7 +8,6 @@ from runtime_math import (
     INT64_MIN,
     RUNTIME_QUOTA_PRESSURE_UNKNOWN,
     runtime_i64_saturating_sub,
-    runtime_precommit_budget_plan,
     runtime_quota_main_route,
     runtime_quota_pressure_band_for_route,
     runtime_quota_scale_pressure,
@@ -68,111 +67,6 @@ def prodex_runtime_quota_summary_sort_key_v1(
     output[unsafe_offset=6] = five_hour_remaining
     output[unsafe_offset=7] = weekly_reset_at
     output[unsafe_offset=8] = five_hour_reset_at
-    return 0
-
-
-@export("prodex_runtime_precommit_budget_plan_v2")
-def prodex_runtime_precommit_budget_plan_v2(
-    continuation: Int64,
-    pressure_mode: Int64,
-    standard_attempt_limit: UInt64,
-    standard_budget_ms: UInt64,
-    continuation_attempt_limit: UInt64,
-    continuation_budget_ms: UInt64,
-    pressure_attempt_limit: UInt64,
-    pressure_budget_ms: UInt64,
-    profile_count: UInt64,
-    attempts_per_profile: UInt64,
-    attempt_limit_cap: UInt64,
-    attempt_limit_out: Pointer[mut=True, UInt64, _],
-    budget_ms_out: Pointer[mut=True, UInt64, _],
-) abi("C") -> Int64:
-    return runtime_precommit_budget_plan(
-        continuation,
-        pressure_mode,
-        standard_attempt_limit,
-        standard_budget_ms,
-        continuation_attempt_limit,
-        continuation_budget_ms,
-        pressure_attempt_limit,
-        pressure_budget_ms,
-        profile_count,
-        attempts_per_profile,
-        attempt_limit_cap,
-        attempt_limit_out,
-        budget_ms_out,
-    )
-
-
-
-# An absolute precommit watchdog is distinct from per-attempt selection budgets.
-# Keep enough time for an ordinary recovery epoch, but never reset this deadline
-# after backpressure or another account attempt. Rust owns the monotonic clock.
-@export("prodex_runtime_recovery_watchdog_budget_v1")
-def prodex_runtime_recovery_watchdog_budget_v1(
-    abi_version: Int64,
-    stream_idle_ms: UInt64,
-    recovery_epoch_ms: UInt64,
-) abi("C") -> UInt64:
-    if abi_version != 1:
-        return 0
-    return max(stream_idle_ms, recovery_epoch_ms)
-
-
-@export("prodex_runtime_recovery_epoch_pending_v2")
-def prodex_runtime_recovery_epoch_pending_v2(
-    abi_version: Int64,
-    recovered_profiles: UInt64,
-    eligible_profile_present: Int64,
-    request_watchdog_active: Int64,
-    force_reselection: Int64,
-    route_kind: Int64,
-) abi("C") -> Int64:
-    if abi_version != 2:
-        return -3
-    if route_kind < 0 or route_kind > 3:
-        return -2
-    for value in [eligible_profile_present, request_watchdog_active, force_reselection]:
-        if value != 0 and value != 1:
-            return -2
-    # Only bounded interactive request scopes can extend transient wait epochs.
-    # Ordinary metadata/unary calls now also carry a watchdog. A clock alone
-    # must not broaden their finite retry behavior into interactive recovery.
-    return Int64(
-        recovered_profiles > 0 or force_reselection == 1
-        or (request_watchdog_active == 1 and eligible_profile_present == 1 and route_kind != 3)
-    )
-
-
-@export("prodex_runtime_compact_recovery_unpinned_v1")
-def prodex_runtime_compact_recovery_unpinned_v1(
-    abi_version: Int64,
-    previous_response_present: Int64,
-    turn_state_present: Int64,
-    compact_owner_present: Int64,
-    session_owner_present: Int64,
-) abi("C") -> Int64:
-    if abi_version != 1:
-        return -3
-    for value in [previous_response_present, turn_state_present, compact_owner_present, session_owner_present]:
-        if value != 0 and value != 1:
-            return -2
-    return Int64(previous_response_present == 0 and turn_state_present == 0 and compact_owner_present == 0 and session_owner_present == 0)
-
-
-@export("prodex_runtime_precommit_budget_exhausted_v1")
-def prodex_runtime_precommit_budget_exhausted_v1(
-    attempts: UInt64,
-    elapsed_ms: UInt64,
-    attempt_limit: UInt64,
-    budget_ms: UInt64,
-) abi("C") -> Int64:
-    if attempt_limit == 0:
-        return -1
-    # A retry deadline cannot expire before the first upstream attempt. Local
-    # selection and capacity contention are not evidence of provider failure.
-    if attempts >= attempt_limit or (attempts > 0 and elapsed_ms >= budget_ms):
-        return 1
     return 0
 
 

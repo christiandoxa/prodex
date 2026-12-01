@@ -130,28 +130,6 @@ pub struct CompactRetryDecision {
 }
 
 unsafe extern "C" {
-    fn prodex_runtime_recovery_epoch_pending_v2(
-        abi_version: i64,
-        recovered_profiles: u64,
-        eligible_profile_present: i64,
-        request_watchdog_active: i64,
-        force_reselection: i64,
-        route_kind: i64,
-    ) -> i64;
-
-    fn prodex_runtime_recovery_watchdog_budget_v1(
-        abi_version: i64,
-        stream_idle_ms: u64,
-        recovery_epoch_ms: u64,
-    ) -> u64;
-    fn prodex_runtime_compact_recovery_unpinned_v1(
-        abi_version: i64,
-        previous_response_present: i64,
-        turn_state_present: i64,
-        compact_owner_present: i64,
-        session_owner_present: i64,
-    ) -> i64;
-
     fn prodex_runtime_compact_retry_decision_v3(
         abi_version: i64,
         profile_views: *const super::RuntimeStringView,
@@ -167,27 +145,6 @@ unsafe extern "C" {
         quota_fallback_available: i64,
         committed: i64,
         output: *mut i64,
-    ) -> i64;
-    fn prodex_runtime_precommit_budget_exhausted_v1(
-        attempts: u64,
-        elapsed_ms: u64,
-        attempt_limit: u64,
-        budget_ms: u64,
-    ) -> i64;
-    fn prodex_runtime_precommit_budget_plan_v2(
-        continuation: i64,
-        pressure_mode: i64,
-        standard_attempt_limit: u64,
-        standard_budget_ms: u64,
-        continuation_attempt_limit: u64,
-        continuation_budget_ms: u64,
-        pressure_attempt_limit: u64,
-        pressure_budget_ms: u64,
-        profile_count: u64,
-        attempts_per_profile: u64,
-        attempt_limit_cap: u64,
-        attempt_limit_out: *mut u64,
-        budget_ms_out: *mut u64,
     ) -> i64;
     fn prodex_runtime_quota_snapshot_plan_v1(
         five_hour_status: i64,
@@ -289,19 +246,10 @@ pub fn precommit_budget_exhausted(
     attempt_limit: usize,
     budget_ms: u64,
 ) -> Result<bool, MojoError> {
-    let status = unsafe {
-        prodex_runtime_precommit_budget_exhausted_v1(
-            u64::try_from(attempts).unwrap_or(u64::MAX),
-            elapsed_ms,
-            u64::try_from(attempt_limit).unwrap_or(u64::MAX),
-            budget_ms,
-        )
-    };
-    match status {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
+    if attempt_limit == 0 {
+        return Err(MojoError::InvalidOutput);
     }
+    Ok(attempts >= attempt_limit || (attempts > 0 && elapsed_ms >= budget_ms))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -317,33 +265,27 @@ pub fn precommit_budget_plan(
     profile_count: usize,
     attempts_per_profile: usize,
 ) -> Result<PrecommitBudgetPlan, MojoError> {
-    let usize_to_u64 = |value| u64::try_from(value).unwrap_or(u64::MAX);
-    let attempt_limit_cap = usize_to_u64(usize::MAX);
-    let mut attempt_limit = 0_u64;
-    let mut budget_ms = 0_u64;
-    let status = unsafe {
-        prodex_runtime_precommit_budget_plan_v2(
-            i64::from(continuation),
-            i64::from(pressure_mode),
-            usize_to_u64(standard_attempt_limit),
-            standard_budget_ms,
-            usize_to_u64(continuation_attempt_limit),
-            continuation_budget_ms,
-            usize_to_u64(pressure_attempt_limit),
-            pressure_budget_ms,
-            usize_to_u64(profile_count),
-            usize_to_u64(attempts_per_profile),
-            attempt_limit_cap,
-            &mut attempt_limit,
-            &mut budget_ms,
-        )
-    };
-    if status != 0 || attempt_limit == 0 || attempt_limit > attempt_limit_cap {
+    if standard_attempt_limit == 0
+        || continuation_attempt_limit == 0
+        || pressure_attempt_limit == 0
+        || attempts_per_profile == 0
+    {
         return Err(MojoError::InvalidOutput);
     }
+    let (base_attempt_limit, base_budget_ms) = if continuation {
+        (continuation_attempt_limit, continuation_budget_ms)
+    } else if pressure_mode {
+        (pressure_attempt_limit, pressure_budget_ms)
+    } else {
+        (standard_attempt_limit, standard_budget_ms)
+    };
+    let attempt_limit =
+        base_attempt_limit.max(profile_count.max(1).saturating_mul(attempts_per_profile));
+    let scaled_budget =
+        (u128::from(base_budget_ms) * attempt_limit as u128).div_ceil(base_attempt_limit as u128);
     Ok(PrecommitBudgetPlan {
-        attempt_limit: usize::try_from(attempt_limit).map_err(|_| MojoError::InvalidOutput)?,
-        budget_ms,
+        attempt_limit,
+        budget_ms: u64::try_from(scaled_budget).unwrap_or(u64::MAX),
     })
 }
 
@@ -445,7 +387,7 @@ pub fn quota_gate_plan(input: QuotaGatePlanInput) -> Result<QuotaGatePlan, MojoE
 mod tests {
     use super::*;
     #[test]
-    fn recovery_watchdog_and_compact_ownership_are_mojo_owned() {
+    fn recovery_watchdog_preserves_budget_and_compact_affinity() {
         assert_eq!(recovery_epoch_pending(0, true, true, false, 0), Ok(true));
         assert_eq!(recovery_epoch_pending(0, true, false, false, 0), Ok(false));
         assert_eq!(recovery_epoch_pending(0, false, false, true, 0), Ok(true));
@@ -465,20 +407,12 @@ mod tests {
             recovery_epoch_pending(0, true, true, false, 4),
             Err(MojoError::InvalidInput)
         );
-        assert_eq!(
-            unsafe { prodex_runtime_recovery_epoch_pending_v2(1, 0, 1, 1, 0, 0) },
-            -3
-        );
 
         assert_eq!(recovery_watchdog_budget_ms(300_000, 30_000), Ok(300_000));
         assert_eq!(recovery_watchdog_budget_ms(250, 5_000), Ok(5_000));
         assert_eq!(
             recovery_watchdog_budget_ms(0, 0),
             Err(MojoError::InvalidInput)
-        );
-        assert_eq!(
-            unsafe { prodex_runtime_recovery_watchdog_budget_v1(2, 300, 100) },
-            0
         );
         assert_eq!(
             compact_recovery_unpinned(false, false, false, false),
@@ -495,13 +429,32 @@ mod tests {
                 Ok(false)
             );
         }
+    }
+
+    #[test]
+    fn precommit_budget_rounds_up_and_only_expires_after_an_attempt() {
+        let plan = precommit_budget_plan(false, false, 3, 10, 5, 20, 7, 30, 2, 2).unwrap();
         assert_eq!(
-            unsafe { prodex_runtime_compact_recovery_unpinned_v1(1, 0, 2, 0, 0) },
-            -2
+            plan,
+            PrecommitBudgetPlan {
+                attempt_limit: 4,
+                budget_ms: 14,
+            }
         );
+        assert_eq!(precommit_budget_exhausted(0, 14, 4, 14), Ok(false));
+        assert_eq!(precommit_budget_exhausted(1, 13, 4, 14), Ok(false));
+        assert_eq!(precommit_budget_exhausted(1, 14, 4, 14), Ok(true));
+        assert_eq!(precommit_budget_exhausted(4, 0, 4, 14), Ok(true));
+
+        let capped =
+            precommit_budget_plan(true, true, 1, 1, 1, u64::MAX, 1, 1, usize::MAX, usize::MAX)
+                .unwrap();
         assert_eq!(
-            unsafe { prodex_runtime_compact_recovery_unpinned_v1(2, 0, 0, 0, 0) },
-            -3
+            capped,
+            PrecommitBudgetPlan {
+                attempt_limit: usize::MAX,
+                budget_ms: u64::MAX,
+            }
         );
     }
 
@@ -675,8 +628,7 @@ pub fn recovery_watchdog_budget_ms(
     stream_idle_ms: u64,
     recovery_epoch_ms: u64,
 ) -> Result<u64, MojoError> {
-    let budget =
-        unsafe { prodex_runtime_recovery_watchdog_budget_v1(1, stream_idle_ms, recovery_epoch_ms) };
+    let budget = stream_idle_ms.max(recovery_epoch_ms);
     if budget == 0 {
         return Err(MojoError::InvalidInput);
     }
@@ -690,19 +642,10 @@ pub fn compact_recovery_unpinned(
     compact_owner_present: bool,
     session_owner_present: bool,
 ) -> Result<bool, MojoError> {
-    match unsafe {
-        prodex_runtime_compact_recovery_unpinned_v1(
-            1,
-            previous_response_present.into(),
-            turn_state_present.into(),
-            compact_owner_present.into(),
-            session_owner_present.into(),
-        )
-    } {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(!(previous_response_present
+        || turn_state_present
+        || compact_owner_present
+        || session_owner_present))
 }
 
 /// Waiting through one capped cooldown epoch cannot exhaust an eligible pool.
@@ -713,20 +656,11 @@ pub fn recovery_epoch_pending(
     force_reselection: bool,
     route_kind: u8,
 ) -> Result<bool, MojoError> {
-    match unsafe {
-        prodex_runtime_recovery_epoch_pending_v2(
-            2,
-            u64::try_from(recovered_profiles).unwrap_or(u64::MAX),
-            eligible_profile_present.into(),
-            request_watchdog_active.into(),
-            force_reselection.into(),
-            i64::from(route_kind),
-        )
-    } {
-        0 => Ok(false),
-        1 => Ok(true),
-        -2 => Err(MojoError::InvalidInput),
-        -3 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
+    if route_kind > 3 {
+        return Err(MojoError::InvalidInput);
     }
+    // Ordinary unary calls keep finite retry behavior even with a live watchdog.
+    Ok(recovered_profiles > 0
+        || force_reselection
+        || (request_watchdog_active && eligible_profile_present && route_kind != 3))
 }
