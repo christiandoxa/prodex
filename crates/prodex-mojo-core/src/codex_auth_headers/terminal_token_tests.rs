@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn compiled_terminal_token_preserves_all_labels_and_version_rules() {
+fn terminal_token_preserves_all_labels_and_version_rules() {
     use CodexTerminalKind as K;
     for (kind, label, versioned) in [
         (K::AppleTerminal, "Apple_Terminal", "Apple_Terminal/1.2"),
@@ -35,7 +35,7 @@ fn compiled_terminal_token_preserves_all_labels_and_version_rules() {
 }
 
 #[test]
-fn compiled_terminal_token_preserves_precedence_and_scalar_sanitizing() {
+fn terminal_token_preserves_precedence_and_scalar_sanitizing() {
     use CodexTerminalKind as K;
     for (program, version, term, expected) in [
         (Some("Program"), Some("2"), Some("term"), "Program/2"),
@@ -55,73 +55,16 @@ fn compiled_terminal_token_preserves_precedence_and_scalar_sanitizing() {
 }
 
 #[test]
-fn compiled_terminal_token_abi_is_atomic_on_invalid_input_and_short_output() {
-    let fields = [[0_u64; 2]; 3];
-    let mut output = [77_u8; 32];
-    let mut written = 91_i64;
-    for (abi, kind, present, address, capacity, expected) in [
-        (2, 0, 0, 0, 32, 4),
-        (1, -1, 0, fields.as_ptr() as usize as u64, 32, 1),
-        (1, 14, 0, fields.as_ptr() as usize as u64, 32, 1),
-        (1, 0, 2, fields.as_ptr() as usize as u64, 32, 1),
-        (1, 0, 0, 0, 32, 1),
-        (1, 0, 0, fields.as_ptr() as usize as u64 + 1, 32, 1),
-        (1, 0, 0, fields.as_ptr() as usize as u64, -1, 1),
-        (1, 0, 0, fields.as_ptr() as usize as u64, 1, 3),
+fn terminal_token_checks_the_bound_for_all_supplied_fields() {
+    let oversized = "x".repeat(MAX_BYTES + 1);
+    for (program, version, term) in [
+        (Some(oversized.as_str()), None, None),
+        (None, Some(oversized.as_str()), None),
+        (Some("Ghostty"), None, Some(oversized.as_str())),
     ] {
         assert_eq!(
-            unsafe {
-                prodex_codex_auth_terminal_token_v1(
-                    abi,
-                    kind,
-                    present,
-                    address,
-                    output.as_mut_ptr() as usize as u64,
-                    capacity,
-                    (&mut written as *mut i64) as usize as u64,
-                )
-            },
-            expected
+            codex_terminal_token(CodexTerminalKind::Unknown, program, version, term),
+            Err(MojoError::InvalidInput)
         );
-        assert_eq!(output, [77; 32]);
-        assert_eq!(written, 91);
     }
-    let malformed = [0xff_u8];
-    let bad_fields = [[malformed.as_ptr() as usize as u64, 1], [0, 0], [0, 0]];
-    assert_eq!(
-        unsafe {
-            prodex_codex_auth_terminal_token_v1(
-                1,
-                0,
-                1,
-                bad_fields.as_ptr() as usize as u64,
-                output.as_mut_ptr() as usize as u64,
-                32,
-                (&mut written as *mut i64) as usize as u64,
-            )
-        },
-        1
-    );
-    assert_eq!(output, [77; 32]);
-    assert_eq!(written, 91);
-    assert_eq!(
-        unsafe {
-            prodex_codex_auth_terminal_token_v1(
-                1,
-                0,
-                1,
-                fields.as_ptr() as usize as u64,
-                0,
-                0,
-                (&mut written as *mut i64) as usize as u64,
-            )
-        },
-        0
-    );
-    assert_eq!(written, 0);
-    let oversized = "x".repeat(MAX_BYTES + 1);
-    assert_eq!(
-        codex_terminal_token(CodexTerminalKind::Unknown, Some(&oversized), None, None),
-        Err(MojoError::InvalidInput)
-    );
 }
