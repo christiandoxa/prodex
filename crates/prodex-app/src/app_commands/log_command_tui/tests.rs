@@ -1,6 +1,7 @@
 use super::*;
 use crate::app_commands::LogLoadObservation;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::path::Path;
 
 #[test]
 fn upstream_payload_metadata_cannot_replace_stream_header_profile() {
