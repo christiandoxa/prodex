@@ -11,52 +11,6 @@ const MAX_SESSION_ID_BYTES: usize = 45;
 const MAX_SEEN_CURSORS: usize = 65_536;
 const MAX_SEEN_CURSOR_BYTES: usize = 16 * 1024 * 1024;
 
-/// Compiled descending filename priority for valid state_*.sqlite
-/// candidates. Original filesystem paths remain owned by the caller.
-pub fn thread_state_database_filename_order(names: &[&str]) -> Result<Vec<usize>, MojoError> {
-    if names.len() > 65_536 || names.iter().any(|name| name.len() > MAX_SESSION_STEM_BYTES) {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut views = Vec::<u64>::new();
-    views
-        .try_reserve_exact(names.len().checked_mul(2).ok_or(MojoError::Capacity)?)
-        .map_err(|_| MojoError::Capacity)?;
-    for name in names {
-        views.extend([
-            name.as_ptr() as usize as u64,
-            u64::try_from(name.len()).map_err(|_| MojoError::InvalidInput)?,
-        ]);
-    }
-    let mut output = vec![-1_i64; names.len()];
-    match unsafe {
-        prodex_runtime_thread_index_database_order_v1(
-            ABI_VERSION,
-            views.as_ptr() as usize as u64,
-            i64::try_from(names.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-        )
-    } {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let mut seen = vec![false; names.len()];
-    output
-        .into_iter()
-        .map(|value| {
-            let index = usize::try_from(value).map_err(|_| MojoError::InvalidOutput)?;
-            let previous = seen.get_mut(index).ok_or(MojoError::InvalidOutput)?;
-            if *previous {
-                return Err(MojoError::InvalidOutput);
-            }
-            *previous = true;
-            Ok(index)
-        })
-        .collect()
-}
-
 const OP_START: i64 = 0;
 const OP_RESPONSE: i64 = 1;
 const OP_EOF: i64 = 2;
@@ -72,13 +26,6 @@ const CURSORS_CLEAR: i64 = 1;
 const CURSORS_APPEND: i64 = 2;
 
 unsafe extern "C" {
-    fn prodex_runtime_thread_index_database_order_v1(
-        abi_version: i64,
-        views_address: u64,
-        count: i64,
-        output_address: u64,
-        output_capacity: i64,
-    ) -> i64;
     fn prodex_runtime_thread_index_session_id_v1(
         abi_version: i64,
         stem_address: u64,
@@ -756,7 +703,3 @@ pub fn dirty_marker_contents(path: &str) -> Result<Vec<u8>, MojoError> {
     output.truncate(checked_length(written, output.len())?);
     Ok(output)
 }
-
-#[cfg(test)]
-#[path = "../../tests/src/runtime/thread_index/compiled_state_database_filename_order_tests.rs"]
-mod compiled_state_database_filename_order_tests;

@@ -569,7 +569,7 @@ fn dirty_marker_serialization_targeting_and_malformed_boundaries_use_mojo() {
 }
 
 #[test]
-fn compiled_thread_state_database_order_prefers_lexically_latest_sqlite_filename() {
+fn thread_state_lookups_prefer_lexically_latest_sqlite_filename() {
     let root = std::env::temp_dir().join(format!(
         "prodex-thread-state-db-priority-{}-{}",
         std::process::id(),
@@ -584,35 +584,44 @@ fn compiled_thread_state_database_order_prefers_lexically_latest_sqlite_filename
     let loser = root.join("workspace-loser");
     fs::create_dir_all(&winner).unwrap();
     fs::create_dir_all(&loser).unwrap();
-    for (filename, cwd) in [("state_10.sqlite", &loser), ("state_9.sqlite", &winner)] {
+    for (filename, cwd, model) in [
+        ("state_10.sqlite", &loser, "fallback-model"),
+        ("state_9.sqlite", &winner, "preferred-model"),
+    ] {
         let connection = rusqlite::Connection::open(root.join(filename)).unwrap();
         connection
-            .execute("CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT)", [])
+            .execute(
+                "CREATE TABLE threads (
+                    id TEXT PRIMARY KEY, cwd TEXT, model_provider TEXT, model TEXT,
+                    reasoning_effort TEXT, updated_at_ms INTEGER
+                )",
+                [],
+            )
             .unwrap();
         connection
             .execute(
-                "INSERT INTO threads (id, cwd) VALUES (?1, ?2)",
-                rusqlite::params![session_id, cwd.to_string_lossy().to_string()],
+                "INSERT INTO threads (id, cwd, model_provider, model, updated_at_ms)
+                 VALUES (?1, ?2, 'prodex-openai-governed-http', ?3, 10)",
+                rusqlite::params![session_id, cwd.to_string_lossy(), model],
             )
             .unwrap();
     }
-    let candidates = super::runtime_thread_state_database_paths(&root);
-    assert_eq!(
-        candidates
-            .into_iter()
-            .map(|path| path.file_name().unwrap().to_string_lossy().to_string())
-            .collect::<Vec<_>>(),
-        vec!["state_9.sqlite", "state_10.sqlite"],
-    );
     assert_eq!(
         super::runtime_thread_workspace_for_session(&root, session_id).as_deref(),
         Some(winner.as_path()),
+    );
+    assert_eq!(
+        super::latest_runtime_thread_model_selection(
+            &root,
+            prodex_provider_core::ProviderId::OpenAi,
+        ),
+        Some(("preferred-model".to_string(), None)),
     );
     fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
-fn compiled_thread_state_database_order_filters_out_directories_and_bad_names() {
+fn thread_state_database_order_filters_out_directories_and_bad_names() {
     let root = std::env::temp_dir().join(format!(
         "prodex-thread-state-db-filter-{}-{}",
         std::process::id(),
@@ -627,6 +636,8 @@ fn compiled_thread_state_database_order_filters_out_directories_and_bad_names() 
     }
     fs::write(root.join("not_state.sqlite"), b"not a candidate").unwrap();
     fs::write(root.join("state_old.sqlite.bak"), b"not a candidate").unwrap();
+    fs::write(root.join("State_prefix.sqlite"), b"not a candidate").unwrap();
+    fs::write(root.join("state_extension.SQLITE"), b"not a candidate").unwrap();
     fs::create_dir(root.join("state_dir.sqlite")).unwrap();
     #[cfg(unix)]
     {
@@ -634,6 +645,7 @@ fn compiled_thread_state_database_order_filters_out_directories_and_bad_names() 
             .unwrap();
     }
     let candidates = super::runtime_thread_state_database_paths(&root)
+        .unwrap()
         .into_iter()
         .map(|path| path.file_name().unwrap().to_string_lossy().to_string())
         .collect::<Vec<_>>();

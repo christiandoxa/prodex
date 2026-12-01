@@ -247,42 +247,40 @@ pub(crate) fn latest_thread_index_state(
 }
 
 const THREAD_PREFERENCE_SCAN_LIMIT: usize = 4_096;
+const THREAD_STATE_DATABASE_LIMIT: usize = 65_536;
+const THREAD_STATE_DATABASE_FILENAME_BYTES: usize = 4_096;
 
-fn runtime_thread_state_database_paths(sqlite_home: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(sqlite_home) else {
-        return Vec::new();
-    };
-    let paths = entries
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            let name = path.file_name()?.to_str()?;
-            if !name.starts_with("state_") || !name.ends_with(".sqlite") {
-                return None;
-            }
-            let file_type = entry.file_type().ok()?;
-            (file_type.is_file() && !file_type.is_symlink()).then_some(path)
-        })
-        .collect::<Vec<_>>();
-    let names = paths
-        .iter()
-        .map(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .expect("filtered state database filename must be valid UTF-8")
-        })
-        .collect::<Vec<_>>();
-    let selected = thread_index_mojo::thread_state_database_filename_order(&names)
-        .expect("compiled Mojo thread state database order returned invalid output");
-    let mut originals = paths.into_iter().map(Some).collect::<Vec<_>>();
-    selected
-        .into_iter()
-        .map(|index| {
-            originals[index]
-                .take()
-                .expect("validated Mojo thread state database indices are unique")
-        })
-        .collect()
+fn runtime_thread_state_database_paths(sqlite_home: &Path) -> Option<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(sqlite_home).ok()?.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+            continue;
+        };
+        if !name.starts_with("state_") || !name.ends_with(".sqlite") {
+            continue;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() || file_type.is_symlink() {
+            continue;
+        }
+        if paths.len() == THREAD_STATE_DATABASE_LIMIT
+            || name.len() > THREAD_STATE_DATABASE_FILENAME_BYTES
+        {
+            return None;
+        }
+        paths.push(path);
+    }
+    // Codex's state databases are tried in descending, bytewise filename order.
+    paths.sort_by(|left, right| {
+        right
+            .file_name()
+            .map(OsStr::as_encoded_bytes)
+            .cmp(&left.file_name().map(OsStr::as_encoded_bytes))
+    });
+    Some(paths)
 }
 
 fn open_runtime_thread_state_database(path: &Path) -> Option<Connection> {
@@ -302,7 +300,7 @@ pub(crate) fn runtime_thread_workspace_for_session(
         return None;
     }
     let thread_id = format!("thread_{session_id}");
-    for path in runtime_thread_state_database_paths(sqlite_home) {
+    for path in runtime_thread_state_database_paths(sqlite_home)? {
         let Some(connection) = open_runtime_thread_state_database(&path) else {
             continue;
         };
@@ -330,7 +328,7 @@ pub(crate) fn latest_runtime_thread_model_selection(
     provider: prodex_provider_core::ProviderId,
 ) -> Option<(String, Option<String>)> {
     let mut best: Option<(i64, String, Option<String>)> = None;
-    for path in runtime_thread_state_database_paths(sqlite_home) {
+    for path in runtime_thread_state_database_paths(sqlite_home)? {
         let Some(connection) = open_runtime_thread_state_database(&path) else {
             continue;
         };
