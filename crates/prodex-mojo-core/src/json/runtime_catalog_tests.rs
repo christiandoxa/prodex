@@ -1,5 +1,5 @@
 use super::*;
-use crate::json::{JsonKind, ffi_nodes};
+use crate::json::JsonKind;
 
 const RAW: &str = r#"{"provider":"copilot","slug":"synthetic","display_name":"Display","description":"Description","priority":1,"context_window":200000,"auto_compact_token_limit":190000,"default_reasoning_effort":null,"supported_reasoning_efforts":null}"#;
 
@@ -44,7 +44,7 @@ fn input() -> Vec<JsonNode<'static>> {
 }
 
 #[test]
-fn compiled_runtime_schema_bridge_preserves_defaults_and_provider_capabilities() {
+fn runtime_schema_bridge_preserves_defaults_and_provider_capabilities() {
     let mut nodes = input();
     let output = runtime_model_catalog_json(&nodes, RAW).unwrap();
     let text = std::str::from_utf8(&output).unwrap();
@@ -77,7 +77,7 @@ fn compiled_runtime_schema_bridge_preserves_defaults_and_provider_capabilities()
 }
 
 #[test]
-fn compiled_gemini_schema_keeps_complete_efforts_and_capabilities() {
+fn gemini_schema_keeps_complete_efforts_and_capabilities() {
     let mut nodes = input();
     nodes[1].text = "gemini";
     let output = runtime_model_catalog_json(&nodes, RAW).unwrap();
@@ -96,64 +96,30 @@ fn compiled_gemini_schema_keeps_complete_efforts_and_capabilities() {
 }
 
 #[test]
-fn compiled_runtime_schema_abi_rejects_invalid_input_before_output_and_metadata() {
-    let nodes = ffi_nodes(&input(), RAW).unwrap();
-    let mut scratch = [0_u64; 20];
-    let mut output = [93_u8; 2048];
-    let mut metadata = [77_i64, 88];
-    let input = nodes.as_ptr() as u64;
-    let source = RAW.as_ptr() as u64;
-    let storage = scratch.as_mut_ptr() as u64;
-    let target = output.as_mut_ptr() as u64;
-    let meta = metadata.as_mut_ptr() as u64;
-    for (
-        version,
-        operation,
-        flag,
-        address,
-        count,
-        phase,
-        destination,
-        capacity,
-        result,
-        expected,
-    ) in [
-        (2, 0, 0, input, 10, 0, target, 2048, meta, 4),
-        (1, 1, 0, input, 10, 0, target, 2048, meta, 1),
-        (1, 0, 2, input, 10, 0, target, 2048, meta, 1),
-        (1, 0, 0, input + 1, 10, 0, target, 2048, meta, 1),
-        (1, 0, 0, input, 0, 0, target, 2048, meta, 1),
-        (1, 0, 0, input, 10, 1, target, 0, meta, 1),
-        (1, 0, 0, input, 10, 0, target, 2048, meta + 1, 1),
-        (1, 0, 0, input, 10, 0, target, 1, meta, 3),
-    ] {
-        assert_eq!(
-            unsafe {
-                prodex_mojo_runtime_model_catalog_v1(
-                    version,
-                    operation,
-                    flag,
-                    address,
-                    count,
-                    source,
-                    RAW.len() as i64,
-                    storage,
-                    10,
-                    phase,
-                    destination,
-                    capacity,
-                    result,
-                )
-            },
-            expected
-        );
-        assert_eq!(output, [93; 2048]);
-        assert_eq!(metadata, [77, 88]);
-    }
+fn runtime_catalog_rejects_invalid_typed_links_and_missing_raw_input() {
+    let mut nodes = input();
+    nodes[1].first_child = Some(2);
+    assert_eq!(
+        runtime_model_catalog_json(&nodes, RAW),
+        Err(MojoError::InvalidInput)
+    );
+    assert_eq!(
+        runtime_dynamic_catalog_json(&nodes, RAW, 2),
+        Err(MojoError::InvalidInput)
+    );
+    nodes[1].first_child = None;
+    assert_eq!(
+        runtime_model_catalog_json(&nodes, ""),
+        Err(MojoError::InvalidInput)
+    );
+    assert_eq!(
+        runtime_dynamic_catalog_json(&nodes, "", 2),
+        Err(MojoError::InvalidInput)
+    );
 }
 
 #[test]
-fn compiled_dynamic_catalog_bridge_preserves_order_duplicates_and_raw_entry_bounds() {
+fn dynamic_catalog_bridge_preserves_order_duplicates_and_raw_entry_bounds() {
     let raw = r#"{"models":[{"id":" A "},{"id":"a"},{"id":null,"slug":"ignored"},{"model":"雪"}]}"#;
     let nodes = [
         (JsonKind::Object, None, Some(1), None, "", "", 0, 81),
@@ -220,7 +186,7 @@ fn compiled_dynamic_catalog_bridge_preserves_order_duplicates_and_raw_entry_boun
 }
 
 #[test]
-fn compiled_local_schema_from_minimal_observations_keeps_fixed_metadata() {
+fn local_schema_from_minimal_observations_keeps_fixed_metadata() {
     let raw = r#"{"provider":"local","slug":"synthetic","context_window":0,"auto_compact_token_limit":18446744073709551615}"#;
     let nodes = [
         (JsonKind::Object, None, Some(1), None, "", "", 0, 106),
@@ -294,7 +260,7 @@ fn compiled_local_schema_from_minimal_observations_keeps_fixed_metadata() {
 }
 
 #[test]
-fn local_model_protocol_classification_uses_validated_compiled_abi() {
+fn local_model_protocol_classification_requires_an_exact_alias() {
     for (model, expected) in [
         ("offrail-27b", true),
         ("bonsai-2-27b", true),
@@ -303,12 +269,5 @@ fn local_model_protocol_classification_uses_validated_compiled_abi() {
         ("雪", false),
     ] {
         assert_eq!(local_model_uses_chat_completions(model).unwrap(), expected);
-    }
-    // SAFETY: invalid pointer/length combinations are rejected before dereference.
-    unsafe {
-        assert_eq!(prodex_local_model_chat_protocol_v1(2, 0, 0), -1);
-        assert_eq!(prodex_local_model_chat_protocol_v1(1, 0, 1), -1);
-        assert_eq!(prodex_local_model_chat_protocol_v1(1, 0, -1), -1);
-        assert_eq!(prodex_local_model_chat_protocol_v1(1, 0, 0), 0);
     }
 }
