@@ -2,9 +2,7 @@ use super::*;
 use std::ffi::OsString;
 
 #[test]
-fn launch_plans_use_compiled_mojo() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) };
-
+fn profile_normalization_preserves_literal_tail() {
     assert_eq!(
         normalize_codex_profile_args(&[
             "--profile-v2=work".into(),
@@ -105,5 +103,14 @@ fn config_rewrites_keep_option_pairs_precedence_and_separator_tail() {
                 "--config=model_providers.test.base_url=\"https://example.com/literal\""
             ),
         ]
+    );
+}
+
+#[test]
+fn empty_exec_args_still_retarget_to_the_requested_session() {
+    let session = "00000000-0000-4000-8000-000000000001";
+    assert_eq!(
+        retarget_codex_exec_resume_args(&[], session),
+        ["exec", "resume", session]
     );
 }

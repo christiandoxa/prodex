@@ -2,13 +2,12 @@
 #![allow(unsafe_code)]
 
 use prodex_mojo_core::launch::{
-    LaunchArgument, LaunchArgumentOperation, SuperPromptChoiceKey, SuperPromptLabelKind,
-    SuperPromptTextAction, SuperPromptTextKey, SuperProviderAlias, codex_command_server_subcommand,
-    default_cli_invocation_to_run, find_super_expose_alias_index, plan_launch_arguments,
-    positioned_super_provider_alias, super_choice_initial_index, super_compat_provider_alias,
-    super_literal_boundary, super_prompt_choice_event_plan, super_prompt_choice_index,
-    super_prompt_format_label, super_prompt_text_event_plan, super_prompt_text_prefix_length,
-    super_prompt_value_index,
+    SuperPromptChoiceKey, SuperPromptLabelKind, SuperPromptTextAction, SuperPromptTextKey,
+    SuperProviderAlias, codex_command_server_subcommand, default_cli_invocation_to_run,
+    find_super_expose_alias_index, positioned_super_provider_alias, super_choice_initial_index,
+    super_compat_provider_alias, super_literal_boundary, super_prompt_choice_event_plan,
+    super_prompt_choice_index, super_prompt_format_label, super_prompt_text_event_plan,
+    super_prompt_text_prefix_length, super_prompt_value_index,
 };
 
 #[test]
@@ -243,27 +242,6 @@ unsafe extern "C" {
 }
 
 #[test]
-fn launch_boundary_accepts_empty_and_opaque_records() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) };
-    let plan = plan_launch_arguments(&[], LaunchArgumentOperation::RetargetExec, false).unwrap();
-    assert_eq!(
-        plan.arguments,
-        vec![
-            LaunchArgument::Exec,
-            LaunchArgument::Resume,
-            LaunchArgument::Session
-        ]
-    );
-    let opaque = [None, Some("--profile-v2=x")];
-    let plan =
-        plan_launch_arguments(&opaque, LaunchArgumentOperation::NormalizeRun, false).unwrap();
-    assert_eq!(
-        plan.arguments,
-        vec![LaunchArgument::Original(0), LaunchArgument::Original(1)]
-    );
-}
-
-#[test]
 fn launch_boundary_rejects_bad_abi_tags_utf8_and_capacities_without_writes() {
     let bytes = [0xff_u8];
     let input = [View {
@@ -275,15 +253,15 @@ fn launch_boundary_rejects_bad_abi_tags_utf8_and_capacities_without_writes() {
     let mut scratch = [0x5a_i64; 12];
     let mut meta = [0x5a_i64; 11];
     for (version, op, full, address, count, capacity, expected) in [
-        (2, 1, 0, 0, 0, 4, 4),
+        (2, 10, 0, 0, 0, 4, 4),
         (1, 99, 0, 0, 0, 4, 1),
         (1, 4, 0, 0, 0, 4, 1),
         (1, 5, 0, 0, 0, 4, 1),
-        (1, 1, 2, 0, 0, 4, 1),
-        (1, 1, 0, 0, -1, 4, 1),
-        (1, 1, 0, 0, 1, 4, 1),
-        (1, 1, 0, 0, 0, 2, 3),
-        (1, 1, 0, input.as_ptr() as u64, 1, 4, 2),
+        (1, 10, 2, 0, 0, 4, 1),
+        (1, 10, 0, 0, -1, 4, 1),
+        (1, 10, 0, 0, 1, 4, 1),
+        (1, 10, 0, 0, 0, 2, 3),
+        (1, 10, 0, input.as_ptr() as u64, 1, 4, 2),
     ] {
         let result = unsafe {
             prodex_mojo_launch_args_v1(
@@ -313,7 +291,7 @@ fn launch_boundary_rejects_bad_abi_tags_utf8_and_capacities_without_writes() {
         let status = unsafe {
             prodex_mojo_launch_args_v1(
                 1,
-                1,
+                10,
                 0,
                 &invalid as *const View as u64,
                 1,
@@ -325,37 +303,6 @@ fn launch_boundary_rejects_bad_abi_tags_utf8_and_capacities_without_writes() {
         };
         assert_eq!(status, 1);
     }
-}
-
-#[test]
-fn launch_boundary_is_reentrant() {
-    std::thread::scope(|scope| {
-        for _ in 0..8 {
-            scope.spawn(|| {
-                for _ in 0..200 {
-                    let args = [
-                        Some("--full-access"),
-                        Some("exec"),
-                        Some("--"),
-                        Some("review"),
-                    ];
-                    let plan =
-                        plan_launch_arguments(&args, LaunchArgumentOperation::Prepare, false)
-                            .unwrap();
-                    assert_eq!(
-                        plan.arguments,
-                        vec![
-                            LaunchArgument::FullAccess,
-                            LaunchArgument::Original(1),
-                            LaunchArgument::Original(2),
-                            LaunchArgument::Original(3)
-                        ]
-                    );
-                    assert!(!plan.flag);
-                }
-            });
-        }
-    });
 }
 
 #[test]

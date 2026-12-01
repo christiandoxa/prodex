@@ -42,36 +42,6 @@ pub(super) const SUPER_LITERAL_BOUNDARY: i64 = 17;
 pub(super) const SUPER_POSITIONED_ALIAS: i64 = 18;
 pub(super) const CODEX_COMMAND_SERVER: i64 = 19;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i64)]
-pub enum LaunchArgumentOperation {
-    NormalizeRun = 1,
-    RetargetTui = 2,
-    RetargetExec = 3,
-    NormalizeProfile = 6,
-    ExtractDryRun = 7,
-    Prepare = 8,
-    ScopeConfig = 9,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LaunchArgument {
-    Original(usize),
-    Profile,
-    ProfileInline { index: usize, offset: usize },
-    Resume,
-    Exec,
-    Session,
-    FullAccess,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LaunchArgumentPlan {
-    pub arguments: Vec<LaunchArgument>,
-    /// Dry-run presence for ExtractDryRun; review presence for Prepare.
-    pub flag: bool,
-}
-
 /// Stable tag for a Prodex-owned override found in the Codex argument tail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i64)]
@@ -305,60 +275,6 @@ pub(super) fn boolean(value: i64) -> Result<bool, MojoError> {
     }
 }
 
-fn launch_argument_piece_index(
-    piece: &ArgumentPiece,
-    input_len: usize,
-    seen: &mut [bool],
-) -> Result<Option<usize>, MojoError> {
-    if matches!(piece.kind, 0 | 2) {
-        let index = index(piece.index, input_len)?;
-        if std::mem::replace(&mut seen[index], true) {
-            return Err(MojoError::InvalidOutput);
-        }
-        return Ok(Some(index));
-    }
-    if piece.index != -1 || piece.offset != 0 {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(None)
-}
-
-fn decode_launch_argument(
-    piece: &ArgumentPiece,
-    operation: LaunchArgumentOperation,
-    arguments: &[Option<&str>],
-    argument_index: Option<usize>,
-) -> Result<LaunchArgument, MojoError> {
-    use LaunchArgumentOperation as Op;
-
-    match piece.kind {
-        0 if piece.offset == 0 => Ok(LaunchArgument::Original(
-            argument_index.ok_or(MojoError::InvalidOutput)?,
-        )),
-        1 if matches!(operation, Op::NormalizeProfile | Op::Prepare) => Ok(LaunchArgument::Profile),
-        2 if matches!(operation, Op::NormalizeProfile | Op::Prepare) => {
-            let index = argument_index.ok_or(MojoError::InvalidOutput)?;
-            let offset = usize::try_from(piece.offset).map_err(|_| MojoError::InvalidOutput)?;
-            let value = arguments[index].ok_or(MojoError::InvalidOutput)?;
-            if offset != "--profile-v2=".len() || value.get(offset..).is_none() {
-                return Err(MojoError::InvalidOutput);
-            }
-            Ok(LaunchArgument::ProfileInline { index, offset })
-        }
-        3 if matches!(
-            operation,
-            Op::NormalizeRun | Op::RetargetTui | Op::RetargetExec | Op::Prepare
-        ) =>
-        {
-            Ok(LaunchArgument::Resume)
-        }
-        4 if operation == Op::RetargetExec => Ok(LaunchArgument::Exec),
-        5 if matches!(operation, Op::RetargetTui | Op::RetargetExec) => Ok(LaunchArgument::Session),
-        6 if operation == Op::Prepare => Ok(LaunchArgument::FullAccess),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 /// Find the `expose` argument following the `super` or `s` alias.
 ///
 /// Opaque OS arguments stop the scan unless they are consumed as option values.
@@ -388,46 +304,6 @@ pub fn find_super_expose_alias_index(
     } else {
         index(meta[0], input.len()).map(Some)
     }
-}
-
-pub fn plan_launch_arguments(
-    arguments: &[Option<&str>],
-    operation: LaunchArgumentOperation,
-    full_access: bool,
-) -> Result<LaunchArgumentPlan, MojoError> {
-    let input = views(arguments)?;
-    let capacity = input.len().checked_add(3).ok_or(MojoError::InvalidInput)?;
-    let mut output = vec![ArgumentPiece::default(); capacity];
-    let mut scratch = vec![ArgumentPiece::default(); capacity];
-    let mut meta = [0_i64; METADATA_WORDS];
-    // SAFETY: distinct, aligned input/output/scratch arenas and metadata outlive
-    // this call; the kernel is bounded by the supplied count and capacity.
-    status(unsafe {
-        prodex_mojo_launch_args_v1(
-            ABI_VERSION,
-            operation as i64,
-            i64::from(full_access),
-            input.as_ptr() as u64,
-            input.len() as i64,
-            output.as_mut_ptr() as u64,
-            capacity as i64,
-            scratch.as_mut_ptr() as u64,
-            meta.as_mut_ptr() as u64,
-        )
-    })?;
-    let written = index(meta[0], capacity + 1)?;
-    let mut seen = vec![false; input.len()];
-    let arguments = output[..written]
-        .iter()
-        .map(|piece| {
-            let argument_index = launch_argument_piece_index(piece, input.len(), &mut seen)?;
-            decode_launch_argument(piece, operation, arguments, argument_index)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(LaunchArgumentPlan {
-        arguments,
-        flag: boolean(meta[1])?,
-    })
 }
 
 /// Classify Prodex overrides without interpreting argument values.
