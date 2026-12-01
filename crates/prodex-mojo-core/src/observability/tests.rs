@@ -87,20 +87,39 @@ fn operational_event_source_labels_cover_every_source() {
 }
 
 #[test]
-fn operational_detail_specs_keep_stable_names_and_formats() {
-    let specs = (0..62)
-        .map(operational_detail_spec)
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
-    assert_eq!(specs.len(), 62);
-    assert_eq!(specs[0].key, "profile");
-    assert_eq!(specs[0].label, "profile");
-    assert_eq!(specs[0].format, OperationalDetailFormat::Plain);
-    assert_eq!(specs[35].key, "five_hour_remaining");
-    assert_eq!(specs[35].label, "5h");
-    assert_eq!(specs[35].format, OperationalDetailFormat::Percent);
-    assert_eq!(specs[15].key, "path");
-    assert_eq!(specs[15].label, "path");
-    assert_eq!(specs[15].format, OperationalDetailFormat::Endpoint);
-    assert_eq!(operational_detail_spec(62), Err(MojoError::InvalidInput));
+fn operational_detail_plans_keep_order_and_the_stream_elapsed_label() {
+    let general = operational_event_detail_plan("event", false).unwrap();
+    let keys = general.iter().map(|detail| detail.key).collect::<Vec<_>>();
+    assert_eq!(&keys[..3], ["profile", "route", "provider"]);
+    assert_eq!(
+        general
+            .iter()
+            .find(|detail| detail.key == "path")
+            .unwrap()
+            .format,
+        OperationalDetailFormat::Endpoint
+    );
+    let quota = operational_event_detail_plan("quota", false).unwrap();
+    assert_eq!(
+        (quota[3].key, quota[3].label, quota[3].format),
+        (
+            "five_hour_remaining",
+            "5h",
+            OperationalDetailFormat::Percent
+        )
+    );
+    let stream = operational_event_detail_plan("stream", false).unwrap();
+    let first_chunk = operational_event_detail_plan("stream", true).unwrap();
+    assert_eq!(
+        (stream[3].key, stream[3].label),
+        ("elapsed_ms", "latency_ms")
+    );
+    assert_eq!(
+        (first_chunk[3].key, first_chunk[3].label),
+        ("elapsed_ms", "ttft_ms")
+    );
+    assert_eq!(
+        operational_event_detail_plan("", false),
+        Err(MojoError::InvalidInput)
+    );
 }

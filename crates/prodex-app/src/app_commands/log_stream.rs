@@ -13,7 +13,7 @@ use crate::app_commands::log_upstream_payload::parse_runtime_log_line;
 use crate::reports::{InfoTokenUsageEvent, info_token_usage_event_from_line};
 use anyhow::{Context, Result};
 use prodex_mojo_core::json::LogTokenPresentation;
-use prodex_mojo_core::observability::{OperationalDetailFormat, operational_detail_spec};
+use prodex_mojo_core::observability::{OperationalDetailFormat, operational_event_detail_plan};
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::Path;
@@ -234,16 +234,11 @@ fn operational_event_summary(
     source: &str,
     fields: &BTreeMap<String, String>,
 ) -> String {
-    let plan = prodex_mojo_core::observability::operational_event_detail_plan(
-        source,
-        event == "first_local_chunk",
-    )
-    .unwrap_or_else(|error| panic!("Mojo operational detail plan failed: {error:?}"));
+    let plan = operational_event_detail_plan(source, event == "first_local_chunk")
+        .unwrap_or_else(|error| panic!("operational detail plan failed: {error:?}"));
     let acquired: Vec<_> = plan
-        .into_iter()
-        .map(|detail| {
-            let spec =
-                operational_detail_spec(detail).expect("invalid operational event detail index");
+        .iter()
+        .map(|spec| {
             let original = fields.get(spec.key).map(String::as_str).unwrap_or("");
             let prepared = match spec.format {
                 OperationalDetailFormat::Plain | OperationalDetailFormat::Percent => {
