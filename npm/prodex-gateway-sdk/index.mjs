@@ -245,6 +245,7 @@ async function readResponseBody(response, parse, maxBytes) {
 async function readResponseText(response, maxBytes) {
   const contentLength = Number(response.headers.get("content-length"));
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    void response.body?.cancel().catch(() => {});
     throw responseTooLarge(response.status, maxBytes);
   }
   if (!response.body) return "";

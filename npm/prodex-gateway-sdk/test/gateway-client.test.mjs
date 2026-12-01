@@ -438,6 +438,21 @@ test("non-stream responses are size bounded", async () => {
   );
 });
 
+test("an oversized declared response is canceled without reading the body", async (t) => {
+  const pull = t.mock.fn();
+  const cancel = t.mock.fn();
+  const client = new ProdexGatewayClient({
+    maxResponseBytes: 4,
+    fetch: async () => new Response(new ReadableStream({ pull, cancel }, { highWaterMark: 0 }), {
+      headers: { "content-length": "5" },
+    }),
+  });
+
+  await assert.rejects(() => client.metrics(), { code: "response_too_large", status: 200 });
+  assert.equal(pull.mock.callCount(), 0);
+  assert.equal(cancel.mock.callCount(), 1);
+});
+
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
