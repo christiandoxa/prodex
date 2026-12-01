@@ -1,7 +1,7 @@
 use std::fmt::{self, Write};
 
-use super::rtk::write_arguments;
 use super::{JsonKind, JsonOutput, JsonTree, array_children, field, first_choice, string_field};
+use crate::json::openai_compat_rtk::write_arguments;
 
 pub(super) enum Event<'a> {
     Arguments {

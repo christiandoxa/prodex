@@ -3,6 +3,9 @@ use super::{
     mojo_pointer_address, view,
 };
 
+mod response;
+pub use response::{openai_compat_rtk_arguments, openai_compat_stream_event};
+
 const OPENAI_COMPAT_KERNEL_MAX_BYTES: usize = 4 * 1024 * 1024;
 const OPENAI_COMPAT_STATUS_REJECTED: i64 = 5;
 
@@ -249,7 +252,7 @@ fn kernel_view(value: Option<&str>) -> RichStringView {
 }
 
 fn input_bytes(input: &KernelInput<'_>) -> Result<usize, OpenAiCompatError> {
-    [
+    bounded_input_size([
         input.validation.map(|validation| validation.provider),
         input.role,
         input.text,
@@ -262,14 +265,21 @@ fn input_bytes(input: &KernelInput<'_>) -> Result<usize, OpenAiCompatError> {
         input.model,
         input.output,
         input.usage,
-    ]
-    .into_iter()
-    .flatten()
-    .try_fold(0_usize, |total, value| {
-        total
-            .checked_add(value.len())
-            .ok_or(OpenAiCompatError::Mojo(MojoError::InvalidInput))
-    })
+    ])
+}
+
+fn bounded_input_size<const N: usize>(
+    parts: [Option<&str>; N],
+) -> Result<usize, OpenAiCompatError> {
+    let size = parts
+        .into_iter()
+        .flatten()
+        .try_fold(0_usize, |total, part| total.checked_add(part.len()))
+        .ok_or(MojoError::InvalidInput)?;
+    if size > OPENAI_COMPAT_KERNEL_MAX_BYTES {
+        return Err(MojoError::InvalidInput.into());
+    }
+    Ok(size)
 }
 
 fn ffi_input(input: &KernelInput<'_>) -> OpenAiCompatKernelFfiInput {
@@ -370,9 +380,6 @@ fn error_for_status(status: i64) -> OpenAiCompatError {
 fn run_kernel(input: KernelInput<'_>) -> Result<Vec<u8>, OpenAiCompatError> {
     ensure_rich_abi().map_err(OpenAiCompatError::Mojo)?;
     let input_bytes = input_bytes(&input)?;
-    if input_bytes > OPENAI_COMPAT_KERNEL_MAX_BYTES {
-        return Err(OpenAiCompatError::Mojo(MojoError::InvalidInput));
-    }
     let capacity = input_bytes
         .checked_mul(8)
         .and_then(|value| value.checked_add(8_192))
@@ -406,44 +413,6 @@ fn run_kernel(input: KernelInput<'_>) -> Result<Vec<u8>, OpenAiCompatError> {
         ));
     }
     Err(error_for_status(status))
-}
-
-impl OpenAiCompatKernelOperation {
-    /// Builds one normalized Responses response from JSON fragments adapted by Rust.
-    pub fn response(
-        response_id: &str,
-        created_at: u64,
-        model: &str,
-        output: &str,
-        usage: Option<&str>,
-    ) -> Result<Vec<u8>, OpenAiCompatError> {
-        let mut kernel = KernelInput::empty(Self::Response);
-        kernel.response_id = Some(response_id);
-        kernel.created_at = created_at;
-        kernel.model = Some(model);
-        kernel.output = Some(output);
-        kernel.usage = usage;
-        run_kernel(kernel)
-    }
-
-    /// Chooses and builds one Responses SSE event from adapted chat facts.
-    pub fn stream_event_from_chat(
-        call_id: Option<&str>,
-        name: Option<&str>,
-        arguments: Option<&str>,
-        text: Option<&str>,
-        finished: bool,
-    ) -> Result<Vec<u8>, OpenAiCompatError> {
-        let mut kernel = KernelInput::empty(Self::StreamEventFromChat);
-        kernel.call_id = call_id;
-        kernel.name = name;
-        kernel.arguments = arguments;
-        kernel.delta = text;
-        kernel.stream_tool_call_present = arguments.is_some();
-        kernel.stream_text_present = text.is_some();
-        kernel.stream_finished = finished;
-        run_kernel(kernel)
-    }
 }
 
 /// Validates the already-decoded Responses request facts in Mojo.
@@ -542,18 +511,6 @@ pub fn openai_compat_split_tool_name(name: &str) -> Result<Vec<u8>, OpenAiCompat
     run_kernel(kernel)
 }
 
-/// Applies the chat-compatibility RTK command rewrite in Mojo.
-pub fn openai_compat_rtk_arguments(
-    name: &str,
-    arguments: &str,
-) -> Result<String, OpenAiCompatError> {
-    let mut kernel = KernelInput::empty(OpenAiCompatKernelOperation::RtkArguments);
-    kernel.name = Some(name);
-    kernel.arguments = Some(arguments);
-    String::from_utf8(run_kernel(kernel)?)
-        .map_err(|_| OpenAiCompatError::Mojo(MojoError::InvalidOutput))
-}
-
 /// Strict chat-completions SSE envelope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenAiCompatSseEnvelope<'a> {
@@ -572,18 +529,6 @@ pub fn openai_compat_sse_envelope(event: &str) -> Result<OpenAiCompatSseEnvelope
         Some("[DONE]") => OpenAiCompatSseEnvelope::Done,
         Some(payload) => OpenAiCompatSseEnvelope::Json(payload),
     })
-}
-
-/// Builds one normalized Responses SSE event in Mojo.
-pub fn openai_compat_stream_event(
-    input: OpenAiCompatStreamInput<'_>,
-) -> Result<Vec<u8>, OpenAiCompatError> {
-    let mut kernel = KernelInput::empty(OpenAiCompatKernelOperation::StreamEvent);
-    kernel.stream_kind = Some(input.kind);
-    kernel.call_id = input.call_id;
-    kernel.name = input.name;
-    kernel.delta = input.delta;
-    run_kernel(kernel)
 }
 
 #[cfg(test)]

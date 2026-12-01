@@ -1,10 +1,10 @@
 use std::fmt::{self, Write};
 
-use super::rtk::write_arguments;
 use super::{
     JsonKind, JsonOutput, JsonTree, array_children, comma_if_needed, field, first_choice, string,
     string_field, unsigned, write_output_text, write_response_prefix, write_usage_fields,
 };
+use crate::json::openai_compat_rtk::write_arguments;
 
 pub(super) fn write(
     output: &mut JsonOutput,

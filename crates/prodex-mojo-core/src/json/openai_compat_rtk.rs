@@ -6,7 +6,7 @@ use crate::json_scan::{
     strict::{OPENAI_ARGUMENTS, consume_unicode_unit},
 };
 
-pub(super) fn write_arguments(output: &mut JsonOutput, name: &str, arguments: &str) -> fmt::Result {
+pub(crate) fn write_arguments(output: &mut JsonOutput, name: &str, arguments: &str) -> fmt::Result {
     if let Some(offset) = insertion_offset(name, arguments) {
         let (prefix, suffix) = arguments.split_at(offset);
         output.write_char('"')?;
@@ -19,7 +19,7 @@ pub(super) fn write_arguments(output: &mut JsonOutput, name: &str, arguments: &s
     }
 }
 
-fn insertion_offset(name: &str, arguments: &str) -> Option<usize> {
+pub(crate) fn insertion_offset(name: &str, arguments: &str) -> Option<usize> {
     if !matches!(name, "functions.exec_command" | "exec_command") {
         return None;
     }

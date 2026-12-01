@@ -6,7 +6,6 @@ use crate::MojoError;
 
 mod bridge;
 mod completion;
-mod rtk;
 mod stream;
 
 /// Convert a parsed chat completion response to the Responses JSON body.

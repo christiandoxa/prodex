@@ -6,6 +6,7 @@ pub(crate) mod chat_tool_names;
 mod chat_tools;
 pub use chat_tools::transform_chat_tools;
 mod openai_chat_response;
+pub(crate) mod openai_compat_rtk;
 pub use openai_chat_response::{
     transform_chat_bridge_metadata, transform_chat_bridge_response, transform_chat_bridge_usage,
     transform_deepseek_chat_stream_event, transform_openai_chat_response,
