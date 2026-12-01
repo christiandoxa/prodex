@@ -511,10 +511,10 @@ fn print_profile_panels_scrollable(panels: &[ProfilePanel]) -> Result<()> {
         let total_lines = profile_tui_lines(panels).len();
         let size = tui.terminal.size()?;
         let body_height = prodex_mojo_core::profile_ui_policy::scroll_body_height(size.height)
-            .expect("Mojo profile scroll-body policy returned invalid output");
+            .expect("profile scroll-body policy returned invalid output");
         let max_scroll =
             prodex_mojo_core::profile_ui_policy::scroll_max_offset(total_lines, body_height)
-                .expect("Mojo profile scroll-bound policy returned invalid output");
+                .expect("profile scroll-bound policy returned invalid output");
         scroll_offset = scroll_offset.min(max_scroll);
         tui.terminal
             .draw(|frame| render_profile_panels_scroll_tui(frame, panels, scroll_offset))
@@ -592,7 +592,7 @@ fn render_profile_panels_scroll_tui(
 
     let max_scroll =
         prodex_mojo_core::profile_ui_policy::scroll_max_offset(total_lines.len(), body_height)
-            .expect("Mojo profile scroll-bound policy returned invalid output");
+            .expect("profile scroll-bound policy returned invalid output");
     let footer = Paragraph::new(Line::styled(
         profile_scroll_footer(scroll_offset, max_scroll),
         tui_hint_style().add_modifier(Modifier::BOLD),
@@ -634,14 +634,14 @@ fn profile_scroll_tui_allowed() -> bool {
 fn terminal_height() -> usize {
     let raw_height = terminal::size().map(|(_, height)| height).unwrap_or(24);
     prodex_mojo_core::profile_ui_policy::normalized_terminal_height(raw_height)
-        .expect("Mojo profile terminal-height policy returned invalid output")
+        .expect("profile terminal-height policy returned invalid output")
 }
 
 fn profile_tui_height(panels: &[ProfilePanel]) -> u16 {
     let rows = profile_tui_lines(panels).len().saturating_add(4).max(4);
     let terminal_height = terminal::size().map(|(_, height)| height).unwrap_or(24);
     prodex_mojo_core::profile_ui_policy::tui_height(rows, terminal_height)
-        .expect("Mojo profile TUI-height policy returned invalid output")
+        .expect("profile TUI-height policy returned invalid output")
 }
 
 fn profile_tui_text(panels: &[ProfilePanel]) -> Text<'static> {
@@ -670,7 +670,7 @@ fn profile_tui_lines(panels: &[ProfilePanel]) -> Vec<Line<'static>> {
                 ),
                 Span::styled(
                     value.clone(),
-                    Style::default().fg(mojo_profile_value_color(label, value)),
+                    Style::default().fg(profile_value_color(label, value)),
                 ),
             ]));
         }
@@ -678,9 +678,9 @@ fn profile_tui_lines(panels: &[ProfilePanel]) -> Vec<Line<'static>> {
     lines
 }
 
-fn mojo_profile_value_color(label: &str, value: &str) -> Color {
+fn profile_value_color(label: &str, value: &str) -> Color {
     match prodex_mojo_core::profile_ui_policy::value_color(label, value)
-        .expect("Mojo profile value-color policy returned invalid output")
+        .expect("profile value-color policy returned invalid output")
     {
         prodex_mojo_core::profile_ui_policy::ProfileValueColor::Reset => Color::Reset,
         prodex_mojo_core::profile_ui_policy::ProfileValueColor::Red => Color::Red,
@@ -731,12 +731,12 @@ mod tests {
 
     #[test]
     fn profile_value_color_highlights_status() {
-        assert_eq!(mojo_profile_value_color("Active", "main"), Color::Green);
+        assert_eq!(profile_value_color("Active", "main"), Color::Green);
         assert_eq!(
-            mojo_profile_value_color("Status", "No active profile."),
+            profile_value_color("Status", "No active profile."),
             Color::Red
         );
-        assert_eq!(mojo_profile_value_color("Provider", "OpenAI"), Color::Cyan);
+        assert_eq!(profile_value_color("Provider", "OpenAI"), Color::Cyan);
     }
 
     #[test]

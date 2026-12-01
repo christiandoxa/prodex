@@ -7,7 +7,6 @@ use prodex_mojo_core::profile_ui_policy::{
 
 #[test]
 fn profile_geometry_preserves_terminal_and_scroll_contract() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
     assert_eq!(normalized_terminal_height(0).unwrap(), 24);
     assert_eq!(normalized_terminal_height(10).unwrap(), 10);
     assert_eq!(scroll_body_height(10).unwrap(), 4);
@@ -28,9 +27,24 @@ fn profile_geometry_preserves_terminal_and_scroll_contract() {
     assert_eq!(scroll_max_offset(15, 0).unwrap(), 14);
 }
 
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn profile_scroll_rejects_oversized_counts_before_clipping() {
+    let largest_valid = i64::MAX as usize;
+    let oversized = largest_valid + 1;
+    assert_eq!(scroll_max_offset(largest_valid, 0), Ok(largest_valid - 1));
+    assert_eq!(
+        scroll_max_offset(oversized, 1),
+        Err(prodex_mojo_core::MojoError::InvalidInput)
+    );
+    assert_eq!(
+        scroll_max_offset(0, oversized),
+        Err(prodex_mojo_core::MojoError::InvalidInput)
+    );
+}
+
 #[test]
 fn profile_value_colors_keep_priority_and_case_contract() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
     assert_eq!(
         value_color("Status", "No active profile."),
         Ok(ProfileValueColor::Red)
@@ -60,4 +74,12 @@ fn profile_value_colors_keep_priority_and_case_contract() {
         Ok(ProfileValueColor::Cyan)
     );
     assert_eq!(value_color("other", "ACTIVE"), Ok(ProfileValueColor::Green));
+    assert_eq!(
+        value_color("Runtime route", "yes "),
+        Ok(ProfileValueColor::Cyan)
+    );
+    assert_eq!(
+        value_color("Active", "😀 nO AcTiVe"),
+        Ok(ProfileValueColor::Red)
+    );
 }
