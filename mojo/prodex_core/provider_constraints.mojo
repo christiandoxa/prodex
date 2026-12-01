@@ -968,7 +968,6 @@ comptime GEMINI_BRIDGE_REQUEST_STATUS_CAPACITY: Int64 = 2
 comptime GEMINI_BRIDGE_REQUEST_STATUS_ABI_MISMATCH: Int64 = 3
 
 comptime GEMINI_BRIDGE_REQUEST_GENERATE_CONTENT_REQUEST: Int64 = 1
-comptime GEMINI_BRIDGE_REQUEST_GENERATION_CONFIG: Int64 = 3
 comptime GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS: Int64 = 9
 comptime GEMINI_BRIDGE_REQUEST_RAW_TRANSLATOR: Int64 = 10
 
@@ -1001,7 +1000,6 @@ def gemini_bridge_request_input_flag_valid(value: Int64) -> Bool:
 def gemini_bridge_request_input_valid(input: GeminiBridgeRequestInput) -> Bool:
     if not (
         input.operation == GEMINI_BRIDGE_REQUEST_GENERATE_CONTENT_REQUEST
-        or input.operation == GEMINI_BRIDGE_REQUEST_GENERATION_CONFIG
         or input.operation == GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS
         or input.operation == GEMINI_BRIDGE_REQUEST_RAW_TRANSLATOR
     ):
@@ -1014,10 +1012,6 @@ def gemini_bridge_request_input_valid(input: GeminiBridgeRequestInput) -> Bool:
         return False
     if input.operation == GEMINI_BRIDGE_REQUEST_GENERATE_CONTENT_REQUEST and (
         input.tertiary_present == 0 or input.senary_present == 0
-    ):
-        return False
-    if input.operation == GEMINI_BRIDGE_REQUEST_GENERATION_CONFIG and (
-        input.primary_present == 0 or input.secondary_present == 0 or input.tertiary_present == 0 or input.kind < 0 or input.kind > 1
     ):
         return False
     if input.operation == GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS and input.primary_present == 0:
@@ -1517,94 +1511,6 @@ def gemini_bridge_request_write_candidate_count_config(
         StringSlice('"candidateCount":'),
         gemini_bridge_request_value_view(source, bounds),
     )
-
-
-def gemini_bridge_request_write_generation_config(
-    input: GeminiBridgeRequestInput,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-) -> Bool:
-    if not gemini_request_content_fragment_valid(input.primary) or not gemini_request_content_fragment_valid(input.secondary) or not gemini_request_content_fragment_valid(input.tertiary):
-        return False
-    var original = input.primary.copy()
-    var chat = input.secondary.copy()
-    var original_bounds = gemini_bridge_request_value_bounds(original)
-    var chat_bounds = gemini_bridge_request_value_bounds(chat)
-    var model = input.tertiary.copy()
-    if not gemini_request_content_fragment_valid(model) or gemini_request_content_byte(model, 0) != 34:
-        return False
-    var first = True
-    var first_ptr = Pointer(to=first)
-    if not gemini_request_content_put_byte(writer, 123):
-        return False
-    if gemini_bridge_request_is_object(chat, chat_bounds[0], chat_bounds[1]):
-        if not gemini_bridge_request_put_source_pair(
-            chat, chat_bounds, 0, -1, StringSlice("\"temperature\":"), False, writer, first_ptr
-        ) or not gemini_bridge_request_put_source_pair(
-            chat, chat_bounds, 1, -1, StringSlice("\"topP\":"), False, writer, first_ptr
-        ) or not gemini_bridge_request_put_source_pair(
-            chat, chat_bounds, 2, -1, StringSlice("\"maxOutputTokens\":"), False, writer, first_ptr
-        ):
-            return False
-    if not gemini_bridge_request_is_object(original, original_bounds[0], original_bounds[1]):
-        return gemini_request_content_put_byte(writer, 125)
-
-    var format_kind = gemini_bridge_request_text_format_kind(original, original_bounds)
-    if not gemini_bridge_request_put_source_pair(
-        original, original_bounds, 7, 6, StringSlice("\"topK\":"), True, writer, first_ptr
-    ) or not gemini_bridge_request_put_source_pair(
-        original, original_bounds, 8, -1, StringSlice("\"seed\":"), True, writer, first_ptr
-    ) or not gemini_bridge_request_put_source_pair(
-        original, original_bounds, 10, 9, StringSlice("\"presencePenalty\":"), True, writer, first_ptr
-    ) or not gemini_bridge_request_put_source_pair(
-        original, original_bounds, 12, 11, StringSlice("\"frequencyPenalty\":"), True, writer, first_ptr
-    ) or not gemini_bridge_request_put_source_pair(
-        original, original_bounds, 14, 13, StringSlice("\"responseMimeType\":"), True, writer, first_ptr
-    ) or not gemini_bridge_request_put_source_pair(
-        original, original_bounds, 16, 15, StringSlice("\"responseSchema\":"), True, writer, first_ptr
-    ) or not gemini_bridge_request_put_source_pair(
-        original, original_bounds, 18, 17, StringSlice("\"responseJsonSchema\":"), True, writer, first_ptr
-    ) or not gemini_bridge_request_put_source_pair(
-        original, original_bounds, 20, 19, StringSlice("\"responseModalities\":"), True, writer, first_ptr
-    ) or not gemini_bridge_request_put_source_pair(
-        original, original_bounds, 22, 21, StringSlice("\"mediaResolution\":"), True, writer, first_ptr
-    ) or not gemini_bridge_request_put_source_pair(
-        original, original_bounds, 24, 23, StringSlice("\"audioTimestamp\":"), True, writer, first_ptr
-    ) or not gemini_bridge_request_put_source_pair(
-        original, original_bounds, 26, 25, StringSlice("\"speechConfig\":"), True, writer, first_ptr
-    ) or not gemini_bridge_request_write_candidate_count_config(
-        original, original_bounds, writer, first_ptr
-    ):
-        return False
-    var stop = gemini_bridge_request_object_member(
-        original, original_bounds[0], original_bounds[1], StringSlice("stop")
-    )
-    if stop[0] < 0:
-        stop = gemini_bridge_request_object_member(
-            original, original_bounds[0], original_bounds[1], StringSlice("stop_sequences")
-        )
-    if stop[0] < 0:
-        stop = gemini_bridge_request_object_member(
-            original, original_bounds[0], original_bounds[1], StringSlice("stopSequences")
-        )
-    if stop[0] >= 0 and not gemini_bridge_request_is_null(original, stop[0], stop[1]) and not gemini_bridge_request_put_raw_field(
-        writer, first_ptr, StringSlice("\"stopSequences\":"), gemini_bridge_request_value_view(original, stop)
-    ):
-        return False
-    if not gemini_bridge_request_write_text_format(
-        original, original_bounds, format_kind, writer, first_ptr
-    ):
-        return False
-    if not gemini_bridge_request_write_thinking_config(
-        original,
-        original_bounds,
-        model,
-        input.quaternary,
-        input.quaternary_present,
-        writer,
-        first_ptr,
-    ):
-        return False
-    return gemini_request_content_put_byte(writer, 125)
 
 
 def gemini_bridge_request_string_starts_with(
@@ -4091,8 +3997,6 @@ def prodex_gemini_bridge_request_kernel_v1(
     var ok = False
     if input.operation == GEMINI_BRIDGE_REQUEST_GENERATE_CONTENT_REQUEST:
         ok = gemini_bridge_request_write_content_request(input, writer_ptr)
-    elif input.operation == GEMINI_BRIDGE_REQUEST_GENERATION_CONFIG:
-        ok = gemini_bridge_request_write_generation_config(input, writer_ptr)
     elif input.operation == GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS:
         ok = gemini_bridge_request_write_text_contents(input, writer_ptr)
     elif input.operation == GEMINI_BRIDGE_REQUEST_RAW_TRANSLATOR:

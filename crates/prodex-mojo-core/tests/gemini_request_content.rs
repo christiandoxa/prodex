@@ -166,6 +166,33 @@ fn generate_content_body_preserves_raw_fragments_in_both_request_styles() {
 }
 
 #[test]
+fn generation_config_preserves_duplicate_format_fields_and_effort_presence() {
+    let operation = GeminiBridgeRequestOperation::GenerationConfig;
+    let config = |original, model, budget| {
+        gemini_bridge_request_kernel(GeminiBridgeRequestKernelInput {
+            primary: Some(original),
+            secondary: Some(b"{}"),
+            tertiary: Some(model),
+            quaternary: budget,
+            ..GeminiBridgeRequestKernelInput::new(operation)
+        })
+    };
+    let original = br#"{"responseMimeType":"text/plain","text":{"format":{"type":"json_schema","schema":null,"json_schema":{"ignored":true}}},"reasoning":{"effort":""}}"#;
+    assert_eq!(
+        config(original, br#""GEMINI-4-ARGON""#, Some(b"{")).unwrap(),
+        br#"{"responseMimeType":"text/plain","responseMimeType":"application/json","responseJsonSchema":null,"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"HIGH"}}"#
+    );
+    assert_eq!(
+        config(b"{}", br#""gemini-4-argon""#, None).unwrap(),
+        br#"{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"MEDIUM"}}"#
+    );
+    assert_eq!(
+        config(b"{}", br#""gemini-4-argon" "#, None).unwrap(),
+        br#"{"thinkingConfig":{"includeThoughts":true,"thinkingBudget":8192}}"#
+    );
+}
+
+#[test]
 fn simple_gemini_requests_preserve_tool_choice_and_argument_fragment_rules() {
     let operation = GeminiBridgeRequestOperation::SimpleRequest;
     let is_simple = |body| {

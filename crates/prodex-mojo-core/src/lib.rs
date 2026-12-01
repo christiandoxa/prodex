@@ -121,6 +121,8 @@ mod gemini_failure_policy;
 pub mod gemini_guardrails;
 #[cfg(feature = "mojo-rich")]
 pub mod gemini_internal_instruction;
+#[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]
+mod gemini_thinking;
 #[cfg(any(feature = "mojo-runtime", feature = "mojo-provider-constraints"))]
 mod gemini_tool_response_order;
 #[cfg(feature = "mojo-rich")]

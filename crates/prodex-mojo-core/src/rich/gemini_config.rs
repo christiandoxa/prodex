@@ -1,6 +1,7 @@
 use std::fmt::Write;
 
 use crate::MojoError;
+use crate::gemini_thinking::{ThinkingSetting, setting, uses_thinking_level};
 use crate::json::tree::JsonOutput;
 use crate::json_scan::skip_whitespace;
 
@@ -144,41 +145,22 @@ fn raw_field<'a>(raw: &'a str, key: &str) -> Option<&'a str> {
     None
 }
 
-fn uses_thinking_level(lowercase_model: &str) -> bool {
-    ["gemini-4", "gemini-3", "gemma-3", "gemma-4"]
-        .iter()
-        .any(|marker| lowercase_model.contains(marker))
-}
-
 fn thinking(input: GeminiConfigKernelInput<'_>) -> Vec<u8> {
-    let effort = input.secondary.unwrap_or_default();
-    if ["none", "minimal"]
-        .iter()
-        .any(|level| effort.eq_ignore_ascii_case(level))
-    {
-        return br#"{"includeThoughts":false,"thinkingBudget":0}"#.to_vec();
+    let model = input.primary.unwrap_or_default().as_bytes();
+    let effort = input
+        .secondary
+        .filter(|effort| !effort.is_empty())
+        .map(str::as_bytes);
+    match setting(model, effort) {
+        ThinkingSetting::Disabled => br#"{"includeThoughts":false,"thinkingBudget":0}"#.to_vec(),
+        ThinkingSetting::Level(level) => {
+            format!(r#"{{"includeThoughts":true,"thinkingLevel":"{level}"}}"#).into_bytes()
+        }
+        ThinkingSetting::Budget(default_budget) => {
+            let budget = input.number.unwrap_or(default_budget);
+            format!(r#"{{"includeThoughts":true,"thinkingBudget":{budget}}}"#).into_bytes()
+        }
     }
-    let model = input.primary.unwrap_or_default().to_ascii_lowercase();
-    if uses_thinking_level(&model) {
-        let level = if effort.eq_ignore_ascii_case("low") {
-            "LOW"
-        } else if effort.eq_ignore_ascii_case("medium")
-            || (effort.is_empty() && model.contains("gemini-4-argon"))
-        {
-            "MEDIUM"
-        } else {
-            "HIGH"
-        };
-        return format!(r#"{{"includeThoughts":true,"thinkingLevel":"{level}"}}"#).into_bytes();
-    }
-
-    let budget = match input.number {
-        Some(budget) => budget,
-        None if effort.eq_ignore_ascii_case("low") => 1_024,
-        None if effort.eq_ignore_ascii_case("xhigh") => 24_576,
-        None => 8_192,
-    };
-    format!(r#"{{"includeThoughts":true,"thinkingBudget":{budget}}}"#).into_bytes()
 }
 
 fn text_format(raw: &str) -> Result<Vec<u8>, MojoError> {
@@ -227,7 +209,7 @@ pub fn gemini_config_kernel(input: GeminiConfigKernelInput<'_>) -> Result<Vec<u8
     }
     let primary = input.primary.unwrap_or_default();
     match input.operation {
-        Operation::ModelUsesThinkingLevel => Ok(uses_thinking_level(&primary.to_ascii_lowercase())
+        Operation::ModelUsesThinkingLevel => Ok(uses_thinking_level(primary.as_bytes())
             .to_string()
             .into_bytes()),
         Operation::ThinkingConfig => Ok(thinking(input)),

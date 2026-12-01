@@ -1,6 +1,7 @@
 use crate::MojoError;
 
 mod builtin_tools;
+mod generation_config;
 mod request_options;
 mod rewrites;
 mod simple_request;
@@ -179,6 +180,9 @@ pub fn gemini_bridge_request_kernel(
     match input.operation {
         GeminiBridgeRequestOperation::GenerateContentBody => {
             return rewrites::generate_content_body(input, capacity);
+        }
+        GeminiBridgeRequestOperation::GenerationConfig => {
+            return generation_config::generation_config(input, capacity);
         }
         GeminiBridgeRequestOperation::NativeProject => {
             return rewrites::native_project(input, capacity);
