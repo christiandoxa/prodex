@@ -31,18 +31,6 @@ fn response_header_skip_expected_values_include_unicode_trimming() {
 }
 
 #[test]
-fn required_mojo_attempt_abi_rejects_invalid_tags() {
-    assert_eq!(
-        unsafe { prodex_runtime_response_forwarding_attempt_v1(200, 6, 0, 0, 0, 0) },
-        -1
-    );
-    assert_eq!(
-        unsafe { prodex_runtime_response_forwarding_attempt_v1(200, 0, 0, 0, 0, 2) },
-        -1
-    );
-}
-
-#[test]
 fn sse_content_type_expected_values_and_body_boundary() {
     for (content_type, expected) in [
         (None, false),

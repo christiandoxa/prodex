@@ -6,84 +6,7 @@ use crate::{
     RuntimeHttpErrorAction, RuntimeHttpErrorClass, RuntimeSseEventStream, RuntimeTokenUsage,
 };
 
-unsafe extern "C" {
-    fn prodex_runtime_response_forwarding_classify_v1(
-        operation: i64,
-        address: u64,
-        length: i64,
-        present: i64,
-        numeric: u64,
-    ) -> i64;
-    fn prodex_runtime_response_forwarding_attempt_v1(
-        status: i64,
-        class_tag: i64,
-        action_tag: i64,
-        retryable_previous: i64,
-        token_invalidated: i64,
-        committed: i64,
-    ) -> i64;
-}
-
-const RESPONSE_FORWARDING_PRECOMMIT_ATTEMPT: i64 = 9;
-const RESPONSE_FORWARDING_TAP_PLAN: i64 = 10;
-
-const RESPONSE_FORWARDING_ATTEMPT_SUCCESS: i64 = 0;
-const RESPONSE_FORWARDING_ATTEMPT_AUTH_FAILED: i64 = 1;
-const RESPONSE_FORWARDING_ATTEMPT_PROFILE_UNAVAILABLE: i64 = 2;
-const RESPONSE_FORWARDING_ATTEMPT_QUOTA_RETRY: i64 = 3;
-const RESPONSE_FORWARDING_ATTEMPT_RATE_LIMITED: i64 = 4;
-const RESPONSE_FORWARDING_ATTEMPT_OVERLOADED: i64 = 5;
-const RESPONSE_FORWARDING_ATTEMPT_PREVIOUS_RESPONSE_NOT_FOUND: i64 = 6;
-const RESPONSE_FORWARDING_ATTEMPT_AUTH_FAILURE_NOTICE: i64 = 7;
-
-fn runtime_sse_tap_plan(event_type: Option<&str>, output_tokens: u64) -> u8 {
-    let value = event_type.unwrap_or_default();
-    let result = unsafe {
-        prodex_runtime_response_forwarding_classify_v1(
-            RESPONSE_FORWARDING_TAP_PLAN,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).unwrap_or(i64::MAX),
-            i64::from(event_type.is_some()),
-            output_tokens,
-        )
-    };
-    assert!(
-        (0..=15).contains(&result),
-        "Mojo response-forwarding tap planner returned invalid output"
-    );
-    result as u8
-}
-
-fn response_forwarding_mojo_bool(operation: i64, value: Option<&str>, numeric: u64) -> bool {
-    let present = value.is_some();
-    let value = value.unwrap_or_default();
-    let result = unsafe {
-        prodex_runtime_response_forwarding_classify_v1(
-            operation,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).unwrap_or(i64::MAX),
-            i64::from(present),
-            numeric,
-        )
-    };
-    assert!(
-        matches!(result, 0 | 1),
-        "Mojo response-forwarding classifier returned invalid output"
-    );
-    result == 1
-}
-
-fn response_forwarding_mojo_tag(operation: i64, numeric: u64) -> i64 {
-    let result =
-        unsafe { prodex_runtime_response_forwarding_classify_v1(operation, 0, 0, 0, numeric) };
-    assert!(
-        (0..=8).contains(&result),
-        "Mojo response-forwarding planner returned invalid output"
-    );
-    result
-}
-
-/// Mojo-owned pre-commit response outcome; Rust applies the returned effect.
+/// Planned outcome for a buffered Responses attempt before commit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeResponsesPrecommitAttemptPlan {
     Success { note_auth_failure: bool },
@@ -103,38 +26,27 @@ pub fn runtime_responses_precommit_attempt_plan(
     token_invalidated: bool,
     committed: bool,
 ) -> RuntimeResponsesPrecommitAttemptPlan {
-    let class_tag = match error_class {
-        RuntimeHttpErrorClass::Quota => 1,
-        RuntimeHttpErrorClass::RateLimited => 2,
-        RuntimeHttpErrorClass::ProfileUnavailable => 3,
-        RuntimeHttpErrorClass::Overload => 4,
-        RuntimeHttpErrorClass::TransientServer => 5,
-        RuntimeHttpErrorClass::Other => 0,
-    };
-    let action_tag = match error_action {
-        RuntimeHttpErrorAction::PassThrough => 0,
-        RuntimeHttpErrorAction::RotateProfile => 1,
-        RuntimeHttpErrorAction::RetryProfile => 2,
-    };
-    let numeric = u64::from(status)
-        | (class_tag << 16)
-        | (action_tag << 19)
-        | (u64::from(retryable_previous) << 21)
-        | (u64::from(token_invalidated) << 22)
-        | (u64::from(committed) << 23);
-    match response_forwarding_mojo_tag(RESPONSE_FORWARDING_PRECOMMIT_ATTEMPT, numeric) {
-        0 => RuntimeResponsesPrecommitAttemptPlan::Success {
+    use RuntimeResponsesPrecommitAttemptPlan::*;
+
+    if committed {
+        return Success {
             note_auth_failure: false,
+        };
+    }
+    if status == 401 {
+        return AuthFailed;
+    }
+    match (error_class, error_action) {
+        (RuntimeHttpErrorClass::Quota, RuntimeHttpErrorAction::RotateProfile) => QuotaBlocked,
+        (RuntimeHttpErrorClass::RateLimited, RuntimeHttpErrorAction::RetryProfile) => RateLimited,
+        (_, RuntimeHttpErrorAction::RetryProfile)
+        | (RuntimeHttpErrorClass::ProfileUnavailable, RuntimeHttpErrorAction::RotateProfile) => {
+            Overloaded
+        }
+        _ if retryable_previous => PreviousResponseNotFound,
+        _ => Success {
+            note_auth_failure: token_invalidated,
         },
-        1 => RuntimeResponsesPrecommitAttemptPlan::AuthFailed,
-        2 => RuntimeResponsesPrecommitAttemptPlan::QuotaBlocked,
-        3 => RuntimeResponsesPrecommitAttemptPlan::RateLimited,
-        4 => RuntimeResponsesPrecommitAttemptPlan::Overloaded,
-        5 => RuntimeResponsesPrecommitAttemptPlan::PreviousResponseNotFound,
-        8 => RuntimeResponsesPrecommitAttemptPlan::Success {
-            note_auth_failure: true,
-        },
-        _ => unreachable!("validated Mojo response attempt plan"),
     }
 }
 
@@ -160,51 +72,33 @@ pub fn runtime_response_forwarding_attempt_plan(
     token_invalidated: bool,
     committed: bool,
 ) -> RuntimeResponseForwardingAttemptPlan {
-    let class_tag = match error_class {
-        RuntimeHttpErrorClass::Quota => 1,
-        RuntimeHttpErrorClass::RateLimited => 2,
-        RuntimeHttpErrorClass::ProfileUnavailable => 3,
-        RuntimeHttpErrorClass::Overload => 4,
-        RuntimeHttpErrorClass::TransientServer => 5,
-        RuntimeHttpErrorClass::Other => 0,
-    };
-    let action_tag = match error_action {
-        RuntimeHttpErrorAction::PassThrough => 0,
-        RuntimeHttpErrorAction::RotateProfile => 1,
-        RuntimeHttpErrorAction::RetryProfile => 2,
-    };
-    let result = unsafe {
-        prodex_runtime_response_forwarding_attempt_v1(
-            i64::from(status),
-            class_tag,
-            action_tag,
-            i64::from(retryable_previous),
-            i64::from(token_invalidated),
-            i64::from(committed),
-        )
-    };
-    match result {
-        RESPONSE_FORWARDING_ATTEMPT_SUCCESS => RuntimeResponseForwardingAttemptPlan::Success {
+    use RuntimeResponseForwardingAttemptPlan::*;
+
+    if committed {
+        return Success {
             note_auth_failure: false,
+        };
+    }
+    // Standard routes report a stale continuation before classifying other failures.
+    if retryable_previous {
+        return PreviousResponseNotFound;
+    }
+    if status == 401 {
+        return AuthFailed;
+    }
+    match (error_class, error_action) {
+        (RuntimeHttpErrorClass::ProfileUnavailable, RuntimeHttpErrorAction::RotateProfile) => {
+            ProfileUnavailable
+        }
+        (RuntimeHttpErrorClass::Quota, RuntimeHttpErrorAction::RotateProfile) => QuotaRetry,
+        (RuntimeHttpErrorClass::RateLimited, RuntimeHttpErrorAction::RetryProfile) => RateLimited,
+        (
+            RuntimeHttpErrorClass::Overload | RuntimeHttpErrorClass::TransientServer,
+            RuntimeHttpErrorAction::RetryProfile,
+        ) => Overloaded,
+        _ => Success {
+            note_auth_failure: token_invalidated,
         },
-        RESPONSE_FORWARDING_ATTEMPT_AUTH_FAILED => RuntimeResponseForwardingAttemptPlan::AuthFailed,
-        RESPONSE_FORWARDING_ATTEMPT_PROFILE_UNAVAILABLE => {
-            RuntimeResponseForwardingAttemptPlan::ProfileUnavailable
-        }
-        RESPONSE_FORWARDING_ATTEMPT_QUOTA_RETRY => RuntimeResponseForwardingAttemptPlan::QuotaRetry,
-        RESPONSE_FORWARDING_ATTEMPT_RATE_LIMITED => {
-            RuntimeResponseForwardingAttemptPlan::RateLimited
-        }
-        RESPONSE_FORWARDING_ATTEMPT_OVERLOADED => RuntimeResponseForwardingAttemptPlan::Overloaded,
-        RESPONSE_FORWARDING_ATTEMPT_PREVIOUS_RESPONSE_NOT_FOUND => {
-            RuntimeResponseForwardingAttemptPlan::PreviousResponseNotFound
-        }
-        RESPONSE_FORWARDING_ATTEMPT_AUTH_FAILURE_NOTICE => {
-            RuntimeResponseForwardingAttemptPlan::Success {
-                note_auth_failure: true,
-            }
-        }
-        _ => panic!("Mojo response-forwarding attempt planner returned invalid output: {result}"),
     }
 }
 
@@ -320,7 +214,13 @@ pub fn runtime_response_forwarding_body_kind(
 }
 
 pub fn runtime_response_content_type_is_sse(content_type: Option<&str>) -> bool {
-    response_forwarding_mojo_bool(1, content_type, 0)
+    const SSE_MIME: &[u8] = b"text/event-stream";
+    content_type.is_some_and(|value| {
+        value
+            .as_bytes()
+            .windows(SSE_MIME.len())
+            .any(|part| part.eq_ignore_ascii_case(SSE_MIME))
+    })
 }
 
 /// Keep Responses precommit inspection when a streaming request receives no MIME
@@ -329,7 +229,11 @@ pub fn runtime_responses_should_inspect_sse(
     content_type: Option<&str>,
     request_streaming: bool,
 ) -> bool {
-    response_forwarding_mojo_bool(11, content_type, u64::from(request_streaming))
+    content_type
+        .filter(|value| !value.trim().is_empty())
+        .map_or(request_streaming, |value| {
+            runtime_response_content_type_is_sse(Some(value))
+        })
 }
 
 pub fn runtime_response_header_value<'a>(
@@ -347,13 +251,9 @@ pub fn runtime_response_header_value<'a>(
 pub fn runtime_stream_response_should_flush_each_chunk<'a>(
     headers: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> bool {
-    const SSE_MIME: &[u8] = b"text/event-stream";
     headers.into_iter().any(|(name, value)| {
         name.eq_ignore_ascii_case("content-type")
-            && value
-                .as_bytes()
-                .windows(SSE_MIME.len())
-                .any(|part| part.eq_ignore_ascii_case(SSE_MIME))
+            && runtime_response_content_type_is_sse(Some(value))
     })
 }
 
@@ -380,7 +280,7 @@ pub fn runtime_sse_forwarding_commit_detail(
 }
 
 pub fn runtime_token_usage_event_is_loggable(event_type: Option<&str>) -> bool {
-    response_forwarding_mojo_bool(2, event_type, 0)
+    event_type.is_none_or(|event| event == "response.failed" || event.ends_with(".completed"))
 }
 
 /// Returns whether a Responses event marks the first model-generation phase.
@@ -389,36 +289,47 @@ pub fn runtime_token_usage_event_is_loggable(event_type: Option<&str>) -> bool {
 /// returned boundary is used only for output-throughput timing; it does not affect commit or
 /// retry decisions.
 pub fn runtime_response_event_is_generation_start(event_type: Option<&str>) -> bool {
-    response_forwarding_mojo_bool(3, event_type, 0)
+    matches!(
+        event_type,
+        Some(
+            "response.output_text.delta"
+                | "response.refusal.delta"
+                | "response.reasoning_summary_text.delta"
+                | "response.reasoning_text.delta"
+                | "response.function_call_arguments.delta"
+                | "response.mcp_call_arguments.delta"
+                | "response.custom_tool_call_input.delta"
+        )
+    )
 }
 
 pub fn runtime_websocket_terminal_should_reset(
     event_type: Option<&str>,
     realtime_websocket: bool,
 ) -> bool {
-    response_forwarding_mojo_bool(4, event_type, u64::from(realtime_websocket))
+    !realtime_websocket
+        && matches!(
+            event_type,
+            Some("error" | "response.failed" | "response.incomplete")
+        )
 }
 
 pub fn runtime_response_ids_should_record(precommit_hold: bool) -> bool {
-    response_forwarding_mojo_bool(5, None, u64::from(precommit_hold))
+    !precommit_hold
 }
 
 pub fn runtime_committed_previous_response_not_found(
     committed: bool,
     previous_response_not_found: bool,
 ) -> bool {
-    response_forwarding_mojo_bool(
-        6,
-        None,
-        u64::from(committed) | (u64::from(previous_response_not_found) << 1),
-    )
+    committed && previous_response_not_found
 }
 
 pub fn runtime_response_generation_should_start(
     event_type: Option<&str>,
     already_started: bool,
 ) -> bool {
-    response_forwarding_mojo_bool(7, event_type, u64::from(already_started))
+    !already_started && runtime_response_event_is_generation_start(event_type)
 }
 
 /// Measures elapsed generation time with a positive millisecond floor.
@@ -458,11 +369,8 @@ pub fn runtime_token_usage_event_is_live(
     event_type: Option<&str>,
     token_usage: Option<RuntimeTokenUsage>,
 ) -> bool {
-    response_forwarding_mojo_bool(
-        8,
-        event_type,
-        token_usage.map_or(0, |usage| usage.output_tokens),
-    )
+    token_usage.is_some_and(|usage| usage.output_tokens > 0)
+        && runtime_response_event_is_generation_start(event_type)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -553,18 +461,15 @@ impl RuntimeSseTapState {
             });
         }
         let event_type = event.event_type.as_deref();
-        let tap_plan = runtime_sse_tap_plan(
-            event_type,
-            event.token_usage.map_or(0, |usage| usage.output_tokens),
-        );
-        if self.generation_started_at.is_none() && tap_plan & 1 != 0 {
+        let generating = runtime_response_event_is_generation_start(event_type);
+        if generating && self.generation_started_at.is_none() {
             self.generation_started_at = Some(Instant::now());
         }
-        let final_generation_ms = (tap_plan & 2 != 0)
+        let final_generation_ms = (event_type == Some("response.completed"))
             .then(|| runtime_generation_elapsed_ms(self.generation_started_at))
             .flatten();
-        if tap_plan & 4 != 0
-            && let Some(token_usage) = event.token_usage
+        if generating
+            && let Some(token_usage) = event.token_usage.filter(|usage| usage.output_tokens > 0)
             && let Some(token_usage) = self
                 .output_token_usage_progress
                 .observe(token_usage, Instant::now())
@@ -575,7 +480,11 @@ impl RuntimeSseTapState {
                 generation_ms,
             });
         }
-        self.log_token_usage(tap_plan, event.token_usage, final_generation_ms, effects);
+        if runtime_token_usage_event_is_loggable(event_type)
+            && let Some(token_usage) = event.token_usage
+        {
+            self.log_token_usage(token_usage, final_generation_ms, effects);
+        }
     }
 
     fn remember_response_ids(
@@ -634,15 +543,11 @@ impl RuntimeSseTapState {
 
     fn log_token_usage(
         &mut self,
-        tap_plan: u8,
-        token_usage: Option<RuntimeTokenUsage>,
+        token_usage: RuntimeTokenUsage,
         generation_ms: Option<u64>,
         effects: &mut Vec<RuntimeSseTapEffect>,
     ) {
-        let Some(token_usage) = token_usage else {
-            return;
-        };
-        if tap_plan & 8 == 0 || !self.logged_token_usage.insert(token_usage) {
+        if !self.logged_token_usage.insert(token_usage) {
             return;
         }
         if let Some(generation_ms) = generation_ms {

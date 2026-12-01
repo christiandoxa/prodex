@@ -469,20 +469,6 @@ fn responses_precommit_attempt_plan_preserves_precedence_and_commit_boundary() {
 }
 
 #[test]
-fn responses_precommit_attempt_plan_rejects_invalid_abi_tags() {
-    let result = unsafe {
-        prodex_runtime_response_forwarding_classify_v1(
-            super::RESPONSE_FORWARDING_PRECOMMIT_ATTEMPT,
-            0,
-            0,
-            0,
-            6_u64 << 16,
-        )
-    };
-    assert_eq!(result, -1);
-}
-
-#[test]
 fn standard_and_compact_attempt_plans_preserve_precedence_and_commit_boundary() {
     let plan = |status, class, action, previous, token, committed| {
         runtime_response_forwarding_attempt_plan(status, class, action, previous, token, committed)
