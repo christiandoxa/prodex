@@ -1,14 +1,7 @@
 use super::windows::required_window_snapshot_at;
 use super::{
-    MainWindowSnapshot, UsageResponse, WindowPair, find_main_window, openai_quota_has_ready_limit,
+    MainWindowSnapshot, UsageResponse, WindowPair, find_main_window,
     openai_quota_runtime_window_pair, window_pair_has_ready_limit,
-};
-use prodex_mojo_core::quota::{
-    OpenAiModelCapacityObservation, OpenAiModelCapacityObservedInput, OpenAiModelCapacityPlan,
-    QUOTA_MODEL_KIND_LUNA, QUOTA_MODEL_KIND_NONE, QUOTA_MODEL_KIND_RETIRED_SPARK,
-    QUOTA_MODEL_PAIR_DEFAULT, QUOTA_MODEL_PAIR_NONE, QUOTA_MODEL_PAIR_REGULAR,
-    QUOTA_MODEL_PAIR_RESERVE, luna_reserve_identifier,
-    openai_model_capacity_plan_with_observations, openai_model_kind,
 };
 
 pub fn required_window_snapshot_for_pair_at(
@@ -23,11 +16,11 @@ pub const OPENAI_LUNA_MODEL: &str = "gpt-5.6-luna";
 pub const OPENAI_LUNA_RESERVE_MODEL: &str = "gpt-reserve";
 
 pub fn openai_model_is_luna(model: Option<&str>) -> bool {
-    openai_model_kind(model).expect("valid OpenAI model kind") == QUOTA_MODEL_KIND_LUNA
+    model_kind(model) == ModelKind::Luna
 }
 
 pub fn openai_model_is_retired_spark(model: Option<&str>) -> bool {
-    openai_model_kind(model).expect("valid OpenAI model kind") == QUOTA_MODEL_KIND_RETIRED_SPARK
+    model_kind(model) == ModelKind::RetiredSpark
 }
 
 pub fn openai_quota_runtime_window_pair_for_model<'a>(
@@ -37,15 +30,7 @@ pub fn openai_quota_runtime_window_pair_for_model<'a>(
     if model.is_none() {
         return openai_quota_runtime_window_pair(usage);
     }
-
-    let plan = openai_model_capacity_plan_for_usage(usage, false, model);
-    match plan.selected_pair {
-        QUOTA_MODEL_PAIR_REGULAR => usage.rate_limit.as_ref(),
-        QUOTA_MODEL_PAIR_RESERVE => ready_luna_reserve(usage).map(|reserve| &reserve.rate_limit),
-        QUOTA_MODEL_PAIR_NONE => None,
-        QUOTA_MODEL_PAIR_DEFAULT => openai_quota_runtime_window_pair(usage),
-        _ => unreachable!("validated model-capacity pair"),
-    }
+    openai_model_capacity_plan_for_usage(usage, false, model).selected_pair
 }
 
 pub fn openai_quota_has_ready_limit_for_model(usage: &UsageResponse, model: Option<&str>) -> bool {
@@ -64,13 +49,19 @@ pub fn openai_quota_has_ready_regular_limit(usage: &UsageResponse) -> bool {
 }
 
 pub fn additional_rate_limit_is_luna_reserve(additional: &super::AdditionalRateLimit) -> bool {
-    luna_reserve_identifier(
-        additional_rate_limit_model_slug(additional),
-        additional.limit_id.as_deref(),
-        additional.limit_name.as_deref(),
-        additional.metered_feature.as_deref(),
-    )
-    .expect("valid OpenAI quota reserve identifier")
+    additional_rate_limit_model_slug(additional)
+        .is_some_and(|slug| identifier_bytes(slug).eq(*b"gpt56luna"))
+        && [
+            additional.limit_id.as_deref(),
+            additional.limit_name.as_deref(),
+            additional.metered_feature.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|name| {
+            identifier_bytes(name).eq(*b"gptreserve")
+                || (identifier_contains(name, b"luna") && identifier_contains(name, b"reserve"))
+        })
 }
 
 pub fn openai_effective_model_for_usage(
@@ -149,46 +140,100 @@ pub fn openai_usage_supports_model(
     openai_model_capacity_plan_for_usage(usage, include_code_review, model).supports
 }
 
-fn openai_model_capacity_plan_for_usage(
-    usage: &UsageResponse,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ModelKind {
+    Unspecified,
+    Luna,
+    RetiredSpark,
+    Other,
+}
+
+fn model_kind(model: Option<&str>) -> ModelKind {
+    let Some(model) = model else {
+        return ModelKind::Unspecified;
+    };
+    let model = identifier_bytes(model);
+    if model.clone().eq(*b"luna") || model.clone().eq(*b"gpt56luna") {
+        ModelKind::Luna
+    } else if model.clone().eq(*b"spark")
+        || model.clone().eq(*b"gpt53codexspark")
+        || model.eq(*b"gpt53spark")
+    {
+        ModelKind::RetiredSpark
+    } else {
+        ModelKind::Other
+    }
+}
+
+fn identifier_bytes(value: &str) -> impl Iterator<Item = u8> + Clone + '_ {
+    value
+        .bytes()
+        .filter(u8::is_ascii_alphanumeric)
+        .map(|byte| byte.to_ascii_lowercase())
+}
+
+fn identifier_contains(value: &str, needle: &[u8]) -> bool {
+    let Some((&first, rest)) = needle.split_first() else {
+        return true;
+    };
+    let mut bytes = identifier_bytes(value);
+    while let Some(byte) = bytes.next() {
+        if byte == first && bytes.clone().take(rest.len()).eq(rest.iter().copied()) {
+            return true;
+        }
+    }
+    false
+}
+
+struct ModelCapacityPlan<'a> {
+    selected_pair: Option<&'a WindowPair>,
+    ready: bool,
+    supports: bool,
+    unknown_luna_capacity: bool,
+}
+
+fn openai_model_capacity_plan_for_usage<'a>(
+    usage: &'a UsageResponse,
     include_code_review: bool,
     model: Option<&str>,
-) -> OpenAiModelCapacityPlan {
+) -> ModelCapacityPlan<'a> {
+    let model = model_kind(model);
     let regular = usage.rate_limit.as_ref();
-    let regular_ready = openai_quota_has_ready_regular_limit(usage);
-    let regular_blocked = regular.is_some_and(super::windows::window_pair_has_blocking_admission);
-    let code_review = usage.code_review_rate_limit.as_ref();
-    let model_kind = openai_model_kind(model).expect("valid OpenAI model kind");
-    openai_model_capacity_plan_with_observations(
-        OpenAiModelCapacityObservedInput {
-            model_kind,
-            regular_present: regular.is_some(),
-            regular_ready,
-            generic_ready: model_kind == QUOTA_MODEL_KIND_NONE
-                && openai_quota_has_ready_limit(usage),
-            reserve_ready: model_kind == QUOTA_MODEL_KIND_LUNA
-                && ready_luna_reserve(usage).is_some(),
-            regular_blocked,
-            include_code_review,
+    let regular_ready = regular.is_some_and(window_pair_has_ready_limit);
+    let (selected_pair, ready) = match model {
+        ModelKind::RetiredSpark => (None, false),
+        ModelKind::Luna if !regular_ready => match ready_luna_reserve(usage) {
+            Some(reserve) => (Some(&reserve.rate_limit), true),
+            None => (regular, false),
         },
-        OpenAiModelCapacityObservation {
-            regular_primary_window_present: regular
-                .is_some_and(|pair| pair.primary_window.is_some()),
-            regular_primary_used_percent: regular
-                .and_then(|pair| pair.primary_window.as_ref())
-                .and_then(|window| window.used_percent),
-            regular_secondary_window_present: regular
-                .is_some_and(|pair| pair.secondary_window.is_some()),
-            regular_secondary_used_percent: regular
-                .and_then(|pair| pair.secondary_window.as_ref())
-                .and_then(|window| window.used_percent),
-            code_review_primary_used_percent: code_review
-                .and_then(|pair| find_main_window(pair, "5h"))
-                .and_then(|window| window.used_percent),
-            code_review_secondary_used_percent: code_review
-                .and_then(|pair| find_main_window(pair, "weekly"))
-                .and_then(|window| window.used_percent),
-        },
-    )
-    .expect("valid OpenAI model capacity input")
+        ModelKind::Unspecified | ModelKind::Luna | ModelKind::Other => (regular, regular_ready),
+    };
+    let unknown_luna_capacity = model == ModelKind::Luna
+        && regular.is_some_and(|pair| {
+            let windows = [pair.primary_window.as_ref(), pair.secondary_window.as_ref()];
+            !regular_ready
+                && !super::windows::window_pair_has_blocking_admission(pair)
+                && windows
+                    .into_iter()
+                    .flatten()
+                    .any(|window| window.used_percent.is_none())
+                && windows
+                    .into_iter()
+                    .flatten()
+                    .all(|window| window.used_percent.is_none_or(|used| used < 100))
+        });
+    let code_review_exhausted = include_code_review
+        && usage.code_review_rate_limit.as_ref().is_some_and(|pair| {
+            ["5h", "weekly"].into_iter().any(|label| {
+                find_main_window(pair, label)
+                    .and_then(|window| window.used_percent)
+                    .is_some_and(|used| used >= 100)
+            })
+        });
+    ModelCapacityPlan {
+        selected_pair,
+        ready,
+        supports: (ready || unknown_luna_capacity) && !code_review_exhausted,
+        unknown_luna_capacity,
+    }
 }
