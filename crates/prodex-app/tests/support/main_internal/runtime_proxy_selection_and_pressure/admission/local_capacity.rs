@@ -2,6 +2,159 @@ use super::helpers::*;
 use super::*;
 
 #[test]
+fn probe_wait_ignores_lane_release_and_observes_prior_progress() {
+    let harness = RuntimeProxyProfileHarnessBuilder::new().build();
+    let probe = RuntimeProbeRefreshTestGuard::new();
+    let shared = harness.shared();
+    let path = "/backend-api/codex/responses";
+    let observed_release = runtime_profile_inflight_release_revision(shared);
+    let slot = try_acquire_runtime_proxy_active_request_slot(shared, "http", path)
+        .expect("fixture should have an available Responses slot");
+    drop(slot);
+    assert_eq!(
+        runtime_profile_inflight_release_revision(shared),
+        observed_release
+    );
+    assert_eq!(
+        runtime_probe_refresh_wait_outcome_since(
+            Duration::from_millis(1),
+            probe.observed_revision()
+        ),
+        RuntimeProfileInFlightWaitOutcome::Timeout,
+        "releasing an admission slot does not complete a probe or a profile request"
+    );
+
+    note_runtime_probe_refresh_progress();
+    let queue = runtime_probe_refresh_queue();
+    let probe_wait_lock = queue.wait.0.lock().unwrap();
+    let revision = probe.observed_revision();
+    let (done, result) = std::sync::mpsc::channel();
+    let waiter = thread::spawn(move || {
+        done.send(runtime_probe_refresh_wait_outcome_since(
+            Duration::from_secs(2),
+            revision,
+        ))
+        .unwrap();
+    });
+    let observed = result.recv_timeout(Duration::from_secs(2));
+    drop(probe_wait_lock);
+    waiter.join().expect("probe waiter should finish");
+    assert_eq!(
+        observed,
+        Ok(RuntimeProfileInFlightWaitOutcome::InflightRelease),
+        "observed progress must return without acquiring the notification lock"
+    );
+}
+
+#[test]
+fn suppressed_probe_refresh_notifies_without_queueing_work() {
+    // Use a loopback address outside the exact test allowlist so a regression
+    // in suppression still cannot send a request to a real provider.
+    let mut harness = RuntimeProxyProfileHarnessBuilder::single_openai_profile(
+        "main",
+        "main-account",
+        "main@example.com",
+    )
+    .upstream_base_url("http://127.0.0.2:1/backend-api")
+    .build();
+    harness.shared_mut().upstream_no_proxy = true;
+    let shared = harness.shared();
+    let probe = RuntimeProbeRefreshTestGuard::new();
+    let codex_home = shared.runtime.lock().unwrap().state.profiles["main"]
+        .codex_home
+        .clone();
+
+    schedule_runtime_probe_refresh(shared, "main", &codex_home);
+
+    assert_eq!(
+        runtime_probe_refresh_queue_backlog(),
+        probe.backlog_before()
+    );
+    assert!(wait_for_runtime_probe_refresh_since(
+        Duration::from_millis(10),
+        probe.observed_revision()
+    ));
+    assert!(
+        !shared
+            .runtime
+            .lock()
+            .unwrap()
+            .profile_probe_cache
+            .contains_key("main")
+    );
+    let log = read_runtime_proxy_test_log(&shared.log_path);
+    assert!(
+        log.contains("profile_probe_refresh_suppressed profile=main reason=test_nonlocal_upstream"),
+        "{log}"
+    );
+}
+
+#[test]
+fn profile_inflight_wait_distinguishes_prior_selection_and_release_notifications() {
+    let harness = RuntimeProxyProfileHarnessBuilder::new().build();
+    let shared = harness.shared();
+    let timeout = Duration::from_millis(10);
+    let released = runtime_profile_inflight_release_revision(shared);
+    let selected = shared.lane_admission.selection_change_revision();
+    shared.lane_admission.notify_selection_change();
+    assert_eq!(
+        runtime_profile_inflight_wait_outcome_since_with_selection_revision(
+            shared, timeout, released, selected,
+        ),
+        RuntimeProfileInFlightWaitOutcome::SelectionChanged
+    );
+
+    let selected = shared.lane_admission.selection_change_revision();
+    shared.lane_admission.record_inflight_release();
+    assert_eq!(
+        runtime_profile_inflight_wait_outcome_since_with_selection_revision(
+            shared, timeout, released, selected,
+        ),
+        RuntimeProfileInFlightWaitOutcome::InflightRelease
+    );
+}
+
+#[test]
+fn owner_scoped_inflight_wait_ignores_another_profiles_release() {
+    let ready =
+        runtime_usage_snapshot(quota_window_ready(9, 3_600), quota_window_ready(86, 86_400));
+    let harness = RuntimeProxyProfileHarnessBuilder::single_openai_profile(
+        "main",
+        "main-account",
+        "main@example.com",
+    )
+    .openai_profile("second", "second-account", Some("second@example.com"))
+    .profile_usage_snapshot("main", ready.clone())
+    .profile_usage_snapshot("second", ready)
+    .build();
+    let shared = harness.shared();
+    let route = RuntimeRouteKind::Responses;
+    let hard_limit = runtime_proxy_profile_inflight_hard_limit();
+    for profile in ["main", "second"] {
+        shared
+            .lane_admission
+            .set_profile_inflight(profile, hard_limit);
+    }
+    let excluded = BTreeSet::new();
+    let waitable = runtime_waitable_inflight_candidates_for_route(shared, &excluded, route, None)
+        .expect("both profiles can provide release to a fresh request");
+    assert_eq!(
+        waitable,
+        BTreeSet::from(["main".to_string(), "second".to_string()])
+    );
+    let owner =
+        runtime_waitable_inflight_candidates_for_route(shared, &excluded, route, Some("main"))
+            .expect("the continuation should wait for its owner");
+    assert_eq!(owner, BTreeSet::from(["main".to_string()]));
+
+    shared.lane_admission.set_profile_inflight("second", 0);
+    assert!(runtime_any_waited_candidate_relieved(shared, &waitable, route).unwrap());
+    assert!(!runtime_any_waited_candidate_relieved(shared, &owner, route).unwrap());
+    shared.lane_admission.set_profile_inflight("main", 0);
+    assert!(runtime_any_waited_candidate_relieved(shared, &owner, route).unwrap());
+}
+
+#[test]
 fn responses_rotate_around_saturated_current_when_another_profile_is_ready() {
     let backend = RuntimeProxyBackend::start_http_buffered_json();
     let hard_limit = runtime_proxy_profile_inflight_hard_limit();

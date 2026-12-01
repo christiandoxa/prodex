@@ -369,32 +369,22 @@ pub(crate) fn send_runtime_broker_log_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TestTempDir;
     use crate::{runtime_current_prodex_binary_identity, runtime_process_birth_identity};
-    use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::io::ErrorKind;
+    use std::net::TcpListener;
 
-    fn test_paths(label: &str) -> AppPaths {
-        let root = crate::test_temp_root().join(format!(
-            "prodex-runtime-broker-probe-{label}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        ));
-        fs::create_dir_all(&root).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        AppPaths {
+    fn test_paths(label: &str) -> (TestTempDir, AppPaths) {
+        let temp = TestTempDir::new(&format!("prodex-runtime-broker-probe-{label}"));
+        let root = temp.path().to_path_buf();
+        let paths = AppPaths {
             state_file: root.join("state.json"),
             managed_profiles_root: root.join("profiles"),
             shared_codex_root: root.join("shared"),
             legacy_shared_codex_root: root.join("legacy-shared"),
             root,
-        }
+        };
+        (temp, paths)
     }
 
     fn current_process_registry(listen_addr: &str) -> RuntimeBrokerRegistry {
@@ -424,7 +414,7 @@ mod tests {
 
     #[test]
     fn runtime_broker_admin_header_debug_is_redacted() {
-        let paths = test_paths("redacted");
+        let (_temp, paths) = test_paths("redacted");
         let registry = current_process_registry("127.0.0.1:4567");
         let capability =
             prodex_runtime_broker::RuntimeBrokerSecret::new("debug-secret-capability").unwrap();
@@ -433,16 +423,65 @@ mod tests {
 
         assert!(header.is_sensitive());
         assert!(!format!("{header:?}").contains(capability.expose()));
-        let _ = fs::remove_dir_all(paths.root);
     }
 
     #[test]
     fn runtime_broker_admin_header_rejects_non_loopback_address() {
-        let paths = test_paths("non-loopback");
+        let (_temp, paths) = test_paths("non-loopback");
         let registry = current_process_registry("192.0.2.10:4567");
         let error = runtime_broker_admin_header(&paths, "broker", &registry).unwrap_err();
 
         assert!(error.to_string().contains("must be loopback"));
-        let _ = fs::remove_dir_all(paths.root);
+    }
+
+    #[test]
+    fn broker_clients_and_doctor_skip_network_without_process_identity() {
+        let _env = crate::TestEnvVarGuard::lock();
+        let (_temp, paths) = test_paths("unproven");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut registry = current_process_registry(&listener.local_addr().unwrap().to_string());
+        registry.process_birth_identity = None;
+        let key = "unproven-broker";
+        crate::save_runtime_broker_registry(&paths, key, &registry).unwrap();
+        crate::save_runtime_broker_test_capability(
+            &paths,
+            key,
+            &registry.instance_id,
+            "fixture-broker-secret",
+        );
+
+        let error = runtime_broker_admin_header(&paths, key, &registry).unwrap_err();
+        assert!(error.to_string().contains("process identity"));
+        let config = RuntimeConfig::from_env_policy_and_cli(&paths).unwrap();
+        let client = runtime_broker_client_with_config(&config).unwrap();
+        assert!(
+            probe_runtime_broker_health(&client, &paths, key, &registry)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            probe_runtime_broker_metrics(&client, &paths, key, &registry)
+                .unwrap()
+                .is_none()
+        );
+        assert!(activate_runtime_broker_profile(&client, &paths, key, &registry, "main").is_err());
+        assert!(
+            release_runtime_broker_session_affinity(&client, &paths, key, &registry, "session")
+                .is_err()
+        );
+        assert!(send_runtime_broker_log_event(&client, &paths, key, &registry, "fixture").is_err());
+        assert!(collect_live_runtime_broker_observations(&paths).is_empty());
+        assert!(collect_runtime_broker_metrics_targets(&paths).is_empty());
+
+        let mut summary = crate::RuntimeDoctorSummary::default();
+        crate::collect_runtime_doctor_state(&paths, &mut summary);
+        assert!(
+            summary
+                .runtime_broker_identities
+                .iter()
+                .any(|line| line.starts_with("broker_key=unproven-broker "))
+        );
+        assert_eq!(listener.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
     }
 }

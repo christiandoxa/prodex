@@ -774,6 +774,22 @@ export const RUNTIME_CI_TEST_CASES = [
     tags: SERIALIZED_TAGS,
   },
   {
+    name: "probe_wait_ignores_lane_release_and_observes_prior_progress",
+    tags: SERIALIZED_TAGS,
+  },
+  {
+    name: "suppressed_probe_refresh_notifies_without_queueing_work",
+    tags: SERIALIZED_TAGS,
+  },
+  {
+    name: "profile_inflight_wait_distinguishes_prior_selection_and_release_notifications",
+    tags: SERIALIZED_TAGS,
+  },
+  {
+    name: "owner_scoped_inflight_wait_ignores_another_profiles_release",
+    tags: SERIALIZED_TAGS,
+  },
+  {
     name: "responses_wait_past_old_admission_window_for_healthy_saturated_profile",
     tags: SERIALIZED_TAGS,
   },

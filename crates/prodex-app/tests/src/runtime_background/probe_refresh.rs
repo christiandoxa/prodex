@@ -1,5 +1,22 @@
 use super::*;
 
+#[test]
+fn runtime_probe_refresh_accepts_only_exact_test_loopback_hosts() {
+    for (url, nonlocal) in [
+        ("https://example.com/backend-api", true),
+        ("https://localhost.example.com/backend-api", true),
+        ("http://localhost:1234/backend-api", false),
+        ("http://127.0.0.1:1234/backend-api", false),
+        ("http://[::1]:1234/backend-api", false),
+    ] {
+        assert_eq!(
+            super::queue::runtime_probe_refresh_nonlocal_upstream_for_test(url),
+            nonlocal,
+            "{url}"
+        );
+    }
+}
+
 fn test_runtime_probe_refresh_queue() -> RuntimeProbeRefreshQueue {
     RuntimeProbeRefreshQueue {
         pending: Mutex::new(BTreeMap::new()),
@@ -11,9 +28,7 @@ fn test_runtime_probe_refresh_queue() -> RuntimeProbeRefreshQueue {
     }
 }
 
-fn test_runtime_probe_refresh_shared() -> RuntimeRotationProxyShared {
-    let root =
-        std::env::temp_dir().join(format!("prodex-probe-refresh-unit-{}", std::process::id()));
+fn test_runtime_probe_refresh_shared(root: &Path) -> RuntimeRotationProxyShared {
     RuntimeRotationProxyShared {
         precommit_deadline: None,
         smart_context_engine: std::sync::Arc::new(crate::RuntimeSmartContextEngine::default()),
@@ -106,7 +121,8 @@ fn runtime_probe_refresh_state_update_error_redacts_secret_like_chain() {
 
 #[test]
 fn runtime_probe_refresh_take_next_job_keeps_active_key_reserved_and_leaves_backlog() {
-    let shared = test_runtime_probe_refresh_shared();
+    let temp = crate::TestTempDir::new("prodex-probe-refresh-unit");
+    let shared = test_runtime_probe_refresh_shared(temp.path());
     let queue = test_runtime_probe_refresh_queue();
     {
         let mut pending = queue
@@ -163,4 +179,47 @@ fn runtime_probe_refresh_take_next_job_keeps_active_key_reserved_and_leaves_back
             .is_empty(),
         "second worker should be able to claim the remaining queued job"
     );
+}
+
+#[test]
+fn runtime_probe_refresh_logs_the_context_for_each_execution_mode() {
+    use super::attempt::{RuntimeProbeExecutionMode, RuntimeProbeRefreshAttempt};
+
+    let _guard = crate::acquire_test_runtime_lock();
+    let temp = crate::TestTempDir::new("prodex-probe-refresh-logging");
+    let shared = test_runtime_probe_refresh_shared(temp.path());
+    crate::prepare_runtime_proxy_test_log_path(&shared.log_path);
+
+    for mode in [
+        RuntimeProbeExecutionMode::Inline {
+            context: "startup_probe_warmup",
+        },
+        RuntimeProbeExecutionMode::Queued {
+            apply_timeout: Duration::from_secs(1),
+        },
+    ] {
+        RuntimeProbeRefreshAttempt::collect(
+            &temp.path().join("missing-auth"),
+            "http://127.0.0.1:1/backend-api",
+            true,
+        )
+        .execute(mode, &shared, "main", Instant::now());
+    }
+
+    let log = crate::read_runtime_proxy_test_log(&shared.log_path);
+    let inline = log
+        .lines()
+        .find(|line| line.contains("startup_probe_warmup_error profile=main"))
+        .expect("inline probe should log its startup context");
+    assert!(
+        inline.contains("error=auth mode is not quota-compatible"),
+        "{inline}"
+    );
+    assert!(!inline.contains("lag_ms="), "{inline}");
+    let queued = log
+        .lines()
+        .find(|line| line.contains("profile_probe_refresh_error profile=main"))
+        .expect("queued probe should log its refresh context");
+    assert!(queued.contains("lag_ms="), "{queued}");
+    assert!(queued.contains("error=<redacted>"), "{queued}");
 }
