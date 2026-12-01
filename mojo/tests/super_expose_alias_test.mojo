@@ -18,6 +18,6 @@ def plan_matches(alias: StringSlice, expected: StringSlice) -> Bool:
 def main() raises:
     assert plan_matches(StringSlice(" RTK "), StringSlice('{"tool":"rtk","program":{"kind":"tool_path","missing_path_message":"validated optional tool rtk has no executable path"},"prefix":[]}'))
     assert plan_matches(StringSlice("playwright"), StringSlice('{"tool":"playwright-mcp","program":{"kind":"prodex"},"prefix":["super","--no-sub-agent","--no-presidio","--tool","playwright"]}'))
-    assert plan_matches(StringSlice("PLAYWRIGHT"), StringSlice('{"tool":"playwright-mcp","program":{"kind":"tool_path","missing_path_message":"validated Playwright MCP has no npx executable path"},"prefix":["--no-install","@playwright/mcp"]}'))
+    assert plan_matches(StringSlice("PLAYWRIGHT"), StringSlice('{"tool":"playwright-mcp","program":{"kind":"tool_path","missing_path_message":"validated Playwright MCP has no npx executable path"},"prefix":["--prefer-offline","--no-install","@playwright/mcp"]}'))
     assert plan_matches(StringSlice("unknown"), StringSlice("null"))
     assert prodex_mojo_super_expose_optional_alias_plan_v1(2, 0, 0, 0, 0, 0) == 4

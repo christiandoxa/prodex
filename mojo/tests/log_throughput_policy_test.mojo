@@ -1,7 +1,7 @@
 from std.collections.list import List
 from std.memory.alloc import alloc, dealloc, Layout
 
-from prodex_core.log_throughput_policy import (
+from log_throughput_policy import (
     prodex_log_retention_candidates_v1, prodex_log_retention_policy_v1,
 )
 

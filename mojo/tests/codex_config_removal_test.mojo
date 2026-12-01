@@ -24,10 +24,20 @@ def main() raises:
     assert prodex_codex_config_removal_mask_v1(1, 1, source, 4, key_address, 5, target, 4) == 0
     assert output[unsafe_offset=0] == 1 and output[unsafe_offset=1] == 1
     assert output[unsafe_offset=2] == 1 and output[unsafe_offset=3] == 0
+
+    # Rust sends a lossy string view with the original UTF-8 flag unset.
+    var opaque = StringSlice("--config=model=�")
+    arguments[unsafe_offset=2] = CodexConfigArgView(
+        UInt64(Int(opaque.unsafe_ptr())), UInt64(opaque.byte_length()), 0
+    )
+    assert prodex_codex_config_removal_mask_v1(1, 2, source, 4, key_address, 5, target, 4) == 0
+    assert output[unsafe_offset=0] == 1 and output[unsafe_offset=1] == 1
+    assert output[unsafe_offset=2] == 0 and output[unsafe_offset=3] == 0
+
     for index in range(4):
         output[unsafe_offset=index] = 77
     assert prodex_codex_config_removal_mask_v1(2, 0, source, 4, key_address, 5, target, 4) == 4
-    assert prodex_codex_config_removal_mask_v1(1, 2, source, 4, key_address, 5, target, 4) == 1
+    assert prodex_codex_config_removal_mask_v1(1, 3, source, 4, key_address, 5, target, 4) == 1
     assert prodex_codex_config_removal_mask_v1(1, 0, source, 4, key_address, 5, target, 3) == 1
     for index in range(4):
         assert output[unsafe_offset=index] == 77
