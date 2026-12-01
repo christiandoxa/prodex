@@ -34,7 +34,6 @@ from kiro import (
     kiro_chat_response_rewrite_v1,
     kiro_kernel_v1,
     kiro_request_validation_json_v1,
-    kiro_request_validation_v1,
 )
 from smart_context_normalization import (
     prodex_mojo_smart_context_normalization_v1,
@@ -162,15 +161,6 @@ def prodex_mojo_kiro_kernel_v1(
     return kiro_kernel_v1(
         abi_version, input_address, output_address, output_capacity, written_address
     )
-
-
-@export("prodex_mojo_kiro_request_validation_v1")
-def prodex_mojo_kiro_request_validation_v1(
-    abi_version: Int64,
-    input_address: UInt,
-    output_address: UInt,
-) abi("C") -> Int64:
-    return kiro_request_validation_v1(abi_version, input_address, output_address)
 
 
 @export("prodex_mojo_kiro_request_validation_json_v1")

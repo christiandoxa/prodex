@@ -9,7 +9,7 @@ use super::{
     mojo_mut_pointer_address, mojo_pointer_address, view,
 };
 mod validation;
-pub use validation::{kiro_validate_request, kiro_validate_request_json};
+pub use validation::kiro_validate_request_json;
 
 /// Deterministic Kiro request, response, and stream JSON shapes.
 #[repr(i64)]
@@ -127,18 +127,6 @@ pub enum KiroRequestValidationMode {
     Responses = 2,
 }
 
-/// JSON facts extracted by Rust before Mojo applies Kiro capability policy.
-///
-/// Rust owns JSON parsing and request mutation. Mojo owns the ordered decision
-/// about whether a parsed request asks for an unsupported capability.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct KiroRequestValidationInput {
-    pub mode: KiroRequestValidationMode,
-    pub flags: u64,
-    pub detail: i64,
-    pub allow_token_limit: bool,
-}
-
 /// Ordered Kiro request capability decision returned by Mojo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KiroRequestValidationPlan {
@@ -169,42 +157,6 @@ impl KiroRequestValidationPlan {
     pub const REASON_WEB_SEARCH: i64 = 18;
     pub const REASON_REASONING_EFFORT: i64 = 19;
 }
-
-impl KiroRequestValidationInput {
-    pub const FLAG_CHAT_RESPONSE_FORMAT: u64 = 1 << 0;
-    pub const FLAG_CHAT_CHOICE_COUNT: u64 = 1 << 1;
-    pub const FLAG_CHAT_STOP: u64 = 1 << 2;
-    pub const FLAG_CHAT_TEMPERATURE: u64 = 1 << 3;
-    pub const FLAG_CHAT_TOP_P: u64 = 1 << 4;
-    pub const FLAG_CHAT_PRESENCE_PENALTY: u64 = 1 << 5;
-    pub const FLAG_CHAT_FREQUENCY_PENALTY: u64 = 1 << 6;
-    pub const FLAG_CHAT_SEED: u64 = 1 << 7;
-    pub const FLAG_CHAT_PARALLEL_TOOL_CALLS: u64 = 1 << 8;
-    pub const FLAG_TOKEN_LIMIT: u64 = 1 << 9;
-    pub const FLAG_TOKEN_LIMIT_INVALID: u64 = 1 << 10;
-    pub const FLAG_GENERATION_CONTROL: u64 = 1 << 11;
-    pub const FLAG_RESPONSE_STOP: u64 = 1 << 12;
-    pub const FLAG_LOGPROBS_UNSUPPORTED: u64 = 1 << 13;
-    pub const FLAG_LOGPROBS_INVALID: u64 = 1 << 14;
-    pub const FLAG_TOP_LOGPROBS: u64 = 1 << 15;
-    pub const FLAG_RESPONSE_FORMAT: u64 = 1 << 16;
-    pub const FLAG_TOOL_CHOICE: u64 = 1 << 17;
-    pub const FLAG_TOOLS: u64 = 1 << 18;
-    pub const FLAG_WEB_SEARCH: u64 = 1 << 19;
-    pub const FLAG_REASONING_EFFORT: u64 = 1 << 20;
-    pub const FLAG_MASK: u64 = (1 << 21) - 1;
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-struct KiroRequestValidationFfiInput {
-    mode: i64,
-    flags: u64,
-    detail: i64,
-    allow_token_limit: i64,
-}
-
-const _: () = assert!(std::mem::size_of::<KiroRequestValidationFfiInput>() == 32);
 
 impl<'a> KiroKernelInput<'a> {
     pub const fn new(operation: KiroKernelOperation) -> Self {
@@ -298,7 +250,6 @@ unsafe extern "C" {
         output_capacity: i64,
         written: u64,
     ) -> i64;
-    fn prodex_mojo_kiro_request_validation_v1(abi_version: i64, input: u64, output: u64) -> i64;
     fn prodex_mojo_kiro_request_validation_json_v1(
         abi_version: i64,
         mode: i64,

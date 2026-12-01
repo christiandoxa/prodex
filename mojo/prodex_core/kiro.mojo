@@ -133,7 +133,6 @@ comptime KIRO_REQUEST_FLAG_TOOL_CHOICE: UInt64 = 1 << 17
 comptime KIRO_REQUEST_FLAG_TOOLS: UInt64 = 1 << 18
 comptime KIRO_REQUEST_FLAG_WEB_SEARCH: UInt64 = 1 << 19
 comptime KIRO_REQUEST_FLAG_REASONING_EFFORT: UInt64 = 1 << 20
-comptime KIRO_REQUEST_FLAG_MASK: UInt64 = (1 << 21) - 1
 
 
 @fieldwise_init
@@ -182,14 +181,6 @@ struct ProdexKiroKernelInput(Copyable):
     var error: ProdexRichStringView
     var extra: ProdexRichStringView
     var incomplete_reason: ProdexRichStringView
-
-
-@fieldwise_init
-struct ProdexKiroRequestValidationInput(Copyable):
-    var mode: Int64
-    var flags: UInt64
-    var detail: Int64
-    var allow_token_limit: Int64
 
 
 @fieldwise_init
@@ -2174,102 +2165,6 @@ def kiro_input_valid(input: ProdexKiroKernelInput) -> Bool:
         and rich_view_valid(input.extra, KIRO_KERNEL_MAX_BYTES)
         and rich_view_valid(input.incomplete_reason, KIRO_KERNEL_MAX_BYTES)
     )
-
-
-def kiro_request_validation_input_valid(
-    input: ProdexKiroRequestValidationInput
-) -> Bool:
-    if input.mode < KIRO_REQUEST_VALIDATION_CHAT or input.mode > KIRO_REQUEST_VALIDATION_RESPONSES:
-        return False
-    if input.flags & ~KIRO_REQUEST_FLAG_MASK != 0:
-        return False
-    if input.detail < -1 or input.detail > 2:
-        return False
-    return kiro_flag_valid(input.allow_token_limit)
-
-
-def kiro_request_validation_v1(
-    abi_version: Int64,
-    input_address: UInt,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if input_address == 0 or output_address == 0:
-        return KIRO_KERNEL_STATUS_INVALID
-    var output = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_NONE
-    output[unsafe_offset=1] = -1
-    output[unsafe_offset=2] = 0
-    if abi_version != PRODEX_RICH_ABI_VERSION:
-        return KIRO_KERNEL_STATUS_ABI
-    var input = Pointer[
-        mut=False, ProdexKiroRequestValidationInput, ImmUntrackedOrigin
-    ](unsafe_from_address=Int(input_address))
-    var value = input[].copy()
-    if not kiro_request_validation_input_valid(value):
-        return KIRO_KERNEL_STATUS_INVALID
-
-    if value.mode == KIRO_REQUEST_VALIDATION_CHAT:
-        if value.flags & KIRO_REQUEST_FLAG_CHAT_RESPONSE_FORMAT != 0:
-            output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_CHAT_RESPONSE_FORMAT
-        elif value.flags & KIRO_REQUEST_FLAG_CHAT_CHOICE_COUNT != 0:
-            output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_CHAT_CHOICE_COUNT
-        elif value.flags & KIRO_REQUEST_FLAG_CHAT_STOP != 0:
-            output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_CHAT_STOP
-        elif value.flags & KIRO_REQUEST_FLAG_CHAT_TEMPERATURE != 0:
-            output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_CHAT_TEMPERATURE
-        elif value.flags & KIRO_REQUEST_FLAG_CHAT_TOP_P != 0:
-            output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_CHAT_TOP_P
-        elif value.flags & KIRO_REQUEST_FLAG_CHAT_PRESENCE_PENALTY != 0:
-            output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_CHAT_PRESENCE_PENALTY
-        elif value.flags & KIRO_REQUEST_FLAG_CHAT_FREQUENCY_PENALTY != 0:
-            output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_CHAT_FREQUENCY_PENALTY
-        elif value.flags & KIRO_REQUEST_FLAG_CHAT_SEED != 0:
-            output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_CHAT_SEED
-        elif value.flags & KIRO_REQUEST_FLAG_CHAT_PARALLEL_TOOL_CALLS != 0:
-            output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_CHAT_PARALLEL_TOOL_CALLS
-        elif value.flags & KIRO_REQUEST_FLAG_TOKEN_LIMIT != 0:
-            output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_TOKEN_LIMIT
-            output[unsafe_offset=1] = value.detail
-            output[unsafe_offset=2] = Int64(
-                value.flags & KIRO_REQUEST_FLAG_TOKEN_LIMIT_INVALID != 0
-            )
-            return KIRO_KERNEL_STATUS_OK
-        return KIRO_KERNEL_STATUS_OK
-
-    if value.flags & KIRO_REQUEST_FLAG_GENERATION_CONTROL != 0:
-        output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_GENERATION_CONTROL
-        output[unsafe_offset=1] = value.detail
-    elif value.allow_token_limit == 0 and value.flags & KIRO_REQUEST_FLAG_TOKEN_LIMIT != 0:
-        output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_TOKEN_LIMIT
-        output[unsafe_offset=1] = value.detail
-        output[unsafe_offset=2] = Int64(
-            value.flags & KIRO_REQUEST_FLAG_TOKEN_LIMIT_INVALID != 0
-        )
-        return KIRO_KERNEL_STATUS_OK
-    elif value.flags & KIRO_REQUEST_FLAG_RESPONSE_STOP != 0:
-        output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_RESPONSE_STOP
-    elif value.flags & (
-        KIRO_REQUEST_FLAG_LOGPROBS_UNSUPPORTED | KIRO_REQUEST_FLAG_LOGPROBS_INVALID
-    ) != 0:
-        output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_LOGPROBS
-        output[unsafe_offset=2] = Int64(
-            value.flags & KIRO_REQUEST_FLAG_LOGPROBS_INVALID != 0
-        )
-    elif value.flags & KIRO_REQUEST_FLAG_TOP_LOGPROBS != 0:
-        output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_TOP_LOGPROBS
-    elif value.flags & KIRO_REQUEST_FLAG_RESPONSE_FORMAT != 0:
-        output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_RESPONSE_FORMAT
-    elif value.flags & KIRO_REQUEST_FLAG_TOOL_CHOICE != 0:
-        output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_TOOL_CHOICE
-    elif value.flags & KIRO_REQUEST_FLAG_TOOLS != 0:
-        output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_TOOLS
-    elif value.flags & KIRO_REQUEST_FLAG_WEB_SEARCH != 0:
-        output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_WEB_SEARCH
-    elif value.flags & KIRO_REQUEST_FLAG_REASONING_EFFORT != 0:
-        output[unsafe_offset=0] = KIRO_REQUEST_VALIDATION_REASONING_EFFORT
-    return KIRO_KERNEL_STATUS_OK
 
 
 def kiro_kernel_v1(
