@@ -1,5 +1,4 @@
-//! Gemini quota and rate-limit semantics over the Serde-acquired JSON tree.
-//! Mojo owns traversal and classification; Rust only checks the typed ABI.
+//! Gemini quota, rate-limit, and retry semantics.
 use super::{JsonKind, JsonNode, ffi_nodes, signed, status};
 use crate::MojoError;
 
@@ -44,12 +43,6 @@ unsafe extern "C" {
         candidate_capacity: i64,
         written_address: u64,
         floor_address: u64,
-    ) -> i64;
-    fn prodex_gemini_retry_delay_max_v1(
-        abi_version: i64,
-        candidate_address: u64,
-        candidate_count: i64,
-        result_address: u64,
     ) -> i64;
     fn prodex_gemini_quota_body_plan_v1(
         abi_version: i64,
@@ -187,19 +180,13 @@ pub fn gemini_retry_candidates<'a>(
     })
 }
 
-/// Mojo chooses the final positive retry-delay maximum across every parsed
-/// upstream SSE frame and the compiled quota-code minimum delays.
+/// Select the largest positive delay across upstream frames and quota floors.
 pub fn gemini_retry_delay_max(candidates_ms: &[u64]) -> Result<Option<u64>, MojoError> {
-    let mut best = u64::MAX;
-    status(unsafe {
-        prodex_gemini_retry_delay_max_v1(
-            1,
-            candidates_ms.as_ptr() as usize as u64,
-            signed(candidates_ms.len())?,
-            (&mut best as *mut u64) as usize as u64,
-        )
-    })?;
-    Ok((best > 0).then_some(best))
+    Ok(candidates_ms
+        .iter()
+        .copied()
+        .max()
+        .filter(|&delay| delay > 0))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -465,7 +452,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_retry_candidate_and_max_abis_reject_invalid_shapes_before_writes() {
+    fn mojo_retry_candidate_abi_rejects_invalid_shapes_before_writes() {
         let nodes = tree("rate_limit_exceeded", "slow", "code");
         let ffi = ffi_nodes(&nodes, "{}").unwrap();
         let ptr = ffi.as_ptr() as usize as u64;
@@ -499,18 +486,6 @@ mod tests {
         assert_eq!(candidates, [97; 8]);
         assert_eq!(written, 17);
         assert_eq!(floor, 23);
-        let values = [0_u64, 500];
-        let data = values.as_ptr() as usize as u64;
-        let mut max = 111_u64;
-        let max_ptr = (&mut max as *mut u64) as usize as u64;
-        let maximum = |version, ptr, count, out| unsafe {
-            prodex_gemini_retry_delay_max_v1(version, ptr, count, out)
-        };
-        assert_eq!(maximum(2, data, 2, max_ptr), 4);
-        assert_eq!(maximum(1, data, -1, max_ptr), 1);
-        assert_eq!(maximum(1, 0, 2, max_ptr), 1);
-        assert_eq!(maximum(1, data, 2, 0), 1);
-        assert_eq!(max, 111);
     }
 
     #[test]

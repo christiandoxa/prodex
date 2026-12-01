@@ -1,5 +1,6 @@
-//! Gemini retry text plans with host-only standard float acquisition.
-use super::{MojoError, signed, status};
+//! Interpret Gemini's explicit duration, message markers, and integer retry headers.
+
+use crate::MojoError;
 
 #[repr(i64)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9,95 +10,54 @@ pub enum GeminiRetryTextKind {
     HeaderSeconds,
 }
 
-unsafe extern "C" {
-    fn prodex_gemini_retry_text_plan_v1(
-        version: i64,
-        operation: i64,
-        address: u64,
-        length: i64,
-        output_address: u64,
-        capacity: i64,
-    ) -> i64;
-    fn prodex_gemini_retry_text_finish_v1(
-        version: i64,
-        count: i64,
-        parsed: u64,
-        first: f64,
-        second: f64,
-        first_multiplier: u64,
-        second_multiplier: u64,
-        output_address: u64,
-        capacity: i64,
-    ) -> i64;
+fn positive_milliseconds(number: &str, multiplier: f64) -> Option<u64> {
+    let number = number.parse::<f64>().ok()?;
+    (number.is_finite() && number > 0.0).then(|| (number * multiplier).ceil() as u64)
 }
 
-/// Uses Mojo's grammar, marker precedence, positivity, rounding and saturation.
-/// Rust acquires float values because the pinned Mojo text parser requires
-/// CompilerRT heap/error symbols unavailable in the native object ABI.
+fn message_delay(message: &str) -> Option<u64> {
+    ["please retry in ", "suggested retry after "]
+        .into_iter()
+        .find_map(|marker| {
+            let offset = message
+                .as_bytes()
+                .windows(marker.len())
+                .position(|window| window.eq_ignore_ascii_case(marker.as_bytes()))?;
+            let tail = message[offset + marker.len()..].trim_start();
+            let numeric_end = tail
+                .bytes()
+                .take_while(|byte| byte.is_ascii_digit() || *byte == b'.')
+                .count();
+            let (number, suffix) = tail.split_at(numeric_end);
+            let multiplier = match suffix.as_bytes() {
+                [b'm' | b'M', b's' | b'S', ..] => 1.0,
+                [b's' | b'S', ..] => 1000.0,
+                _ => return None,
+            };
+            positive_milliseconds(number, multiplier)
+        })
+}
+
 pub fn gemini_retry_text_delay_ms(
     kind: GeminiRetryTextKind,
     text: &str,
 ) -> Result<Option<u64>, MojoError> {
-    let mut plan = [u64::MAX; 9];
-    status(unsafe {
-        prodex_gemini_retry_text_plan_v1(
-            1,
-            kind as i64,
-            text.as_ptr() as u64,
-            signed(text.len())?,
-            plan.as_mut_ptr() as u64,
-            9,
-        )
-    })?;
-    if plan == [0; 9] {
-        return Ok(None);
-    }
-    if let [1, value, 0, 0, 0, 0, 0, 0, 0] = plan {
-        return (value > 0)
-            .then_some(Some(value))
-            .ok_or(MojoError::InvalidOutput);
-    }
-    let [2, 0, count @ 1..=2, ..] = plan else {
-        return Err(MojoError::InvalidOutput);
-    };
-    if count == 1 && plan[6..] != [0; 3] {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut parsed = 0_u64;
-    let mut values = [0.0; 2];
-    for index in 0..count as usize {
-        let start = usize::try_from(plan[3 + index * 3]).map_err(|_| MojoError::InvalidOutput)?;
-        let end = usize::try_from(plan[4 + index * 3]).map_err(|_| MojoError::InvalidOutput)?;
-        if !matches!(plan[5 + index * 3], 1 | 1000) || start >= end {
-            return Err(MojoError::InvalidOutput);
+    Ok(match kind {
+        GeminiRetryTextKind::Duration => {
+            let text = text.trim();
+            text.strip_suffix("ms")
+                .map(|number| (number, 1.0))
+                .or_else(|| text.strip_suffix('s').map(|number| (number, 1000.0)))
+                .and_then(|(number, multiplier)| positive_milliseconds(number.trim(), multiplier))
         }
-        let number = text.get(start..end).ok_or(MojoError::InvalidOutput)?;
-        // Float64(StringSlice) imports unsupported CompilerRT allocation/error
-        // symbols. This is acquisition only; Mojo decides which value is usable.
-        if let Ok(value) = number.parse::<f64>() {
-            values[index] = value;
-            parsed |= 1 << index;
-        }
-    }
-    let mut result = [u64::MAX; 2];
-    status(unsafe {
-        prodex_gemini_retry_text_finish_v1(
-            1,
-            count as i64,
-            parsed,
-            values[0],
-            values[1],
-            plan[5],
-            plan[8],
-            result.as_mut_ptr() as u64,
-            2,
-        )
-    })?;
-    match result {
-        [0, 0] => Ok(None),
-        [1, value] if value > 0 => Ok(Some(value)),
-        _ => Err(MojoError::InvalidOutput),
-    }
+        GeminiRetryTextKind::Message => message_delay(text),
+        GeminiRetryTextKind::HeaderSeconds => text
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|&seconds| seconds > 0)
+            .map(|seconds| seconds.saturating_mul(1000)),
+    })
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn compiled_retry_text_preserves_float_grammar_saturation_and_integer_headers() {
+fn retry_text_preserves_float_grammar_saturation_and_integer_headers() {
     use GeminiRetryTextKind::*;
     for (kind, text, expected) in [
         (Duration, "\u{2003}+1.5s\u{3000}", Some(1500)),
@@ -33,7 +33,7 @@ fn compiled_retry_text_preserves_float_grammar_saturation_and_integer_headers() 
 }
 
 #[test]
-fn compiled_retry_message_preserves_marker_priority_and_first_occurrence_rules() {
+fn retry_message_preserves_marker_priority_and_first_occurrence_rules() {
     use GeminiRetryTextKind::Message;
     for (text, expected) in [
         ("Ω PLEASE RETRY IN 1.5SECONDS", Some(1500)),
@@ -54,44 +54,4 @@ fn compiled_retry_message_preserves_marker_priority_and_first_occurrence_rules()
     }
     let large = "x".repeat(65_537) + " please retry in 1s";
     assert_eq!(gemini_retry_text_delay_ms(Message, &large), Ok(Some(1000)));
-}
-
-#[test]
-fn retry_text_abis_reject_bad_shapes_before_writes() {
-    let mut plan = [71_u64; 9];
-    let address = plan.as_mut_ptr() as u64;
-    unsafe {
-        assert_eq!(prodex_gemini_retry_text_plan_v1(2, 0, 0, 0, address, 9), 4);
-        assert_eq!(prodex_gemini_retry_text_plan_v1(1, 3, 0, 0, address, 9), 1);
-        assert_eq!(prodex_gemini_retry_text_plan_v1(1, 0, 0, -1, address, 9), 1);
-        assert_eq!(prodex_gemini_retry_text_plan_v1(1, 0, 0, 1, address, 9), 1);
-        assert_eq!(prodex_gemini_retry_text_plan_v1(1, 0, 0, 0, address, 8), 3);
-        assert_eq!(prodex_gemini_retry_text_plan_v1(1, 0, 0, 0, 1, 9), 1);
-        let invalid = [0xff_u8];
-        assert_eq!(
-            prodex_gemini_retry_text_plan_v1(1, 0, invalid.as_ptr() as u64, 1, address, 9),
-            1
-        );
-        assert_eq!(
-            prodex_gemini_retry_text_finish_v1(2, 1, 1, 1.0, 0.0, 1, 0, address, 2),
-            4
-        );
-        assert_eq!(
-            prodex_gemini_retry_text_finish_v1(1, 0, 0, 1.0, 0.0, 1, 0, address, 2),
-            1
-        );
-        assert_eq!(
-            prodex_gemini_retry_text_finish_v1(1, 1, 2, 1.0, 0.0, 1, 0, address, 2),
-            1
-        );
-        assert_eq!(
-            prodex_gemini_retry_text_finish_v1(1, 2, 3, 1.0, 0.0, 1, 2, address, 2),
-            1
-        );
-        assert_eq!(
-            prodex_gemini_retry_text_finish_v1(1, 1, 1, 1.0, 0.0, 1, 0, address, 1),
-            3
-        );
-    }
-    assert_eq!(plan, [71; 9]);
 }
