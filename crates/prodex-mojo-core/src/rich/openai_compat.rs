@@ -3,6 +3,7 @@ use super::{
     mojo_pointer_address, view,
 };
 
+#[path = "openai_compat/response.rs"]
 mod response;
 pub use response::{openai_compat_rtk_arguments, openai_compat_stream_event};
 
