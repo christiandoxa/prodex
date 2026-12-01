@@ -66,7 +66,7 @@ fn api_key_guidance_still_shows_guidance() {
 }
 
 #[test]
-fn login_menu_navigation_policy_is_mojo_backed() {
+fn login_menu_navigation_clamps_selection_and_tracks_the_viewport() {
     let entries = login_menu_entries();
     let compact = login_menu_layout_for_rows(12, entries.len());
     assert!(compact.compact);
@@ -74,6 +74,7 @@ fn login_menu_navigation_policy_is_mojo_backed() {
     let roomy = login_menu_layout_for_rows(24, entries.len());
     assert!(!roomy.compact);
     assert_eq!(roomy.visible_items, entries.len());
+    assert_eq!(login_menu_layout_for_rows(24, 0).visible_items, 0);
 
     assert_eq!(login_menu_window_offset(6, 0, 4, entries.len()), 3);
     assert_eq!(login_menu_window_offset(1, 3, 4, entries.len()), 1);
@@ -95,4 +96,10 @@ fn login_menu_navigation_policy_is_mojo_backed() {
         Some(entries[8].action)
     );
     assert!(apply_login_menu_key(LoginMenuKey::Cancel, &mut selected, 4, entries).is_err());
+    let mut selected = 99;
+    assert_eq!(
+        apply_login_menu_key(LoginMenuKey::Enter, &mut selected, 0, &[]).unwrap(),
+        None
+    );
+    assert_eq!(selected, 0);
 }

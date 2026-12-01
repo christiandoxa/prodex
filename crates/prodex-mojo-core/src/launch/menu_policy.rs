@@ -1,6 +1,6 @@
 use super::{
-    ABI_VERSION, LOGIN_POLICY, METADATA_WORDS, MojoError, boolean, prodex_login_menu_policy_v1,
-    prodex_mojo_launch_args_v1, prodex_super_choice_policy_v1, status, views,
+    ABI_VERSION, LOGIN_POLICY, METADATA_WORDS, MojoError, boolean, prodex_mojo_launch_args_v1,
+    prodex_super_choice_policy_v1, status, views,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -435,69 +435,6 @@ pub fn super_prompt_format_label(
     let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
     let bytes = output.get(..written).ok_or(MojoError::InvalidOutput)?;
     String::from_utf8(bytes.to_vec()).map_err(|_| MojoError::InvalidOutput)
-}
-
-fn login_menu_policy(operation: i64, input: [usize; 5]) -> Result<[i64; 4], MojoError> {
-    let [input0, input1, input2, input3, input4] =
-        input.map(|value| i64::try_from(value).map_err(|_| MojoError::InvalidInput));
-    let mut output = [-1_i64; 4];
-    let status = unsafe {
-        prodex_login_menu_policy_v1(
-            1,
-            operation,
-            input0?,
-            input1?,
-            input2?,
-            input3?,
-            input4?,
-            output.as_mut_ptr() as u64,
-        )
-    };
-    match status {
-        0 => Ok(output),
-        1 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn login_menu_layout(rows: usize, entry_count: usize) -> Result<(usize, bool), MojoError> {
-    let output = login_menu_policy(1, [rows, entry_count, 0, 0, 0])?;
-    Ok((
-        usize::try_from(output[0]).map_err(|_| MojoError::InvalidOutput)?,
-        boolean(output[1])?,
-    ))
-}
-
-pub fn login_menu_window_offset(
-    selected: usize,
-    current_offset: usize,
-    visible_items: usize,
-    entry_count: usize,
-) -> Result<usize, MojoError> {
-    usize::try_from(
-        login_menu_policy(2, [selected, current_offset, visible_items, entry_count, 0])?[0],
-    )
-    .map_err(|_| MojoError::InvalidOutput)
-}
-
-pub fn login_menu_key_plan(
-    key_tag: usize,
-    digit: usize,
-    selected: usize,
-    visible_items: usize,
-    entry_count: usize,
-) -> Result<(usize, i64, Option<usize>), MojoError> {
-    let output = login_menu_policy(3, [key_tag, digit, selected, visible_items, entry_count])?;
-    let next_selected = usize::try_from(output[0]).map_err(|_| MojoError::InvalidOutput)?;
-    if !(0..=2).contains(&output[1]) {
-        return Err(MojoError::InvalidOutput);
-    }
-    let action_index = if output[2] < 0 {
-        None
-    } else {
-        Some(usize::try_from(output[2]).map_err(|_| MojoError::InvalidOutput)?)
-    };
-    Ok((next_selected, output[1], action_index))
 }
 
 pub fn login_argument_plan(arguments: &[Option<&str>]) -> Result<LoginArgumentPlan, MojoError> {

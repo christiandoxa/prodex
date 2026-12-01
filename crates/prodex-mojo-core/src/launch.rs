@@ -11,11 +11,10 @@ pub use runtime_feature_plan::{
 mod menu_policy;
 pub use menu_policy::{
     LoginArgumentMethod, LoginArgumentPlan, SuperPromptChoiceKey, SuperPromptLabelKind,
-    SuperPromptTextAction, SuperPromptTextKey, login_argument_plan, login_menu_key_plan,
-    login_menu_layout, login_menu_window_offset, super_choice_initial_index, super_choice_key_plan,
-    super_choice_visible_range, super_prompt_choice_event_plan, super_prompt_choice_index,
-    super_prompt_format_label, super_prompt_text_event_plan, super_prompt_text_prefix_length,
-    super_prompt_value_index,
+    SuperPromptTextAction, SuperPromptTextKey, login_argument_plan, super_choice_initial_index,
+    super_choice_key_plan, super_choice_visible_range, super_prompt_choice_event_plan,
+    super_prompt_choice_index, super_prompt_format_label, super_prompt_text_event_plan,
+    super_prompt_text_prefix_length, super_prompt_value_index,
 };
 
 #[path = "launch/recovery.rs"]
@@ -197,16 +196,6 @@ unsafe extern "C" {
         input1: i64,
         input2: i64,
         input3: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_login_menu_policy_v1(
-        abi_version: i64,
-        operation: i64,
-        input0: i64,
-        input1: i64,
-        input2: i64,
-        input3: i64,
-        input4: i64,
         output_address: u64,
     ) -> i64;
     fn prodex_mojo_launch_args_v1(
