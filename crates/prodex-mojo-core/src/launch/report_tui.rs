@@ -1,9 +1,6 @@
-use crate::{
-    MojoError,
-    json::{signed, status},
-};
+use crate::MojoError;
 
-/// Exact terminal foreground selected by the compiled dry-run value policy.
+/// Terminal foreground selected for a dry-run report value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeLaunchTuiColor {
     Reset,
@@ -24,74 +21,51 @@ pub enum RuntimeLaunchTuiLine<'a> {
     },
 }
 
-#[repr(i64)]
-enum TuiOperation {
-    Line = 0,
-    Height = 1,
-}
-
-unsafe extern "C" {
-    fn prodex_runtime_launch_tui_plan_v1(
-        abi: i64,
-        operation: i64,
-        text: u64,
-        text_length: i64,
-        output: u64,
-        output_capacity: i64,
-    ) -> i64;
-}
-
-fn tui_plan(text: &str, operation: TuiOperation) -> Result<[i64; 4], MojoError> {
-    let mut output = [-1_i64; 4];
-    // SAFETY: the immutable UTF-8 text and distinct four-word output outlive
-    // the synchronous call; Mojo validates mode, bounds, alignment and capacity.
-    status(unsafe {
-        prodex_runtime_launch_tui_plan_v1(
-            1,
-            operation as i64,
-            text.as_ptr() as u64,
-            signed(text.len())?,
-            output.as_mut_ptr() as u64,
-            signed(output.len())?,
-        )
-    })?;
-    Ok(output)
-}
-
-/// Select title/value precedence and borrow the validated field boundaries.
+/// Select title/value precedence and borrow the original field text.
 pub fn runtime_launch_tui_line_plan(text: &str) -> Result<RuntimeLaunchTuiLine<'_>, MojoError> {
-    match tui_plan(text, TuiOperation::Line)? {
-        [0, 0, 0, 0] => Ok(RuntimeLaunchTuiLine::Primary),
-        [1, 0, 0, 0] => Ok(RuntimeLaunchTuiLine::Title),
-        [2, label_end, value_start, color] => {
-            let label_end = usize::try_from(label_end).map_err(|_| MojoError::InvalidOutput)?;
-            let value_start = usize::try_from(value_start).map_err(|_| MojoError::InvalidOutput)?;
-            if label_end == 0 || label_end > value_start {
-                return Err(MojoError::InvalidOutput);
-            }
-            let color = match color {
-                0 => RuntimeLaunchTuiColor::Reset,
-                1 => RuntimeLaunchTuiColor::Red,
-                2 => RuntimeLaunchTuiColor::Green,
-                3 => RuntimeLaunchTuiColor::Cyan,
-                _ => return Err(MojoError::InvalidOutput),
-            };
-            Ok(RuntimeLaunchTuiLine::Field {
-                label: text.get(..label_end).ok_or(MojoError::InvalidOutput)?,
-                value: text.get(value_start..).ok_or(MojoError::InvalidOutput)?,
-                color,
-            })
-        }
-        _ => Err(MojoError::InvalidOutput),
+    if text.ends_with(':') {
+        return Ok(RuntimeLaunchTuiLine::Title);
+    }
+    let Some(colon) = text.find(':') else {
+        return Ok(RuntimeLaunchTuiLine::Primary);
+    };
+    let (label, value) = text.split_at(colon + 1);
+    let color = report_value_color(&label[..colon], value);
+    Ok(RuntimeLaunchTuiLine::Field {
+        label,
+        value: value.trim_start(),
+        color,
+    })
+}
+
+fn report_value_color(label: &str, value: &str) -> RuntimeLaunchTuiColor {
+    let contains = |text: &str, word: &[u8]| {
+        text.as_bytes()
+            .windows(word.len())
+            .any(|window| window.eq_ignore_ascii_case(word))
+    };
+    if contains(value, b"disabled") || contains(value, b"removed") {
+        RuntimeLaunchTuiColor::Red
+    } else if contains(value, b"enabled")
+        || contains(value, b"ready")
+        || contains(value, b"ok")
+        || contains(label, b"proxy")
+    {
+        RuntimeLaunchTuiColor::Green
+    } else if contains(label, b"command")
+        || contains(label, b"binary")
+        || contains(label, b"codex_home")
+    {
+        RuntimeLaunchTuiColor::Cyan
+    } else {
+        RuntimeLaunchTuiColor::Reset
     }
 }
 
-/// Return the native bounded inline viewport, preserving Rust line semantics.
+/// Return the bounded inline viewport using the report's logical lines.
 pub fn runtime_launch_tui_height(text: &str) -> Result<u16, MojoError> {
-    match tui_plan(text, TuiOperation::Height)? {
-        [height @ 8..=32, 0, 0, 0] => u16::try_from(height).map_err(|_| MojoError::InvalidOutput),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    let rows = text.lines().take(27).count();
+    Ok((rows + 5).clamp(8, 32) as u16)
 }
 
 #[cfg(test)]

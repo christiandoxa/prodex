@@ -4,7 +4,7 @@ use super::{
 };
 
 #[test]
-fn launch_tui_bridge_preserves_precedence_unicode_slices_and_reset_foreground() {
+fn launch_tui_preserves_precedence_unicode_slices_and_reset_foreground() {
     assert_eq!(
         runtime_launch_tui_line_plan("Proxy: disabled:").unwrap(),
         RuntimeLaunchTuiLine::Title
@@ -44,6 +44,12 @@ fn launch_tui_bridge_preserves_precedence_unicode_slices_and_reset_foreground() 
             "\u{001c}雪",
             RuntimeLaunchTuiColor::Reset,
         ),
+        (
+            "Label: o\u{212a}",
+            "Label:",
+            "o\u{212a}",
+            RuntimeLaunchTuiColor::Reset,
+        ),
     ] {
         assert_eq!(
             runtime_launch_tui_line_plan(input).unwrap(),
@@ -57,7 +63,7 @@ fn launch_tui_bridge_preserves_precedence_unicode_slices_and_reset_foreground() 
 }
 
 #[test]
-fn launch_tui_height_bridge_preserves_empty_crlf_trailing_newline_and_clamp_edges() {
+fn launch_tui_height_preserves_empty_crlf_trailing_newline_and_clamp_edges() {
     for (input, expected) in [("", 8), ("\n", 8), ("a\r\nb\r\nc\r\nd\r\n", 9)] {
         assert_eq!(runtime_launch_tui_height(input).unwrap(), expected);
     }

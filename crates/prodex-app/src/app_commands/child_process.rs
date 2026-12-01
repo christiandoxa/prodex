@@ -423,14 +423,14 @@ pub(crate) fn print_runtime_launch_dry_run(
             presidio_redaction_enabled,
         },
     )
-    .map_err(|error| anyhow::anyhow!("Mojo runtime launch completion failed: {error:?}"))?;
+    .map_err(|error| anyhow::anyhow!("runtime launch completion failed: {error:?}"))?;
     print_runtime_launch_dry_run_report(flow, &output)?;
     Ok(())
 }
 
 pub(crate) fn print_runtime_launch_dry_run_report(flow: &str, output: &str) -> Result<()> {
     let height = prodex_mojo_core::launch::runtime_launch_tui_height(output)
-        .map_err(|error| anyhow::anyhow!("Mojo dry-run TUI height failed: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("dry-run TUI height failed: {error:?}"))?;
     let Some(mut terminal) = crate::try_inline_stdout_terminal(height) else {
         print!("{output}");
         return Ok(());
@@ -467,7 +467,7 @@ fn runtime_launch_dry_run_tui_text(output: &str) -> Result<Text<'_>> {
     let mut lines = Vec::new();
     for line in output.lines() {
         let plan = prodex_mojo_core::launch::runtime_launch_tui_line_plan(line)
-            .map_err(|error| anyhow::anyhow!("Mojo dry-run TUI line failed: {error:?}"))?;
+            .map_err(|error| anyhow::anyhow!("dry-run TUI line failed: {error:?}"))?;
         lines.push(match plan {
             RuntimeLaunchTuiLine::Primary => Line::from(Span::styled(line, tui_primary_style())),
             RuntimeLaunchTuiLine::Title => Line::from(Span::styled(line, tui_title_style())),

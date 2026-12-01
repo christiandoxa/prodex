@@ -157,7 +157,7 @@ pub fn runtime_launch_dry_run_report(
         env: &env,
         removed_env: &removed_env,
     })
-    .expect("Mojo runtime launch report returned invalid output"))
+    .expect("runtime launch report allocation failed"))
 }
 
 fn dry_run_redact_paths<'a>(
