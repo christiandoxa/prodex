@@ -1,15 +1,13 @@
-//! Shared compiled selection for bounded Presidio JSON inspection and masking.
+//! Bounded selection for Presidio JSON inspection and masking.
 
 use prodex_domain::{FindingKind, InspectionCoverage};
-use prodex_mojo_core::json::{JsonKind, redaction_json_content_plan};
-use serde::Deserialize;
+use redaction::{SensitiveKeyKind, redaction_sensitive_key_kind};
+use serde_json::Value;
 use std::error::Error;
 use std::fmt;
 
-#[cfg(test)]
 pub(super) const MAX_PRESIDIO_JSON_DEPTH: usize = 32;
-#[cfg(test)]
-pub(super) const MAX_PRESIDIO_JSON_VALUES: usize = 256;
+const MAX_PRESIDIO_JSON_VALUES: usize = 256;
 pub(super) const MAX_PRESIDIO_JSON_TEXT_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,7 +29,7 @@ pub(super) enum PresidioJsonContentError {
     TooDeep,
     TooManyValues,
     TextBudgetExhausted,
-    InvalidPlan,
+    ApplicationJsonLimit,
     ReplacementMismatch,
 }
 
@@ -41,7 +39,7 @@ impl fmt::Display for PresidioJsonContentError {
             Self::TooDeep | Self::TooManyValues | Self::TextBudgetExhausted => {
                 "request content exceeds inspection limits"
             }
-            Self::InvalidPlan => "compiled Mojo JSON inspection returned an invalid plan",
+            Self::ApplicationJsonLimit => "request exceeds application JSON validation limits",
             Self::ReplacementMismatch => "JSON inspection replacement count or target changed",
         })
     }
@@ -49,55 +47,191 @@ impl fmt::Display for PresidioJsonContentError {
 
 impl Error for PresidioJsonContentError {}
 
-#[derive(Deserialize)]
-struct JsonContentSlot {
-    node: usize,
-    path: String,
-    sensitive_kind: Option<FindingKind>,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InspectMode {
+    SchemaOnly,
+    DirectStrings,
+    AllStrings,
 }
 
-#[derive(Deserialize)]
-struct JsonContentPlan {
-    error: u8,
-    coverage: InspectionCoverage,
-    slots: Vec<JsonContentSlot>,
+#[derive(Default)]
+struct JsonInspection {
+    values: Vec<PresidioJsonString>,
+    slots: Vec<usize>,
+    path: String,
+    next_node: usize,
+    text_bytes: usize,
+    partial: bool,
 }
 
 pub(super) fn collect_json_content(
-    value: &serde_json::Value,
+    value: &Value,
 ) -> Result<PresidioJsonContent, PresidioJsonContentError> {
-    let invalid = PresidioJsonContentError::InvalidPlan;
-    let tree = crate::json_boundary::app_json_tree_without_wire(value).map_err(|_| invalid)?;
-    let output = redaction_json_content_plan(&tree.nodes).map_err(|_| invalid)?;
-    let plan: JsonContentPlan = serde_json::from_slice(&output).map_err(|_| invalid)?;
-    match plan.error {
-        0 => {}
-        1 => return Err(PresidioJsonContentError::TooDeep),
-        2 => return Err(PresidioJsonContentError::TooManyValues),
-        3 => return Err(PresidioJsonContentError::TextBudgetExhausted),
-        _ => return Err(invalid),
-    }
-    let mut slots = Vec::with_capacity(plan.slots.len());
-    let mut values = Vec::with_capacity(plan.slots.len());
-    for slot in plan.slots {
-        let node = tree.nodes.get(slot.node).ok_or(invalid)?;
-        if !matches!(node.kind, JsonKind::String)
-            || slots.last().is_some_and(|last| *last >= slot.node)
-        {
-            return Err(invalid);
-        }
-        slots.push(slot.node);
-        values.push(PresidioJsonString {
-            path: slot.path,
-            text: node.text.to_string(),
-            sensitive_kind: slot.sensitive_kind,
-        });
-    }
+    crate::json_boundary::validate_app_json_value_without_wire(value)
+        .map_err(|_| PresidioJsonContentError::ApplicationJsonLimit)?;
+    let mut inspection = JsonInspection {
+        path: "$".to_owned(),
+        ..JsonInspection::default()
+    };
+    inspection.visit(value, InspectMode::SchemaOnly, None, 0)?;
+    let coverage = if inspection.values.is_empty() {
+        InspectionCoverage::Unsupported
+    } else if inspection.partial {
+        InspectionCoverage::Partial
+    } else {
+        InspectionCoverage::Full
+    };
     Ok(PresidioJsonContent {
-        values,
-        coverage: plan.coverage,
-        slots,
+        values: inspection.values,
+        coverage,
+        slots: inspection.slots,
     })
+}
+
+impl JsonInspection {
+    fn visit(
+        &mut self,
+        value: &Value,
+        mode: InspectMode,
+        sensitive: Option<FindingKind>,
+        depth: usize,
+    ) -> Result<(), PresidioJsonContentError> {
+        if depth > MAX_PRESIDIO_JSON_DEPTH {
+            return Err(PresidioJsonContentError::TooDeep);
+        }
+        let slot = self.next_node;
+        self.next_node += 1;
+        let path_len = self.path.len();
+        match value {
+            Value::String(text) if mode != InspectMode::SchemaOnly => {
+                if self.values.len() >= MAX_PRESIDIO_JSON_VALUES {
+                    return Err(PresidioJsonContentError::TooManyValues);
+                }
+                if text.len() > MAX_PRESIDIO_JSON_TEXT_BYTES - self.text_bytes {
+                    return Err(PresidioJsonContentError::TextBudgetExhausted);
+                }
+                self.text_bytes += text.len();
+                self.values.push(PresidioJsonString {
+                    path: self.path.clone(),
+                    text: text.clone(),
+                    sensitive_kind: sensitive,
+                });
+                self.slots.push(slot);
+            }
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    self.path.push('[');
+                    self.path.push_str(&index.to_string());
+                    self.path.push(']');
+                    self.visit(item, mode, sensitive, depth + 1)?;
+                    self.path.truncate(path_len);
+                }
+            }
+            Value::Object(fields) => {
+                let skip_tools = path_len == 1
+                    || fields.get("role").and_then(Value::as_str) == Some("developer");
+                for (key, item) in fields {
+                    if skip_tools && key == "tools" {
+                        self.next_node += count_nodes(item);
+                        continue;
+                    }
+                    if unsupported_modality(key) && !item.is_null() {
+                        self.partial = true;
+                        self.next_node += count_nodes(item);
+                        continue;
+                    }
+                    let field_mode = match key.as_str() {
+                        "arguments" | "output" => InspectMode::AllStrings,
+                        "content" | "input" | "instructions" | "prompt" | "text" => {
+                            InspectMode::DirectStrings
+                        }
+                        _ => InspectMode::SchemaOnly,
+                    };
+                    let child_mode = if mode == InspectMode::AllStrings {
+                        InspectMode::AllStrings
+                    } else {
+                        field_mode
+                    };
+                    if field_mode != InspectMode::SchemaOnly {
+                        self.path.push('.');
+                        self.path.push_str(key);
+                    } else if mode == InspectMode::AllStrings {
+                        self.path.push_str(".*");
+                    } else if !item.is_null() && !known_protocol_metadata(key) {
+                        self.partial = true;
+                    }
+                    let child_sensitive = redaction_sensitive_key_kind(key)
+                        .map(|kind| match kind {
+                            SensitiveKeyKind::PrivateKey => FindingKind::PrivateKey,
+                            SensitiveKeyKind::ApiKey => FindingKind::ApiKey,
+                            SensitiveKeyKind::AccessToken => FindingKind::AccessToken,
+                            SensitiveKeyKind::Password => FindingKind::Password,
+                        })
+                        .or(sensitive);
+                    self.visit(item, child_mode, child_sensitive, depth + 1)?;
+                    self.path.truncate(path_len);
+                }
+            }
+            Value::String(_) | Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        }
+        Ok(())
+    }
+}
+
+// Skipped values still occupy preorder slots in the later replacement pass.
+fn count_nodes(value: &Value) -> usize {
+    1 + match value {
+        Value::Array(items) => items.iter().map(count_nodes).sum::<usize>(),
+        Value::Object(fields) => fields.values().map(count_nodes).sum::<usize>(),
+        Value::String(_) | Value::Null | Value::Bool(_) | Value::Number(_) => 0,
+    }
+}
+
+fn known_protocol_metadata(key: &str) -> bool {
+    matches!(
+        key,
+        "background"
+            | "call_id"
+            | "conversation"
+            | "id"
+            | "include"
+            | "max_completion_tokens"
+            | "max_output_tokens"
+            | "model"
+            | "name"
+            | "parallel_tool_calls"
+            | "previous_response_id"
+            | "prompt_cache_key"
+            | "reasoning"
+            | "response_format"
+            | "role"
+            | "server_label"
+            | "service_tier"
+            | "store"
+            | "stream"
+            | "temperature"
+            | "top_k"
+            | "top_p"
+            | "truncation"
+            | "type"
+            | "user"
+            | "verbosity"
+    )
+}
+
+fn unsupported_modality(key: &str) -> bool {
+    matches!(
+        key,
+        "audio"
+            | "audio_url"
+            | "file"
+            | "image"
+            | "image_url"
+            | "input_audio"
+            | "input_file"
+            | "input_image"
+            | "video"
+    )
 }
 
 pub(super) fn replace_json_string_values<'a>(
@@ -117,7 +251,7 @@ pub(super) fn replace_json_string_values<'a>(
     Ok(())
 }
 
-// Serde owns mutable JSON storage; this walk only applies Mojo's node indices.
+// Slots follow the same preorder as the inspection walk.
 fn apply_json_string_slots<'a>(
     value: &mut serde_json::Value,
     index: &mut usize,
@@ -161,7 +295,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compiled_inspection_accepts_exact_depth_value_and_text_limits() {
+    fn inspection_accepts_exact_depth_value_and_text_limits() {
         let mut deep = serde_json::json!("bounded");
         for _ in 0..MAX_PRESIDIO_JSON_DEPTH {
             deep = serde_json::json!({"input": deep});
@@ -180,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_replacement_rejects_count_changes_before_mutation() {
+    fn replacement_rejects_count_changes_before_mutation() {
         let original = serde_json::json!({"input": ["first", "second"]});
         let content = collect_json_content(&original).unwrap();
         for replacements in [vec!["masked"], vec!["masked", "masked", "extra"]] {
@@ -217,6 +351,68 @@ mod tests {
                 "input": "<redacted>",
             })
         );
+    }
+
+    #[test]
+    fn walker_preserves_sensitive_kinds_while_hiding_argument_paths() {
+        let mut request = serde_json::json!({
+            "input": [{
+                "arguments": {
+                    "private-key": {"arbitrary": ["fixture key"]},
+                    "token_credential_value": {"text": "fixture token"}
+                },
+                "role": "developer",
+                "tools": {"input": "developer schema"}
+            }],
+            "tools": {"input": "root schema"}
+        });
+        let content = collect_json_content(&request).unwrap();
+        assert_eq!(content.coverage, InspectionCoverage::Full);
+        assert_eq!(
+            content
+                .values
+                .iter()
+                .map(|value| (value.path.as_str(), value.sensitive_kind))
+                .collect::<Vec<_>>(),
+            [
+                ("$.input[0].arguments.*.*[0]", Some(FindingKind::PrivateKey)),
+                (
+                    "$.input[0].arguments.*.text",
+                    Some(FindingKind::AccessToken)
+                ),
+            ]
+        );
+        replace_json_string_values(
+            &mut request,
+            &content,
+            &mut ["<fixture-key>", "<fixture-token>"].into_iter(),
+        )
+        .unwrap();
+        assert_eq!(
+            request["input"][0]["arguments"]["private-key"]["arbitrary"][0],
+            "<fixture-key>"
+        );
+        assert_eq!(
+            request["input"][0]["arguments"]["token_credential_value"]["text"],
+            "<fixture-token>"
+        );
+        assert_eq!(request["input"][0]["tools"]["input"], "developer schema");
+        assert_eq!(request["tools"]["input"], "root schema");
+    }
+
+    #[test]
+    fn walker_reports_unsupported_when_no_strings_are_eligible() {
+        for value in [
+            Value::Null,
+            serde_json::json!("plain root"),
+            serde_json::json!([]),
+            serde_json::json!({}),
+            serde_json::json!({"opaque": "fixture"}),
+        ] {
+            let content = collect_json_content(&value).unwrap();
+            assert_eq!(content.coverage, InspectionCoverage::Unsupported);
+            assert!(content.values.is_empty());
+        }
     }
 
     #[test]

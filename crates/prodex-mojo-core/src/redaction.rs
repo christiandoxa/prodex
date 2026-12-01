@@ -90,12 +90,6 @@ unsafe extern "C" {
         output_capacity: i64,
         written: u64,
     ) -> i64;
-    fn prodex_redaction_json_field_plan_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
-    ) -> i64;
     fn prodex_redaction_secret_like_v1(
         abi_version: i64,
         input_address: u64,
@@ -236,31 +230,6 @@ fn output_string(output: Vec<u8>, written: i64) -> Result<String, MojoError> {
     String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum JsonInspectionMode {
-    SchemaOnly,
-    DirectStrings,
-    AllStrings,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum JsonSensitiveKind {
-    None,
-    PrivateKey,
-    ApiKey,
-    AccessToken,
-    Password,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct JsonFieldPlan {
-    pub inspection_mode: JsonInspectionMode,
-    pub sensitive_kind: JsonSensitiveKind,
-    pub known_protocol_metadata: bool,
-    pub unsupported_modality: bool,
-    pub tools_field: bool,
-}
-
 /// Redact a dry-run report using the compiled Mojo path policy.
 ///
 /// Mojo sorts nonempty paths by descending byte length, adjacent-deduplicates,
@@ -341,44 +310,6 @@ pub fn redact_dry_run_paths(value: &str, paths: &[String]) -> Result<String, Moj
             String::from_utf8(std::mem::take(&mut output)).map_err(|_| MojoError::InvalidOutput)?;
     }
     Ok(current)
-}
-
-pub fn json_field_plan(value: &str) -> Result<JsonFieldPlan, MojoError> {
-    let mut output = [-1_i64; 5];
-    status(unsafe {
-        prodex_redaction_json_field_plan_v1(
-            REDACTION_ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    let inspection_mode = match output[0] {
-        0 => JsonInspectionMode::SchemaOnly,
-        1 => JsonInspectionMode::DirectStrings,
-        2 => JsonInspectionMode::AllStrings,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    let sensitive_kind = match output[1] {
-        0 => JsonSensitiveKind::None,
-        1 => JsonSensitiveKind::PrivateKey,
-        2 => JsonSensitiveKind::ApiKey,
-        3 => JsonSensitiveKind::AccessToken,
-        4 => JsonSensitiveKind::Password,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    let bool_output = |value| match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    };
-    Ok(JsonFieldPlan {
-        inspection_mode,
-        sensitive_kind,
-        known_protocol_metadata: bool_output(output[2])?,
-        unsupported_modality: bool_output(output[3])?,
-        tools_field: bool_output(output[4])?,
-    })
 }
 
 fn presidio_transport_policy(operation: i64, inputs: [bool; 5]) -> Result<bool, MojoError> {

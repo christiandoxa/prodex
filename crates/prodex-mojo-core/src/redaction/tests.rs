@@ -18,23 +18,6 @@ fn presidio_transport_policy_contract_is_mojo_authoritative() {
 #[test]
 fn redaction_kernel_smoke() {
     assert_eq!(
-        json_field_plan("arguments").unwrap(),
-        JsonFieldPlan {
-            inspection_mode: JsonInspectionMode::AllStrings,
-            sensitive_kind: JsonSensitiveKind::None,
-            known_protocol_metadata: false,
-            unsupported_modality: false,
-            tools_field: false,
-        }
-    );
-    assert_eq!(
-        json_field_plan("private_key").unwrap().sensitive_kind,
-        JsonSensitiveKind::PrivateKey
-    );
-    assert!(json_field_plan("model").unwrap().known_protocol_metadata);
-    assert!(json_field_plan("input_image").unwrap().unsupported_modality);
-    assert!(json_field_plan("tools").unwrap().tools_field);
-    assert_eq!(
         redact_secret_like_text("Authorization: Bearer synthetic-token").unwrap(),
         "Authorization: Bearer <redacted>"
     );

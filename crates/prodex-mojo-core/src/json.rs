@@ -94,11 +94,6 @@ pub use self::kiro_catalog::{
 pub use self::runtime_catalog::{
     local_model_uses_chat_completions, runtime_dynamic_catalog_json, runtime_model_catalog_json,
 };
-#[cfg(feature = "mojo-runtime")]
-mod redaction_content;
-#[cfg(feature = "mojo-runtime")]
-pub use redaction_content::redaction_json_content_plan;
-
 use crate::MojoError;
 
 #[derive(Clone, Copy, Debug)]
