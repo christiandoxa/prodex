@@ -51,39 +51,6 @@ fn quota_model_policy_kernel_preserves_expected_contracts() {
     );
     assert_eq!(quota_usage_auth_sync_source_label(0), Ok("reloaded"));
     assert_eq!(quota_usage_auth_sync_source_label(1), Ok("refreshed"));
-    assert_eq!(quota_window_label(None), Ok("usage".to_string()));
-    assert_eq!(quota_window_label(Some(17_700)), Ok("5h".to_string()));
-    assert_eq!(quota_window_label(Some(18_300)), Ok("5h".to_string()));
-    assert_eq!(quota_window_label(Some(601_200)), Ok("weekly".to_string()));
-    assert_eq!(
-        quota_window_label(Some(2_678_400)),
-        Ok("monthly".to_string())
-    );
-    assert_eq!(quota_window_label(Some(42)), Ok("42s".to_string()));
-    assert_eq!(
-        quota_window_label(Some(i64::MIN)),
-        Ok("-9223372036854775808s".to_string())
-    );
-    assert_eq!(
-        quota_window_label(Some(i64::MAX)),
-        Ok("9223372036854775807s".to_string())
-    );
-    assert_eq!(
-        quota_workspace_label(Some("  Personal  "), Some("ignored")).unwrap(),
-        Some("Personal".to_string())
-    );
-    assert_eq!(
-        quota_workspace_label(None, Some("abcdefghijklmnopqrstuvwxy123456")).unwrap(),
-        Some("abcdefghijkl...123456".to_string())
-    );
-    assert_eq!(
-        quota_workspace_label(None, Some("αβγδεζηθικλμνξοπρστυφχψω123456")).unwrap(),
-        Some("αβγδεζηθικλμ...123456".to_string())
-    );
-    assert_eq!(
-        quota_workspace_label(Some("   "), Some(" short-id ")).unwrap(),
-        Some("short-id".to_string())
-    );
     assert_eq!(quota_copilot_feature_key(0), Ok("chat"));
     assert_eq!(quota_copilot_feature_key(1), Ok("completions"));
     assert_eq!(

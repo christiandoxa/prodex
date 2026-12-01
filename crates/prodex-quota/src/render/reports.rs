@@ -264,11 +264,24 @@ fn quota_report_view_data(report: &QuotaReport) -> QuotaReportViewData {
 }
 
 fn quota_report_workspace_label(report: &QuotaReport) -> Option<String> {
-    prodex_mojo_core::quota::quota_workspace_label(
-        report.workspace_name.as_deref(),
-        report.workspace_id.as_deref(),
-    )
-    .expect("Mojo quota workspace label policy returned invalid output")
+    if let Some(name) = report
+        .workspace_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return Some(name.to_owned());
+    }
+    let id = report.workspace_id.as_deref()?.trim();
+    if id.is_empty() {
+        return None;
+    }
+    if id.chars().take(25).count() <= 24 {
+        return Some(id.to_owned());
+    }
+    let first = id.char_indices().nth(12)?.0;
+    let last = id.char_indices().nth_back(5)?.0;
+    Some(format!("{}...{}", &id[..first], &id[last..]))
 }
 
 pub fn format_openai_additional_limit_summaries(usage: &UsageResponse) -> Vec<String> {

@@ -2,7 +2,6 @@ mod labels;
 use labels::load_quota_display_label;
 pub use labels::{
     quota_auth_summary_label, quota_blocked_status_label, quota_usage_auth_sync_source_label,
-    quota_window_label, quota_workspace_label,
 };
 mod gemini_numeric;
 pub use gemini_numeric::{
@@ -538,28 +537,6 @@ unsafe extern "C" {
         output_address: u64,
         output_capacity: i64,
         written_address: u64,
-    ) -> i64;
-    fn prodex_quota_window_label_plan_v1(
-        abi_version: i64,
-        seconds_present: i64,
-        seconds: i64,
-        kind_address: u64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_quota_workspace_label_v1(
-        abi_version: i64,
-        name_address: u64,
-        name_length: i64,
-        name_present: i64,
-        id_address: u64,
-        id_length: i64,
-        id_present: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-        present_address: u64,
     ) -> i64;
     fn prodex_quota_copilot_feature_key_v1(
         abi_version: i64,
