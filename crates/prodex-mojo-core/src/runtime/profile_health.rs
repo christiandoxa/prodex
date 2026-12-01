@@ -45,17 +45,6 @@ pub struct ProfileHealthScoreInput {
 pub const RUNTIME_PROFILE_HEALTH_SCORE_FIELD_COUNT: usize = 14;
 pub const RUNTIME_PROFILE_HEALTH_SCORE_MAX_COUNT: usize = RUNTIME_PROFILE_SCHEDULE_MAX_COUNT;
 
-unsafe extern "C" {
-    fn prodex_runtime_health_scalar_v1(
-        abi_version: i64,
-        operation: i64,
-        fields: u64,
-        field_count: i64,
-        output: u64,
-        output_count: i64,
-    ) -> i64;
-}
-
 /// Computes route health sort keys for a bounded batch of normalized profiles.
 pub fn profile_health_sort_key_batch(
     inputs: &[ProfileHealthScoreInput],
@@ -103,42 +92,6 @@ pub fn profile_health_sort_key_batch(
                 )
         })
         .collect())
-}
-
-const RUNTIME_HEALTH_SCALAR_BACKOFF_SORT_KEY: i64 = 4;
-const RUNTIME_HEALTH_SCALAR_SCORE_RETAIN: i64 = 8;
-const RUNTIME_HEALTH_SCALAR_SCORE_REPLACE: i64 = 9;
-const RUNTIME_HEALTH_SCALAR_SCORE_CLEAR: i64 = 10;
-const RUNTIME_HEALTH_SCALAR_BACKOFF_RETAIN: i64 = 12;
-const RUNTIME_HEALTH_SCALAR_BACKOFF_UPDATE_RETAIN: i64 = 13;
-const RUNTIME_HEALTH_SCALAR_BACKOFF_MERGE: i64 = 14;
-const RUNTIME_HEALTH_SCALAR_ROUTE_CIRCUIT_RETAIN: i64 = 17;
-const RUNTIME_HEALTH_SCALAR_RETRY_BACKOFF_PLAN: i64 = 18;
-const RUNTIME_HEALTH_SCALAR_TRANSPORT_BACKOFF_PLAN: i64 = 19;
-
-fn runtime_health_scalar<const N: usize, const M: usize>(
-    operation: i64,
-    fields: [i64; N],
-) -> Result<[i64; M], crate::MojoError> {
-    let mut output = [0_i64; M];
-    let status = unsafe {
-        prodex_runtime_health_scalar_v1(
-            1,
-            operation,
-            fields.as_ptr() as u64,
-            i64::try_from(N).map_err(|_| crate::MojoError::InvalidInput)?,
-            output.as_mut_ptr() as u64,
-            i64::try_from(M).map_err(|_| crate::MojoError::InvalidInput)?,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 | 2 => crate::MojoError::InvalidInput,
-            4 => crate::MojoError::AbiMismatch,
-            _ => crate::MojoError::InvalidOutput,
-        });
-    }
-    Ok(output)
 }
 
 fn decayed_score(score: u32, updated_at: i64, now: i64, decay_seconds: i64) -> u32 {
@@ -201,56 +154,26 @@ pub fn profile_score_should_retain(
     now: i64,
     retention_seconds: i64,
 ) -> Result<bool, crate::MojoError> {
-    let [value] = runtime_health_scalar::<4, 1>(
-        RUNTIME_HEALTH_SCALAR_SCORE_RETAIN,
-        [
-            i64::from(profile_present),
-            updated_at,
-            now,
-            retention_seconds,
-        ],
-    )?;
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    let oldest_allowed = now.saturating_sub(retention_seconds.max(0));
+    Ok(profile_present && updated_at >= oldest_allowed)
 }
 
 pub fn profile_score_should_replace(
     current: Option<(u32, i64)>,
     incoming: (u32, i64),
 ) -> Result<bool, crate::MojoError> {
-    let [value] = runtime_health_scalar::<5, 1>(
-        RUNTIME_HEALTH_SCALAR_SCORE_REPLACE,
-        [
-            i64::from(current.is_some()),
-            i64::from(current.map_or(0, |value| value.0)),
-            current.map_or(0, |value| value.1),
-            i64::from(incoming.0),
-            incoming.1,
-        ],
-    )?;
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    let (incoming_score, incoming_at) = incoming;
+    Ok(current.is_none_or(|(current_score, current_at)| {
+        // A score cleared at this timestamp stays cleared through a same-time merge.
+        incoming_at > current_at
+            || incoming_at == current_at
+                && current_score != 0
+                && (incoming_score == 0 || incoming_score > current_score)
+    }))
 }
 
 pub fn profile_score_should_clear(current: Option<u32>) -> Result<bool, crate::MojoError> {
-    let [value] = runtime_health_scalar::<2, 1>(
-        RUNTIME_HEALTH_SCALAR_SCORE_CLEAR,
-        [
-            i64::from(current.is_some()),
-            i64::from(current.unwrap_or_default()),
-        ],
-    )?;
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(current.is_some_and(|score| score != 0))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -294,15 +217,7 @@ pub fn profile_backoff_should_retain(
     until: i64,
     now: i64,
 ) -> Result<bool, crate::MojoError> {
-    let [value] = runtime_health_scalar::<3, 1>(
-        RUNTIME_HEALTH_SCALAR_BACKOFF_RETAIN,
-        [i64::from(profile_present), until, now],
-    )?;
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(profile_present && until > now)
 }
 
 pub fn profile_backoff_update_should_retain(
@@ -311,20 +226,9 @@ pub fn profile_backoff_update_should_retain(
     now: i64,
     retention_seconds: i64,
 ) -> Result<bool, crate::MojoError> {
-    let [value] = runtime_health_scalar::<4, 1>(
-        RUNTIME_HEALTH_SCALAR_BACKOFF_UPDATE_RETAIN,
-        [
-            i64::from(key_matches_profile),
-            updated_at_millis,
-            now,
-            retention_seconds,
-        ],
-    )?;
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    let oldest_seconds = now.saturating_sub(retention_seconds.max(0));
+    let oldest_update = oldest_seconds.saturating_mul(1000);
+    Ok(key_matches_profile && updated_at_millis >= oldest_update)
 }
 
 pub fn profile_backoff_merge_action(
@@ -332,22 +236,19 @@ pub fn profile_backoff_merge_action(
     incoming_updated_at: Option<i64>,
     incoming_value_present: bool,
 ) -> Result<ProfileBackoffMergeAction, crate::MojoError> {
-    let [value] = runtime_health_scalar::<5, 1>(
-        RUNTIME_HEALTH_SCALAR_BACKOFF_MERGE,
-        [
-            i64::from(existing_updated_at.is_some()),
-            existing_updated_at.unwrap_or_default(),
-            i64::from(incoming_updated_at.is_some()),
-            incoming_updated_at.unwrap_or_default(),
-            i64::from(incoming_value_present),
-        ],
-    )?;
-    match value {
-        0 => Ok(ProfileBackoffMergeAction::Keep),
-        1 => Ok(ProfileBackoffMergeAction::Insert),
-        2 => Ok(ProfileBackoffMergeAction::Remove),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(match incoming_updated_at {
+        Some(incoming) if existing_updated_at.is_none_or(|existing| incoming >= existing) => {
+            if incoming_value_present {
+                ProfileBackoffMergeAction::Insert
+            } else {
+                ProfileBackoffMergeAction::Remove
+            }
+        }
+        None if existing_updated_at.is_none() && incoming_value_present => {
+            ProfileBackoffMergeAction::Insert
+        }
+        _ => ProfileBackoffMergeAction::Keep,
+    })
 }
 
 pub fn profile_selection_backoff_active(
@@ -381,15 +282,7 @@ pub fn profile_route_circuit_should_retain(
     now: i64,
     effective_health_score: u32,
 ) -> Result<bool, crate::MojoError> {
-    let [value] = runtime_health_scalar::<3, 1>(
-        RUNTIME_HEALTH_SCALAR_ROUTE_CIRCUIT_RETAIN,
-        [until, now, i64::from(effective_health_score)],
-    )?;
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(until > now || effective_health_score > 0)
 }
 
 pub fn profile_retry_backoff_plan(
@@ -397,13 +290,13 @@ pub fn profile_retry_backoff_plan(
     default_seconds: i64,
     now: i64,
 ) -> Result<ProfileBackoffPlan, crate::MojoError> {
-    let output = runtime_health_scalar::<3, 2>(
-        RUNTIME_HEALTH_SCALAR_RETRY_BACKOFF_PLAN,
-        [retry_after_seconds, default_seconds, now],
-    )?;
+    if retry_after_seconds < 0 || default_seconds < 0 {
+        return Err(crate::MojoError::InvalidInput);
+    }
+    let seconds = retry_after_seconds.max(default_seconds);
     Ok(ProfileBackoffPlan {
-        seconds: output[0],
-        until: output[1],
+        seconds,
+        until: now.saturating_add(seconds),
     })
 }
 
@@ -413,13 +306,15 @@ pub fn profile_transport_backoff_plan(
     maximum_seconds: i64,
     now: i64,
 ) -> Result<ProfileBackoffPlan, crate::MojoError> {
-    let output = runtime_health_scalar::<4, 2>(
-        RUNTIME_HEALTH_SCALAR_TRANSPORT_BACKOFF_PLAN,
-        [existing_remaining, minimum_seconds, maximum_seconds, now],
-    )?;
+    if existing_remaining < 0 || minimum_seconds < 0 || maximum_seconds < minimum_seconds {
+        return Err(crate::MojoError::InvalidInput);
+    }
+    let seconds = existing_remaining
+        .saturating_mul(2)
+        .clamp(minimum_seconds, maximum_seconds);
     Ok(ProfileBackoffPlan {
-        seconds: output[0],
-        until: output[1],
+        seconds,
+        until: now.saturating_add(seconds),
     })
 }
 
@@ -443,21 +338,33 @@ pub fn profile_backoff_sort_key(
     retry_until: Option<i64>,
     now: i64,
 ) -> Result<(usize, i64, i64, i64), crate::MojoError> {
-    let output = runtime_health_scalar::<4, 4>(
-        RUNTIME_HEALTH_SCALAR_BACKOFF_SORT_KEY,
-        [
-            circuit_until.unwrap_or(i64::MIN),
-            transport_until.unwrap_or(i64::MIN),
-            retry_until.unwrap_or(i64::MIN),
-            now,
-        ],
-    )?;
-    Ok((
-        usize::try_from(output[0]).map_err(|_| crate::MojoError::InvalidOutput)?,
-        output[1],
-        output[2],
-        output[3],
-    ))
+    // The sorting contract uses only nonnegative deadlines.
+    let active = |until: &i64| *until > now && *until >= 0;
+    Ok(
+        match (
+            circuit_until.filter(active),
+            transport_until.filter(active),
+            retry_until.filter(active),
+        ) {
+            (None, None, None) => (0, 0, 0, 0),
+            (Some(circuit), None, None) => (1, circuit, 0, 0),
+            (None, Some(transport), None) => (2, transport, 0, 0),
+            (None, None, Some(retry)) => (3, retry, 0, 0),
+            (Some(circuit), Some(transport), None) => {
+                (4, circuit.min(transport), circuit.max(transport), 0)
+            }
+            (Some(circuit), None, Some(retry)) => (5, circuit.min(retry), circuit.max(retry), 0),
+            (None, Some(transport), Some(retry)) => {
+                (6, transport.min(retry), transport.max(retry), 0)
+            }
+            (Some(circuit), Some(transport), Some(retry)) => (
+                7,
+                circuit.min(transport).min(retry),
+                circuit.max(transport).max(retry),
+                retry,
+            ),
+        },
+    )
 }
 
 fn circuit_duration(

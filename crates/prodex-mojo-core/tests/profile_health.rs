@@ -2,10 +2,10 @@
 
 use prodex_mojo_core::runtime::{
     ProfileBackoffMergeAction, ProfileHealthScoreInput, ProfileRecoveryCandidate,
-    RUNTIME_PROFILE_SCHEDULE_MAX_COUNT, profile_backoff_merge_action,
+    RUNTIME_PROFILE_SCHEDULE_MAX_COUNT, profile_backoff_merge_action, profile_backoff_sort_key,
     profile_backoff_update_should_retain, profile_circuit_half_open_seconds,
     profile_circuit_open_seconds, profile_health_coupling_score, profile_health_sort_key_batch,
-    profile_recovery_plan_batch, profile_score_should_retain,
+    profile_recovery_plan_batch, profile_score_should_replace, profile_score_should_retain,
 };
 
 #[test]
@@ -35,8 +35,6 @@ fn reopen_circuit_saturates_at_the_legacy_exponent_boundary() {
 
 #[test]
 fn health_retention_and_half_open_timing_saturate_signed_extremes() {
-    const { assert!(prodex_mojo_core::MOJO_REQUIRED) };
-
     assert!(profile_score_should_retain(true, i64::MIN, i64::MIN, i64::MAX).unwrap());
     assert!(profile_backoff_update_should_retain(true, i64::MIN, i64::MIN, i64::MAX).unwrap());
     assert_eq!(
@@ -113,6 +111,34 @@ fn profile_health_coupling_saturates_before_halving() {
     assert_eq!(
         profile_health_coupling_score(u32::MAX, 100, u32::MAX, 100, 100, 2, 4),
         Ok(u32::MAX / 2),
+    );
+}
+
+#[test]
+fn profile_score_merge_keeps_a_clear_at_the_same_timestamp() {
+    assert_eq!(
+        profile_score_should_replace(Some((4, 10)), (0, 10)),
+        Ok(true)
+    );
+    assert_eq!(
+        profile_score_should_replace(Some((0, 10)), (4, 10)),
+        Ok(false)
+    );
+    assert_eq!(
+        profile_score_should_replace(Some((0, 10)), (4, 11)),
+        Ok(true)
+    );
+}
+
+#[test]
+fn backoff_sort_key_uses_active_nonnegative_deadlines() {
+    assert_eq!(
+        profile_backoff_sort_key(Some(-1), Some(0), Some(4), -2),
+        Ok((6, 0, 4, 0)),
+    );
+    assert_eq!(
+        profile_backoff_sort_key(Some(10), Some(11), Some(20), 10),
+        Ok((6, 11, 20, 0)),
     );
 }
 
