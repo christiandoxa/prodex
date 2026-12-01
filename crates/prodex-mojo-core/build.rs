@@ -415,7 +415,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/context_command_output_search.mojo");
         sources.push("../../mojo/prodex_core/runtime_health.mojo");
         sources.push("../../mojo/prodex_core/continuation_status.mojo");
-        sources.push("../../mojo/prodex_core/compatibility_surface.mojo");
         sources.push("../../mojo/prodex_core/status_resource.mojo");
     }
     if env::var_os("CARGO_FEATURE_MOJO_RICH").is_some()

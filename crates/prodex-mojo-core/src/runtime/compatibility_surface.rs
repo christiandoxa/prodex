@@ -1,49 +1,53 @@
 use crate::MojoError;
 
-const COMPATIBILITY_SURFACE_ABI_VERSION: i64 = 1;
-const COMPATIBILITY_SURFACE_MAX_TOOL_LABELS: usize = 1_024;
+const MAX_TOOL_LABELS: usize = 1_024;
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct CompatibilityStringView {
-    ptr: u64,
-    len: u64,
+const ROUTE_RESPONSES: i64 = 0;
+const ROUTE_COMPACT: i64 = 1;
+const ROUTE_CHAT_COMPLETIONS: i64 = 2;
+const ROUTE_STANDARD: i64 = 3;
+
+const FAMILY_UNKNOWN: i64 = 0;
+const FAMILY_CODEX: i64 = 1;
+const FAMILY_OPENAI_COMPATIBLE: i64 = 2;
+
+const CLIENT_UNKNOWN: i64 = 0;
+const CLIENT_CODEX_SUBAGENT: i64 = 1;
+const CLIENT_CODEX_CLI: i64 = 2;
+const CLIENT_CHAT_COMPLETIONS: i64 = 3;
+const CLIENT_RESPONSES: i64 = 4;
+
+const TOOLS: i64 = 1;
+const WEB: i64 = 2;
+const MCP: i64 = 4;
+const COMPUTER: i64 = 8;
+const SHELL: i64 = 16;
+const APPROVAL: i64 = 32;
+
+fn contains_ascii(value: &str, needle: &str) -> bool {
+    value
+        .as_bytes()
+        .windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
-const _: () = {
-    assert!(std::mem::size_of::<CompatibilityStringView>() == 16);
-    assert!(std::mem::align_of::<CompatibilityStringView>() == 8);
-};
-
-unsafe extern "C" {
-    fn prodex_runtime_compatibility_text_v1(
-        abi_version: i64,
-        operation: i64,
-        flags: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_runtime_compatibility_surface_plan_v1(
-        abi_version: i64,
-        route_kind: i64,
-        transport_websocket: i64,
-        codex_headers: i64,
-        subagent_header: i64,
-        internal_origin: i64,
-        explicit_stream: i64,
-        previous_response_present: i64,
-        turn_state_present: i64,
-        session_present: i64,
-        tools_present: i64,
-        user_agent_address: u64,
-        user_agent_length: i64,
-        tool_views_address: u64,
-        tool_count: i64,
-        output_address: u64,
-    ) -> i64;
+fn tool_flags(tool_labels: &[&str], tools_present: i64) -> i64 {
+    let mut flags = tools_present;
+    for label in tool_labels {
+        for (bit, keyword) in [
+            (WEB, "web"),
+            (MCP, "mcp"),
+            (COMPUTER, "computer"),
+            (SHELL, "shell"),
+            (SHELL, "bash"),
+            (APPROVAL, "approval"),
+        ] {
+            if flags & bit == 0 && contains_ascii(label, keyword) {
+                flags |= bit;
+            }
+        }
+    }
+    flags
 }
 
 pub fn compatibility_surface_plan(
@@ -51,113 +55,147 @@ pub fn compatibility_surface_plan(
     user_agent: &str,
     tool_labels: &[&str],
 ) -> Result<[i64; 7], MojoError> {
-    if tool_labels.len() > COMPATIBILITY_SURFACE_MAX_TOOL_LABELS {
+    let [
+        route,
+        websocket,
+        codex_headers,
+        subagent,
+        origin,
+        stream,
+        previous_response,
+        turn_state,
+        session,
+        tools_present,
+    ] = facts;
+    if !(ROUTE_RESPONSES..=ROUTE_STANDARD).contains(&route)
+        || !(-1..=1).contains(&stream)
+        || [
+            websocket,
+            codex_headers,
+            subagent,
+            origin,
+            previous_response,
+            turn_state,
+            session,
+            tools_present,
+        ]
+        .into_iter()
+        .any(|value| !matches!(value, 0 | 1))
+        || tool_labels.len() > MAX_TOOL_LABELS
+    {
         return Err(MojoError::InvalidInput);
     }
-    let tool_views = tool_labels
-        .iter()
-        .map(|value| CompatibilityStringView {
-            ptr: value.as_ptr() as usize as u64,
-            len: value.len() as u64,
-        })
-        .collect::<Vec<_>>();
-    let mut output = [0_i64; 7];
-    let status = unsafe {
-        prodex_runtime_compatibility_surface_plan_v1(
-            COMPATIBILITY_SURFACE_ABI_VERSION,
-            facts[0],
-            facts[1],
-            facts[2],
-            facts[3],
-            facts[4],
-            facts[5],
-            facts[6],
-            facts[7],
-            facts[8],
-            facts[9],
-            user_agent.as_ptr() as usize as u64,
-            i64::try_from(user_agent.len()).map_err(|_| MojoError::InvalidInput)?,
-            tool_views.as_ptr() as usize as u64,
-            i64::try_from(tool_views.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
+    let is_codex = websocket == 1 || codex_headers == 1 || contains_ascii(user_agent, "codex");
+    let (family, client) = if is_codex {
+        (
+            FAMILY_CODEX,
+            if subagent == 1 {
+                CLIENT_CODEX_SUBAGENT
+            } else {
+                CLIENT_CODEX_CLI
+            },
         )
+    } else {
+        match route {
+            ROUTE_CHAT_COMPLETIONS => (FAMILY_OPENAI_COMPATIBLE, CLIENT_CHAT_COMPLETIONS),
+            ROUTE_STANDARD => (FAMILY_UNKNOWN, CLIENT_UNKNOWN),
+            _ => (FAMILY_OPENAI_COMPATIBLE, CLIENT_RESPONSES),
+        }
     };
-    match status {
-        0 => Ok(output),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    let streaming = route != ROUTE_COMPACT
+        && (websocket == 1 || stream == 1 || (route == ROUTE_RESPONSES && stream != 0));
+    let continuation = previous_response | (turn_state << 1) | (session << 2);
+    let unknown_client = family == FAMILY_UNKNOWN;
+    let missing_turn_state = websocket == 1 && previous_response == 1 && turn_state == 0;
+    let warnings = i64::from(unknown_client) | (i64::from(missing_turn_state) << 1);
+    Ok([
+        family,
+        client,
+        i64::from(streaming),
+        tool_flags(tool_labels, tools_present),
+        continuation,
+        warnings,
+        origin,
+    ])
 }
 
-#[repr(i64)]
-#[derive(Clone, Copy)]
-enum CompatibilityTextOperation {
-    Tools = 0,
-    Continuation = 1,
-    LogSafe = 2,
-    UserAgent = 3,
+fn output_buffer(capacity: usize) -> Result<String, MojoError> {
+    let mut output = String::new();
+    output
+        .try_reserve_exact(capacity)
+        .map_err(|_| MojoError::Capacity)?;
+    Ok(output)
 }
 
-fn compatibility_text(
-    operation: CompatibilityTextOperation,
-    flags: i64,
-    value: &str,
-) -> Result<String, MojoError> {
-    // Fixed label vocabulary is shorter than 128 bytes, while both text
-    // transforms never expand an input scalar into more than its byte length.
-    let capacity = value.len().checked_add(128).ok_or(MojoError::Capacity)?;
-    let mut output = vec![0_u8; capacity];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_runtime_compatibility_text_v1(
-            COMPATIBILITY_SURFACE_ABI_VERSION,
-            operation as i64,
-            flags,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(capacity).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
+fn render_labels(flags: i64, labels: &[(i64, &str)]) -> Result<String, MojoError> {
+    let mask = labels.iter().fold(0, |mask, (bit, _)| mask | bit);
+    if flags & !mask != 0 {
+        return Err(MojoError::InvalidInput);
     }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
+    let mut output = output_buffer(64)?;
+    for &(bit, label) in labels {
+        if flags & bit != 0 {
+            if !output.is_empty() {
+                output.push('+');
+            }
+            output.push_str(label);
+        }
     }
-    String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
+    if output.is_empty() {
+        output.push_str("none");
+    }
+    Ok(output)
 }
 
-/// Mojo owns the ordered tool-surface labels, plus signs and empty marker.
+/// Render the ordered tool labels for compatibility logging.
 pub fn compatibility_tool_surface(flags: i64) -> Result<String, MojoError> {
-    compatibility_text(CompatibilityTextOperation::Tools, flags, "")
-}
-
-/// Mojo owns the ordered continuation labels and their empty representation.
-pub fn compatibility_continuation_surface(flags: i64) -> Result<String, MojoError> {
-    compatibility_text(CompatibilityTextOperation::Continuation, flags, "")
-}
-
-/// Mojo replaces each unsafe Unicode scalar with a single underscore; Rust
-/// retains only log I/O and the fail-closed, UTF-8-checked ABI transport.
-pub fn compatibility_log_safe_value(value: &str) -> Result<String, MojoError> {
-    compatibility_text(CompatibilityTextOperation::LogSafe, 0, value)
-}
-
-/// Use the same compiled Unicode whitespace owner for the visible user agent.
-pub fn compatibility_user_agent_display(value: Option<&str>) -> Result<String, MojoError> {
-    compatibility_text(
-        CompatibilityTextOperation::UserAgent,
-        0,
-        value.unwrap_or(""),
+    render_labels(
+        flags,
+        &[
+            (APPROVAL, "approval"),
+            (COMPUTER, "computer"),
+            (MCP, "mcp"),
+            (SHELL, "shell"),
+            (TOOLS, "tools"),
+            (WEB, "web"),
+        ],
     )
+}
+
+/// Render the ordered continuation labels for compatibility logging.
+pub fn compatibility_continuation_surface(flags: i64) -> Result<String, MojoError> {
+    render_labels(
+        flags,
+        &[(1, "previous_response"), (4, "session"), (2, "turn_state")],
+    )
+}
+
+/// Replace each unsafe Unicode scalar in a diagnostic value with one underscore.
+pub fn compatibility_log_safe_value(value: &str) -> Result<String, MojoError> {
+    let mut output = output_buffer(value.len().max(1))?;
+    if value.is_empty() {
+        output.push('-');
+    } else {
+        output.extend(value.chars().map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | '/' | ':') {
+                ch
+            } else {
+                '_'
+            }
+        }));
+    }
+    Ok(output)
+}
+
+/// Trim a user-agent value for diagnostics.
+pub fn compatibility_user_agent_display(value: Option<&str>) -> Result<String, MojoError> {
+    let value = value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("-");
+    let mut output = output_buffer(value.len())?;
+    output.push_str(value);
+    Ok(output)
 }
 
 #[cfg(test)]
@@ -165,7 +203,7 @@ mod diagnostic_text_tests {
     use super::*;
 
     #[test]
-    fn compiled_compatibility_field_rendering_preserves_order_and_unicode() {
+    fn compatibility_field_rendering_preserves_order_and_unicode() {
         for (flags, expected) in [
             (0, "none"),
             (1, "tools"),
@@ -222,88 +260,30 @@ mod diagnostic_text_tests {
     }
 
     #[test]
-    fn compiled_compatibility_text_abi_rejects_malformed_values_before_writes() {
-        let valid = b"hello";
-        let input = valid.as_ptr() as usize as u64;
-        let mut output = [42_u8; 128];
-        let mut written = 34_i64;
-        let out = output.as_mut_ptr() as usize as u64;
-        let w = (&mut written as *mut i64) as usize as u64;
-        let invalid_utf8 = [0xff_u8];
-        unsafe {
+    fn compatibility_rejects_invalid_tags_and_bounds() {
+        for index in 0..10 {
+            let mut facts = [0; 10];
+            facts[index] = 4;
             assert_eq!(
-                prodex_runtime_compatibility_text_v1(2, 0, 0, input, 5, out, 128, w),
-                4
-            );
-            assert_eq!(
-                prodex_runtime_compatibility_text_v1(1, -1, 0, input, 5, out, 128, w),
-                1
-            );
-            assert_eq!(
-                prodex_runtime_compatibility_text_v1(1, 0, 64, input, 5, out, 128, w),
-                1
-            );
-            assert_eq!(
-                prodex_runtime_compatibility_text_v1(1, 1, 8, input, 5, out, 128, w),
-                1
-            );
-            assert_eq!(
-                prodex_runtime_compatibility_text_v1(1, 2, 1, input, 5, out, 128, w),
-                1
-            );
-            assert_eq!(
-                prodex_runtime_compatibility_text_v1(1, 2, 0, input, -1, out, 128, w),
-                1
-            );
-            assert_eq!(
-                prodex_runtime_compatibility_text_v1(1, 2, 0, 0, 5, out, 128, w),
-                1
-            );
-            assert_eq!(
-                prodex_runtime_compatibility_text_v1(1, 2, 0, input, 5, 0, 128, w),
-                1
-            );
-            assert_eq!(
-                prodex_runtime_compatibility_text_v1(1, 2, 0, input, 5, out, 128, 0),
-                1
-            );
-            assert_eq!(
-                prodex_runtime_compatibility_text_v1(
-                    1,
-                    2,
-                    0,
-                    invalid_utf8.as_ptr() as usize as u64,
-                    1,
-                    out,
-                    128,
-                    w
-                ),
-                1
+                compatibility_surface_plan(facts, "", &[]),
+                Err(MojoError::InvalidInput)
             );
         }
-        assert_eq!(output, [42; 128]);
-        assert_eq!(written, 34);
-    }
-
-    #[test]
-    fn compiled_compatibility_text_abi_bounded_output_fails_explicitly() {
-        let input = "🌐foo";
-        let mut output = [0_u8; 1];
-        let mut written = 98_i64;
         assert_eq!(
-            unsafe {
-                prodex_runtime_compatibility_text_v1(
-                    1,
-                    2,
-                    0,
-                    input.as_ptr() as usize as u64,
-                    input.len() as i64,
-                    output.as_mut_ptr() as usize as u64,
-                    1,
-                    (&mut written as *mut i64) as usize as u64,
-                )
-            },
-            3
+            compatibility_surface_plan([0; 10], "", &["web"; 1025]),
+            Err(MojoError::InvalidInput)
         );
+        for flags in [-1, 64, i64::MAX] {
+            assert_eq!(
+                compatibility_tool_surface(flags),
+                Err(MojoError::InvalidInput)
+            );
+        }
+        for flags in [-1, 8, i64::MAX] {
+            assert_eq!(
+                compatibility_continuation_surface(flags),
+                Err(MojoError::InvalidInput)
+            );
+        }
     }
 }
