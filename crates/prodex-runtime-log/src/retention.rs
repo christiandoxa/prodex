@@ -240,7 +240,7 @@ pub(super) fn write_log_line(
     let live_result = inner
         .live
         .append(requested_path, line)
-        .map_err(|_| io::Error::other("Mojo live-log record bounding failed"));
+        .map_err(|_| io::Error::other("live-log record bounding failed"));
     if !inner.policy.record_to_disk {
         return live_result;
     }

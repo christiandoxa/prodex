@@ -1,5 +1,4 @@
-use prodex_mojo_core::json::{JsonKind, JsonNode};
-use prodex_mojo_core::{MojoError, live_log_record as mojo_live_log_record};
+use serde_json::{Map, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -9,6 +8,10 @@ pub const DEFAULT_RUNTIME_LIVE_LOG_MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_LIVE_LOG_TOTAL_ENTRIES: usize = 2048;
 const MAX_LIVE_LOG_TOTAL_BYTES: usize = 8 * 1024 * 1024;
 const MAX_LIVE_LOG_PATHS: usize = 64;
+const MAX_LIVE_LOG_RECORD_BYTES: usize = 128 * 1024;
+const MAX_LIVE_LOG_STRING_BYTES: usize = 8 * 1024;
+const PLAIN_TEXT_PREFIX_RESERVE_BYTES: usize = 32;
+const TRUNCATION_MARKER: &str = " …[truncated]";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeLiveLogEntry {
@@ -45,7 +48,7 @@ pub(super) struct RuntimeLiveLogStore {
 }
 
 impl RuntimeLiveLogStore {
-    pub(super) fn append(&self, path: &Path, line: &str) -> Result<(), MojoError> {
+    pub(super) fn append(&self, path: &Path, line: &str) -> serde_json::Result<()> {
         let mut state = self
             .state
             .lock()
@@ -133,113 +136,61 @@ impl RuntimeLiveLogStore {
     }
 }
 
-fn bounded_live_log_line(line: &str) -> Result<String, MojoError> {
-    if !mojo_live_log_record::record_exceeds_bound(line.len())? {
-        return Ok(line.to_string());
+fn bounded_live_log_line(line: &str) -> serde_json::Result<String> {
+    if line.len() <= MAX_LIVE_LOG_RECORD_BYTES {
+        return Ok(line.to_owned());
     }
     if let Some(json_line) = bounded_live_log_json(line)? {
         return Ok(json_line);
     }
-    mojo_live_log_record::truncate_plain_text(line)
+    let prefix_end =
+        line.ceil_char_boundary(MAX_LIVE_LOG_RECORD_BYTES - PLAIN_TEXT_PREFIX_RESERVE_BYTES);
+    Ok(format!("{}{TRUNCATION_MARKER}\n", &line[..prefix_end]))
 }
 
-// Serde remains the wire parser. Acquire only structural links, borrowed
-// strings/keys and canonical Number lexemes; Mojo owns all JSON iteration,
-// UTF-8 clipping, escape rules and serialization.
-fn live_log_borrowed_tree<'a>(
-    value: &'a serde_json::Value,
-) -> Result<(Vec<JsonNode<'a>>, String), MojoError> {
-    let mut pending = vec![(value, None::<usize>, "")];
-    let mut nodes: Vec<JsonNode<'a>> = Vec::new();
-    let mut last_child: Vec<Option<usize>> = Vec::new();
-    let mut raw = String::new();
-    while let Some((value, parent, key)) = pending.pop() {
-        let index = nodes.len();
-        let kind = match value {
-            serde_json::Value::Null => JsonKind::Null,
-            serde_json::Value::Bool(false) => JsonKind::False,
-            serde_json::Value::Bool(true) => JsonKind::True,
-            serde_json::Value::Number(_) => JsonKind::Number,
-            serde_json::Value::String(_) => JsonKind::String,
-            serde_json::Value::Array(_) => JsonKind::Array,
-            serde_json::Value::Object(_) => JsonKind::Object,
-        };
-        let raw_start = raw.len();
-        if let serde_json::Value::Number(number) = value {
-            raw.push_str(&number.to_string());
-        }
-        nodes.push(JsonNode {
-            kind,
-            first_child: None,
-            next_sibling: None,
-            parent,
-            key,
-            text: value.as_str().unwrap_or_default(),
-            raw_start,
-            raw_length: raw.len() - raw_start,
-        });
-        last_child.push(None);
-        link_live_log_child(&mut nodes, &mut last_child, parent, index);
+fn live_log_clipped_value(value: &mut Value) -> serde_json::Result<String> {
+    let mut pending = vec![&mut *value];
+    while let Some(value) = pending.pop() {
         match value {
-            serde_json::Value::Array(children) => {
-                for child in children.iter().rev() {
-                    pending.push((child, Some(index), ""));
-                }
+            Value::String(text) if text.len() > MAX_LIVE_LOG_STRING_BYTES => {
+                text.truncate(text.ceil_char_boundary(MAX_LIVE_LOG_STRING_BYTES));
+                text.push_str(TRUNCATION_MARKER);
             }
-            serde_json::Value::Object(children) => {
-                for (key, child) in children.iter().rev() {
-                    pending.push((child, Some(index), key.as_str()));
-                }
-            }
+            Value::Array(children) => pending.extend(children.iter_mut()),
+            Value::Object(children) => pending.extend(children.values_mut()),
             _ => {}
         }
     }
-    Ok((nodes, raw))
+    serde_json::to_string(value)
 }
 
-fn link_live_log_child(
-    nodes: &mut [JsonNode<'_>],
-    last_child: &mut [Option<usize>],
-    parent: Option<usize>,
-    index: usize,
-) {
-    if let Some(parent) = parent {
-        if let Some(previous) = last_child[parent] {
-            nodes[previous].next_sibling = Some(index);
-        } else {
-            nodes[parent].first_child = Some(index);
-        }
-        last_child[parent] = Some(index);
-    }
-}
-
-fn live_log_clipped_value(value: &serde_json::Value) -> Result<String, MojoError> {
-    let (nodes, raw) = live_log_borrowed_tree(value)?;
-    mojo_live_log_record::clipped_json_projection(&nodes, &raw)
-}
-
-fn bounded_live_log_json(line: &str) -> Result<Option<String>, MojoError> {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim_end()) else {
+fn bounded_live_log_json(line: &str) -> serde_json::Result<Option<String>> {
+    let Ok(mut value) = serde_json::from_str::<Value>(line.trim_end()) else {
         return Ok(None);
     };
-    let serialized = live_log_clipped_value(&value)?;
-    let plan = mojo_live_log_record::json_plan(serialized.len())?;
-    if !plan.compact_metadata {
-        return Ok(Some(format!("{serialized}\n")));
+    let mut serialized = live_log_clipped_value(&mut value)?;
+    if serialized.len() > MAX_LIVE_LOG_RECORD_BYTES {
+        let mut fields = match value {
+            Value::Object(fields) => fields,
+            _ => Map::new(),
+        };
+        let mut compact = Map::new();
+        if let Some(event) = fields.remove("event") {
+            compact.insert("event".to_owned(), event);
+        }
+        compact.insert(
+            "message".to_owned(),
+            Value::String("[live log record truncated]".to_owned()),
+        );
+        for key in ["pid", "timestamp"] {
+            if let Some(value) = fields.remove(key) {
+                compact.insert(key.to_owned(), value);
+            }
+        }
+        serialized = serde_json::to_string(&compact)?;
     }
-    // Compact metadata comes from the original Serde values, clipped by the
-    // same compiled Mojo serializer. The host does not reimplement clipping.
-    let event = value.get("event").map(live_log_clipped_value).transpose()?;
-    let pid = value.get("pid").map(live_log_clipped_value).transpose()?;
-    let timestamp = value
-        .get("timestamp")
-        .map(live_log_clipped_value)
-        .transpose()?;
-    Ok(Some(mojo_live_log_record::compact_json_metadata(
-        event.as_deref(),
-        pid.as_deref(),
-        timestamp.as_deref(),
-    )?))
+    serialized.push('\n');
+    Ok(Some(serialized))
 }
 
 #[cfg(test)]
@@ -493,21 +444,21 @@ mod tests {
     }
 
     #[test]
-    fn compiled_live_log_json_tree_preserves_serde_canonical_scalars_keys_and_arrays() {
-        let value = serde_json::json!({
+    fn live_log_json_tree_preserves_serde_canonical_scalars_keys_and_arrays() {
+        let mut value = serde_json::json!({
             "a\n\"雪": ["text\t\r\n\0\"", null, true, false, -9223372036854775808_i64],
             "z": [18446744073709551615_u64, 1.25, 0, {"quote\\key":"東京"}],
             "empty": {},
             "other": [],
         });
-        let projected = live_log_clipped_value(&value).unwrap();
+        let projected = live_log_clipped_value(&mut value).unwrap();
         let expected = serde_json::to_string(&value).unwrap();
         assert_eq!(projected, expected);
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&projected).unwrap(),
             value
         );
-        for scalar in [
+        for mut scalar in [
             serde_json::Value::Null,
             serde_json::json!(true),
             serde_json::json!(0),
@@ -518,23 +469,23 @@ mod tests {
             serde_json::json!({}),
         ] {
             assert_eq!(
-                live_log_clipped_value(&scalar),
-                Ok(serde_json::to_string(&scalar).unwrap()),
+                live_log_clipped_value(&mut scalar).unwrap(),
+                serde_json::to_string(&scalar).unwrap(),
                 "{scalar:?}"
             );
         }
     }
 
     #[test]
-    fn compiled_live_log_json_tree_clips_utf8_without_truncating_json_keys() {
+    fn live_log_json_tree_clips_utf8_without_truncating_json_keys() {
         let oversized = format!("{}é{}", "x".repeat(8191), "y".repeat(130_000));
         let long_key = format!("very-large-key-{}", "a".repeat(10_000));
-        let value = serde_json::json!({
+        let mut value = serde_json::json!({
             long_key.clone(): {
                 "nested": ["another", {"payload": oversized, "flag": true}],
             },
         });
-        let clipped = live_log_clipped_value(&value).unwrap();
+        let clipped = live_log_clipped_value(&mut value).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&clipped).unwrap();
         assert!(parsed.get(&long_key).is_some(), "keys must not be clipped");
         assert_eq!(
@@ -609,7 +560,23 @@ mod tests {
     }
 
     #[test]
-    fn compiled_live_log_compact_json_preserves_canonical_order_escapes_and_missing_metadata() {
+    fn compact_live_log_keeps_clipped_selected_values_and_exact_metadata_order() {
+        let large_key = "x".repeat(128 * 1024);
+        let input = serde_json::json!({
+            large_key: true,
+            "event": { "detail": "雪".repeat(3_000) },
+            "pid": 0,
+            "timestamp": null,
+        });
+        let expected = format!(
+            "{{\"event\":{{\"detail\":\"{} …[truncated]\"}},\"message\":\"[live log record truncated]\",\"pid\":0,\"timestamp\":null}}\n",
+            "雪".repeat(2_731),
+        );
+        assert_eq!(bounded_live_log_line(&input.to_string()).unwrap(), expected);
+    }
+
+    #[test]
+    fn live_log_compact_json_preserves_canonical_order_escapes_and_missing_metadata() {
         let mut value = serde_json::Map::new();
         value.insert("event".to_string(), serde_json::json!("RUN\n雪"));
         value.insert("pid".to_string(), serde_json::json!(0));
