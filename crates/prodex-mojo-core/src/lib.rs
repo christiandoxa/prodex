@@ -23,7 +23,7 @@ pub enum MojoError {
 }
 
 /// Decode status codes for ABIs where code 2 reports capacity exhaustion.
-#[cfg(any(feature = "mojo-rich", all(test, feature = "mojo-runtime")))]
+#[cfg(feature = "mojo-runtime")]
 fn abi_status(code: i64) -> Result<(), MojoError> {
     match code {
         0 => Ok(()),
