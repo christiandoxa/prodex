@@ -32,6 +32,7 @@ impl JsonOutput {
         if value.len() > self.capacity - self.bytes.len() {
             return Err(Capacity);
         }
+        self.bytes.try_reserve(value.len()).map_err(|_| Capacity)?;
         self.bytes.extend_from_slice(value);
         Ok(())
     }

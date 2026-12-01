@@ -178,17 +178,6 @@ fn optional_index(value: Option<usize>, count: usize) -> Result<i64, MojoError> 
     }
 }
 #[cfg(feature = "mojo-rich")]
-pub(crate) fn status(code: i64) -> Result<(), MojoError> {
-    match code {
-        0 => Ok(()),
-        1 | 2 => Err(MojoError::InvalidInput),
-        3 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-#[cfg(feature = "mojo-rich")]
 pub(crate) fn ffi_nodes(nodes: &[JsonNode<'_>], raw: &str) -> Result<Vec<NodeFfi>, MojoError> {
     if nodes.is_empty() || nodes.len() > i64::MAX as usize / 80 {
         return Err(MojoError::InvalidInput);
@@ -227,96 +216,6 @@ pub struct SessionReportMetadataPlan {
     pub updated_at: Option<(usize, usize)>,
     pub parent_thread_id: Option<(usize, usize)>,
     pub model_provider: Option<(usize, usize)>,
-}
-
-#[cfg(feature = "mojo-rich")]
-pub(crate) type JsonKernel =
-    unsafe extern "C" fn(i64, i64, i64, u64, i64, u64, i64, u64, i64, i64, u64, i64, u64) -> i64;
-
-// Scratch units are 16-byte, eight-byte-aligned storage owned by the host.
-#[cfg(feature = "mojo-rich")]
-pub(crate) fn transform_json_with_scratch(
-    nodes: &[JsonNode<'_>],
-    raw: &str,
-    operation: i64,
-    flag: bool,
-    kernel: JsonKernel,
-    units_per_node: usize,
-) -> Result<Option<Vec<u8>>, MojoError> {
-    if units_per_node == 0 {
-        return Err(MojoError::InvalidInput);
-    }
-    let input = ffi_nodes(nodes, raw)?;
-    let scratch_count = nodes
-        .len()
-        .checked_mul(units_per_node)
-        .ok_or(MojoError::InvalidInput)?;
-    signed(scratch_count)?;
-    let mut scratch = Vec::new();
-    scratch
-        .try_reserve_exact(scratch_count)
-        .map_err(|_| MojoError::Capacity)?;
-    scratch.resize(scratch_count, StringView::default());
-    transform_json_with_views(&input, raw, operation, flag, kernel, &mut scratch)
-}
-
-#[cfg(feature = "mojo-rich")]
-fn transform_json_with_views(
-    input: &[NodeFfi],
-    raw: &str,
-    operation: i64,
-    flag: bool,
-    kernel: JsonKernel,
-    scratch: &mut [StringView],
-) -> Result<Option<Vec<u8>>, MojoError> {
-    let mut metadata = [-1_i64; 2];
-    let mut invoke = |output: Option<&mut [u8]>| -> Result<(bool, usize), MojoError> {
-        let (measuring, address, capacity) = match output {
-            Some(output) => (0, output.as_mut_ptr() as u64, signed(output.len())?),
-            None => (1, 0, 0),
-        };
-        // SAFETY: all pointer/length pairs refer to immutable input or distinct
-        // caller-owned output/scratch/meta allocations for the synchronous call.
-        // The kernel validates indices and parent relationships before traversal.
-        status(unsafe {
-            kernel(
-                1,
-                operation,
-                i64::from(flag),
-                input.as_ptr() as u64,
-                signed(input.len())?,
-                raw.as_ptr() as u64,
-                signed(raw.len())?,
-                scratch.as_mut_ptr() as u64,
-                signed(scratch.len())?,
-                measuring,
-                address,
-                capacity,
-                metadata.as_mut_ptr() as u64,
-            )
-        })?;
-        let present = match metadata[0] {
-            0 => false,
-            1 => true,
-            _ => return Err(MojoError::InvalidOutput),
-        };
-        let length = usize::try_from(metadata[1]).map_err(|_| MojoError::InvalidOutput)?;
-        Ok((present, length))
-    };
-    let (present, required) = invoke(None)?;
-    if !present {
-        return Ok(None);
-    }
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(required)
-        .map_err(|_| MojoError::Capacity)?;
-    output.resize(required, 0);
-    if invoke(Some(&mut output))? != (true, required) {
-        return Err(MojoError::InvalidOutput);
-    }
-    std::str::from_utf8(&output).map_err(|_| MojoError::InvalidOutput)?;
-    Ok(Some(output))
 }
 
 #[cfg(test)]

@@ -15,13 +15,15 @@ use super::{
     content::write_text_or_empty,
     history::nonblank_string,
     raw_projection::{append_members, exact_object},
+    request::ProviderReasoning,
 };
 
-struct RequestFields<'a> {
-    model: Option<&'a str>,
-    user_id: Option<&'a str>,
-    instructions: Option<&'a str>,
-    json_object: bool,
+pub(super) struct RequestFields<'a> {
+    pub(super) model: Option<&'a str>,
+    pub(super) user_id: Option<&'a str>,
+    pub(super) instructions: Option<&'a str>,
+    pub(super) json_object: bool,
+    pub(super) reasoning: Option<ProviderReasoning>,
 }
 
 fn model_name(model: &str) -> &str {
@@ -164,7 +166,7 @@ fn write_tool_choice(output: &mut JsonOutput, choice: &str) -> Result<(), MojoEr
     Ok(())
 }
 
-fn write_request(
+pub(super) fn write_request(
     output: &mut JsonOutput,
     root: &str,
     fields: RequestFields<'_>,
@@ -232,7 +234,9 @@ fn write_request(
     if let Some(tools) = tools.filter(|tools| tools.starts_with('[')) {
         write_tools(output, tools)?;
     }
-    if let Some(choice) = tool_choice {
+    if let Some(choice) = tool_choice
+        && !matches!(fields.reasoning, Some(ProviderReasoning::Enabled(_)))
+    {
         write_tool_choice(output, choice)?;
     }
     append_members(
@@ -259,6 +263,10 @@ fn write_request(
         output.append(br#","user_id":"#)?;
         output.quoted(user_id)?;
     }
+    if let Some(reasoning) = fields.reasoning {
+        output.append(b",")?;
+        reasoning.write_fields(output)?;
+    }
     if fields.json_object {
         output.append(br#","response_format":{"type":"json_object"}"#)?;
     }
@@ -277,6 +285,7 @@ pub(super) fn write_common_request(
             user_id: input.content,
             instructions: input.reasoning_content,
             json_object: input.sequence_number == 1,
+            reasoning: None,
         },
     )
 }

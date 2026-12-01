@@ -1,5 +1,5 @@
 #[path = "request_shape.rs"]
-mod request_shape;
+pub(super) mod request_shape;
 #[path = "request_tools.rs"]
 mod request_tools;
 #[path = "simple_request.rs"]

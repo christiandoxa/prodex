@@ -62,38 +62,66 @@ pub(super) fn write_primitive_fields(
     )
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ProviderReasoning {
+    Enabled(&'static str),
+    Disabled,
+}
+
+impl ProviderReasoning {
+    pub(super) fn write_fields(self, output: &mut JsonOutput) -> Result<(), MojoError> {
+        match self {
+            Self::Enabled(effort) => {
+                output.append(br#""thinking":{"type":"enabled"},"reasoning_effort":"#)?;
+                output.quoted(effort)
+            }
+            Self::Disabled => output.append(br#""thinking":{"type":"disabled"}"#),
+        }
+    }
+}
+
+pub(super) struct ReasoningParameters {
+    compatibility: &'static str,
+    pub(super) provider: ProviderReasoning,
+}
+
+pub(super) fn reasoning_parameters(requested: &str) -> Option<ReasoningParameters> {
+    use ProviderReasoning::{Disabled, Enabled};
+
+    let requested = requested.trim();
+    [
+        ("xhigh", "high", Enabled("max")),
+        ("max", "high", Enabled("max")),
+        ("high", "high", Enabled("high")),
+        ("medium", "medium", Enabled("high")),
+        ("low", "low", Enabled("low")),
+        ("minimal", "minimal", Disabled),
+        ("none", "none", Disabled),
+    ]
+    .into_iter()
+    .find_map(|(name, compatibility, provider)| {
+        name.eq_ignore_ascii_case(requested)
+            .then_some(ReasoningParameters {
+                compatibility,
+                provider,
+            })
+    })
+}
+
 pub(super) fn write_reasoning_parameters(
     output: &mut JsonOutput,
     input: DeepSeekKernelInput<'_>,
 ) -> Result<(), MojoError> {
-    let requested = input
+    let parameters = input
         .reasoning_content
-        .ok_or(MojoError::InvalidInput)?
-        .trim();
-    let (compatibility, effort) = [
-        ("xhigh", "high", Some("max")),
-        ("max", "high", Some("max")),
-        ("high", "high", Some("high")),
-        ("medium", "medium", Some("high")),
-        ("low", "low", Some("low")),
-        ("minimal", "minimal", None),
-        ("none", "none", None),
-    ]
-    .into_iter()
-    .find_map(|(name, compatibility, effort)| {
-        name.eq_ignore_ascii_case(requested)
-            .then_some((compatibility, effort))
-    })
-    .ok_or(MojoError::InvalidInput)?;
-
+        .and_then(reasoning_parameters)
+        .ok_or(MojoError::InvalidInput)?;
+    output.append(b"{")?;
     if input.stream {
-        output.append(br#"{"reasoning_effort":"#)?;
-        output.quoted(compatibility)?;
-    } else if let Some(effort) = effort {
-        output.append(br#"{"thinking":{"type":"enabled"},"reasoning_effort":"#)?;
-        output.quoted(effort)?;
+        output.append(br#""reasoning_effort":"#)?;
+        output.quoted(parameters.compatibility)?;
     } else {
-        return output.append(br#"{"thinking":{"type":"disabled"}}"#);
+        parameters.provider.write_fields(output)?;
     }
     output.append(b"}")
 }
@@ -109,16 +137,21 @@ pub(super) fn write_response_format(
     output.append(br#"{"type":"json_object"}"#)
 }
 
+pub(super) fn validated_user_id(value: &str) -> Option<&str> {
+    let id = value.trim();
+    (id.len() <= 512
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
+    .then_some(id)
+}
+
 pub(super) fn write_user_id(
     output: &mut JsonOutput,
     input: DeepSeekKernelInput<'_>,
 ) -> Result<(), MojoError> {
-    let id = input.input.ok_or(MojoError::InvalidInput)?.trim();
-    if id.len() <= 512
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-    {
+    let id = input.input.ok_or(MojoError::InvalidInput)?;
+    if let Some(id) = validated_user_id(id) {
         output.quoted(id)
     } else {
         output.append(b"null")

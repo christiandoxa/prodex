@@ -11,7 +11,7 @@ use super::{
     DeepSeekRequestPolicyOperation, DeepSeekRequestPolicyPlan, request_tools, simple_request,
 };
 
-pub(super) type ShapeIssue<'a> = (i64, Option<&'a str>);
+pub(in crate::rich::deepseek) type ShapeIssue<'a> = (i64, Option<&'a str>);
 
 fn tag_only(tag: i64) -> ShapeIssue<'static> {
     (tag, None)
@@ -378,7 +378,7 @@ fn stop_shape(root: &str) -> Result<i64, MojoError> {
     })
 }
 
-fn request_params(root: &str) -> Result<i64, MojoError> {
+pub(in crate::rich::deepseek) fn request_params(root: &str) -> Result<i64, MojoError> {
     let primitive = primitive_core(root);
     if primitive != 0 {
         return Ok(primitive);
@@ -391,7 +391,7 @@ fn request_params(root: &str) -> Result<i64, MojoError> {
     Ok(if stop == 0 { 0 } else { stop + 9 })
 }
 
-fn reasoning_shape(root: &str) -> Result<ShapeIssue<'_>, MojoError> {
+pub(in crate::rich::deepseek) fn reasoning_shape(root: &str) -> Result<ShapeIssue<'_>, MojoError> {
     let [reasoning, top_effort] = last_members(root, ["reasoning", "reasoning_effort"]);
     if let Some(reasoning) = reasoning {
         if !reasoning.starts_with('{') {

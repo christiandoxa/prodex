@@ -20,10 +20,6 @@ from rich_types import (
     ProdexRichSlice,
     ProdexRichStringView,
 )
-# DeepSeek shares the rich ABI while keeping its provider wire semantics isolated.
-from deepseek import (
-    deepseek_responses_request_v1,
-)
 # Kiro shares the rich ABI while keeping ACP transport and session behavior in Rust.
 from kiro import (
     kiro_anthropic_response_rewrite_v1,
@@ -84,39 +80,6 @@ def prodex_mojo_rich_abi_layout(
     output[unsafe_offset=28] = UInt64(size_of[ProdexRichCatalogPlanResult]())
     output[unsafe_offset=29] = UInt64(align_of[ProdexRichCatalogPlanResult]())
     return 0
-
-
-@export("prodex_mojo_deepseek_responses_request_v1")
-def prodex_mojo_deepseek_responses_request_export_v1(
-    abi: Int64,
-    operation: Int64,
-    flag: Int64,
-    nodes_address: UInt64,
-    nodes_count: Int64,
-    raw_address: UInt64,
-    raw_length: Int64,
-    scratch_address: UInt64,
-    scratch_count: Int64,
-    measuring: Int64,
-    output_address: UInt64,
-    capacity: Int64,
-    metadata_address: UInt64,
-) abi("C") -> Int64:
-    return deepseek_responses_request_v1(
-        abi,
-        operation,
-        flag,
-        nodes_address,
-        nodes_count,
-        raw_address,
-        raw_length,
-        scratch_address,
-        scratch_count,
-        measuring,
-        output_address,
-        capacity,
-        metadata_address,
-    )
 
 
 @export("prodex_mojo_kiro_kernel_v1")

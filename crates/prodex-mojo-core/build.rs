@@ -372,7 +372,6 @@ fn selected_sources() -> Vec<&'static str> {
     {
         sources.push("../../mojo/prodex_core/smart_context_normalization.mojo");
         sources.push("../../mojo/prodex_core/rich_abi.mojo");
-        sources.push("../../mojo/prodex_core/deepseek.mojo");
         sources.push("../../mojo/prodex_core/rich_fallback.mojo");
     }
     if env::var_os("CARGO_FEATURE_MOJO_ROUTING").is_some()
