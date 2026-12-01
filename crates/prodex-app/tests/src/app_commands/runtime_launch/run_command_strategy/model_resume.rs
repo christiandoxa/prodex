@@ -1,56 +1,34 @@
 use super::*;
+use crate::profile_local_config::{
+    PRODEX_OPENAI_COMPAT_PROVIDER_ID, write_profile_openai_compatible_base_url,
+};
+use crate::test_support::TestTempDir;
 
 #[test]
-fn run_strategy_projects_automatic_model_preferences_for_in_app_resume() {
-    let root = temp_dir("run-in-app-resume-model-preference");
-    let _env = TestEnvVarGuard::set("PRODEX_HOME", root.to_str().unwrap());
-    let shared_codex_home = root.join("shared-codex-home");
-    let _shared_env = TestEnvVarGuard::set(
-        "PRODEX_SHARED_CODEX_HOME",
-        shared_codex_home.to_str().unwrap(),
-    );
-    let paths = AppPaths::discover().unwrap();
+fn run_strategy_projects_profile_compatibility_provider_for_in_app_resume() {
+    let temp = TestTempDir::new("in-app-resume-profile-provider");
+    let root = temp.path();
     let profile_home = root.join("profile-home");
     fs::create_dir_all(&profile_home).unwrap();
     fs::write(
         profile_home.join("config.toml"),
-        "model_provider = \"openai\"\n",
+        "model = 'gpt-6.2-sol'\nmodel_reasoning_effort = 'high'\n",
     )
     .unwrap();
-    write_runtime_launch_auth(
-        secret_store::auth_json_path(&profile_home),
-        r#"{"tokens":{"access_token":"profile-token"}}"#,
-    )
-    .unwrap();
-    let scope = model_preference_scope(&profile_home, &[]).unwrap();
-    let child = ChildProcessPlan::new("codex".into(), profile_home.clone());
-    let mut sync = ModelPreferenceSync::start_with_scope(&paths, &child, scope).unwrap();
-    fs::write(
-        profile_home.join("config.toml"),
-        concat!(
-            "model_provider = \"openai\"\n",
-            "model = \"remembered-model\"\n",
-            "model_reasoning_effort = \"max\"\n"
-        ),
-    )
-    .unwrap();
-    assert!(sync.finish().is_none());
-    write_state(
-        &root,
-        AppState {
-            active_profile: Some("main".to_string()),
-            profiles: BTreeMap::from([(
-                "main".to_string(),
-                ProfileEntry {
-                    codex_home: profile_home,
-                    managed: false,
-                    email: None,
-                    provider: ProfileProvider::Openai,
-                },
-            )]),
-            ..AppState::default()
+    let base_url = "http://127.0.0.1:9/v1";
+    write_profile_openai_compatible_base_url(&profile_home, Some(base_url)).unwrap();
+    let prepared = PreparedRuntimeLaunch {
+        paths: AppPaths {
+            root: root.to_path_buf(),
+            state_file: root.join("state.json"),
+            managed_profiles_root: root.join("profiles"),
+            shared_codex_root: root.join("shared"),
+            legacy_shared_codex_root: root.join("legacy-shared"),
         },
-    );
+        codex_home: profile_home,
+        managed: false,
+        runtime_proxy: None,
+    };
 
     let mut strategy = RunCommandStrategy::new(RunArgs {
         profile: Some("main".to_string()),
@@ -66,11 +44,8 @@ fn run_strategy_projects_automatic_model_preferences_for_in_app_resume() {
         codex_args: Vec::new(),
     })
     .unwrap();
-    let prepared = prepare_runtime_launch(strategy.runtime_request()).unwrap();
-    let plan = strategy
-        .build_plan(&prepared, prepared.runtime_proxy.as_ref())
-        .unwrap();
-    assert_eq!(strategy.recovery_model.as_deref(), Some("remembered-model"));
+    let plan = strategy.build_plan(&prepared, None).unwrap();
+    assert_eq!(strategy.recovery_model.as_deref(), Some("gpt-6.2-sol"));
 
     for key in ["model", "model_provider", "model_reasoning_effort"] {
         assert!(
@@ -82,14 +57,26 @@ fn run_strategy_projects_automatic_model_preferences_for_in_app_resume() {
         toml::from_str(&fs::read_to_string(plan.child.codex_home.join("config.toml")).unwrap())
             .unwrap();
     assert_eq!(
+        config.get("model_provider").and_then(toml::Value::as_str),
+        Some(PRODEX_OPENAI_COMPAT_PROVIDER_ID)
+    );
+    assert_eq!(
         config.get("model").and_then(toml::Value::as_str),
-        Some("remembered-model")
+        Some("gpt-6.2-sol")
     );
     assert_eq!(
         config
             .get("model_reasoning_effort")
             .and_then(toml::Value::as_str),
-        Some("max")
+        Some("high")
+    );
+    assert_eq!(
+        codex_cli_config_override_value(
+            &plan.child.args,
+            &format!("model_providers.{PRODEX_OPENAI_COMPAT_PROVIDER_ID}.base_url")
+        )
+        .as_deref(),
+        Some(base_url)
     );
 }
 
@@ -106,8 +93,8 @@ fn runtime_launch_parses_model_context_window_override() {
 
 #[test]
 fn runtime_launch_reads_profile_v2_model_context_window_overlay() {
-    let root = temp_dir("profile-v2-context-window");
-    fs::create_dir_all(&root).unwrap();
+    let temp = TestTempDir::new("profile-v2-context-window");
+    let root = temp.path();
     fs::write(root.join("config.toml"), "model_context_window = 8192\n").unwrap();
     fs::write(
         root.join("local.config.toml"),
@@ -116,19 +103,19 @@ fn runtime_launch_reads_profile_v2_model_context_window_overlay() {
     .unwrap();
 
     assert!(
-        codex_profile_v2_config_path(&root, "local")
+        codex_profile_v2_config_path(root, "local")
             .unwrap()
             .exists()
     );
     assert_eq!(
-        runtime_launch_config_model_context_window_tokens(&root),
+        runtime_launch_config_model_context_window_tokens(root),
         Some(8192)
     );
     let local_context =
-        runtime_launch_config_model_context_window_tokens_with_profile_v2(&root, Some("local"))
+        runtime_launch_config_model_context_window_tokens_with_profile_v2(root, Some("local"))
             .unwrap();
     let fallback_context =
-        runtime_launch_config_model_context_window_tokens_with_profile_v2(&root, Some("missing"))
+        runtime_launch_config_model_context_window_tokens_with_profile_v2(root, Some("missing"))
             .unwrap();
     assert_eq!(local_context, Some(65_536));
     assert_eq!(fallback_context, Some(8192));

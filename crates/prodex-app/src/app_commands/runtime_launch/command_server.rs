@@ -125,3 +125,7 @@ fn prepare_codex_command_server_runtime_launch(
     }
     .build_with_terminal_output(false)
 }
+
+#[cfg(test)]
+#[path = "../../../tests/src/app_commands/runtime_launch/routes.rs"]
+mod tests;
