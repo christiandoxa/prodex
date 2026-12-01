@@ -20,8 +20,8 @@ use prodex_mojo_core::rich::{
     RUNTIME_DOCTOR_REPORT_FIELD_PATH, RUNTIME_DOCTOR_REPORT_FIELD_PROVIDER,
     RUNTIME_DOCTOR_REPORT_FIELD_QUOTA_SHAPE, RUNTIME_DOCTOR_REPORT_FIELD_RUNTIME_ROUTE,
     RUNTIME_DOCTOR_REPORT_MODE_INSTALL_ONLY, RUNTIME_DOCTOR_REPORT_MODE_RUNTIME_JSON,
-    RuntimeDoctorReportPlan, RuntimeDoctorReportPlanInput, runtime_doctor_configuration_status,
-    runtime_doctor_profile_provider_kind, runtime_doctor_report_plan,
+    RuntimeDoctorReportPlan, RuntimeDoctorReportPlanInput, runtime_doctor_profile_provider_kind,
+    runtime_doctor_report_plan,
 };
 use render::{doctor_quota_error_summary, print_doctor_output};
 
@@ -357,6 +357,10 @@ fn mojo_core_json_value() -> serde_json::Value {
     })
 }
 
+fn runtime_doctor_configuration_status(error: Option<&str>) -> String {
+    error.map_or_else(|| "Valid".to_owned(), |error| format!("Invalid: {error}"))
+}
+
 fn render_human_doctor(context: DoctorContext<'_>) -> Result<()> {
     let DoctorContext {
         args,
@@ -419,9 +423,7 @@ fn render_human_doctor(context: DoctorContext<'_>) -> Result<()> {
         ),
         (
             "Runtime configuration".to_string(),
-            runtime_doctor_configuration_status(runtime_config_error).map_err(|error| {
-                anyhow::anyhow!("runtime doctor configuration status failed: {error:?}")
-            })?,
+            runtime_doctor_configuration_status(runtime_config_error),
         ),
         (
             "Runtime proxy contract".to_string(),
@@ -771,10 +773,10 @@ mod install_only_tests {
 
     #[test]
     fn human_doctor_surfaces_invalid_runtime_configuration() {
-        assert_eq!(runtime_doctor_configuration_status(None).unwrap(), "Valid");
+        assert_eq!(runtime_doctor_configuration_status(None), "Valid");
+        assert_eq!(runtime_doctor_configuration_status(Some("")), "Invalid: ");
         assert_eq!(
-            runtime_doctor_configuration_status(Some("worker count must be greater than zero"))
-                .unwrap(),
+            runtime_doctor_configuration_status(Some("worker count must be greater than zero")),
             "Invalid: worker count must be greater than zero"
         );
     }

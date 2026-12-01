@@ -1,13 +1,11 @@
 use std::collections::BTreeMap;
 
 use crate::{RuntimeDoctorRequestTimelineEvent, RuntimeDoctorSummary};
-use prodex_mojo_core::rich::{
-    RUNTIME_DOCTOR_RENDER_REQUEST_TIMELINE_DETAIL, RuntimeDoctorRenderInput,
-};
+
+use super::log_line::runtime_doctor_truncate_text;
 
 const RUNTIME_DOCTOR_REQUEST_TIMELINE_MAX_EVENTS: usize = 12;
 
-// ABI slots stay aligned with the field labels owned by the Mojo renderer.
 const RUNTIME_DOCTOR_REQUEST_TIMELINE_DETAIL_FIELDS: [&str; 16] = [
     "profile",
     "route",
@@ -56,14 +54,21 @@ fn runtime_doctor_request_timeline_phase(marker: &str) -> Option<&'static str> {
 }
 
 pub(super) fn runtime_doctor_request_timeline_detail(fields: &BTreeMap<String, String>) -> String {
-    let values = RUNTIME_DOCTOR_REQUEST_TIMELINE_DETAIL_FIELDS
-        .map(|key| fields.get(key).map(String::as_str));
-    prodex_mojo_core::rich::runtime_doctor_render(RuntimeDoctorRenderInput {
-        operation: RUNTIME_DOCTOR_RENDER_REQUEST_TIMELINE_DETAIL,
-        detail: 0,
-        values: &values,
-    })
-    .expect("Mojo runtime-doctor timeline detail renderer returned invalid output")
+    let mut detail = String::new();
+    for (index, (key, value)) in RUNTIME_DOCTOR_REQUEST_TIMELINE_DETAIL_FIELDS
+        .into_iter()
+        .filter_map(|key| fields.get(key).map(|value| (key, value)))
+        .take(5)
+        .enumerate()
+    {
+        if index != 0 {
+            detail.push(' ');
+        }
+        detail.push_str(key);
+        detail.push('=');
+        detail.push_str(&runtime_doctor_truncate_text(value, 48, "..."));
+    }
+    detail
 }
 
 pub(super) fn runtime_doctor_record_request_timeline_event(
@@ -259,6 +264,16 @@ mod timeline_detail_tests {
                 "profile=東京 route={}... reason=timeout status=429 code=ignored",
                 "🧭".repeat(45)
             )
+        );
+
+        let exact_route = "🧭".repeat(48);
+        let fields = BTreeMap::from([
+            ("profile".to_owned(), String::new()),
+            ("route".to_owned(), exact_route.clone()),
+        ]);
+        assert_eq!(
+            runtime_doctor_request_timeline_detail(&fields),
+            format!("profile= route={exact_route}"),
         );
     }
 }

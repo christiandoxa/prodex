@@ -3,16 +3,7 @@ use super::{
 };
 
 pub const RUNTIME_DOCTOR_RENDER_ABI_VERSION: i64 = 1;
-/// Mojo renderer operation for request-timeline detail fields.
-pub const RUNTIME_DOCTOR_RENDER_REQUEST_TIMELINE_DETAIL: i64 = 22;
-/// Mojo renderer operation for the bounded last-marker log line.
-pub const RUNTIME_DOCTOR_RENDER_LAST_MARKER_LINE_TRUNCATION: i64 = 23;
-/// Mojo renderer operation for compact chain-event summaries.
-pub const RUNTIME_DOCTOR_RENDER_CHAIN_EVENT_SUMMARY: i64 = 24;
-/// Mojo renderer operation for doctor configuration status.
-pub const RUNTIME_DOCTOR_RENDER_CONFIGURATION_STATUS: i64 = 25;
-/// Mojo renderer operation for the latest human-readable selection decision.
-pub const RUNTIME_DOCTOR_RENDER_SELECTION_LATEST_DECISION: i64 = 26;
+const RUNTIME_DOCTOR_RENDER_MAX_OPERATION: i64 = 21;
 const RUNTIME_DOCTOR_RENDER_VALUE_COUNT: usize = 16;
 
 pub struct RuntimeDoctorRenderInput<'a> {
@@ -43,7 +34,7 @@ unsafe extern "C" {
 
 pub fn runtime_doctor_render(input: RuntimeDoctorRenderInput<'_>) -> Result<String, MojoError> {
     ensure_rich_abi()?;
-    if !(0..=RUNTIME_DOCTOR_RENDER_SELECTION_LATEST_DECISION).contains(&input.operation)
+    if !(0..=RUNTIME_DOCTOR_RENDER_MAX_OPERATION).contains(&input.operation)
         || !(0..=799).contains(&input.detail)
         || input.values.len() > RUNTIME_DOCTOR_RENDER_VALUE_COUNT
         || input
@@ -98,38 +89,6 @@ pub fn runtime_doctor_render(input: RuntimeDoctorRenderInput<'_>) -> Result<Stri
     String::from_utf8(output).map_err(|_| MojoError::InvalidOutput)
 }
 
-/// Render the redaction-safe human status for runtime configuration parsing.
-pub fn runtime_doctor_configuration_status(error: Option<&str>) -> Result<String, MojoError> {
-    runtime_doctor_render(RuntimeDoctorRenderInput {
-        operation: RUNTIME_DOCTOR_RENDER_CONFIGURATION_STATUS,
-        detail: 0,
-        values: &[error],
-    })
-}
-
-#[cfg(test)]
-mod selection_latest_render_tests {
-    use super::*;
-
-    #[test]
-    fn mojo_selection_latest_decision_renders_marker_and_optional_details() {
-        let render = |marker: &str, detail: Option<&str>| {
-            runtime_doctor_render(RuntimeDoctorRenderInput {
-                operation: RUNTIME_DOCTOR_RENDER_SELECTION_LATEST_DECISION,
-                detail: 0,
-                values: &[Some(marker), detail],
-            })
-            .unwrap()
-        };
-        assert_eq!(render("selection_pick", None), "selection_pick");
-        assert_eq!(render("selection_pick", Some("")), "selection_pick");
-        assert_eq!(
-            render("selection_skip_affinity", Some("profile=東京 reason=🧭")),
-            "selection_skip_affinity profile=東京 reason=🧭"
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,96 +104,6 @@ mod tests {
             })
             .unwrap(),
             "Refresh credentials for profile 配置 with `prodex login --profile 配置` and retry route responses; latest recovery error: expired."
-        );
-    }
-
-    #[test]
-    fn configuration_status_uses_mojo_precedence() {
-        assert_eq!(runtime_doctor_configuration_status(None).unwrap(), "Valid");
-        assert_eq!(
-            runtime_doctor_configuration_status(Some("worker count must be greater than zero"))
-                .unwrap(),
-            "Invalid: worker count must be greater than zero"
-        );
-    }
-
-    #[test]
-    fn timeline_detail_preserves_order_caps_fields_and_truncates_unicode() {
-        let route = "🧭".repeat(49);
-        assert_eq!(
-            runtime_doctor_render(RuntimeDoctorRenderInput {
-                operation: RUNTIME_DOCTOR_RENDER_REQUEST_TIMELINE_DETAIL,
-                detail: 0,
-                values: &[
-                    Some("東京"),
-                    Some(&route),
-                    None,
-                    Some("timeout"),
-                    Some("429"),
-                    Some("ignored"),
-                ],
-            })
-            .unwrap(),
-            format!(
-                "profile=東京 route={}... reason=timeout status=429 code=ignored",
-                "🧭".repeat(45)
-            )
-        );
-        assert_eq!(
-            runtime_doctor_render(RuntimeDoctorRenderInput {
-                operation: RUNTIME_DOCTOR_RENDER_REQUEST_TIMELINE_DETAIL,
-                detail: 0,
-                values: &[Some("profile"), Some(&"🧭".repeat(48))],
-            })
-            .unwrap(),
-            format!("profile=profile route={}", "🧭".repeat(48))
-        );
-    }
-
-    #[test]
-    fn chain_event_summary_preserves_field_order_and_omits_absent_values() {
-        assert_eq!(
-            runtime_doctor_render(RuntimeDoctorRenderInput {
-                operation: RUNTIME_DOCTOR_RENDER_CHAIN_EVENT_SUMMARY,
-                detail: 0,
-                values: &[
-                    Some("chain_retried_owner"),
-                    Some("quota"),
-                    Some("alpha"),
-                    Some("http"),
-                    None,
-                    Some("42"),
-                    None,
-                    Some("retry"),
-                    Some("rotation"),
-                ],
-            })
-            .unwrap(),
-            "chain_retried_owner reason=quota profile=alpha transport=http websocket_session=42 event=retry via=rotation"
-        );
-    }
-
-    #[test]
-    fn last_marker_line_preserves_160_unicode_scalars_and_truncates_at_boundary() {
-        let at_limit = "🧭".repeat(160);
-        let over_limit = "🧭".repeat(161);
-        assert_eq!(
-            runtime_doctor_render(RuntimeDoctorRenderInput {
-                operation: RUNTIME_DOCTOR_RENDER_LAST_MARKER_LINE_TRUNCATION,
-                detail: 0,
-                values: &[Some(&at_limit)],
-            })
-            .unwrap(),
-            at_limit
-        );
-        assert_eq!(
-            runtime_doctor_render(RuntimeDoctorRenderInput {
-                operation: RUNTIME_DOCTOR_RENDER_LAST_MARKER_LINE_TRUNCATION,
-                detail: 0,
-                values: &[Some(&over_limit)],
-            })
-            .unwrap(),
-            format!("{}…", "🧭".repeat(159))
         );
     }
 

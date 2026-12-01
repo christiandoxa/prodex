@@ -147,7 +147,8 @@ pub(super) fn runtime_doctor_chain_event_summary(
     marker: &str,
     fields: &BTreeMap<String, String>,
 ) -> String {
-    let keys = [
+    let mut summary = marker.to_owned();
+    for key in [
         "reason",
         "profile",
         "transport",
@@ -156,44 +157,38 @@ pub(super) fn runtime_doctor_chain_event_summary(
         "previous_response_id",
         "event",
         "via",
-    ];
-    let redacted = keys.map(|key| {
-        fields
-            .get(key)
-            .map(|value| runtime_proxy_redact_log_field_value(key, value))
-    });
-    prodex_mojo_core::rich::runtime_doctor_render(
-        prodex_mojo_core::rich::RuntimeDoctorRenderInput {
-            operation: prodex_mojo_core::rich::RUNTIME_DOCTOR_RENDER_CHAIN_EVENT_SUMMARY,
-            detail: 0,
-            values: &[
-                Some(marker),
-                redacted[0].as_deref(),
-                redacted[1].as_deref(),
-                redacted[2].as_deref(),
-                redacted[3].as_deref(),
-                redacted[4].as_deref(),
-                redacted[5].as_deref(),
-                redacted[6].as_deref(),
-                redacted[7].as_deref(),
-            ],
-        },
-    )
-    .expect("Mojo runtime-doctor chain-event renderer returned invalid output")
+    ] {
+        if let Some(value) = fields.get(key) {
+            summary.push(' ');
+            summary.push_str(key);
+            summary.push('=');
+            summary.push_str(&runtime_proxy_redact_log_field_value(key, value));
+        }
+    }
+    summary
 }
 
 #[cfg(feature = "runtime-log-mojo")]
 pub(super) fn runtime_doctor_truncate_line(line: &str) -> String {
     let redacted = runtime_proxy_redact_log_text(line);
-    let trimmed = redacted.trim();
-    prodex_mojo_core::rich::runtime_doctor_render(
-        prodex_mojo_core::rich::RuntimeDoctorRenderInput {
-            operation: prodex_mojo_core::rich::RUNTIME_DOCTOR_RENDER_LAST_MARKER_LINE_TRUNCATION,
-            detail: 0,
-            values: &[Some(trimmed)],
-        },
-    )
-    .expect("Mojo runtime-doctor last-marker renderer returned invalid output")
+    runtime_doctor_truncate_text(redacted.trim(), 160, "…").into_owned()
+}
+
+#[cfg(feature = "runtime-log-mojo")]
+pub(super) fn runtime_doctor_truncate_text<'a>(
+    text: &'a str,
+    limit: usize,
+    suffix: &str,
+) -> Cow<'a, str> {
+    // Count the suffix inside the Unicode scalar limit.
+    let suffix_chars = suffix.chars().count();
+    let Some((prefix_end, _)) = text.char_indices().nth(limit.saturating_sub(suffix_chars)) else {
+        return Cow::Borrowed(text);
+    };
+    if text[prefix_end..].chars().nth(suffix_chars).is_none() {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(format!("{}{suffix}", &text[..prefix_end]))
 }
 
 #[cfg(all(test, feature = "runtime-log-mojo"))]
@@ -218,16 +213,37 @@ mod expected_message_parser_output {
 }
 
 #[cfg(all(test, feature = "runtime-log-mojo"))]
-mod expected_last_marker_line_output {
-    use super::runtime_doctor_truncate_line;
+mod rendered_log_tests {
+    use super::*;
 
     #[test]
-    fn last_marker_line_trims_before_mojo_unicode_truncation() {
-        let line = format!("  {}  ", "🧭".repeat(161));
+    fn last_marker_line_trims_before_bounding_unicode() {
+        let exact = "🧭".repeat(160);
+        assert_eq!(runtime_doctor_truncate_line(&format!("  {exact}  ")), exact);
 
+        let line = format!("  {}  ", "🧭".repeat(161));
         assert_eq!(
             runtime_doctor_truncate_line(&line),
             format!("{}…", "🧭".repeat(159))
+        );
+    }
+
+    #[test]
+    fn chain_event_summary_preserves_order_and_redacts_values() {
+        let fields = BTreeMap::from([
+            ("previous_response_id".to_owned(), "resp-test".to_owned()),
+            (
+                "reason".to_owned(),
+                "Bearer synthetic-test-token".to_owned(),
+            ),
+            ("profile".to_owned(), "東京".to_owned()),
+            ("via".to_owned(), String::new()),
+            ("ignored".to_owned(), "other".to_owned()),
+        ]);
+        let summary = runtime_doctor_chain_event_summary("chain_retried_owner", &fields);
+        assert_eq!(
+            summary,
+            "chain_retried_owner reason=Bearer <redacted> profile=東京 previous_response_id=resp-test via=",
         );
     }
 }
