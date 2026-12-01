@@ -1,83 +1,115 @@
-//! Iterate the original slices of a structurally scanned JSON fragment.
+//! Iterate the original ranges of a structurally scanned JSON fragment.
+
+use std::ops::Range;
 
 use super::{scan_string, scan_value, skip_whitespace};
 use crate::MojoError;
 
 type Result<T> = std::result::Result<T, MojoError>;
+type MemberSpans = (Range<usize>, Range<usize>);
 
+#[cfg(feature = "mojo-runtime")]
 pub(crate) fn trim_start(raw: &str) -> &str {
     &raw[raw.len() - skip_whitespace(raw.as_bytes()).len()..]
 }
 
-fn value(raw: &str, depth: usize) -> Result<(&str, &str)> {
-    let raw = trim_start(raw);
-    let tail = scan_value(raw.as_bytes(), depth).ok_or(MojoError::InvalidInput)?;
-    let (value, rest) = raw.split_at(raw.len() - tail.len());
-    let rest = trim_start(rest);
+fn value_span(raw: &[u8], closing_index: usize, depth: usize) -> Result<(Range<usize>, &[u8])> {
+    let raw = skip_whitespace(raw);
+    let tail = scan_value(raw, depth).ok_or(MojoError::InvalidInput)?;
+    let span = closing_index - raw.len()..closing_index - tail.len();
+    let rest = skip_whitespace(tail);
     if rest.is_empty() {
-        return Ok((value, ""));
+        return Ok((span, rest));
     }
-    let rest = rest.strip_prefix(',').ok_or(MojoError::InvalidInput)?;
-    Ok((value, trim_start(rest)))
+    let rest = rest.strip_prefix(b",").ok_or(MojoError::InvalidInput)?;
+    Ok((span, skip_whitespace(rest)))
 }
 
-pub(crate) fn object_members(
-    raw: &str,
+pub(crate) fn object_spans(
+    raw: &[u8],
     depth: usize,
-) -> Result<impl Iterator<Item = Result<(&str, &str)>>> {
+) -> Result<impl Iterator<Item = Result<MemberSpans>>> {
     let input = raw
-        .strip_prefix('{')
-        .and_then(|raw| raw.strip_suffix('}'))
+        .strip_prefix(b"{")
+        .and_then(|raw| raw.strip_suffix(b"}"))
         .ok_or(MojoError::InvalidInput)?;
-    let mut rest = trim_start(input);
+    let closing_index = raw.len() - 1;
+    let mut rest = skip_whitespace(input);
     Ok(std::iter::from_fn(move || {
         let current = std::mem::take(&mut rest);
         if current.is_empty() {
             return None;
         }
         Some((|| {
-            let tail = scan_string(current.as_bytes()).ok_or(MojoError::InvalidInput)?;
-            let (key, after_key) = current.split_at(current.len() - tail.len());
-            let after_colon = trim_start(after_key)
-                .strip_prefix(':')
+            let tail = scan_string(current).ok_or(MojoError::InvalidInput)?;
+            let key = closing_index - current.len()..closing_index - tail.len();
+            let after_colon = skip_whitespace(tail)
+                .strip_prefix(b":")
                 .ok_or(MojoError::InvalidInput)?;
-            let (member, after_member) = value(after_colon, depth)?;
+            let (member, after_member) = value_span(after_colon, closing_index, depth)?;
             rest = after_member;
             Ok((key, member))
         })())
     }))
 }
 
-pub(crate) fn array_entries(raw: &str, depth: usize) -> Result<impl Iterator<Item = Result<&str>>> {
+pub(crate) fn array_spans(
+    raw: &[u8],
+    depth: usize,
+) -> Result<impl Iterator<Item = Result<Range<usize>>>> {
     let input = raw
-        .strip_prefix('[')
-        .and_then(|raw| raw.strip_suffix(']'))
+        .strip_prefix(b"[")
+        .and_then(|raw| raw.strip_suffix(b"]"))
         .ok_or(MojoError::InvalidInput)?;
-    let mut rest = trim_start(input);
+    let closing_index = raw.len() - 1;
+    let mut rest = skip_whitespace(input);
     Ok(std::iter::from_fn(move || {
         let current = std::mem::take(&mut rest);
         if current.is_empty() {
             return None;
         }
-        Some(value(current, depth).map(|(item, tail)| {
-            rest = tail;
-            item
-        }))
+        Some(
+            value_span(current, closing_index, depth).map(|(item, tail)| {
+                rest = tail;
+                item
+            }),
+        )
     }))
 }
 
+#[cfg(feature = "mojo-runtime")]
+pub(crate) fn object_members(
+    raw: &str,
+    depth: usize,
+) -> Result<impl Iterator<Item = Result<(&str, &str)>>> {
+    Ok(object_spans(raw.as_bytes(), depth)?
+        .map(move |spans| spans.map(|(key, member)| (&raw[key], &raw[member]))))
+}
+
+#[cfg(feature = "mojo-runtime")]
+pub(crate) fn array_entries(raw: &str, depth: usize) -> Result<impl Iterator<Item = Result<&str>>> {
+    Ok(array_spans(raw.as_bytes(), depth)?.map(move |span| span.map(|span| &raw[span])))
+}
+
+#[cfg(feature = "mojo-runtime")]
 pub(crate) fn string_body(token: &str) -> Option<&str> {
     token.strip_prefix('"')?.strip_suffix('"')
 }
 
 /// Match the original key spelling and select the last duplicate.
-pub(crate) fn last_member<'a>(object: &'a str, key: &str) -> Option<&'a str> {
+pub(crate) fn last_member_span(object: &[u8], key: &[u8]) -> Option<Range<usize>> {
     let mut selected = None;
-    for member in object_members(object, 0).ok()? {
+    for member in object_spans(object, 0).ok()? {
         let (name, value) = member.ok()?;
-        if string_body(name) == Some(key) {
+        let name = object[name].strip_prefix(b"\"")?.strip_suffix(b"\"")?;
+        if name == key {
             selected = Some(value);
         }
     }
     selected
+}
+
+#[cfg(feature = "mojo-runtime")]
+pub(crate) fn last_member<'a>(object: &'a str, key: &str) -> Option<&'a str> {
+    Some(&object[last_member_span(object.as_bytes(), key.as_bytes())?])
 }
