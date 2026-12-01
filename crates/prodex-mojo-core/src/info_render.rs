@@ -1,12 +1,8 @@
 use crate::MojoError;
 
-mod doctor;
-mod panel;
-pub use panel::{InfoPanelValueColor, info_panel_field_visible, info_panel_value_color};
 mod launch_quota;
 mod runway;
 mod status;
-pub use doctor::{InfoDoctorViewportPlan, doctor_value_color, doctor_viewport_plan};
 pub use launch_quota::{
     RuntimeLaunchBlockedSelectedProfilePlan, RuntimeLaunchNoReadyProfilesPlan,
     blocked_selected_runtime_profile_plan, no_ready_runtime_profiles_plan,

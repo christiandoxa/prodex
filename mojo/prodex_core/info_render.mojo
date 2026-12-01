@@ -40,13 +40,9 @@ comptime INFO_RENDER_STATUS_FIELDS: Int64 = 24
 comptime INFO_RENDER_STATUS_RESOURCE_METRICS: Int64 = 25
 comptime INFO_RENDER_STATUS_RESOURCE_HISTORY: Int64 = 26
 comptime INFO_RENDER_STATUS_QUOTA_GAUGE: Int64 = 27
-comptime INFO_RENDER_DOCTOR_VALUE_COLOR: Int64 = 28
-comptime INFO_RENDER_DOCTOR_VIEWPORT: Int64 = 29
 comptime INFO_RENDER_LAUNCH_NO_READY: Int64 = 32
 comptime INFO_RENDER_LAUNCH_BLOCKED: Int64 = 33
 comptime INFO_RENDER_INFO_RUNWAY: Int64 = 34
-comptime INFO_RENDER_INFO_PANEL_VALUE_COLOR: Int64 = 35
-comptime INFO_RENDER_INFO_PANEL_FIELD_VISIBLE: Int64 = 36
 comptime INFO_STATUS_HISTORY_LIMIT: Int64 = 64
 comptime INFO_STATUS_FIELD_COUNT: Int64 = 14
 
@@ -1574,157 +1570,6 @@ def info_render_runtime_quota_hint(
     )
 
 
-def info_doctor_ascii_lower(value: UInt8) -> UInt8:
-    if value >= 65 and value <= 90:
-        return value + 32
-    return value
-
-
-def info_doctor_contains(
-    view: ProdexRichStringView, needle: StringSlice, lowercase: Bool
-) -> Bool:
-    var needle_length = Int64(needle.byte_length())
-    if needle_length == 0:
-        return True
-    if view.len < UInt(needle_length):
-        return False
-    var source = rich_view_ptr(view)
-    var wanted = needle.unsafe_ptr()
-    var last_start = Int64(view.len) - needle_length
-    for start in range(last_start + 1):
-        var matches = True
-        for offset in range(needle_length):
-            var left = source[unsafe_offset=start + offset]
-            var right = wanted[unsafe_offset=offset]
-            if lowercase:
-                left = info_doctor_ascii_lower(left)
-                right = info_doctor_ascii_lower(right)
-            if left != right:
-                matches = False
-                break
-        if matches:
-            return True
-    return False
-
-
-def info_render_doctor_value_color(
-    writer: Pointer[mut=True, InfoRenderWriter, _], text_address: UInt
-) -> Bool:
-    var label = info_text(text_address, 2, 0)
-    var value = info_text(text_address, 2, 1)
-    if (
-        info_doctor_contains(value, StringSlice("error"), True)
-        or info_doctor_contains(value, StringSlice("missing"), True)
-        or info_doctor_contains(value, StringSlice("blocked"), True)
-        or info_doctor_contains(value, StringSlice("warning"), True)
-        or info_doctor_contains(value, StringSlice("orphan"), True)
-        or info_doctor_contains(value, StringSlice("critical"), True)
-        or info_doctor_contains(value, StringSlice("thin"), True)
-        or info_doctor_contains(value, StringSlice("degraded"), True)
-    ):
-        return info_put_u64(writer, UInt64(1))
-    if (
-        info_doctor_contains(value, StringSlice("ready"), True)
-        or info_doctor_contains(value, StringSlice("yes"), True)
-        or info_doctor_contains(value, StringSlice("exists"), True)
-    ):
-        return info_put_u64(writer, UInt64(2))
-    if (
-        info_doctor_contains(label, StringSlice("Runtime"), False)
-        or info_doctor_contains(label, StringSlice("Quota"), False)
-        or info_doctor_contains(label, StringSlice("Main"), False)
-    ):
-        return info_put_u64(writer, UInt64(3))
-    return info_put_u64(writer, UInt64(0))
-
-
-# Main prodex info panel status colors and optional five-hour field
-# visibility. Reuses the shared ASCII casefold substring comparator.
-def info_render_info_panel_color(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    text_address: UInt,
-) -> Bool:
-    var label = info_text(text_address, 2, 0)
-    var value = info_text(text_address, 2, 1)
-    var quota_available = (
-        label.len == UInt(StringSlice("Codex quota data").byte_length())
-        and info_doctor_contains(label, StringSlice("Codex quota data"), False)
-        and info_doctor_contains(value, StringSlice("unavailable=0"), True)
-    )
-    if (
-        info_doctor_contains(value, StringSlice("error"), True)
-        or info_doctor_contains(value, StringSlice("missing"), True)
-        or (info_doctor_contains(value, StringSlice("unavailable"), True) and not quota_available)
-        or info_doctor_contains(value, StringSlice("exhausted"), True)
-        or info_doctor_contains(value, StringSlice("critical"), True)
-        or info_doctor_contains(value, StringSlice("thin"), True)
-        or info_doctor_contains(value, StringSlice("warning"), True)
-    ):
-        return info_put_u64(writer, UInt64(1))
-    if (
-        info_doctor_contains(value, StringSlice("ready"), True)
-        or info_doctor_contains(value, StringSlice("healthy"), True)
-        or info_doctor_contains(value, StringSlice("up to date"), True)
-        or (
-            label.len == UInt(StringSlice("Active profile").byte_length())
-            and info_doctor_contains(label, StringSlice("Active profile"), False)
-        )
-        or quota_available
-    ):
-        return info_put_u64(writer, UInt64(2))
-    if (
-        info_doctor_contains(label, StringSlice("Runtime"), False)
-        or info_doctor_contains(label, StringSlice("Codex"), False)
-    ):
-        return info_put_u64(writer, UInt64(3))
-    return info_put_u64(writer, UInt64(0))
-
-
-def info_render_info_panel_visible(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    unsigned_address: UInt,
-    text_address: UInt,
-) -> Bool:
-    var label = info_text(text_address, 1, 0)
-    var five_hour_count = info_unsigned(unsigned_address, 1, 0)
-    var is_five_hour = (
-        (label.len == UInt(StringSlice("Codex 5h pool").byte_length())
-         and info_doctor_contains(label, StringSlice("Codex 5h pool"), False))
-        or (label.len == UInt(StringSlice("Codex 5h runway").byte_length())
-            and info_doctor_contains(label, StringSlice("Codex 5h runway"), False))
-    )
-    return info_put_u64(writer, UInt64(five_hour_count > 0 or not is_five_hour))
-
-
-def info_render_doctor_viewport(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    unsigned_address: UInt,
-) -> Bool:
-    var max_rows = info_unsigned(unsigned_address, 0, 0)
-    var line_count = info_unsigned(unsigned_address, 0, 1)
-    var visible = Int64(line_count)
-    var hidden: UInt64 = 0
-    var critical: Int64 = -1
-    if line_count > max_rows:
-        if max_rows == 0:
-            visible = 0
-            hidden = line_count
-        else:
-            visible = Int64(max_rows - 1)
-            hidden = line_count - UInt64(visible)
-            for index in range(visible, Int64(line_count)):
-                if info_unsigned(unsigned_address, 0, 2 + index) == 1:
-                    critical = index
-                    break
-    return (
-        info_put_i64(writer, visible)
-        and info_put_byte(writer, UInt8(44))
-        and info_put_u64(writer, hidden)
-        and info_put_byte(writer, UInt8(44))
-        and info_put_i64(writer, critical)
-    )
-
-
 @export("prodex_terminal_info_render_v1")
 def prodex_terminal_info_render_v1(
     abi_version: Int64,
@@ -1743,7 +1588,7 @@ def prodex_terminal_info_render_v1(
     if (
         abi_version != INFO_RENDER_ABI_VERSION
         or operation < INFO_RENDER_RELATIVE_DURATION
-        or operation > INFO_RENDER_INFO_PANEL_FIELD_VISIBLE
+        or operation > INFO_RENDER_INFO_RUNWAY
         or signed_count < 0
         or unsigned_count < 0
         or text_count < 0
@@ -1765,34 +1610,6 @@ def prodex_terminal_info_render_v1(
             return INFO_RENDER_INVALID
         if operation == INFO_RENDER_LAUNCH_NO_READY and text_count != 4:
             return INFO_RENDER_INVALID
-    elif operation == INFO_RENDER_DOCTOR_VALUE_COLOR:
-        if signed_count != 0 or unsigned_count != 0 or text_count != 2 or presence != 0:
-            return INFO_RENDER_INVALID
-        required_text = 2
-    elif operation == INFO_RENDER_INFO_PANEL_VALUE_COLOR:
-        if signed_count != 0 or unsigned_count != 0 or text_count != 2 or presence != 0:
-            return INFO_RENDER_INVALID
-        required_text = 2
-    elif operation == INFO_RENDER_INFO_PANEL_FIELD_VISIBLE:
-        if signed_count != 0 or unsigned_count != 1 or text_count != 1 or presence != 0:
-            return INFO_RENDER_INVALID
-        required_unsigned = 1
-        required_text = 1
-    elif operation == INFO_RENDER_DOCTOR_VIEWPORT:
-        if signed_count != 0 or text_count != 0 or presence != 0 or unsigned_count < 2:
-            return INFO_RENDER_INVALID
-        var line_count = info_unsigned(unsigned_address, unsigned_count, 1)
-        if (
-            line_count > UInt64(INT64_MAX)
-            or UInt64(unsigned_count - 2) != line_count
-        ):
-            return INFO_RENDER_INVALID
-        var index: Int64 = 2
-        while index < unsigned_count:
-            if info_unsigned(unsigned_address, unsigned_count, index) > 1:
-                return INFO_RENDER_INVALID
-            index += 1
-        required_unsigned = 2
     elif operation == INFO_RENDER_STATUS_PROFILE_FILTER:
         if signed_count != 0 or text_count != 0:
             return INFO_RENDER_INVALID
@@ -2077,16 +1894,6 @@ def prodex_terminal_info_render_v1(
     elif operation == INFO_RENDER_STATUS_QUOTA_GAUGE:
         ok = info_render_status_quota_gauge(
             Pointer(to=writer), signed_address, unsigned_address, text_address, presence
-        )
-    elif operation == INFO_RENDER_DOCTOR_VALUE_COLOR:
-        ok = info_render_doctor_value_color(Pointer(to=writer), text_address)
-    elif operation == INFO_RENDER_DOCTOR_VIEWPORT:
-        ok = info_render_doctor_viewport(Pointer(to=writer), unsigned_address)
-    elif operation == INFO_RENDER_INFO_PANEL_VALUE_COLOR:
-        ok = info_render_info_panel_color(Pointer(to=writer), text_address)
-    elif operation == INFO_RENDER_INFO_PANEL_FIELD_VISIBLE:
-        ok = info_render_info_panel_visible(
-            Pointer(to=writer), unsigned_address, text_address
         )
     elif operation == INFO_RENDER_TOKEN_USAGE:
         ok = info_render_token_usage(

@@ -210,8 +210,7 @@ pub(crate) fn handle_info(args: InfoArgs) -> Result<()> {
 }
 
 fn show_info_field(label: &str, five_hour_profiles_with_data: usize) -> bool {
-    prodex_mojo_core::info_render::info_panel_field_visible(label, five_hour_profiles_with_data)
-        .expect("compiled Mojo info panel field visibility policy failed")
+    five_hour_profiles_with_data > 0 || !matches!(label, "Codex 5h pool" | "Codex 5h runway")
 }
 
 fn print_info_panel(fields: &[(String, String)]) -> Result<()> {
@@ -297,15 +296,28 @@ fn info_panel_tui_label_width(fields: &[(String, String)]) -> usize {
 }
 
 fn info_panel_value_color(label: &str, value: &str) -> Color {
-    use prodex_mojo_core::info_render::InfoPanelValueColor;
-
-    match prodex_mojo_core::info_render::info_panel_value_color(label, value)
-        .expect("compiled Mojo info panel value color policy failed")
+    let lower = value.to_ascii_lowercase();
+    let quota_available = label == "Codex quota data" && lower.contains("unavailable=0");
+    if lower.contains("error")
+        || lower.contains("missing")
+        || (lower.contains("unavailable") && !quota_available)
+        || lower.contains("exhausted")
+        || lower.contains("critical")
+        || lower.contains("thin")
+        || lower.contains("warning")
     {
-        InfoPanelValueColor::Reset => Color::Reset,
-        InfoPanelValueColor::Red => Color::Red,
-        InfoPanelValueColor::Green => Color::Green,
-        InfoPanelValueColor::Cyan => Color::Cyan,
+        Color::Red
+    } else if lower.contains("ready")
+        || lower.contains("healthy")
+        || lower.contains("up to date")
+        || label == "Active profile"
+        || quota_available
+    {
+        Color::Green
+    } else if label.contains("Runtime") || label.contains("Codex") {
+        Color::Cyan
+    } else {
+        Color::Reset
     }
 }
 
@@ -327,39 +339,51 @@ mod tests {
 
     #[test]
     fn info_panel_value_color_highlights_status() {
-        assert_eq!(info_panel_value_color("x", "missing file"), Color::Red);
-        assert_eq!(info_panel_value_color("x", "critical load"), Color::Red);
-        assert_eq!(
-            info_panel_value_color("Active profile", "main"),
-            Color::Green
-        );
-        let quota_label = "Codex quota data";
-        assert_eq!(
-            info_panel_value_color(quota_label, "unavailable=0"),
-            Color::Green
-        );
-        assert_eq!(
-            info_panel_value_color(quota_label, "unavailable=1"),
-            Color::Red
-        );
-    }
+        use Color::{Cyan, Green, Red, Reset};
 
-    #[test]
-    fn compiled_info_panel_preserves_warnings_and_neutral_statuses() {
-        assert_eq!(
-            info_panel_value_color("Runtime limits", "unmatched"),
-            Color::Cyan
-        );
-        assert_eq!(info_panel_value_color("Info", "unmatched"), Color::Reset);
-        assert_eq!(info_panel_value_color("x", "READY but WARNING"), Color::Red);
+        for (label, value, expected) in [
+            ("x", "missing file", Red),
+            ("x", "critical load", Red),
+            ("x", "READY but WARNING", Red),
+            ("x", "healthy", Green),
+            ("x", "up to date", Green),
+            ("Active profile", "main", Green),
+            ("Codex quota data", "unavailable=0", Green),
+            ("Codex quota data", "unavailable=1", Red),
+            ("Other Codex quota data", "unavailable=0", Red),
+            ("Runtime limits", "unmatched", Cyan),
+            ("Codex config", "unmatched", Cyan),
+            ("Info", "unmatched", Reset),
+            ("Other", "状態正常", Reset),
+            ("Codex quota data", "unavailable=0 but CRITICAL", Red),
+            ("Codex quota data", "unavailable=01", Green),
+            ("codex quota data", "unavailable=0", Red),
+            ("active profile", "unmatched", Reset),
+            ("Other", "nothing", Red),
+            ("Other", "READY\0WARNING", Red),
+        ] {
+            assert_eq!(
+                info_panel_value_color(label, value),
+                expected,
+                "{label}: {value}"
+            );
+        }
     }
 
     #[test]
     fn info_panel_hides_unavailable_five_hour_fields() {
-        assert!(!show_info_field("Codex 5h pool", 0));
-        assert!(!show_info_field("Codex 5h runway", 0));
-        assert!(show_info_field("Codex weekly pool", 0));
-        assert!(show_info_field("Codex 5h pool", 1));
+        for (label, count, expected) in [
+            ("Codex 5h pool", 0, false),
+            ("Codex 5h runway", 0, false),
+            ("Codex weekly pool", 0, true),
+            ("Other Codex 5h pool", 0, true),
+            ("codex 5h pool", 0, true),
+            ("Codex 5h pool ", 0, true),
+            ("Codex 5h pool", 1, true),
+            ("Codex 5h runway", usize::MAX, true),
+        ] {
+            assert_eq!(show_info_field(label, count), expected, "{label}: {count}");
+        }
     }
 
     #[test]
