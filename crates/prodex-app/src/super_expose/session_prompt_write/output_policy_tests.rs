@@ -1,4 +1,8 @@
-use super::{OUTPUT_VERIFY_MAX_LINE_BYTES, exact_user_message_line, output_line_plan};
+use super::{
+    OUTPUT_VERIFY_MAX_LINE_BYTES, exact_user_message_line, output_event_from_transcript,
+    output_line_plan,
+};
+use crate::app_commands::TranscriptEvent;
 use prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputLineAction::{
     Malformed, Oversized, Process,
 };
@@ -130,4 +134,84 @@ fn decoded_exact_delivery_preserves_raw_line_bound_including_newline() {
     assert!(exact_user_message_line(&line, &expected).unwrap());
     line.push(b' ');
     assert!(!exact_user_message_line(&line, &expected).unwrap());
+}
+
+#[test]
+fn transcript_output_projects_only_visible_sources_with_tool_status_and_name() {
+    for (source, kind, name, status) in [
+        ("assistant", "assistant", None, None),
+        ("user", "user", None, None),
+        ("mcp", "mcp", None, None),
+        ("agent", "agent", None, None),
+        ("tool", "tool", None, None),
+        ("terminal", "terminal", None, None),
+        ("error", "error", None, None),
+        ("tool-call:", "tool", Some(""), Some("started")),
+        ("tool-call:東京", "tool", Some("東京"), Some("started")),
+        ("tool-output", "tool", None, Some("completed")),
+    ] {
+        let event = output_event_from_transcript(
+            7,
+            TranscriptEvent {
+                timestamp: "synthetic time".to_string(),
+                source: source.to_string(),
+                text: "visible".to_string(),
+            },
+        )
+        .unwrap();
+        assert_eq!(event.sequence, 7);
+        assert_eq!(event.kind, kind);
+        assert_eq!(event.name.as_deref(), name);
+        assert_eq!(event.status.as_deref(), status);
+        assert_eq!(event.text, "visible");
+    }
+    for source in [
+        "reasoning",
+        "session-context",
+        "prompt-engineering",
+        "Tool-output",
+        "",
+    ] {
+        assert!(
+            output_event_from_transcript(
+                8,
+                TranscriptEvent {
+                    timestamp: "-".to_string(),
+                    source: source.to_string(),
+                    text: "hidden".to_string(),
+                }
+            )
+            .is_none()
+        );
+    }
+}
+
+#[test]
+fn transcript_output_redacts_before_truncating_at_utf8_boundaries() {
+    let event = output_event_from_transcript(
+        1,
+        TranscriptEvent {
+            timestamp: "é".repeat(129),
+            source: format!("tool-call:{}", "🧭".repeat(257)),
+            text: format!("Bearer FAKE\n{}tail", "🧭".repeat(3_000)),
+        },
+    )
+    .unwrap();
+    assert_eq!(event.timestamp, "é".repeat(128));
+    assert_eq!(event.name, Some("🧭".repeat(256)));
+    assert!(event.text.starts_with("Bearer <redacted>\n🧭"));
+    assert!(event.text.ends_with(" …[text_truncated]"));
+    assert!(event.text.len() <= 8_192 && event.text.len() >= 8_189);
+
+    let text = "x".repeat(8_192);
+    let exact = output_event_from_transcript(
+        2,
+        TranscriptEvent {
+            timestamp: "-".to_string(),
+            source: "assistant".to_string(),
+            text: text.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(exact.text, text);
 }

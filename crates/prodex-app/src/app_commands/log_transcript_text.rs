@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 pub(super) fn transcript_visible_message_text(text: &str) -> Option<String> {
     visible_transcript_lines(text, |line| {
         line.contains("/.prodex/profiles/.prodex-overlay-") && line.contains("/attachments/")
@@ -5,8 +7,7 @@ pub(super) fn transcript_visible_message_text(text: &str) -> Option<String> {
 }
 
 pub(super) fn transcript_visible_tool_output(output: &str) -> Option<String> {
-    let output = prodex_mojo_core::log::strip_transcript_ansi_codes(output)
-        .expect("compiled-in Mojo transcript normalizer failed");
+    let output = strip_transcript_ansi_codes(output);
     let output = output.trim();
     if !output.contains('\n') && transcript_looks_binary(output, BinarySample::Document) {
         return None;
@@ -14,6 +15,43 @@ pub(super) fn transcript_visible_tool_output(output: &str) -> Option<String> {
     visible_transcript_lines(output, |line| {
         transcript_looks_binary(line, BinarySample::Line)
     })
+}
+
+fn strip_transcript_ansi_codes(input: &str) -> Cow<'_, str> {
+    if !input.contains(['\u{1b}', '\r']) {
+        return Cow::Borrowed(input);
+    }
+    let mut characters = input.chars().peekable();
+    let mut output = String::with_capacity(input.len());
+    while let Some(character) = characters.next() {
+        match character {
+            '\u{1b}' => match characters.next() {
+                Some('[') => {
+                    // A CSI ends at its first ASCII final byte.
+                    for part in characters.by_ref() {
+                        if ('@'..='~').contains(&part) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    // An OSC ends at BEL or the ESC and backslash pair.
+                    let mut previous_was_escape = false;
+                    for part in characters.by_ref() {
+                        if part == '\u{7}' || (previous_was_escape && part == '\\') {
+                            break;
+                        }
+                        previous_was_escape = part == '\u{1b}';
+                    }
+                }
+                Some(_) | None => {}
+            },
+            '\r' if characters.peek() == Some(&'\n') => {}
+            '\r' => output.push('\n'),
+            _ => output.push(character),
+        }
+    }
+    Cow::Owned(output)
 }
 
 fn visible_transcript_lines(text: &str, hide_line: impl Fn(&str) -> bool) -> Option<String> {
@@ -119,6 +157,29 @@ pub(super) fn normalize_transcript_safe_text(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ansi_normalization_preserves_utf8_escape_and_line_boundaries() {
+        for (input, expected) in [
+            ("", ""),
+            ("plain ASCII", "plain ASCII"),
+            ("\u{1b}[31mred\u{1b}[0m", "red"),
+            ("\u{1b}]0;caption\u{7}ready", "ready"),
+            ("\u{1b}]0;caption\u{1b}\\done", "done"),
+            ("x\r\ny\rz", "x\ny\nz"),
+            ("表🙂 \u{1b}🙂safe", "表🙂 safe"),
+            ("abc\u{1b}", "abc"),
+            ("\u{1b}[unfinished", "nfinished"),
+            ("\u{1b}[123", ""),
+            ("\u{1b}]unfinished", ""),
+            ("a\u{1b}[8msecret", "asecret"),
+            ("a\u{1b}]text\u{1b}\\b", "ab"),
+            ("left\u{1b}[🧭31mright", "leftright"),
+            ("left\r\u{1b}[0m\nright", "left\n\nright"),
+        ] {
+            assert_eq!(strip_transcript_ansi_codes(input), expected, "{input:?}");
+        }
+    }
 
     #[test]
     fn message_projection_preserves_blank_lines_and_bare_carriage_returns() {

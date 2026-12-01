@@ -40,18 +40,8 @@ fn follows_only_complete_token_usage_lines() {
 }
 
 #[test]
-fn transcript_tool_output_escape_normalization_is_mojo_authoritative() {
-    let source = "one\\r\\ntwo\\rthree";
-    let source = source.replace("\\r", "\r").replace("\\n", "\n");
-    assert_eq!(
-        prodex_mojo_core::log::strip_transcript_ansi_codes(&source).unwrap(),
-        "one\ntwo\nthree"
-    );
+fn transcript_tool_output_strips_terminal_escapes() {
     let tool_output = "\u{1b}[31mhello 表🙂\u{1b}[0m\n\u{1b}]2;window\u{7}ready";
-    assert_eq!(
-        prodex_mojo_core::log::strip_transcript_ansi_codes(tool_output).unwrap(),
-        "hello 表🙂\nready"
-    );
     assert_eq!(
         super::log_transcript_text::transcript_visible_tool_output(tool_output),
         Some("hello 表🙂\nready".to_string())

@@ -465,7 +465,7 @@ fn read_output_line(
         let sequence = line_start
             .saturating_mul(65_536)
             .saturating_add(visible_index as u64);
-        let output_event = output_event_from_transcript(sequence, event)?;
+        let output_event = output_event_from_transcript(sequence, event);
         let action = prodex_mojo_core::session_cli_policy::output_event_plan(
             prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputEventInput {
                 visible: output_event.is_some(),
@@ -580,60 +580,43 @@ fn output_line_plan(
 fn output_event_from_transcript(
     sequence: u64,
     event: crate::app_commands::TranscriptEvent,
-) -> std::result::Result<Option<PromptOutputEvent>, SessionPromptWriteError> {
-    let plan = prodex_mojo_core::session_cli_policy::transcript_output_plan(&event.source)
-        .map_err(|_| SessionPromptWriteError::OutputReadFailed)?;
-    if !plan.visible {
-        return Ok(None);
-    }
-    let kind = match plan.kind {
-        prodex_mojo_core::session_cli_policy::TranscriptOutputKind::Assistant => "assistant",
-        prodex_mojo_core::session_cli_policy::TranscriptOutputKind::User => "user",
-        prodex_mojo_core::session_cli_policy::TranscriptOutputKind::Tool => "tool",
-        prodex_mojo_core::session_cli_policy::TranscriptOutputKind::Other => event.source.as_str(),
-    };
-    let status = match plan.status {
-        prodex_mojo_core::session_cli_policy::TranscriptOutputStatus::None => None,
-        prodex_mojo_core::session_cli_policy::TranscriptOutputStatus::Started => Some("started"),
-        prodex_mojo_core::session_cli_policy::TranscriptOutputStatus::Completed => {
-            Some("completed")
+) -> Option<PromptOutputEvent> {
+    const MAX_TIMESTAMP_CHARS: usize = 128;
+    const MAX_NAME_CHARS: usize = 256;
+    const MAX_TEXT_BYTES: usize = 8_192;
+    const TRUNCATED: &str = " …[text_truncated]";
+
+    let (kind, name, status) = match event.source.as_str() {
+        source @ ("assistant" | "user" | "mcp" | "agent" | "tool" | "terminal" | "error") => {
+            (source, None, None)
+        }
+        "tool-output" => ("tool", None, Some("completed")),
+        source => {
+            let name = source.strip_prefix("tool-call:")?;
+            (
+                "tool",
+                Some(name.chars().take(MAX_NAME_CHARS).collect()),
+                Some("started"),
+            )
         }
     };
-    let name = plan
-        .name
-        .map(|(start, end)| {
-            let name = event
-                .source
-                .get(start..end)
-                .ok_or(SessionPromptWriteError::OutputReadFailed)?;
-            prodex_mojo_core::session_cli_policy::transcript_output_bounded(
-                name,
-                prodex_mojo_core::session_cli_policy::TranscriptOutputTextMode::Name,
-            )
-            .map(Some)
-            .map_err(|_| SessionPromptWriteError::OutputReadFailed)
-        })
-        .transpose()?
-        .flatten();
-    let timestamp = prodex_mojo_core::session_cli_policy::transcript_output_bounded(
-        &event.timestamp,
-        prodex_mojo_core::session_cli_policy::TranscriptOutputTextMode::Timestamp,
-    )
-    .map_err(|_| SessionPromptWriteError::OutputReadFailed)?;
-    let redacted = redaction::redaction_redact_secret_like_text(&event.text);
-    let text = prodex_mojo_core::session_cli_policy::transcript_output_bounded(
-        &redacted,
-        prodex_mojo_core::session_cli_policy::TranscriptOutputTextMode::Text,
-    )
-    .map_err(|_| SessionPromptWriteError::OutputReadFailed)?;
-    Ok(Some(PromptOutputEvent {
+    let mut timestamp = event.timestamp;
+    if let Some((end, _)) = timestamp.char_indices().nth(MAX_TIMESTAMP_CHARS) {
+        timestamp.truncate(end);
+    }
+    let mut text = redaction::redaction_redact_secret_like_text(&event.text);
+    if text.len() > MAX_TEXT_BYTES {
+        text.truncate(text.floor_char_boundary(MAX_TEXT_BYTES - TRUNCATED.len()));
+        text.push_str(TRUNCATED);
+    }
+    Some(PromptOutputEvent {
         sequence,
         timestamp,
         kind: kind.to_string(),
         name,
         status: status.map(str::to_string),
         text,
-    }))
+    })
 }
 
 pub(crate) fn valid_rollout_path_in_roots(
