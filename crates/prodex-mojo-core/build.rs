@@ -484,7 +484,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/gemini_response_media.mojo");
         sources.push("../../mojo/prodex_core/gemini_precommit.mojo");
         sources.push("../../mojo/prodex_core/kiro_model_catalog.mojo");
-        sources.push("../../mojo/prodex_core/copilot_model_catalog.mojo");
         sources.push("../../mojo/prodex_core/runtime_model_catalog.mojo");
         sources.push("../../mojo/prodex_core/main_catalog_projection.mojo");
         sources.push("../../mojo/prodex_core/runtime_catalog_plan.mojo");
