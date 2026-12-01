@@ -537,12 +537,21 @@ pub fn deepseek_request_issue_message(issue: i64, detail: &str) -> Result<String
 
 /// Runs one bounded DeepSeek request, response, or stream JSON builder in Mojo.
 pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
-    ensure_rich_abi()?;
+    let strict_schema = input.operation == DeepSeekKernelOperation::StrictFunctionSchema;
+    if !strict_schema {
+        ensure_rich_abi()?;
+    }
     let input_bytes = input_bytes(&input)?;
     if input_bytes > kernel_input_limit(input.operation) {
         return Err(MojoError::InvalidInput);
     }
     let capacity = kernel_output_capacity(input.operation, input_bytes)?;
+    if strict_schema {
+        return crate::deepseek_strict_schema::normalize_standalone(
+            input.input.unwrap_or_default(),
+            capacity,
+        );
+    }
     let ffi_input = DeepSeekKernelFfiInput {
         operation: operation_code(input.operation),
         sequence_number: input.sequence_number,

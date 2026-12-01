@@ -129,6 +129,9 @@ pub mod deepseek_local_rewrite;
 #[cfg(feature = "mojo-rich")]
 pub mod deepseek_stream_policy;
 #[cfg(feature = "mojo-rich")]
+#[path = "json/deepseek_strict_schema.rs"]
+mod deepseek_strict_schema;
+#[cfg(feature = "mojo-rich")]
 pub mod gemini_code_assist_policy;
 #[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]
 #[path = "provider_constraints/gemini_failure_policy.rs"]

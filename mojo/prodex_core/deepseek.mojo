@@ -87,7 +87,6 @@ comptime DEEPSEEK_TEXT_DELTA_SOURCE: Int64 = 23
 comptime DEEPSEEK_SSE_FUNCTION_CALL_DELTA: Int64 = 24
 comptime DEEPSEEK_SSE_TEXT_DELTA: Int64 = 25
 comptime DEEPSEEK_RESPONSE_METADATA: Int64 = 26
-comptime DEEPSEEK_STRICT_FUNCTION_SCHEMA: Int64 = 27
 comptime DEEPSEEK_PRIMITIVE_REQUEST_FIELDS: Int64 = 28
 comptime DEEPSEEK_REASONING_PARAMETERS: Int64 = 29
 comptime DEEPSEEK_RESPONSE_FORMAT: Int64 = 30
@@ -3585,16 +3584,6 @@ def deepseek_write_operation(
         return deepseek_chat_assistant_messages(writer, input)
     if operation == DEEPSEEK_REQUEST_METADATA:
         return deepseek_put_request_metadata(writer, input)
-    if operation == DEEPSEEK_STRICT_FUNCTION_SCHEMA:
-        if not deepseek_json_fragment_valid(input.input):
-            return False
-        var start = deepseek_json_skip_ws(input.input, 0, Int64(input.input.len))
-        var end = deepseek_json_value_end(input.input, start, Int64(input.input.len), 0)
-        if end != Int64(input.input.len):
-            return False
-        if not deepseek_schema_validate(input.input, start, end, 0):
-            return False
-        return deepseek_schema_write(input.input, start, end, writer, 0)
     if operation == DEEPSEEK_PRIMITIVE_REQUEST_FIELDS:
         return deepseek_put_primitive_request_fields(writer, input)
     if operation == DEEPSEEK_REASONING_PARAMETERS:
