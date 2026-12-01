@@ -18,57 +18,13 @@ pub(crate) fn schedule_runtime_continuation_journal_save_from_runtime(
         );
         return;
     }
-    let queue = runtime_continuation_journal_save_queue();
-    let journal_path = runtime_continuation_journal_file_path(&runtime.paths);
-    let reason = mutation.reason();
-    let enqueue_plan = runtime_continuation_journal_save_enqueue_plan(mutation, Instant::now());
-    let queued_at = enqueue_plan.queued_at;
-    let ready_at = enqueue_plan.ready_at;
-    let mut pending = queue
-        .pending
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    pending.insert(
-        journal_path,
-        RuntimeContinuationJournalSaveJob {
-            payload: RuntimeContinuationJournalSavePayload::Live(shared.clone()),
-            log_path: shared.log_path.clone(),
-            reason: reason.clone(),
-            saved_at: Local::now().timestamp(),
-            queued_at,
-            ready_at,
-        },
-    );
-    let queue_plan = runtime_background_queue_enqueue_plan(
-        prodex_runtime_state::RuntimeBackgroundQueueKind::ContinuationJournal,
-        pending.len(),
-    );
-    drop(pending);
-    queue.wake.notify_one();
-    let backlog = queue_plan.backlog;
-    runtime_proxy_log(
+    schedule_runtime_continuation_journal_save_payload(
         shared,
-        runtime_proxy_structured_log_message(
-            "continuation_journal_save_queued",
-            [
-                runtime_proxy_log_field("reason", &reason),
-                runtime_proxy_log_field("backlog", backlog.to_string()),
-                runtime_proxy_log_field("ready_in_ms", enqueue_plan.ready_in_ms().to_string()),
-            ],
-        ),
+        runtime_continuation_journal_file_path(&runtime.paths),
+        RuntimeContinuationJournalSavePayload::Live(shared.clone()),
+        mutation,
+        &mutation.reason(),
     );
-    if queue_plan.pressure_active {
-        runtime_proxy_log(
-            shared,
-            runtime_proxy_structured_log_message(
-                "continuation_journal_queue_backpressure",
-                [
-                    runtime_proxy_log_field("reason", &reason),
-                    runtime_proxy_log_field("backlog", backlog.to_string()),
-                ],
-            ),
-        );
-    }
 }
 
 pub(crate) fn schedule_runtime_continuation_journal_save(
@@ -143,45 +99,46 @@ pub(crate) fn schedule_runtime_continuation_journal_save(
         }
         return;
     }
-    let queue = runtime_continuation_journal_save_queue();
-    let journal_path = runtime_continuation_journal_file_path(&paths);
+    schedule_runtime_continuation_journal_save_payload(
+        shared,
+        runtime_continuation_journal_file_path(&paths),
+        RuntimeContinuationJournalSavePayload::Snapshot(RuntimeContinuationJournalSnapshot {
+            paths,
+            continuations,
+            profiles,
+        }),
+        mutation,
+        &reason,
+    );
+}
+
+fn schedule_runtime_continuation_journal_save_payload(
+    shared: &RuntimeRotationProxyShared,
+    journal_path: PathBuf,
+    payload: RuntimeContinuationJournalSavePayload,
+    mutation: &RuntimeStateMutation,
+    reason: &str,
+) {
     let enqueue_plan = runtime_continuation_journal_save_enqueue_plan(mutation, Instant::now());
-    let queued_at = enqueue_plan.queued_at;
-    let ready_at = enqueue_plan.ready_at;
-    let mut pending = queue
-        .pending
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    pending.insert(
+    let queue_plan = enqueue_runtime_continuation_journal_save_job(
+        &runtime_continuation_journal_save_queue(),
         journal_path,
         RuntimeContinuationJournalSaveJob {
-            payload: RuntimeContinuationJournalSavePayload::Snapshot(
-                RuntimeContinuationJournalSnapshot {
-                    paths,
-                    continuations,
-                    profiles,
-                },
-            ),
+            payload,
             log_path: shared.log_path.clone(),
-            reason: reason.clone(),
+            reason: reason.to_owned(),
             saved_at: Local::now().timestamp(),
-            queued_at,
-            ready_at,
+            queued_at: enqueue_plan.queued_at,
+            ready_at: enqueue_plan.ready_at,
         },
     );
-    let queue_plan = runtime_background_queue_enqueue_plan(
-        prodex_runtime_state::RuntimeBackgroundQueueKind::ContinuationJournal,
-        pending.len(),
-    );
-    drop(pending);
-    queue.wake.notify_one();
     let backlog = queue_plan.backlog;
     runtime_proxy_log(
         shared,
         runtime_proxy_structured_log_message(
             "continuation_journal_save_queued",
             [
-                runtime_proxy_log_field("reason", &reason),
+                runtime_proxy_log_field("reason", reason),
                 runtime_proxy_log_field("backlog", backlog.to_string()),
                 runtime_proxy_log_field("ready_in_ms", enqueue_plan.ready_in_ms().to_string()),
             ],
@@ -193,12 +150,36 @@ pub(crate) fn schedule_runtime_continuation_journal_save(
             runtime_proxy_structured_log_message(
                 "continuation_journal_queue_backpressure",
                 [
-                    runtime_proxy_log_field("reason", &reason),
+                    runtime_proxy_log_field("reason", reason),
                     runtime_proxy_log_field("backlog", backlog.to_string()),
                 ],
             ),
         );
     }
+}
+
+fn enqueue_runtime_continuation_journal_save_job(
+    queue: &RuntimeContinuationJournalSaveQueue,
+    journal_path: PathBuf,
+    mut job: RuntimeContinuationJournalSaveJob,
+) -> prodex_runtime_state::RuntimeBackgroundQueueEnqueuePlan {
+    let mut pending = queue
+        .pending
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(previous) = pending.get(&journal_path) {
+        // A continuous stream of updates must not postpone the pending write.
+        job.queued_at = job.queued_at.min(previous.queued_at);
+        job.ready_at = job.ready_at.min(previous.ready_at);
+    }
+    pending.insert(journal_path, job);
+    let plan = runtime_background_queue_enqueue_plan(
+        prodex_runtime_state::RuntimeBackgroundQueueKind::ContinuationJournal,
+        pending.len(),
+    );
+    drop(pending);
+    queue.wake.notify_one();
+    plan
 }
 
 pub(crate) fn runtime_continuation_journal_snapshot_from_runtime(
@@ -220,4 +201,82 @@ pub(crate) fn runtime_continuation_journal_snapshot_from_shared(
         .map_err(|_| anyhow::anyhow!("runtime auto-rotate state is poisoned"))?;
     compact_runtime_continuation_state_in_place(&mut runtime);
     Ok(runtime_continuation_journal_snapshot_from_runtime(&runtime))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn continuation_journal_coalescing_keeps_earliest_deadline() {
+        let queue = RuntimeContinuationJournalSaveQueue {
+            pending: Mutex::new(BTreeMap::new()),
+            wake: Condvar::new(),
+            active: Arc::new(AtomicUsize::new(0)),
+        };
+        let root = PathBuf::from("prodex");
+        let paths = AppPaths {
+            state_file: root.join("state.json"),
+            managed_profiles_root: root.join("profiles"),
+            shared_codex_root: root.join("shared-codex"),
+            legacy_shared_codex_root: root.join("shared"),
+            root,
+        };
+        let journal_path = runtime_continuation_journal_file_path(&paths);
+        let start = Instant::now();
+        let enqueue = |offset_ms, debounce_ms, saved_at| {
+            let queued_at = start + Duration::from_millis(offset_ms);
+            let mut continuations = RuntimeContinuationStore::default();
+            continuations
+                .statuses
+                .session_release_epochs
+                .insert("test-session".into(), saved_at);
+            enqueue_runtime_continuation_journal_save_job(
+                &queue,
+                journal_path.clone(),
+                RuntimeContinuationJournalSaveJob {
+                    payload: RuntimeContinuationJournalSavePayload::Snapshot(
+                        RuntimeContinuationJournalSnapshot {
+                            paths: paths.clone(),
+                            continuations,
+                            profiles: BTreeMap::new(),
+                        },
+                    ),
+                    log_path: paths.root.join("runtime.log"),
+                    reason: "test".to_owned(),
+                    saved_at,
+                    queued_at,
+                    ready_at: queued_at + Duration::from_millis(debounce_ms),
+                },
+            );
+        };
+
+        enqueue(0, 150, 1);
+        enqueue(10, 150, 2);
+        assert_eq!(
+            queue.pending.lock().unwrap()[&journal_path].ready_at,
+            start + Duration::from_millis(150)
+        );
+
+        enqueue(20, 0, 3);
+        enqueue(30, 150, 4);
+        let mut pending = queue.pending.lock().unwrap();
+        let RuntimeDueJobs::Due(jobs) =
+            runtime_take_due_scheduled_jobs(&mut pending, start + Duration::from_millis(30))
+        else {
+            panic!("a later debounced update must keep the urgent write due");
+        };
+        let job = &jobs[&journal_path];
+        assert!(pending.is_empty());
+        assert_eq!(job.queued_at, start);
+        assert_eq!(job.ready_at, start + Duration::from_millis(20));
+        assert_eq!(job.saved_at, 4);
+        let RuntimeContinuationJournalSavePayload::Snapshot(snapshot) = &job.payload else {
+            panic!("the latest snapshot must be queued");
+        };
+        assert_eq!(
+            snapshot.continuations.statuses.session_release_epochs["test-session"],
+            4
+        );
+    }
 }
