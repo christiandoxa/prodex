@@ -39,30 +39,53 @@ pub(super) fn detect_presidio_language<'a>(
 }
 
 pub(super) fn merge_presidio_analyzer_results(
-    results: Vec<PresidioAnalyzerResult>,
+    mut results: Vec<PresidioAnalyzerResult>,
 ) -> anyhow::Result<Vec<PresidioAnalyzerResult>> {
-    let facts = results
+    if results
         .iter()
-        .map(|result| prodex_mojo_core::redaction::AnalyzerFinding {
-            start: result.start,
-            end: result.end,
-            score: result.score,
-            entity: &result.entity_type,
-        })
-        .collect::<Vec<_>>();
-    let plan = prodex_mojo_core::redaction::analyzer_merge_plan(&facts).map_err(|error| {
-        anyhow::anyhow!("compiled Mojo Presidio analyzer merge failed: {error:?}")
-    })?;
-    Ok(plan
-        .into_iter()
-        .map(|selected| {
-            let mut result = results[selected.source as usize].clone();
-            result.start = selected.start as usize;
-            result.end = selected.end as usize;
-            result.score = selected.score;
-            result
-        })
-        .collect())
+        .any(|result| result.start > result.end || !result.score.is_finite())
+    {
+        anyhow::bail!("Presidio Analyzer returned invalid finding metadata");
+    }
+    // Stable ties retain the original language, including equal signed-zero scores.
+    results.sort_by(|left, right| {
+        left.start
+            .cmp(&right.start)
+            .then_with(|| left.end.cmp(&right.end))
+            .then_with(|| {
+                right
+                    .score
+                    .partial_cmp(&left.score)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| right.entity_type.cmp(&left.entity_type))
+    });
+
+    // `candidate` is removed when merged into the previous retained finding.
+    results.dedup_by(|candidate, previous| {
+        let duplicate = previous.start == candidate.start
+            && previous.end == candidate.end
+            && previous.entity_type == candidate.entity_type;
+        let overlaps = candidate.start < previous.end && candidate.end > previous.start;
+        let stronger = candidate.score > previous.score;
+        let longer = candidate.score == previous.score
+            && candidate.end - candidate.start > previous.end - previous.start;
+        if !(duplicate || overlaps && (stronger || longer)) {
+            return false;
+        }
+
+        let contained = (candidate.start >= previous.start && candidate.end <= previous.end)
+            || (previous.start >= candidate.start && previous.end <= candidate.end);
+        if stronger {
+            if !contained {
+                candidate.start = candidate.start.min(previous.start);
+                candidate.end = candidate.end.max(previous.end);
+            }
+            std::mem::swap(candidate, previous);
+        }
+        duplicate || contained || stronger
+    });
+    Ok(results)
 }
 
 #[cfg(test)]

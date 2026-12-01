@@ -24,7 +24,7 @@ fn assert_findings(actual: Vec<PresidioAnalyzerResult>, expected: Vec<PresidioAn
 }
 
 #[test]
-fn compiled_analyzer_merge_preserves_duplicate_score_entity_and_language_order() {
+fn analyzer_merge_preserves_duplicate_score_entity_and_language_order() {
     assert_findings(
         merge_presidio_analyzer_results(vec![
             finding(8, 10, 0.7, "EMAIL_ADDRESS", "en"),
@@ -44,7 +44,7 @@ fn compiled_analyzer_merge_preserves_duplicate_score_entity_and_language_order()
 }
 
 #[test]
-fn compiled_analyzer_merge_preserves_adjacent_overlap_and_containment_contract() {
+fn analyzer_merge_preserves_adjacent_overlap_and_containment_contract() {
     for (input, expected) in [
         (
             vec![
@@ -105,13 +105,24 @@ fn compiled_analyzer_merge_preserves_adjacent_overlap_and_containment_contract()
             ],
             vec![finding(0, 10, 0.9, "API_KEY", "en")],
         ),
+        (
+            vec![
+                finding(3, 8, 0.9, "EMAIL_ADDRESS", "id"),
+                finding(0, 5, 0.7, "EMAIL_ADDRESS", "en"),
+                finding(3, 8, 0.9, "EMAIL_ADDRESS", "fr"),
+            ],
+            vec![
+                finding(0, 8, 0.9, "EMAIL_ADDRESS", "id"),
+                finding(3, 8, 0.9, "EMAIL_ADDRESS", "fr"),
+            ],
+        ),
     ] {
         assert_findings(merge_presidio_analyzer_results(input).unwrap(), expected);
     }
 }
 
 #[test]
-fn compiled_analyzer_merge_handles_large_reverse_order_without_reordering_ties() {
+fn analyzer_merge_handles_large_reverse_order_without_reordering_ties() {
     let input = (0..4096)
         .rev()
         .map(|i| finding(i * 2, i * 2 + 1, 0.5, "PERSON", "id"))
@@ -120,6 +131,26 @@ fn compiled_analyzer_merge_handles_large_reverse_order_without_reordering_ties()
         .map(|i| finding(i * 2, i * 2 + 1, 0.5, "PERSON", "id"))
         .collect();
     assert_findings(merge_presidio_analyzer_results(input).unwrap(), expected);
+}
+
+#[test]
+fn analyzer_merge_preserves_signed_zero_ties_and_rejects_malformed_metadata() {
+    let merged = merge_presidio_analyzer_results(vec![
+        finding(0, 1, -0.0, "PERSON", "id"),
+        finding(0, 1, 0.0, "PERSON", "en"),
+    ])
+    .unwrap();
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].score.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(merged[0].language, "id");
+
+    for invalid in [
+        finding(2, 1, 0.9, "PERSON", "id"),
+        finding(0, 1, f64::NAN, "PERSON", "id"),
+        finding(0, 1, f64::INFINITY, "PERSON", "id"),
+    ] {
+        assert!(merge_presidio_analyzer_results(vec![invalid]).is_err());
+    }
 }
 
 #[test]
