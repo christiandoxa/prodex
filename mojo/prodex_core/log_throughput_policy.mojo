@@ -1,13 +1,12 @@
 from std.memory import Pointer
 from std.math import isfinite
-from log_number import log_parse_u64_text as log_retention_parse_u64_text, log_completed_rate
+from log_number import log_parse_u64_text as log_retention_parse_u64_text
 
 comptime LOG_THROUGHPUT_ABI_VERSION: Int64 = 1
 comptime LOG_THROUGHPUT_STATE_ABI_VERSION: Int64 = 1
 comptime LOG_THROUGHPUT_OK: Int64 = 0
 comptime LOG_THROUGHPUT_INVALID: Int64 = 1
 comptime LOG_THROUGHPUT_ABI: Int64 = 4
-comptime LOG_THROUGHPUT_MIN_SAMPLE_MS: UInt64 = 250
 comptime LOG_THROUGHPUT_WINDOW_NS: UInt64 = 2_000_000_000
 comptime LOG_THROUGHPUT_MAX_STREAMS: UInt64 = 64
 comptime LOG_THROUGHPUT_MAX_OBSERVATIONS: UInt64 = 256
@@ -343,25 +342,6 @@ def prodex_log_throughput_bounded_insert_v1(
     return LOG_THROUGHPUT_OK
 
 
-def throughput_write_rate(
-    valid: Bool,
-    rate: Float64,
-    valid_address: UInt,
-    rate_address: UInt,
-) -> Int64:
-    if valid_address == 0 or rate_address == 0:
-        return LOG_THROUGHPUT_INVALID
-    var valid_output = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(valid_address)
-    )
-    var rate_output = Pointer[mut=True, Float64, MutUntrackedOrigin](
-        unsafe_from_address=Int(rate_address)
-    )
-    valid_output[] = Int64(valid)
-    rate_output[] = rate if valid else 0.0
-    return LOG_THROUGHPUT_OK
-
-
 @export("prodex_log_throughput_finish_rate_v1")
 def prodex_log_throughput_finish_rate_v1(
     abi_version: Int64,
@@ -392,42 +372,6 @@ def prodex_log_throughput_finish_rate_v1(
             output[] = UInt64(index)
             return LOG_THROUGHPUT_OK
     return LOG_THROUGHPUT_OK
-
-
-@export("prodex_log_throughput_completed_rate_v1")
-def prodex_log_throughput_completed_rate_v1(
-    abi_version: Int64,
-    output_tokens: UInt64,
-    generation_ms: UInt64,
-    valid_address: UInt,
-    rate_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != LOG_THROUGHPUT_ABI_VERSION:
-        return LOG_THROUGHPUT_ABI
-    var result = log_completed_rate(output_tokens, generation_ms)
-    return throughput_write_rate(result[0], result[1], valid_address, rate_address)
-
-
-@export("prodex_log_throughput_stream_rate_v1")
-def prodex_log_throughput_stream_rate_v1(
-    abi_version: Int64,
-    first_tokens: UInt64,
-    first_generation_ms: UInt64,
-    last_tokens: UInt64,
-    last_generation_ms: UInt64,
-    valid_address: UInt,
-    rate_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != LOG_THROUGHPUT_ABI_VERSION:
-        return LOG_THROUGHPUT_ABI
-    if last_generation_ms < first_generation_ms or last_tokens < first_tokens:
-        return throughput_write_rate(False, 0.0, valid_address, rate_address)
-    var elapsed_ms = last_generation_ms - first_generation_ms
-    var tokens = last_tokens - first_tokens
-    if elapsed_ms < LOG_THROUGHPUT_MIN_SAMPLE_MS or tokens == 0:
-        return throughput_write_rate(False, 0.0, valid_address, rate_address)
-    var rate = Float64(tokens) * 1000.0 / Float64(elapsed_ms)
-    return throughput_write_rate(True, rate, valid_address, rate_address)
 
 
 @export("prodex_log_throughput_rate_display_plan_v1")

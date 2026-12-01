@@ -1,6 +1,13 @@
 use super::*;
 
 #[test]
+fn token_output_rate_requires_tokens_and_generation_time() {
+    assert_eq!(token_output_rate(0, 1000), None);
+    assert_eq!(token_output_rate(100, 0), None);
+    assert_eq!(token_output_rate(100, 2000), Some(50.0));
+}
+
+#[test]
 fn token_number_policy_preserves_text_and_json_event_values() {
     let expected = InfoTokenUsageEvent {
         timestamp: "fixture".to_string(),

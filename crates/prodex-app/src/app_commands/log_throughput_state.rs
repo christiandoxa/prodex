@@ -1,7 +1,9 @@
-use crate::reports::InfoTokenUsageEvent;
+use crate::reports::{InfoTokenUsageEvent, token_output_rate};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+const MIN_THROUGHPUT_SAMPLE_MS: u64 = 250;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct OutputThroughputKey {
@@ -428,11 +430,7 @@ fn output_throughput_observation(event: &InfoTokenUsageEvent) -> OutputThroughpu
 }
 
 fn valid_output_rate(event: &InfoTokenUsageEvent) -> Option<f64> {
-    prodex_mojo_core::log_throughput_policy::completed_rate(
-        event.output_tokens,
-        event.generation_ms.unwrap_or_default(),
-    )
-    .expect("Mojo log-throughput completed-rate policy returned invalid output")
+    token_output_rate(event.output_tokens, event.generation_ms?)
 }
 
 fn prune_output_throughput_samples(stream: &mut OutputThroughputStream, now: Instant) {
@@ -454,20 +452,40 @@ fn monotonic_age_ns(now: Instant, then: Instant) -> u64 {
 fn output_throughput_stream_rate(stream: &OutputThroughputStream) -> Option<f64> {
     let (_, first_tokens, first_generation_ms) = stream.samples.front()?;
     let (_, last_tokens, last_generation_ms) = stream.samples.back()?;
-    prodex_mojo_core::log_throughput_policy::stream_rate(
-        *first_tokens,
-        *first_generation_ms,
-        *last_tokens,
-        *last_generation_ms,
-    )
-    .expect("Mojo log-throughput stream-rate policy returned invalid output")
+    let elapsed_ms = last_generation_ms.checked_sub(*first_generation_ms)?;
+    if elapsed_ms < MIN_THROUGHPUT_SAMPLE_MS {
+        return None;
+    }
+    token_output_rate(last_tokens.checked_sub(*first_tokens)?, elapsed_ms)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{InfoTokenUsageEvent, OutputThroughput};
+    use super::{
+        InfoTokenUsageEvent, OutputThroughput, OutputThroughputStream,
+        output_throughput_stream_rate,
+    };
     use std::path::Path;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn stream_rate_requires_increasing_counters_and_minimum_duration() {
+        let seen = Instant::now();
+        for (tokens, elapsed_ms, expected) in [
+            (110, 1_249, None),
+            (110, 1_250, Some(40.0)),
+            (200, 3_000, Some(50.0)),
+            (100, 3_000, None),
+            (90, 3_000, None),
+            (110, 999, None),
+        ] {
+            let stream = OutputThroughputStream {
+                samples: [(seen, 100, 1_000), (seen, tokens, elapsed_ms)].into(),
+                ..OutputThroughputStream::default()
+            };
+            assert_eq!(output_throughput_stream_rate(&stream), expected);
+        }
+    }
 
     fn active_rate(throughput: &mut OutputThroughput, now: Instant) -> Option<f64> {
         throughput.active_rate_for_profile(now, None)

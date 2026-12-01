@@ -28,14 +28,6 @@ unsafe extern "C" {
         output_address: u64,
     ) -> i64;
 
-    fn prodex_log_throughput_completed_rate_v1(
-        abi_version: i64,
-        output_tokens: u64,
-        generation_ms: u64,
-        valid_address: u64,
-        rate_address: u64,
-    ) -> i64;
-
     fn prodex_log_retention_policy_v1(
         abi_version: i64,
         operation: i64,
@@ -46,16 +38,6 @@ unsafe extern "C" {
         input4: u64,
         input5: u64,
         output_address: u64,
-    ) -> i64;
-
-    fn prodex_log_throughput_stream_rate_v1(
-        abi_version: i64,
-        first_tokens: u64,
-        first_generation_ms: u64,
-        last_tokens: u64,
-        last_generation_ms: u64,
-        valid_address: u64,
-        rate_address: u64,
     ) -> i64;
 
     fn prodex_log_throughput_rate_display_plan_v1(
@@ -434,59 +416,6 @@ pub fn sample_plan(
         counter_reset: bool_output(output[0])?,
         append_sample: bool_output(output[1])?,
     })
-}
-
-fn rate_output(status_code: i64, valid: i64, rate: f64) -> Result<Option<f64>, MojoError> {
-    status(status_code)?;
-    match valid {
-        0 => Ok(None),
-        1 if rate.is_finite() && rate > 0.0 => Ok(Some(rate)),
-        1 => Err(MojoError::InvalidOutput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn completed_rate(output_tokens: u64, generation_ms: u64) -> Result<Option<f64>, MojoError> {
-    let mut valid = -1_i64;
-    let mut rate = 0.0_f64;
-    let status_code = unsafe {
-        prodex_log_throughput_completed_rate_v1(
-            ABI_VERSION,
-            output_tokens,
-            generation_ms,
-            (&mut valid as *mut i64) as usize as u64,
-            (&mut rate as *mut f64) as usize as u64,
-        )
-    };
-    rate_output(status_code, valid, rate)
-}
-
-pub fn stream_rate(
-    first_tokens: u64,
-    first_generation_ms: u64,
-    last_tokens: u64,
-    last_generation_ms: u64,
-) -> Result<Option<f64>, MojoError> {
-    let mut valid = -1_i64;
-    let mut rate = 0.0_f64;
-    let status_code = unsafe {
-        prodex_log_throughput_stream_rate_v1(
-            ABI_VERSION,
-            first_tokens,
-            first_generation_ms,
-            last_tokens,
-            last_generation_ms,
-            (&mut valid as *mut i64) as usize as u64,
-            (&mut rate as *mut f64) as usize as u64,
-        )
-    };
-    rate_output(status_code, valid, rate)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ThroughputRateDisplayPlan {
-    pub display_rate: f64,
-    pub decimal_places: u8,
 }
 
 pub fn rate_display_plan(

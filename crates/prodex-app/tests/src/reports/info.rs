@@ -52,7 +52,7 @@ fn token_usage_event_parses_snapshot_fields() {
 }
 
 #[test]
-fn token_usage_event_uses_mojo_completed_rate() {
+fn token_usage_event_computes_completed_rate_from_generation_time() {
     let event = info_token_usage_event_from_line(
         "[2026-06-19 20:00:00.000 +07:00] token_usage profile=main input_tokens=1 output_tokens=15 generation_ms=1000",
     )

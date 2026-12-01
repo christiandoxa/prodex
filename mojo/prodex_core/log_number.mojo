@@ -1,4 +1,4 @@
-# Shared checked number parsing and completed-rate computation for log policies.
+# Shared checked integer parsing for log policies.
 from std.memory import Pointer
 
 
@@ -27,9 +27,3 @@ def log_parse_u64_text(
         value = value * 10 + digit
         index += 1
     return (True, value)
-
-
-def log_completed_rate(output_tokens: UInt64, generation_ms: UInt64) -> Tuple[Bool, Float64]:
-    if output_tokens == 0 or generation_ms == 0:
-        return (False, Float64(0))
-    return (True, Float64(output_tokens) * 1000.0 / Float64(generation_ms))
