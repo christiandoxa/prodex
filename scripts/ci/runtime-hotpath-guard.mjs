@@ -49,52 +49,6 @@ const FORBIDDEN_PATTERNS = Object.freeze([
 
 const ALLOWLIST = Object.freeze([
   {
-    name: "chain-log-metadata-fingerprint",
-    file: "crates/prodex-app/src/runtime_proxy/chain_log.rs",
-    id: "blocking-disk-io",
-    pattern: /\bfs::metadata\s*\(/,
-    maxHits: 2,
-    reason: "bounded continuity metrics fingerprint cache; no broad reads/writes",
-  },
-  {
-    name: "launch-worker-pool-threads",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup.rs",
-    id: "blocking-thread-spawn",
-    pattern: /\bworker_threads\.push\(thread::spawn\s*\(/,
-    maxHits: 2,
-    reason:
-      "bounded rotation acceptor and long-lived proxy worker pools created during launch, outside request commit path",
-  },
-  {
-    name: "local-rewrite-launch-worker-pool-threads",
-    file:
-      "crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite/background_workers.rs",
-    id: "blocking-thread-spawn",
-    pattern: /\bworker_threads\.push\(thread::spawn\s*\(/,
-    maxHits: 3,
-    reason:
-      "bounded OIDC and SIEM workers created during launch, outside request commit paths",
-  },
-  {
-    name: "provider-sse-bounded-prefetch",
-    file:
-      "crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_upstream.rs",
-    id: "spawn-blocking",
-    pattern: /\basync_runtime\.spawn_blocking\s*\(/,
-    maxHits: 1,
-    reason:
-      "provider SSE lookahead is capped by the active-request semaphore and remains owned by the live response continuation",
-  },
-  {
-    name: "local-rewrite-kiro-overlay-cleanup",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_kiro.rs",
-    id: "blocking-disk-io",
-    pattern: /\bfs::remove_dir_all\s*\(&overlay_root\)/,
-    maxHits: 3,
-    reason:
-      "Kiro removes only its own per-request temporary overlay directories after CLI completion or stream shutdown",
-  },
-  {
     name: "local-rewrite-kiro-streaming-worker",
     file: "crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_kiro.rs",
     id: "spawn-blocking",
@@ -104,91 +58,6 @@ const ALLOWLIST = Object.freeze([
       "Kiro streaming bridges one local CLI session onto the bounded blocking pool until that stream finishes",
   },
   {
-    name: "kiro-overlay-cleanup-background",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_kiro.rs",
-    id: "blocking-disk-io",
-    pattern: /\bfs::remove_dir_all\s*\(/,
-    maxHits: 2,
-    reason:
-      "Kiro per-request temp overlay cleanup runs on the bounded runtime blocking pool after request work completes",
-  },
-  {
-    name: "kiro-bounded-runtime-blocking-work",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_kiro.rs",
-    id: "spawn-blocking",
-    pattern: /\bspawn_blocking\s*\(/,
-    maxHits: 2,
-    reason:
-      "Kiro streaming worker and temp overlay cleanup use the bounded runtime blocking pool instead of unbounded OS thread spawning",
-  },
-  {
-    name: "gemini-bounded-context-directory-scans",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/gemini_request.rs",
-    id: "blocking-disk-io",
-    pattern: /\bfs::read_dir\s*\(/,
-    maxHits: 5,
-    reason:
-      "Gemini context, ignore, extension, and policy discovery enforce explicit file and scan-count limits",
-  },
-  {
-    name: "gemini-bounded-ignore-file-read",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/gemini_request.rs",
-    id: "blocking-disk-io",
-    pattern: /\bfs::read_to_string\s*\(/,
-    maxHits: 1,
-    reason: "bounded .gitignore compatibility read used only for explicit Gemini context collection",
-  },
-  {
-    name: "gemini-bounded-local-file-metadata",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/gemini_request.rs",
-    id: "blocking-disk-io",
-    pattern: /\bfs::metadata\s*\(/,
-    maxHits: 1,
-    reason: "metadata check precedes Gemini local-file reads capped by file count and total bytes",
-  },
-  {
-    name: "gemini-bounded-local-file-canonicalize",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/gemini_request.rs",
-    id: "blocking-disk-io",
-    pattern: /\bfs::canonicalize\s*\(/,
-    maxHits: 1,
-    reason: "canonicalization deduplicates Gemini local-file reads before consuming the bounded budget",
-  },
-  {
-    name: "gemini-bounded-local-file-read",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/gemini_request.rs",
-    id: "blocking-disk-io",
-    pattern: /\bfs::read\s*\(/,
-    maxHits: 1,
-    reason: "Gemini local-file content is capped by explicit per-request file and byte budgets",
-  },
-  {
-    name: "gemini-bounded-text-file-open",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/gemini_request.rs",
-    id: "blocking-file-open",
-    pattern: /\bfs::File::open\s*\(/,
-    maxHits: 1,
-    reason: "Gemini memory and import text reads use a take-limited reader",
-  },
-  {
-    name: "gemini-explicit-output-directory-creation",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/gemini_request.rs",
-    id: "blocking-disk-io",
-    pattern: /\bfs::create_dir_all\s*\(/,
-    maxHits: 2,
-    reason:
-      "directory creation is limited to explicit checkpoint export and bounded masked tool-output persistence",
-  },
-  {
-    name: "gemini-explicit-output-write",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/gemini_request.rs",
-    id: "blocking-disk-io",
-    pattern: /\bfs::write\s*\(/,
-    maxHits: 2,
-    reason:
-      "writes are limited to explicit checkpoint export and bounded masked tool-output persistence",
-  },
-  {
     name: "runtime-websocket-tcp-dns-bounded-executor-threads",
     file: "crates/prodex-runtime-proxy/src/websocket_tcp_connect_executor/executor.rs",
     id: "blocking-thread-builder-spawn",
@@ -196,15 +65,6 @@ const ALLOWLIST = Object.freeze([
     maxHits: 1,
     reason:
       "bounded websocket TCP/DNS worker and dispatcher pools; spawn-outcome helper is cfg(test)",
-  },
-  {
-    name: "runtime-launch-split-worker-pool-threads",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/workers.rs",
-    id: "blocking-thread-spawn",
-    pattern: /\bworker_threads\.push\(thread::spawn\s*\(/,
-    maxHits: 2,
-    reason:
-      "exactly worker_count plus long_lived_worker_count threads are created once during proxy startup",
   },
   {
     name: "smart-context-startup-retention-io",
@@ -235,36 +95,12 @@ const ALLOWLIST = Object.freeze([
     reason: "split test fixtures inspect isolated temp state after proxy requests complete",
   },
   {
-    name: "local-rewrite-test-mock-server-threads",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_tests.rs",
-    id: "blocking-thread-spawn",
-    pattern: /\bthread::spawn\s*\(/,
-    maxHits: 3,
-    reason: "test-only mock upstream servers run on bounded fixture threads",
-  },
-  {
     name: "local-rewrite-split-test-mock-server-threads",
     file: "crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_tests/support.rs",
     id: "blocking-thread-spawn",
     pattern: /\bthread::spawn\s*\(/,
     maxHits: 3,
     reason: "split test-only mock upstream servers run on bounded fixture threads",
-  },
-  {
-    name: "local-rewrite-transport-log-dir-create",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_transport.rs",
-    id: "blocking-disk-io",
-    pattern: /\bstd::fs::create_dir_all\s*\(/,
-    maxHits: 1,
-    reason: "best-effort observability directory creation runs on the bounded blocking pool",
-  },
-  {
-    name: "local-rewrite-transport-log-open",
-    file: "crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_transport.rs",
-    id: "blocking-file-open",
-    pattern: /\bstd::fs::OpenOptions::new\s*\(/,
-    maxHits: 1,
-    reason: "best-effort observability JSONL append runs on the bounded blocking pool",
   },
 ]);
 

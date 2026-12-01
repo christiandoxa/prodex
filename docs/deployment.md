@@ -52,12 +52,10 @@ fresh volume:
 node scripts/ci/storage-postgres-proof.mjs --image-upgrade-check
 ```
 
-This command uses disposable tmpfs-backed containers, reads only the template's
-image/mount configuration, and does not start the Compose project or attach its
-named volumes. The full historical storage proof and backup drill still refer
-to removed adapters; they are not supported current application test suites.
-The existing-volume guidance below is for operators maintaining the historical
-stack separately and does not imply that this release restores it.
+This command uses disposable tmpfs-backed containers and checks the template's
+image and mount configuration in isolation. The former application storage proof
+and backup drill depended on the retired database adapters. The existing-volume
+guidance below applies to operators maintaining that deployment separately.
 
 ## Legacy Docker Compose Reference (Unsupported)
 

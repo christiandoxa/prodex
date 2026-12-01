@@ -472,10 +472,9 @@ PRODEX_TEST_REDIS_URL=redis://127.0.0.1:6379/0 \
   --test redis_rate_limit_runtime -- --ignored --test-threads=1
 ```
 
-The former `storage-postgres-proof.mjs` helper checked a database-backed storage
-race proof. It accepted `PRODEX_TEST_POSTGRES_URL` or started a local Postgres
-container when Docker and `psql` were available. The old preflight option
-`--storage-postgres-proof` is no longer supported.
+The former database-backed storage race proof used `PRODEX_TEST_POSTGRES_URL`
+or started a local PostgreSQL container. The surviving `storage-postgres-proof.mjs`
+command runs the isolated image and mount check described in the [deployment guide](deployment.md#status-of-enterprise-templates).
 
 The former `backup-restore-drill.mjs` procedure required Docker and the
 PostgreSQL client, applied an external migrator, performed `pg_dump`/`pg_restore`,
