@@ -1,4 +1,5 @@
 use super::*;
+use crate::{FNV1A64_OFFSET_BASIS, extend_fnv1a64};
 use sha2::{Digest as _, Sha256};
 use std::fmt::Write as _;
 
@@ -11,16 +12,15 @@ pub fn smart_context_hash_matches_text(hash: &str, text: &str) -> bool {
         return hash == smart_context_hash_text(text);
     }
     hash.strip_prefix("sc:").is_some_and(|value| {
-        value
-            == prodex_mojo_core::rich::smart_context_legacy_fnv_text(text.as_bytes(), false)
-                .expect("compiled Mojo legacy Smart Context digest failed")
+        let fingerprint = extend_fnv1a64(FNV1A64_OFFSET_BASIS, text.as_bytes());
+        value == format!("{fingerprint:016x}")
     })
 }
 
 pub fn smart_context_normalized_command_output_hash_text(text: &str) -> String {
     let normalized = smart_context_normalize_volatile_command_output(text);
-    prodex_mojo_core::rich::smart_context_legacy_fnv_text(normalized.as_ref().as_bytes(), true)
-        .expect("compiled Mojo Smart Context volatile digest failed")
+    let fingerprint = extend_fnv1a64(FNV1A64_OFFSET_BASIS, normalized.as_bytes());
+    format!("scv:{fingerprint:016x}")
 }
 
 pub(in crate::smart_context) fn smart_context_sha256_digest(bytes: &[u8]) -> [u8; 32] {

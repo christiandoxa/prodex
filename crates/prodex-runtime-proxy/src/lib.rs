@@ -609,6 +609,14 @@ fn remove_previous_response_id(value: &mut serde_json::Value) -> Option<()> {
     Some(())
 }
 
+const FNV1A64_OFFSET_BASIS: u64 = 14_695_981_039_346_656_037;
+
+fn extend_fnv1a64(seed: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(seed, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(1_099_511_628_211)
+    })
+}
+
 #[cfg(test)]
 #[path = "../tests/src/lib.rs"]
 mod tests;

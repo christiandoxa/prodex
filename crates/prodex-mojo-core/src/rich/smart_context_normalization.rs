@@ -102,15 +102,6 @@ unsafe extern "C" {
         capacity: i64,
         written: u64,
     ) -> i64;
-    fn prodex_mojo_smart_context_fnv_hash_text_v1(
-        abi_version: i64,
-        mode: i64,
-        source_address: u64,
-        source_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
     fn prodex_mojo_smart_context_static_bounded_text_v1(
         abi_version: i64,
         input: u64,
@@ -426,36 +417,6 @@ pub fn smart_context_static_bounded_text(
         output.truncate(length);
         return String::from_utf8(output).map_err(|_| MojoError::InvalidOutput);
     }
-}
-
-/// Legacy FNV-1a fingerprint serialization is wholly Mojo-owned.
-/// Mode 0 returns 16 lowercase hex digits; mode 1 adds the scv: prefix.
-pub fn smart_context_legacy_fnv_text(
-    input: &[u8],
-    with_volatile_prefix: bool,
-) -> Result<String, MojoError> {
-    ensure_rich_abi()?;
-    let mut buffer = [0u8; 20];
-    let mut written = -1i64;
-    let status = unsafe {
-        prodex_mojo_smart_context_fnv_hash_text_v1(
-            RICH_ABI_VERSION,
-            i64::from(with_volatile_prefix),
-            mojo_pointer_address(input.as_ptr()),
-            i64::try_from(input.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(buffer.as_mut_ptr()),
-            buffer.len() as i64,
-            mojo_mut_pointer_address(&mut written),
-        )
-    };
-    if status != 0 {
-        return Err(normalization_status_error(status));
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written != if with_volatile_prefix { 20 } else { 16 } {
-        return Err(MojoError::InvalidOutput);
-    }
-    String::from_utf8(buffer[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
 }
 
 /// Classify one static-context line as volatile metadata.

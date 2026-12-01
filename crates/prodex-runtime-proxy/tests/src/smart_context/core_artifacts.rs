@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn legacy_fnv_compatibility_and_normalized_hash_use_compiled_mojo() {
+fn legacy_fnv_compatibility_and_normalized_hash_preserve_wire_formats() {
     assert!(smart_context_hash_matches_text("sc:cbf29ce484222325", ""));
     assert!(smart_context_hash_matches_text(
         "sc:85944171f73967e8",
@@ -10,6 +10,11 @@ fn legacy_fnv_compatibility_and_normalized_hash_use_compiled_mojo() {
     assert!(!smart_context_hash_matches_text(
         "sc:85944171f73967e8",
         "foobar!"
+    ));
+    assert!(smart_context_hash_matches_text("sc:af63bd4c8601b7df", "\0"));
+    assert!(!smart_context_hash_matches_text(
+        "sc:AF63BD4C8601B7DF",
+        "\0"
     ));
     assert_eq!(
         smart_context_normalized_command_output_hash_text("foobar"),

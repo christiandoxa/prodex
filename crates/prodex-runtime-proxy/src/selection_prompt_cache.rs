@@ -6,11 +6,8 @@ pub(crate) struct PromptCacheAffinity<'a> {
 impl<'a> PromptCacheAffinity<'a> {
     pub(crate) fn new(key: Option<&str>, owner: Option<&'a str>) -> Self {
         let key_seed = key.map(str::trim).filter(|key| !key.is_empty()).map(|key| {
-            let hash = hash_bytes(
-                14_695_981_039_346_656_037,
-                b"prodex-prompt-cache-affinity-v1\0",
-            );
-            hash_bytes(hash_bytes(hash, key.as_bytes()), b"\0")
+            let hash = extend_fnv1a64(FNV1A64_OFFSET_BASIS, b"prodex-prompt-cache-affinity-v1\0");
+            extend_fnv1a64(extend_fnv1a64(hash, key.as_bytes()), b"\0")
         });
         Self {
             key_seed,
@@ -22,17 +19,11 @@ impl<'a> PromptCacheAffinity<'a> {
         match self.key_seed {
             Some(seed) if self.owner != Some(profile) => (
                 u8::from(self.owner.is_some()),
-                u64::MAX - hash_bytes(seed, profile.as_bytes()),
+                u64::MAX - extend_fnv1a64(seed, profile.as_bytes()),
             ),
             _ => (0, 0),
         }
     }
-}
-
-fn hash_bytes(seed: u64, bytes: &[u8]) -> u64 {
-    bytes.iter().fold(seed, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(1_099_511_628_211)
-    })
 }
 
 pub fn runtime_prompt_cache_affinity_batch(
@@ -55,3 +46,4 @@ pub fn runtime_prompt_cache_affinity_sort_key(
         .key(profile_name)
         .1
 }
+use crate::{FNV1A64_OFFSET_BASIS, extend_fnv1a64};
