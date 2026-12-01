@@ -357,8 +357,6 @@ def deepseek_user_id_plan(view: ProdexRichStringView) -> Array[Int64, 3]:
 
 # Request-policy operation ids are intentionally separate from JSON-shaping ids.
 # The policy ABI returns decisions and byte ranges into caller-owned JSON.
-comptime DEEPSEEK_POLICY_REQUEST_FIELDS: Int64 = 1
-comptime DEEPSEEK_POLICY_BETA_FIELDS: Int64 = 2
 comptime DEEPSEEK_POLICY_REASONING_SHAPE: Int64 = 3
 comptime DEEPSEEK_POLICY_SIMPLE_REQUEST: Int64 = 4
 comptime DEEPSEEK_POLICY_PRIMITIVE_CORE: Int64 = 5
@@ -369,8 +367,6 @@ comptime DEEPSEEK_POLICY_WEB_SEARCH_OPTIONS: Int64 = 9
 comptime DEEPSEEK_POLICY_WEB_SEARCH_CONTEXT: Int64 = 10
 comptime DEEPSEEK_POLICY_TOOLS_SHAPE: Int64 = 11
 comptime DEEPSEEK_POLICY_RESPONSES_REQUEST_PARAMS: Int64 = 12
-comptime DEEPSEEK_POLICY_RESPONSE_FORMAT_SHAPE: Int64 = 13
-comptime DEEPSEEK_POLICY_METADATA_SHAPE: Int64 = 14
 comptime DEEPSEEK_POLICY_JSON_GUIDANCE: Int64 = 15
 
 
@@ -498,25 +494,6 @@ def deepseek_policy_object_only_key(
     return True
 
 
-def deepseek_policy_array_all_text(
-    view: ProdexRichStringView, bounds: Array[Int64, 2]
-) -> Bool:
-    if not deepseek_json_bounds_is_kind(view, bounds, 91):
-        return False
-    var index = deepseek_json_skip_ws(view, bounds[0] + 1, bounds[1] - 1)
-    while index < bounds[1] - 1:
-        var value_end = deepseek_json_value_end(view, index, bounds[1] - 1, 0)
-        if value_end < 0 or not deepseek_json_raw_equals(view, index, value_end, StringSlice("text")):
-            return False
-        index = deepseek_json_skip_ws(view, value_end, bounds[1] - 1)
-        if index < bounds[1] - 1 and deepseek_json_byte(view, index) == 44:
-            index = deepseek_json_skip_ws(view, index + 1, bounds[1] - 1)
-            continue
-        if index == bounds[1] - 1:
-            break
-        return False
-    return True
-
 def deepseek_policy_json_number(
     view: ProdexRichStringView, bounds: Array[Int64, 2]
 ) -> Bool:
@@ -557,122 +534,6 @@ def deepseek_policy_small_uint(
         if result > maximum:
             return maximum + 1
     return result
-
-
-def deepseek_request_fields_plan(
-    view: ProdexRichStringView, output: Pointer[mut=True, Int64, _]
-) -> Bool:
-    var root = deepseek_input_object_bounds(view)
-    if root[0] < 0:
-        return False
-    if deepseek_json_object_member(view, root[0], root[1], StringSlice("frequency_penalty"))[0] >= 0:
-        deepseek_policy_set(output, 1)
-        return True
-    if deepseek_json_object_member(view, root[0], root[1], StringSlice("presence_penalty"))[0] >= 0:
-        deepseek_policy_set(output, 2)
-        return True
-    var unsupported_index: Int64 = 0
-    for key in [StringSlice("n"), StringSlice("seed"), StringSlice("service_tier"), StringSlice("prediction"), StringSlice("logit_bias"), StringSlice("functions"), StringSlice("function_call")]:
-        var bounds = deepseek_json_object_member(view, root[0], root[1], key)
-        if bounds[0] >= 0:
-            deepseek_policy_set(output, 10 + unsupported_index)
-            return True
-        unsupported_index += 1
-    var include = deepseek_json_object_member(view, root[0], root[1], StringSlice("include"))
-    if include[0] >= 0 and not deepseek_json_bounds_is_kind(view, include, 91):
-        deepseek_policy_set(output, 20)
-        return True
-    var store = deepseek_json_object_member(view, root[0], root[1], StringSlice("store"))
-    if store[0] >= 0 and not deepseek_json_is_bool(view, store):
-        deepseek_policy_set(output, 21)
-        return True
-    var background = deepseek_json_object_member(view, root[0], root[1], StringSlice("background"))
-    if background[0] >= 0:
-        if deepseek_json_is_true(view, background):
-            deepseek_policy_set(output, 22)
-            return True
-        if not deepseek_json_is_false(view, background):
-            deepseek_policy_set(output, 23)
-            return True
-    var truncation = deepseek_json_object_member(view, root[0], root[1], StringSlice("truncation"))
-    if truncation[0] >= 0:
-        if not deepseek_json_bounds_is_kind(view, truncation, 34):
-            deepseek_policy_set(output, 26)
-            return True
-        if deepseek_json_raw_equals(view, truncation[0], truncation[1], StringSlice("auto")):
-            deepseek_policy_set(output, 24)
-            return True
-        if not deepseek_json_raw_equals(view, truncation[0], truncation[1], StringSlice("disabled")):
-            deepseek_policy_set(output, 25, truncation[0], truncation[1])
-            return True
-    if deepseek_json_object_member(view, root[0], root[1], StringSlice("max_tool_calls"))[0] >= 0:
-        deepseek_policy_set(output, 27)
-        return True
-    var text = deepseek_json_object_member(view, root[0], root[1], StringSlice("text"))
-    if text[0] >= 0:
-        if not deepseek_json_bounds_is_kind(view, text, 123):
-            deepseek_policy_set(output, 28)
-            return True
-        if not deepseek_policy_object_only_key(view, text, StringSlice("format"), output, 29):
-            return False
-        if output[unsafe_offset=0] != 0:
-            return True
-    var parallel = deepseek_json_object_member(view, root[0], root[1], StringSlice("parallel_tool_calls"))
-    if parallel[0] >= 0:
-        if deepseek_json_is_false(view, parallel):
-            deepseek_policy_set(output, 30)
-            return True
-        if not deepseek_json_is_true(view, parallel):
-            deepseek_policy_set(output, 31)
-            return True
-    var stream_options = deepseek_json_object_member(view, root[0], root[1], StringSlice("stream_options"))
-    if stream_options[0] >= 0:
-        if not deepseek_json_bounds_is_kind(view, stream_options, 123):
-            deepseek_policy_set(output, 32)
-            return True
-        var stream = deepseek_json_object_member(view, root[0], root[1], StringSlice("stream"))
-        if not deepseek_json_is_true(view, stream):
-            deepseek_policy_set(output, 33)
-            return True
-        if not deepseek_policy_object_only_key(view, stream_options, StringSlice("include_usage"), output, 34):
-            return False
-        if output[unsafe_offset=0] != 0:
-            return True
-        var include_usage = deepseek_json_object_member(view, stream_options[0], stream_options[1], StringSlice("include_usage"))
-        if include_usage[0] >= 0:
-            if deepseek_json_is_false(view, include_usage):
-                deepseek_policy_set(output, 35)
-                return True
-            if not deepseek_json_is_true(view, include_usage):
-                deepseek_policy_set(output, 36)
-                return True
-    var modalities = deepseek_json_object_member(view, root[0], root[1], StringSlice("modalities"))
-    if modalities[0] >= 0:
-        if not deepseek_json_bounds_is_kind(view, modalities, 91):
-            deepseek_policy_set(output, 37)
-            return True
-        if not deepseek_policy_array_all_text(view, modalities):
-            deepseek_policy_set(output, 38)
-            return True
-    if deepseek_json_object_member(view, root[0], root[1], StringSlice("audio"))[0] >= 0:
-        deepseek_policy_set(output, 39)
-        return True
-    return True
-
-
-def deepseek_beta_fields_plan(
-    view: ProdexRichStringView, output: Pointer[mut=True, Int64, _]
-) -> Bool:
-    var root = deepseek_input_object_bounds(view)
-    if root[0] < 0:
-        return False
-    if deepseek_json_object_member(view, root[0], root[1], StringSlice("prefix"))[0] >= 0:
-        deepseek_policy_set(output, 1)
-    elif deepseek_json_object_member(view, root[0], root[1], StringSlice("suffix"))[0] >= 0:
-        deepseek_policy_set(output, 2)
-    elif deepseek_json_object_member(view, root[0], root[1], StringSlice("prompt"))[0] >= 0:
-        deepseek_policy_set(output, 3)
-    return True
 
 
 def deepseek_reasoning_shape_plan(
@@ -1076,132 +937,6 @@ def deepseek_policy_root_bounds(view: ProdexRichStringView) -> Array[Int64, 2]:
     result[0] = start
     result[1] = end
     return result.copy()
-
-
-def deepseek_policy_response_format_bounds(
-    view: ProdexRichStringView, root: Array[Int64, 2]
-) -> Array[Int64, 2]:
-    var format = deepseek_json_object_member(
-        view, root[0], root[1], StringSlice("response_format")
-    )
-    if format[0] >= 0:
-        return format.copy()
-    var text = deepseek_json_object_member(
-        view, root[0], root[1], StringSlice("text")
-    )
-    if deepseek_json_bounds_is_kind(view, text, 123):
-        return deepseek_json_object_member(
-            view, text[0], text[1], StringSlice("format")
-        )
-    return format.copy()
-
-
-def deepseek_response_format_shape_plan(
-    view: ProdexRichStringView, output: Pointer[mut=True, Int64, _]
-) -> Bool:
-    var root = deepseek_input_object_bounds(view)
-    if root[0] < 0:
-        return False
-    var format = deepseek_policy_response_format_bounds(view, root)
-    if format[0] < 0:
-        deepseek_policy_set(output, 0)
-        return True
-    var format_type = deepseek_json_object_member(
-        view, format[0], format[1], StringSlice("type")
-    )
-    if not deepseek_json_string_nonempty(view, format_type):
-        deepseek_policy_set(output, 3)
-        return True
-    if (
-        deepseek_json_raw_equals(
-            view, format_type[0], format_type[1], StringSlice("json_object")
-        )
-        or deepseek_json_raw_equals(
-            view, format_type[0], format_type[1], StringSlice("json_schema")
-        )
-        or deepseek_json_raw_equals(
-            view, format_type[0], format_type[1], StringSlice("json")
-        )
-        or deepseek_json_raw_equals(
-            view, format_type[0], format_type[1], StringSlice("structured_output")
-        )
-    ):
-        deepseek_policy_set(output, 1, format_type[0], format_type[1])
-        return True
-    if deepseek_json_raw_equals(
-        view, format_type[0], format_type[1], StringSlice("text")
-    ):
-        deepseek_policy_set(output, 2, format_type[0], format_type[1])
-        return True
-    deepseek_policy_set(output, 4, format_type[0], format_type[1])
-    return True
-
-
-def deepseek_metadata_shape_plan(
-    view: ProdexRichStringView, output: Pointer[mut=True, Int64, _]
-) -> Bool:
-    var root = deepseek_input_object_bounds(view)
-    if root[0] < 0:
-        return False
-
-    var metadata = deepseek_json_object_member(
-        view, root[0], root[1], StringSlice("metadata")
-    )
-    if metadata[0] >= 0 and not deepseek_json_bounds_is_kind(view, metadata, 123):
-        deepseek_policy_set(output, 1)
-        return True
-
-    var client_metadata = deepseek_json_object_member(
-        view, root[0], root[1], StringSlice("client_metadata")
-    )
-    if (
-        client_metadata[0] >= 0
-        and not deepseek_json_bounds_is_kind(view, client_metadata, 123)
-    ):
-        deepseek_policy_set(output, 2)
-        return True
-
-    var prompt_cache_key = deepseek_json_object_member(
-        view, root[0], root[1], StringSlice("prompt_cache_key")
-    )
-    if (
-        prompt_cache_key[0] >= 0
-        and not deepseek_json_bounds_is_kind(view, prompt_cache_key, 34)
-    ):
-        deepseek_policy_set(output, 3)
-        return True
-
-    var prompt_cache_retention = deepseek_json_object_member(
-        view, root[0], root[1], StringSlice("prompt_cache_retention")
-    )
-    if (
-        prompt_cache_retention[0] >= 0
-        and not deepseek_json_bounds_is_kind(view, prompt_cache_retention, 34)
-    ):
-        deepseek_policy_set(output, 4)
-        return True
-
-    var format = deepseek_policy_response_format_bounds(view, root)
-    if format[0] >= 0:
-        var format_type = deepseek_json_object_member(
-            view, format[0], format[1], StringSlice("type")
-        )
-        if (
-            deepseek_json_raw_equals(
-                view, format_type[0], format_type[1], StringSlice("json_schema")
-            )
-            or deepseek_json_raw_equals(
-                view,
-                format_type[0],
-                format_type[1],
-                StringSlice("structured_output"),
-            )
-        ):
-            deepseek_policy_set(output, 256, format_type[0], format_type[1])
-            return True
-
-    deepseek_policy_set(output, 0)
-    return True
 
 
 def deepseek_policy_string_contains_json(
@@ -1983,11 +1718,7 @@ def deepseek_request_policy_v1(
     if not rich_view_valid(view, max_input_bytes):
         return DEEPSEEK_KERNEL_STATUS_UTF8
     var ok = False
-    if operation == DEEPSEEK_POLICY_REQUEST_FIELDS:
-        ok = deepseek_request_fields_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_BETA_FIELDS:
-        ok = deepseek_beta_fields_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_REASONING_SHAPE:
+    if operation == DEEPSEEK_POLICY_REASONING_SHAPE:
         ok = deepseek_reasoning_shape_plan(view, output)
     elif operation == DEEPSEEK_POLICY_SIMPLE_REQUEST:
         ok = deepseek_simple_request_plan(view, flag == 1, output)
@@ -2007,10 +1738,6 @@ def deepseek_request_policy_v1(
         ok = deepseek_tools_shape_plan(view, flag == 1, output)
     elif operation == DEEPSEEK_POLICY_RESPONSES_REQUEST_PARAMS:
         ok = deepseek_responses_request_params_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_RESPONSE_FORMAT_SHAPE:
-        ok = deepseek_response_format_shape_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_METADATA_SHAPE:
-        ok = deepseek_metadata_shape_plan(view, output)
     elif operation == DEEPSEEK_POLICY_JSON_GUIDANCE:
         ok = deepseek_json_guidance_plan(view, output)
     else:

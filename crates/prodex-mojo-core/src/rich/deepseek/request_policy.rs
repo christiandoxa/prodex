@@ -1,3 +1,6 @@
+#[path = "request_shape.rs"]
+mod request_shape;
+
 use super::{
     DEEPSEEK_KERNEL_MAX_BYTES, DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES, MojoError,
     RICH_ABI_VERSION, ensure_rich_abi, mojo_mut_pointer_address,
@@ -64,6 +67,12 @@ pub fn deepseek_request_policy(
         return Err(MojoError::InvalidInput);
     }
     let routing = match operation {
+        DeepSeekRequestPolicyOperation::RequestFields
+        | DeepSeekRequestPolicyOperation::BetaFields
+        | DeepSeekRequestPolicyOperation::ResponseFormatShape
+        | DeepSeekRequestPolicyOperation::MetadataShape => {
+            return request_shape::plan(operation, input);
+        }
         DeepSeekRequestPolicyOperation::NativeWebSearch => {
             Some(uses_native_web_search(scalar, input)?)
         }
