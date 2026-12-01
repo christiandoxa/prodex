@@ -1,88 +1,72 @@
 use crate::MojoError;
 
-const GEMINI_INTERNAL_INSTRUCTION_ABI_VERSION: i64 = 1;
-const LEAK_TEXT: i64 = 1;
-const SANITIZE_TEXT: i64 = 2;
-const NORMALIZE_CORPUS: i64 = 3;
-const TEXT_ECHO: i64 = 4;
+mod catalog;
 
-unsafe extern "C" {
-    fn prodex_mojo_gemini_internal_instruction_v1(
-        abi_version: i64,
-        operation: i64,
-        text_address: u64,
-        text_length: i64,
-        corpus_address: u64,
-        corpus_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        decision_address: u64,
-        output_length_address: u64,
-    ) -> i64;
+use catalog::{LEAK_MARKERS, LEAK_PREFIXES, SAFE_STATUS_MARKERS};
+
+const ECHO_WORDS: usize = 8;
+const MAX_ECHO_WINDOWS: usize = 128;
+
+fn contains_marker(text: &[u8], marker: &[u8]) -> bool {
+    text.windows(marker.len())
+        .any(|window| window.eq_ignore_ascii_case(marker))
 }
 
-fn signed_len(value: &str) -> Result<i64, MojoError> {
-    i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)
-}
-
-fn call(
-    operation: i64,
-    text: &str,
-    corpus: &str,
-    output: &mut [u8],
-) -> Result<(i64, usize), MojoError> {
-    let text_length = signed_len(text)?;
-    let corpus_length = signed_len(corpus)?;
-    let output_capacity = i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?;
-    let mut decision = 0_i64;
-    let mut output_length = 0_i64;
-    let status = unsafe {
-        prodex_mojo_gemini_internal_instruction_v1(
-            GEMINI_INTERNAL_INSTRUCTION_ABI_VERSION,
-            operation,
-            text.as_ptr() as usize as u64,
-            text_length,
-            corpus.as_ptr() as usize as u64,
-            corpus_length,
-            output.as_mut_ptr() as usize as u64,
-            output_capacity,
-            (&mut decision as *mut i64) as usize as u64,
-            (&mut output_length as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        2 => return Err(MojoError::AbiMismatch),
-        3 => return Err(MojoError::Capacity),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let output_length = usize::try_from(output_length).map_err(|_| MojoError::InvalidOutput)?;
-    if output_length > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok((decision, output_length))
+fn is_leak(text: &str) -> bool {
+    let text = text.trim().as_bytes();
+    LEAK_PREFIXES.iter().any(|prefix| {
+        text.get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+    }) || LEAK_MARKERS
+        .iter()
+        .any(|marker| contains_marker(text, marker))
+        || (contains_marker(text, b"all commands run with user privileges")
+            && contains_marker(text, b"execute requested tool tasks"))
 }
 
 pub fn leak_text(text: &str) -> Result<bool, MojoError> {
-    let (decision, output_length) = call(LEAK_TEXT, text, "", &mut [])?;
-    if output_length != 0 {
-        return Err(MojoError::InvalidOutput);
-    }
-    match decision {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(is_leak(text))
+}
+
+fn append_text(output: &mut [u8], written: &mut usize, text: &str) {
+    let end = *written + text.len();
+    output[*written..end].copy_from_slice(text.as_bytes());
+    *written = end;
 }
 
 pub(crate) fn sanitize_into(text: &str, output: &mut [u8]) -> Result<Option<usize>, MojoError> {
-    let (decision, output_length) = call(SANITIZE_TEXT, text, "", output)?;
-    match decision {
-        0 | 1 => Ok(Some(output_length)),
-        2 if output_length == 0 => Ok(None),
-        _ => Err(MojoError::InvalidOutput),
+    if output.len() < text.len() {
+        return Err(MojoError::Capacity);
     }
+    if !is_leak(text) {
+        output[..text.len()].copy_from_slice(text.as_bytes());
+        return Ok(Some(text.len()));
+    }
+
+    // Retained segments and their original-size separators fit in the input length.
+    let mut written = 0;
+    for paragraph in text
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|paragraph| !paragraph.is_empty())
+    {
+        let mut separator = if written > 0 { "\n\n" } else { "" };
+        if !is_leak(paragraph) {
+            append_text(output, &mut written, separator);
+            append_text(output, &mut written, paragraph);
+            continue;
+        }
+        for line in paragraph.lines().map(str::trim).filter(|line| {
+            SAFE_STATUS_MARKERS
+                .iter()
+                .any(|marker| contains_marker(line.as_bytes(), marker))
+        }) {
+            append_text(output, &mut written, separator);
+            append_text(output, &mut written, line);
+            separator = "\n";
+        }
+    }
+    Ok((written > 0).then_some(written))
 }
 
 pub fn sanitize_text(text: &str) -> Result<Option<String>, MojoError> {
@@ -96,24 +80,77 @@ pub fn sanitize_text(text: &str) -> Result<Option<String>, MojoError> {
         .map_err(|_| MojoError::InvalidOutput)
 }
 
+fn instruction_words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-')))
+        .filter(|word| word.len() >= 2)
+}
+
 pub fn normalize_corpus(text: &str) -> Result<String, MojoError> {
-    let mut output = vec![0_u8; text.len()];
-    let (decision, output_length) = call(NORMALIZE_CORPUS, text, "", &mut output)?;
-    if decision != 0 {
-        return Err(MojoError::InvalidOutput);
+    let mut output = String::with_capacity(text.len());
+    for word in instruction_words(text) {
+        if !output.is_empty() {
+            output.push(' ');
+        }
+        output.extend(
+            word.bytes()
+                .map(|byte| char::from(byte.to_ascii_lowercase())),
+        );
     }
-    output.truncate(output_length);
-    String::from_utf8(output).map_err(|_| MojoError::InvalidOutput)
+    Ok(output)
+}
+
+fn contains_echo_window(corpus: &[u8], words: &[&str; ECHO_WORDS]) -> bool {
+    let length = words.iter().map(|word| word.len()).sum::<usize>() + ECHO_WORDS - 1;
+    corpus.windows(length).any(|mut candidate| {
+        words.iter().enumerate().all(|(index, word)| {
+            if index > 0 {
+                let Some(remaining) = candidate.strip_prefix(b" ") else {
+                    return false;
+                };
+                candidate = remaining;
+            }
+            let (actual, remaining) = candidate.split_at(word.len());
+            candidate = remaining;
+            word.bytes()
+                .map(|byte| byte.to_ascii_lowercase())
+                .eq(actual.iter().copied())
+        })
+    })
 }
 
 pub fn text_echoes(text: &str, corpus: &str) -> Result<bool, MojoError> {
-    let (decision, output_length) = call(TEXT_ECHO, text, corpus, &mut [])?;
-    if output_length != 0 {
-        return Err(MojoError::InvalidOutput);
+    if corpus.is_empty() {
+        return Ok(false);
     }
-    match decision {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
+    let mut window = [""; ECHO_WORDS];
+    for (index, word) in instruction_words(text)
+        .take(ECHO_WORDS + MAX_ECHO_WINDOWS - 1)
+        .enumerate()
+    {
+        window.rotate_left(1);
+        window[ECHO_WORDS - 1] = word;
+        if index >= ECHO_WORDS - 1 && contains_echo_window(corpus.as_bytes(), &window) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_into_checks_capacity_before_discarding_text() {
+        const TEXT: &str = "optimizer";
+        let mut scratch = [b'?'; TEXT.len()];
+        assert_eq!(
+            sanitize_into(TEXT, &mut scratch[..TEXT.len() - 1]),
+            Err(MojoError::Capacity)
+        );
+        assert_eq!(scratch, [b'?'; TEXT.len()]);
+
+        assert_eq!(sanitize_into(TEXT, &mut scratch), Ok(None));
+        assert_eq!(scratch, [b'?'; TEXT.len()]);
     }
 }
