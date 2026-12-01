@@ -42,7 +42,6 @@ pub fn self_test() -> bool {
     let provider_upstream_ok = provider_upstream::self_test();
     let deepseek_local_rewrite_ok = deepseek_local_rewrite::self_test();
     let smart_context_usage_ok = runtime_decisions::smart_context_token_usage_summary_self_test();
-    let smart_context_policy_ok = runtime_decisions::smart_context_policy_self_test();
     let rich_ok = rich::rich_self_test();
     let checks = [
         routing_ok,
@@ -53,7 +52,6 @@ pub fn self_test() -> bool {
         provider_upstream_ok,
         deepseek_local_rewrite_ok,
         smart_context_usage_ok,
-        smart_context_policy_ok,
         rich_ok,
         routing::abi_version().is_ok(),
         runtime::pressure_band_for_route(Some((4, 1)), None, 0).is_ok_and(|band| band == 2),

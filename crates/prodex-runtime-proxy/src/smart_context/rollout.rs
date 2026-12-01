@@ -39,38 +39,43 @@ impl SmartContextRolloutDecision {
 pub fn smart_context_rollout_decision(
     input: SmartContextRolloutDecisionInput,
 ) -> SmartContextRolloutDecision {
+    use SmartContextRolloutMode::{Apply, Disabled, Shadow};
+
     let canary_bucket = smart_context_rollout_bucket(&input.stable_key);
-    let plan = prodex_mojo_core::runtime::smart_context_rollout_plan(
-        input.enabled,
-        input.explicit_exact_mode,
-        input.shadow_mode,
-        input.canary_percent,
-        canary_bucket,
-    )
-    .expect("Mojo Smart Context rollout plan returned invalid output");
+    let canary_percent = input.canary_percent.min(100);
+    let (mode, reason) = if !input.enabled {
+        (Disabled, "disabled")
+    } else if input.explicit_exact_mode {
+        (Disabled, "explicit_exact")
+    } else if input.shadow_mode {
+        (Shadow, "shadow")
+    } else if canary_percent == 100 {
+        (Apply, "enabled")
+    } else if canary_bucket >= u16::from(canary_percent) * 100 {
+        (Disabled, "canary_out")
+    } else {
+        (Apply, "canary_in")
+    };
     SmartContextRolloutDecision {
-        mode: match plan.mode {
-            0 => SmartContextRolloutMode::Apply,
-            1 => SmartContextRolloutMode::Shadow,
-            2 => SmartContextRolloutMode::Disabled,
-            _ => unreachable!("validated by prodex-mojo-core"),
-        },
+        mode,
         canary_bucket,
-        canary_percent: plan.canary_percent,
-        reason: match plan.reason {
-            0 => "disabled",
-            1 => "explicit_exact",
-            2 => "shadow",
-            3 => "canary_out",
-            4 => "enabled",
-            5 => "canary_in",
-            _ => unreachable!("validated by prodex-mojo-core"),
-        },
+        canary_percent,
+        reason,
     }
 }
 
 pub fn smart_context_rollout_bucket(stable_key: &str) -> u16 {
-    let digest = smart_context_sha256_digest(stable_key.as_bytes());
-    prodex_mojo_core::runtime::smart_context_rollout_bucket(&digest)
-        .expect("Mojo Smart Context rollout bucket policy returned invalid output")
+    let [
+        first,
+        second,
+        third,
+        fourth,
+        fifth,
+        sixth,
+        seventh,
+        eighth,
+        ..,
+    ] = smart_context_sha256_digest(stable_key.as_bytes());
+    (u64::from_be_bytes([first, second, third, fourth, fifth, sixth, seventh, eighth]) % 10_000)
+        as u16
 }

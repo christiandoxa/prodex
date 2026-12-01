@@ -2,13 +2,6 @@
 mod smart_context_request;
 pub use smart_context_request::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SmartContextRolloutPlan {
-    pub mode: i64,
-    pub canary_percent: u8,
-    pub reason: i64,
-}
-
 /// Text input to the Mojo-owned request-local duplicate-reference planner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SmartContextDuplicateTextCandidate<'a> {
@@ -55,27 +48,6 @@ struct DuplicateTextCandidate {
 }
 
 unsafe extern "C" {
-    fn prodex_smart_context_affinity_rewrite_allowed_v1(
-        exactness_required: i64,
-        exactness_reason_bits: u64,
-        policy_reason_bits: u64,
-    ) -> i64;
-    fn prodex_smart_context_rollout_bucket_v1(
-        abi_version: i64,
-        digest: u64,
-        digest_len: i64,
-        bucket: *mut u64,
-    ) -> i64;
-    fn prodex_smart_context_rollout_plan_v1(
-        enabled: i64,
-        explicit_exact_mode: i64,
-        shadow_mode: i64,
-        canary_percent_input: i64,
-        canary_bucket: i64,
-        mode: *mut i64,
-        canary_percent: *mut i64,
-        reason: *mut i64,
-    ) -> i64;
     fn prodex_smart_context_duplicate_text_plan_v1(
         candidates_address: u64,
         replacement_sources_address: u64,
@@ -86,84 +58,6 @@ unsafe extern "C" {
         count: i64,
         mode: i64,
     ) -> i64;
-}
-
-pub fn smart_context_affinity_rewrite_allowed(
-    exactness_required: bool,
-    exactness_reason_bits: u64,
-    policy_reason_bits: u64,
-) -> Result<bool, crate::MojoError> {
-    match unsafe {
-        prodex_smart_context_affinity_rewrite_allowed_v1(
-            i64::from(exactness_required),
-            exactness_reason_bits,
-            policy_reason_bits,
-        )
-    } {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
-}
-
-/// Map host-owned SHA-256 to the stable 0..10,000 canary bucket in Mojo.
-pub fn smart_context_rollout_bucket(digest: &[u8; 32]) -> Result<u16, crate::MojoError> {
-    let mut bucket = u64::MAX;
-    let status = unsafe {
-        prodex_smart_context_rollout_bucket_v1(
-            1,
-            digest.as_ptr() as u64,
-            digest.len() as i64,
-            &mut bucket,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => crate::MojoError::InvalidInput,
-            4 => crate::MojoError::AbiMismatch,
-            _ => crate::MojoError::InvalidOutput,
-        });
-    }
-    if bucket >= 10_000 {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    u16::try_from(bucket).map_err(|_| crate::MojoError::InvalidOutput)
-}
-
-pub fn smart_context_rollout_plan(
-    enabled: bool,
-    explicit_exact_mode: bool,
-    shadow_mode: bool,
-    canary_percent: u8,
-    canary_bucket: u16,
-) -> Result<SmartContextRolloutPlan, crate::MojoError> {
-    let mut mode = -1_i64;
-    let mut normalized_percent = -1_i64;
-    let mut reason = -1_i64;
-    let status = unsafe {
-        prodex_smart_context_rollout_plan_v1(
-            i64::from(enabled),
-            i64::from(explicit_exact_mode),
-            i64::from(shadow_mode),
-            i64::from(canary_percent),
-            i64::from(canary_bucket),
-            &mut mode,
-            &mut normalized_percent,
-            &mut reason,
-        )
-    };
-    if status != 0
-        || !matches!(mode, 0..=2)
-        || !matches!(normalized_percent, 0..=100)
-        || !matches!(reason, 0..=5)
-    {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    Ok(SmartContextRolloutPlan {
-        mode,
-        canary_percent: normalized_percent as u8,
-        reason,
-    })
 }
 
 pub fn smart_context_duplicate_text_plan(
@@ -268,16 +162,6 @@ const _: () = {
     assert!(std::mem::size_of::<DuplicateTextCandidate>() == 56);
     assert!(std::mem::align_of::<DuplicateTextCandidate>() == 8);
 };
-
-pub fn smart_context_policy_self_test() -> bool {
-    smart_context_affinity_rewrite_allowed(true, 2, 1).is_ok_and(|allowed| allowed)
-        && smart_context_rollout_plan(true, false, false, 10, 999)
-            .is_ok_and(|plan| plan.mode == 0 && plan.reason == 5)
-}
-
-#[cfg(test)]
-#[path = "smart_context_policy/canary_bucket_tests.rs"]
-mod canary_bucket_tests;
 
 #[cfg(test)]
 mod duplicate_text_tests {
