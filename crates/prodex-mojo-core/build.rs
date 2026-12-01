@@ -447,7 +447,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/deepseek_request_diagnostics.mojo");
         sources.push("../../mojo/prodex_core/rich_context_v2.mojo");
         sources.push("../../mojo/prodex_core/rich_fallback.mojo");
-        sources.push("../../mojo/prodex_core/provider_error.mojo");
         sources.push("../../mojo/prodex_core/rich_plan.mojo");
         sources.push("../../mojo/prodex_core/rich_catalog.mojo");
         sources.push("../../mojo/prodex_core/gemini_quota_body.mojo");
@@ -476,10 +475,16 @@ fn selected_sources() -> Vec<&'static str> {
     {
         sources.push("../../mojo/prodex_core/routing_score.mojo");
     }
-    if env::var_os("CARGO_FEATURE_MOJO_PROVIDER_CONSTRAINTS").is_some()
-        || env::var_os("CARGO_FEATURE_MOJO_CORE").is_some()
-    {
+    let provider_constraints = env::var_os("CARGO_FEATURE_MOJO_PROVIDER_CONSTRAINTS").is_some();
+    if provider_constraints || env::var_os("CARGO_FEATURE_MOJO_CORE").is_some() {
         sources.push("../../mojo/prodex_core/provider_constraints.mojo");
+    }
+    if provider_constraints
+        || env::var_os("CARGO_FEATURE_MOJO_RICH").is_some()
+        || env::var_os("CARGO_FEATURE_MOJO_CORE").is_some()
+        || env::var_os("CARGO_FEATURE_MOJO_RUNTIME").is_some()
+    {
+        sources.push("../../mojo/prodex_core/provider_error.mojo");
     }
     sources
 }
