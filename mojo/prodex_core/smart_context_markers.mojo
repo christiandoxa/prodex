@@ -3,20 +3,6 @@ from std.memory import Pointer
 from rich_text import rich_codepoint, rich_codepoint_width, rich_unicode_space, rich_view_valid
 from rich_types import ProdexRichStringView
 
-comptime MARKER_ABI_VERSION: Int64 = 1
-comptime MARKER_OK: Int64 = 0
-comptime MARKER_INVALID: Int64 = 1
-comptime MARKER_CAPACITY: Int64 = 3
-
-comptime OP_PATH_LIKE_FILE: Int64 = 0
-comptime OP_FILE_LOCATION_TOKEN: Int64 = 1
-comptime OP_DIFF_FILE_PATH: Int64 = 2
-comptime OP_DIFF_SPAN: Int64 = 3
-comptime OP_TEST_FAILURE: Int64 = 4
-comptime OP_TEST_SYMBOL: Int64 = 5
-comptime OP_ERROR_CODE: Int64 = 6
-comptime OP_COMMAND_LINE_KIND: Int64 = 7
-
 comptime MAX_INPUT_BYTES: Int64 = 4 * 1024 * 1024
 comptime MAX_FIELD_BYTES: Int64 = 512
 comptime U64_NONE: UInt64 = 0xFFFFFFFFFFFFFFFF
@@ -427,88 +413,6 @@ def marker_command_kind(address: UInt, length: Int64) -> UInt64:
     if marker_literal_at["npm ERR!"](address, 0, length) or marker_literal_at["FAIL "](address, 0, length):
         return 5
     return 0
-
-@export("prodex_smart_context_markers_v1")
-def prodex_smart_context_markers_v1(
-    abi_version: Int64,
-    operation: Int64,
-    address: UInt,
-    length: Int64,
-    aux: UInt64,
-    output_address: UInt,
-    output_capacity: Int64,
-    written_address: UInt,
-    meta_address: UInt,
-) abi("C") -> Int64:
-    if (
-        abi_version != MARKER_ABI_VERSION
-        or operation < OP_PATH_LIKE_FILE
-        or operation > OP_COMMAND_LINE_KIND
-        or length < 0
-        or length > MAX_INPUT_BYTES
-        or (length > 0 and address == 0)
-        or meta_address == 0
-    ):
-        return MARKER_INVALID
-
-    var input = ProdexRichStringView(address, UInt(length))
-    if not rich_view_valid(input, MAX_INPUT_BYTES):
-        return MARKER_INVALID
-
-    var meta = Pointer[mut=True, UInt64, MutUntrackedOrigin](
-        unsafe_from_address=Int(meta_address)
-    )
-    for index in range(4):
-        meta[unsafe_offset=index] = U64_NONE
-
-    if operation == OP_PATH_LIKE_FILE:
-        meta[unsafe_offset=0] = UInt64(marker_path_like_file(address, 0, length))
-        return MARKER_OK
-
-    if operation == OP_FILE_LOCATION_TOKEN:
-        if not marker_file_location(address, length, meta):
-            meta[unsafe_offset=0] = U64_NONE
-        return MARKER_OK
-
-    if operation == OP_DIFF_FILE_PATH:
-        if not marker_diff_file_path(address, length, meta):
-            meta[unsafe_offset=0] = U64_NONE
-        return MARKER_OK
-
-    if operation == OP_DIFF_SPAN:
-        if aux > 255:
-            return MARKER_INVALID
-        if not marker_diff_span(address, length, aux, meta):
-            meta[unsafe_offset=0] = U64_NONE
-        return MARKER_OK
-
-    if operation == OP_TEST_FAILURE:
-        meta[unsafe_offset=0] = UInt64(marker_test_failure(address, length))
-        return MARKER_OK
-
-    if operation == OP_TEST_SYMBOL:
-        if not marker_test_symbol(address, length, meta):
-            meta[unsafe_offset=0] = U64_NONE
-        return MARKER_OK
-
-    if operation == OP_ERROR_CODE:
-        if output_address == 0 or output_capacity <= 0 or written_address == 0:
-            return MARKER_INVALID
-        var output = Pointer[mut=True, UInt8, MutUntrackedOrigin](
-            unsafe_from_address=Int(output_address)
-        )
-        var written = Pointer[mut=True, Int64, MutUntrackedOrigin](
-            unsafe_from_address=Int(written_address)
-        )
-        written[] = 0
-        if not marker_error_code(
-            address, length, output, output_capacity, written
-        ):
-            written[] = 0
-        return MARKER_OK
-
-    meta[unsafe_offset=0] = marker_command_kind(address, length)
-    return MARKER_OK
 
 comptime SEMANTIC_ABI_VERSION: Int64 = 1
 comptime SEMANTIC_OK: Int64 = 0
