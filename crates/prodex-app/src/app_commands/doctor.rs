@@ -597,8 +597,14 @@ mod install_only_tests {
     fn doctor_reports_mojo_compiler_as_build_time_only() {
         let report = mojo_core_json_value();
         assert_eq!(report["compiler_required"], false);
-        assert_eq!(report["context_signal_diff"], prodex_mojo_core::MOJO_ACTIVE);
-        assert_eq!(report["context_text"], prodex_mojo_core::MOJO_ACTIVE);
+        assert_eq!(
+            report["modules"]["context_signal_diff"],
+            prodex_mojo_core::MOJO_ACTIVE
+        );
+        assert_eq!(
+            report["modules"]["context_text"],
+            prodex_mojo_core::MOJO_ACTIVE
+        );
     }
 
     #[test]
