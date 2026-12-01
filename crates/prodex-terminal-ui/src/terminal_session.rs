@@ -226,8 +226,11 @@ fn terminal_title_for_path(path: &Path) -> String {
         .file_name()
         .map(|name| name.to_string_lossy())
         .unwrap_or_default();
-    prodex_mojo_core::terminal_layout::sanitize_terminal_title(&basename)
-        .expect("compiled Mojo terminal title sanitizer returned invalid output")
+    let mut title: String = basename.chars().filter(|ch| !ch.is_control()).collect();
+    if title.is_empty() {
+        title.push_str("prodex");
+    }
+    title
 }
 
 fn leave_alternate_screen(output: TerminalOutput) -> io::Result<()> {

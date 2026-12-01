@@ -72,8 +72,11 @@ pub fn tui_connected_footer_border_set() -> border::Set<'static> {
 }
 
 pub fn tui_connected_separator_line(width: u16) -> String {
-    prodex_mojo_core::terminal_layout::terminal_connected_separator_line(width)
-        .expect("compiled-in Mojo connected terminal separator returned invalid output")
+    match width {
+        0 => String::new(),
+        1 => "─".to_owned(),
+        _ => format!("├{}┤", "─".repeat(usize::from(width) - 2)),
+    }
 }
 
 pub fn tui_hint_style() -> Style {
@@ -103,13 +106,10 @@ pub fn tui_tool_style() -> Style {
 pub fn section_header_with_width(title: &str, total_width: usize) -> String {
     let prefix = format!("[ {title} ] ");
     let width = text_width(&prefix);
-    match prodex_mojo_core::terminal_layout::section_header_plan(width, total_width)
-        .expect("compiled-in Mojo section-header layout policy failed")
-    {
-        prodex_mojo_core::terminal_layout::SectionHeaderPlan::Fit => fit_cell(&prefix, total_width),
-        prodex_mojo_core::terminal_layout::SectionHeaderPlan::Keep { separator_cells } => {
-            format!("{prefix}{}", "=".repeat(separator_cells))
-        }
+    if width >= total_width {
+        fit_cell(&prefix, total_width)
+    } else {
+        format!("{prefix}{}", "=".repeat(total_width - width))
     }
 }
 
@@ -178,13 +178,10 @@ pub fn panel_label_width(fields: &[(String, String)], total_width: usize) -> usi
         .map(|(label, _)| text_width(label).saturating_add(1))
         .max()
         .unwrap_or(CLI_LABEL_WIDTH);
-    prodex_mojo_core::terminal_layout::panel_label_width(
-        longest,
-        total_width,
-        CLI_MIN_LABEL_WIDTH,
-        CLI_MAX_LABEL_WIDTH,
-    )
-    .expect("compiled-in Mojo panel label layout policy failed")
+    let available = total_width.saturating_sub(20).clamp(1, CLI_MAX_LABEL_WIDTH);
+    let preferred = (total_width / 4).clamp(1, CLI_MAX_LABEL_WIDTH);
+    let cap = available.min(preferred);
+    longest.clamp(CLI_MIN_LABEL_WIDTH.min(cap), cap)
 }
 
 pub fn format_field_lines_with_layout(
@@ -194,21 +191,19 @@ pub fn format_field_lines_with_layout(
     label_width: usize,
 ) -> Vec<String> {
     let label = format!("{label}:");
-    let layout = prodex_mojo_core::terminal_layout::field_row_layout_plan(
-        total_width,
-        label_width,
-        text_width(&label),
-    )
-    .expect("compiled-in Mojo field-row layout policy failed");
-    let wrapped = wrap_text(value, layout.value_width);
+    let label_cells = text_width(&label);
+    let value_width = total_width
+        .saturating_sub(label_width.max(label_cells).saturating_add(1))
+        .max(1);
+    let wrapped = wrap_text(value, value_width);
     let mut lines = Vec::new();
 
     for (index, line) in wrapped.into_iter().enumerate() {
         let field_label = if index == 0 { label.as_str() } else { "" };
         let padding = " ".repeat(if index == 0 {
-            layout.first_padding
+            label_width.saturating_sub(label_cells)
         } else {
-            layout.continuation_padding
+            label_width
         });
         lines.push(format!("{field_label}{padding} {line}"));
     }
@@ -318,8 +313,19 @@ fn print_panel_tui_stderr(title: &str, messages: &[String]) -> anyhow::Result<()
 }
 
 fn panel_inline_height(lines: usize) -> u16 {
-    prodex_mojo_core::terminal_layout::panel_inline_height(lines)
-        .expect("compiled-in Mojo terminal viewport layout policy failed")
+    lines.clamp(4, usize::from(u16::MAX)) as u16
+}
+
+#[cfg(test)]
+mod tests {
+    use super::panel_inline_height;
+
+    #[test]
+    fn terminal_panel_inline_height_keeps_ratatui_viewports_bounded() {
+        for (rows, expected) in [(0, 4), (4, 4), (20, 20), (usize::MAX, u16::MAX)] {
+            assert_eq!(panel_inline_height(rows), expected);
+        }
+    }
 }
 
 fn draw_panel_terminal<B: Backend>(

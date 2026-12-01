@@ -13,14 +13,12 @@ pub fn session_report_viewport_plan(
     report_count: usize,
     terminal_height: u16,
 ) -> SessionReportViewportPlan {
-    let plan = prodex_mojo_core::terminal_layout::session_report_viewport_plan(
-        report_count,
-        terminal_height,
-    )
-    .expect("compiled-in Mojo session report viewport policy failed");
+    let total_lines = report_count.saturating_mul(4);
+    let preferred_height = total_lines.saturating_add(5).max(8);
+    let inline_height = preferred_height.min(usize::from(terminal_height)).max(1);
     SessionReportViewportPlan {
-        total_lines: plan.total_lines,
-        inline_height: plan.inline_height,
+        total_lines,
+        inline_height: inline_height as u16,
     }
 }
 
@@ -43,27 +41,13 @@ pub fn render_session_reports_with_width(
     total_width: usize,
 ) -> String {
     let widths = session_report_column_widths(total_width);
-    let id_cells = reports
-        .iter()
-        .map(|report| u64::try_from(text_width(report.id)).expect("Unicode cell width"))
-        .collect::<Vec<_>>();
-    let profile_present = reports
-        .iter()
-        .map(|report| report.profile.is_some())
-        .collect::<Vec<_>>();
-    let detail_plan = prodex_mojo_core::terminal_layout::session_report_detail_plan(
-        &id_cells,
-        &profile_present,
-        widths.id,
-    )
-    .expect("compiled-in Mojo session report detail policy failed");
     let mut lines = vec![section_header_with_width("Sessions", total_width)];
     lines.push(format_session_report_row(
         "ID", "UPDATED", "THREAD", "CWD", "PATH", widths,
     ));
     lines.push("-".repeat(text_width(lines.last().map(String::as_str).unwrap_or(""))));
 
-    for (report, (show_full_id, show_profile)) in reports.iter().zip(detail_plan) {
+    for report in reports {
         lines.push(format_session_report_row(
             report.id,
             report.updated_at.unwrap_or("-"),
@@ -72,10 +56,10 @@ pub fn render_session_reports_with_width(
             report.path,
             widths,
         ));
-        if show_full_id {
+        if text_width(report.id) > widths.id {
             lines.push(format!("  id: {}", report.id));
         }
-        if show_profile && let Some(profile) = report.profile {
+        if let Some(profile) = report.profile {
             lines.push(format!("  profile: {profile}"));
         }
     }
@@ -94,15 +78,19 @@ struct SessionReportColumnWidths {
 
 fn session_report_column_widths(total_width: usize) -> SessionReportColumnWidths {
     let gap_width = text_width(CLI_TABLE_GAP).saturating_mul(4);
-    let [id, updated, thread, cwd, path] =
-        prodex_mojo_core::terminal_layout::session_columns(total_width, gap_width)
-            .expect("compiled-in Mojo session table column layout policy failed");
+    let available = total_width.saturating_sub(gap_width).max(5);
+    let fifth = available / 5;
+    let id = fifth.clamp(1, 26);
+    let updated = fifth.clamp(1, 22);
+    let thread = fifth.clamp(1, 24);
+    let rest = available.saturating_sub(id + updated + thread);
+    let cwd = rest / 2;
     SessionReportColumnWidths {
         id,
         updated,
         thread,
         cwd,
-        path,
+        path: rest - cwd,
     }
 }
 
@@ -123,4 +111,31 @@ fn format_session_report_row(
         pad_cell(path, widths.path),
         gap = CLI_TABLE_GAP,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::session_report_column_widths;
+
+    #[test]
+    fn session_columns_keep_exact_geometry_at_narrow_and_wide_widths() {
+        for (width, expected) in [
+            (0, [1, 1, 1, 1, 1]),
+            (8, [1, 1, 1, 1, 1]),
+            (80, [14, 14, 14, 15, 15]),
+            (400, [26, 22, 24, 160, 160]),
+        ] {
+            let columns = session_report_column_widths(width);
+            assert_eq!(
+                [
+                    columns.id,
+                    columns.updated,
+                    columns.thread,
+                    columns.cwd,
+                    columns.path
+                ],
+                expected
+            );
+        }
+    }
 }

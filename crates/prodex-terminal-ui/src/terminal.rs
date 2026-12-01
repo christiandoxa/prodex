@@ -11,10 +11,21 @@ pub fn current_cli_width() -> usize {
 }
 
 pub fn terminal_size_override_usize(env_key: &str) -> Option<usize> {
-    env::var(env_key).ok().and_then(|value| {
-        prodex_mojo_core::terminal_layout::terminal_positive_size_override(&value)
-            .expect("Mojo terminal environment dimension parser returned invalid output")
-    })
+    env::var(env_key)
+        .ok()
+        .and_then(|value| parse_positive_size_override(&value))
+}
+
+fn parse_positive_size_override(value: &str) -> Option<usize> {
+    value.trim().parse().ok().filter(|size| *size > 0)
+}
+
+#[cfg(any(unix, test))]
+fn parse_tty_dimensions(text: &str) -> Option<(usize, usize)> {
+    let mut fields = text.split_whitespace();
+    let rows = fields.next()?.parse().ok()?;
+    let columns = fields.next()?.parse().ok()?;
+    Some((rows, columns))
 }
 
 #[cfg(unix)]
@@ -26,8 +37,7 @@ pub fn terminal_dimensions_from_tty() -> Option<(usize, usize)> {
     }
 
     let text = String::from_utf8(output.stdout).ok()?;
-    prodex_mojo_core::terminal_layout::terminal_tty_dimensions(&text)
-        .expect("Mojo stty terminal dimensions parser returned invalid output")
+    parse_tty_dimensions(&text)
 }
 
 #[cfg(not(unix))]
@@ -55,29 +65,21 @@ pub fn terminal_height_lines() -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::terminal_dimensions_from_crossterm_size;
+    use super::{
+        parse_positive_size_override, parse_tty_dimensions, terminal_dimensions_from_crossterm_size,
+    };
 
     #[test]
-    fn compiled_mojo_terminal_dimension_fields_match_tty_and_override_contracts() {
+    fn terminal_dimension_fields_preserve_tty_and_override_contracts() {
         assert_eq!(
-            prodex_mojo_core::terminal_layout::terminal_positive_size_override(
-                " \u{2003}+24\u{3000}"
-            )
-            .unwrap(),
+            parse_positive_size_override(" \u{2003}+24\u{3000}"),
             Some(24),
         );
-        assert_eq!(
-            prodex_mojo_core::terminal_layout::terminal_positive_size_override("0").unwrap(),
-            None,
-        );
-        assert_eq!(
-            prodex_mojo_core::terminal_layout::terminal_tty_dimensions(" 48 132 trailing").unwrap(),
-            Some((48, 132)),
-        );
-        assert_eq!(
-            prodex_mojo_core::terminal_layout::terminal_tty_dimensions("48 malformed").unwrap(),
-            None,
-        );
+        assert_eq!(parse_positive_size_override("0"), None);
+        assert_eq!(parse_positive_size_override("-24"), None);
+        assert_eq!(parse_tty_dimensions(" 48 132 trailing"), Some((48, 132)));
+        assert_eq!(parse_tty_dimensions("48 malformed"), None);
+        assert_eq!(parse_tty_dimensions("0 0"), Some((0, 0)));
     }
 
     #[test]

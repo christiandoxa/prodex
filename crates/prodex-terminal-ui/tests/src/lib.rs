@@ -31,7 +31,7 @@ fn wrapping_counts_terminal_display_width() {
 }
 
 #[test]
-fn mojo_wrap_text_preserves_unicode_paragraph_and_narrow_width_output() {
+fn wrap_text_preserves_unicode_paragraph_and_narrow_width_output() {
     assert_eq!(
         wrap_text("alpha\t表🙂 beta\n\n  combining\u{3000}marks", 8),
         ["alpha", "表🙂", "beta", "", "combinin", "g marks"]
@@ -64,14 +64,18 @@ fn middle_ellipsis_preserves_unicode_zero_width_and_tiny_widths() {
 #[test]
 fn middle_ellipsis_accepts_u16_terminal_width_limits() {
     assert_eq!(middle_ellipsize("表🙂", usize::from(u16::MAX)), "表🙂");
-    assert_eq!(
-        prodex_mojo_core::terminal_layout::panel_inline_height(usize::MAX).unwrap(),
-        u16::MAX
-    );
 }
 
 #[test]
-fn mojo_text_chunking_preserves_unicode_cell_boundaries_without_rust_fallback() {
+fn terminal_text_accepts_a_three_cell_glyph() {
+    assert_eq!(chunk_token("\u{17d8}", 2), ["\u{17d8}"]);
+    assert_eq!(wrap_text("a\u{17d8} b", 2), ["a", "\u{17d8}", "b"]);
+    assert_eq!(fit_cell("\u{17d8}abcdef", 6), "\u{17d8}...");
+    assert_eq!(middle_ellipsize("\u{17d8}abcdef", 6), "...def");
+}
+
+#[test]
+fn text_chunking_preserves_unicode_cell_boundaries() {
     for (token, width, expected) in [
         ("", 0, vec![""]),
         ("", 8, vec![""]),
@@ -87,13 +91,13 @@ fn mojo_text_chunking_preserves_unicode_cell_boundaries_without_rust_fallback() 
         assert_eq!(
             chunk_token(token, width),
             expected,
-            "compiled Mojo unicode chunking for {token:?}, width={width}",
+            "Unicode chunking for {token:?}, width={width}",
         );
     }
 }
 
 #[test]
-fn mojo_fit_cells_preserves_ellipsis_and_combining_marks() {
+fn fit_cells_preserves_ellipsis_and_combining_marks() {
     for (value, width, expected) in [
         ("", 0, ""),
         ("abc", 0, ""),
@@ -106,16 +110,12 @@ fn mojo_fit_cells_preserves_ellipsis_and_combining_marks() {
         ("e\u{301}b123456", 4, "e\u{301}..."),
         ("\u{301}abcdef", 4, "\u{301}a..."),
     ] {
-        assert_eq!(
-            fit_cell(value, width),
-            expected,
-            "Mojo fit {value:?} / {width}"
-        );
+        assert_eq!(fit_cell(value, width), expected, "fit {value:?} / {width}");
     }
 }
 
 #[test]
-fn mojo_wrap_and_pad_keep_terminal_invariants() {
+fn wrap_and_pad_keep_terminal_invariants() {
     for width in [0, 1, 2, 3, 4, 6, 8, 12, 48] {
         for value in [
             "",
@@ -152,7 +152,7 @@ fn field_layout_respects_requested_width() {
 }
 
 #[test]
-fn mojo_field_layout_preserves_unicode_label_padding_and_tiny_widths() {
+fn field_layout_preserves_unicode_label_padding_and_tiny_widths() {
     let lines = format_field_lines_with_layout("表", "alpha beta", 24, 10);
     assert_eq!(lines[0], "表:        alpha beta");
     assert!(lines.iter().all(|line| text_width(line) <= 24));
@@ -170,7 +170,7 @@ fn panel_label_width_allows_tiny_terminals() {
 }
 
 #[test]
-fn mojo_panel_label_width_preserves_unicode_and_tiny_layouts() {
+fn panel_label_width_preserves_unicode_and_tiny_layouts() {
     for (total, label, expected) in [
         (0, "Label", 1),
         (8, "表🙂", 1),
@@ -182,29 +182,12 @@ fn mojo_panel_label_width_preserves_unicode_and_tiny_layouts() {
             panel_label_width(&[(label.to_string(), "value".to_string())], total),
             expected,
         );
-        let unicode_longest = text_width(label) + 1;
-        assert_eq!(
-            prodex_mojo_core::terminal_layout::panel_label_width(
-                unicode_longest,
-                total,
-                CLI_MIN_LABEL_WIDTH,
-                CLI_MAX_LABEL_WIDTH,
-            )
-            .unwrap(),
-            expected
-        );
     }
 }
 
 #[test]
-fn mojo_session_column_policy_preserves_very_wide_and_tiny_reports() {
+fn session_report_renderer_preserves_very_wide_and_tiny_layouts() {
     for width in [0, 8, 80, 400] {
-        let columns = prodex_mojo_core::terminal_layout::session_columns(
-            width,
-            text_width(CLI_TABLE_GAP) * 4,
-        )
-        .unwrap();
-        assert_eq!(columns.iter().filter(|value| **value == 0).count(), 0);
         let rendered = render_session_reports_with_width(
             &[SessionReportDisplay {
                 id: "sess-id",
@@ -222,7 +205,7 @@ fn mojo_session_column_policy_preserves_very_wide_and_tiny_reports() {
 }
 
 #[test]
-fn mojo_session_report_viewport_plan_preserves_bounds_at_the_caller() {
+fn session_report_viewport_plan_preserves_bounds_at_the_caller() {
     for (report_count, terminal_height, expected_lines, expected_height) in [
         (0, 0, 0, 1),
         (0, 24, 0, 8),
@@ -251,16 +234,6 @@ fn mojo_session_report_viewport_plan_preserves_bounds_at_the_caller() {
 }
 
 #[test]
-fn mojo_terminal_panel_inline_height_keeps_ratatui_viewports_bounded() {
-    for (rows, expected) in [(0, 4), (4, 4), (20, 20), (usize::MAX, u16::MAX)] {
-        assert_eq!(
-            prodex_mojo_core::terminal_layout::panel_inline_height(rows).unwrap(),
-            expected
-        );
-    }
-}
-
-#[test]
 fn text_panel_renderer_adds_panel_header() {
     let rendered = render_text_panel("Audit", "line one\nline two");
     assert!(rendered.contains("[ Audit ]"));
@@ -269,7 +242,7 @@ fn text_panel_renderer_adds_panel_header() {
 }
 
 #[test]
-fn mojo_section_header_plan_preserves_fit_and_separator_output() {
+fn section_header_plan_preserves_fit_and_separator_output() {
     assert_eq!(section_header_with_width("A", 10), "[ A ] ====");
     assert_eq!(section_header_with_width("表🙂", 4), "[...");
 }
