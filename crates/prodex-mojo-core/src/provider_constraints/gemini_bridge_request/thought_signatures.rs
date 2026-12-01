@@ -1,8 +1,8 @@
-use super::super::gemini_request_json::{JsonOutput, string_has_non_space};
+use super::super::gemini_request_json::{JsonOutput, member, string_has_non_space};
 use super::GeminiBridgeRequestKernelInput;
 use crate::MojoError::{self, InvalidInput};
 use crate::json_scan::{
-    raw::{array_spans, last_member_span, object_spans},
+    raw::{array_spans, object_spans},
     root_value_span,
 };
 
@@ -26,10 +26,6 @@ fn source(input: GeminiBridgeRequestKernelInput<'_>) -> Result<&[u8]> {
     }
     let raw = input.primary.ok_or(InvalidInput)?;
     Ok(&raw[root_value_span(raw).ok_or(InvalidInput)?])
-}
-
-fn member<'a>(object: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
-    Some(&object[last_member_span(object, key)?])
 }
 
 pub(super) fn harden(

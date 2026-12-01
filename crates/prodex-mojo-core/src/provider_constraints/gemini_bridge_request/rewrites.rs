@@ -168,3 +168,33 @@ fn write_filtered_tools(
     }
     Ok(removed)
 }
+
+pub(super) fn generate_content_body(
+    input: GeminiBridgeRequestKernelInput<'_>,
+    capacity: usize,
+) -> Result<Vec<u8>> {
+    let (Some(model), Some(project), Some(request)) =
+        (input.primary, input.secondary, input.tertiary)
+    else {
+        return Err(InvalidInput);
+    };
+    if !matches!(input.kind, 0 | 1)
+        || [model, project, request]
+            .iter()
+            .any(|raw| root_value_span(raw).is_none())
+    {
+        return Err(InvalidInput);
+    }
+    if input.kind == 0 {
+        return Ok(request.to_vec());
+    }
+    let mut output = JsonOutput::new(capacity);
+    output.append(b"{\"model\":")?;
+    output.append(model)?;
+    output.append(b",\"project\":")?;
+    output.append(project)?;
+    output.append(b",\"request\":")?;
+    output.append(request)?;
+    output.append(b"}")?;
+    output.finish(Ok(()))
+}

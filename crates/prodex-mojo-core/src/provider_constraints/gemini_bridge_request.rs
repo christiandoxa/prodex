@@ -1,6 +1,7 @@
 use crate::MojoError;
 
 mod builtin_tools;
+mod request_options;
 mod rewrites;
 mod thought_signatures;
 pub use builtin_tools::gemini_builtin_tool_positions;
@@ -174,11 +175,20 @@ pub fn gemini_bridge_request_kernel(
 ) -> Result<Vec<u8>, MojoError> {
     let capacity = output_capacity(&input)?;
     match input.operation {
+        GeminiBridgeRequestOperation::GenerateContentBody => {
+            return rewrites::generate_content_body(input, capacity);
+        }
         GeminiBridgeRequestOperation::NativeProject => {
             return rewrites::native_project(input, capacity);
         }
         GeminiBridgeRequestOperation::RequestBodyWithoutTool => {
             return rewrites::without_tool(input, capacity);
+        }
+        GeminiBridgeRequestOperation::ValidateCandidateCount => {
+            return request_options::validate_candidate_count(input);
+        }
+        GeminiBridgeRequestOperation::ToolConfig => {
+            return request_options::tool_config(input, capacity);
         }
         GeminiBridgeRequestOperation::HardenToolCallThoughtSignatures => {
             return thought_signatures::harden(input, capacity);

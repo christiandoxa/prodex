@@ -1,5 +1,5 @@
 use crate::MojoError::{self, Capacity};
-use crate::json_scan::{consume_literal_codepoint, consume_unicode_unit};
+use crate::json_scan::{consume_literal_codepoint, consume_unicode_unit, raw::last_member_span};
 
 /// Writes original JSON fragments within the operation's output byte limit.
 pub(super) struct JsonOutput {
@@ -50,6 +50,10 @@ impl JsonOutput {
             Err(error) => Err(error),
         }
     }
+}
+
+pub(super) fn member<'a>(object: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
+    Some(&object[last_member_span(object, key)?])
 }
 
 pub(super) fn string_has_non_space(token: &[u8]) -> bool {

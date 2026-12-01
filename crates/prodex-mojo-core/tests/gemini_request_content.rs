@@ -123,6 +123,49 @@ fn tool_choice_uses_nested_name_when_valid_and_outer_name_when_nested_is_wrong_t
 }
 
 #[test]
+fn candidate_count_validation_checks_alias_conflicts_before_exact_one() {
+    let operation = GeminiBridgeRequestOperation::ValidateCandidateCount;
+    let validate = |body| {
+        gemini_bridge_request_kernel(GeminiBridgeRequestKernelInput {
+            primary: Some(body),
+            ..GeminiBridgeRequestKernelInput::new(operation)
+        })
+    };
+    assert_eq!(
+        validate(br#"{"candidateCount":1,"candidate_count":1.0}"#).unwrap(),
+        br#""invalid_candidate_count: Gemini request fields `candidate_count` and `candidateCount` conflict""#
+    );
+    assert_eq!(
+        validate(br#"{"candidate_count":2,"candidate_count":null,"candidateCount":1}"#).unwrap(),
+        b"null"
+    );
+}
+
+#[test]
+fn generate_content_body_preserves_raw_fragments_in_both_request_styles() {
+    let operation = GeminiBridgeRequestOperation::GenerateContentBody;
+    let request = br#"  {"contents":[]}  "#;
+    let build = |model, kind| {
+        gemini_bridge_request_kernel(GeminiBridgeRequestKernelInput {
+            primary: Some(model),
+            secondary: Some(br#""sample-project""#),
+            tertiary: Some(request),
+            kind,
+            ..GeminiBridgeRequestKernelInput::new(operation)
+        })
+    };
+    assert_eq!(build(br#""gemini-3""#, 0).unwrap(), request);
+    assert_eq!(
+        build(br#""gemini-3""#, 1).unwrap(),
+        br#"{"model":"gemini-3","project":"sample-project","request":  {"contents":[]}  }"#
+    );
+    assert_eq!(
+        build(b"{", 0),
+        Err(prodex_mojo_core::MojoError::InvalidInput)
+    );
+}
+
+#[test]
 fn tool_declaration_keeps_the_existing_json_shape() {
     let mut input =
         GeminiRequestContentKernelInput::new(GeminiRequestContentOperation::ToolDeclaration);
