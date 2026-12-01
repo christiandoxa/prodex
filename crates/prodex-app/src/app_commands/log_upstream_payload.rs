@@ -75,29 +75,55 @@ pub(crate) fn upstream_payload_event_from_runtime_line(line: &str) -> Option<Ups
 }
 
 fn readable_upstream_payload(payload_bytes: &[u8], fields: &BTreeMap<String, String>) -> String {
-    let classification = prodex_mojo_core::log::classify_upstream_payload(payload_bytes)
-        .expect("Mojo upstream-payload classifier returned invalid output");
-    if classification.readable_text {
-        return String::from_utf8(payload_bytes.to_vec())
-            .expect("Mojo readable-text classification validates UTF-8");
-    }
-    if matches!(
-        classification.binary_kind,
-        prodex_mojo_core::log::UpstreamPayloadBinaryKind::Zstd
-    ) && let Ok(decoded) =
-        runtime_log::decode_zstd_bounded(payload_bytes, MAX_DECODED_UPSTREAM_PAYLOAD_BYTES)
-        && prodex_mojo_core::log::classify_upstream_payload(&decoded)
-            .expect("Mojo decoded upstream-payload classifier returned invalid output")
-            .readable_text
+    if let Ok(text) = std::str::from_utf8(payload_bytes)
+        && upstream_payload_text_is_readable(text)
     {
-        return String::from_utf8(decoded)
-            .expect("Mojo readable decoded-text classification validates UTF-8");
+        return text.to_owned();
+    }
+
+    if payload_bytes.starts_with(ZSTD_MAGIC)
+        && let Ok(decoded) =
+            runtime_log::decode_zstd_bounded(payload_bytes, MAX_DECODED_UPSTREAM_PAYLOAD_BYTES)
+        && let Ok(text) = String::from_utf8(decoded)
+        && upstream_payload_text_is_readable(&text)
+    {
+        return text;
     }
 
     if let Some(path) = upstream_payload_binary_path(fields) {
         return format!("[binary payload: path={path}]");
     }
-    format!("[binary payload: {}]", classification.binary_kind.label())
+    format!(
+        "[binary payload: {}]",
+        upstream_payload_binary_label(payload_bytes)
+    )
+}
+
+fn upstream_payload_text_is_readable(text: &str) -> bool {
+    text.chars()
+        .all(|ch| !ch.is_control() || matches!(ch, '\t' | '\n' | '\r'))
+}
+
+const ZSTD_MAGIC: &[u8] = b"\x28\xb5\x2f\xfd";
+
+fn upstream_payload_binary_label(payload: &[u8]) -> &'static str {
+    const SIGNATURES: &[(&[u8], &str)] = &[
+        (b"\x89PNG\r\n\x1a\n", "PNG image"),
+        (b"\xff\xd8\xff", "JPEG image"),
+        (b"GIF87a", "GIF image"),
+        (b"GIF89a", "GIF image"),
+        (b"%PDF-", "PDF document"),
+        (b"PK\x03\x04", "ZIP archive"),
+        (b"\x1f\x8b", "gzip stream"),
+        (ZSTD_MAGIC, "zstd stream"),
+    ];
+    if payload.starts_with(b"RIFF") && payload.get(8..12) == Some(b"WEBP") {
+        return "WebP image";
+    }
+    SIGNATURES
+        .iter()
+        .find_map(|(signature, label)| payload.starts_with(signature).then_some(*label))
+        .unwrap_or("unknown binary data")
 }
 
 fn upstream_payload_binary_path(fields: &BTreeMap<String, String>) -> Option<&str> {
@@ -485,10 +511,11 @@ fn runtime_json_log_field_value(value: &serde_json::Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BASE64_STANDARD, local_log_timestamp, render_upstream_payload_lines,
-        upstream_payload_event_from_runtime_line,
+        BASE64_STANDARD, local_log_timestamp, readable_upstream_payload,
+        render_upstream_payload_lines, upstream_payload_event_from_runtime_line,
     };
     use base64::Engine;
+    use std::collections::BTreeMap;
 
     #[test]
     fn runtime_log_envelopes_require_brackets_and_keep_the_first_delimiter() {
@@ -601,6 +628,19 @@ mod tests {
             !render_upstream_payload_lines(&event.payload, 80)
                 .join("\n")
                 .contains('\u{fffd}')
+        );
+    }
+
+    #[test]
+    fn upstream_payload_prefers_readable_text_and_rejects_c1_controls() {
+        let fields = BTreeMap::new();
+        assert_eq!(
+            readable_upstream_payload(b"GIF89a\t\n\r", &fields),
+            "GIF89a\t\n\r"
+        );
+        assert_eq!(
+            readable_upstream_payload("payload\u{85}".as_bytes(), &fields),
+            "[binary payload: unknown binary data]",
         );
     }
 

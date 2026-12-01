@@ -1,6 +1,6 @@
 from std.memory import Pointer
 
-from rich_text import rich_codepoint, rich_codepoint_width, rich_view_valid
+from rich_text import rich_view_valid
 from rich_types import ProdexRichStringView, rich_view_ptr
 
 comptime PRODEX_LOG_LEVEL_ABI_VERSION: Int64 = 1
@@ -205,126 +205,6 @@ def prodex_mojo_log_level_classify_v1(
         candidate += 1
     return 0
 
-
-def transcript_codepoint_is_control(codepoint: Int64) -> Bool:
-    return codepoint <= 31 or (codepoint >= 127 and codepoint <= 159)
-
-
-comptime PRODEX_UPSTREAM_PAYLOAD_ABI_VERSION: Int64 = 1
-comptime UPSTREAM_BINARY_UNKNOWN: Int64 = 0
-comptime UPSTREAM_BINARY_PNG: Int64 = 1
-comptime UPSTREAM_BINARY_JPEG: Int64 = 2
-comptime UPSTREAM_BINARY_GIF: Int64 = 3
-comptime UPSTREAM_BINARY_PDF: Int64 = 4
-comptime UPSTREAM_BINARY_ZIP: Int64 = 5
-comptime UPSTREAM_BINARY_GZIP: Int64 = 6
-comptime UPSTREAM_BINARY_ZSTD: Int64 = 7
-comptime UPSTREAM_BINARY_WEBP: Int64 = 8
-
-
-def upstream_payload_prefix(
-    ptr: Pointer[mut=False, UInt8, _], length: Int64, literal: StringSlice
-) -> Bool:
-    var expected_length = Int64(literal.byte_length())
-    if expected_length > length:
-        return False
-    var expected = literal.unsafe_ptr()
-    for index in range(expected_length):
-        if ptr[unsafe_offset=index] != expected[unsafe_offset=index]:
-            return False
-    return True
-
-
-def upstream_payload_magic_kind(
-    ptr: Pointer[mut=False, UInt8, _], length: Int64
-) -> Int64:
-    if (
-        length >= 8
-        and ptr[unsafe_offset=0] == 0x89
-        and ptr[unsafe_offset=1] == 0x50
-        and ptr[unsafe_offset=2] == 0x4E
-        and ptr[unsafe_offset=3] == 0x47
-        and ptr[unsafe_offset=4] == 0x0D
-        and ptr[unsafe_offset=5] == 0x0A
-        and ptr[unsafe_offset=6] == 0x1A
-        and ptr[unsafe_offset=7] == 0x0A
-    ):
-        return UPSTREAM_BINARY_PNG
-    if length >= 3 and ptr[unsafe_offset=0] == 0xFF and ptr[unsafe_offset=1] == 0xD8 and ptr[unsafe_offset=2] == 0xFF:
-        return UPSTREAM_BINARY_JPEG
-    if (
-        upstream_payload_prefix(ptr, length, StringSlice("GIF87a"))
-        or upstream_payload_prefix(ptr, length, StringSlice("GIF89a"))
-    ):
-        return UPSTREAM_BINARY_GIF
-    if upstream_payload_prefix(ptr, length, StringSlice("%PDF-")):
-        return UPSTREAM_BINARY_PDF
-    if length >= 4 and ptr[unsafe_offset=0] == 0x50 and ptr[unsafe_offset=1] == 0x4B and ptr[unsafe_offset=2] == 0x03 and ptr[unsafe_offset=3] == 0x04:
-        return UPSTREAM_BINARY_ZIP
-    if length >= 2 and ptr[unsafe_offset=0] == 0x1F and ptr[unsafe_offset=1] == 0x8B:
-        return UPSTREAM_BINARY_GZIP
-    if (
-        length >= 4
-        and ptr[unsafe_offset=0] == 0x28
-        and ptr[unsafe_offset=1] == 0xB5
-        and ptr[unsafe_offset=2] == 0x2F
-        and ptr[unsafe_offset=3] == 0xFD
-    ):
-        return UPSTREAM_BINARY_ZSTD
-    if (
-        length >= 12
-        and upstream_payload_prefix(ptr, length, StringSlice("RIFF"))
-        and ptr[unsafe_offset=8] == 0x57
-        and ptr[unsafe_offset=9] == 0x45
-        and ptr[unsafe_offset=10] == 0x42
-        and ptr[unsafe_offset=11] == 0x50
-    ):
-        return UPSTREAM_BINARY_WEBP
-    return UPSTREAM_BINARY_UNKNOWN
-
-
-@export("prodex_mojo_upstream_payload_classify_v1")
-def prodex_mojo_upstream_payload_classify_v1(
-    abi_version: Int64,
-    input_address: UInt,
-    input_length: Int64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if (
-        abi_version != PRODEX_UPSTREAM_PAYLOAD_ABI_VERSION
-        or input_length < 0
-        or output_address == 0
-        or (input_length > 0 and input_address == 0)
-    ):
-        return 1
-
-    var ptr = Pointer[mut=False, UInt8, ImmUntrackedOrigin](
-        unsafe_from_address=Int(input_address)
-    )
-    var output = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    output[unsafe_offset=0] = 0
-    output[unsafe_offset=1] = upstream_payload_magic_kind(ptr, input_length)
-
-    var view = ProdexRichStringView(input_address, UInt(input_length))
-    if not rich_view_valid(view, input_length):
-        return 0
-
-    var cursor: Int64 = 0
-    while cursor < input_length:
-        var width = rich_codepoint_width(ptr[unsafe_offset=cursor])
-        var codepoint = rich_codepoint(ptr, cursor, width)
-        if (
-            transcript_codepoint_is_control(codepoint)
-            and codepoint != 9
-            and codepoint != 10
-            and codepoint != 13
-        ):
-            return 0
-        cursor += width
-    output[unsafe_offset=0] = 1
-    return 0
 
 comptime PREVIOUS_RESPONSE_LOG_ABI_VERSION: Int64 = 1
 comptime PREVIOUS_RESPONSE_LOG_NOT_FOUND: Int64 = 0
