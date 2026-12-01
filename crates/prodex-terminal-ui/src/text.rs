@@ -1,5 +1,18 @@
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+pub fn format_text_sparkline(values: &[u64]) -> String {
+    const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    let max = values.iter().copied().max().unwrap_or(0);
+    if max == 0 {
+        return "-".to_owned();
+    }
+
+    values
+        .iter()
+        .map(|&value| BARS[(u128::from(value) * 7 / u128::from(max)) as usize])
+        .collect()
+}
+
 pub fn text_width(value: &str) -> usize {
     UnicodeWidthStr::width(value)
 }

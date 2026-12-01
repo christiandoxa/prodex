@@ -273,7 +273,7 @@ fn status_quota_gauge_uses_mojo_threshold_and_reset_label() {
 }
 
 #[test]
-fn status_fields_mark_proc_resources_unavailable_instead_of_zero() {
+fn status_fields_validate_resources_and_distinguish_unavailable() {
     let overview = StatusOverview {
         updated_at: "now".to_string(),
         active_profile: "main".to_string(),
@@ -289,7 +289,7 @@ fn status_fields_mark_proc_resources_unavailable_instead_of_zero() {
         runtime_load: crate::InfoRuntimeLoadSummary::default(),
         runtime_process_count: 0,
     };
-    let fields = status_fields(&overview, &StatusResourceSnapshot::default());
+    let fields = status_fields(&overview, &StatusResourceSnapshot::default()).unwrap();
 
     for label in ["Processes", "Memory", "Network", "Disk I/O"] {
         let value = fields
@@ -305,6 +305,15 @@ fn status_fields_mark_proc_resources_unavailable_instead_of_zero() {
             .map(|(_, value)| value.as_str()),
         Some("runtime=main, configured=main, pool=1, quota-compatible=0, unavailable=0")
     );
+
+    let invalid = StatusResourceSnapshot {
+        available: true,
+        process_count: 1,
+        cpu_percent: Some(f64::NAN),
+        ..StatusResourceSnapshot::default()
+    };
+    let error = status_fields(&overview, &invalid).unwrap_err();
+    assert_eq!(error.to_string(), "invalid status CPU percentage");
 }
 
 #[test]
@@ -360,7 +369,29 @@ fn status_fields_keep_quota_token_and_resource_output_contract() {
         disk_read_bytes_per_second: 1_024,
         disk_write_bytes_per_second: 1_536,
     };
-    let fields = status_fields(&overview, &resources);
+    let fields = status_fields(&overview, &resources).unwrap();
+    assert_eq!(
+        fields
+            .iter()
+            .map(|(label, _)| label.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Profile",
+            "5h quota",
+            "5h runway",
+            "Weekly quota",
+            "Weekly runway",
+            "Token usage",
+            "Token efficiency",
+            "Token history",
+            "Processes",
+            "Memory",
+            "Network",
+            "Disk I/O",
+            "Recent load",
+            "Updated"
+        ]
+    );
     let value = |name: &str| {
         fields
             .iter()
@@ -397,7 +428,7 @@ fn status_fields_keep_quota_token_and_resource_output_contract() {
     assert_eq!(value("Updated"), "now");
 
     overview.quota.five_hour.total_remaining = 0;
-    let fields = status_fields(&overview, &resources);
+    let fields = status_fields(&overview, &resources).unwrap();
     assert_eq!(
         fields
             .iter()
@@ -405,42 +436,6 @@ fn status_fields_keep_quota_token_and_resource_output_contract() {
             .map(|(_, value)| value.as_str()),
         Some("Exhausted")
     );
-}
-
-#[test]
-fn status_field_mojo_boundary_rejects_non_finite_cpu_input() {
-    let result = prodex_mojo_core::info_render::format_status_fields(
-        prodex_mojo_core::info_render::InfoStatusFields {
-            runtime_profile: "runtime",
-            active_profile: "active",
-            profile_count: 1,
-            quota_compatible_profiles: 1,
-            unavailable_profiles: 0,
-            five_hour_quota: "quota",
-            five_hour_runway: "runway",
-            weekly_quota: "quota",
-            weekly_runway: "runway",
-            token_usage_summary: "tokens",
-            token_input: 0,
-            token_cached_input: 0,
-            token_output: 0,
-            token_history_text: "-",
-            token_first_at: None,
-            token_last_at: None,
-            resources: prodex_mojo_core::info_render::InfoStatusResources {
-                available: true,
-                process_count: 1,
-                cpu_percent: Some(f64::NAN),
-                ..prodex_mojo_core::info_render::InfoStatusResources::default()
-            },
-            recent_load: "load",
-            updated_at: "now",
-        },
-    );
-    assert!(matches!(
-        result,
-        Err(prodex_mojo_core::MojoError::InvalidInput)
-    ));
 }
 
 #[test]
@@ -565,7 +560,6 @@ fn token_history_is_chronological_and_bounded() {
     assert_eq!(history.first_at.as_deref(), Some("1"));
     assert_eq!(history.last_at.as_deref(), Some("3"));
     assert_eq!(history.latest_profile.as_deref(), Some("main"));
-    assert_eq!(text_sparkline(&[1, 2, 3]).unwrap().chars().count(), 3);
 }
 
 #[test]

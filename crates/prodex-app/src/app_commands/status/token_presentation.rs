@@ -1,16 +1,15 @@
 use super::StatusOverview;
-use prodex_mojo_core::{
-    MojoError,
-    info_render::{format_human_count, format_token_efficiency},
-};
 use ratatui::text::{Line, Span};
-use terminal_ui::{tui_accent_style, tui_metric_style, tui_muted_style, tui_secondary_style};
+use terminal_ui::{
+    format_human_count, format_token_efficiency, tui_accent_style, tui_metric_style,
+    tui_muted_style, tui_secondary_style,
+};
 
 pub(super) fn status_token_panel_lines(
     overview: Option<&StatusOverview>,
-) -> Result<(Vec<Line<'static>>, String), MojoError> {
+) -> (Vec<Line<'static>>, String) {
     let Some(overview) = overview else {
-        return Ok((vec![Line::raw("loading token history…")], String::new()));
+        return (vec![Line::raw("loading token history…")], String::new());
     };
     let summary = &overview.token_summary;
     let tokens = summary.total;
@@ -18,7 +17,7 @@ pub(super) fn status_token_panel_lines(
     let lines = vec![
         Line::from(vec![
             Span::styled("total ", tui_secondary_style()),
-            Span::styled(format_human_count(total)?, tui_metric_style()),
+            Span::styled(format_human_count(total), tui_metric_style()),
             Span::styled(
                 format!(
                     "  {} event(s) / {} log(s)",
@@ -29,10 +28,10 @@ pub(super) fn status_token_panel_lines(
         ]),
         Line::raw(format!(
             "in {}  cached {}  out {}  reasoning {}",
-            format_human_count(tokens.input_tokens)?,
-            format_human_count(tokens.cached_input_tokens)?,
-            format_human_count(tokens.output_tokens)?,
-            format_human_count(tokens.reasoning_tokens)?,
+            format_human_count(tokens.input_tokens),
+            format_human_count(tokens.cached_input_tokens),
+            format_human_count(tokens.output_tokens),
+            format_human_count(tokens.reasoning_tokens),
         )),
         Line::from(vec![
             Span::styled("token efficiency ", tui_secondary_style()),
@@ -41,7 +40,7 @@ pub(super) fn status_token_panel_lines(
                     tokens.input_tokens,
                     tokens.cached_input_tokens,
                     tokens.output_tokens,
-                )?,
+                ),
                 tui_accent_style(),
             ),
         ]),
@@ -61,5 +60,5 @@ pub(super) fn status_token_panel_lines(
         (Some(first), Some(last)) => format!(" recent events {first} → {last} "),
         _ => " no token events ".to_owned(),
     };
-    Ok((lines, history_title))
+    (lines, history_title)
 }

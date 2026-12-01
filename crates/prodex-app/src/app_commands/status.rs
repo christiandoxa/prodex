@@ -30,8 +30,6 @@ use crate::{
 mod render;
 mod resource;
 
-#[cfg(test)]
-use prodex_mojo_core::info_render::format_text_sparkline as text_sparkline;
 use render::{render_status_dashboard, status_fields};
 use resource::{collect_status_resource_counters, status_resource_snapshot};
 
@@ -199,7 +197,7 @@ fn print_status_once() -> Result<()> {
     let _ = resources.sample();
     thread::sleep(Duration::from_millis(200));
     let resources = resources.sample();
-    print_panel("Status", &status_fields(&overview, &resources))?;
+    print_panel("Status", &status_fields(&overview, &resources)?)?;
     Ok(())
 }
 

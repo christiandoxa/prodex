@@ -4,20 +4,14 @@ mod runway;
 mod status;
 pub use runway::{InfoRunwayEstimate, InfoRunwayObservation, estimate_info_runway};
 pub use status::{
-    InfoStatusFields, InfoStatusProfileChoice, InfoStatusQuotaGauge, InfoStatusReset,
-    InfoStatusResourceCounters, InfoStatusResourceMetrics, InfoStatusResources,
-    InfoStatusRuntimeCandidate, InfoStatusRunway, InfoStatusRunwayEstimate, InfoStatusTokenEvent,
-    InfoStatusTokenPlan, format_status_fields, format_status_quota_gauge, format_status_runway,
-    status_profile_choice, status_profile_indices, status_resource_history_values,
-    status_resource_metrics, status_token_plan,
+    InfoStatusProfileChoice, InfoStatusQuotaGauge, InfoStatusReset, InfoStatusResourceCounters,
+    InfoStatusResourceMetrics, InfoStatusRuntimeCandidate, InfoStatusRunway,
+    InfoStatusRunwayEstimate, InfoStatusTokenEvent, InfoStatusTokenPlan, format_status_quota_gauge,
+    format_status_runway, status_profile_choice, status_profile_indices,
+    status_resource_history_values, status_resource_metrics, status_token_plan,
 };
 
 const ABI_VERSION: i64 = 1;
-const HUMAN_BYTES: i64 = 15;
-const HUMAN_COUNT: i64 = 16;
-const TOKEN_EFFICIENCY: i64 = 17;
-const MEMORY_PERCENT: i64 = 18;
-const TEXT_SPARKLINE: i64 = 19;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -50,17 +44,6 @@ fn render(
     texts: &[&str],
     presence: u64,
 ) -> Result<String, MojoError> {
-    String::from_utf8(render_bytes(operation, signed, unsigned, texts, presence)?)
-        .map_err(|_| MojoError::InvalidOutput)
-}
-
-fn render_bytes(
-    operation: i64,
-    signed: &[i64],
-    unsigned: &[u64],
-    texts: &[&str],
-    presence: u64,
-) -> Result<Vec<u8>, MojoError> {
     let views = texts
         .iter()
         .map(|value| {
@@ -126,49 +109,5 @@ fn render_bytes(
         return Err(MojoError::InvalidOutput);
     }
     let bytes = unsafe { std::slice::from_raw_parts(output.as_ptr().cast::<u8>(), written) };
-    Ok(bytes.to_vec())
-}
-
-pub fn format_human_bytes(value: u64) -> Result<String, MojoError> {
-    render(HUMAN_BYTES, &[], &[value], &[], 0)
-}
-
-pub fn format_human_count(value: u64) -> Result<String, MojoError> {
-    render(HUMAN_COUNT, &[], &[value], &[], 0)
-}
-
-pub fn format_token_efficiency(input: u64, cached: u64, output: u64) -> Result<String, MojoError> {
-    render(TOKEN_EFFICIENCY, &[], &[input, cached, output], &[], 0)
-}
-
-pub fn format_memory_percent(resident: u64, total: u64) -> Result<String, MojoError> {
-    render(MEMORY_PERCENT, &[], &[resident, total], &[], 0)
-}
-
-pub fn format_text_sparkline(values: &[u64]) -> Result<String, MojoError> {
-    render(TEXT_SPARKLINE, &[], values, &[], 0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn info_render_preserves_human_value_contracts() {
-        assert_eq!(format_human_bytes(999).unwrap(), "999 B");
-        assert_eq!(format_human_bytes(1536).unwrap(), "1.5 KiB");
-        assert_eq!(format_human_count(999).unwrap(), "999");
-        assert_eq!(format_human_count(1_500).unwrap(), "1.5K");
-        assert_eq!(
-            format_token_efficiency(200, 50, 100).unwrap(),
-            "cache hit 25.0% · output share 33.3%"
-        );
-        assert_eq!(format_memory_percent(512, 1024).unwrap(), "50.0%");
-        assert_eq!(format_text_sparkline(&[]).unwrap(), "-");
-        assert_eq!(format_text_sparkline(&[0, 0]).unwrap(), "-");
-        assert_eq!(
-            format_text_sparkline(&[1, 2, 3]).unwrap().chars().count(),
-            3
-        );
-    }
+    String::from_utf8(bytes.to_vec()).map_err(|_| MojoError::InvalidOutput)
 }

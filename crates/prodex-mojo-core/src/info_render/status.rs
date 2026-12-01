@@ -1,18 +1,13 @@
-use super::{
-    ABI_VERSION, InfoStringView, MojoError, prodex_terminal_info_render_v1, render, render_bytes,
-};
+use super::{ABI_VERSION, InfoStringView, MojoError, prodex_terminal_info_render_v1, render};
 
 const STATUS_RUNTIME_PROFILE: i64 = 22;
 const STATUS_RUNWAY: i64 = 23;
-const STATUS_FIELDS: i64 = 24;
 const STATUS_RESOURCE_METRICS: i64 = 25;
 const STATUS_RESOURCE_HISTORY: i64 = 26;
 const STATUS_QUOTA_GAUGE: i64 = 27;
 pub(super) const STATUS_PROFILE_FILTER: i64 = 20;
 pub(super) const STATUS_TOKEN_PLAN: i64 = 21;
 pub(super) const STATUS_HISTORY_LIMIT: usize = 64;
-const STATUS_FIELD_COUNT: usize = 14;
-const STATUS_FIELDS_FIXED_INPUTS: usize = 18;
 /// One parsed status token event passed to Mojo for ordering and history selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InfoStatusTokenEvent<'a> {
@@ -73,24 +68,6 @@ pub struct InfoStatusRunway<'a> {
     pub now: i64,
 }
 
-/// Raw resource snapshot displayed by the status summary.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct InfoStatusResources {
-    pub available: bool,
-    pub process_count: usize,
-    pub runtime_process_count: usize,
-    pub cpu_percent: Option<f64>,
-    pub resident_bytes: u64,
-    pub memory_total_bytes: u64,
-    pub socket_count: usize,
-    pub network_rx_queue_bytes: u64,
-    pub network_tx_queue_bytes: u64,
-    pub disk_read_bytes: u64,
-    pub disk_write_bytes: u64,
-    pub disk_read_bytes_per_second: u64,
-    pub disk_write_bytes_per_second: u64,
-}
-
 /// Host counters needed to derive status CPU and disk rates.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct InfoStatusResourceCounters {
@@ -115,30 +92,6 @@ pub struct InfoStatusQuotaGauge {
     pub ratio: f64,
     pub band: u8,
     pub label: String,
-}
-
-/// Typed inputs for the fixed human-facing status field list.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct InfoStatusFields<'a> {
-    pub runtime_profile: &'a str,
-    pub active_profile: &'a str,
-    pub profile_count: usize,
-    pub quota_compatible_profiles: usize,
-    pub unavailable_profiles: usize,
-    pub five_hour_quota: &'a str,
-    pub five_hour_runway: &'a str,
-    pub weekly_quota: &'a str,
-    pub weekly_runway: &'a str,
-    pub token_usage_summary: &'a str,
-    pub token_input: u64,
-    pub token_cached_input: u64,
-    pub token_output: u64,
-    pub token_history_text: &'a str,
-    pub token_first_at: Option<&'a str>,
-    pub token_last_at: Option<&'a str>,
-    pub resources: InfoStatusResources,
-    pub recent_load: &'a str,
-    pub updated_at: &'a str,
 }
 
 fn render_numeric_fields(
@@ -459,123 +412,4 @@ fn parse_status_index(value: &str) -> Result<Option<usize>, MojoError> {
             .map(Some)
             .map_err(|_| MojoError::InvalidOutput)
     }
-}
-
-fn parse_status_fields(output: &[u8]) -> Result<Vec<(String, String)>, MojoError> {
-    let mut cursor = 0;
-    let mut fields = Vec::with_capacity(STATUS_FIELD_COUNT);
-    while cursor < output.len() {
-        if fields.len() == STATUS_FIELD_COUNT {
-            return Err(MojoError::InvalidOutput);
-        }
-        let label_len = read_status_length(output, &mut cursor, None)?;
-        let label_end = cursor
-            .checked_add(label_len)
-            .ok_or(MojoError::InvalidOutput)?;
-        let label = std::str::from_utf8(
-            output
-                .get(cursor..label_end)
-                .ok_or(MojoError::InvalidOutput)?,
-        )
-        .map_err(|_| MojoError::InvalidOutput)?
-        .to_string();
-        cursor = label_end;
-
-        let value_len = read_status_length(output, &mut cursor, Some(20))?;
-        let value_end = cursor
-            .checked_add(value_len)
-            .ok_or(MojoError::InvalidOutput)?;
-        let value = std::str::from_utf8(
-            output
-                .get(cursor..value_end)
-                .ok_or(MojoError::InvalidOutput)?,
-        )
-        .map_err(|_| MojoError::InvalidOutput)?
-        .to_string();
-        cursor = value_end;
-        fields.push((label, value));
-    }
-    if fields.len() != STATUS_FIELD_COUNT {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(fields)
-}
-
-fn read_status_length(
-    bytes: &[u8],
-    cursor: &mut usize,
-    fixed_width: Option<usize>,
-) -> Result<usize, MojoError> {
-    let start = *cursor;
-    let mut value = 0_usize;
-    while let Some(byte @ b'0'..=b'9') = bytes.get(*cursor).copied() {
-        value = value
-            .checked_mul(10)
-            .and_then(|value| value.checked_add(usize::from(byte - b'0')))
-            .ok_or(MojoError::InvalidOutput)?;
-        *cursor += 1;
-    }
-    let width = cursor.checked_sub(start).ok_or(MojoError::InvalidOutput)?;
-    if width == 0
-        || fixed_width.is_some_and(|expected| width != expected)
-        || bytes.get(*cursor) != Some(&b':')
-    {
-        return Err(MojoError::InvalidOutput);
-    }
-    *cursor += 1;
-    Ok(value)
-}
-
-/// Format status field labels and values in their established order in Mojo.
-pub fn format_status_fields(
-    input: InfoStatusFields<'_>,
-) -> Result<Vec<(String, String)>, MojoError> {
-    let resources = input.resources;
-    let cpu_percent = resources.cpu_percent.unwrap_or_default();
-    let mut unsigned = Vec::with_capacity(STATUS_FIELDS_FIXED_INPUTS);
-    unsigned.extend([
-        u64::try_from(input.profile_count).map_err(|_| MojoError::InvalidInput)?,
-        u64::try_from(input.quota_compatible_profiles).map_err(|_| MojoError::InvalidInput)?,
-        u64::try_from(input.unavailable_profiles).map_err(|_| MojoError::InvalidInput)?,
-        input.token_input,
-        input.token_cached_input,
-        input.token_output,
-        resources.resident_bytes,
-        resources.memory_total_bytes,
-        u64::try_from(resources.process_count).map_err(|_| MojoError::InvalidInput)?,
-        u64::try_from(resources.runtime_process_count).map_err(|_| MojoError::InvalidInput)?,
-        u64::try_from(resources.socket_count).map_err(|_| MojoError::InvalidInput)?,
-        resources.network_rx_queue_bytes,
-        resources.network_tx_queue_bytes,
-        resources.disk_read_bytes,
-        resources.disk_write_bytes,
-        resources.disk_read_bytes_per_second,
-        resources.disk_write_bytes_per_second,
-        cpu_percent.to_bits(),
-    ]);
-    let texts = [
-        input.runtime_profile,
-        input.active_profile,
-        input.five_hour_quota,
-        input.five_hour_runway,
-        input.weekly_quota,
-        input.weekly_runway,
-        input.token_usage_summary,
-        input.token_first_at.unwrap_or_default(),
-        input.token_last_at.unwrap_or_default(),
-        input.recent_load,
-        input.updated_at,
-        input.token_history_text,
-    ];
-    let presence = u64::from(resources.available)
-        | (u64::from(resources.cpu_percent.is_some()) << 1)
-        | (u64::from(input.token_first_at.is_some()) << 2)
-        | (u64::from(input.token_last_at.is_some()) << 3);
-    parse_status_fields(&render_bytes(
-        STATUS_FIELDS,
-        &[],
-        &unsigned,
-        &texts,
-        presence,
-    )?)
 }

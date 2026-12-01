@@ -11,21 +11,15 @@ comptime INFO_RENDER_INVALID: Int64 = 1
 comptime INFO_RENDER_CAPACITY: Int64 = 3
 comptime INFO_RENDER_ABI: Int64 = 4
 
-comptime INFO_RENDER_HUMAN_BYTES: Int64 = 15
-comptime INFO_RENDER_HUMAN_COUNT: Int64 = 16
-comptime INFO_RENDER_TOKEN_EFFICIENCY: Int64 = 17
-comptime INFO_RENDER_MEMORY_PERCENT: Int64 = 18
-comptime INFO_RENDER_TEXT_SPARKLINE: Int64 = 19
+# Retired formatter operation IDs 15–19 and 24 stay reserved in ABI v1.
 comptime INFO_RENDER_STATUS_PROFILE_FILTER: Int64 = 20
 comptime INFO_RENDER_STATUS_TOKEN_PLAN: Int64 = 21
 comptime INFO_RENDER_STATUS_RUNTIME_PROFILE: Int64 = 22
 comptime INFO_RENDER_STATUS_RUNWAY: Int64 = 23
-comptime INFO_RENDER_STATUS_FIELDS: Int64 = 24
 comptime INFO_RENDER_STATUS_RESOURCE_METRICS: Int64 = 25
 comptime INFO_RENDER_STATUS_RESOURCE_HISTORY: Int64 = 26
 comptime INFO_RENDER_STATUS_QUOTA_GAUGE: Int64 = 27
 comptime INFO_STATUS_HISTORY_LIMIT: Int64 = 64
-comptime INFO_STATUS_FIELD_COUNT: Int64 = 14
 
 @fieldwise_init
 struct InfoRenderWriter(Copyable):
@@ -196,39 +190,6 @@ def info_status_event_compare(
     return 0
 
 
-def info_status_put_field_label(
-    writer: Pointer[mut=True, InfoRenderWriter, _], label: StringSlice
-) -> Bool:
-    return (
-        info_put_u64(writer, UInt64(label.byte_length()))
-        and info_put_byte(writer, UInt8(58))
-        and info_put_literal(writer, label)
-    )
-
-
-def info_status_begin_field_value(
-    writer: Pointer[mut=True, InfoRenderWriter, _]
-) -> Int64:
-    var prefix = writer[].written
-    for _ in range(20):
-        if not info_put_byte(writer, UInt8(48)):
-            return -1
-    if not info_put_byte(writer, UInt8(58)):
-        return -1
-    return prefix
-
-
-def info_status_finish_field_value(
-    writer: Pointer[mut=True, InfoRenderWriter, _], prefix: Int64
-) -> Bool:
-    var length = UInt64(writer[].written - prefix - 21)
-    for index in range(20):
-        var position = prefix + 19 - Int64(index)
-        writer[].output[unsafe_offset=position] = UInt8(length % UInt64(10)) + UInt8(48)
-        length //= UInt64(10)
-    return length == 0
-
-
 def info_render_relative_duration_value(
     writer: Pointer[mut=True, InfoRenderWriter, _],
     seconds_value: Int64,
@@ -279,331 +240,6 @@ def info_round_nonnegative_tenths(value: Float64) -> UInt64:
     if value <= 0.0:
         return UInt64(0)
     return UInt64(value * 10.0 + 0.5)
-
-
-def info_render_human_bytes(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    unsigned_address: UInt,
-) -> Bool:
-    var bytes = info_unsigned(unsigned_address, 1, 0)
-    if bytes < UInt64(1024):
-        return info_put_u64(writer, bytes) and info_put_literal(writer, StringSlice(" B"))
-    var value = Float64(bytes)
-    var unit: Int64 = 0
-    while value >= 1024.0 and unit < 4:
-        value /= 1024.0
-        unit += 1
-    if not info_put_one_decimal(writer, info_round_nonnegative_tenths(value)):
-        return False
-    if unit == 1:
-        return info_put_literal(writer, StringSlice(" KiB"))
-    if unit == 2:
-        return info_put_literal(writer, StringSlice(" MiB"))
-    if unit == 3:
-        return info_put_literal(writer, StringSlice(" GiB"))
-    return info_put_literal(writer, StringSlice(" TiB"))
-
-
-def info_render_human_count(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    unsigned_address: UInt,
-) -> Bool:
-    return info_write_human_count(writer, info_unsigned(unsigned_address, 1, 0))
-
-
-def info_write_human_count(
-    writer: Pointer[mut=True, InfoRenderWriter, _], value: UInt64,
-) -> Bool:
-    var divisor = UInt64(0)
-    var suffix = StringSlice("")
-    if value >= UInt64(1_000_000_000):
-        divisor = UInt64(1_000_000_000)
-        suffix = StringSlice("B")
-    elif value >= UInt64(1_000_000):
-        divisor = UInt64(1_000_000)
-        suffix = StringSlice("M")
-    elif value >= UInt64(1_000):
-        divisor = UInt64(1_000)
-        suffix = StringSlice("K")
-    else:
-        return info_put_u64(writer, value)
-    var scaled = Float64(value) / Float64(divisor)
-    return (
-        info_put_one_decimal(writer, info_round_nonnegative_tenths(scaled))
-        and info_put_literal(writer, suffix)
-    )
-
-
-def info_render_token_efficiency(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    unsigned_address: UInt,
-) -> Bool:
-    return info_write_token_efficiency(writer,
-        info_unsigned(unsigned_address, 3, 0), info_unsigned(unsigned_address, 3, 1),
-        info_unsigned(unsigned_address, 3, 2))
-
-
-def info_write_token_efficiency(
-    writer: Pointer[mut=True, InfoRenderWriter, _], input: UInt64, cached: UInt64, output: UInt64,
-) -> Bool:
-    var cache_tenths = UInt64(0)
-    if input != 0:
-        cache_tenths = info_round_nonnegative_tenths(
-            Float64(cached) / Float64(input) * 100.0
-        )
-    var total = UInt64(18_446_744_073_709_551_615)
-    if input <= total - output:
-        total = input + output
-    var output_tenths = UInt64(0)
-    if total != 0:
-        output_tenths = info_round_nonnegative_tenths(
-            Float64(output) / Float64(total) * 100.0
-        )
-    return (
-        info_put_literal(writer, StringSlice("cache hit "))
-        and info_put_one_decimal(writer, cache_tenths)
-        and info_put_literal(writer, StringSlice("% · output share "))
-        and info_put_one_decimal(writer, output_tenths)
-        and info_put_byte(writer, UInt8(37))
-    )
-
-
-def info_render_memory_percent(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    unsigned_address: UInt,
-) -> Bool:
-    var resident = info_unsigned(unsigned_address, 2, 0)
-    var total = info_unsigned(unsigned_address, 2, 1)
-    var tenths = UInt64(0)
-    if total != 0:
-        tenths = info_round_nonnegative_tenths(
-            Float64(resident) / Float64(total) * 100.0
-        )
-    return info_put_one_decimal(writer, tenths) and info_put_byte(writer, UInt8(37))
-
-
-
-def info_render_text_sparkline(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    unsigned_address: UInt,
-    unsigned_count: Int64,
-) -> Bool:
-    if unsigned_count <= 0:
-        return info_put_byte(writer, UInt8(45))
-    var maximum = UInt64(0)
-    for index in range(unsigned_count):
-        var value = info_unsigned(unsigned_address, unsigned_count, index)
-        if value > maximum:
-            maximum = value
-    if maximum == 0:
-        return info_put_byte(writer, UInt8(45))
-    for index in range(unsigned_count):
-        var value = info_unsigned(unsigned_address, unsigned_count, index)
-        var scaled = UInt128(value) * UInt128(7) // UInt128(maximum)
-        if scaled == UInt128(0):
-            if not info_put_literal(writer, StringSlice("▁")): return False
-        elif scaled == UInt128(1):
-            if not info_put_literal(writer, StringSlice("▂")): return False
-        elif scaled == UInt128(2):
-            if not info_put_literal(writer, StringSlice("▃")): return False
-        elif scaled == UInt128(3):
-            if not info_put_literal(writer, StringSlice("▄")): return False
-        elif scaled == UInt128(4):
-            if not info_put_literal(writer, StringSlice("▅")): return False
-        elif scaled == UInt128(5):
-            if not info_put_literal(writer, StringSlice("▆")): return False
-        elif scaled == UInt128(6):
-            if not info_put_literal(writer, StringSlice("▇")): return False
-        else:
-            if not info_put_literal(writer, StringSlice("█")): return False
-    return True
-
-
-def info_status_write_field_text(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    label: StringSlice,
-    value: ProdexRichStringView,
-) -> Bool:
-    if not info_status_put_field_label(writer, label):
-        return False
-    var prefix = info_status_begin_field_value(writer)
-    if prefix < 0 or not info_put_view(writer, value):
-        return False
-    return info_status_finish_field_value(writer, prefix)
-
-
-def info_render_status_field(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    field: Int64,
-    unsigned_address: UInt,
-    text_address: UInt,
-    presence: UInt64,
-) -> Bool:
-    var label = StringSlice("")
-    if field == 0:
-        label = StringSlice("Profile")
-    elif field == 1:
-        return info_status_write_field_text(
-            writer, StringSlice("5h quota"), info_text(text_address, 11, 2)
-        )
-    elif field == 2:
-        return info_status_write_field_text(
-            writer, StringSlice("5h runway"), info_text(text_address, 11, 3)
-        )
-    elif field == 3:
-        return info_status_write_field_text(
-            writer, StringSlice("Weekly quota"), info_text(text_address, 11, 4)
-        )
-    elif field == 4:
-        return info_status_write_field_text(
-            writer, StringSlice("Weekly runway"), info_text(text_address, 11, 5)
-        )
-    elif field == 5:
-        return info_status_write_field_text(
-            writer, StringSlice("Token usage"), info_text(text_address, 11, 6)
-        )
-    elif field == 6:
-        label = StringSlice("Token efficiency")
-    elif field == 7:
-        label = StringSlice("Token history")
-    elif field == 8:
-        label = StringSlice("Processes")
-    elif field == 9:
-        label = StringSlice("Memory")
-    elif field == 10:
-        label = StringSlice("Network")
-    elif field == 11:
-        label = StringSlice("Disk I/O")
-    elif field == 12:
-        return info_status_write_field_text(
-            writer, StringSlice("Recent load"), info_text(text_address, 11, 9)
-        )
-    elif field == 13:
-        return info_status_write_field_text(
-            writer, StringSlice("Updated"), info_text(text_address, 11, 10)
-        )
-    else:
-        return False
-
-    if not info_status_put_field_label(writer, label):
-        return False
-    var prefix = info_status_begin_field_value(writer)
-    if prefix < 0:
-        return False
-
-    if field == 0:
-        if not (
-            info_put_literal(writer, StringSlice("runtime="))
-            and info_put_view(writer, info_text(text_address, 11, 0))
-            and info_put_literal(writer, StringSlice(", configured="))
-            and info_put_view(writer, info_text(text_address, 11, 1))
-            and info_put_literal(writer, StringSlice(", pool="))
-            and info_put_u64(writer, info_unsigned(unsigned_address, 0, 0))
-            and info_put_literal(writer, StringSlice(", quota-compatible="))
-            and info_put_u64(writer, info_unsigned(unsigned_address, 0, 1))
-            and info_put_literal(writer, StringSlice(", unavailable="))
-            and info_put_u64(writer, info_unsigned(unsigned_address, 0, 2))
-        ):
-            return False
-    elif field == 6:
-        if not info_render_token_efficiency(
-            writer, unsigned_address + UInt(3 * 8)
-        ):
-            return False
-    elif field == 7:
-        if not info_put_view(writer, info_text(text_address, 12, 11)):
-            return False
-        if not info_put_byte(writer, UInt8(32)):
-            return False
-        if (presence & UInt64(4)) != 0:
-            if not info_put_view(writer, info_text(text_address, 11, 7)):
-                return False
-        elif not info_put_byte(writer, UInt8(45)):
-            return False
-        if not info_put_literal(writer, StringSlice(" → ")):
-            return False
-        if (presence & UInt64(8)) != 0:
-            if not info_put_view(writer, info_text(text_address, 11, 8)):
-                return False
-        elif not info_put_byte(writer, UInt8(45)):
-            return False
-    elif field == 8:
-        if (presence & UInt64(1)) == 0:
-            if not info_put_literal(writer, StringSlice("unavailable")):
-                return False
-        else:
-            if not (
-                info_put_u64(writer, info_unsigned(unsigned_address, 0, 8))
-                and info_put_literal(writer, StringSlice(" total, "))
-                and info_put_u64(writer, info_unsigned(unsigned_address, 0, 9))
-                and info_put_literal(writer, StringSlice(" runtime; CPU "))
-            ):
-                return False
-            if (presence & UInt64(2)) != 0:
-                var cpu_values = Pointer[
-                    mut=False, Float64, ImmUntrackedOrigin
-                ](unsafe_from_address=Int(unsigned_address + UInt(17 * 8)))
-                if not info_put_one_decimal(
-                    writer, info_round_nonnegative_tenths(cpu_values[unsafe_offset=0])
-                ) or not info_put_byte(writer, UInt8(37)):
-                    return False
-            elif not info_put_literal(writer, StringSlice("warming up")):
-                return False
-    elif field == 9:
-        if (presence & UInt64(1)) == 0:
-            if not info_put_literal(writer, StringSlice("unavailable")):
-                return False
-        else:
-            if not (
-                info_render_human_bytes(writer, unsigned_address + UInt(6 * 8))
-                and info_put_literal(writer, StringSlice(" ("))
-                and info_render_memory_percent(writer, unsigned_address + UInt(6 * 8))
-                and info_put_literal(writer, StringSlice(" host)"))
-            ):
-                return False
-    elif field == 10:
-        if (presence & UInt64(1)) == 0:
-            if not info_put_literal(writer, StringSlice("unavailable")):
-                return False
-        elif not (
-            info_put_u64(writer, info_unsigned(unsigned_address, 0, 10))
-            and info_put_literal(writer, StringSlice(" sockets; RX queue "))
-            and info_render_human_bytes(writer, unsigned_address + UInt(11 * 8))
-            and info_put_literal(writer, StringSlice(", TX queue "))
-            and info_render_human_bytes(writer, unsigned_address + UInt(12 * 8))
-        ):
-            return False
-    elif field == 11:
-        if (presence & UInt64(1)) == 0:
-            if not info_put_literal(writer, StringSlice("unavailable")):
-                return False
-        elif not (
-            info_put_literal(writer, StringSlice("read "))
-            and info_render_human_bytes(writer, unsigned_address + UInt(13 * 8))
-            and info_put_literal(writer, StringSlice(" total ("))
-            and info_render_human_bytes(writer, unsigned_address + UInt(15 * 8))
-            and info_put_literal(writer, StringSlice("/s), write "))
-            and info_render_human_bytes(writer, unsigned_address + UInt(14 * 8))
-            and info_put_literal(writer, StringSlice(" total ("))
-            and info_render_human_bytes(writer, unsigned_address + UInt(16 * 8))
-            and info_put_literal(writer, StringSlice("/s)"))
-        ):
-            return False
-    return info_status_finish_field_value(writer, prefix)
-
-
-def info_render_status_fields(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    unsigned_address: UInt,
-    text_address: UInt,
-    presence: UInt64,
-) -> Bool:
-    for field in range(INFO_STATUS_FIELD_COUNT):
-        if not info_render_status_field(
-            writer, field, unsigned_address, text_address, presence
-        ):
-            return False
-    return True
 
 
 def info_status_saturating_sub(left: Int64, right: Int64) -> Int64:
@@ -1016,7 +652,7 @@ def prodex_terminal_info_render_v1(
 ) abi("C") -> Int64:
     if (
         abi_version != INFO_RENDER_ABI_VERSION
-        or operation < INFO_RENDER_HUMAN_BYTES
+        or operation < INFO_RENDER_STATUS_PROFILE_FILTER
         or operation > INFO_RENDER_STATUS_QUOTA_GAUGE
         or signed_count < 0
         or unsigned_count < 0
@@ -1074,31 +710,6 @@ def prodex_terminal_info_render_v1(
                 return INFO_RENDER_INVALID
             if info_text(text_address, text_count, 1).len == 0:
                 return INFO_RENDER_INVALID
-    elif operation == INFO_RENDER_STATUS_FIELDS:
-        required_unsigned = 18
-        required_text = 12
-        if text_count != 12 or presence > 15 or unsigned_count != 18:
-            return INFO_RENDER_INVALID
-        if info_unsigned(unsigned_address, unsigned_count, 1) > info_unsigned(
-            unsigned_address, unsigned_count, 0
-        ) or info_unsigned(unsigned_address, unsigned_count, 2) > info_unsigned(
-            unsigned_address, unsigned_count, 1
-        ):
-            return INFO_RENDER_INVALID
-        if (presence & UInt64(2)) != 0:
-            if (presence & UInt64(1)) == 0:
-                return INFO_RENDER_INVALID
-            var cpu_values = Pointer[
-                mut=False, Float64, ImmUntrackedOrigin
-            ](unsafe_from_address=Int(unsigned_address + UInt(17 * 8)))
-            var cpu_percent = cpu_values[unsafe_offset=0]
-            if not isfinite(cpu_percent) or cpu_percent < 0.0 or cpu_percent > 100.0:
-                return INFO_RENDER_INVALID
-        if (presence & UInt64(1)) != 0:
-            if info_unsigned(unsigned_address, unsigned_count, 9) > info_unsigned(
-                unsigned_address, unsigned_count, 8
-            ):
-                return INFO_RENDER_INVALID
     elif operation == INFO_RENDER_STATUS_RESOURCE_METRICS:
         required_unsigned = 12
         if signed_count != 0 or unsigned_count != 12 or text_count != 0 or presence != 0:
@@ -1122,14 +733,6 @@ def prodex_terminal_info_render_v1(
             return INFO_RENDER_INVALID
         if (presence & UInt64(1)) != 0 and info_text(text_address, text_count, 0).len == 0:
             return INFO_RENDER_INVALID
-    elif operation == INFO_RENDER_HUMAN_BYTES or operation == INFO_RENDER_HUMAN_COUNT:
-        required_unsigned = 1
-    elif operation == INFO_RENDER_TOKEN_EFFICIENCY:
-        required_unsigned = 3
-    elif operation == INFO_RENDER_MEMORY_PERCENT:
-        required_unsigned = 2
-    elif operation == INFO_RENDER_TEXT_SPARKLINE:
-        required_unsigned = 0
     else:
         return INFO_RENDER_INVALID
     if (
@@ -1174,19 +777,7 @@ def prodex_terminal_info_render_v1(
         0,
     )
     var ok = False
-    if operation == INFO_RENDER_HUMAN_BYTES:
-        ok = info_render_human_bytes(Pointer(to=writer), unsigned_address)
-    elif operation == INFO_RENDER_HUMAN_COUNT:
-        ok = info_render_human_count(Pointer(to=writer), unsigned_address)
-    elif operation == INFO_RENDER_TOKEN_EFFICIENCY:
-        ok = info_render_token_efficiency(Pointer(to=writer), unsigned_address)
-    elif operation == INFO_RENDER_MEMORY_PERCENT:
-        ok = info_render_memory_percent(Pointer(to=writer), unsigned_address)
-    elif operation == INFO_RENDER_TEXT_SPARKLINE:
-        ok = info_render_text_sparkline(
-            Pointer(to=writer), unsigned_address, unsigned_count
-        )
-    elif operation == INFO_RENDER_STATUS_PROFILE_FILTER:
+    if operation == INFO_RENDER_STATUS_PROFILE_FILTER:
         ok = info_render_status_profile_filter(
             Pointer(to=writer), unsigned_address, unsigned_count
         )
@@ -1212,10 +803,6 @@ def prodex_terminal_info_render_v1(
     elif operation == INFO_RENDER_STATUS_RUNWAY:
         ok = info_render_status_runway(
             Pointer(to=writer), signed_address, unsigned_address, text_address, presence
-        )
-    elif operation == INFO_RENDER_STATUS_FIELDS:
-        ok = info_render_status_fields(
-            Pointer(to=writer), unsigned_address, text_address, presence
         )
     elif operation == INFO_RENDER_STATUS_QUOTA_GAUGE:
         ok = info_render_status_quota_gauge(

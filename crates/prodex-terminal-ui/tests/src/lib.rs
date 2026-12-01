@@ -4,6 +4,15 @@ mod info_runway;
 mod info_summaries;
 
 #[test]
+fn sparkline_uses_all_levels_and_handles_large_totals() {
+    assert_eq!(format_text_sparkline(&[]), "-");
+    assert_eq!(format_text_sparkline(&[0, 0]), "-");
+    assert_eq!(format_text_sparkline(&[0, 1, 2, 3, 4, 5, 6, 7]), "▁▂▃▄▅▆▇█");
+    assert_eq!(format_text_sparkline(&[1, 2, 3]), "▃▅█");
+    assert_eq!(format_text_sparkline(&[u64::MAX / 2, u64::MAX]), "▄█");
+}
+
+#[test]
 fn section_headers_expand_to_requested_width() {
     assert_eq!(text_width(&section_header_with_width("Doctor", 72)), 72);
 }

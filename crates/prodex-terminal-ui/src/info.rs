@@ -1,5 +1,56 @@
 use std::fmt::Display;
 
+pub fn format_human_bytes(value: u64) -> String {
+    for (divisor, suffix) in [
+        (1 << 40, "TiB"),
+        (1 << 30, "GiB"),
+        (1 << 20, "MiB"),
+        (1 << 10, "KiB"),
+    ] {
+        if value >= divisor {
+            return format!("{} {suffix}", format_tenths(value as f64 / divisor as f64));
+        }
+    }
+    format!("{value} B")
+}
+
+pub fn format_human_count(value: u64) -> String {
+    for (divisor, suffix) in [(1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")] {
+        if value >= divisor {
+            return format!("{}{suffix}", format_tenths(value as f64 / divisor as f64));
+        }
+    }
+    value.to_string()
+}
+
+fn format_tenths(value: f64) -> String {
+    // Status historically rounds nonnegative ties up.
+    let tenths = (value * 10.0 + 0.5) as u64;
+    format!("{}.{}", tenths / 10, tenths % 10)
+}
+
+pub fn format_percent(percent: f64) -> String {
+    format!("{}%", format_tenths(percent))
+}
+
+pub fn format_memory_percent(resident: u64, total: u64) -> String {
+    format_percent(percent_of(resident, total))
+}
+
+pub fn format_token_efficiency(input: u64, cached: u64, output: u64) -> String {
+    let cache_hit = format_percent(percent_of(cached, input));
+    let output_share = format_percent(percent_of(output, input.saturating_add(output)));
+    format!("cache hit {cache_hit} · output share {output_share}")
+}
+
+fn percent_of(value: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        value as f64 / total as f64 * 100.0
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct InfoLoadSummaryDisplay {
     pub log_count: usize,

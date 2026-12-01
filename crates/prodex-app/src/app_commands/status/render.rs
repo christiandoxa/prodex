@@ -2,6 +2,7 @@ use super::{
     StatusOverview, StatusResourceHistory, StatusResourceSnapshot, format_info_load_summary,
     format_info_pool_remaining, format_info_token_usage_summary,
 };
+use anyhow::{Result, ensure};
 use chrono::{Local, TimeZone};
 use prodex_mojo_core::info_render;
 use ratatui::Frame;
@@ -9,7 +10,10 @@ use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Gauge, Paragraph, Sparkline, Wrap};
-use terminal_ui::{tui_border_style, tui_secondary_style, tui_title_style};
+use terminal_ui::{
+    format_human_bytes, format_memory_percent, format_percent, format_text_sparkline,
+    format_token_efficiency, tui_border_style, tui_secondary_style, tui_title_style,
+};
 
 pub(super) fn render_status_dashboard(
     frame: &mut Frame<'_>,
@@ -139,8 +143,7 @@ fn render_token_panel(frame: &mut Frame<'_>, area: Rect, overview: Option<&Statu
     let block = status_block("TOKEN USAGE · HISTORICAL");
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let (lines, history_title) = token_presentation::status_token_panel_lines(overview)
-        .expect("status token number formatting failed");
+    let (lines, history_title) = token_presentation::status_token_panel_lines(overview);
     let Some(overview) = overview else {
         frame.render_widget(Paragraph::new(lines), inner);
         return;
@@ -193,27 +196,21 @@ fn render_resource_panel(
         rows[0],
     );
     let memory_percent =
-        info_render::format_memory_percent(resources.resident_bytes, resources.memory_total_bytes)
-            .expect("Mojo status memory-percent formatter returned invalid output");
+        format_memory_percent(resources.resident_bytes, resources.memory_total_bytes);
     let details = vec![
         Line::from(format!(
             "RAM {} ({memory_percent}) · {} proc / {} runtime",
-            info_render::format_human_bytes(resources.resident_bytes)
-                .expect("Mojo status byte formatter returned invalid output"),
+            format_human_bytes(resources.resident_bytes),
             resources.process_count,
             resources.runtime_process_count,
         )),
         Line::from(format!(
             "DISK R {}/s W {}/s · NET {} sockets RXq {} TXq {}",
-            info_render::format_human_bytes(resources.disk_read_bytes_per_second)
-                .expect("Mojo status byte formatter returned invalid output"),
-            info_render::format_human_bytes(resources.disk_write_bytes_per_second)
-                .expect("Mojo status byte formatter returned invalid output"),
+            format_human_bytes(resources.disk_read_bytes_per_second),
+            format_human_bytes(resources.disk_write_bytes_per_second),
             resources.socket_count,
-            info_render::format_human_bytes(resources.network_rx_queue_bytes)
-                .expect("Mojo status byte formatter returned invalid output"),
-            info_render::format_human_bytes(resources.network_tx_queue_bytes)
-                .expect("Mojo status byte formatter returned invalid output"),
+            format_human_bytes(resources.network_rx_queue_bytes),
+            format_human_bytes(resources.network_tx_queue_bytes),
         )),
     ];
     frame.render_widget(Paragraph::new(details), rows[1]);
@@ -268,8 +265,11 @@ fn render_compact_status(
     resources: &StatusResourceSnapshot,
     error: Option<&str>,
 ) {
-    let lines = if let Some(overview) = overview {
-        status_fields(overview, resources)
+    let lines = match overview
+        .map(|overview| status_fields(overview, resources))
+        .transpose()
+    {
+        Ok(Some(fields)) => fields
             .into_iter()
             .map(|(label, value)| {
                 Line::from(vec![
@@ -277,13 +277,13 @@ fn render_compact_status(
                     Span::raw(value),
                 ])
             })
-            .collect::<Vec<_>>()
-    } else {
-        vec![Line::from(
+            .collect::<Vec<_>>(),
+        Ok(None) => vec![Line::from(
             error
                 .unwrap_or("collecting first status snapshot…")
                 .to_string(),
-        )]
+        )],
+        Err(error) => vec![Line::from(error.to_string())],
     };
     frame.render_widget(
         Paragraph::new(lines)
@@ -306,7 +306,23 @@ fn status_block(title: &'static str) -> Block<'static> {
 pub(super) fn status_fields(
     overview: &StatusOverview,
     resources: &StatusResourceSnapshot,
-) -> Vec<(String, String)> {
+) -> Result<Vec<(String, String)>> {
+    let quota = &overview.quota;
+    ensure!(
+        quota.unavailable_profiles <= quota.compatible_profiles
+            && quota.compatible_profiles <= overview.profile_count,
+        "invalid status quota profile counts"
+    );
+    ensure!(
+        resources
+            .cpu_percent
+            .is_none_or(|percent| resources.available && (0.0..=100.0).contains(&percent)),
+        "invalid status CPU percentage"
+    );
+    ensure!(
+        !resources.available || resources.runtime_process_count <= resources.process_count,
+        "invalid status process counts"
+    );
     let now = Local::now().timestamp();
     let five_hour_runway = status_runway(
         overview.quota.five_hour.profiles,
@@ -322,55 +338,105 @@ pub(super) fn status_fields(
         overview.weekly_runway.as_ref(),
         now,
     );
-    let token_history_text = info_render::format_text_sparkline(&overview.token_history)
-        .expect("Mojo status sparkline formatter returned invalid output");
-    info_render::format_status_fields(info_render::InfoStatusFields {
-        runtime_profile: &overview.runtime_profile,
-        active_profile: &overview.active_profile,
-        profile_count: overview.profile_count,
-        quota_compatible_profiles: overview.quota.compatible_profiles,
-        unavailable_profiles: overview.quota.unavailable_profiles,
-        five_hour_quota: &format_info_pool_remaining(
-            overview.quota.five_hour.total_remaining,
-            overview.quota.five_hour.profiles,
-            overview.quota.five_hour.earliest_reset_at,
+    let tokens = overview.token_summary.total;
+    let [processes, memory, network, disk] = status_resource_fields(resources);
+    Ok([
+        (
+            "Profile",
+            format!(
+                "runtime={}, configured={}, pool={}, quota-compatible={}, unavailable={}",
+                overview.runtime_profile,
+                overview.active_profile,
+                overview.profile_count,
+                quota.compatible_profiles,
+                quota.unavailable_profiles,
+            ),
         ),
-        five_hour_runway: &five_hour_runway,
-        weekly_quota: &format_info_pool_remaining(
-            overview.quota.weekly.total_remaining,
-            overview.quota.weekly.profiles,
-            overview.quota.weekly.earliest_reset_at,
+        (
+            "5h quota",
+            format_info_pool_remaining(
+                quota.five_hour.total_remaining,
+                quota.five_hour.profiles,
+                quota.five_hour.earliest_reset_at,
+            ),
         ),
-        weekly_runway: &weekly_runway,
-        token_usage_summary: &format_info_token_usage_summary(&overview.token_summary),
-        token_input: overview.token_summary.total.input_tokens,
-        token_cached_input: overview.token_summary.total.cached_input_tokens,
-        token_output: overview.token_summary.total.output_tokens,
-        token_history_text: &token_history_text,
-        token_first_at: overview.token_first_at.as_deref(),
-        token_last_at: overview.token_last_at.as_deref(),
-        resources: info_render::InfoStatusResources {
-            available: resources.available,
-            process_count: resources.process_count,
-            runtime_process_count: resources.runtime_process_count,
-            cpu_percent: resources.cpu_percent,
-            resident_bytes: resources.resident_bytes,
-            memory_total_bytes: resources.memory_total_bytes,
-            socket_count: resources.socket_count,
-            network_rx_queue_bytes: resources.network_rx_queue_bytes,
-            network_tx_queue_bytes: resources.network_tx_queue_bytes,
-            disk_read_bytes: resources.disk_read_bytes,
-            disk_write_bytes: resources.disk_write_bytes,
-            disk_read_bytes_per_second: resources.disk_read_bytes_per_second,
-            disk_write_bytes_per_second: resources.disk_write_bytes_per_second,
-        },
-        recent_load: &format_info_load_summary(
-            &overview.runtime_load,
-            overview.runtime_process_count,
+        ("5h runway", five_hour_runway),
+        (
+            "Weekly quota",
+            format_info_pool_remaining(
+                quota.weekly.total_remaining,
+                quota.weekly.profiles,
+                quota.weekly.earliest_reset_at,
+            ),
         ),
-        updated_at: &overview.updated_at,
-    })
-    .expect("Mojo status field renderer returned invalid output")
+        ("Weekly runway", weekly_runway),
+        (
+            "Token usage",
+            format_info_token_usage_summary(&overview.token_summary),
+        ),
+        (
+            "Token efficiency",
+            format_token_efficiency(
+                tokens.input_tokens,
+                tokens.cached_input_tokens,
+                tokens.output_tokens,
+            ),
+        ),
+        (
+            "Token history",
+            format!(
+                "{} {} → {}",
+                format_text_sparkline(&overview.token_history),
+                overview.token_first_at.as_deref().unwrap_or("-"),
+                overview.token_last_at.as_deref().unwrap_or("-")
+            ),
+        ),
+        ("Processes", processes),
+        ("Memory", memory),
+        ("Network", network),
+        ("Disk I/O", disk),
+        (
+            "Recent load",
+            format_info_load_summary(&overview.runtime_load, overview.runtime_process_count),
+        ),
+        ("Updated", overview.updated_at.clone()),
+    ]
+    .into_iter()
+    .map(|(label, value)| (label.to_owned(), value))
+    .collect())
+}
+
+fn status_resource_fields(resources: &StatusResourceSnapshot) -> [String; 4] {
+    if !resources.available {
+        return std::array::from_fn(|_| "unavailable".to_owned());
+    }
+    let cpu = resources
+        .cpu_percent
+        .map_or_else(|| "warming up".to_owned(), format_percent);
+    [
+        format!(
+            "{} total, {} runtime; CPU {cpu}",
+            resources.process_count, resources.runtime_process_count
+        ),
+        format!(
+            "{} ({} host)",
+            format_human_bytes(resources.resident_bytes),
+            format_memory_percent(resources.resident_bytes, resources.memory_total_bytes)
+        ),
+        format!(
+            "{} sockets; RX queue {}, TX queue {}",
+            resources.socket_count,
+            format_human_bytes(resources.network_rx_queue_bytes),
+            format_human_bytes(resources.network_tx_queue_bytes)
+        ),
+        format!(
+            "read {} total ({}/s), write {} total ({}/s)",
+            format_human_bytes(resources.disk_read_bytes),
+            format_human_bytes(resources.disk_read_bytes_per_second),
+            format_human_bytes(resources.disk_write_bytes),
+            format_human_bytes(resources.disk_write_bytes_per_second)
+        ),
+    ]
 }
 
 fn status_runway(

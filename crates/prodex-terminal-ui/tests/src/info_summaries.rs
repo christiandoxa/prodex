@@ -1,6 +1,28 @@
 use super::*;
 
 #[test]
+fn human_values_preserve_status_format_and_rounding() {
+    assert_eq!(format_human_bytes(999), "999 B");
+    assert_eq!(format_human_bytes(1024), "1.0 KiB");
+    assert_eq!(format_human_bytes(1536), "1.5 KiB");
+    assert_eq!(format_human_bytes(u64::MAX), "16777216.0 TiB");
+    assert_eq!(format_human_count(999), "999");
+    assert_eq!(format_human_count(1_250), "1.3K");
+    assert_eq!(format_human_count(999_999), "1000.0K");
+    assert_eq!(format_human_count(1_500), "1.5K");
+    assert_eq!(format_memory_percent(512, 1024), "50.0%");
+    assert_eq!(format_memory_percent(512, 0), "0.0%");
+    assert_eq!(
+        format_token_efficiency(200, 50, 100),
+        "cache hit 25.0% · output share 33.3%"
+    );
+    assert_eq!(
+        format_token_efficiency(u64::MAX, 0, u64::MAX),
+        "cache hit 0.0% · output share 100.0%"
+    );
+}
+
+#[test]
 fn info_load_summary_uses_observed_span_or_fallback_window() {
     let mut summary = InfoLoadSummaryDisplay {
         log_count: 2,
