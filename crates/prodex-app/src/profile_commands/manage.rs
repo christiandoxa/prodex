@@ -1,9 +1,6 @@
 use anyhow::{Context, Result, bail};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use crossterm::terminal;
-use prodex_mojo_core::profile_identity::{
-    ProfileManagementScreenStatus, ProfileManagementStatusInput, profile_management_status,
-};
 use prodex_mojo_core::super_provider_config::runtime_ci_truth_token;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::{Color, Modifier, Style};
@@ -286,26 +283,17 @@ pub(crate) fn handle_list_profiles() -> Result<()> {
     }];
 
     let summaries = collect_profile_summaries(&state);
-    let status_plan = profile_management_status(
-        state.active_profile.is_some(),
-        &summaries
-            .iter()
-            .map(|summary| ProfileManagementStatusInput {
-                active: summary.active,
-                managed: summary.managed,
-                identity_present: summary.email.is_some(),
-            })
-            .collect::<Vec<_>>(),
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo profile-management status failed: {error:?}"))?;
-
-    for (summary, row_status) in summaries.into_iter().zip(status_plan.rows) {
+    validate_profile_management_count(summaries.len())?;
+    for summary in summaries {
+        let current = if summary.active { "Yes" } else { "No" };
+        let kind = if summary.managed {
+            "managed"
+        } else {
+            "external"
+        };
         let fields = vec![
-            (
-                "Current".to_string(),
-                row_status.current_label().to_string(),
-            ),
-            ("Kind".to_string(), row_status.kind_label().to_string()),
+            ("Current".to_string(), current.to_string()),
+            ("Kind".to_string(), kind.to_string()),
             (
                 "Provider".to_string(),
                 summary.provider.display_name().to_string(),
@@ -313,11 +301,7 @@ pub(crate) fn handle_list_profiles() -> Result<()> {
             ("Auth".to_string(), summary.auth.label),
             (
                 "Identity".to_string(),
-                if row_status.identity_present {
-                    summary.email.unwrap_or_default()
-                } else {
-                    "-".to_string()
-                },
+                summary.email.unwrap_or_else(|| "-".to_string()),
             ),
             ("Path".to_string(), summary.codex_home.display().to_string()),
         ];
@@ -370,63 +354,26 @@ pub(crate) fn handle_current_profile() -> Result<()> {
     let (mut state, _) = load_profile_state_with_profile_recovery_locked(&paths, true)?;
     repair_missing_active_profile_and_save(&paths, &mut state)?;
 
-    let status_plan = profile_management_status(
-        state.active_profile.is_some(),
-        &state
-            .profiles
-            .iter()
-            .map(|(name, profile)| ProfileManagementStatusInput {
-                active: state.active_profile.as_deref() == Some(name.as_str()),
-                managed: profile.managed,
-                identity_present: profile.email.is_some(),
-            })
-            .collect::<Vec<_>>(),
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo profile-management status failed: {error:?}"))?;
-
-    match status_plan.screen {
-        ProfileManagementScreenStatus::NoActive => {
-            print_profile_panel(
-                "Active Profile",
-                &[("Status".to_string(), "No active profile.".to_string())],
-            )?;
-            return Ok(());
+    validate_profile_management_count(state.profiles.len())?;
+    let Some(active) = state.active_profile.as_deref() else {
+        let mut fields = vec![("Status".to_string(), "No active profile.".to_string())];
+        if state.profiles.len() == 1
+            && let Some((name, profile)) = state.profiles.first_key_value()
+        {
+            fields.push(("Only profile".to_string(), name.clone()));
+            fields.push((
+                "CODEX_HOME".to_string(),
+                profile.codex_home.display().to_string(),
+            ));
         }
-        ProfileManagementScreenStatus::OnlyProfile => {
-            let (name, profile) = state
-                .profiles
-                .iter()
-                .next()
-                .context("profile-management status selected a missing only profile")?;
-            let fields = vec![
-                ("Status".to_string(), "No active profile.".to_string()),
-                ("Only profile".to_string(), name.clone()),
-                (
-                    "CODEX_HOME".to_string(),
-                    profile.codex_home.display().to_string(),
-                ),
-            ];
-            print_profile_panel("Active Profile", &fields)?;
-            return Ok(());
-        }
-        ProfileManagementScreenStatus::Active => {}
-    }
-
-    let active_row_status = status_plan
-        .rows
-        .iter()
-        .find(|status| status.active)
-        .copied()
-        .context("profile-management status omitted the active profile row")?;
-    let active = state
-        .active_profile
-        .as_deref()
-        .context("profile-management status selected an absent active profile")?;
+        return print_profile_panel("Active Profile", &fields);
+    };
 
     let profile = state
         .profiles
         .get(active)
-        .with_context(|| format!("active profile '{}' is missing", active))?;
+        .context("profile-management status omitted the active profile row")?;
+    let managed = if profile.managed { "Yes" } else { "No" };
 
     let fields = vec![
         ("Profile".to_string(), active.to_string()),
@@ -434,10 +381,7 @@ pub(crate) fn handle_current_profile() -> Result<()> {
             "CODEX_HOME".to_string(),
             profile.codex_home.display().to_string(),
         ),
-        (
-            "Managed".to_string(),
-            active_row_status.managed_label().to_string(),
-        ),
+        ("Managed".to_string(), managed.to_string()),
         (
             "Provider".to_string(),
             profile.provider.display_name().to_string(),
@@ -452,6 +396,14 @@ pub(crate) fn handle_current_profile() -> Result<()> {
         ),
     ];
     print_profile_panel("Active Profile", &fields)?;
+    Ok(())
+}
+
+fn validate_profile_management_count(profile_count: usize) -> Result<()> {
+    const MAX_PROFILES: usize = 256;
+    if profile_count > MAX_PROFILES {
+        bail!("profile management supports at most {MAX_PROFILES} profiles");
+    }
     Ok(())
 }
 
@@ -694,6 +646,16 @@ mod tests {
     use super::*;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn profile_management_accepts_256_profiles_and_rejects_larger_lists() {
+        assert!(validate_profile_management_count(256).is_ok());
+        let error = validate_profile_management_count(257).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "profile management supports at most 256 profiles"
+        );
+    }
 
     #[test]
     fn profile_tui_text_contains_panel_fields() {
