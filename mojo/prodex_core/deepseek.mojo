@@ -62,13 +62,11 @@ comptime DEEPSEEK_TRANSLATION_REJECTED: Int64 = 2
 comptime DEEPSEEK_TRANSLATION_UNSUPPORTED: Int64 = 3
 
 comptime DEEPSEEK_RAW_COMMON_REQUEST: Int64 = 37
-comptime DEEPSEEK_REQUEST_METADATA: Int64 = 38
 comptime DEEPSEEK_RAW_BRIDGE_INPUT_ITEM: Int64 = 39
 comptime DEEPSEEK_RESPONSES_HISTORY_CALL_ID: Int64 = 42
 comptime DEEPSEEK_RESPONSES_HISTORY_CONTAINS_CALL_ID: Int64 = 43
 comptime DEEPSEEK_RESPONSES_HISTORY_SUMMARY: Int64 = 45
 comptime DEEPSEEK_RESPONSES_CONTENT_TEXT: Int64 = 46
-comptime DEEPSEEK_CHAT_ROLE: Int64 = 47
 comptime DEEPSEEK_INPUT_ITEM_VALIDATION: Int64 = 48
 comptime DEEPSEEK_CHAT_ASSISTANT_MESSAGES: Int64 = 49
 comptime DEEPSEEK_STANDALONE_CONTEXT_OUTPUT: Int64 = 52
@@ -2211,14 +2209,10 @@ def deepseek_write_operation(
         return deepseek_responses_history_summary(writer, input)
     if operation == DEEPSEEK_RESPONSES_CONTENT_TEXT:
         return deepseek_responses_content_text(writer, input)
-    if operation == DEEPSEEK_CHAT_ROLE:
-        return deepseek_chat_role(writer, input)
     if operation == DEEPSEEK_INPUT_ITEM_VALIDATION:
         return deepseek_input_item_validation(writer, input)
     if operation == DEEPSEEK_CHAT_ASSISTANT_MESSAGES:
         return deepseek_chat_assistant_messages(writer, input)
-    if operation == DEEPSEEK_REQUEST_METADATA:
-        return deepseek_put_request_metadata(writer, input)
     return False
 
 
@@ -3689,146 +3683,6 @@ def deepseek_raw_put_mcp_output_message_from_item(
         return False
     return deepseek_put_byte(writer, 125)
 
-def deepseek_raw_object_has_fields(view: ProdexRichStringView) -> Bool:
-    if not deepseek_json_fragment_valid(view):
-        return False
-    var root = deepseek_raw_root(view)
-    return (
-        root[0] >= 0
-        and deepseek_json_skip_ws(view, root[0] + 1, root[1] - 1)
-        < root[1] - 1
-    )
-
-def deepseek_put_object_interior(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    view: ProdexRichStringView,
-) -> Bool:
-    if not deepseek_json_fragment_valid(view):
-        return False
-    var root = deepseek_raw_root(view)
-    if root[0] < 0:
-        return False
-    var start = deepseek_json_skip_ws(view, root[0] + 1, root[1] - 1)
-    if start >= root[1] - 1:
-        return True
-    return deepseek_put_view_range(writer, view, start, root[1] - 1)
-
-def deepseek_metadata_separator(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    has_fields: Pointer[mut=True, Bool, _],
-) -> Bool:
-    if has_fields[]:
-        return deepseek_put_byte(writer, 44)
-    has_fields[] = True
-    return True
-
-def deepseek_put_request_metadata(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    # input.extra: base metadata object without provider subobject
-    # input.metadata: existing provider-specific metadata object
-    # input.item: client_metadata JSON object
-    # input.content: normalized prompt_cache_key
-    # input.reasoning_content: prompt_cache_retention
-    # input.response: degraded response-format source label
-    # input.error_message: degraded response-format reason
-    # input.tool_choice: original tool_choice JSON
-    # input.arguments: omitted tool-choice reason
-    # input.name: provider metadata key
-    if not deepseek_put_byte(writer, 123):
-        return False
-    var has_fields = False
-    var has_fields_ptr = Pointer(to=has_fields)
-
-    if input.extra_present == 1 and deepseek_raw_object_has_fields(input.extra):
-        if not deepseek_put_object_interior(writer, input.extra):
-            return False
-        has_fields = True
-
-    if input.item_present == 1:
-        if (
-            not deepseek_metadata_separator(writer, has_fields_ptr)
-            or not deepseek_put_literal(writer, StringSlice('"client_metadata":'))
-            or not deepseek_put_view(writer, input.item)
-        ):
-            return False
-    if input.content_present == 1 and input.content.len > 0:
-        if (
-            not deepseek_metadata_separator(writer, has_fields_ptr)
-            or not deepseek_put_literal(writer, StringSlice('"prompt_cache_key":'))
-            or not deepseek_put_json_string(writer, input.content)
-        ):
-            return False
-    if input.reasoning_content_present == 1:
-        if (
-            not deepseek_metadata_separator(writer, has_fields_ptr)
-            or not deepseek_put_literal(
-                writer, StringSlice('"prompt_cache_retention":')
-            )
-            or not deepseek_put_json_string(writer, input.reasoning_content)
-        ):
-            return False
-
-    var provider_present = input.metadata_present == 1
-    var provider_has_fields = (
-        provider_present and deepseek_raw_object_has_fields(input.metadata)
-    )
-    var has_degraded = (
-        input.response_present == 1 and input.error_message_present == 1
-    )
-    var has_omitted = (
-        input.stream == 1
-        and input.tool_choice_present == 1
-        and input.arguments_present == 1
-    )
-    if provider_present or has_degraded or has_omitted:
-        if (
-            input.name_present != 1
-            or not deepseek_metadata_separator(writer, has_fields_ptr)
-            or not deepseek_put_json_string(writer, input.name)
-            or not deepseek_put_literal(writer, StringSlice(":{"))
-        ):
-            return False
-        var provider_written = False
-        if provider_has_fields:
-            if not deepseek_put_object_interior(writer, input.metadata):
-                return False
-            provider_written = True
-        if has_degraded:
-            if provider_written and not deepseek_put_byte(writer, 44):
-                return False
-            if (
-                not deepseek_put_literal(
-                    writer,
-                    StringSlice('"degraded_response_format":{"from":'),
-                )
-                or not deepseek_put_json_string(writer, input.response)
-                or not deepseek_put_literal(
-                    writer, StringSlice(',"to":"json_object","reason":')
-                )
-                or not deepseek_put_json_string(writer, input.error_message)
-                or not deepseek_put_byte(writer, 125)
-            ):
-                return False
-            provider_written = True
-        if has_omitted:
-            if provider_written and not deepseek_put_byte(writer, 44):
-                return False
-            if (
-                not deepseek_put_literal(
-                    writer, StringSlice('"omitted_tool_choice":{"from":')
-                )
-                or not deepseek_put_view(writer, input.tool_choice)
-                or not deepseek_put_literal(writer, StringSlice(',"reason":'))
-                or not deepseek_put_json_string(writer, input.arguments)
-                or not deepseek_put_byte(writer, 125)
-            ):
-                return False
-        if not deepseek_put_byte(writer, 125):
-            return False
-    return deepseek_put_byte(writer, 125)
-
 def deepseek_raw_put_content_text_string(
     writer: Pointer[mut=True, DeepSeekResponseWriter, _],
     view: ProdexRichStringView,
@@ -4760,23 +4614,6 @@ def deepseek_chat_assistant_messages(
         if not deepseek_put_literal(writer, StringSlice(',"tool_calls":')) or not deepseek_put_view_range(writer, view, calls[0], calls[1]):
             return False
     return deepseek_put_literal(writer, StringSlice("}]") )
-
-
-def deepseek_chat_role(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.role_present != 1:
-        return False
-    if rich_view_matches_literal["assistant"](input.role, False):
-        return deepseek_put_literal(writer, StringSlice('"assistant"'))
-    if rich_view_matches_literal["system"](input.role, False) or rich_view_matches_literal[
-        "developer"
-    ](input.role, False):
-        return deepseek_put_literal(writer, StringSlice('"system"'))
-    if rich_view_matches_literal["tool"](input.role, False):
-        return deepseek_put_literal(writer, StringSlice('"tool"'))
-    return deepseek_put_literal(writer, StringSlice('"user"'))
 
 
 def deepseek_history_write_summary_array(

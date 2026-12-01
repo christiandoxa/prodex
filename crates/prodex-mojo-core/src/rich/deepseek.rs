@@ -456,6 +456,8 @@ pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoEr
         ReasoningParameters => Some(request::write_reasoning_parameters),
         ResponseFormat => Some(request::write_response_format),
         UserId => Some(request::write_user_id),
+        RequestMetadata => Some(request::write_request_metadata),
+        ChatRole => Some(request::write_chat_role),
         ResponseMetadata => Some(response::write_response_metadata),
         ResponseUsage => Some(response::write_response_usage),
         _ => None,
