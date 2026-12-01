@@ -77,32 +77,32 @@ pub fn runtime_format_log_line(
 ) -> String {
     let sanitized =
         runtime_proxy::runtime_proxy_redact_log_text(message).replace(['\r', '\n'], " ");
-    // Text logs never required structured parsing; preserve the old hot-path
-    // cost while Mojo owns both final output formats.
-    let (format, event, fields) = match format {
-        RuntimeLogFormat::Text => (
-            prodex_mojo_core::log::RUNTIME_LOG_FORMAT_TEXT,
-            None,
-            BTreeMap::new(),
-        ),
+    match format {
+        RuntimeLogFormat::Text => format!("[{timestamp}] {sanitized}\n"),
         RuntimeLogFormat::Json => {
+            use serde_json::{Map, Value};
+
             let parsed = runtime_proxy::runtime_proxy_parse_log_message(&sanitized);
-            (
-                prodex_mojo_core::log::RUNTIME_LOG_FORMAT_JSON,
-                parsed.event().map(str::to_owned),
-                parsed.fields_map(),
-            )
+            let mut record = Map::new();
+            if let Some(event) = parsed.event() {
+                record.insert("event".to_owned(), Value::String(event.to_owned()));
+            }
+            let fields = parsed.fields_map();
+            if !fields.is_empty() {
+                let fields = fields
+                    .into_iter()
+                    .map(|(key, value)| (key, Value::String(value)))
+                    .collect();
+                record.insert("fields".to_owned(), Value::Object(fields));
+            }
+            record.insert("message".to_owned(), Value::String(sanitized));
+            record.insert("pid".to_owned(), Value::from(pid));
+            record.insert("timestamp".to_owned(), Value::String(timestamp.to_owned()));
+            let mut line = Value::Object(record).to_string();
+            line.push('\n');
+            line
         }
-    };
-    prodex_mojo_core::log::render_runtime_log_line(
-        format,
-        timestamp,
-        pid,
-        &sanitized,
-        event.as_deref(),
-        &fields,
-    )
-    .expect("Mojo runtime-log renderer returned invalid output")
+    }
 }
 
 #[derive(Debug)]

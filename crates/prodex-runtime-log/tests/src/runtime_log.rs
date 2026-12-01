@@ -93,7 +93,7 @@ fn runtime_log_format_redacts_unstructured_messages_before_storage() {
 }
 
 #[test]
-fn mojo_runtime_log_render_preserves_exact_text_and_json_output() {
+fn runtime_log_render_preserves_exact_text_and_json_output() {
     let timestamp = "2026-10-13T10:45:00Z";
     let text = runtime_format_log_line("first\r\nsecond", RuntimeLogFormat::Text, timestamp, 123);
     assert_eq!(text, format!("[{timestamp}] first  second\n"));
@@ -104,15 +104,19 @@ fn mojo_runtime_log_render_preserves_exact_text_and_json_output() {
         timestamp,
         123,
     );
-    assert!(json_line.ends_with('\n'));
-    let json: serde_json::Value =
-        serde_json::from_str(&json_line).expect("Mojo emitted valid JSON");
-    assert_eq!(json["timestamp"], timestamp);
-    assert_eq!(json["pid"], 123);
-    assert_eq!(json["event"], "stream_read_error");
-    assert_eq!(json["fields"]["error"], "failed with spaces");
-    assert_eq!(json["fields"]["request"], "7");
-    assert_eq!(json["fields"]["note"], "東京");
+    assert_eq!(
+        json_line,
+        concat!(
+            r#"{"event":"stream_read_error","fields":{"error":"failed with spaces","note":"東京","request":"7"},"#,
+            r#""message":"stream_read_error request=7 error=\"failed with spaces\" note=東京","#,
+            r#""pid":123,"timestamp":"2026-10-13T10:45:00Z"}"#,
+            "\n",
+        )
+    );
+    assert_eq!(
+        runtime_format_log_line("", RuntimeLogFormat::Json, "雪\n\"", u32::MAX),
+        "{\"message\":\"\",\"pid\":4294967295,\"timestamp\":\"雪\\n\\\"\"}\n",
+    );
 }
 
 #[test]

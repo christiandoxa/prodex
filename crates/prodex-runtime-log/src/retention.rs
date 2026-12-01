@@ -137,11 +137,15 @@ impl RuntimeLogPolicy {
 
 pub(super) fn runtime_log_recording_enabled() -> bool {
     std::env::var(RUNTIME_LOG_RECORD_ENV)
-        .ok()
-        .is_some_and(|value| {
-            prodex_mojo_core::runtime::runtime_log_recording_enabled_value(&value)
-                .expect("Mojo runtime-log recording policy returned invalid output")
-        })
+        .as_deref()
+        .is_ok_and(runtime_log_recording_enabled_value)
+}
+
+fn runtime_log_recording_enabled_value(value: &str) -> bool {
+    let value = value.trim();
+    ["1", "true", "yes", "on"]
+        .into_iter()
+        .any(|token| value.eq_ignore_ascii_case(token))
 }
 
 #[derive(Debug, Default)]
@@ -663,8 +667,18 @@ fn bounded_environment<T: FromStr + Ord>(name: &str, default: T, range: RangeInc
 }
 
 #[cfg(test)]
-mod scanner_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn recording_flag_accepts_only_the_enabled_values_after_trimming() {
+        for enabled in ["1", "TRUE", " yes ", "\u{2003}On\t"] {
+            assert!(runtime_log_recording_enabled_value(enabled), "{enabled}");
+        }
+        for disabled in ["", "0", "false", "off", "enabled", " yes please "] {
+            assert!(!runtime_log_recording_enabled_value(disabled), "{disabled}");
+        }
+    }
 
     #[test]
     fn disk_scanner_keeps_case_sensitive_names_and_excludes_symlinks() {

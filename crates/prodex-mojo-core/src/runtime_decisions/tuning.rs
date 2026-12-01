@@ -27,10 +27,6 @@ fn classify<T, const COUNT: usize>(value: &str, choices: [(&str, T); COUNT]) -> 
         .find_map(|(name, class)| value.eq_ignore_ascii_case(name).then_some(class))
 }
 
-pub fn runtime_log_recording_enabled_value(value: &str) -> Result<bool, crate::MojoError> {
-    Ok(scalar_config::boolean_value(value.trim()) == Some(true))
-}
-
 pub fn runtime_web_search_mode_class(
     value: &str,
 ) -> Result<Option<RuntimeWebSearchModeClass>, crate::MojoError> {
@@ -78,17 +74,5 @@ mod scalar_config_tests {
         assert_eq!(runtime_clock_source_class(" external ").unwrap(), None);
         assert!(runtime_model_provider_is_openai("OPENAI").unwrap());
         assert!(!runtime_model_provider_is_openai(" openai ").unwrap());
-        for enabled in ["1", "TRUE", " yes ", "On"] {
-            assert!(
-                runtime_log_recording_enabled_value(enabled).unwrap(),
-                "{enabled}"
-            );
-        }
-        for disabled in ["", "0", "false", "off", "enabled", " yes please "] {
-            assert!(
-                !runtime_log_recording_enabled_value(disabled).unwrap(),
-                "{disabled}"
-            );
-        }
     }
 }
