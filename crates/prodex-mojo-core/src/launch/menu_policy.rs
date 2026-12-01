@@ -1,4 +1,4 @@
-use super::{MojoError, prodex_super_choice_policy_v1};
+use crate::MojoError;
 
 #[repr(i64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +63,15 @@ const _: () = {
 };
 
 unsafe extern "C" {
+    fn prodex_super_choice_policy_v1(
+        abi_version: i64,
+        operation: i64,
+        input0: i64,
+        input1: i64,
+        input2: i64,
+        input3: i64,
+        output_address: u64,
+    ) -> i64;
     fn prodex_super_prompt_policy_v1(
         abi_version: i64,
         operation: i64,

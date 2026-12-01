@@ -13,6 +13,7 @@ mod launch_args;
 mod optional_tools;
 #[path = "runtime_args/super_tail_extract.rs"]
 mod super_tail_extract;
+pub(crate) use super_tail_extract::super_expose_option_takes_value;
 #[path = "runtime_args/super_validation.rs"]
 mod super_validation;
 pub use expose::{SuperExposeArgs, SuperExposeMode};

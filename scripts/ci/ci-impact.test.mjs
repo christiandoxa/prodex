@@ -300,7 +300,7 @@ test("changed-tests follows active app test modules and covers unmapped shared c
 });
 
 test("changed-tests runs the compiled bridge suite for a Mojo helper change", async () => {
-  const file = "mojo/prodex_core/launch_args_common.mojo";
+  const file = "mojo/prodex_core/parsed_json.mojo";
   const steps = await buildSteps([file, "crates/prodex-mojo-core/build.rs"]);
   assert.deepEqual(steps.filter(({ command }) => command === "cargo"), [{
     label: "cargo:prodex-mojo-core",

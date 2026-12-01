@@ -175,7 +175,7 @@ where
     T: Into<OsString>,
 {
     let raw_args = args.into_iter().map(Into::into).collect::<Vec<_>>();
-    let raw_args = reassemble_super_expose_alias(&raw_args)?;
+    let raw_args = reassemble_super_expose_alias(raw_args);
     let raw_args = rewrite_super_compat_args(raw_args);
     let parse_args = if should_default_cli_invocation_to_run(&raw_args) {
         rewrite_cli_args_as_run(&raw_args)
@@ -196,30 +196,30 @@ where
     Ok(command)
 }
 
-fn reassemble_super_expose_alias(args: &[OsString]) -> Result<Vec<OsString>, clap::Error> {
-    let argument_views = args.iter().map(|arg| arg.to_str()).collect::<Vec<_>>();
-    let expose_index = prodex_mojo_core::launch::find_super_expose_alias_index(&argument_views)
-        .map_err(|error| {
-            clap::Error::raw(
-                clap::error::ErrorKind::ValueValidation,
-                format!("failed to scan super expose alias: {error:?}"),
-            )
-        })?;
-    let Some(expose_index) = expose_index else {
-        return Ok(args.to_vec());
-    };
-
-    let mut rewritten = Vec::with_capacity(args.len().saturating_sub(1));
-    rewritten.push(args[0].clone());
-    rewritten.push(OsString::from("__super-expose"));
-    rewritten.extend(
-        args.iter()
-            .enumerate()
-            .skip(1)
-            .filter(|(position, _)| *position != 1 && *position != expose_index)
-            .map(|(_, arg)| arg.clone()),
-    );
-    Ok(rewritten)
+fn reassemble_super_expose_alias(mut args: Vec<OsString>) -> Vec<OsString> {
+    if !is_super_invocation(&args) {
+        return args;
+    }
+    let mut index = 2;
+    while let Some(argument) = args.get(index).and_then(|arg| arg.to_str()) {
+        match argument {
+            "expose" => {
+                args.remove(index);
+                args[1] = "__super-expose".into();
+                break;
+            }
+            "--" => break,
+            option if option.starts_with('-') => {
+                index += if runtime_args::super_expose_option_takes_value(option) {
+                    2
+                } else {
+                    1
+                };
+            }
+            _ => break,
+        }
+    }
+    args
 }
 
 fn rewrite_positioned_super_alias(args: &[OsString], mut command: Commands) -> Commands {

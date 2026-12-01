@@ -287,6 +287,23 @@ fn super_override_invalid_value_keeps_prior_mutations_and_validation_order() {
 }
 
 #[test]
+fn inline_boolean_override_stays_in_the_codex_tail_and_cannot_supply_a_value() {
+    const SESSION: &str = "00000000-0000-7000-8000-000000000042";
+    let mut literal_flag = super_args_from(&[SESSION, "--dry-run=false"]);
+    literal_flag
+        .extract_super_overrides_from_codex_args()
+        .unwrap();
+    assert!(!literal_flag.dry_run);
+    assert_eq!(literal_flag.codex_args, [SESSION, "--dry-run=false"]);
+
+    let mut missing_model = super_args_from(&[SESSION, "--model", "--dry-run=false"]);
+    assert_eq!(
+        missing_model.extract_super_overrides_from_codex_args(),
+        Err("--model requires a value".into())
+    );
+}
+
+#[test]
 fn extract_provider_flags_from_codex_args_after_session_id() {
     let mut args = super_args_from(&[
         "019c9e3d-45a0-7ad0-a6ee-b194ac2d44f9",

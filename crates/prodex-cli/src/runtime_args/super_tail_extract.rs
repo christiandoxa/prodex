@@ -7,7 +7,6 @@ use crate::{
     SubAgentReasoningEffort, parse_sub_agent_max_concurrency, parse_sub_agent_model,
     parse_sub_agent_provider, parse_sub_agent_reasoning_effort, parse_sub_agent_url,
 };
-use prodex_mojo_core::launch::{ScannedSuperOverride, SuperOverrideKind};
 use prodex_mojo_core::runtime::{
     RuntimeClockSourceClass, RuntimeWebSearchModeClass, runtime_clock_source_class,
     runtime_web_search_mode_class,
@@ -15,6 +14,78 @@ use prodex_mojo_core::runtime::{
 use prodex_optional_tools::OptionalToolId;
 
 const API_KEY_OPTION: &str = "--api-key";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SuperOverrideKind {
+    Provider,
+    Cli,
+    ApiKey,
+    SubAgentProvider,
+    SubAgentModel,
+    SubAgentReasoningEffort,
+    SubAgentUrl,
+    SubAgentMaxConcurrency,
+    LocalModel,
+    Profile,
+    BaseUrl,
+    Url,
+    LocalContextWindow,
+    LocalAutoCompactTokenLimit,
+    Tool,
+    RequiredTool,
+    WebSearch,
+    RolloutBudgetTokens,
+    RolloutBudgetReminders,
+    RolloutBudgetSamplingWeight,
+    RolloutBudgetPrefillWeight,
+    CurrentTimeReminderInterval,
+    CurrentTimeClockSource,
+    NoAutoRotate,
+    AutoRotate,
+    AutoRedeem,
+    SkipQuotaCheck,
+    DryRun,
+    NoProxy,
+    Presidio,
+    NoPresidio,
+    SubAgent,
+    NoSubAgent,
+    FullAccess,
+    CurrentTimeReminder,
+    RespectSystemProxy,
+    NoRespectSystemProxy,
+}
+
+impl SuperOverrideKind {
+    const fn takes_value(self) -> bool {
+        matches!(
+            self,
+            Self::Provider
+                | Self::Cli
+                | Self::ApiKey
+                | Self::SubAgentProvider
+                | Self::SubAgentModel
+                | Self::SubAgentReasoningEffort
+                | Self::SubAgentUrl
+                | Self::SubAgentMaxConcurrency
+                | Self::LocalModel
+                | Self::Profile
+                | Self::BaseUrl
+                | Self::Url
+                | Self::LocalContextWindow
+                | Self::LocalAutoCompactTokenLimit
+                | Self::Tool
+                | Self::RequiredTool
+                | Self::WebSearch
+                | Self::RolloutBudgetTokens
+                | Self::RolloutBudgetReminders
+                | Self::RolloutBudgetSamplingWeight
+                | Self::RolloutBudgetPrefillWeight
+                | Self::CurrentTimeReminderInterval
+                | Self::CurrentTimeClockSource
+        )
+    }
+}
 
 struct ScannedValue<'a> {
     value: Option<&'a str>,
@@ -82,20 +153,6 @@ fn extract_super_overrides_from_codex_args_inner(
     validate_sub_agent: bool,
 ) -> Result<(), String> {
     let codex_args = std::mem::take(&mut args.codex_args);
-    let scan_result = {
-        let views: Vec<_> = codex_args
-            .iter()
-            .map(|argument| argument.to_str())
-            .collect();
-        prodex_mojo_core::launch::scan_super_overrides(&views)
-    };
-    let override_plan = match scan_result {
-        Ok(plan) => plan,
-        Err(_) => {
-            args.codex_args = codex_args;
-            return Err("Mojo Super argument scan failed".to_string());
-        }
-    };
     let mut remaining = Vec::with_capacity(codex_args.len());
     let mut index = 0;
     while index < codex_args.len() {
@@ -103,7 +160,10 @@ fn extract_super_overrides_from_codex_args_inner(
             remaining.extend(codex_args[index..].iter().cloned());
             break;
         }
-        let outcome = scan_mojo_override(override_plan[index]);
+        let outcome = scan_super_override(
+            codex_args[index].to_str(),
+            codex_args.get(index + 1).and_then(|arg| arg.to_str()),
+        );
         match outcome {
             Ok(ScanOutcome::Apply {
                 value,
@@ -130,16 +190,116 @@ fn extract_super_overrides_from_codex_args_inner(
     Ok(())
 }
 
-fn scan_mojo_override(directive: Option<ScannedSuperOverride<'_>>) -> Result<ScanOutcome, String> {
-    let Some(directive) = directive else {
+fn classify_super_override(argument: &str) -> Option<(SuperOverrideKind, Option<&str>)> {
+    use SuperOverrideKind as Kind;
+    if !argument.starts_with("--") {
+        return None;
+    }
+    let (option, inline_value) = argument
+        .split_once('=')
+        .map_or((argument, None), |(option, value)| (option, Some(value)));
+    let kind = match option {
+        "--provider" => Kind::Provider,
+        "--cli" => Kind::Cli,
+        API_KEY_OPTION => Kind::ApiKey,
+        "--sub-agent-provider" => Kind::SubAgentProvider,
+        "--sub-agent-model" => Kind::SubAgentModel,
+        "--sub-agent-model-reasoning-effort" => Kind::SubAgentReasoningEffort,
+        "--sub-agent-url" => Kind::SubAgentUrl,
+        "--sub-agent-max-concurrency" => Kind::SubAgentMaxConcurrency,
+        "--model" | "--local-model" => Kind::LocalModel,
+        "--profile" => Kind::Profile,
+        "--base-url" => Kind::BaseUrl,
+        "--url" => Kind::Url,
+        "--context-window" | "--local-context-window" => Kind::LocalContextWindow,
+        "--auto-compact-token-limit" | "--local-auto-compact-token-limit" => {
+            Kind::LocalAutoCompactTokenLimit
+        }
+        "--tool" => Kind::Tool,
+        "--require-tool" => Kind::RequiredTool,
+        "--web-search" => Kind::WebSearch,
+        "--rollout-budget-tokens" => Kind::RolloutBudgetTokens,
+        "--rollout-budget-reminders" => Kind::RolloutBudgetReminders,
+        "--rollout-budget-sampling-weight" => Kind::RolloutBudgetSamplingWeight,
+        "--rollout-budget-prefill-weight" => Kind::RolloutBudgetPrefillWeight,
+        "--current-time-reminder-interval" => Kind::CurrentTimeReminderInterval,
+        "--current-time-clock-source" => Kind::CurrentTimeClockSource,
+        "--no-auto-rotate" => Kind::NoAutoRotate,
+        "--auto-rotate" => Kind::AutoRotate,
+        "--auto-redeem" => Kind::AutoRedeem,
+        "--skip-quota-check" => Kind::SkipQuotaCheck,
+        "--dry-run" => Kind::DryRun,
+        "--no-proxy" => Kind::NoProxy,
+        "--presidio" => Kind::Presidio,
+        "--no-presidio" => Kind::NoPresidio,
+        "--sub-agent" => Kind::SubAgent,
+        "--no-sub-agent" => Kind::NoSubAgent,
+        "--full-access" => Kind::FullAccess,
+        "--current-time-reminder" => Kind::CurrentTimeReminder,
+        "--respect-system-proxy" => Kind::RespectSystemProxy,
+        "--no-respect-system-proxy" => Kind::NoRespectSystemProxy,
+        _ => return None,
+    };
+    Some((kind, inline_value))
+}
+
+pub(crate) fn super_expose_option_takes_value(argument: &str) -> bool {
+    use SuperOverrideKind as Kind;
+    if matches!(argument, "-p" | "-c") {
+        return true;
+    }
+    // Expose uses the historical subset of split options while looking for its subcommand.
+    matches!(
+        classify_super_override(argument),
+        Some((
+            Kind::Provider
+                | Kind::ApiKey
+                | Kind::SubAgentProvider
+                | Kind::SubAgentModel
+                | Kind::SubAgentReasoningEffort
+                | Kind::SubAgentUrl
+                | Kind::SubAgentMaxConcurrency
+                | Kind::LocalModel
+                | Kind::Profile
+                | Kind::BaseUrl
+                | Kind::Url
+                | Kind::LocalContextWindow
+                | Kind::LocalAutoCompactTokenLimit
+                | Kind::Tool
+                | Kind::RequiredTool,
+            None
+        ))
+    )
+}
+
+fn scanned_super_override<'a>(
+    argument: Option<&'a str>,
+    next: Option<&'a str>,
+) -> Option<(SuperOverrideKind, ScannedValue<'a>)> {
+    let (kind, inline_value) = classify_super_override(argument?)?;
+    if inline_value.is_some() && !kind.takes_value() {
+        return None;
+    }
+    let split_value = if kind.takes_value() && inline_value.is_none() {
+        next.filter(|next| *next != "--" && classify_super_override(next).is_none())
+    } else {
+        None
+    };
+    Some((
+        kind,
+        ScannedValue {
+            value: inline_value.or(split_value),
+            consumed_count: if split_value.is_some() { 2 } else { 1 },
+        },
+    ))
+}
+
+fn scan_super_override(argument: Option<&str>, next: Option<&str>) -> Result<ScanOutcome, String> {
+    use SuperOverrideKind as Kind;
+    let Some((kind, scanned)) = scanned_super_override(argument, next) else {
         return Ok(ScanOutcome::Unknown);
     };
-    let scanned = ScannedValue {
-        value: directive.value,
-        consumed_count: directive.consumed_count,
-    };
-    use SuperOverrideKind as Kind;
-    match directive.kind {
+    match kind {
         Kind::Provider => parse_required(
             scanned,
             parse_super_external_provider,

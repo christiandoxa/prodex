@@ -6,7 +6,16 @@ from rich_text import (
     rich_view_valid, rich_view_ptr, rich_codepoint, rich_codepoint_width,
     rich_view_matches_literal, rich_view_prefix,
 )
-from launch_args_common import launch_rust_space
+
+def parsed_json_rust_space(codepoint: Int64) -> Bool:
+    # Rust str::trim uses Unicode White_Space, not Python's extra U+001C..1F.
+    return (
+        codepoint >= 9 and codepoint <= 13 or codepoint == 32
+        or codepoint == 0x85 or codepoint == 0xA0 or codepoint == 0x1680
+        or codepoint >= 0x2000 and codepoint <= 0x200A
+        or codepoint == 0x2028 or codepoint == 0x2029 or codepoint == 0x202F
+        or codepoint == 0x205F or codepoint == 0x3000
+    )
 
 comptime JSON_NULL: Int64 = 0
 comptime JSON_FALSE: Int64 = 1
@@ -109,7 +118,7 @@ def pj_trim_bounds(view: ProdexRichStringView) -> Array[Int64, 2]:
     var leading = True
     while cursor < Int64(view.len):
         var width = rich_codepoint_width(ptr[unsafe_offset=cursor])
-        var space = launch_rust_space(rich_codepoint(ptr, cursor, width))
+        var space = parsed_json_rust_space(rich_codepoint(ptr, cursor, width))
         cursor += width
         if leading and space:
             first = cursor
