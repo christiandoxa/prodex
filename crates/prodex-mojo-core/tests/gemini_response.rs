@@ -24,7 +24,7 @@ fn part_input() -> GeminiResponsePartInput {
 }
 
 #[test]
-fn response_part_batch_plan_is_compiled_mojo_authoritative() {
+fn response_part_batch_plan_preserves_actions_flags_and_tail() {
     let mut visible = part_input();
     visible.has_text = true;
     visible.has_visible_text = true;
@@ -35,15 +35,16 @@ fn response_part_batch_plan_is_compiled_mojo_authoritative() {
     image.has_image_generation = true;
     let mut tool = part_input();
     tool.has_function_call = true;
+    let forced_tool = GeminiResponsePartInput {
+        forced_output: true,
+        ..tool
+    };
 
-    let plan = plan_gemini_response_parts(&[visible, special, image, tool], true, true).unwrap();
-    assert_eq!(plan.actions.len(), 4);
-    assert_ne!(plan.actions[0] & 2, 0);
-    assert_ne!(plan.actions[1] & 4, 0);
-    assert_ne!(plan.actions[2] & 8, 0);
-    assert_ne!(plan.actions[2] & 32, 0);
-    assert_ne!(plan.actions[3] & 64, 0);
-    assert_eq!(plan.function_call_flags, "0001");
+    let plan =
+        plan_gemini_response_parts(&[visible, special, image, tool, forced_tool], true, true)
+            .unwrap();
+    assert_eq!(plan.actions, [2, 4, 8 | 16 | 32, 64 | 128, 0]);
+    assert_eq!(plan.function_call_flags, "00011");
     assert!(plan.append_grounding);
     assert!(plan.append_citations);
 
@@ -64,7 +65,7 @@ fn response_part_batch_plan_is_compiled_mojo_authoritative() {
 }
 
 #[test]
-fn response_part_batch_plan_rejects_oversized_input_before_ffi() {
+fn response_part_batch_plan_rejects_oversized_input() {
     let inputs = vec![part_input(); GEMINI_RESPONSE_PART_BATCH_MAX + 1];
     assert!(plan_gemini_response_parts(&inputs, false, false).is_err());
 }

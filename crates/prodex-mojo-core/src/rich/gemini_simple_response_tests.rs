@@ -56,68 +56,32 @@ fn simple_response_plan_distinguishes_shortcuts_ordered_calls_and_late_rejection
 }
 
 #[test]
-fn simple_response_abi_rejects_invalid_records_before_any_write() {
-    let valid_keys = [view("functionCall")];
-    let valid = Part {
-        keys_address: valid_keys.as_ptr() as u64,
-        key_count: 1,
-        name: view("tool"),
-        flags: 49,
-    };
-    let mut rows = [valid, valid];
-    let mut output = [71_i64; 3];
-    let destination = output.as_mut_ptr() as u64;
-    let source = rows.as_ptr() as u64;
-    let call = |version, input, count, out, capacity| unsafe {
-        prodex_mojo_gemini_simple_response_plan_v1(version, input, count, out, capacity)
-    };
-    assert_eq!(call(2, source, 2, destination, 3), 4);
-    assert_eq!(call(1, source, -1, destination, 3), 1);
-    assert_eq!(call(1, source, i64::MAX, destination, 3), 1);
-    assert_eq!(call(1, 0, 2, destination, 3), 1);
-    assert_eq!(call(1, source, 2, 0, 3), 1);
-    assert_eq!(call(1, source, 2, destination, 2), 3);
+fn simple_response_plan_rejects_inconsistent_part_facts() {
+    let keys = ["functionCall"];
     for invalid in [
-        Part {
-            flags: 128,
-            ..valid
+        GeminiSimplePartInput {
+            keys: None,
+            thought: true,
+            ..part(&keys)
         },
-        Part {
-            keys_address: 0,
-            ..valid
+        GeminiSimplePartInput {
+            text_is_string: true,
+            ..part(&keys)
         },
-        Part {
-            key_count: -1,
-            ..valid
+        GeminiSimplePartInput {
+            function_call_is_object: true,
+            ..part(&keys)
         },
-        Part { flags: 0, ..valid },
-        Part { flags: 5, ..valid },
-        Part { flags: 33, ..valid },
+        GeminiSimplePartInput {
+            function_name: Some("tool"),
+            ..part(&keys)
+        },
     ] {
-        rows[1] = invalid;
-        assert_eq!(call(1, rows.as_ptr() as u64, 2, destination, 3), 1);
+        assert_eq!(
+            plan_gemini_simple_response(&[part(&keys), invalid]),
+            Err(MojoError::InvalidInput)
+        );
     }
-    let invalid_utf8 = [0xff_u8];
-    rows[1] = Part {
-        name: RichStringView {
-            ptr: invalid_utf8.as_ptr() as u64,
-            len: 1,
-        },
-        ..valid
-    };
-    assert_eq!(call(1, rows.as_ptr() as u64, 2, destination, 3), 2);
-    let invalid_keys = [RichStringView {
-        ptr: invalid_utf8.as_ptr() as u64,
-        len: 1,
-    }];
-    rows[1] = Part {
-        keys_address: invalid_keys.as_ptr() as u64,
-        ..valid
-    };
-    assert_eq!(call(1, rows.as_ptr() as u64, 2, destination, 3), 2);
-    assert_eq!(output, [71; 3]);
-    assert_eq!(call(1, 0, 0, destination, 1), 0);
-    assert_eq!(output[0], 0);
 }
 
 #[test]

@@ -1,13 +1,6 @@
 from std.memory import Pointer
 from std.sys.info import align_of, size_of
 
-from gemini_sse_state import (
-    gemini_simple_response_plan,
-    gemini_completion_guardrail_plan,
-    gemini_response_part_batch_plan,
-    gemini_response_once_event_plan,
-    gemini_response_part_plan,
-)
 from rich_text import rich_view_matches_literal
 from rich_types import (
     ProdexRichContextRecord,
@@ -360,113 +353,6 @@ def prodex_mojo_rich_anthropic_response_plan_v2(
     ):
         return ANTHROPIC_RESPONSE_PLAN_STATUS_CAPACITY
     return ANTHROPIC_RESPONSE_PLAN_STATUS_OK
-
-@export("prodex_mojo_rich_gemini_once_event_plan_v1")
-def prodex_mojo_rich_gemini_once_event_plan_v1(
-    abi_version: Int64,
-    already_emitted: Int64,
-    content_present: Int64,
-    requires_content: Int64,
-    output_emit: Pointer[mut=True, Int64, _],
-) abi("C") -> Int64:
-    if abi_version != 1:
-        return 4
-    return gemini_response_once_event_plan(
-        already_emitted,
-        content_present,
-        requires_content,
-        output_emit,
-    )
-
-
-@export("prodex_mojo_rich_gemini_completion_guardrail_plan_v1")
-def prodex_mojo_rich_gemini_completion_guardrail_plan_v1(
-    abi_version: Int64,
-    output_is_empty: Int64,
-    reasoning_is_empty: Int64,
-    tool_calls_empty: Int64,
-    tool_intent_present: Int64,
-    wait_or_poll_present: Int64,
-    unverified_success: Int64,
-    output_action: Pointer[mut=True, Int64, _],
-) abi("C") -> Int64:
-    if abi_version != 1:
-        return 4
-    return gemini_completion_guardrail_plan(
-        output_is_empty,
-        reasoning_is_empty,
-        tool_calls_empty,
-        tool_intent_present,
-        wait_or_poll_present,
-        unverified_success,
-        output_action,
-    )
-
-
-@export("prodex_mojo_rich_gemini_response_part_plan_v1")
-def prodex_mojo_rich_gemini_response_part_plan_v1(
-    abi_version: Int64,
-    has_text: Int64,
-    is_thought: Int64,
-    has_visible_text: Int64,
-    has_special_text: Int64,
-    has_media: Int64,
-    has_video_metadata: Int64,
-    has_image_generation: Int64,
-    has_function_call: Int64,
-    command_output_only: Int64,
-    forced_output: Int64,
-    internal_instruction_echo: Int64,
-    suppress_visible_text: Int64,
-    output_actions: Pointer[mut=True, Int64, _],
-) abi("C") -> Int64:
-    if abi_version != 1:
-        return 4
-    return gemini_response_part_plan(
-        has_text,
-        is_thought,
-        has_visible_text,
-        has_special_text,
-        has_media,
-        has_video_metadata,
-        has_image_generation,
-        has_function_call,
-        command_output_only,
-        forced_output,
-        internal_instruction_echo,
-        suppress_visible_text,
-        output_actions,
-    )
-
-
-@export("prodex_mojo_rich_gemini_response_parts_plan_v1")
-def prodex_mojo_rich_gemini_response_parts_plan_v1(
-    abi_version: Int64,
-    inputs_address: UInt,
-    input_count: Int64,
-    actions_address: UInt,
-    function_flags_address: UInt,
-    grounding_present: Int64,
-    citations_present: Int64,
-    tail_actions_address: UInt,
-) abi("C") -> Int64:
-    return gemini_response_part_batch_plan(
-        abi_version,
-        inputs_address,
-        input_count,
-        actions_address,
-        function_flags_address,
-        grounding_present,
-        citations_present,
-        tail_actions_address,
-    )
-
-
-@export("prodex_mojo_gemini_simple_response_plan_v1")
-def prodex_mojo_gemini_simple_response_plan_v1(
-    version: Int64, parts_address: UInt, count: Int64, output_address: UInt, output_words: Int64,
-) abi("C") -> Int64:
-    return gemini_simple_response_plan(version, parts_address, count, output_address, output_words)
 
 @export("prodex_mojo_gemini_grounding_v1")
 def prodex_mojo_gemini_grounding_v1(
