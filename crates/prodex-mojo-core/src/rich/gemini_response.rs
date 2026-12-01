@@ -12,6 +12,8 @@ mod envelope;
 mod events;
 #[path = "gemini_response/payload.rs"]
 mod payload;
+#[path = "gemini_response/shapes.rs"]
+mod shapes;
 #[path = "gemini_response/status.rs"]
 mod status;
 #[path = "gemini_response/stream_ids.rs"]
@@ -47,10 +49,6 @@ pub enum GeminiResponseKernelOperation {
     RawFunctionCallItem = 19,
     AddedFunctionCallItem = 20,
     ChatFunctionCallItem = 21,
-    ResponseUsage = 22,
-    StreamTextDelta = 23,
-    StreamReasoningDelta = 24,
-    FunctionCallArgumentsDeltaWithoutSequence = 25,
     BufferedResponse = 26,
     StreamAssistantMessage = 29,
     StreamOutputItems = 30,
@@ -255,10 +253,6 @@ fn gemini_kernel_operation(operation: GeminiResponseKernelOperation) -> i64 {
         GeminiResponseKernelOperation::RawFunctionCallItem => 19,
         GeminiResponseKernelOperation::AddedFunctionCallItem => 20,
         GeminiResponseKernelOperation::ChatFunctionCallItem => 21,
-        GeminiResponseKernelOperation::ResponseUsage => 22,
-        GeminiResponseKernelOperation::StreamTextDelta => 23,
-        GeminiResponseKernelOperation::StreamReasoningDelta => 24,
-        GeminiResponseKernelOperation::FunctionCallArgumentsDeltaWithoutSequence => 25,
         GeminiResponseKernelOperation::BufferedResponse => 26,
         GeminiResponseKernelOperation::StreamAssistantMessage => 29,
         GeminiResponseKernelOperation::StreamOutputItems => 30,
@@ -383,6 +377,11 @@ pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Ve
         }
         StreamFallbackResponseId | StreamFallbackToolCallId => Some(stream_ids::write_fallback_id),
         StreamShouldEmitArgumentsDelta => Some(stream_ids::write_arguments_delta_policy),
+        TextSource | ReasoningSource => Some(shapes::write_text_source),
+        FunctionCallSource => Some(shapes::write_function_source),
+        OutputTextContent => Some(shapes::write_output_text),
+        MessageItem | OutputMessageItem => Some(shapes::write_message_item),
+        ResponseValue => Some(shapes::write_response_value),
         _ => None,
     };
     if let Some(write) = native {

@@ -41,21 +41,10 @@ comptime GEMINI_KERNEL_STATUS_UTF8: Int64 = 2
 comptime GEMINI_KERNEL_STATUS_CAPACITY: Int64 = 3
 comptime GEMINI_KERNEL_STATUS_ABI: Int64 = 4
 
-comptime GEMINI_TEXT_SOURCE: Int64 = 11
-comptime GEMINI_REASONING_SOURCE: Int64 = 12
-comptime GEMINI_FUNCTION_CALL_SOURCE: Int64 = 13
-comptime GEMINI_OUTPUT_TEXT_CONTENT: Int64 = 14
-comptime GEMINI_MESSAGE_ITEM: Int64 = 15
-comptime GEMINI_OUTPUT_MESSAGE_ITEM: Int64 = 16
-comptime GEMINI_RESPONSE_VALUE: Int64 = 17
 comptime GEMINI_FUNCTION_CALL_ITEM: Int64 = 18
 comptime GEMINI_RAW_FUNCTION_CALL_ITEM: Int64 = 19
 comptime GEMINI_ADDED_FUNCTION_CALL_ITEM: Int64 = 20
 comptime GEMINI_CHAT_FUNCTION_CALL_ITEM: Int64 = 21
-comptime GEMINI_RESPONSE_USAGE: Int64 = 22
-comptime GEMINI_STREAM_TEXT_DELTA: Int64 = 23
-comptime GEMINI_STREAM_REASONING_DELTA: Int64 = 24
-comptime GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITHOUT_SEQUENCE: Int64 = 25
 comptime GEMINI_BUFFERED_RESPONSE: Int64 = 26
 comptime GEMINI_STREAM_ASSISTANT_MESSAGE: Int64 = 29
 comptime GEMINI_STREAM_OUTPUT_ITEMS: Int64 = 30
@@ -288,17 +277,11 @@ def gemini_put_u64(
     return True
 
 
-def gemini_saturating_add(left: UInt64, right: UInt64) -> UInt64:
-    if left > 18_446_744_073_709_551_615 - right:
-        return 18_446_744_073_709_551_615
-    return left + right
-
-
 def gemini_views_valid(
     input: ProdexGeminiResponseKernelInput, maximum_bytes: Int64
 ) -> Bool:
     return (
-        input.operation >= GEMINI_TEXT_SOURCE
+        input.operation >= GEMINI_FUNCTION_CALL_ITEM
         and input.operation <= GEMINI_STREAM_ADDED_TOOL_CALL_ITEM
         and input.response_id_present >= 0
         and input.response_id_present <= 1
@@ -1658,82 +1641,12 @@ def gemini_write_operation(
     input: ProdexGeminiResponseKernelInput,
 ) -> Bool:
     var operation = input.operation
-    if operation == GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITHOUT_SEQUENCE:
-        if not gemini_put_literal(
-            writer, StringSlice('{"type":"response.function_call_arguments.delta"')
-        ):
-            return False
-        if input.call_id_present == 1:
-            if not gemini_put_literal(writer, StringSlice(',"call_id":')) or not gemini_put_json_string(writer, input.call_id):
-                return False
-        return (
-            gemini_put_literal(writer, StringSlice(',"delta":'))
-            and gemini_put_json_string(writer, input.delta)
-            and (input.signature_present == 0 or (
-                gemini_put_literal(writer, StringSlice(',"thought_signature":'))
-                and gemini_put_json_string(writer, input.signature)
-            ))
-            and gemini_put_byte(writer, 125)
-        )
-    if operation == GEMINI_TEXT_SOURCE or operation == GEMINI_REASONING_SOURCE:
-        if not gemini_put_literal(writer, StringSlice('{"candidates":[{"content":{"parts":[{"text":')):
-            return False
-        if not gemini_put_json_string(writer, input.delta):
-            return False
-        if operation == GEMINI_REASONING_SOURCE and not gemini_put_literal(writer, StringSlice(',"thought":true')):
-            return False
-        return gemini_put_literal(writer, StringSlice("}]}}]}"))
-    if operation == GEMINI_FUNCTION_CALL_SOURCE:
-        return (
-            gemini_put_literal(writer, StringSlice('{"candidates":[{"content":{"parts":[{"functionCall":{"id":'))
-            and gemini_put_json_string(writer, input.call_id)
-            and gemini_put_literal(writer, StringSlice(',"name":'))
-            and gemini_put_json_string(writer, input.name)
-            and gemini_put_literal(writer, StringSlice(',"args":'))
-            and gemini_put_view(writer, input.arguments)
-            and gemini_put_literal(writer, StringSlice("}}]}}]}"))
-        )
-    if operation == GEMINI_OUTPUT_TEXT_CONTENT:
-        return (
-            gemini_put_literal(writer, StringSlice('{"type":"output_text","text":'))
-            and gemini_put_json_string(writer, input.delta)
-            and gemini_put_byte(writer, 125)
-        )
-    if operation == GEMINI_MESSAGE_ITEM:
-        return (
-            gemini_put_literal(writer, StringSlice('{"id":'))
-            and gemini_put_json_string(writer, input.response_id)
-            and gemini_put_literal(writer, StringSlice(',"type":"message","role":"assistant","content":'))
-            and gemini_put_view(writer, input.content)
-            and gemini_put_byte(writer, 125)
-        )
-    if operation == GEMINI_OUTPUT_MESSAGE_ITEM:
-        return (
-            gemini_put_literal(writer, StringSlice('{"type":"message","role":"assistant","content":'))
-            and gemini_put_view(writer, input.content)
-            and gemini_put_byte(writer, 125)
-        )
     if operation == GEMINI_BUFFERED_RESPONSE:
         return gemini_put_buffered_response(writer, input)
     if operation == GEMINI_STREAM_ASSISTANT_MESSAGE:
         return gemini_put_stream_assistant_message(writer, input)
     if operation == GEMINI_STREAM_OUTPUT_ITEMS:
         return gemini_put_stream_output_items(writer, input)
-    if operation == GEMINI_RESPONSE_VALUE:
-        if not gemini_put_literal(writer, StringSlice('{"id":')) or not gemini_put_json_string(writer, input.response_id):
-            return False
-        if not gemini_put_literal(writer, StringSlice(',"output":')) or not gemini_put_view(writer, input.output):
-            return False
-        if input.model_present == 1:
-            if not gemini_put_literal(writer, StringSlice(',"model":')) or not gemini_put_json_string(writer, input.model):
-                return False
-        if input.usage_present == 1:
-            if not gemini_put_literal(writer, StringSlice(',"usage":')) or not gemini_put_view(writer, input.usage):
-                return False
-        if input.metadata_present == 1:
-            if not gemini_put_literal(writer, StringSlice(',"metadata":')) or not gemini_put_view(writer, input.metadata):
-                return False
-        return gemini_put_byte(writer, 125)
     if operation == GEMINI_FUNCTION_CALL_ITEM:
         return gemini_put_tool_item(writer, input)
     if operation == GEMINI_RAW_FUNCTION_CALL_ITEM:
@@ -1771,34 +1684,6 @@ def gemini_write_operation(
             if not gemini_put_literal(writer, StringSlice(',"gemini_thought_signature":')) or not gemini_put_json_string(writer, input.signature):
                 return False
         return gemini_put_byte(writer, 125)
-    if operation == GEMINI_RESPONSE_USAGE:
-        var total = input.total_token_count
-        if input.total_token_count_present == 0:
-            total = gemini_saturating_add(
-                input.prompt_token_count, input.candidate_token_count
-            )
-        return (
-            gemini_put_literal(writer, StringSlice('{"input_tokens":'))
-            and gemini_put_u64(writer, input.prompt_token_count)
-            and gemini_put_literal(writer, StringSlice(',"input_tokens_details":{"cached_tokens":'))
-            and gemini_put_u64(writer, input.cached_content_token_count)
-            and gemini_put_literal(writer, StringSlice(',"tool_tokens":'))
-            and gemini_put_u64(writer, input.tool_use_prompt_token_count)
-            and gemini_put_literal(writer, StringSlice('},"output_tokens":'))
-            and gemini_put_u64(writer, input.candidate_token_count)
-            and gemini_put_literal(writer, StringSlice(',"output_tokens_details":{"reasoning_tokens":'))
-            and gemini_put_u64(writer, input.thoughts_token_count)
-            and gemini_put_literal(writer, StringSlice('},"total_tokens":'))
-            and gemini_put_u64(writer, total)
-            and gemini_put_literal(writer, StringSlice("}"))
-        )
-    if operation == GEMINI_STREAM_TEXT_DELTA or operation == GEMINI_STREAM_REASONING_DELTA:
-        if operation == GEMINI_STREAM_TEXT_DELTA:
-            if not gemini_put_literal(writer, StringSlice('{"type":"response.output_text.delta","delta":')):
-                return False
-        elif not gemini_put_literal(writer, StringSlice('{"type":"response.reasoning_summary_text.delta","delta":')):
-            return False
-        return gemini_put_json_string(writer, input.delta) and gemini_put_byte(writer, 125)
     if operation == GEMINI_STREAM_FUNCTION_CALL_DELTA:
         return gemini_put_stream_function_call_delta(writer, input)
     if operation == GEMINI_STREAM_TOOL_CALL:

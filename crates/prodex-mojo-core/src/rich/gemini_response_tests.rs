@@ -308,3 +308,32 @@ fn stream_identifiers_keep_full_width_and_distinct_item_salts() {
         br#""call_gemini_18446744073709551615_18446744073709551615""#,
     );
 }
+
+#[test]
+fn source_shapes_preserve_raw_arguments_optional_fields_and_empty_text() {
+    use GeminiResponseKernelOperation::*;
+
+    let mut input = GeminiResponseKernelInput::new(FunctionCallSource);
+    input.call_id = Some("call \"雪");
+    input.name = Some("run");
+    input.arguments = Some(r#"{ "k": [1, true] }"#);
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        r#"{"candidates":[{"content":{"parts":[{"functionCall":{"id":"call \"雪","name":"run","args":{ "k": [1, true] }}}]}}]}"#.as_bytes(),
+    );
+
+    input.operation = ReasoningSource;
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#"{"candidates":[{"content":{"parts":[{"text":"","thought":true}]}}]}"#,
+    );
+
+    input.operation = ResponseValue;
+    input.output = Some(r#"[{ "id": 1 }]"#);
+    input.model = Some("");
+    input.metadata = Some(r#"{ "m": false }"#);
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#"{"id":"","output":[{ "id": 1 }],"model":"","metadata":{ "m": false }}"#,
+    );
+}
