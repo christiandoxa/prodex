@@ -19,9 +19,9 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use prodex_mojo_core::profile_identity::{
-    ProfileNameValidation, profile_name_candidate, profile_name_from_email,
-    should_activate_profile, validate_profile_name,
+    ProfileNameValidation, profile_name_candidate, profile_name_from_email, validate_profile_name,
 };
+use prodex_profile_identity::should_activate_profile;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::Value;
 
@@ -307,8 +307,7 @@ pub(crate) fn handle_import_kiro_profile(args: &ImportProfileArgs) -> Result<()>
     let existing_name = find_kiro_profile_by_identity(&state, &context)?;
     let requested_name = validate_kiro_import_name(existing_name.as_deref(), args.name.as_deref())?;
     if let Some(existing_name) = existing_name.as_deref() {
-        let activate = should_activate_profile(state.active_profile.is_some(), args.activate)
-            .map_err(|error| anyhow::anyhow!("Mojo Kiro activation decision failed: {error:?}"))?;
+        let activate = should_activate_profile(state.active_profile.is_some(), args.activate);
         let profile = state
             .profiles
             .get(existing_name)
@@ -370,8 +369,7 @@ pub(crate) fn handle_import_kiro_profile(args: &ImportProfileArgs) -> Result<()>
         Some(name) => name.to_owned(),
         None => default_kiro_profile_name(&paths, &state, &context)?,
     };
-    let activate = should_activate_profile(state.active_profile.is_some(), args.activate)
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro activation decision failed: {error:?}"))?;
+    let activate = should_activate_profile(state.active_profile.is_some(), args.activate);
     let codex_home = managed_profile_home_path(&paths, &profile_name)?;
     ensure_path_is_unique(&state, &codex_home)?;
     if codex_home.exists() {

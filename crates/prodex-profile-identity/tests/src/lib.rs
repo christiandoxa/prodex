@@ -465,7 +465,11 @@ fn add_profile_source_kind_and_activation_are_planned() {
 
 #[test]
 fn remove_profile_target_planning_validates_bulk_delete() {
-    let profiles = [("main", true), ("external", false)];
+    let profiles = [
+        ("external-first", false),
+        ("main", true),
+        ("external", false),
+    ];
 
     assert_eq!(
         resolve_remove_profile_targets(profiles, false, Some("main"), false).unwrap(),
@@ -479,13 +483,13 @@ fn remove_profile_target_planning_validates_bulk_delete() {
     );
     assert_eq!(
         resolve_remove_profile_targets(profiles, true, None, false).unwrap(),
-        vec!["main".to_string(), "external".to_string()]
+        ["external-first", "main", "external"]
     );
     assert_eq!(
         resolve_remove_profile_targets(profiles, true, None, true)
             .unwrap_err()
             .to_string(),
-        "--delete-home with --all refuses to delete external profiles: external"
+        "--delete-home with --all refuses to delete external profiles: external-first, external"
     );
 }
 

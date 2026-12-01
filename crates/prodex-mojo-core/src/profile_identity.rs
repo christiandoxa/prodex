@@ -11,45 +11,10 @@ const PROFILE_PRIMARY_PRESENT: i64 = 1;
 enum ProfileIdentityOperation {
     ProfileName = 2,
     ValidateProfileName = 4,
-    AddProfileSource = 5,
-    ShouldActivate = 6,
     OtherEmailName = 7,
-    RemoveTargets = 9,
-    DeleteHome = 10,
     SanitizeSlug = 11,
-    RemovedActiveChoice = 18,
     NameCandidate = 19,
     DefaultApiKeyName = 22,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct RawProfileRemovalRecord {
-    name_address: u64,
-    name_length: u64,
-    managed: i64,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct ProfileRemovalRecord<'a> {
-    pub name: &'a str,
-    pub managed: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RemoveProfileTargetsPlan {
-    All,
-    One(usize),
-    MissingRequested,
-    NotFound,
-    ExternalBulk(String),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProfileHomeDeletePlan {
-    Keep,
-    Delete,
-    RejectExternal,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,16 +24,6 @@ pub enum ProfileNameValidation {
     PathSeparator,
     DotPath,
     InvalidCharacter,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AddProfileSourcePlan {
-    ExternalHome,
-    CopyFrom,
-    CopyCurrent,
-    EmptyManaged,
-    ExternalHomeConflict,
-    CopyConflict,
 }
 
 unsafe extern "C" {
@@ -99,16 +54,6 @@ fn ptr(value: &str) -> u64 {
 
 fn optional_flag(value: Option<&str>, bit: i64) -> i64 {
     if value.is_some() { bit } else { 0 }
-}
-
-fn raw_removal_record(
-    record: ProfileRemovalRecord<'_>,
-) -> Result<RawProfileRemovalRecord, MojoError> {
-    Ok(RawProfileRemovalRecord {
-        name_address: ptr(record.name),
-        name_length: u64::try_from(record.name.len()).map_err(|_| MojoError::InvalidInput)?,
-        managed: i64::from(record.managed),
-    })
 }
 
 struct KernelResult {
@@ -216,55 +161,6 @@ pub fn validate_profile_name(value: &str) -> Result<ProfileNameValidation, MojoE
     }
 }
 
-pub fn add_profile_source_plan(
-    codex_home_provided: bool,
-    copy_from_provided: bool,
-    copy_current: bool,
-) -> Result<AddProfileSourcePlan, MojoError> {
-    let flags = i64::from(codex_home_provided)
-        | (i64::from(copy_from_provided) << 1)
-        | (i64::from(copy_current) << 2);
-    let result = call_kernel(
-        ProfileIdentityOperation::AddProfileSource,
-        "",
-        "",
-        flags,
-        0,
-        0,
-        1,
-    )?;
-    match result.result {
-        0 => Ok(AddProfileSourcePlan::ExternalHome),
-        1 => Ok(AddProfileSourcePlan::CopyFrom),
-        2 => Ok(AddProfileSourcePlan::CopyCurrent),
-        3 => Ok(AddProfileSourcePlan::EmptyManaged),
-        10 => Ok(AddProfileSourcePlan::ExternalHomeConflict),
-        11 => Ok(AddProfileSourcePlan::CopyConflict),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn should_activate_profile(
-    active_profile_exists: bool,
-    activate_requested: bool,
-) -> Result<bool, MojoError> {
-    let flags = i64::from(active_profile_exists) | (i64::from(activate_requested) << 1);
-    let result = call_kernel(
-        ProfileIdentityOperation::ShouldActivate,
-        "",
-        "",
-        flags,
-        0,
-        0,
-        1,
-    )?;
-    match result.result {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 pub fn profile_name_looks_email_derived_for_other_email(
     profile_name: &str,
     email: &str,
@@ -281,102 +177,6 @@ pub fn profile_name_looks_email_derived_for_other_email(
     match result.result {
         0 => Ok(false),
         1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RemovedActiveProfileChoice {
-    None,
-    Current,
-    FirstRemaining,
-}
-
-pub fn removed_active_profile_choice(
-    current_present: bool,
-    current_removed: bool,
-    remaining_present: bool,
-) -> Result<RemovedActiveProfileChoice, MojoError> {
-    let flags = i64::from(current_present)
-        | (i64::from(current_removed) << 1)
-        | (i64::from(remaining_present) << 2);
-    let result = call_kernel(
-        ProfileIdentityOperation::RemovedActiveChoice,
-        "",
-        "",
-        flags,
-        0,
-        0,
-        1,
-    )?;
-    match result.result {
-        0 => Ok(RemovedActiveProfileChoice::None),
-        1 => Ok(RemovedActiveProfileChoice::Current),
-        2 => Ok(RemovedActiveProfileChoice::FirstRemaining),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn remove_profile_targets_plan(
-    records: &[ProfileRemovalRecord<'_>],
-    remove_all: bool,
-    requested_name: Option<&str>,
-    delete_home: bool,
-) -> Result<RemoveProfileTargetsPlan, MojoError> {
-    let raw = records
-        .iter()
-        .copied()
-        .map(raw_removal_record)
-        .collect::<Result<Vec<_>, _>>()?;
-    let requested = requested_name.unwrap_or_default();
-    let flags = i64::from(remove_all)
-        | (i64::from(requested_name.is_some()) << 1)
-        | (i64::from(delete_home) << 2);
-    let output_capacity = records
-        .iter()
-        .try_fold(0_usize, |total, record| {
-            total
-                .checked_add(record.name.len())
-                .and_then(|value| value.checked_add(2))
-                .ok_or(MojoError::InvalidInput)
-        })?
-        .max(1);
-    let result = call_kernel(
-        ProfileIdentityOperation::RemoveTargets,
-        requested,
-        "",
-        flags,
-        raw.as_ptr() as usize as u64,
-        raw.len(),
-        output_capacity,
-    )?;
-    match result.result {
-        -2 => Ok(RemoveProfileTargetsPlan::All),
-        -10 => Ok(RemoveProfileTargetsPlan::MissingRequested),
-        -11 => Ok(RemoveProfileTargetsPlan::NotFound),
-        -12 => String::from_utf8(result.output[..result.written].to_vec())
-            .map(RemoveProfileTargetsPlan::ExternalBulk)
-            .map_err(|_| MojoError::InvalidOutput),
-        index if index >= 0 => {
-            let index = usize::try_from(index).map_err(|_| MojoError::InvalidOutput)?;
-            (index < records.len())
-                .then_some(RemoveProfileTargetsPlan::One(index))
-                .ok_or(MojoError::InvalidOutput)
-        }
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn profile_home_delete_plan(
-    managed_profile: bool,
-    delete_home: bool,
-) -> Result<ProfileHomeDeletePlan, MojoError> {
-    let flags = i64::from(managed_profile) | (i64::from(delete_home) << 1);
-    let result = call_kernel(ProfileIdentityOperation::DeleteHome, "", "", flags, 0, 0, 1)?;
-    match result.result {
-        0 => Ok(ProfileHomeDeletePlan::Keep),
-        1 => Ok(ProfileHomeDeletePlan::Delete),
-        2 => Ok(ProfileHomeDeletePlan::RejectExternal),
         _ => Err(MojoError::InvalidOutput),
     }
 }

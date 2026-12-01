@@ -359,28 +359,20 @@ pub fn resolve_add_profile_source_kind(
     copy_from_provided: bool,
     copy_current: bool,
 ) -> Result<AddProfileSourceKind> {
-    use mojo_profile_identity::AddProfileSourcePlan;
-    match mojo_profile_identity::add_profile_source_plan(
-        codex_home_provided,
-        copy_from_provided,
-        copy_current,
-    )
-    .expect("Mojo add-profile source planner returned invalid output")
-    {
-        AddProfileSourcePlan::ExternalHome => Ok(AddProfileSourceKind::ExternalHome),
-        AddProfileSourcePlan::CopyFrom => Ok(AddProfileSourceKind::CopyFrom),
-        AddProfileSourcePlan::CopyCurrent => Ok(AddProfileSourceKind::CopyCurrent),
-        AddProfileSourcePlan::EmptyManaged => Ok(AddProfileSourceKind::EmptyManaged),
-        AddProfileSourcePlan::ExternalHomeConflict => {
+    match (codex_home_provided, copy_from_provided, copy_current) {
+        (true, false, false) => Ok(AddProfileSourceKind::ExternalHome),
+        (true, _, _) => {
             bail!("--codex-home cannot be combined with --copy-from or --copy-current")
         }
-        AddProfileSourcePlan::CopyConflict => bail!("use either --copy-from or --copy-current"),
+        (false, true, true) => bail!("use either --copy-from or --copy-current"),
+        (false, true, false) => Ok(AddProfileSourceKind::CopyFrom),
+        (false, false, true) => Ok(AddProfileSourceKind::CopyCurrent),
+        (false, false, false) => Ok(AddProfileSourceKind::EmptyManaged),
     }
 }
 
 pub fn should_activate_profile(active_profile_exists: bool, activate_requested: bool) -> bool {
-    mojo_profile_identity::should_activate_profile(active_profile_exists, activate_requested)
-        .expect("Mojo profile activation planner returned invalid output")
+    !active_profile_exists || activate_requested
 }
 
 pub fn unique_profile_name_for_email(
@@ -423,41 +415,33 @@ pub fn resolve_remove_profile_targets<'a>(
     requested_name: Option<&str>,
     delete_home: bool,
 ) -> Result<Vec<String>> {
-    use mojo_profile_identity::RemoveProfileTargetsPlan;
-
-    let profiles = profiles
-        .into_iter()
-        .map(|(name, managed)| (name.to_string(), managed))
-        .collect::<Vec<_>>();
-    let records = profiles
-        .iter()
-        .map(
-            |(name, managed)| mojo_profile_identity::ProfileRemovalRecord {
-                name,
-                managed: *managed,
-            },
-        )
-        .collect::<Vec<_>>();
-    match mojo_profile_identity::remove_profile_targets_plan(
-        &records,
-        remove_all,
-        requested_name,
-        delete_home,
-    )
-    .expect("Mojo remove-profile target planner returned invalid output")
-    {
-        RemoveProfileTargetsPlan::All => Ok(profiles.into_iter().map(|(name, _)| name).collect()),
-        RemoveProfileTargetsPlan::One(index) => Ok(vec![profiles[index].0.clone()]),
-        RemoveProfileTargetsPlan::MissingRequested => bail!("provide a profile name or pass --all"),
-        RemoveProfileTargetsPlan::NotFound => {
-            bail!(
-                "profile '{}' does not exist",
-                requested_name.unwrap_or_default()
-            )
+    let profiles = profiles.into_iter().collect::<Vec<_>>();
+    if remove_all {
+        if delete_home {
+            let external = profiles
+                .iter()
+                .filter_map(|(name, managed)| (!managed).then_some(*name))
+                .collect::<Vec<_>>();
+            if !external.is_empty() {
+                bail!(
+                    "--delete-home with --all refuses to delete external profiles: {}",
+                    external.join(", ")
+                );
+            }
         }
-        RemoveProfileTargetsPlan::ExternalBulk(external_profiles) => bail!(
-            "--delete-home with --all refuses to delete external profiles: {external_profiles}"
-        ),
+        return Ok(profiles
+            .into_iter()
+            .map(|(name, _)| name.to_owned())
+            .collect());
+    }
+
+    let Some(requested_name) = requested_name else {
+        bail!("provide a profile name or pass --all");
+    };
+    if profiles.iter().any(|(name, _)| *name == requested_name) {
+        Ok(vec![requested_name.to_owned()])
+    } else {
+        bail!("profile '{requested_name}' does not exist")
     }
 }
 
@@ -466,16 +450,10 @@ pub fn should_delete_profile_home(
     delete_home: bool,
     codex_home_label: impl std::fmt::Display,
 ) -> Result<bool> {
-    use mojo_profile_identity::ProfileHomeDeletePlan;
-    match mojo_profile_identity::profile_home_delete_plan(managed_profile, delete_home)
-        .expect("Mojo profile-home delete planner returned invalid output")
-    {
-        ProfileHomeDeletePlan::Keep => Ok(false),
-        ProfileHomeDeletePlan::Delete => Ok(true),
-        ProfileHomeDeletePlan::RejectExternal => {
-            bail!("refusing to delete external path {}", codex_home_label)
-        }
+    if delete_home && !managed_profile {
+        bail!("refusing to delete external path {codex_home_label}");
     }
+    Ok(delete_home)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -489,26 +467,16 @@ pub fn plan_removed_profile_state<'a>(
     current_active_profile: Option<&str>,
     removed_names: impl IntoIterator<Item = &'a str>,
 ) -> RemovedProfileStatePlan {
-    use mojo_profile_identity::RemovedActiveProfileChoice;
-
     let removed_names = removed_names
         .into_iter()
         .map(ToOwned::to_owned)
         .collect::<BTreeSet<_>>();
-    let current_removed =
-        current_active_profile.is_some_and(|profile_name| removed_names.contains(profile_name));
     let first_remaining = remaining_profile_names.into_iter().next();
-    let active_profile = match mojo_profile_identity::removed_active_profile_choice(
-        current_active_profile.is_some(),
-        current_removed,
-        first_remaining.is_some(),
-    )
-    .expect("Mojo removed-profile active selection returned invalid output")
-    {
-        RemovedActiveProfileChoice::None => None,
-        RemovedActiveProfileChoice::Current => current_active_profile.map(ToOwned::to_owned),
-        RemovedActiveProfileChoice::FirstRemaining => first_remaining.map(ToOwned::to_owned),
-    };
+    let active_profile = match current_active_profile {
+        Some(name) if removed_names.contains(name) => first_remaining,
+        current => current,
+    }
+    .map(str::to_owned);
 
     RemovedProfileStatePlan {
         removed_names,

@@ -11,22 +11,10 @@ comptime PROFILE_IDENTITY_ABI: Int64 = 4
 
 comptime PROFILE_IDENTITY_PROFILE_NAME: Int64 = 2
 comptime PROFILE_IDENTITY_VALIDATE_PROFILE_NAME: Int64 = 4
-comptime PROFILE_IDENTITY_ADD_PROFILE_SOURCE: Int64 = 5
-comptime PROFILE_IDENTITY_SHOULD_ACTIVATE: Int64 = 6
 comptime PROFILE_IDENTITY_OTHER_EMAIL_NAME: Int64 = 7
-comptime PROFILE_IDENTITY_REMOVE_TARGETS: Int64 = 9
-comptime PROFILE_IDENTITY_DELETE_HOME: Int64 = 10
 comptime PROFILE_IDENTITY_SANITIZE_SLUG: Int64 = 11
-comptime PROFILE_IDENTITY_REMOVED_ACTIVE_CHOICE: Int64 = 18
 comptime PROFILE_IDENTITY_NAME_CANDIDATE: Int64 = 19
 comptime PROFILE_IDENTITY_DEFAULT_API_KEY_NAME: Int64 = 22
-
-@fieldwise_init
-struct ProfileRemovalRecord(Copyable, Movable):
-    var name_address: UInt64
-    var name_length: UInt64
-    var managed: Int64
-
 
 def profile_view(address: UInt, length: Int64) -> ProdexRichStringView:
     return ProdexRichStringView(address, UInt(length))
@@ -352,114 +340,6 @@ def profile_validate_name(view: ProdexRichStringView) -> Int64:
     return 0
 
 
-def profile_add_source(flags: Int64) -> Int64:
-    var external = (flags & 1) != 0
-    var copy_from = (flags & 2) != 0
-    var copy_current = (flags & 4) != 0
-    if external and (copy_from or copy_current):
-        return 10
-    if copy_from and copy_current:
-        return 11
-    if external:
-        return 0
-    if copy_current:
-        return 2
-    if copy_from:
-        return 1
-    return 3
-
-
-def profile_views_equal_exact(
-    left: ProdexRichStringView, right: ProdexRichStringView
-) -> Bool:
-    if left.len != right.len:
-        return False
-    if left.len == 0:
-        return True
-    var left_ptr = rich_view_ptr(left)
-    var right_ptr = rich_view_ptr(right)
-    for index in range(Int64(left.len)):
-        if left_ptr[unsafe_offset=index] != right_ptr[unsafe_offset=index]:
-            return False
-    return True
-
-
-def profile_removal_record_view(record: ProfileRemovalRecord) -> ProdexRichStringView:
-    return ProdexRichStringView(UInt(record.name_address), UInt(record.name_length))
-
-
-def profile_removal_record_valid(record: ProfileRemovalRecord) -> Bool:
-    if record.name_length > UInt64(0x7FFFFFFFFFFFFFFF):
-        return False
-    return rich_view_valid(
-        profile_removal_record_view(record), Int64(record.name_length)
-    )
-
-
-def profile_remove_targets(
-    requested: ProdexRichStringView,
-    flags: Int64,
-    records_address: UInt,
-    record_count: Int64,
-    output: Pointer[mut=True, UInt8, _],
-    output_capacity: Int64,
-    written: Pointer[mut=True, Int64, _],
-) -> Int64:
-    var remove_all = (flags & 1) != 0
-    var requested_present = (flags & 2) != 0
-    var delete_home = (flags & 4) != 0
-    var records = Pointer[mut=False, ProfileRemovalRecord, ImmUntrackedOrigin](
-        unsafe_from_address=Int(records_address)
-    )
-
-    if remove_all:
-        if delete_home:
-            var external_count: Int64 = 0
-            for index in range(record_count):
-                var record = records[unsafe_offset=index].copy()
-                if not profile_removal_record_valid(record):
-                    return -20
-                if record.managed == 0:
-                    if external_count > 0:
-                        if not profile_write_literal(
-                            output, output_capacity, written, StringSlice(", ")
-                        ):
-                            return -21
-                    var view = profile_removal_record_view(record)
-                    if not profile_write_normalized_range(
-                        view,
-                        0,
-                        Int64(view.len),
-                        output,
-                        output_capacity,
-                        written,
-                        False,
-                    ):
-                        return -21
-                    external_count += 1
-            if external_count > 0:
-                return -12
-        else:
-            for index in range(record_count):
-                if not profile_removal_record_valid(
-                    records[unsafe_offset=index].copy()
-                ):
-                    return -20
-        return -2
-
-    if not requested_present:
-        return -10
-    for index in range(record_count):
-        var record = records[unsafe_offset=index].copy()
-        if not profile_removal_record_valid(record):
-            return -20
-        if profile_views_equal_exact(
-            profile_removal_record_view(record), requested
-        ):
-            return index
-    return -11
-
-
 @export("prodex_mojo_profile_identity_v2")
 def prodex_mojo_profile_identity_v2(
     abi_version: Int64,
@@ -537,14 +417,6 @@ def prodex_mojo_profile_identity_v2(
         result[] = profile_validate_name(primary)
         return PROFILE_IDENTITY_OK
 
-    if operation == PROFILE_IDENTITY_ADD_PROFILE_SOURCE:
-        result[] = profile_add_source(flags)
-        return PROFILE_IDENTITY_OK
-
-    if operation == PROFILE_IDENTITY_SHOULD_ACTIVATE:
-        result[] = Int64(not (flags & 1) or (flags & 2))
-        return PROFILE_IDENTITY_OK
-
     if operation == PROFILE_IDENTITY_OTHER_EMAIL_NAME:
         if not profile_name_from_email(
             secondary, output, output_capacity, written
@@ -558,34 +430,6 @@ def prodex_mojo_profile_identity_v2(
                 output, written[], primary, base_end
             )
         )
-        return PROFILE_IDENTITY_OK
-
-    if operation == PROFILE_IDENTITY_REMOVE_TARGETS:
-        var remove_result = profile_remove_targets(
-            primary,
-            flags,
-            records_address,
-            record_count,
-            output,
-            output_capacity,
-            written,
-        )
-        if remove_result == -20:
-            return PROFILE_IDENTITY_INVALID
-        if remove_result == -21:
-            return PROFILE_IDENTITY_CAPACITY
-        result[] = remove_result
-        return PROFILE_IDENTITY_OK
-
-    if operation == PROFILE_IDENTITY_DELETE_HOME:
-        var managed = (flags & 1) != 0
-        var delete_home = (flags & 2) != 0
-        if not delete_home:
-            result[] = 0
-        elif managed:
-            result[] = 1
-        else:
-            result[] = 2
         return PROFILE_IDENTITY_OK
 
     if operation == PROFILE_IDENTITY_SANITIZE_SLUG:
@@ -610,20 +454,6 @@ def prodex_mojo_profile_identity_v2(
             written,
         ):
             return PROFILE_IDENTITY_CAPACITY
-        return PROFILE_IDENTITY_OK
-
-    if operation == PROFILE_IDENTITY_REMOVED_ACTIVE_CHOICE:
-        if flags < 0 or flags > 7:
-            return PROFILE_IDENTITY_INVALID
-        var current_present = (flags & 1) != 0
-        var current_removed = (flags & 2) != 0
-        var remaining_present = (flags & 4) != 0
-        if current_present and not current_removed:
-            result[] = 1
-        elif current_removed and remaining_present:
-            result[] = 2
-        else:
-            result[] = 0
         return PROFILE_IDENTITY_OK
 
     return PROFILE_IDENTITY_INVALID

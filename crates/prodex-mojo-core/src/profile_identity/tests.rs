@@ -32,17 +32,4 @@ fn profile_identity_kernel_smoke() {
         validate_profile_name("bad/name").unwrap(),
         ProfileNameValidation::PathSeparator
     );
-    assert_eq!(
-        add_profile_source_plan(false, false, true).unwrap(),
-        AddProfileSourcePlan::CopyCurrent
-    );
-    assert!(should_activate_profile(false, false).unwrap());
-    assert_eq!(
-        removed_active_profile_choice(true, true, true).unwrap(),
-        RemovedActiveProfileChoice::FirstRemaining
-    );
-    assert_eq!(
-        removed_active_profile_choice(true, false, true).unwrap(),
-        RemovedActiveProfileChoice::Current
-    );
 }
