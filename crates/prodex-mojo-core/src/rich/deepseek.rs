@@ -1,3 +1,5 @@
+#[path = "deepseek/content.rs"]
+mod content;
 #[path = "deepseek/events.rs"]
 mod events;
 #[path = "deepseek/history.rs"]
@@ -309,8 +311,10 @@ fn validate_native_view_limits(mut input: DeepSeekKernelInput<'_>) -> Result<(),
         DeepSeekKernelOperation::BufferedResponse => input.output = None,
         DeepSeekKernelOperation::BufferedOutputTextItem => input.delta = None,
         DeepSeekKernelOperation::ResponseToolCallItem => input.arguments = None,
-        DeepSeekKernelOperation::ResponseMetadata => input.response = None,
-        DeepSeekKernelOperation::ResponsesHistoryCallId => input.input = None,
+        DeepSeekKernelOperation::ResponseMetadata
+        | DeepSeekKernelOperation::ChatAssistantMessages => input.response = None,
+        DeepSeekKernelOperation::ResponsesHistoryCallId
+        | DeepSeekKernelOperation::ResponsesContentText => input.input = None,
         DeepSeekKernelOperation::ResponsesHistorySummary => input.call_id = None,
         DeepSeekKernelOperation::ResponsesHistoryContainsCallId => {
             input.messages = None;
@@ -470,6 +474,8 @@ pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoEr
         ResponsesHistoryContainsCallId => Some(history::write_history_contains_call_id),
         StandaloneContextOutput => Some(history::write_standalone_context),
         ResponsesHistorySummary => Some(history::write_history_summary),
+        ResponsesContentText => Some(content::write_responses_content_text),
+        ChatAssistantMessages => Some(content::write_chat_assistant_messages),
         ResponseMetadata => Some(response::write_response_metadata),
         ResponseUsage => Some(response::write_response_usage),
         _ => None,

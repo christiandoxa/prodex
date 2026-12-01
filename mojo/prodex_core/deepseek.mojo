@@ -63,9 +63,7 @@ comptime DEEPSEEK_TRANSLATION_UNSUPPORTED: Int64 = 3
 
 comptime DEEPSEEK_RAW_COMMON_REQUEST: Int64 = 37
 comptime DEEPSEEK_RAW_BRIDGE_INPUT_ITEM: Int64 = 39
-comptime DEEPSEEK_RESPONSES_CONTENT_TEXT: Int64 = 46
 comptime DEEPSEEK_INPUT_ITEM_VALIDATION: Int64 = 48
-comptime DEEPSEEK_CHAT_ASSISTANT_MESSAGES: Int64 = 49
 
 
 @fieldwise_init
@@ -2191,12 +2189,8 @@ def deepseek_write_operation(
         return deepseek_raw_common_request(writer, input)
     if operation == DEEPSEEK_RAW_BRIDGE_INPUT_ITEM:
         return deepseek_raw_bridge_input_item(writer, input)
-    if operation == DEEPSEEK_RESPONSES_CONTENT_TEXT:
-        return deepseek_responses_content_text(writer, input)
     if operation == DEEPSEEK_INPUT_ITEM_VALIDATION:
         return deepseek_input_item_validation(writer, input)
-    if operation == DEEPSEEK_CHAT_ASSISTANT_MESSAGES:
-        return deepseek_chat_assistant_messages(writer, input)
     return False
 
 
@@ -2207,7 +2201,7 @@ def deepseek_flag_valid(value: Int64) -> Bool:
 def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
     return (
         input.operation >= DEEPSEEK_RAW_COMMON_REQUEST
-        and input.operation <= DEEPSEEK_CHAT_ASSISTANT_MESSAGES
+        and input.operation <= DEEPSEEK_INPUT_ITEM_VALIDATION
         and
         deepseek_flag_valid(input.stream)
         and deepseek_flag_valid(input.response_id_present)
@@ -2253,23 +2247,9 @@ def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
         and rich_view_valid(input.usage, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.metadata, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.item, DEEPSEEK_KERNEL_MAX_BYTES)
-        and (
-            rich_view_valid(input.response, DEEPSEEK_KERNEL_MAX_BYTES)
-            or (
-                input.operation == DEEPSEEK_CHAT_ASSISTANT_MESSAGES
-                and rich_view_valid(
-                    input.response, DEEPSEEK_RESPONSE_METADATA_MAX_BYTES
-                )
-            )
-        )
+        and rich_view_valid(input.response, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.tool_calls, DEEPSEEK_KERNEL_MAX_BYTES)
-        and (
-            rich_view_valid(input.input, DEEPSEEK_KERNEL_MAX_BYTES)
-            or (
-                input.operation == DEEPSEEK_RESPONSES_CONTENT_TEXT
-                and rich_view_valid(input.input, DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES)
-            )
-        )
+        and rich_view_valid(input.input, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.error_code, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.error_message, DEEPSEEK_KERNEL_MAX_BYTES)
     )
@@ -4511,79 +4491,6 @@ def deepseek_input_item_validation(
         return deepseek_input_item_issue(writer, 14, view, missing)
     var detail = kind.copy()
     return deepseek_input_item_issue(writer, 15, view, detail)
-
-
-def deepseek_responses_content_text(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.input_present != 1 or not deepseek_json_fragment_valid(input.input):
-        return False
-    var view = input.input.copy()
-    var start = deepseek_json_skip_ws(view, 0, Int64(view.len))
-    var end = deepseek_json_value_end(view, start, Int64(view.len), 0)
-    if start < 0 or end != Int64(view.len):
-        return False
-    var bounds = Array[Int64, 2](fill=-1)
-    bounds[0] = start
-    bounds[1] = end
-    var kind = deepseek_json_byte(view, start)
-    if kind == 91:
-        return deepseek_raw_text_from_content(writer, view, bounds)
-    if kind == 34:
-        return deepseek_put_view_range(writer, view, start, end)
-    return deepseek_put_json_string_range(writer, view, start, end)
-
-
-def deepseek_chat_assistant_messages(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.response_present != 1 or not deepseek_json_fragment_valid(input.response):
-        return False
-    var view = input.response.copy()
-    var root = deepseek_raw_root(view)
-    if root[0] < 0:
-        return False
-    var choices = deepseek_raw_member(view, root, StringSlice("choices"))
-    if not deepseek_json_bounds_is_kind(view, choices, 91):
-        return deepseek_put_literal(writer, StringSlice("[]"))
-    var choice_start = deepseek_json_skip_ws(view, choices[0] + 1, choices[1] - 1)
-    if choice_start >= choices[1] - 1 or deepseek_json_byte(view, choice_start) == 93:
-        return deepseek_put_literal(writer, StringSlice("[]"))
-    var choice_end = deepseek_json_value_end(view, choice_start, choices[1] - 1, 0)
-    if choice_end < 0 or deepseek_json_byte(view, choice_start) != 123:
-        return False
-    var choice = Array[Int64, 2](fill=-1)
-    choice[0] = choice_start
-    choice[1] = choice_end
-    var message = deepseek_raw_member(view, choice, StringSlice("message"))
-    if not deepseek_json_bounds_is_kind(view, message, 123):
-        return deepseek_put_literal(writer, StringSlice("[]"))
-    var content = deepseek_raw_member(view, message, StringSlice("content"))
-    var reasoning = deepseek_raw_member(view, message, StringSlice("reasoning_content"))
-    var calls = deepseek_raw_member(view, message, StringSlice("tool_calls"))
-    var has_content = deepseek_raw_present(content) and deepseek_json_bounds_is_kind(view, content, 34) and deepseek_raw_string_nonempty(view, content)
-    var has_reasoning = deepseek_raw_present(reasoning) and deepseek_json_bounds_is_kind(view, reasoning, 34) and deepseek_raw_string_nonempty(view, reasoning)
-    if not has_content and not has_reasoning and not deepseek_raw_present(calls):
-        return deepseek_put_literal(writer, StringSlice("[]"))
-    if not deepseek_put_literal(writer, StringSlice('[{"role":"assistant","content":')):
-        return False
-    if deepseek_raw_present(content) and deepseek_json_bounds_is_kind(view, content, 34):
-        if not deepseek_put_view_range(writer, view, content[0], content[1]):
-            return False
-    elif deepseek_raw_present(calls):
-        if not deepseek_put_literal(writer, StringSlice('""')):
-            return False
-    elif not deepseek_put_literal(writer, StringSlice("null")):
-        return False
-    if has_reasoning:
-        if not deepseek_put_literal(writer, StringSlice(',"reasoning_content":')) or not deepseek_put_view_range(writer, view, reasoning[0], reasoning[1]):
-            return False
-    if deepseek_raw_present(calls):
-        if not deepseek_put_literal(writer, StringSlice(',"tool_calls":')) or not deepseek_put_view_range(writer, view, calls[0], calls[1]):
-            return False
-    return deepseek_put_literal(writer, StringSlice("}]") )
 
 
 # The Responses request planner owns the issue code; this compiled owner also
