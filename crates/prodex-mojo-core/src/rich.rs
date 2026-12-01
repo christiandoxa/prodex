@@ -38,8 +38,8 @@ mod routing;
 pub use routing::{
     RuntimeProviderModelsResponsePlan, RuntimeProviderRoutePlan, RuntimeProxyPathPlan,
     WebsocketEventKind, runtime_provider_models_response_plan, runtime_provider_route_plan,
-    runtime_proxy_escape_dot_segments, runtime_proxy_header_skip_kind, runtime_proxy_mount_path,
-    runtime_proxy_path_plan, websocket_event_kind,
+    runtime_proxy_escape_dot_segments, runtime_proxy_mount_path, runtime_proxy_path_plan,
+    websocket_event_kind,
 };
 #[path = "rich/log_parser.rs"]
 mod log_parser;
@@ -540,12 +540,6 @@ unsafe extern "C" {
         output_capacity: i64,
         written_address: *mut i64,
         changed_address: *mut i64,
-    ) -> i64;
-    fn prodex_runtime_proxy_header_skip_kind_v1(
-        abi_version: i64,
-        name_address: u64,
-        name_length: i64,
-        output_address: *mut i64,
     ) -> i64;
     fn prodex_runtime_provider_route_plan_v1(
         abi_version: i64,

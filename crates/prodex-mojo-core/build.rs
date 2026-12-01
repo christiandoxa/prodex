@@ -430,7 +430,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/websocket_proxy_policy.mojo");
         sources.push("../../mojo/prodex_core/websocket_failure.mojo");
         sources.push("../../mojo/prodex_core/sse_line.mojo");
-        sources.push("../../mojo/prodex_core/runtime_local_rewrite_transport.mojo");
         sources.push("../../mojo/prodex_core/status_resource.mojo");
     }
     if env::var_os("CARGO_FEATURE_MOJO_RICH").is_some()

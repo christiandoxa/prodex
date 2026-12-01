@@ -571,17 +571,18 @@ fn runtime_local_rewrite_forward_headers(
         if runtime_proxy_crate::runtime_header_name_matches_connection_token(
             name,
             &connection_headers,
-        ) || prodex_mojo_core::runtime_local_rewrite_transport::header_policy(
+        ) {
+            continue;
+        }
+        if name.len() > 4_096 {
+            anyhow::bail!("local rewrite request header name exceeds 4096 bytes");
+        }
+        if runtime_proxy_crate::should_skip_runtime_local_rewrite_request_header(
             name,
             replacing_openai_auth,
-        )
-        .map_err(|error| {
-            anyhow::anyhow!("Mojo local rewrite request-header policy failed: {error:?}")
-        })?
-        .should_skip()
-            || (matches!(mode, RuntimeLocalRewriteHeaderMode::ProviderJson)
-                && (name.eq_ignore_ascii_case(reqwest::header::CONTENT_TYPE.as_str())
-                    || name.eq_ignore_ascii_case(reqwest::header::ACCEPT_ENCODING.as_str())))
+        ) || (matches!(mode, RuntimeLocalRewriteHeaderMode::ProviderJson)
+            && (name.eq_ignore_ascii_case(reqwest::header::CONTENT_TYPE.as_str())
+                || name.eq_ignore_ascii_case(reqwest::header::ACCEPT_ENCODING.as_str())))
         {
             continue;
         }

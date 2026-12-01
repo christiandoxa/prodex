@@ -66,7 +66,6 @@ pub fn self_test() -> bool {
     let quota_aggregation_ok = quota::main_quota_aggregation_self_test();
     let provider_constraints_ok = provider_constraints::self_test();
     let provider_upstream_ok = provider_upstream::self_test();
-    let local_rewrite_transport_ok = runtime_local_rewrite_transport::self_test();
     let deepseek_local_rewrite_ok = deepseek_local_rewrite::self_test();
     let context_ok = context::self_test();
     let smart_context_usage_ok = runtime_decisions::smart_context_token_usage_summary_self_test();
@@ -84,7 +83,6 @@ pub fn self_test() -> bool {
         quota_aggregation_ok,
         provider_constraints_ok,
         provider_upstream_ok,
-        local_rewrite_transport_ok,
         deepseek_local_rewrite_ok,
         context_ok,
         smart_context_usage_ok,
@@ -212,8 +210,6 @@ pub mod runtime_cookie_policy;
 pub mod runtime_decisions;
 #[cfg(feature = "mojo-runtime")]
 pub mod runtime_lineage;
-#[cfg(feature = "mojo-runtime")]
-pub mod runtime_local_rewrite_transport;
 #[cfg(feature = "mojo-runtime")]
 pub mod runtime_overlay_policy;
 #[cfg(feature = "mojo-runtime")]

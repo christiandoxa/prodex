@@ -122,7 +122,10 @@ pub struct RuntimeSseForwardingCommitDetail {
 }
 
 pub fn should_skip_runtime_response_header(name: &str) -> bool {
-    let name = name.trim();
+    is_runtime_response_transport_header(name.trim())
+}
+
+pub(crate) fn is_runtime_response_transport_header(name: &str) -> bool {
     [
         "connection",
         "content-length",

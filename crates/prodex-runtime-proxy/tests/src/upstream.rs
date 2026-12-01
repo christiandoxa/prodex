@@ -132,6 +132,27 @@ fn request_header_skip_list_replaces_auth_and_transport_headers() {
 }
 
 #[test]
+fn local_rewrite_retains_credentials_until_replaced_and_uses_ascii_boundaries() {
+    for header in ["Authorization", "CHATGPT-ACCOUNT-ID"] {
+        assert!(!should_skip_runtime_local_rewrite_request_header(
+            header, false
+        ));
+        assert!(should_skip_runtime_local_rewrite_request_header(
+            header, true
+        ));
+    }
+    assert!(should_skip_runtime_local_rewrite_request_header(
+        "\0Host\t", false
+    ));
+    assert!(!should_skip_runtime_request_header("\0Host\t"));
+    assert!(should_skip_runtime_request_header("\u{2003}Host"));
+    assert!(!should_skip_runtime_local_rewrite_request_header(
+        "\u{2003}Host",
+        false
+    ));
+}
+
+#[test]
 fn transport_header_classifier_keeps_auth_and_codex_metadata_separate() {
     for header in [" Connection ", "TRANSFER-ENCODING", "Sec-WebSocket-Key"] {
         assert!(

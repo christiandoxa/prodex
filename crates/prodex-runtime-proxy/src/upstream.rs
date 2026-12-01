@@ -1,5 +1,6 @@
+use crate::response_forwarding::is_runtime_response_transport_header;
 use crate::runtime_proxy_normalize_openai_path;
-use prodex_mojo_core::rich::{runtime_proxy_escape_dot_segments, runtime_proxy_header_skip_kind};
+use prodex_mojo_core::rich::runtime_proxy_escape_dot_segments;
 use std::borrow::Cow;
 
 /// Validate the gateway's origin-form target before routing or capturing the body.
@@ -66,21 +67,54 @@ pub fn runtime_escape_url_path_dot_segments(path_and_query: &str) -> Cow<'_, str
 }
 
 pub fn is_runtime_transport_local_request_header(name: &str) -> bool {
-    runtime_proxy_header_skip_kind(name)
-        .expect("Mojo runtime header policy returned invalid output")
-        == 1
+    request_header_kind(name.trim()) == RequestHeaderKind::TransportLocal
 }
 
 pub fn is_prodex_internal_request_header(name: &str) -> bool {
-    runtime_proxy_header_skip_kind(name)
-        .expect("Mojo runtime header policy returned invalid output")
-        == 2
+    request_header_kind(name.trim()) == RequestHeaderKind::Internal
 }
 
 pub fn should_skip_runtime_request_header(name: &str) -> bool {
-    runtime_proxy_header_skip_kind(name)
-        .expect("Mojo runtime header policy returned invalid output")
-        != 0
+    request_header_kind(name.trim()) != RequestHeaderKind::Forward
+}
+
+pub fn should_skip_runtime_local_rewrite_request_header(name: &str, replacing_auth: bool) -> bool {
+    let name = name.trim_matches(|character| character <= ' ');
+    match request_header_kind(name) {
+        RequestHeaderKind::Forward => false,
+        RequestHeaderKind::TransportLocal | RequestHeaderKind::Internal => true,
+        RequestHeaderKind::Auth => replacing_auth,
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum RequestHeaderKind {
+    Forward,
+    TransportLocal,
+    Internal,
+    Auth,
+}
+
+fn request_header_kind(name: &str) -> RequestHeaderKind {
+    let starts_with = |prefix: &[u8]| {
+        name.as_bytes()
+            .get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+    };
+    if name.eq_ignore_ascii_case("host")
+        || is_runtime_response_transport_header(name)
+        || starts_with(b"sec-websocket-")
+    {
+        RequestHeaderKind::TransportLocal
+    } else if starts_with(b"x-prodex-internal-") {
+        RequestHeaderKind::Internal
+    } else if name.eq_ignore_ascii_case("authorization")
+        || name.eq_ignore_ascii_case("chatgpt-account-id")
+    {
+        RequestHeaderKind::Auth
+    } else {
+        RequestHeaderKind::Forward
+    }
 }
 
 pub fn runtime_forward_request_headers<'a>(
