@@ -1,13 +1,5 @@
 use super::*;
 #[test]
-fn labels_are_bounded_and_reject_unknowns() {
-    assert!(label(0, 0).is_ok());
-    assert_eq!(label(-1, 0), Err(MojoError::InvalidInput));
-    assert_eq!(label(0, -1), Err(MojoError::InvalidInput));
-    assert!(label(10_000, 0).is_err());
-}
-
-#[test]
 fn websocket_executor_labels_are_mojo_owned() {
     assert_eq!(
         runtime_websocket_local_pressure_label(0).unwrap(),

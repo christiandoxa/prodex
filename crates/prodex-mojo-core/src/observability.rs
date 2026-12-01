@@ -55,14 +55,6 @@ pub struct OperationalDetailSpec {
 }
 
 unsafe extern "C" {
-    fn prodex_mojo_observability_label_v1(
-        abi_version: i64,
-        kind: i64,
-        value: i64,
-        output: u64,
-        output_capacity: i64,
-        output_length: u64,
-    ) -> i64;
     fn prodex_mojo_operational_event_plan_v1(
         abi_version: i64,
         event_address: u64,
@@ -339,170 +331,209 @@ pub fn operational_event_detail_plan(
     Ok(output[..output_count].to_vec())
 }
 
-pub fn label(kind: i64, value: i64) -> Result<String, MojoError> {
-    if kind < 0 || value < 0 {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut output = [0_u8; OBSERVABILITY_LABEL_MAX_BYTES];
-    let mut output_length = 0_i64;
-    let status = unsafe {
-        prodex_mojo_observability_label_v1(
-            OBSERVABILITY_LABEL_ABI_VERSION,
-            kind,
-            value,
-            output.as_mut_ptr() as u64,
-            output.len() as i64,
-            (&mut output_length as *mut i64) as u64,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            2 => MojoError::Capacity,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    let length = usize::try_from(output_length).map_err(|_| MojoError::InvalidOutput)?;
-    if length > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    String::from_utf8(output[..length].to_vec()).map_err(|_| MojoError::InvalidOutput)
-}
-
-fn cached_fixed_label(
-    kind: i64,
-    value: i64,
-    value_count: usize,
-    cache: &'static std::sync::OnceLock<Result<Vec<String>, MojoError>>,
-) -> Result<&'static str, MojoError> {
-    let value = usize::try_from(value)
+fn fixed_label(value: i64, values: &[&'static str]) -> Result<&'static str, MojoError> {
+    usize::try_from(value)
         .ok()
-        .filter(|value| *value < value_count)
-        .ok_or(MojoError::InvalidInput)?;
-    match cache.get_or_init(|| {
-        (0..value_count)
-            .map(|value| {
-                let value = i64::try_from(value).map_err(|_| MojoError::InvalidInput)?;
-                label(kind, value)
-            })
-            .collect()
-    }) {
-        Ok(labels) => labels
-            .get(value)
-            .map(String::as_str)
-            .ok_or(MojoError::InvalidOutput),
-        Err(error) => Err(*error),
-    }
+        .and_then(|index| values.get(index).copied())
+        .ok_or(MojoError::InvalidInput)
 }
 
 pub fn runtime_websocket_local_pressure_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(147, value, 3, &LABELS)
+    fixed_label(
+        value,
+        &[
+            "dns_resolve_timeout",
+            "dns_resolve_executor_overflow",
+            "tcp_connect_executor_overflow",
+        ],
+    )
 }
 
 pub fn runtime_websocket_task_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(148, value, 2, &LABELS)
+    fixed_label(value, &["tcp_connect", "dns_resolve"])
 }
 
 pub fn runtime_websocket_worker_thread_prefix(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(149, value, 2, &LABELS)
+    fixed_label(value, &["prodex-ws-connect", "prodex-ws-dns"])
 }
 
 pub fn runtime_websocket_dispatcher_thread_name(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(150, value, 2, &LABELS)
+    fixed_label(
+        value,
+        &["prodex-ws-connect-dispatch", "prodex-ws-dns-dispatch"],
+    )
 }
 
 pub fn runtime_websocket_overflow_enqueue_event(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(151, value, 2, &LABELS)
+    fixed_label(
+        value,
+        &[
+            "websocket_connect_overflow_enqueue",
+            "websocket_dns_overflow_enqueue",
+        ],
+    )
 }
 
 pub fn runtime_websocket_overflow_dispatch_event(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(152, value, 2, &LABELS)
+    fixed_label(
+        value,
+        &[
+            "websocket_connect_overflow_dispatch",
+            "websocket_dns_overflow_dispatch",
+        ],
+    )
 }
 
 pub fn runtime_websocket_overflow_reject_event(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(153, value, 2, &LABELS)
+    fixed_label(
+        value,
+        &[
+            "websocket_connect_overflow_reject",
+            "websocket_dns_overflow_reject",
+        ],
+    )
 }
 
 pub fn runtime_websocket_direct_fallback_reason_label(
     value: i64,
 ) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(154, value, 2, &LABELS)
+    fixed_label(
+        value,
+        &["precommit_budget_exhausted", "candidate_exhausted"],
+    )
 }
 
 pub fn runtime_http_error_class_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(155, value, 6, &LABELS)
+    fixed_label(
+        value,
+        &[
+            "quota",
+            "rate_limited",
+            "profile_unavailable",
+            "overload",
+            "transient_5xx",
+            "other",
+        ],
+    )
 }
 
 pub fn runtime_http_error_action_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(156, value, 3, &LABELS)
+    fixed_label(value, &["pass_through", "rotate_profile", "retry_profile"])
 }
 
 pub fn runtime_precommit_quota_block_reason_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(157, value, 3, &LABELS)
+    fixed_label(
+        value,
+        &[
+            "quota_exhausted_before_send",
+            "quota_critical_floor_before_send",
+            "quota_windows_unavailable_after_reprobe",
+        ],
+    )
 }
 
 pub fn runtime_quota_pressure_band_reason_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(158, value, 5, &LABELS)
+    fixed_label(
+        value,
+        &[
+            "quota_healthy",
+            "quota_thin",
+            "quota_critical",
+            "quota_exhausted",
+            "quota_unknown",
+        ],
+    )
 }
 
 pub fn runtime_quota_window_status_reason_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(159, value, 5, &LABELS)
+    fixed_label(
+        value,
+        &["ready", "thin", "critical", "exhausted", "unknown"],
+    )
 }
 
 pub fn runtime_quota_source_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(160, value, 2, &LABELS)
+    fixed_label(value, &["probe_cache", "persisted_snapshot"])
 }
 
 pub fn runtime_previous_response_fallback_shape_label(
     value: i64,
 ) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(161, value, 5, &LABELS)
+    fixed_label(
+        value,
+        &[
+            "none",
+            "tool_output_only",
+            "empty_input",
+            "session_replayable",
+            "continuation_only",
+        ],
+    )
 }
 
 pub fn runtime_previous_response_retry_reason_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(162, value, 2, &LABELS)
+    fixed_label(
+        value,
+        &["non_blocking_retry", "locked_affinity_no_turn_state"],
+    )
 }
 
 pub fn runtime_previous_response_chain_reason_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(163, value, 2, &LABELS)
+    fixed_label(
+        value,
+        &[
+            "previous_response_not_found",
+            "previous_response_not_found_locked_affinity",
+        ],
+    )
 }
 
 pub fn runtime_previous_response_outcome_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(164, value, 2, &LABELS)
+    fixed_label(
+        value,
+        &[
+            "blocked_without_affinity",
+            "blocked_nonreplayable_without_affinity",
+        ],
+    )
 }
 
 pub fn runtime_soft_affinity_policy_reason_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(165, value, 8, &LABELS)
+    fixed_label(
+        value,
+        &[
+            "",
+            "quota_windows_unavailable",
+            "quota_exhausted_before_send",
+            "quota_exhausted",
+            "quota_healthy",
+            "quota_thin",
+            "quota_critical",
+            "quota_unknown",
+        ],
+    )
 }
 
 pub fn runtime_affinity_unavailable_reason_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(166, value, 7, &LABELS)
+    fixed_label(
+        value,
+        &[
+            "",
+            "hard_binding_conflict",
+            "binding_identity_mismatch",
+            "hard_binding_unavailable",
+            "bound_profile_unavailable",
+            "selection_backoff",
+            "route_circuit_half_open_probe_wait",
+        ],
+    )
 }
 
 pub fn runtime_affinity_selection_kind_label(value: i64) -> Result<&'static str, MojoError> {
-    static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
-    cached_fixed_label(167, value, 4, &LABELS)
+    fixed_label(
+        value,
+        &["compact_followup", "pinned", "turn_state", "session"],
+    )
 }
 
 #[cfg(test)]
