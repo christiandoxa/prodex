@@ -55,8 +55,6 @@ const PROMPT_CACHE_MOJO = "mojo/prodex_core/runtime_prompt_cache.mojo";
 const BUFFERED_SSE_ERRORS = "crates/prodex-provider-core/src/errors/body.rs";
 const BUFFERED_SSE_GEMINI = "crates/prodex-provider-core/src/gemini_bridge/errors/quota_retry/body.rs";
 const BUFFERED_SSE_ACQUISITION = "crates/prodex-provider-core/src/mojo_json.rs";
-const BUFFERED_SSE_ADAPTER = "crates/prodex-mojo-core/src/rich/provider_sse_data.rs";
-const BUFFERED_SSE_MOJO = "mojo/prodex_core/provider_sse_data.mojo";
 const RETRY_TEXT_CALLER = "crates/prodex-provider-core/src/gemini_bridge/errors/quota_retry/retry_delay/duration.rs";
 const RETRY_TEXT_ADAPTER = "crates/prodex-mojo-core/src/json/gemini_quota/retry_duration.rs";
 const RETRY_TEXT_MOJO = "mojo/prodex_core/gemini_quota_body.mojo";
@@ -414,9 +412,6 @@ const PROVIDER_USAGE_SSE_TEST = "mojo/tests/provider_usage_sse_scan_test.mojo";
 const QUOTA_REPORT_SORT_BATCH_CORE_TEST = "crates/prodex-mojo-core/src/quota/report_sort_batch_tests.rs";
 const QUOTA_REPORT_SORT_BATCH_MOJO_TEST = "mojo/tests/quota_report_sort_batch_test.mojo";
 const ANTHROPIC_DATA_SSE_CALLER = "crates/prodex-provider-core/src/translators/anthropic/messages/stream.rs";
-const ANTHROPIC_DATA_SSE_CORE = "crates/prodex-mojo-core/src/anthropic_stream_policy.rs";
-const ANTHROPIC_DATA_SSE_MOJO = "mojo/prodex_core/anthropic_stream_policy.mojo";
-const ANTHROPIC_DATA_SSE_TEST = "mojo/tests/anthropic_stream_data_line_test.mojo";
 const ANTHROPIC_DATA_SSE_CALLER_TEST = "crates/prodex-provider-core/src/translators/anthropic/messages_tests.rs";
 const OPENAI_COMPAT_SSE_CALLER = "crates/prodex-provider-core/src/translators/openai_chat_compat_response/stream.rs";
 const OPENAI_COMPAT_SSE_CORE = "crates/prodex-mojo-core/src/rich/openai_compat.rs";
@@ -670,9 +665,6 @@ const PROMOTED_FILES = [
   OPENAI_COMPAT_SSE_CALLER_TEST,
   GEMINI_PATCH_SOURCE_DIRECT_TEST_FILE,
   ANTHROPIC_DATA_SSE_CALLER,
-  ANTHROPIC_DATA_SSE_CORE,
-  ANTHROPIC_DATA_SSE_MOJO,
-  ANTHROPIC_DATA_SSE_TEST,
   ANTHROPIC_DATA_SSE_CALLER_TEST,
   QUOTA_REPORT_SORT_BATCH_CORE_TEST,
   QUOTA_REPORT_SORT_BATCH_MOJO_TEST,
@@ -849,8 +841,6 @@ const PROMOTED_FILES = [
   "mojo/prodex_core/gemini_sse_completion.mojo",
   "crates/prodex-app/src/runtime_launch/proxy_startup/gemini_sse_tests.rs",
   "crates/prodex-app/src/runtime_launch/proxy_startup/anthropic_messages_sse_reader.rs",
-  "crates/prodex-mojo-core/src/anthropic_stream_policy.rs",
-  "mojo/prodex_core/anthropic_stream_policy.mojo",
   "crates/prodex-app/src/quota_support/external_provider.rs",
   "crates/prodex-app/src/quota_support/external_provider_tests.rs",
   "crates/prodex-app/src/quota_support/virtual_provider.rs",
@@ -1318,8 +1308,6 @@ const PROMOTED_FILES = [
   PROMPT_CACHE_ADAPTER,
   PROMPT_CACHE_MOJO,
   BUFFERED_SSE_ERRORS,
-  BUFFERED_SSE_ADAPTER,
-  BUFFERED_SSE_MOJO,
   RETRY_TEXT_CALLER,
   RETRY_TEXT_ADAPTER,
   QUOTA_PROBE_ADAPTER,
@@ -2320,18 +2308,14 @@ export function findViolations(files) {
     const required = filePath === BUFFERED_SSE_ERRORS || filePath === BUFFERED_SSE_GEMINI
       ? ["values_from_json_or_sse"]
       : filePath === BUFFERED_SSE_ACQUISITION
-        ? ["prodex_mojo_core::rich::provider_sse_data_lines(text)"]
-        : filePath === BUFFERED_SSE_ADAPTER
-          ? ["prodex_sse_buffered_data_spans_v1(", "text.get(start..end)"]
-          : filePath === BUFFERED_SSE_MOJO
-            ? ["def prodex_sse_buffered_data_spans_v1(", "rich_trim_bounds(line)", 'rich_view_prefix["data:"]'] : [];
+        ? ["prodex_mojo_core::rich::provider_sse_data_lines(text)"] : [];
     const violations = required.filter((marker) => !production.includes(marker))
-      .map((marker) => `${filePath}: buffered provider SSE framing must retain Mojo delegation ${marker}`);
+      .map((marker) => `${filePath}: buffered provider SSE framing must use the shared parser ${marker}`);
     const body = filePath === BUFFERED_SSE_ACQUISITION
       ? production.match(/pub\(crate\) fn values_from_json_or_sse\([^]*?^\}/mu)?.[0] ?? ""
-      : filePath === BUFFERED_SSE_ERRORS || filePath === BUFFERED_SSE_GEMINI || filePath === BUFFERED_SSE_ADAPTER ? production : "";
+      : filePath === BUFFERED_SSE_ERRORS || filePath === BUFFERED_SSE_GEMINI ? production : "";
     if (/\.lines\(|\.trim\(|strip_prefix\("data:"\)/u.test(body)) {
-      violations.push(`${filePath}: restored Rust buffered SSE framing`);
+      violations.push(`${filePath}: duplicated buffered SSE framing`);
     }
     return violations;
   });
@@ -4834,27 +4818,7 @@ export function findViolations(files) {
       ];
       return required.every((marker) => production.includes(marker)) &&
         retired.every((marker) => !production.includes(marker))
-        ? [] : [filePath + ": restored Rust provider SSE JSON frame decision tree"];
-    }
-    if (filePath === "crates/prodex-mojo-core/src/runtime_sse_chunk.rs") {
-      return [
-        "fn prodex_runtime_sse_json_frame_plan_v1(",
-        "pub fn sse_json_frame_decision(",
-        "compiled_sse_json_frame_plan_preserves_joined_separate_and_partial_precedence",
-        "compiled_sse_json_frame_abi_rejects_invalid_shapes_without_writing",
-      ].filter((marker) => !contents.includes(marker))
-        .map((marker) => filePath + ": SSE JSON framing typed Mojo ABI or direct tests missing " + marker);
-    }
-    if (filePath === "mojo/prodex_core/sse_line.mojo") {
-      return [
-        '@export("prodex_runtime_sse_json_frame_plan_v1")',
-        "SSE_JSON_FRAME_JOINED",
-        "SSE_JSON_FRAME_SEPARATE",
-        "SSE_JSON_FRAME_ACCUMULATE",
-        "SSE_JSON_FRAME_LIMIT_EXCEEDED",
-        "accumulated_bytes > accumulated_max_bytes - fragment_bytes",
-      ].filter((marker) => !contents.includes(marker))
-        .map((marker) => filePath + ": compiled SSE JSON frame precedence missing " + marker);
+        ? [] : [filePath + ": provider SSE JSON framing must use the shared decision"];
     }
     return [];
   });
@@ -4966,28 +4930,7 @@ export function findViolations(files) {
       ];
       return required.every((marker) => production.includes(marker))
         && retired.every((marker) => !production.includes(marker))
-        ? [] : [filePath + ": Anthropic strict SSE data framing must remain compiled Mojo-owned"];
-    }
-    if (filePath === ANTHROPIC_DATA_SSE_CORE) {
-      return [
-        "fn prodex_anthropic_stream_data_line_v1(",
-        "pub fn anthropic_stream_data_line(",
-        "compiled_anthropic_sse_data_line_preserves_first_strict_field_and_crlf",
-        "compiled_anthropic_sse_data_line_abi_rejects_bad_version_utf8_and_shape_before_writes",
-      ].filter((marker) => !contents.includes(marker))
-        .map((marker) => filePath + ": typed Anthropic data-line ABI missing " + marker);
-    }
-    if (filePath === ANTHROPIC_DATA_SSE_MOJO) {
-      return [
-        '@export("prodex_anthropic_stream_data_line_v1")',
-        "selected_start = line_start + 6",
-        "line_end -= 1",
-      ].filter((marker) => !contents.includes(marker))
-        .map((marker) => filePath + ": compiled Anthropic strict SSE data selector missing " + marker);
-    }
-    if (filePath === ANTHROPIC_DATA_SSE_TEST) {
-      return contents.includes("prodex_anthropic_stream_data_line_v1")
-        ? [] : [filePath + ": direct Anthropic data-line ABI regression required"];
+        ? [] : [filePath + ": Anthropic strict SSE data framing must use the shared parser"];
     }
     if (filePath === ANTHROPIC_DATA_SSE_CALLER_TEST) {
       return [
@@ -5023,40 +4966,7 @@ export function findViolations(files) {
       ];
       return required.every((marker) => production.includes(marker)) &&
         retired.every((marker) => !production.includes(marker))
-        ? [] : [filePath + ": Anthropic SSE event dispatch must remain compiled Mojo-owned"];
-    }
-    if (filePath === "crates/prodex-mojo-core/src/anthropic_stream_policy.rs") {
-      return [
-        "fn prodex_anthropic_stream_action_v1(",
-        "fn prodex_anthropic_stream_finish_reason_v1(",
-        "pub fn anthropic_stream_action(",
-        "pub fn anthropic_stream_finish_reason(",
-        "compiled_anthropic_sse_dispatch_preserves_block_and_delta_precedence",
-        "compiled_anthropic_sse_finish_reason_preserves_unknown_and_absent",
-        "compiled_anthropic_sse_policy_rejects_invalid_abi_without_mutating_output",
-        "fn prodex_anthropic_web_search_completion_v1(",
-        "pub fn anthropic_web_search_completion_plan(",
-        "compiled_anthropic_web_search_selection_matches_first_id_and_pending_index_order",
-        "compiled_anthropic_web_search_abi_rejects_invalid_flags_without_writes",
-      ].filter((marker) => !contents.includes(marker))
-        .map((marker) => filePath + ": compiled Anthropic SSE ABI or regression missing " + marker);
-    }
-    if (filePath === "mojo/prodex_core/anthropic_stream_policy.mojo") {
-      return [
-        '@export("prodex_anthropic_stream_action_v1")',
-        '@export("prodex_anthropic_stream_finish_reason_v1")',
-        "ignored_block == 1",
-        "active_web_search == 1",
-        "ACTION_WEB_SEARCH_RESULT",
-        "ACTION_DELTA_SEARCH_INPUT",
-        '@export("prodex_anthropic_web_search_completion_v1")',
-        "anthropic_stream_same_id(",
-      ].filter((marker) => !contents.includes(marker))
-        .map((marker) => filePath + ": compiled Anthropic SSE semantics missing " + marker);
-    }
-    if (filePath === "crates/prodex-mojo-core/build.rs") {
-      return contents.includes('sources.push("../../mojo/prodex_core/anthropic_stream_policy.mojo")')
-        ? [] : [filePath + ": Anthropic SSE must link into strict production Mojo archive"];
+        ? [] : [filePath + ": Anthropic SSE event dispatch must use the shared policy"];
     }
     return [];
   });
@@ -14283,7 +14193,7 @@ export function findViolations(files) {
       ["crates/prodex-mojo-core/src/rich/deepseek/request_diagnostic.rs", ["fn prodex_deepseek_request_diagnostic_v1(", "pub fn deepseek_request_diagnostic(", "MojoError::InvalidOutput"]],
       ["crates/prodex-mojo-core/src/rich/deepseek/request_diagnostic_tests.rs", ["compiled_request_diagnostics_cover_every_rejection_and_success_tag", "compiled_request_diagnostic_abi_is_atomic_on_malformed_inputs_and_short_buffers"]],
       ["mojo/prodex_core/deepseek_request_diagnostics.mojo", ['@export("prodex_deepseek_request_diagnostic_v1")', "rich_view_valid(provider", "sink.measuring = False"]],
-      ["crates/prodex-mojo-core/build.rs", ['sources.push("../../mojo/prodex_core/deepseek_request_diagnostics.mojo")', 'sources.push("../../mojo/prodex_core/anthropic_stream_policy.mojo")', 'sources.push("../../mojo/prodex_core/kiro_acp_update_policy.mojo")', 'sources.push("../../mojo/prodex_core/smart_context_rewrite_history.mojo")']],
+      ["crates/prodex-mojo-core/build.rs", ['sources.push("../../mojo/prodex_core/deepseek_request_diagnostics.mojo")', 'sources.push("../../mojo/prodex_core/kiro_acp_update_policy.mojo")', 'sources.push("../../mojo/prodex_core/smart_context_rewrite_history.mojo")']],
     ]);
     return (requirements.get(filePath) ?? []).filter((marker) => !contents.includes(marker))
       .map((marker) => filePath + ": compiled request diagnostic ownership missing " + marker);
@@ -15044,11 +14954,11 @@ function selfTest() {
   assert.match(findViolations([[RETRY_TEXT_ADAPTER, ""]]).join("\n"), /must retain Mojo policy/u);
   for (const path of [BUFFERED_SSE_ERRORS, BUFFERED_SSE_GEMINI]) {
     assert.deepEqual(findViolations([[path, "values_from_json_or_sse"]]), []);
-    assert.match(findViolations([[path, "values_from_json_or_sse\ntext.lines()"]]).join("\n"), /restored Rust buffered SSE framing/u);
-    assert.match(findViolations([[path, ""]]).join("\n"), /must retain Mojo delegation/u);
+    assert.match(findViolations([[path, "values_from_json_or_sse\ntext.lines()"]]).join("\n"), /duplicated buffered SSE framing/u);
+    assert.match(findViolations([[path, ""]]).join("\n"), /must use the shared parser/u);
   }
-  assert.match(findViolations([[BUFFERED_SSE_ADAPTER, ""]]).join("\n"), /must retain Mojo delegation/u);
-  assert.match(findViolations([[BUFFERED_SSE_MOJO, ""]]).join("\n"), /must retain Mojo delegation/u);
+  assert.match(findViolations([[BUFFERED_SSE_ACQUISITION,
+    "pub(crate) fn values_from_json_or_sse() {\ntext.lines()\n}"]]).join("\n"), /duplicated buffered SSE framing/u);
   const promptCache = "prepare_prompt_cache_key( plan_prompt_cache_update( state_policy::last_run_selection_keep( state_policy::binding_prune_indices(";
   assert.deepEqual(findViolations([[PROMPT_CACHE_CALLER, promptCache]]), []);
   assert.match(findViolations([[PROMPT_CACHE_CALLER, promptCache + "\nkey.trim()"]]).join("\n"), /restored Rust prompt-cache decisions/u);
@@ -16638,7 +16548,7 @@ function selfTest() {
     [SMART_CONTEXT_SYMBOLS_MOJO_FILE,
       '@export("prodex_smart_context_symbol_index_v1")\ncomptime SYMBOL_ABI_VERSION: Int64 = 1\ncomptime SYMBOL_MAX_INPUT_BYTES: Int64 = 64 * 1024 * 1024\ndef symbol_parse_declaration(): pass\ndef symbol_brace_end(): pass\ndef symbol_python_end(): pass'],
     ["crates/prodex-mojo-core/src/lib.rs", "pub mod smart_context_symbols;"],
-    ["crates/prodex-mojo-core/build.rs", '../../mojo/prodex_core/smart_context_symbols.mojo\nsources.push("../../mojo/prodex_core/kiro_acp_tool_activity_policy.mojo")\nsources.push("../../mojo/prodex_core/deepseek_request_diagnostics.mojo")\nsources.push("../../mojo/prodex_core/anthropic_stream_policy.mojo")\nsources.push("../../mojo/prodex_core/kiro_acp_update_policy.mojo")\nsources.push("../../mojo/prodex_core/smart_context_rewrite_history.mojo")'],
+    ["crates/prodex-mojo-core/build.rs", '../../mojo/prodex_core/smart_context_symbols.mojo\nsources.push("../../mojo/prodex_core/kiro_acp_tool_activity_policy.mojo")\nsources.push("../../mojo/prodex_core/deepseek_request_diagnostics.mojo")\nsources.push("../../mojo/prodex_core/kiro_acp_update_policy.mojo")\nsources.push("../../mojo/prodex_core/smart_context_rewrite_history.mojo")'],
     [SMART_CONTEXT_SYMBOLS_TEST_FILE,
       "source_symbol_ranges_cover_rust_python_and_javascript source_symbol_ranges_preserve_function_type_and_fallback_names symbol_index_reports_capacity_and_excerpt_truncation symbol_index_accepts_large_multi_line_artifacts_with_bounded_lines index(text, 16, 16 * 1024)"],
     [SMART_CONTEXT_SYMBOLS_CALLER_TEST_FILE,
@@ -18261,7 +18171,7 @@ function selfTest() {
   assert.deepEqual(findViolations([[providerSseFrameCaller, providerSseFrameFixture]]), []);
   assert.match(findViolations([[providerSseFrameCaller,
     providerSseFrameFixture + "\nself.observe_json_text(&joined)",
-  ]]).join("\n"), /restored Rust provider SSE JSON frame decision tree/u);
+  ]]).join("\n"), /provider SSE JSON framing must use the shared decision/u);
   const geminiCompletionFixture = [
     "gemini_sse_pending_tool_positions(&pending_flags)",
     "planned_positions",
@@ -18281,7 +18191,7 @@ function selfTest() {
     (message) => message.includes("Anthropic strict SSE data framing")), []);
   assert.match(findViolations([[ANTHROPIC_DATA_SSE_CALLER,
     anthropicSseDataFixture + "\nevent.lines().find_map()",
-  ]]).join("\n"), /Anthropic strict SSE data framing must remain compiled Mojo-owned/u);
+  ]]).join("\n"), /Anthropic strict SSE data framing must use the shared parser/u);
   const nativeAnthropicStreamFixture = [
     "anthropic_stream_action(AnthropicStreamFacts {",
     "anthropic_stream_finish_reason(",
@@ -18292,10 +18202,10 @@ function selfTest() {
   ].join("\n");
   assert(!findViolations([[ANTHROPIC_SSE_FILE,
     nativeAnthropicStreamFixture + "\nprodex_provider_core::anthropic_web_search_stream_item",
-  ]]).some((error) => error.includes("Anthropic SSE event dispatch must remain compiled Mojo-owned")));
+  ]]).some((error) => error.includes("Anthropic SSE event dispatch must use the shared policy")));
   assert.match(findViolations([[ANTHROPIC_SSE_FILE,
     nativeAnthropicStreamFixture + '\nmatch block.get("type").and_then(Value::as_str)',
-  ]]).join("\n"), /Anthropic SSE event dispatch must remain compiled Mojo-owned/u);
+  ]]).join("\n"), /Anthropic SSE event dispatch must use the shared policy/u);
   assert.match(findViolations([[ANTHROPIC_MESSAGES_FILE,
     "Anthropic Messages web-search result translation requires Mojo support"]])[0],
   /feature-off rejection/u);
