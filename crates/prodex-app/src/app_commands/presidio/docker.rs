@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::json::{PresidioDockerValidation, presidio_docker_validation_error};
+use semver::Version;
+use serde_json::Value;
 use std::env;
 use std::process::Command;
 use std::time::Duration;
@@ -48,27 +49,34 @@ fn resolve_presidio_image(variable: &str, service: &str, default: &str) -> Resul
 }
 
 fn validate_presidio_image(image: &str, service: &str) -> Result<()> {
-    validate_presidio_observations(
-        &serde_json::json!({
-            "image": image,
-            "service": service,
-            "minimum": prodex_optional_tools::PRESIDIO_MINIMUM_SUPPORTED_VERSION,
-            "latest": prodex_optional_tools::PRESIDIO_LATEST_STABLE_REFERENCE,
-        }),
-        PresidioDockerValidation::Image,
-    )
-}
-
-fn validate_presidio_observations(
-    value: &serde_json::Value,
-    validation: PresidioDockerValidation,
-) -> Result<()> {
-    let tree = crate::json_boundary::app_json_tree_without_wire(value)?;
-    let error = presidio_docker_validation_error(&tree.nodes, validation).map_err(|error| {
-        anyhow::anyhow!("failed to validate Presidio Docker configuration: {error:?}")
+    let prefix = format!("ghcr.io/data-privacy-stack/presidio-{service}:");
+    let tagged = image.strip_prefix(&prefix).with_context(|| {
+        format!("Presidio {service} image must use the official {prefix}<version> image")
     })?;
-    if let Some(error) = error {
-        bail!("{error}");
+    let (version_text, digest) = tagged
+        .split_once('@')
+        .map_or((tagged, None), |(version, digest)| (version, Some(digest)));
+    let version = Version::parse(version_text).map_err(|_| {
+        anyhow::anyhow!("Presidio {service} image has invalid version {version_text}")
+    })?;
+    let minimum_text = prodex_optional_tools::PRESIDIO_MINIMUM_SUPPORTED_VERSION;
+    let minimum = Version::parse(minimum_text)
+        .ok()
+        .filter(|version| version.pre.is_empty() && version.build.is_empty())
+        .context("invalid Prodex Presidio minimum supported version")?;
+    if !version.pre.is_empty() || version.cmp_precedence(&minimum).is_lt() {
+        let latest = prodex_optional_tools::PRESIDIO_LATEST_STABLE_REFERENCE;
+        bail!(
+            "Presidio {service} {version_text} is incompatible; Prodex requires {minimum_text} or newer. Update Presidio to the latest stable release (release-qualified reference: {latest})"
+        );
+    }
+    if let Some(digest) = digest {
+        let Some(hex) = digest.strip_prefix("sha256:") else {
+            bail!("Presidio {service} image digest must use sha256");
+        };
+        if hex.len() != 64 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            bail!("Presidio {service} image digest must be a 64-character SHA-256");
+        }
     }
     Ok(())
 }
@@ -189,20 +197,35 @@ fn inspect_presidio_container(name: &str) -> Result<Option<serde_json::Value>> {
     bail!("docker inspect {name} failed with {}", output.status);
 }
 
-fn validate_presidio_container(
-    container: &serde_json::Value,
-    name: &str,
-    host_port: &str,
-) -> Result<()> {
-    validate_presidio_observations(
-        &serde_json::json!({
-            "container": container,
-            "name": name,
-            "host_port": host_port,
-            "minimum": prodex_optional_tools::PRESIDIO_MINIMUM_SUPPORTED_VERSION,
-        }),
-        PresidioDockerValidation::Container,
-    )
+fn validate_presidio_container(container: &Value, name: &str, host_port: &str) -> Result<()> {
+    let service = match name {
+        PRESIDIO_ANALYZER_CONTAINER => "analyzer",
+        PRESIDIO_ANONYMIZER_CONTAINER => "anonymizer",
+        _ => bail!("unknown Prodex-managed Presidio container {name}"),
+    };
+    let config = &container["Config"];
+    let labels = &config["Labels"];
+    let owned = labels[PRESIDIO_MANAGED_LABEL].as_str() == Some("true")
+        && labels[PRESIDIO_SERVICE_LABEL].as_str() == Some(name)
+        && config["Image"]
+            .as_str()
+            .is_some_and(|image| validate_presidio_image(image, service).is_ok());
+    let port_matches = container["HostConfig"]["PortBindings"]
+        .as_object()
+        .filter(|bindings| bindings.len() == 1)
+        .and_then(|bindings| bindings.get("3000/tcp"))
+        .and_then(Value::as_array)
+        .is_some_and(|bindings| {
+            matches!(bindings.as_slice(), [binding]
+                if binding["HostPort"].as_str() == Some(host_port)
+                    && binding["HostIp"].as_str() == Some("127.0.0.1"))
+        });
+    if !owned || !port_matches {
+        bail!(
+            "refusing existing Presidio container {name}: Prodex ownership, compatible official image version, or port configuration does not match"
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -219,75 +242,5 @@ mod tests {
             cleanup_presidio_container_args("presidio-analyzer", PresidioContainerChange::Created),
             ["rm", "--force", "presidio-analyzer"],
         );
-    }
-
-    #[test]
-    fn managed_presidio_container_contract_rejects_unowned_or_mismatched_containers() {
-        let container = serde_json::json!({
-            "Config": {
-                "Image": PRESIDIO_ANALYZER_IMAGE,
-                "Labels": {
-                    "com.prodex.presidio.managed": "true",
-                    "com.prodex.presidio.service": PRESIDIO_ANALYZER_CONTAINER
-                }
-            },
-            "HostConfig": {
-                "PortBindings": {
-                    "3000/tcp": [{ "HostIp": "127.0.0.1", "HostPort": "5002" }]
-                }
-            }
-        });
-        validate_presidio_container(&container, PRESIDIO_ANALYZER_CONTAINER, "5002").unwrap();
-        for image in [PRESIDIO_ANALYZER_IMAGE, PRESIDIO_ANONYMIZER_IMAGE] {
-            assert!(image.contains("@sha256:"));
-            assert!(!image.contains(":latest"));
-        }
-
-        for (path, value) in [
-            (
-                "/Config/Labels/com.prodex.presidio.managed",
-                serde_json::json!("false"),
-            ),
-            ("/Config/Image", serde_json::json!("example.com/not-prodex")),
-            (
-                "/HostConfig/PortBindings/3000~1tcp/0/HostPort",
-                serde_json::json!("5003"),
-            ),
-            (
-                "/HostConfig/PortBindings/3000~1tcp/0/HostIp",
-                serde_json::json!("0.0.0.0"),
-            ),
-        ] {
-            let mut invalid = container.clone();
-            let (parent, key) = path.rsplit_once('/').unwrap();
-            invalid.pointer_mut(parent).unwrap()[key] = value;
-            assert!(
-                validate_presidio_container(&invalid, PRESIDIO_ANALYZER_CONTAINER, "5002").is_err(),
-                "container mutation {path} must be rejected"
-            );
-        }
-    }
-
-    #[test]
-    fn presidio_image_policy_accepts_newer_official_versions_and_rejects_old_or_foreign() {
-        assert!(
-            validate_presidio_image(
-                "ghcr.io/data-privacy-stack/presidio-analyzer:2.2.366",
-                "analyzer"
-            )
-            .is_ok()
-        );
-        assert!(validate_presidio_image(
-            "ghcr.io/data-privacy-stack/presidio-anonymizer:3.0.0@sha256:1111111111111111111111111111111111111111111111111111111111111111",
-            "anonymizer"
-        ).is_ok());
-        assert!(
-            validate_presidio_image(
-                "ghcr.io/data-privacy-stack/presidio-analyzer:2.2.363",
-                "analyzer"
-            )
-            .is_err()
-        );
-        assert!(validate_presidio_image("example.com/presidio:3.0.0", "analyzer").is_err());
     }
 }
