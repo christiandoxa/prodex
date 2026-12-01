@@ -397,17 +397,35 @@ fn capsule_selection_orders_ids_above_the_old_aggregate_abi_limit() {
 }
 
 #[test]
-fn capsule_order_rejects_inputs_above_count_bound() {
-    let input = prodex_mojo_core::rich::SmartContextCapsuleOrderInput {
-        id: "capsule",
+#[should_panic(expected = "Smart Context capsule ordering accepts up to 65537 entries")]
+fn capsule_selection_rejects_inputs_above_count_bound() {
+    let input = SmartContextMemoryCapsule {
+        id: "capsule".to_string(),
         token_cost: 1,
         relevance: 0.0,
         required: false,
     };
-    let too_many = vec![input; 65_538];
+    smart_context_select_memory_capsules_impl(std::iter::repeat_n(input, 65_538), 0);
+}
+
+#[test]
+fn capsule_selection_preserves_merge_order_when_relevance_comparison_cycles() {
+    let capsules = [("high", 3, 1.0), ("low", 1, 0.0), ("nan", 2, f32::NAN)].map(
+        |(id, token_cost, relevance)| SmartContextMemoryCapsule {
+            id: id.to_string(),
+            token_cost,
+            relevance,
+            required: false,
+        },
+    );
+
     assert_eq!(
-        prodex_mojo_core::rich::order_smart_context_capsules(&too_many),
-        Err(prodex_mojo_core::MojoError::InvalidInput)
+        smart_context_select_memory_capsules_impl(capsules, 3),
+        SmartContextMemoryCapsuleSelection {
+            selected_ids: vec!["nan".to_string(), "low".to_string()],
+            omitted_ids: vec!["high".to_string()],
+            used_tokens: 3,
+        },
     );
 }
 

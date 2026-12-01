@@ -187,11 +187,6 @@ pub use smart_context_normalization::{
     smart_context_static_overflow_accumulate, smart_context_static_overflow_preimage,
     smart_context_static_prompt_payload, smart_context_static_truncation_line,
 };
-#[path = "rich/smart_context_capsule_order.rs"]
-mod smart_context_capsule_order;
-pub use smart_context_capsule_order::{
-    SmartContextCapsuleOrderInput, order_smart_context_capsules,
-};
 #[path = "rich/runtime_proxy_body_snippet.rs"]
 mod runtime_proxy_body_snippet;
 pub use runtime_proxy_body_snippet::runtime_proxy_body_snippet;

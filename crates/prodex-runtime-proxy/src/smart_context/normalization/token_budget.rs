@@ -1,4 +1,5 @@
 use super::*;
+use std::cmp::Ordering;
 
 pub(in crate::smart_context) fn smart_context_u64_budget_tier(
     available_tokens: u64,
@@ -77,38 +78,21 @@ pub(in crate::smart_context) fn smart_context_select_memory_capsules_impl(
     capsules: impl IntoIterator<Item = SmartContextMemoryCapsule>,
     token_budget: usize,
 ) -> SmartContextMemoryCapsuleSelection {
-    let capsules = capsules.into_iter().collect::<Vec<_>>();
-    let order_inputs = capsules
-        .iter()
-        .map(
-            |capsule| prodex_mojo_core::rich::SmartContextCapsuleOrderInput {
-                id: &capsule.id,
-                relevance: capsule.relevance,
-                token_cost: capsule.token_cost,
-                required: capsule.required,
-            },
-        )
-        .collect::<Vec<_>>();
-    let order = prodex_mojo_core::rich::order_smart_context_capsules(&order_inputs)
-        .expect("Mojo Smart Context capsule ordering returned invalid output");
-    let mut capsule_slots = capsules.into_iter().map(Some).collect::<Vec<_>>();
-    let mut capsules = Vec::with_capacity(order.len());
-    for index in order {
-        capsules.push(
-            capsule_slots[index]
-                .take()
-                .expect("Mojo Smart Context capsule ordering returned a permutation"),
-        );
-    }
+    let mut capsules = capsules.into_iter().collect::<Vec<_>>();
+    let order = capsule_order(&capsules);
 
-    let mut selected = Vec::with_capacity(capsules.len());
+    let mut selected_ids = Vec::new();
+    let mut omitted_ids = Vec::new();
     let mut used_tokens = 0;
-    for batch in capsules.chunks(65_536) {
+    for batch in order.chunks(65_536) {
         let inputs = batch
             .iter()
-            .map(|capsule| prodex_mojo_core::rich::SmartContextCapsuleInput {
-                token_cost: capsule.token_cost,
-                required: capsule.required,
+            .map(|&index| {
+                let capsule = &capsules[index];
+                prodex_mojo_core::rich::SmartContextCapsuleInput {
+                    token_cost: capsule.token_cost,
+                    required: capsule.required,
+                }
             })
             .collect::<Vec<_>>();
         let plan = prodex_mojo_core::rich::plan_smart_context_capsules(
@@ -117,21 +101,72 @@ pub(in crate::smart_context) fn smart_context_select_memory_capsules_impl(
         )
         .expect("Mojo Smart Context capsule selector returned invalid output");
         used_tokens += plan.used_tokens;
-        selected.extend(plan.selected);
-    }
-    let mut selected_ids = Vec::new();
-    let mut omitted_ids = Vec::new();
-    for (capsule, selected) in capsules.into_iter().zip(selected) {
-        if selected {
-            selected_ids.push(capsule.id);
-        } else {
-            omitted_ids.push(capsule.id);
+        for (&index, selected) in batch.iter().zip(plan.selected) {
+            let id = std::mem::take(&mut capsules[index].id);
+            if selected {
+                selected_ids.push(id);
+            } else {
+                omitted_ids.push(id);
+            }
         }
     }
     SmartContextMemoryCapsuleSelection {
         selected_ids,
         omitted_ids,
         used_tokens,
+    }
+}
+
+fn capsule_order(capsules: &[SmartContextMemoryCapsule]) -> Vec<usize> {
+    const MAX_CAPSULES: usize = 65_537;
+    assert!(
+        capsules.len() <= MAX_CAPSULES,
+        "Smart Context capsule ordering accepts up to {MAX_CAPSULES} entries"
+    );
+    let mut order = (0..capsules.len()).collect::<Vec<_>>();
+    let mut scratch = vec![0; capsules.len()];
+    let mut width = 1;
+
+    // NaN comparisons fall back to cost and ID. Keep the original merge order
+    // because this comparison can be non-transitive.
+    while width < order.len() {
+        for (source, target) in order.chunks(2 * width).zip(scratch.chunks_mut(2 * width)) {
+            let (mut left, mut right) = source.split_at(width.min(source.len()));
+            let mut written = 0;
+            while let (Some((&first, left_rest)), Some((&second, right_rest))) =
+                (left.split_first(), right.split_first())
+            {
+                if capsule_before(&capsules[second], &capsules[first]) {
+                    target[written] = second;
+                    right = right_rest;
+                } else {
+                    target[written] = first;
+                    left = left_rest;
+                }
+                written += 1;
+            }
+            let (left_target, right_target) = target[written..].split_at_mut(left.len());
+            left_target.copy_from_slice(left);
+            right_target.copy_from_slice(right);
+        }
+        std::mem::swap(&mut order, &mut scratch);
+        width *= 2;
+    }
+    order
+}
+
+fn capsule_before(left: &SmartContextMemoryCapsule, right: &SmartContextMemoryCapsule) -> bool {
+    match (left.required, right.required) {
+        (true, false) => true,
+        (false, true) => false,
+        (true, true) => left.id < right.id,
+        (false, false) => right
+            .relevance
+            .partial_cmp(&left.relevance)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| left.token_cost.cmp(&right.token_cost))
+            .then_with(|| left.id.cmp(&right.id))
+            .is_lt(),
     }
 }
 
