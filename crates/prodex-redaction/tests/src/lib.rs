@@ -271,7 +271,7 @@ fn redaction_mojo_boundary_matrix_preserves_exact_fail_closed_contracts() {
 }
 
 #[test]
-fn redaction_diagnostic_snippet_uses_compiled_mojo_unicode_normalization() {
+fn redaction_diagnostic_snippet_normalizes_whitespace_and_clips_unicode_scalars() {
     for (input, limit, expected) in [
         ("", 0, "-"),
         ("\u{a0}\u{2003}", 0, "-"),
@@ -292,7 +292,7 @@ fn redaction_diagnostic_snippet_uses_compiled_mojo_unicode_normalization() {
 }
 
 #[test]
-fn redaction_cli_mojo_masks_sensitive_following_argument_without_rust_oracle() {
+fn redaction_cli_masks_values_after_bare_sensitive_flags() {
     let values = [
         "--api-key",
         "opaque-credential",
@@ -310,13 +310,12 @@ fn redaction_cli_mojo_masks_sensitive_following_argument_without_rust_oracle() {
     assert_eq!(redacted[3], "gpt-5.4");
     assert_eq!(redacted[6], "<redacted>");
     assert_eq!(redacted[8], "<redacted>");
-    // Inline arguments are not followed by another masked value; inline
-    // credential content is handled by the existing compiled redactor.
     assert_ne!(redacted[4], "--api-key");
+    assert_eq!(redacted[5], "---authorization");
 }
 
 #[test]
-fn redaction_cli_display_os_uses_mojo_display_modes() {
+fn redaction_cli_display_quotes_empty_escaped_and_non_ascii_values() {
     use std::ffi::OsStr;
     for (value, expected) in [
         ("", "''"),
@@ -330,6 +329,14 @@ fn redaction_cli_display_os_uses_mojo_display_modes() {
             redaction_display_os(OsStr::new(value)),
             expected,
             "{value:?}"
+        );
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+        assert_eq!(
+            redaction_display_os(OsStr::from_bytes(b"word\xff")),
+            "\"word�\""
         );
     }
 }

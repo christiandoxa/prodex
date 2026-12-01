@@ -42,29 +42,10 @@ impl LocalInspectionFindingKind {
 }
 
 unsafe extern "C" {
-    fn prodex_redaction_display_text_mode_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-    ) -> i64;
-    fn prodex_redaction_cli_redact_next_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-    ) -> i64;
     fn prodex_redaction_cli_flag_sensitive_v1(
         abi_version: i64,
         input_address: u64,
         input_length: i64,
-    ) -> i64;
-    fn prodex_redaction_text_snippet_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        max_chars: u64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
     ) -> i64;
     fn prodex_redaction_secret_like_v1(
         abi_version: i64,
@@ -99,50 +80,6 @@ unsafe extern "C" {
     ) -> i64;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RedactionDisplayTextMode {
-    Empty,
-    Unquoted,
-    DebugQuoted,
-}
-
-/// Mojo selects the display mode; Rust exclusively owns its Debug formatter.
-pub fn redaction_display_text_mode(value: &str) -> Result<RedactionDisplayTextMode, MojoError> {
-    let result = unsafe {
-        prodex_redaction_display_text_mode_v1(
-            REDACTION_ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-        )
-    };
-    match result {
-        0 => Ok(RedactionDisplayTextMode::Empty),
-        1 => Ok(RedactionDisplayTextMode::Unquoted),
-        2 => Ok(RedactionDisplayTextMode::DebugQuoted),
-        -1 => Err(MojoError::InvalidInput),
-        -4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Decide if this bare CLI flag's next OsString argument must be masked.
-pub fn redaction_cli_redact_next(value: &str) -> Result<bool, MojoError> {
-    let result = unsafe {
-        prodex_redaction_cli_redact_next_v1(
-            REDACTION_ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-        )
-    };
-    match result {
-        0 => Ok(false),
-        1 => Ok(true),
-        -1 => Err(MojoError::InvalidInput),
-        -4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 /// Decide if an expose command-preview flag carries a sensitive value.
 pub fn redaction_cli_flag_sensitive(value: &str) -> Result<bool, MojoError> {
     let result = unsafe {
@@ -159,26 +96,6 @@ pub fn redaction_cli_flag_sensitive(value: &str) -> Result<bool, MojoError> {
         -4 => Err(MojoError::AbiMismatch),
         _ => Err(MojoError::InvalidOutput),
     }
-}
-
-/// Present already-redacted diagnostic content with Mojo-owned Unicode
-/// whitespace collapse, empty-marker handling and scalar clipping.
-pub fn redaction_text_snippet(value: &str, max_chars: usize) -> Result<String, MojoError> {
-    let capacity = value.len().checked_add(4).ok_or(MojoError::Capacity)?;
-    let mut output = vec![0_u8; capacity];
-    let mut written = -1_i64;
-    status(unsafe {
-        prodex_redaction_text_snippet_v1(
-            REDACTION_ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-            u64::try_from(max_chars).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(capacity).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    })?;
-    output_string(output, written)
 }
 
 fn buffer_capacity(input_len: usize) -> Result<usize, MojoError> {

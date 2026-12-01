@@ -3,8 +3,17 @@ use std::ffi::{OsStr, OsString};
 
 const REDACTED: &str = "<redacted>";
 pub fn redaction_text_snippet(text: &str, max_chars: usize) -> String {
-    prodex_mojo_core::redaction::redaction_text_snippet(text, max_chars)
-        .expect("compiled Mojo redaction diagnostic snippet returned invalid output")
+    let mut chars = text
+        .split_whitespace()
+        .enumerate()
+        .flat_map(|(index, word)| (index != 0).then_some(' ').into_iter().chain(word.chars()));
+    let mut snippet = chars.by_ref().take(max_chars).collect::<String>();
+    if chars.next().is_some() {
+        snippet.push_str("...");
+    } else if snippet.is_empty() {
+        snippet.push('-');
+    }
+    snippet
 }
 
 pub fn redaction_redacted_body_snippet(body: &[u8], max_chars: usize) -> String {
@@ -32,10 +41,10 @@ pub fn redaction_redacted_cli_args(args: &[OsString]) -> Vec<String> {
         }
 
         let text = arg.to_string_lossy();
-        let sensitive_flag_without_value =
-            prodex_mojo_core::redaction::redaction_cli_redact_next(&text)
-                .expect("compiled Mojo redaction CLI flag policy returned invalid output");
-        if sensitive_flag_without_value {
+        if text.starts_with('-')
+            && !text.contains('=')
+            && redaction_key_looks_sensitive(text.trim_start_matches('-'))
+        {
             redacted.push(redaction_display_os(arg));
             redact_next = true;
             continue;
@@ -67,7 +76,17 @@ pub fn redaction_redacted_env_value(key: &OsStr, value: &OsStr) -> String {
 }
 
 pub fn redaction_display_os(value: &OsStr) -> String {
-    redaction_display_text(&value.to_string_lossy())
+    let value = value.to_string_lossy();
+    if value.is_empty() {
+        return "''".to_owned();
+    }
+    if value.bytes().all(|byte| {
+        byte.is_ascii_alphanumeric()
+            || matches!(byte, b'_' | b'-' | b'.' | b'/' | b':' | b'=' | b'<' | b'>')
+    }) {
+        return value.into_owned();
+    }
+    format!("{value:?}")
 }
 
 pub fn redaction_key_looks_sensitive(name: &str) -> bool {
@@ -165,16 +184,6 @@ pub fn redaction_redact_secret_like_text(value: &str) -> String {
 
 fn redaction_redact_gateway_text(value: &str) -> String {
     prodex_mojo_core::redaction::redact_gateway_text(value).unwrap_or_else(|_| REDACTED.to_string())
-}
-
-fn redaction_display_text(value: &str) -> String {
-    match prodex_mojo_core::redaction::redaction_display_text_mode(value)
-        .expect("compiled Mojo redaction CLI display policy returned invalid output")
-    {
-        prodex_mojo_core::redaction::RedactionDisplayTextMode::Empty => "''".to_string(),
-        prodex_mojo_core::redaction::RedactionDisplayTextMode::Unquoted => value.to_string(),
-        prodex_mojo_core::redaction::RedactionDisplayTextMode::DebugQuoted => format!("{value:?}"),
-    }
 }
 
 #[cfg(test)]

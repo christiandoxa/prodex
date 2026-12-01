@@ -1,6 +1,6 @@
 from std.memory import Pointer
 
-from rich_text import (rich_view_valid, rich_unicode_space, rich_codepoint, rich_codepoint_width)
+from rich_text import rich_view_valid
 from rich_types import ProdexRichStringView, rich_view_ptr
 
 comptime REACTION_ABI_VERSION: Int64 = 1
@@ -89,78 +89,6 @@ def reaction_writer_range(
         output[unsafe_offset=written[]] = source[unsafe_offset=index]
         written[] += 1
     return True
-
-
-# Normalize diagnostic text into one whitespace-separated line and clip by
-# Unicode scalar count. Secret masking has already happened at the caller;
-# this only owns the deterministic, post-redaction snippet presentation.
-@export("prodex_redaction_text_snippet_v1")
-def prodex_redaction_text_snippet_v1(
-    abi_version: Int64,
-    input_address: UInt,
-    input_length: Int64,
-    max_chars: UInt64,
-    output_address: UInt,
-    output_capacity: Int64,
-    written_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != REACTION_ABI_VERSION:
-        return REACTION_ABI
-    if (
-        input_length < 0 or output_capacity < 4 or output_address == 0
-        or written_address == 0 or (input_length > 0 and input_address == 0)
-        or input_length > output_capacity - 4
-    ):
-        return REACTION_INVALID
-    var view = reaction_view(input_address, input_length)
-    if not rich_view_valid(view, 0x7FFFFFFFFFFFFFFF):
-        return REACTION_INVALID
-    var source = rich_view_ptr(view)
-    var output = Pointer[mut=True, UInt8, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var written = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(written_address)
-    )
-    written[] = 0
-    var index: Int64 = 0
-    var has_token = False
-    while index < input_length:
-        var width = rich_codepoint_width(source[unsafe_offset=index])
-        if rich_unicode_space(rich_codepoint(source, index, width)):
-            index += width
-            continue
-        if has_token:
-            if not reaction_writer_byte(output, output_capacity, written, 32):
-                return REACTION_CAPACITY
-        has_token = True
-        var start = index
-        while index < input_length:
-            width = rich_codepoint_width(source[unsafe_offset=index])
-            if rich_unicode_space(rich_codepoint(source, index, width)):
-                break
-            index += width
-        if not reaction_writer_range(
-            source, start, index, output, output_capacity, written
-        ):
-            return REACTION_CAPACITY
-    if not has_token:
-        if not reaction_writer_byte(output, output_capacity, written, 45):
-            return REACTION_CAPACITY
-        return REACTION_OK
-    var prefix_bytes: Int64 = 0
-    var scalars: UInt64 = 0
-    while prefix_bytes < written[] and scalars < max_chars:
-        var width = rich_codepoint_width(output[unsafe_offset=prefix_bytes])
-        prefix_bytes += width
-        scalars += 1
-    if prefix_bytes < written[]:
-        written[] = prefix_bytes
-        if not reaction_writer_literal(
-            output, output_capacity, written, StringSlice("...")
-        ):
-            return REACTION_CAPACITY
-    return REACTION_OK
 
 
 def reaction_normalized_key_length(
@@ -291,40 +219,6 @@ def reaction_key_sensitive_ptr(
     )
 
 
-# CLI argument masking is a pure policy over one already-decoded OsString.
-# The host handles argument iteration; Mojo alone decides when a sensitive
-# bare flag consumes and masks the following argument.
-@export("prodex_redaction_cli_redact_next_v1")
-def prodex_redaction_cli_redact_next_v1(
-    abi_version: Int64, input_address: UInt, input_length: Int64
-) abi("C") -> Int64:
-    if abi_version != REACTION_ABI_VERSION:
-        return -4
-    if input_length < 0 or (input_length > 0 and input_address == 0):
-        return -1
-    var input = reaction_view(input_address, input_length)
-    if not rich_view_valid(input, 0x7FFFFFFFFFFFFFFF):
-        return -1
-    if input_length == 0:
-        return 0
-    var source = rich_view_ptr(input)
-    if source[unsafe_offset=0] != 45:
-        return 0
-    var start: Int64 = 0
-    while start < input_length and source[unsafe_offset=start] == 45:
-        start += 1
-    for index in range(start, input_length):
-        if source[unsafe_offset=index] == 61:
-            return 0
-    return Int64(
-        reaction_key_sensitive_ptr(
-            Pointer[mut=False, UInt8, ImmUntrackedOrigin](
-                unsafe_from_address=Int(input_address) + Int(start)
-            ), input_length - start
-        )
-    )
-
-
 # Expose command previews also mask inline `--flag=value` credentials and
 # the short HTTP-style aliases used by direct execution tools.
 def reaction_exec_flag_sensitive(
@@ -382,38 +276,6 @@ def prodex_redaction_cli_flag_sensitive_v1(
     return Int64(
         reaction_exec_flag_sensitive(rich_view_ptr(input), input_length, input_address)
     )
-
-
-# Display-format policy for already redacted OsString values. Rust's Debug
-# formatter owns escaping of the host string; Mojo chooses when to invoke it.
-comptime REACTION_DISPLAY_EMPTY: Int64 = 0
-comptime REACTION_DISPLAY_UNQUOTED: Int64 = 1
-comptime REACTION_DISPLAY_DEBUG_QUOTED: Int64 = 2
-
-
-@export("prodex_redaction_display_text_mode_v1")
-def prodex_redaction_display_text_mode_v1(
-    abi_version: Int64, input_address: UInt, input_length: Int64
-) abi("C") -> Int64:
-    if abi_version != REACTION_ABI_VERSION:
-        return -4
-    if input_length < 0 or (input_length > 0 and input_address == 0):
-        return -1
-    var input = reaction_view(input_address, input_length)
-    if not rich_view_valid(input, 0x7FFFFFFFFFFFFFFF):
-        return -1
-    if input_length == 0:
-        return REACTION_DISPLAY_EMPTY
-    var source = rich_view_ptr(input)
-    for index in range(input_length):
-        var byte = source[unsafe_offset=index]
-        if not (
-            reaction_ascii_alphanumeric(byte)
-            or byte == 95 or byte == 45 or byte == 46 or byte == 47
-            or byte == 58 or byte == 61 or byte == 60 or byte == 62
-        ):
-            return REACTION_DISPLAY_DEBUG_QUOTED
-    return REACTION_DISPLAY_UNQUOTED
 
 
 def reaction_starts_with_ignore_ascii_case(

@@ -2163,7 +2163,7 @@ jobs:
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_abi_version'
           nm -g "${mojo_archive}" | grep -F 'prodex_redaction_secret_like_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_model_fallback_v2'
-          nm -g "${mojo_archive}" | grep -F 'prodex_redaction_text_snippet_v1'
+          nm -g "${mojo_archive}" | grep -F 'prodex_redaction_gateway_extra_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_token_usage_summary_batch'
           if nm -u "${mojo_archive}" | grep -F 'KGEN_CompilerRT_'; then
