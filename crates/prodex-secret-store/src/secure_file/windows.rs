@@ -403,7 +403,7 @@ fn rename_opened_file(parent: &File, name: &OsStr, file: &File) -> io::Result<()
         {
             return Ok(());
         }
-        (*info).Anonymous.ReplaceIfExists = true;
+        (*info).Anonymous.ReplaceIfExists = 1;
         let status = NtSetInformationFile(
             file.as_raw_handle().cast(),
             &mut IO_STATUS_BLOCK::default(),
@@ -436,7 +436,7 @@ fn delete_opened_file(file: &File) -> io::Result<()> {
         }
     }
 
-    let information = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let information = FILE_DISPOSITION_INFO { DeleteFile: 1 };
     unsafe {
         if SetFileInformationByHandle(
             file.as_raw_handle().cast(),

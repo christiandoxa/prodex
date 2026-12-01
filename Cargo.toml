@@ -77,7 +77,7 @@ base64 = "0.23.1"
 bytes = "1.12.2"
 # Host compatibility alias: Jiff-backed implementation; registry Chrono is removed.
 chrono = { package = "prodex-time", path = "crates/prodex-time", version = "0.172.2" }
-clap = { version = "4.6.9", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 codex_config = { package = "prodex-codex-config", path = "crates/prodex-codex-config", version = "0.172.2" }
 dirs = "7.0.0"
 fs2 = "0.4.3"
@@ -138,17 +138,17 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 semver = "1.0.28"
 same-file = "1.0.6"
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 tiktoken-rs = "=0.12.1"
 terminal_ui = { package = "prodex-terminal-ui", path = "crates/prodex-terminal-ui", version = "0.172.2" }
 tiny_http = "0.12.0"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "time"] }
-toml = "1.2.2"
+toml = "1.2.3"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 uuid = { version = "1.29.3", features = ["serde", "v7"] }
 url = "2.5.9"
 zeroize = "1.9.2"
-zstd = "0.14.4"
+zstd = "0.14.5"
 
 [features]
 default = []
