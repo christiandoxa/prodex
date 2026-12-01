@@ -18,16 +18,8 @@ comptime GEMINI_REQUEST_CONTENT_MAX_DEPTH: Int64 = 256
 
 comptime GEMINI_REQUEST_CONTENT_SANITIZE_SCHEMA: Int64 = 1
 comptime GEMINI_REQUEST_CONTENT_SANITIZE_FUNCTION_SCHEMA: Int64 = 2
-comptime GEMINI_REQUEST_CONTENT_CONTENT: Int64 = 3
-comptime GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION: Int64 = 4
-comptime GEMINI_REQUEST_CONTENT_TEXT_PART: Int64 = 5
-comptime GEMINI_REQUEST_CONTENT_FUNCTION_CALL_PART: Int64 = 6
-comptime GEMINI_REQUEST_CONTENT_FUNCTION_RESPONSE_PART: Int64 = 7
 comptime GEMINI_REQUEST_CONTENT_TOOL_DECLARATION: Int64 = 8
-comptime GEMINI_REQUEST_CONTENT_TOOL_CONFIG: Int64 = 9
-comptime GEMINI_REQUEST_CONTENT_BUILTIN_TOOL: Int64 = 10
 comptime GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST: Int64 = 11
-comptime GEMINI_REQUEST_CONTENT_CONTINUATION_METADATA: Int64 = 12
 
 
 @fieldwise_init
@@ -1254,58 +1246,6 @@ def gemini_request_content_write_function_schema(
     return gemini_request_content_put_byte(writer, 125)
 
 
-# Canonical Gemini continuation extraction: Mojo selects metadata keys, JSON
-# types, and provenance, then Rust materializes selected original values.
-def gemini_request_content_write_continuation_metadata(
-    headers: GeminiRequestContentStringView,
-    request: GeminiRequestContentStringView,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-) -> Bool:
-    if not gemini_request_content_fragment_valid(headers) or not gemini_request_content_fragment_valid(request):
-        return False
-    var headers_start = gemini_request_content_skip_ws(headers, 0, Int64(headers.len))
-    var headers_end = gemini_request_content_value_end(headers, headers_start, Int64(headers.len), 0)
-    var request_start = gemini_request_content_skip_ws(request, 0, Int64(request.len))
-    var request_end = gemini_request_content_value_end(request, request_start, Int64(request.len), 0)
-    if headers_end < 0 or request_end < 0 or gemini_request_content_byte(headers, headers_start) != 123 or gemini_request_content_byte(request, request_start) != 123:
-        return False
-
-    var previous = gemini_request_content_object_member(
-        request, request_start, request_end, StringSlice("previous_response_id")
-    )
-    var session = gemini_request_content_object_member(
-        headers, headers_start, headers_end, StringSlice("session_id")
-    )
-    var turn = gemini_request_content_object_member(
-        headers, headers_start, headers_end, StringSlice("x-codex-turn-state")
-    )
-    var has_previous = previous[0] >= 0 and gemini_request_content_byte(request, previous[0]) == 116
-    var has_session = session[0] >= 0 and gemini_request_content_byte(headers, session[0]) == 116
-    var has_turn = turn[0] >= 0 and gemini_request_content_byte(headers, turn[0]) == 116
-    if not has_previous and not has_session and not has_turn:
-        return gemini_request_content_put_literal(writer, StringSlice("null"))
-
-    if not gemini_request_content_put_byte(writer, 123):
-        return False
-    var first = True
-    if has_previous:
-        if not gemini_request_content_put_literal(writer, StringSlice("\"previous_response_id\":\"request\"")):
-            return False
-        first = False
-    if has_session:
-        if not first and not gemini_request_content_put_byte(writer, 44):
-            return False
-        if not gemini_request_content_put_literal(writer, StringSlice("\"session_id\":\"headers\"")):
-            return False
-        first = False
-    if has_turn:
-        if not first and not gemini_request_content_put_byte(writer, 44):
-            return False
-        if not gemini_request_content_put_literal(writer, StringSlice("\"x-codex-turn-state\":\"headers\"")):
-            return False
-    return gemini_request_content_put_byte(writer, 125)
-
-
 def gemini_request_content_write_operation(
     writer: Pointer[mut=True, GeminiRequestContentWriter, _],
     input: GeminiRequestContentInput,
@@ -1315,8 +1255,6 @@ def gemini_request_content_write_operation(
     var tertiary = input.tertiary.copy()
     if input.operation == GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST:
         return gemini_request_content_write_system_instruction_from_request(primary, writer)
-    if input.operation == GEMINI_REQUEST_CONTENT_CONTINUATION_METADATA:
-        return gemini_request_content_write_continuation_metadata(primary, secondary, writer)
     if input.operation == GEMINI_REQUEST_CONTENT_SANITIZE_SCHEMA:
         var end = Int64(primary.len)
         var value_end = gemini_request_content_value_end(primary, 0, end, 0)
@@ -1327,28 +1265,6 @@ def gemini_request_content_write_operation(
         if value_end != end:
             return False
         return gemini_request_content_write_function_schema(primary, 0, end, writer, 0, False)
-    if input.operation == GEMINI_REQUEST_CONTENT_CONTENT:
-        return gemini_request_content_put_literal(writer, StringSlice("{\"role\":")) and gemini_request_content_put_range(writer, primary, 0, Int64(primary.len)) and gemini_request_content_put_literal(writer, StringSlice(",\"parts\":")) and gemini_request_content_put_range(writer, secondary, 0, Int64(secondary.len)) and gemini_request_content_put_byte(writer, 125)
-    if input.operation == GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION:
-        return gemini_request_content_put_literal(writer, StringSlice("{\"parts\":[{\"text\":")) and gemini_request_content_put_range(writer, primary, 0, Int64(primary.len)) and gemini_request_content_put_literal(writer, StringSlice("}]")) and gemini_request_content_put_byte(writer, 125)
-    if input.operation == GEMINI_REQUEST_CONTENT_TEXT_PART:
-        return gemini_request_content_put_literal(writer, StringSlice("{\"text\":")) and gemini_request_content_put_range(writer, primary, 0, Int64(primary.len)) and gemini_request_content_put_byte(writer, 125)
-    if input.operation == GEMINI_REQUEST_CONTENT_FUNCTION_CALL_PART:
-        if not gemini_request_content_put_literal(writer, StringSlice("{\"functionCall\":{\"name\":")) or not gemini_request_content_put_range(writer, primary, 0, Int64(primary.len)) or not gemini_request_content_put_literal(writer, StringSlice(",\"args\":")) or not gemini_request_content_put_range(writer, secondary, 0, Int64(secondary.len)):
-            return False
-        if input.tertiary_present == 1 and (
-            not gemini_request_content_put_literal(writer, StringSlice(",\"id\":")) or not gemini_request_content_put_range(writer, tertiary, 0, Int64(tertiary.len))
-        ):
-            return False
-        return gemini_request_content_put_literal(writer, StringSlice("}}"))
-    if input.operation == GEMINI_REQUEST_CONTENT_FUNCTION_RESPONSE_PART:
-        if not gemini_request_content_put_literal(writer, StringSlice("{\"functionResponse\":{\"name\":")) or not gemini_request_content_put_range(writer, primary, 0, Int64(primary.len)) or not gemini_request_content_put_literal(writer, StringSlice(",\"response\":")) or not gemini_request_content_put_range(writer, secondary, 0, Int64(secondary.len)):
-            return False
-        if input.tertiary_present == 1 and (
-            not gemini_request_content_put_literal(writer, StringSlice(",\"id\":")) or not gemini_request_content_put_range(writer, tertiary, 0, Int64(tertiary.len))
-        ):
-            return False
-        return gemini_request_content_put_literal(writer, StringSlice("}}"))
     if input.operation == GEMINI_REQUEST_CONTENT_TOOL_DECLARATION:
         if not gemini_request_content_put_literal(writer, StringSlice("{\"name\":")) or not gemini_request_content_put_range(writer, primary, 0, Int64(primary.len)):
             return False
@@ -1357,28 +1273,16 @@ def gemini_request_content_write_operation(
         ):
             return False
         return gemini_request_content_put_literal(writer, StringSlice(",\"parameters\":")) and gemini_request_content_put_range(writer, tertiary, 0, Int64(tertiary.len)) and gemini_request_content_put_byte(writer, 125)
-    if input.operation == GEMINI_REQUEST_CONTENT_TOOL_CONFIG:
-        if not gemini_request_content_put_literal(writer, StringSlice("{\"functionCallingConfig\":{\"mode\":")) or not gemini_request_content_put_range(writer, primary, 0, Int64(primary.len)):
-            return False
-        if input.secondary_present == 1 and (
-            not gemini_request_content_put_literal(writer, StringSlice(",\"allowedFunctionNames\":[")) or not gemini_request_content_put_range(writer, secondary, 0, Int64(secondary.len)) or not gemini_request_content_put_byte(writer, 93)
-        ):
-            return False
-        return gemini_request_content_put_literal(writer, StringSlice("}}"))
-    if input.operation == GEMINI_REQUEST_CONTENT_BUILTIN_TOOL:
-        if input.kind == 1:
-            return gemini_request_content_put_literal(writer, StringSlice("{\"computerUse\":")) and gemini_request_content_put_range(writer, primary, 0, Int64(primary.len)) and gemini_request_content_put_byte(writer, 125)
-        if input.kind == 2:
-            return gemini_request_content_put_literal(writer, StringSlice("{\"codeExecution\":{}}"))
-        if input.kind == 3:
-            return gemini_request_content_put_literal(writer, StringSlice("{\"googleSearch\":{}}"))
-        if input.kind == 4:
-            return gemini_request_content_put_literal(writer, StringSlice("{\"urlContext\":{}}"))
     return False
 
 
 def gemini_request_content_input_valid(input: GeminiRequestContentInput) -> Bool:
-    if input.operation < GEMINI_REQUEST_CONTENT_SANITIZE_SCHEMA or input.operation > GEMINI_REQUEST_CONTENT_CONTINUATION_METADATA:
+    if (
+        input.operation != GEMINI_REQUEST_CONTENT_SANITIZE_SCHEMA
+        and input.operation != GEMINI_REQUEST_CONTENT_SANITIZE_FUNCTION_SCHEMA
+        and input.operation != GEMINI_REQUEST_CONTENT_TOOL_DECLARATION
+        and input.operation != GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST
+    ):
         return False
     if input.primary_present < 0 or input.primary_present > 1 or input.secondary_present < 0 or input.secondary_present > 1 or input.tertiary_present < 0 or input.tertiary_present > 1 or input.quaternary_present < 0 or input.quaternary_present > 1:
         return False
@@ -1386,14 +1290,7 @@ def gemini_request_content_input_valid(input: GeminiRequestContentInput) -> Bool
         return False
     if input.primary_present == 0 and input.primary.len != 0 or input.secondary_present == 0 and input.secondary.len != 0 or input.tertiary_present == 0 and input.tertiary.len != 0 or input.quaternary_present == 0 and input.quaternary.len != 0:
         return False
-    if input.operation == GEMINI_REQUEST_CONTENT_BUILTIN_TOOL and (input.kind < 1 or input.kind > 4):
-        return False
-    if input.operation != GEMINI_REQUEST_CONTENT_BUILTIN_TOOL and input.kind != 0:
-        return False
-    if input.operation == GEMINI_REQUEST_CONTENT_CONTINUATION_METADATA and (
-        input.primary_present != 1 or input.secondary_present != 1
-        or input.tertiary_present != 0 or input.quaternary_present != 0
-    ):
+    if input.kind != 0:
         return False
     if input.operation == GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST and (
         input.primary_present != 1 or input.secondary_present != 0

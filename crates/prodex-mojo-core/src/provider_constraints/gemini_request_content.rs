@@ -12,16 +12,8 @@ const GEMINI_REQUEST_CONTENT_MAX_BYTES: usize = 4 * 1024 * 1024;
 pub enum GeminiRequestContentOperation {
     SanitizeSchema = 1,
     SanitizeFunctionSchema = 2,
-    Content = 3,
-    SystemInstruction = 4,
-    TextPart = 5,
-    FunctionCallPart = 6,
-    FunctionResponsePart = 7,
     ToolDeclaration = 8,
-    ToolConfig = 9,
-    BuiltinTool = 10,
     SystemInstructionFromRequest = 11,
-    ContinuationMetadata = 12,
 }
 
 impl GeminiRequestContentOperation {
