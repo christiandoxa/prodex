@@ -92,54 +92,23 @@ pub(super) fn handle_runtime_proxy_websocket_frame(
                 "invalid_request_error",
                 "Binary websocket messages are not supported by the runtime auto-rotate proxy.",
             )?;
-            match runtime_websocket_read_action(WebsocketReadFrame::Binary, false, false)? {
-                WebsocketReadAction::Continue => Ok(RuntimeWebsocketSessionReadAction::Continue),
-                action => Err(anyhow::anyhow!(
-                    "unexpected Mojo websocket binary-frame action: {action:?}"
-                )),
-            }
+            Ok(RuntimeWebsocketSessionReadAction::Continue)
         }
         WsMessage::Ping(payload) => {
             local_socket
                 .send(WsMessage::Pong(payload))
                 .context("failed to respond to runtime websocket ping")?;
-            match runtime_websocket_read_action(WebsocketReadFrame::Ping, false, false)? {
-                WebsocketReadAction::Continue => Ok(RuntimeWebsocketSessionReadAction::Continue),
-                action => Err(anyhow::anyhow!(
-                    "unexpected Mojo websocket ping-frame action: {action:?}"
-                )),
-            }
+            Ok(RuntimeWebsocketSessionReadAction::Continue)
         }
-        WsMessage::Pong(_) => {
-            match runtime_websocket_read_action(WebsocketReadFrame::Pong, false, false)? {
-                WebsocketReadAction::Continue => Ok(RuntimeWebsocketSessionReadAction::Continue),
-                action => Err(anyhow::anyhow!(
-                    "unexpected Mojo websocket pong-frame action: {action:?}"
-                )),
-            }
-        }
-        WsMessage::Frame(_) => {
-            match runtime_websocket_read_action(WebsocketReadFrame::Raw, false, false)? {
-                WebsocketReadAction::Continue => Ok(RuntimeWebsocketSessionReadAction::Continue),
-                action => Err(anyhow::anyhow!(
-                    "unexpected Mojo websocket raw-frame action: {action:?}"
-                )),
-            }
-        }
+        WsMessage::Pong(_) | WsMessage::Frame(_) => Ok(RuntimeWebsocketSessionReadAction::Continue),
         WsMessage::Close(frame) => {
-            let action = runtime_websocket_read_action(WebsocketReadFrame::Close, false, false)?;
             runtime_proxy_log(
                 shared,
                 format!("websocket_session={session_id} local_close"),
             );
             websocket_session.close();
             let _ = local_socket.close(frame);
-            match action {
-                WebsocketReadAction::Break => Ok(RuntimeWebsocketSessionReadAction::Break),
-                action => Err(anyhow::anyhow!(
-                    "unexpected Mojo websocket close-frame action: {action:?}"
-                )),
-            }
+            Ok(RuntimeWebsocketSessionReadAction::Break)
         }
     }
 }
@@ -179,27 +148,18 @@ fn handle_runtime_proxy_websocket_text_message(
         shared,
         websocket_session,
     })?;
-    match runtime_websocket_read_action(
-        WebsocketReadFrame::Text,
-        websocket_session.is_realtime_duplex(),
-        websocket_session.has_socket(),
-    )? {
-        WebsocketReadAction::Continue => Ok(RuntimeWebsocketSessionReadAction::Continue),
-        WebsocketReadAction::Return => {
-            let result = run_runtime_realtime_websocket_duplex_session(
-                session_id,
-                local_socket,
-                handshake_request,
-                shared,
-                websocket_session,
-            );
-            websocket_session.reset();
-            Ok(RuntimeWebsocketSessionReadAction::Return(result))
-        }
-        WebsocketReadAction::Break | WebsocketReadAction::Error => Err(anyhow::anyhow!(
-            "unexpected Mojo websocket text-frame action"
-        )),
+    if websocket_session.is_realtime_duplex() && websocket_session.has_socket() {
+        let result = run_runtime_realtime_websocket_duplex_session(
+            session_id,
+            local_socket,
+            handshake_request,
+            shared,
+            websocket_session,
+        );
+        websocket_session.reset();
+        return Ok(RuntimeWebsocketSessionReadAction::Return(result));
     }
+    Ok(RuntimeWebsocketSessionReadAction::Continue)
 }
 
 fn handle_runtime_proxy_websocket_read_error(
@@ -208,25 +168,13 @@ fn handle_runtime_proxy_websocket_read_error(
     websocket_session: &mut RuntimeWebsocketSessionState,
     error: &WsError,
 ) -> Result<RuntimeWebsocketSessionReadAction> {
-    let action = runtime_websocket_read_action(
-        WebsocketReadFrame::ReadError {
-            local_disconnect: runtime_websocket_local_disconnect_error(error),
-        },
-        false,
-        false,
-    )?;
-    if action == WebsocketReadAction::Break {
+    if runtime_websocket_local_disconnect_error(error) {
         runtime_proxy_log(
             shared,
             format!("websocket_session={session_id} local_connection_closed"),
         );
         websocket_session.close();
         return Ok(RuntimeWebsocketSessionReadAction::Break);
-    }
-    if action != WebsocketReadAction::Error {
-        return Err(anyhow::anyhow!(
-            "unexpected Mojo websocket read-error action: {action:?}"
-        ));
     }
     runtime_proxy_log(
         shared,

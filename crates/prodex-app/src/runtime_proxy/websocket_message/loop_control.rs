@@ -17,6 +17,7 @@ use super::{
     RuntimeWebsocketTextMessageFlow,
 };
 use anyhow::Result;
+use runtime_proxy_crate::{WebsocketPrecommitBudgetInput, websocket_precommit_budget_exhausted};
 use std::time::{Duration, Instant};
 
 enum RuntimeWebsocketBudgetDecision {
@@ -190,37 +191,30 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
             } else {
                 false
             };
-        let mut profile_count = 0;
-        let mut attempt_limit = 0;
-        if !fresh_retry_pending && !route_has_retryable_profile {
-            if self.recovery_sweeps > 0 {
-                profile_count = self.profile_count()?;
-                attempt_limit = runtime_proxy_precommit_budget_for_profile_count(
-                    continuation,
-                    pressure_mode,
-                    profile_count,
+        let recovery_attempt_limit =
+            if self.recovery_sweeps > 0 && !fresh_retry_pending && !route_has_retryable_profile {
+                Some(
+                    runtime_proxy_precommit_budget_for_profile_count(
+                        continuation,
+                        pressure_mode,
+                        self.profile_count()?,
+                    )
+                    .0,
                 )
-                .0;
-            } else if self.saw_transport_failure && !continuation && !budget_exhausted {
-                profile_count = self.profile_count()?;
-            }
-        }
-        prodex_mojo_core::runtime::websocket_precommit_budget_exhausted(
-            prodex_mojo_core::runtime::WebsocketPrecommitBudgetInput {
+            } else {
+                None
+            };
+        Ok(websocket_precommit_budget_exhausted(
+            WebsocketPrecommitBudgetInput {
                 fresh_retry_pending,
                 budget_exhausted,
                 attempts: selection_attempts,
                 continuation,
-                saw_overload_failure: self.saw_overload_failure,
-                saw_rate_limit_failure: self.saw_rate_limit_failure,
-                saw_transport_failure: self.saw_transport_failure,
+                retryable_failure,
                 route_has_retryable_profile,
-                recovery_sweeps: self.recovery_sweeps,
-                profile_count,
-                attempt_limit,
+                recovery_attempt_limit,
             },
-        )
-        .map_err(|error| anyhow::anyhow!("websocket precommit policy failed: {error:?}"))
+        ))
     }
 
     fn profile_count(&self) -> Result<usize> {

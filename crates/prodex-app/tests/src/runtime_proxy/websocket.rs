@@ -144,10 +144,10 @@ pub(super) fn websocket_test_local_pair() -> (RuntimeLocalWebSocket, RuntimeUpst
 }
 
 #[test]
-fn websocket_session_read_loop_reaches_mojo_frame_policy() {
+fn websocket_session_rejects_binary_replies_to_ping_and_closes() {
     let _guard = acquire_test_runtime_lock();
     let (mut local_socket, mut client_socket) = websocket_test_local_pair();
-    let shared = websocket_test_shared("read-loop-mojo");
+    let shared = websocket_test_shared("read-loop");
     let handshake_request = RuntimeProxyRequest {
         method: "GET".to_string(),
         path_and_query: "/backend-api/prodex/responses".to_string(),
@@ -165,11 +165,23 @@ fn websocket_session_read_loop_reaches_mojo_frame_policy() {
     });
 
     client_socket
-        .send(WsMessage::Ping("mojo-ping".into()))
+        .send(WsMessage::Binary(b"unsupported".to_vec().into()))
+        .expect("client binary frame should send");
+    let error = client_socket
+        .read()
+        .expect("binary rejection should arrive")
+        .into_text()
+        .expect("binary rejection should be a text frame");
+    let error: serde_json::Value = serde_json::from_str(error.as_str()).unwrap();
+    assert_eq!(error["type"], "error");
+    assert_eq!(error["status"], 400);
+    assert_eq!(error["error"]["code"], "invalid_request_error");
+    client_socket
+        .send(WsMessage::Ping("probe".into()))
         .expect("client ping should send");
     assert!(matches!(
         client_socket.read().expect("client pong should arrive"),
-        WsMessage::Pong(payload) if payload.as_ref() == b"mojo-ping"
+        WsMessage::Pong(payload) if payload.as_ref() == b"probe"
     ));
     client_socket
         .send(WsMessage::Close(None))

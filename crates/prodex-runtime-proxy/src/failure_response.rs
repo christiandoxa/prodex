@@ -108,6 +108,31 @@ pub fn runtime_proxy_precommit_budget_exhausted_for_profile_count(
     .expect("Mojo precommit exhaustion returned an invalid result")
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WebsocketPrecommitBudgetInput {
+    pub fresh_retry_pending: bool,
+    pub budget_exhausted: bool,
+    pub attempts: usize,
+    pub continuation: bool,
+    pub retryable_failure: bool,
+    pub route_has_retryable_profile: bool,
+    pub recovery_attempt_limit: Option<usize>,
+}
+
+/// Apply WebSocket retry precedence to the current precommit budget.
+pub fn websocket_precommit_budget_exhausted(input: WebsocketPrecommitBudgetInput) -> bool {
+    if input.fresh_retry_pending
+        || (!input.continuation && input.retryable_failure && input.route_has_retryable_profile)
+    {
+        return false;
+    }
+    // The canonical attempt cap governs after the first recovery sweep.
+    match input.recovery_attempt_limit {
+        Some(limit) => input.attempts >= limit,
+        None => input.budget_exhausted,
+    }
+}
+
 pub fn runtime_websocket_error_payload_is_previous_response_not_found(
     payload: &RuntimeWebsocketErrorPayload,
 ) -> bool {

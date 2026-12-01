@@ -112,6 +112,70 @@ fn websocket_previous_response_detection_matches_text_and_binary() {
 }
 
 #[test]
+fn websocket_retry_exemptions_respect_continuation_affinity() {
+    let input = WebsocketPrecommitBudgetInput {
+        fresh_retry_pending: false,
+        budget_exhausted: true,
+        attempts: usize::MAX,
+        continuation: true,
+        retryable_failure: true,
+        route_has_retryable_profile: true,
+        recovery_attempt_limit: Some(0),
+    };
+    assert!(websocket_precommit_budget_exhausted(input));
+    assert!(!websocket_precommit_budget_exhausted(
+        WebsocketPrecommitBudgetInput {
+            fresh_retry_pending: true,
+            ..input
+        }
+    ));
+    assert!(!websocket_precommit_budget_exhausted(
+        WebsocketPrecommitBudgetInput {
+            continuation: false,
+            ..input
+        }
+    ));
+    assert!(websocket_precommit_budget_exhausted(
+        WebsocketPrecommitBudgetInput {
+            continuation: false,
+            route_has_retryable_profile: false,
+            ..input
+        }
+    ));
+}
+
+#[test]
+fn websocket_recovery_uses_the_inclusive_attempt_limit() {
+    let input = WebsocketPrecommitBudgetInput {
+        fresh_retry_pending: false,
+        budget_exhausted: true,
+        attempts: 2,
+        continuation: false,
+        retryable_failure: true,
+        route_has_retryable_profile: false,
+        recovery_attempt_limit: None,
+    };
+    for (attempts, budget_exhausted, recovery_attempt_limit, expected) in [
+        (2, true, None, true),
+        (2, false, None, false),
+        (2, true, Some(3), false),
+        (3, false, Some(3), true),
+        (0, false, Some(0), true),
+        (usize::MAX, false, Some(usize::MAX), true),
+    ] {
+        assert_eq!(
+            websocket_precommit_budget_exhausted(WebsocketPrecommitBudgetInput {
+                attempts,
+                budget_exhausted,
+                recovery_attempt_limit,
+                ..input
+            }),
+            expected
+        );
+    }
+}
+
+#[test]
 fn precommit_budget_matches_independent_expected_values() {
     assert_eq!(
         runtime_proxy_precommit_budget_for_profile_count(false, false, 0),

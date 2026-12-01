@@ -41,7 +41,6 @@ mod selection_planning;
 mod smart_context_pressure;
 pub mod thread_index;
 mod websocket_failure;
-mod websocket_loop_control;
 pub use auto_redeem::{
     AutoRedeemCandidateInput, RUNTIME_AUTO_REDEEM_PLAN_MAX_COUNT, auto_redeem_plan_batch,
     auto_redeem_plan_self_test,
@@ -147,10 +146,6 @@ pub use websocket_failure::{
     websocket_failure_state_plan, websocket_invalid_id_code_patch,
     websocket_invalid_previous_response_recovery_plan, websocket_stale_frame_plan,
     websocket_terminal_frame_plan, websocket_turn_state_replay_candidate,
-};
-pub use websocket_loop_control::{
-    WebsocketErrorKind, WebsocketPrecommitBudgetInput, WebsocketReadAction, WebsocketReadFrame,
-    websocket_local_disconnect, websocket_precommit_budget_exhausted, websocket_read_action,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

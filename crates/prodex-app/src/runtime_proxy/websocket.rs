@@ -1,9 +1,5 @@
 use super::*;
 use prodex_mojo_core::rich::ascii_casefold_equal_exact;
-use prodex_mojo_core::runtime::{
-    WebsocketErrorKind, WebsocketReadAction, WebsocketReadFrame, websocket_local_disconnect,
-    websocket_read_action,
-};
 use redaction::redaction_redact_secret_like_text;
 mod socket;
 pub(crate) use socket::*;
@@ -51,32 +47,22 @@ pub(super) fn runtime_websocket_error_log_value(error: &str) -> String {
 }
 
 fn runtime_websocket_local_disconnect_error(error: &WsError) -> bool {
-    let kind = match error {
-        WsError::ConnectionClosed => WebsocketErrorKind::ConnectionClosed,
-        WsError::AlreadyClosed => WebsocketErrorKind::AlreadyClosed,
-        WsError::Io(error) => match error.kind() {
-            io::ErrorKind::BrokenPipe => WebsocketErrorKind::BrokenPipe,
-            io::ErrorKind::ConnectionAborted => WebsocketErrorKind::ConnectionAborted,
-            io::ErrorKind::ConnectionReset => WebsocketErrorKind::ConnectionReset,
-            io::ErrorKind::NotConnected => WebsocketErrorKind::NotConnected,
-            io::ErrorKind::UnexpectedEof => WebsocketErrorKind::UnexpectedEof,
-            _ => WebsocketErrorKind::Other,
-        },
-        WsError::Protocol(tungstenite::error::ProtocolError::ResetWithoutClosingHandshake) => {
-            WebsocketErrorKind::ResetWithoutClosingHandshake
+    match error {
+        WsError::ConnectionClosed
+        | WsError::AlreadyClosed
+        | WsError::Protocol(tungstenite::error::ProtocolError::ResetWithoutClosingHandshake) => {
+            true
         }
-        _ => WebsocketErrorKind::Other,
-    };
-    websocket_local_disconnect(kind).expect("Mojo websocket disconnect classification failed")
-}
-
-fn runtime_websocket_read_action(
-    frame: WebsocketReadFrame,
-    realtime_duplex: bool,
-    has_socket: bool,
-) -> Result<WebsocketReadAction> {
-    websocket_read_action(frame, realtime_duplex, has_socket)
-        .map_err(|error| anyhow::anyhow!("Mojo websocket read action failed: {error:?}"))
+        WsError::Io(error) => matches!(
+            error.kind(),
+            io::ErrorKind::BrokenPipe
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::NotConnected
+                | io::ErrorKind::UnexpectedEof
+        ),
+        _ => false,
+    }
 }
 
 pub(super) fn connect_runtime_proxy_upstream_websocket(
@@ -637,56 +623,27 @@ mod tests {
         assert!(runtime_websocket_local_disconnect_error(
             &WsError::ConnectionClosed
         ));
-        assert!(runtime_websocket_local_disconnect_error(&WsError::Io(
-            io::Error::from(io::ErrorKind::BrokenPipe),
-        )));
-        assert!(runtime_websocket_local_disconnect_error(&WsError::Io(
-            io::Error::from(io::ErrorKind::ConnectionReset),
-        )));
-        assert!(!runtime_websocket_local_disconnect_error(
-            &WsError::Protocol(tungstenite::error::ProtocolError::WrongHttpMethod,)
+        assert!(runtime_websocket_local_disconnect_error(
+            &WsError::AlreadyClosed
         ));
-    }
-
-    #[test]
-    fn websocket_read_action_policy_covers_frame_and_error_boundaries() {
-        assert_eq!(
-            runtime_websocket_read_action(WebsocketReadFrame::Text, false, false)
-                .expect("text frame policy should classify"),
-            WebsocketReadAction::Continue
-        );
-        assert_eq!(
-            runtime_websocket_read_action(WebsocketReadFrame::Text, true, true)
-                .expect("realtime text frame policy should classify"),
-            WebsocketReadAction::Return
-        );
-        assert_eq!(
-            runtime_websocket_read_action(WebsocketReadFrame::Close, false, false)
-                .expect("close frame policy should classify"),
-            WebsocketReadAction::Break
-        );
-        assert_eq!(
-            runtime_websocket_read_action(
-                WebsocketReadFrame::ReadError {
-                    local_disconnect: true,
-                },
-                false,
-                false,
-            )
-            .expect("disconnect policy should classify"),
-            WebsocketReadAction::Break
-        );
-        assert_eq!(
-            runtime_websocket_read_action(
-                WebsocketReadFrame::ReadError {
-                    local_disconnect: false,
-                },
-                false,
-                false,
-            )
-            .expect("transient read error policy should classify"),
-            WebsocketReadAction::Error
-        );
+        for (kind, disconnected) in [
+            (io::ErrorKind::BrokenPipe, true),
+            (io::ErrorKind::ConnectionAborted, true),
+            (io::ErrorKind::ConnectionReset, true),
+            (io::ErrorKind::NotConnected, true),
+            (io::ErrorKind::UnexpectedEof, true),
+            (io::ErrorKind::TimedOut, false),
+            (io::ErrorKind::WouldBlock, false),
+        ] {
+            assert_eq!(
+                runtime_websocket_local_disconnect_error(&WsError::Io(io::Error::from(kind))),
+                disconnected,
+                "{kind:?}"
+            );
+        }
+        assert!(!runtime_websocket_local_disconnect_error(
+            &WsError::Protocol(tungstenite::error::ProtocolError::WrongHttpMethod)
+        ));
     }
 
     #[test]
