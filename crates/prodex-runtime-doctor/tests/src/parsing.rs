@@ -407,7 +407,7 @@ fn runtime_doctor_marker_context_orders_by_count_and_name_and_drops_empty_rows()
 }
 
 #[test]
-fn runtime_doctor_marker_context_reason_continuation_and_facets_batch_through_mojo() {
+fn runtime_doctor_marker_totals_keep_context_reasons_and_facets_across_long_logs() {
     let mut lines = vec![
         r#"[2026-05-12 00:00:00Z] chain_retried_owner reason=owner_retry route=responses profile=alpha"#.to_string(),
         r#"[2026-05-12 00:00:01Z] stale_continuation reason=old_reason route=responses profile=alpha"#.to_string(),
@@ -420,6 +420,11 @@ fn runtime_doctor_marker_context_reason_continuation_and_facets_batch_through_mo
     lines.extend((0..257).map(|_| {
         r#"[2026-05-12 00:00:05Z] selection_pick route=/responses lane=responses profile=alpha reason=quota"#.to_string()
     }));
+
+    lines.extend([
+        r#"{"event":"stale_continuation","fields":{"reason":""}}"#.to_string(),
+        r#"{"event":"stale_continuation","fields":{"route":"-"}}"#.to_string(),
+    ]);
 
     let summary = summarize_runtime_log_tail(lines.join("\n").as_bytes());
 
@@ -441,9 +446,10 @@ fn runtime_doctor_marker_context_reason_continuation_and_facets_batch_through_mo
     );
     assert_eq!(summary.stale_continuation_by_reason["old_reason"], 1);
     assert_eq!(summary.stale_continuation_by_reason["new_reason"], 1);
+    assert_eq!(summary.stale_continuation_by_reason[""], 1);
     assert_eq!(
         summary.latest_stale_continuation_reason.as_deref(),
-        Some("new_reason")
+        Some("")
     );
     assert_eq!(summary.previous_response_not_found_by_route["responses"], 1);
     assert_eq!(summary.previous_response_not_found_by_transport["http"], 1);
@@ -460,7 +466,27 @@ fn runtime_doctor_marker_context_reason_continuation_and_facets_batch_through_mo
     assert_eq!(summary.facet_counts["lane"]["responses"], 257);
     assert_eq!(summary.facet_counts["lane"]["-"], 1);
     assert_eq!(summary.facet_counts["reason"]["quota"], 257);
-    assert_eq!(summary.facet_counts["reason"][""], 1);
+    assert_eq!(summary.facet_counts["reason"][""], 2);
+}
+
+#[test]
+fn runtime_doctor_marker_aggregation_preserves_valid_fields_beside_oversized_values() {
+    let mut summary = RuntimeDoctorSummary::default();
+    let mut context = BTreeMap::new();
+    let fields = BTreeMap::from([
+        ("route".into(), "responses".into()),
+        ("reason".into(), "x".repeat(4 * 1024 * 1024 + 1)),
+    ]);
+    super::runtime_doctor_count_marker_fields(
+        &mut summary,
+        &mut context,
+        "stale_continuation",
+        &fields,
+    );
+    assert_eq!(context["stale_continuation"].routes["responses"], 1);
+    assert_eq!(summary.facet_counts["route"]["responses"], 1);
+    assert!(summary.stale_continuation_by_reason.is_empty());
+    assert_eq!(summary.latest_stale_continuation_reason, None);
 }
 
 #[test]
