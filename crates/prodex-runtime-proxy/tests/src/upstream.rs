@@ -195,6 +195,10 @@ fn connection_header_tokens_preserve_unicode_trim_casing_duplicates_and_metadata
         runtime_connection_header_tokens(headers),
         ["X-One", "x-one", "X-Two", "X-Three"]
     );
+    let many_tokens = "x, ".repeat(20_000);
+    let tokens = runtime_connection_header_tokens([("Connection", many_tokens.as_str())]);
+    assert_eq!(tokens.len(), 20_000);
+    assert!(tokens.iter().all(|token| token == "x"));
     assert_eq!(
         runtime_forward_request_headers(headers),
         vec![

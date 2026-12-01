@@ -1,7 +1,5 @@
 use crate::runtime_proxy_normalize_openai_path;
-use prodex_mojo_core::rich::{
-    ascii_casefold_equal_exact, runtime_proxy_escape_dot_segments, runtime_proxy_header_skip_kind,
-};
+use prodex_mojo_core::rich::{runtime_proxy_escape_dot_segments, runtime_proxy_header_skip_kind};
 use std::borrow::Cow;
 
 pub fn runtime_proxy_upstream_url(base_url: &str, path_and_query: &str) -> String {
@@ -63,30 +61,30 @@ pub fn runtime_forward_request_headers<'a>(
 pub fn runtime_connection_header_tokens<'a>(
     headers: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Vec<String> {
-    let values = headers
+    headers
         .into_iter()
-        .filter(|(name, _)| {
-            ascii_casefold_equal_exact(name, "connection")
-                .expect("Mojo connection header-name comparison failed")
+        .filter(|(name, _)| name.eq_ignore_ascii_case("connection"))
+        .flat_map(|(_, value)| value.split(','))
+        .map(str::trim)
+        .filter(|token| {
+            !token.is_empty()
+                && token
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^`_|~".contains(&byte))
         })
-        .map(|(_, value)| value)
-        .collect::<Vec<_>>();
-    prodex_mojo_core::runtime_response_header_policy::request_connection_tokens(&values)
-        .expect("compiled Mojo request Connection token parser returned invalid output")
+        .map(str::to_owned)
+        .collect()
 }
 
 pub fn runtime_header_name_matches_connection_token(name: &str, tokens: &[String]) -> bool {
     let name = name.trim();
-    tokens.iter().any(|token| {
-        ascii_casefold_equal_exact(token, name).expect("Mojo connection-token comparison failed")
-    })
+    tokens.iter().any(|token| token.eq_ignore_ascii_case(name))
 }
 
 #[cfg(test)]
 pub(crate) fn runtime_proxy_effective_user_agent(headers: &[(String, String)]) -> Option<&str> {
     headers.iter().find_map(|(name, value)| {
-        ascii_casefold_equal_exact(name, "user-agent")
-            .expect("Mojo user-agent header-name comparison failed")
+        name.eq_ignore_ascii_case("user-agent")
             .then_some(value.as_str())
             .filter(|value| !value.is_empty())
     })

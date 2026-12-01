@@ -3,9 +3,6 @@
 
 use crate::MojoError;
 
-mod request_tokens;
-pub use request_tokens::request_connection_tokens;
-
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct HeaderByteView {
