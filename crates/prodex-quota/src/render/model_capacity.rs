@@ -3,6 +3,13 @@ use super::{
     MainWindowSnapshot, UsageResponse, WindowPair, find_main_window, openai_quota_has_ready_limit,
     openai_quota_runtime_window_pair, window_pair_has_ready_limit,
 };
+use prodex_mojo_core::quota::{
+    OpenAiModelCapacityObservation, OpenAiModelCapacityObservedInput, OpenAiModelCapacityPlan,
+    QUOTA_MODEL_KIND_LUNA, QUOTA_MODEL_KIND_NONE, QUOTA_MODEL_KIND_RETIRED_SPARK,
+    QUOTA_MODEL_PAIR_DEFAULT, QUOTA_MODEL_PAIR_NONE, QUOTA_MODEL_PAIR_REGULAR,
+    QUOTA_MODEL_PAIR_RESERVE, luna_reserve_identifier,
+    openai_model_capacity_plan_with_observations, openai_model_kind,
+};
 
 pub fn required_window_snapshot_for_pair_at(
     pair: &WindowPair,
@@ -16,11 +23,11 @@ pub const OPENAI_LUNA_MODEL: &str = "gpt-5.6-luna";
 pub const OPENAI_LUNA_RESERVE_MODEL: &str = "gpt-reserve";
 
 pub fn openai_model_is_luna(model: Option<&str>) -> bool {
-    crate::mojo::openai_model_kind(model) == prodex_mojo_core::quota::QUOTA_MODEL_KIND_LUNA
+    openai_model_kind(model).expect("valid OpenAI model kind") == QUOTA_MODEL_KIND_LUNA
 }
 
 pub fn openai_model_is_retired_spark(model: Option<&str>) -> bool {
-    crate::mojo::openai_model_kind(model) == prodex_mojo_core::quota::QUOTA_MODEL_KIND_RETIRED_SPARK
+    openai_model_kind(model).expect("valid OpenAI model kind") == QUOTA_MODEL_KIND_RETIRED_SPARK
 }
 
 pub fn openai_quota_runtime_window_pair_for_model<'a>(
@@ -33,15 +40,11 @@ pub fn openai_quota_runtime_window_pair_for_model<'a>(
 
     let plan = openai_model_capacity_plan_for_usage(usage, false, model);
     match plan.selected_pair {
-        prodex_mojo_core::quota::QUOTA_MODEL_PAIR_REGULAR => usage.rate_limit.as_ref(),
-        prodex_mojo_core::quota::QUOTA_MODEL_PAIR_RESERVE => {
-            ready_luna_reserve(usage).map(|reserve| &reserve.rate_limit)
-        }
-        prodex_mojo_core::quota::QUOTA_MODEL_PAIR_NONE => None,
-        prodex_mojo_core::quota::QUOTA_MODEL_PAIR_DEFAULT => {
-            openai_quota_runtime_window_pair(usage)
-        }
-        _ => unreachable!("validated Mojo model-capacity pair"),
+        QUOTA_MODEL_PAIR_REGULAR => usage.rate_limit.as_ref(),
+        QUOTA_MODEL_PAIR_RESERVE => ready_luna_reserve(usage).map(|reserve| &reserve.rate_limit),
+        QUOTA_MODEL_PAIR_NONE => None,
+        QUOTA_MODEL_PAIR_DEFAULT => openai_quota_runtime_window_pair(usage),
+        _ => unreachable!("validated model-capacity pair"),
     }
 }
 
@@ -61,12 +64,13 @@ pub fn openai_quota_has_ready_regular_limit(usage: &UsageResponse) -> bool {
 }
 
 pub fn additional_rate_limit_is_luna_reserve(additional: &super::AdditionalRateLimit) -> bool {
-    crate::mojo::luna_reserve_identifier(
+    luna_reserve_identifier(
         additional_rate_limit_model_slug(additional),
         additional.limit_id.as_deref(),
         additional.limit_name.as_deref(),
         additional.metered_feature.as_deref(),
     )
+    .expect("valid OpenAI quota reserve identifier")
 }
 
 pub fn openai_effective_model_for_usage(
@@ -93,7 +97,6 @@ fn ready_luna_reserve(usage: &UsageResponse) -> Option<&super::AdditionalRateLim
     usage.additional_rate_limits.iter().find(|additional| {
         additional_rate_limit_is_luna_reserve(additional)
             && super::additional_rate_limit_is_usable(additional)
-            && window_pair_has_ready_limit(&additional.rate_limit)
     })
 }
 
@@ -150,22 +153,25 @@ fn openai_model_capacity_plan_for_usage(
     usage: &UsageResponse,
     include_code_review: bool,
     model: Option<&str>,
-) -> prodex_mojo_core::quota::OpenAiModelCapacityPlan {
+) -> OpenAiModelCapacityPlan {
     let regular = usage.rate_limit.as_ref();
     let regular_ready = openai_quota_has_ready_regular_limit(usage);
     let regular_blocked = regular.is_some_and(super::windows::window_pair_has_blocking_admission);
     let code_review = usage.code_review_rate_limit.as_ref();
-    crate::mojo::openai_model_capacity_plan_with_observations(
-        prodex_mojo_core::quota::OpenAiModelCapacityObservedInput {
-            model_kind: crate::mojo::openai_model_kind(model),
+    let model_kind = openai_model_kind(model).expect("valid OpenAI model kind");
+    openai_model_capacity_plan_with_observations(
+        OpenAiModelCapacityObservedInput {
+            model_kind,
             regular_present: regular.is_some(),
             regular_ready,
-            generic_ready: openai_quota_has_ready_limit(usage),
-            reserve_ready: ready_luna_reserve(usage).is_some(),
+            generic_ready: model_kind == QUOTA_MODEL_KIND_NONE
+                && openai_quota_has_ready_limit(usage),
+            reserve_ready: model_kind == QUOTA_MODEL_KIND_LUNA
+                && ready_luna_reserve(usage).is_some(),
             regular_blocked,
             include_code_review,
         },
-        prodex_mojo_core::quota::OpenAiModelCapacityObservation {
+        OpenAiModelCapacityObservation {
             regular_primary_window_present: regular
                 .is_some_and(|pair| pair.primary_window.is_some()),
             regular_primary_used_percent: regular
@@ -184,4 +190,5 @@ fn openai_model_capacity_plan_for_usage(
                 .and_then(|window| window.used_percent),
         },
     )
+    .expect("valid OpenAI model capacity input")
 }

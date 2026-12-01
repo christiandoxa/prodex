@@ -22,15 +22,16 @@ pub(super) fn required_window_snapshot_at(
 ) -> Option<MainWindowSnapshot> {
     let window = find_main_window(pair, label)?;
     let capacity = crate::capacity::quota_capacity_for_window_pair(pair)
-        .expect("Mojo quota capacity classification failed");
+        .expect("quota capacity classification failed");
     if !capacity.admission_allowed && !capacity.any_window_exhausted {
         return None;
     }
 
     let remaining_percent = remaining_percent(Some(window.used_percent?));
     let reset_at = window.reset_at.unwrap_or(i64::MAX);
-    let pressure_score = crate::mojo::quota_window_pressure(remaining_percent, reset_at, now)
-        .expect("Mojo quota window pressure failed");
+    let pressure_score =
+        prodex_mojo_core::quota::quota_window_pressure(remaining_percent, reset_at, now)
+            .expect("quota window pressure failed");
     Some(MainWindowSnapshot {
         remaining_percent,
         reset_at,
@@ -42,19 +43,19 @@ pub use crate::capacity::additional_rate_limit_is_usable;
 
 pub fn window_pair_has_ready_limit(pair: &WindowPair) -> bool {
     crate::capacity::quota_capacity_for_window_pair(pair)
-        .expect("Mojo quota capacity classification failed")
+        .expect("quota capacity classification failed")
         .usable
 }
 
 pub(crate) fn window_pair_has_blocking_admission(pair: &WindowPair) -> bool {
     !crate::capacity::quota_capacity_for_window_pair(pair)
-        .expect("Mojo quota capacity classification failed")
+        .expect("quota capacity classification failed")
         .admission_allowed
 }
 
 pub fn openai_quota_runtime_window_pair(usage: &UsageResponse) -> Option<&WindowPair> {
     let candidates = quota_window_capacity_candidates_at(usage, Local::now().timestamp())
-        .expect("Mojo quota capacity classification failed");
+        .expect("quota capacity classification failed");
     candidates
         .iter()
         .find(|candidate| candidate.output.routing_eligible)
@@ -68,7 +69,7 @@ pub fn openai_quota_runtime_window_pair(usage: &UsageResponse) -> Option<&Window
 
 pub fn openai_quota_has_ready_limit(usage: &UsageResponse) -> bool {
     let candidates = quota_window_capacity_candidates_at(usage, Local::now().timestamp())
-        .expect("Mojo quota capacity classification failed");
+        .expect("quota capacity classification failed");
     candidates
         .iter()
         .any(|candidate| candidate.output.routing_eligible)

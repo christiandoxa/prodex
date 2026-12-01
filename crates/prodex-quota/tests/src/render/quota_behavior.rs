@@ -2,11 +2,6 @@ use super::*;
 use std::collections::BTreeMap;
 
 #[test]
-fn real_mojo_quota_smoke_calls_exported_c_abi() {
-    assert_eq!(remaining_percent(Some(42)), 58);
-}
-
-#[test]
 fn quota_panel_uses_the_first_nonempty_trimmed_line() {
     assert_eq!(
         first_line_of_error("\n\u{3000}first line\u{85}\r\nsecond"),
@@ -110,7 +105,6 @@ fn gemini_renderer_uses_normalized_batch_results() {
 
 #[test]
 fn quota_capacity_keeps_unknown_reserve_non_routable() {
-    let _compiled_core = prodex_mojo_core::MOJO_ACTIVE;
     let now = 1_700_000_000;
     let window_pair = |five_hour_remaining: i64,
                        five_hour_reset_at: i64,

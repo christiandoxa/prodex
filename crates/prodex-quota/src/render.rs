@@ -18,7 +18,6 @@ mod model_capacity;
 mod panels;
 mod pool;
 mod quota_policy;
-mod remaining_percent;
 mod reports;
 mod time;
 mod windows;
@@ -28,8 +27,8 @@ pub use gemini::*;
 pub use model_capacity::*;
 pub use panels::*;
 pub use pool::*;
+pub use prodex_mojo_core::quota::remaining_percent;
 pub use quota_policy::*;
-pub use remaining_percent::*;
 pub use reports::*;
 pub use time::*;
 pub use windows::*;
@@ -55,9 +54,9 @@ mod quota_policy_tests;
 #[path = "../tests/src/render/quota_reset_message.rs"]
 mod quota_reset_message_tests;
 
-#[cfg(all(test, feature = "mojo"))]
-#[path = "../tests/src/render/mojo.rs"]
-mod mojo_tests;
+#[cfg(test)]
+#[path = "../tests/src/render/quota_behavior.rs"]
+mod quota_behavior_tests;
 
 #[cfg(all(test, feature = "mojo"))]
 #[test]

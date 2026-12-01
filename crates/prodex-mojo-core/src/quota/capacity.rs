@@ -8,22 +8,27 @@ pub fn quota_capacity_batch(
     inputs: &[QuotaCapacityInput],
     route_kind: i64,
 ) -> Result<Vec<QuotaCapacityOutput>, crate::MojoError> {
-    if inputs.len() > QUOTA_CAPACITY_BATCH_MAX_COUNT
-        || !(0..=3).contains(&route_kind)
-        || inputs.iter().any(|input| {
-            !(QUOTA_CAPACITY_LANE_MAIN..=QUOTA_CAPACITY_LANE_UNKNOWN_ADDITIONAL)
-                .contains(&input.lane)
-                || input.scale_bps < 0
-        })
+    if inputs.len() > QUOTA_CAPACITY_BATCH_MAX_COUNT || !(0..=3).contains(&route_kind) {
+        return Err(crate::MojoError::InvalidInput);
+    }
+    inputs
+        .iter()
+        .map(|input| quota_capacity_for_input(input, route_kind))
+        .collect()
+}
+
+pub fn quota_capacity_for_input(
+    input: &QuotaCapacityInput,
+    route_kind: i64,
+) -> Result<QuotaCapacityOutput, crate::MojoError> {
+    if !(0..=3).contains(&route_kind)
+        || !(QUOTA_CAPACITY_LANE_MAIN..=QUOTA_CAPACITY_LANE_UNKNOWN_ADDITIONAL)
+            .contains(&input.lane)
+        || input.scale_bps < 0
     {
         return Err(crate::MojoError::InvalidInput);
     }
-
-    let main_route = matches!(route_kind, 0 | 2);
-    Ok(inputs
-        .iter()
-        .map(|input| capacity(input, main_route))
-        .collect())
+    Ok(capacity(input, matches!(route_kind, 0 | 2)))
 }
 
 fn capacity(input: &QuotaCapacityInput, main_route: bool) -> QuotaCapacityOutput {

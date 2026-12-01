@@ -5,7 +5,7 @@ pub use model_capacity::{
     openai_model_capacity_plan_with_observations, openai_model_kind,
 };
 mod capacity;
-pub use capacity::quota_capacity_batch;
+pub use capacity::{quota_capacity_batch, quota_capacity_for_input};
 pub const QUOTA_CAPACITY_BATCH_MAX_COUNT: usize = 256;
 
 pub const QUOTA_CAPACITY_LANE_MAIN: i64 = 0;

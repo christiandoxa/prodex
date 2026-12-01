@@ -1,17 +1,18 @@
 use super::{RuntimeQuotaPressureBand, RuntimeQuotaWindowStatus, RuntimeQuotaWindowSummary};
+use prodex_mojo_core::quota::{pressure_band, window_status};
 
 pub(super) fn quota_window_status(
     remaining_percent: i64,
     has_window: bool,
 ) -> RuntimeQuotaWindowStatus {
-    runtime_quota_window_status_from_code(crate::mojo::window_status(remaining_percent, has_window))
+    runtime_quota_window_status_from_code(window_status(remaining_percent, has_window))
 }
 
 pub fn quota_pressure_band_from_windows(
     five_hour: RuntimeQuotaWindowSummary,
     weekly: RuntimeQuotaWindowSummary,
 ) -> RuntimeQuotaPressureBand {
-    runtime_quota_pressure_band_from_code(crate::mojo::pressure_band(
+    runtime_quota_pressure_band_from_code(pressure_band(
         runtime_quota_window_status_code(five_hour.status),
         runtime_quota_window_status_code(weekly.status),
     ))
@@ -20,7 +21,7 @@ pub fn quota_pressure_band_from_windows(
 pub fn quota_pressure_band_from_window_status(
     status: RuntimeQuotaWindowStatus,
 ) -> RuntimeQuotaPressureBand {
-    runtime_quota_pressure_band_from_code(crate::mojo::pressure_band(
+    runtime_quota_pressure_band_from_code(pressure_band(
         runtime_quota_window_status_code(status),
         runtime_quota_window_status_code(status),
     ))
