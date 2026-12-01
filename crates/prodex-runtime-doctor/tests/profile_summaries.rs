@@ -1,4 +1,4 @@
-#![cfg(feature = "state-summary-mojo")]
+#![cfg(feature = "state-summary")]
 
 use std::collections::BTreeMap;
 

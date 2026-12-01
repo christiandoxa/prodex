@@ -2623,7 +2623,6 @@ name = "prodex-runtime-doctor"
 version = "0.172.2"
 dependencies = [
  "anyhow",
- "prodex-mojo-core",
  "prodex-quota",
  "prodex-runtime-proxy",
  "prodex-runtime-state",

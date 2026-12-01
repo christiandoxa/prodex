@@ -178,7 +178,7 @@ pub(super) fn runtime_doctor_set_latest_request_timeline(
     summary.latest_request_timeline = builder.events;
 }
 
-#[cfg(all(test, feature = "runtime-log-mojo"))]
+#[cfg(all(test, feature = "runtime-log"))]
 mod expected_timeline_phases {
     use super::runtime_doctor_request_timeline_phase;
 
@@ -307,7 +307,7 @@ mod expected_timeline_phases {
     }
 }
 
-#[cfg(all(test, feature = "runtime-log-mojo"))]
+#[cfg(all(test, feature = "runtime-log"))]
 mod timeline_detail_tests {
     use super::runtime_doctor_request_timeline_detail;
     use std::collections::BTreeMap;
@@ -344,7 +344,7 @@ mod timeline_detail_tests {
     }
 }
 
-#[cfg(all(test, feature = "runtime-log-mojo"))]
+#[cfg(all(test, feature = "runtime-log"))]
 mod timeline_retention_tests {
     use super::*;
 

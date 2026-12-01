@@ -1,16 +1,16 @@
 use std::borrow::Cow;
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 use std::collections::BTreeMap;
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 use crate::markers::runtime_doctor_marker_is_known;
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 use runtime_proxy_crate::{
     runtime_proxy_diagnostic_log_event, runtime_proxy_diagnostic_log_fields,
     runtime_proxy_redact_log_field_value, runtime_proxy_redact_log_text,
 };
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 const MAX_LOG_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 
 pub(crate) struct RuntimeDoctorParsedLogLine<'a> {
@@ -35,7 +35,7 @@ impl<'a> RuntimeDoctorParsedLogLine<'a> {
         self.json.as_ref()
     }
 
-    #[cfg(feature = "runtime-log-mojo")]
+    #[cfg(feature = "runtime-log")]
     pub(crate) fn timestamp(&self) -> Option<String> {
         if let Some(value) = self.json() {
             return value
@@ -61,7 +61,7 @@ impl<'a> RuntimeDoctorParsedLogLine<'a> {
         Cow::Borrowed(envelope.message.trim())
     }
 
-    #[cfg(feature = "runtime-log-mojo")]
+    #[cfg(feature = "runtime-log")]
     pub(crate) fn fields(&self) -> BTreeMap<String, String> {
         let mut fields = runtime_doctor_parse_message_fields(&self.message());
         if let Some(json_fields) = self
@@ -74,7 +74,7 @@ impl<'a> RuntimeDoctorParsedLogLine<'a> {
         fields
     }
 
-    #[cfg(feature = "runtime-log-mojo")]
+    #[cfg(feature = "runtime-log")]
     pub(crate) fn marker_name(&self) -> Option<String> {
         if let Some(event) = self
             .json()
@@ -102,7 +102,7 @@ impl<'a> RuntimeDoctorParsedLogLine<'a> {
     }
 }
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 pub(super) fn runtime_doctor_parse_message_fields(message: &str) -> BTreeMap<String, String> {
     if message.len() > MAX_LOG_MESSAGE_BYTES {
         return BTreeMap::new();
@@ -110,7 +110,7 @@ pub(super) fn runtime_doctor_parse_message_fields(message: &str) -> BTreeMap<Str
     runtime_proxy_diagnostic_log_fields(message)
 }
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 fn runtime_doctor_json_fields_map(
     json_fields: &serde_json::Map<String, serde_json::Value>,
 ) -> BTreeMap<String, String> {
@@ -131,7 +131,7 @@ fn runtime_doctor_json_fields_map(
         .collect()
 }
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 pub(super) fn runtime_doctor_chain_event_summary(
     marker: &str,
     fields: &BTreeMap<String, String>,
@@ -157,13 +157,13 @@ pub(super) fn runtime_doctor_chain_event_summary(
     summary
 }
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 pub(super) fn runtime_doctor_truncate_line(line: &str) -> String {
     let redacted = runtime_proxy_redact_log_text(line);
     runtime_doctor_truncate_text(redacted.trim(), 160, "…").into_owned()
 }
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 pub(super) fn runtime_doctor_truncate_text<'a>(
     text: &'a str,
     limit: usize,
@@ -180,7 +180,7 @@ pub(super) fn runtime_doctor_truncate_text<'a>(
     Cow::Owned(format!("{}{suffix}", &text[..prefix_end]))
 }
 
-#[cfg(all(test, feature = "runtime-log-mojo"))]
+#[cfg(all(test, feature = "runtime-log"))]
 mod rendered_log_tests {
     use super::*;
 
@@ -216,7 +216,7 @@ mod rendered_log_tests {
     }
 }
 
-#[cfg(all(test, feature = "runtime-log-mojo"))]
+#[cfg(all(test, feature = "runtime-log"))]
 mod plain_envelope_tests {
     use super::RuntimeDoctorParsedLogLine;
 

@@ -79,7 +79,7 @@ pub(super) fn runtime_doctor_record_route_profile_event(
     }
 }
 
-#[cfg(all(test, feature = "runtime-log-mojo"))]
+#[cfg(all(test, feature = "runtime-log"))]
 mod event_retention_tests {
     use super::*;
 
@@ -159,7 +159,7 @@ mod event_retention_tests {
     }
 }
 
-#[cfg(all(test, feature = "runtime-log-mojo"))]
+#[cfg(all(test, feature = "runtime-log"))]
 mod expected_route_profile_actions {
     use super::runtime_doctor_route_profile_action;
 

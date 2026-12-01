@@ -501,7 +501,7 @@ fn runtime_doctor_route_score_preserves_signed_time_boundaries() {
 }
 
 #[test]
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 fn runtime_doctor_route_circuit_state_labels_all_states() {
     assert_eq!(
         runtime_doctor_route_circuit_state(Some(1_001), 1_000),
@@ -519,7 +519,7 @@ fn runtime_doctor_route_circuit_state_labels_all_states() {
 }
 
 #[test]
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 fn runtime_doctor_profile_summaries_build_route_rows() {
     let now = 1_000;
     let profile_names = vec!["alpha".to_string(), "beta".to_string()];

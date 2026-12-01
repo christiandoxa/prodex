@@ -40,7 +40,7 @@ pub(crate) const RUNTIME_DOCTOR_WEBSOCKET_CONNECT_OVERFLOW_MARKERS: &[&str] = &[
     "websocket_connect_overflow_dispatch",
 ];
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 pub(crate) fn runtime_doctor_marker_is_known(value: &str) -> bool {
     matches!(
         value,

@@ -1,4 +1,4 @@
-#![cfg(feature = "runtime-log-mojo")]
+#![cfg(feature = "runtime-log")]
 
 use prodex_runtime_doctor::{
     RuntimeDoctorProfileSummary, RuntimeDoctorRouteSummary, RuntimeDoctorSummary,

@@ -1,9 +1,9 @@
 use super::{RuntimeDoctorQuotaWindowStatus, RuntimeDoctorUsageSnapshot};
 
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 use super::RuntimeDoctorQuotaPressureBand;
 
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 pub(super) fn runtime_doctor_quota_pressure_band(
     status: RuntimeDoctorQuotaWindowStatus,
 ) -> RuntimeDoctorQuotaPressureBand {
@@ -16,7 +16,7 @@ pub(super) fn runtime_doctor_quota_pressure_band(
     }
 }
 
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 pub(super) fn runtime_doctor_quota_status_at(
     status: RuntimeDoctorQuotaWindowStatus,
     reset_at: i64,
@@ -29,7 +29,7 @@ pub(super) fn runtime_doctor_quota_status_at(
     }
 }
 
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 pub(super) fn runtime_doctor_quota_pressure_band_reason(
     band: RuntimeDoctorQuotaPressureBand,
 ) -> &'static str {
@@ -42,7 +42,7 @@ pub(super) fn runtime_doctor_quota_pressure_band_reason(
     }
 }
 
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 pub(super) fn runtime_doctor_quota_window_status_reason(
     status: RuntimeDoctorQuotaWindowStatus,
 ) -> &'static str {

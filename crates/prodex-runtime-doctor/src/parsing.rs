@@ -1,37 +1,37 @@
 use anyhow::{Context, Result};
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 use super::*;
 
 mod log_line;
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 mod request_timeline;
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 mod route_profile;
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 mod selection;
 
 pub(crate) use log_line::RuntimeDoctorParsedLogLine;
-#[cfg(all(test, feature = "runtime-log-mojo"))]
+#[cfg(all(test, feature = "runtime-log"))]
 use log_line::runtime_doctor_parse_message_fields;
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 use log_line::{runtime_doctor_chain_event_summary, runtime_doctor_truncate_line};
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 use request_timeline::{
     RuntimeDoctorRequestTimelineBuilder, runtime_doctor_record_request_timeline_event,
     runtime_doctor_set_latest_request_timeline,
 };
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 use route_profile::runtime_doctor_record_route_profile_event;
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 use selection::runtime_doctor_record_selection_summary;
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 fn runtime_doctor_marker_context_summary(
     context: BTreeMap<String, RuntimeDoctorMarkerContextSummary>,
 ) -> Vec<RuntimeDoctorMarkerContextSummary> {
@@ -50,7 +50,7 @@ fn runtime_doctor_marker_context_summary(
     entries
 }
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 fn runtime_doctor_record_parsed_marker(
     summary: &mut RuntimeDoctorSummary,
     request_timelines: &mut BTreeMap<String, RuntimeDoctorRequestTimelineBuilder>,
@@ -83,7 +83,7 @@ fn runtime_doctor_record_parsed_marker(
     );
 }
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 fn increment_field_count(counts: &mut BTreeMap<String, usize>, value: &str) {
     if let Some(count) = counts.get_mut(value) {
         *count = count.saturating_add(1);
@@ -92,7 +92,7 @@ fn increment_field_count(counts: &mut BTreeMap<String, usize>, value: &str) {
     }
 }
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 fn runtime_doctor_count_marker_fields(
     summary: &mut RuntimeDoctorSummary,
     context: &mut BTreeMap<String, RuntimeDoctorMarkerContextSummary>,
@@ -190,7 +190,7 @@ pub fn read_runtime_log_tail(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     Ok(buffer)
 }
 
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 pub fn summarize_runtime_log_tail(tail: &[u8]) -> RuntimeDoctorSummary {
     let text = String::from_utf8_lossy(tail);
     let mut summary = RuntimeDoctorSummary::default();
@@ -225,7 +225,7 @@ pub fn summarize_runtime_log_tail(tail: &[u8]) -> RuntimeDoctorSummary {
     summary
 }
 
-#[cfg(all(test, feature = "runtime-log-mojo"))]
+#[cfg(all(test, feature = "runtime-log"))]
 #[path = "../tests/src/parsing.rs"]
 mod tests;
 

@@ -53,7 +53,7 @@ pub(super) fn runtime_doctor_record_selection_summary(
     });
 }
 
-#[cfg(all(test, feature = "runtime-log-mojo"))]
+#[cfg(all(test, feature = "runtime-log"))]
 mod expected_marker_buckets {
     use super::*;
 

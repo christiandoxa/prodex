@@ -14,7 +14,7 @@ pub fn runtime_doctor_route_kind_label(route_kind: RuntimeDoctorRouteKind) -> &'
     }
 }
 
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 pub(super) fn runtime_doctor_route_health_key(
     profile_name: &str,
     route_kind: RuntimeDoctorRouteKind,
@@ -25,7 +25,7 @@ pub(super) fn runtime_doctor_route_health_key(
     )
 }
 
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 pub(super) fn runtime_doctor_route_bad_pairing_key(
     profile_name: &str,
     route_kind: RuntimeDoctorRouteKind,
@@ -36,7 +36,7 @@ pub(super) fn runtime_doctor_route_bad_pairing_key(
     )
 }
 
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 pub(super) fn runtime_doctor_route_performance_key(
     profile_name: &str,
     route_kind: RuntimeDoctorRouteKind,
@@ -47,7 +47,7 @@ pub(super) fn runtime_doctor_route_performance_key(
     )
 }
 
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 pub(super) fn runtime_doctor_route_circuit_key(
     profile_name: &str,
     route_kind: RuntimeDoctorRouteKind,
@@ -58,7 +58,7 @@ pub(super) fn runtime_doctor_route_circuit_key(
     )
 }
 
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 pub(super) fn runtime_doctor_transport_backoff_key(
     profile_name: &str,
     route_kind: RuntimeDoctorRouteKind,

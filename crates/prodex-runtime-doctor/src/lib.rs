@@ -12,7 +12,7 @@ pub mod types;
 pub use log_fields::runtime_proxy_log_fields;
 pub use markers::RUNTIME_DOCTOR_FACETS;
 pub use parsing::read_runtime_log_tail;
-#[cfg(feature = "runtime-log-mojo")]
+#[cfg(feature = "runtime-log")]
 pub use parsing::summarize_runtime_log_tail;
 pub use render::{
     runtime_doctor_fields_for_summary, runtime_doctor_json_value,
@@ -35,7 +35,7 @@ pub use state_summary::{
     runtime_doctor_runtime_broker_mismatch_reason, runtime_doctor_usage_snapshot_from_runtime,
     runtime_doctor_usage_snapshots_from_runtime,
 };
-#[cfg(feature = "state-summary-mojo")]
+#[cfg(feature = "state-summary")]
 pub use state_summary::{runtime_doctor_profile_summaries, runtime_doctor_route_circuit_state};
 pub use suggestions::{
     RuntimeDoctorPolicySettingSuggestion, RuntimeDoctorPolicySuggestion,

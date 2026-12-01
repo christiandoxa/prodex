@@ -11,14 +11,12 @@ name = "prodex_runtime_doctor"
 path = "src/lib.rs"
 
 [features]
-default = ["runtime-log-mojo", "state-summary-mojo"]
-mojo = ["runtime-log-mojo", "runtime_proxy_crate/mojo", "state-summary-mojo"]
-runtime-log-mojo = []
-state-summary-mojo = ["runtime-log-mojo"]
+default = ["runtime-log", "state-summary"]
+runtime-log = []
+state-summary = ["runtime-log"]
 
 [dependencies]
 anyhow = { workspace = true }
-prodex_mojo_core = { workspace = true, features = ["mojo-rich"] }
 prodex_quota = { workspace = true }
 prodex_runtime_state = { workspace = true }
 runtime_proxy_crate = { workspace = true }

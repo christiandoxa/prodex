@@ -43,7 +43,7 @@ pub fn runtime_doctor_policy_suggestion_lines(
     lines
 }
 
-#[cfg(all(test, feature = "runtime-log-mojo"))]
+#[cfg(all(test, feature = "runtime-log"))]
 #[path = "../tests/src/suggestions.rs"]
 mod tests;
 

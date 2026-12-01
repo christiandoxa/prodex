@@ -6,7 +6,7 @@ use crate::log_fields::{
     runtime_doctor_string_field, runtime_proxy_log_fields,
 };
 use crate::parsing::RuntimeDoctorParsedLogLine;
-#[cfg(all(test, feature = "runtime-log-mojo"))]
+#[cfg(all(test, feature = "runtime-log"))]
 use crate::summarize_runtime_log_tail;
 use runtime_proxy_crate::{
     SMART_CONTEXT_SELF_CHECK_PASSTHROUGH, runtime_proxy_redact_log_field_value,
