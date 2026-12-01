@@ -36,8 +36,8 @@ pub use replay_item::{
 };
 
 use super::{
-    MojoError, MojoIssue, RICH_ABI_VERSION, RichStringView, ensure_rich_abi,
-    mojo_mut_pointer_address, mojo_pointer_address, view,
+    MojoError, MojoIssue, RichStringView, ensure_rich_abi, mojo_mut_pointer_address,
+    mojo_pointer_address, view,
 };
 use crate::json::{JsonKernel, JsonNode, transform_json_with_scratch};
 use crate::json_scan::output::JsonOutput;

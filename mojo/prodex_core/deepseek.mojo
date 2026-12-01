@@ -35,7 +35,6 @@ from json_view import (
     deepseek_json_value_end,
 )
 
-comptime PRODEX_RICH_ABI_VERSION: Int64 = 6
 comptime DEEPSEEK_KERNEL_MAX_BYTES: Int64 = 4_194_304
 comptime DEEPSEEK_KERNEL_ABI_VERSION: Int64 = 6
 comptime DEEPSEEK_KERNEL_STATUS_OK: Int64 = 0
@@ -355,11 +354,6 @@ def deepseek_user_id_plan(view: ProdexRichStringView) -> Array[Int64, 3]:
 
 # Request-policy operation ids are intentionally separate from JSON-shaping ids.
 # The policy ABI returns decisions and byte ranges into caller-owned JSON.
-comptime DEEPSEEK_POLICY_REASONING_SHAPE: Int64 = 3
-comptime DEEPSEEK_POLICY_PRIMITIVE_CORE: Int64 = 5
-comptime DEEPSEEK_POLICY_TOP_LOGPROBS: Int64 = 6
-comptime DEEPSEEK_POLICY_STOP: Int64 = 7
-comptime DEEPSEEK_POLICY_RESPONSES_REQUEST_PARAMS: Int64 = 12
 
 
 def deepseek_policy_set(
@@ -685,44 +679,6 @@ def deepseek_responses_request_params_plan(
     if output[unsafe_offset=0] != 0:
         output[unsafe_offset=0] += 9
     return True
-
-
-def deepseek_request_policy_v1(
-    abi_version: Int64,
-    operation: Int64,
-    input_address: UInt,
-    input_length: Int64,
-    flag: Int64,
-    scalar: Int64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != PRODEX_RICH_ABI_VERSION:
-        return DEEPSEEK_KERNEL_STATUS_ABI
-    if input_length < 0 or input_length > DEEPSEEK_KERNEL_MAX_BYTES or output_address == 0:
-        return DEEPSEEK_KERNEL_STATUS_INVALID
-    if input_length > 0 and input_address == 0:
-        return DEEPSEEK_KERNEL_STATUS_INVALID
-    if flag < 0 or flag > 1 or scalar < 0:
-        return DEEPSEEK_KERNEL_STATUS_INVALID
-    var output = Pointer[mut=True, Int64, MutUntrackedOrigin](unsafe_from_address=Int(output_address))
-    deepseek_policy_set(output, 0)
-    var view = ProdexRichStringView(input_address, UInt(input_length))
-    if not rich_view_valid(view, DEEPSEEK_KERNEL_MAX_BYTES):
-        return DEEPSEEK_KERNEL_STATUS_UTF8
-    var ok = False
-    if operation == DEEPSEEK_POLICY_REASONING_SHAPE:
-        ok = deepseek_reasoning_shape_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_PRIMITIVE_CORE:
-        ok = deepseek_primitive_core_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_TOP_LOGPROBS:
-        ok = deepseek_top_logprobs_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_STOP:
-        ok = deepseek_stop_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_RESPONSES_REQUEST_PARAMS:
-        ok = deepseek_responses_request_params_plan(view, output)
-    else:
-        return DEEPSEEK_KERNEL_STATUS_INVALID
-    return DEEPSEEK_KERNEL_STATUS_OK if ok else DEEPSEEK_KERNEL_STATUS_INVALID
 
 
 def deepseek_write_operation(

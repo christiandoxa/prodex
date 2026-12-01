@@ -290,6 +290,141 @@ pub(super) fn has_json_guidance(input: &str) -> Result<bool, MojoError> {
     Ok(false)
 }
 
+fn numeric_token(value: &str) -> bool {
+    value
+        .as_bytes()
+        .first()
+        .is_some_and(|byte| *byte == b'-' || byte.is_ascii_digit())
+}
+
+fn primitive_core(root: &str) -> i64 {
+    let [
+        temperature,
+        top_p,
+        max_output,
+        max_tokens,
+        max_completion,
+        logprobs,
+    ] = last_members(
+        root,
+        [
+            "temperature",
+            "top_p",
+            "max_output_tokens",
+            "max_tokens",
+            "max_completion_tokens",
+            "logprobs",
+        ],
+    );
+    if temperature.is_some_and(|value| !numeric_token(value)) {
+        return 1;
+    }
+    if top_p.is_some_and(|value| !numeric_token(value)) {
+        return 2;
+    }
+    for (tag, value) in [(3, max_output), (4, max_tokens), (5, max_completion)] {
+        if value.is_some_and(|value| !positive_integer(value)) {
+            return tag;
+        }
+    }
+    if logprobs.is_some_and(|value| !matches!(value, "true" | "false")) {
+        return 6;
+    }
+    0
+}
+
+fn top_logprobs(root: &str) -> i64 {
+    let [top, logprobs] = last_members(root, ["top_logprobs", "logprobs"]);
+    let Some(top) = top else {
+        return 0;
+    };
+    let mut value = 0;
+    for digit in top.bytes() {
+        if !digit.is_ascii_digit() {
+            return 1;
+        }
+        value = value * 10 + u32::from(digit - b'0');
+        if value > 20 {
+            return 2;
+        }
+    }
+    if logprobs == Some("true") { 0 } else { 3 }
+}
+
+fn stop_shape(root: &str) -> Result<i64, MojoError> {
+    let [stop, snake_case, camel_case] =
+        last_members(root, ["stop", "stop_sequences", "stopSequences"]);
+    let Some(stop) = stop.or(snake_case).or(camel_case) else {
+        return Ok(0);
+    };
+    if stop.starts_with('"') {
+        return Ok(0);
+    }
+    if !stop.starts_with('[') {
+        return Ok(1);
+    }
+    let mut count = 0;
+    let mut invalid_type = false;
+    for entry in array_entries(stop, 0)? {
+        count += 1;
+        invalid_type |= string_body(entry?).is_none();
+    }
+    Ok(if count > 16 {
+        2
+    } else if invalid_type {
+        3
+    } else {
+        0
+    })
+}
+
+fn request_params(root: &str) -> Result<i64, MojoError> {
+    let primitive = primitive_core(root);
+    if primitive != 0 {
+        return Ok(primitive);
+    }
+    let top = top_logprobs(root);
+    if top != 0 {
+        return Ok(top + 6);
+    }
+    let stop = stop_shape(root)?;
+    Ok(if stop == 0 { 0 } else { stop + 9 })
+}
+
+fn reasoning_shape(root: &str) -> Result<ShapeIssue<'_>, MojoError> {
+    let [reasoning, top_effort] = last_members(root, ["reasoning", "reasoning_effort"]);
+    if let Some(reasoning) = reasoning {
+        if !reasoning.starts_with('{') {
+            return Ok(tag_only(1));
+        }
+        if let Some(other) = first_other_key(reasoning, "effort")? {
+            return Ok((2, Some(other)));
+        }
+        if let Some(effort) = last_member(reasoning, "effort") {
+            return Ok(if effort.starts_with('"') {
+                (10, Some(effort))
+            } else {
+                tag_only(3)
+            });
+        }
+    }
+    Ok(match top_effort {
+        Some(effort) if effort.starts_with('"') => (10, Some(effort)),
+        Some(_) => tag_only(4),
+        None => tag_only(0),
+    })
+}
+
+pub(super) fn reasoning_plan(input: &str) -> Result<DeepSeekRequestPolicyPlan, MojoError> {
+    let span = root_value_span(input.as_bytes()).ok_or(MojoError::InvalidInput)?;
+    let issue = if span.end == input.len() && input[span.start..].starts_with('{') {
+        reasoning_shape(&input[span])?
+    } else {
+        tag_only(0)
+    };
+    Ok(plan_from_issue(input, issue))
+}
+
 pub(super) fn plan(
     operation: DeepSeekRequestPolicyOperation,
     input: &str,
@@ -311,19 +446,27 @@ pub(super) fn plan(
             ToolChoice => request_tools::tool_choice(root),
             ToolsShape => request_tools::tools_shape(root, flag)?,
             SimpleRequest => tag_only(i64::from(!simple_request::eligible(root, flag))),
+            PrimitiveCore => tag_only(primitive_core(root)),
+            TopLogprobs => tag_only(top_logprobs(root)),
+            Stop => tag_only(stop_shape(root)?),
+            ResponsesRequestParams => tag_only(request_params(root)?),
             _ => return Err(MojoError::InvalidInput),
         }
     };
+    Ok(plan_from_issue(input, (tag, detail)))
+}
+
+fn plan_from_issue(input: &str, (tag, detail): ShapeIssue<'_>) -> DeepSeekRequestPolicyPlan {
     // A detail is always an original key or string token borrowed from the input.
     let (detail_start, detail_end) = detail.map_or((None, None), |detail| {
         let start = detail.as_ptr() as usize - input.as_ptr() as usize;
         (Some(start), Some(start + detail.len()))
     });
-    Ok(DeepSeekRequestPolicyPlan {
+    DeepSeekRequestPolicyPlan {
         tag,
         detail_start,
         detail_end,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -455,5 +598,70 @@ mod tests {
                 tag
             );
         }
+    }
+
+    #[test]
+    fn scalar_plans_keep_lexical_overflow_and_stop_count_precedence() {
+        use DeepSeekRequestPolicyOperation::{
+            PrimitiveCore, ResponsesRequestParams, Stop, TopLogprobs,
+        };
+        let raw = r#"{"top_logprobs":21.3,"logprobs":true,"temperature":-fixture}"#;
+        assert_eq!(
+            deepseek_request_policy(PrimitiveCore, raw, false, 0)
+                .unwrap()
+                .tag,
+            0
+        );
+        assert_eq!(
+            deepseek_request_policy(TopLogprobs, raw, false, 0)
+                .unwrap()
+                .tag,
+            2
+        );
+        assert_eq!(
+            deepseek_request_policy(ResponsesRequestParams, raw, false, 0)
+                .unwrap()
+                .tag,
+            8
+        );
+
+        let raw = format!(
+            r#"{{"stop":[null{}],"stop_sequences":["ignored"]}}"#,
+            r#","x""#.repeat(16)
+        );
+        assert_eq!(
+            deepseek_request_policy(Stop, &raw, false, 0).unwrap().tag,
+            2
+        );
+        assert_eq!(
+            deepseek_request_policy(ResponsesRequestParams, &raw, false, 0)
+                .unwrap()
+                .tag,
+            11
+        );
+    }
+
+    #[test]
+    fn reasoning_shape_keeps_raw_first_rejection_and_valid_fragment_fallback() {
+        use DeepSeekRequestPolicyOperation::ReasoningShape;
+        let raw = r#" {"reasoning":{"effort":null,"other\u0031":true},"reasoning_effort":"high"}"#;
+        let plan = deepseek_request_policy(ReasoningShape, raw, false, 0).unwrap();
+        assert_eq!(plan.tag, 2);
+        assert_eq!(
+            &raw[plan.detail_start.unwrap()..plan.detail_end.unwrap()],
+            r#""other\u0031""#
+        );
+        assert_eq!(
+            deepseek_request_policy(ReasoningShape, "[] ", false, 0)
+                .unwrap()
+                .tag,
+            0
+        );
+        assert_eq!(
+            deepseek_request_policy(ReasoningShape, "{\"reasoning\":false} ", false, 0)
+                .unwrap()
+                .tag,
+            0
+        );
     }
 }
