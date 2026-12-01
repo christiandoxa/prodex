@@ -26,8 +26,8 @@ host's existing profiles are not mounted automatically. The `gateway` subcommand
 is the lean CLI gateway; it does not restore the retired enterprise service,
 admin API, database migrations, or control-plane capabilities.
 
-The builder uses Rust 1.100.0, Python 3.15.2, uv 0.13.9, and Mojo 1.2.0 on Debian
-13 (trixie). The runtime uses the same Debian stable release with exact package
+The builder uses the Rust, Python, uv, and Mojo versions pinned in the
+`Dockerfile` on Debian 13 (trixie). The runtime uses the same Debian stable release with exact package
 versions, and container bases are pinned by digest. The build includes the
 vendored Cargo patch and Mojo sources and requires compiled Mojo kernels.
 `CARGO_BUILD_JOBS` defaults to four; set `docker build --build-arg
