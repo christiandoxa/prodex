@@ -9,16 +9,13 @@ mod mojo;
 pub use log_summary::runtime_doctor_finalize_log_summary;
 
 pub fn runtime_doctor_top_facet(summary: &RuntimeDoctorSummary, facet: &str) -> Option<String> {
-    let counts = summary.facet_counts.get(facet)?;
-    let selection = prodex_mojo_core::rich::runtime_doctor_top_facet_selection(
-        counts.iter().map(|(value, count)| (value.as_str(), *count)),
-    )
-    .expect("Mojo runtime-doctor facet reducer returned invalid output")?;
-    let (value, count) = counts
+    const MAX_VALUE_BYTES: usize = 4 * 1024 * 1024;
+    let (value, count) = summary
+        .facet_counts
+        .get(facet)?
         .iter()
-        .nth(selection.index)
-        .expect("Mojo runtime-doctor facet index is in range");
-    debug_assert_eq!(*count, selection.count);
+        .filter(|(value, _)| value.len() <= MAX_VALUE_BYTES)
+        .max_by_key(|&(value, count)| (*count, value))?;
     Some(format!("{value} ({count})"))
 }
 

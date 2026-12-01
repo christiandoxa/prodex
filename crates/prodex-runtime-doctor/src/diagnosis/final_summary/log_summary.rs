@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::str::FromStr;
 
 use crate::RuntimeDoctorSummary;
 
@@ -34,46 +35,58 @@ fn runtime_doctor_failure_class_counts(
     .collect()
 }
 
+fn first_log_metric<T: FromStr>(
+    summary: &RuntimeDoctorSummary,
+    field: &str,
+    markers: &[&str],
+) -> Option<T> {
+    markers.iter().find_map(|&marker| {
+        runtime_doctor_marker_last_field(summary, marker, field)?
+            .parse()
+            .ok()
+    })
+}
+
 pub fn runtime_doctor_finalize_log_summary(summary: &mut RuntimeDoctorSummary) {
-    // Rust only locates borrowed log fields. Mojo parses each decimal value
-    // and selects the first valid source in every priority-ordered group.
-    let metric_fields = [
-        runtime_doctor_marker_last_field(summary, "state_save_queue_backpressure", "backlog"),
-        runtime_doctor_marker_last_field(summary, "state_save_queued", "backlog"),
-        runtime_doctor_marker_last_field(summary, "state_save_ok", "lag_ms"),
-        runtime_doctor_marker_last_field(summary, "state_save_skipped", "lag_ms"),
-        runtime_doctor_marker_last_field(summary, "state_save_error", "lag_ms"),
-        runtime_doctor_marker_last_field(
-            summary,
+    summary.state_save_queue_backlog = first_log_metric(
+        summary,
+        "backlog",
+        &["state_save_queue_backpressure", "state_save_queued"],
+    );
+    summary.state_save_lag_ms = first_log_metric(
+        summary,
+        "lag_ms",
+        &["state_save_ok", "state_save_skipped", "state_save_error"],
+    );
+    summary.continuation_journal_save_backlog = first_log_metric(
+        summary,
+        "backlog",
+        &[
             "continuation_journal_queue_backpressure",
-            "backlog",
-        ),
-        runtime_doctor_marker_last_field(summary, "continuation_journal_save_queued", "backlog"),
-        runtime_doctor_marker_last_field(summary, "continuation_journal_save_ok", "lag_ms"),
-        runtime_doctor_marker_last_field(summary, "continuation_journal_save_error", "lag_ms"),
-        runtime_doctor_marker_last_field(summary, "profile_probe_refresh_backpressure", "backlog"),
-        runtime_doctor_marker_last_field(summary, "profile_probe_refresh_queued", "backlog"),
-        runtime_doctor_marker_last_field(summary, "profile_probe_refresh_ok", "lag_ms"),
-        runtime_doctor_marker_last_field(summary, "profile_probe_refresh_error", "lag_ms"),
-    ];
-    let [
-        state_backlog,
-        state_lag,
-        journal_backlog,
-        journal_lag,
-        probe_backlog,
-        probe_lag,
-    ] = prodex_mojo_core::rich::runtime_doctor_log_metric_plan(metric_fields)
-        .expect("Mojo runtime-doctor log metric plan returned invalid output");
-    summary.state_save_queue_backlog =
-        state_backlog.map(|value| usize::try_from(value).expect("Mojo validated host usize range"));
-    summary.state_save_lag_ms = state_lag;
-    summary.continuation_journal_save_backlog = journal_backlog
-        .map(|value| usize::try_from(value).expect("Mojo validated host usize range"));
-    summary.continuation_journal_save_lag_ms = journal_lag;
-    summary.profile_probe_refresh_backlog =
-        probe_backlog.map(|value| usize::try_from(value).expect("Mojo validated host usize range"));
-    summary.profile_probe_refresh_lag_ms = probe_lag;
+            "continuation_journal_save_queued",
+        ],
+    );
+    summary.continuation_journal_save_lag_ms = first_log_metric(
+        summary,
+        "lag_ms",
+        &[
+            "continuation_journal_save_ok",
+            "continuation_journal_save_error",
+        ],
+    );
+    summary.profile_probe_refresh_backlog = first_log_metric(
+        summary,
+        "backlog",
+        &[
+            "profile_probe_refresh_backpressure",
+            "profile_probe_refresh_queued",
+        ],
+    );
+    summary.profile_probe_refresh_lag_ms = first_log_metric(
+        summary,
+        "lag_ms",
+        &["profile_probe_refresh_ok", "profile_probe_refresh_error"],
+    );
     let selection_counts = runtime_doctor_marker_summary_counts(summary);
     summary.selection_summary.picked = selection_counts.selection_picked;
     summary.selection_summary.kept = selection_counts.selection_kept;
@@ -112,7 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn final_log_summary_mojo_decodes_and_selects_metric_sources() {
+    fn final_log_summary_decodes_and_selects_metric_sources() {
         let mut summary = RuntimeDoctorSummary::default();
         marker_field(
             &mut summary,
@@ -169,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn final_log_summary_mojo_keeps_missing_numeric_fields_absent() {
+    fn final_log_summary_keeps_missing_numeric_fields_absent() {
         let mut summary = RuntimeDoctorSummary::default();
         runtime_doctor_finalize_log_summary(&mut summary);
         assert_eq!(summary.state_save_queue_backlog, None);

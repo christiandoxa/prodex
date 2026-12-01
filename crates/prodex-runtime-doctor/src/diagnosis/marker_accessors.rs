@@ -40,10 +40,8 @@ pub(super) fn runtime_doctor_marker_last_usize_field(
     marker: impl AsRef<str>,
     field: &str,
 ) -> Option<usize> {
-    prodex_mojo_core::rich::runtime_doctor_unsigned_field(runtime_doctor_marker_last_field(
-        summary, marker, field,
-    ))
-    .expect("Mojo runtime-doctor numeric marker field returned invalid output")
+    let fields = summary.marker_last_fields.get(marker.as_ref())?;
+    crate::log_fields::runtime_doctor_parse_usize_field(fields, field)
 }
 
 pub(super) fn runtime_doctor_marker_scope(
@@ -71,7 +69,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn numeric_marker_value_is_parsed_only_by_mojo() {
+    fn numeric_marker_values_preserve_unsigned_decimal_rules() {
         let mut summary = RuntimeDoctorSummary::default();
         assert_eq!(
             runtime_doctor_marker_last_usize_field(&summary, "queued", "backlog"),

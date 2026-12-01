@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 #[test]
-fn runtime_doctor_top_facet_uses_mojo_count_and_lexical_tie_at_caller_boundary() {
+fn runtime_doctor_top_facet_preserves_count_and_lexical_ties() {
     let summary = RuntimeDoctorSummary {
         facet_counts: BTreeMap::from([(
             "reason".to_string(),
@@ -35,6 +35,24 @@ fn runtime_doctor_top_facet_uses_mojo_count_and_lexical_tie_at_caller_boundary()
         crate::diagnosis::runtime_doctor_top_facet(&tie, "reason").as_deref(),
         Some("é (2)")
     );
+}
+
+#[test]
+fn runtime_doctor_top_facet_retains_the_display_value_bound() {
+    let summary = RuntimeDoctorSummary {
+        facet_counts: BTreeMap::from([(
+            "reason".to_string(),
+            BTreeMap::from([
+                ("a".repeat(4 * 1024 * 1024), 2),
+                ("b".repeat(4 * 1024 * 1024 + 1), 3),
+                ("normal".to_string(), 1),
+            ]),
+        )]),
+        ..RuntimeDoctorSummary::default()
+    };
+    let top = crate::diagnosis::runtime_doctor_top_facet(&summary, "reason").unwrap();
+    assert_eq!(top.len(), 4 * 1024 * 1024 + " (2)".len());
+    assert!(top.ends_with(" (2)"));
 }
 
 #[test]

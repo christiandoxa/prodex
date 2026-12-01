@@ -211,11 +211,6 @@ pub use runtime_doctor_marker::*;
 #[path = "rich/runtime_doctor_selection_record.rs"]
 mod runtime_doctor_selection_record;
 pub use runtime_doctor_selection_record::*;
-#[path = "rich/runtime_doctor_log_metrics.rs"]
-mod runtime_doctor_log_metrics;
-pub use runtime_doctor_log_metrics::{
-    runtime_doctor_log_metric_plan, runtime_doctor_unsigned_field,
-};
 #[path = "rich/runtime_doctor_marker_aggregation.rs"]
 mod runtime_doctor_marker_aggregation;
 pub use runtime_doctor_marker_aggregation::*;
@@ -225,9 +220,6 @@ pub use runtime_doctor_bindings::*;
 #[path = "rich/runtime_doctor_render.rs"]
 mod runtime_doctor_render;
 pub use runtime_doctor_render::*;
-#[path = "rich/runtime_doctor_facet.rs"]
-mod runtime_doctor_facet;
-pub use runtime_doctor_facet::*;
 
 #[path = "rich/runtime_doctor_binding_display.rs"]
 mod runtime_doctor_binding_display;
