@@ -1,9 +1,5 @@
 use std::fmt::Display;
 
-fn display_usize(value: usize) -> u64 {
-    u64::try_from(value).expect("display count fits u64")
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct InfoLoadSummaryDisplay {
     pub log_count: usize,
@@ -104,13 +100,19 @@ where
         .take(max_visible_processes)
         .map(|process| process.to_string())
         .collect::<Vec<_>>();
-    prodex_mojo_core::info_render::format_process_summary(
-        total_count,
-        runtime_count,
-        max_visible_processes,
-        &processes,
-    )
-    .expect("Mojo info process-summary renderer returned invalid output")
+    if total_count == 0 {
+        return "No".to_string();
+    }
+
+    let process_list = processes.join(", ");
+    let remaining = total_count.saturating_sub(max_visible_processes);
+    let extra = if remaining > 0 {
+        format!(" (+{remaining} more)")
+    } else {
+        String::new()
+    };
+
+    format!("Yes ({total_count} total, {runtime_count} runtime; processes: {process_list}{extra})")
 }
 
 pub fn format_info_load_summary_display(
@@ -118,16 +120,38 @@ pub fn format_info_load_summary_display(
     runtime_process_count: usize,
     recent_load_window_seconds: i64,
 ) -> String {
-    prodex_mojo_core::info_render::format_load_summary(
-        summary.log_count,
-        summary.active_inflight_units,
+    if runtime_process_count == 0 {
+        return "No active prodex runtime detected".to_string();
+    }
+    if summary.log_count == 0 {
+        return "Runtime process detected, but no matching runtime log was found".to_string();
+    }
+    if summary.recent_selection_events == 0 {
+        return format!(
+            "{} active runtime log(s); no selection activity observed in the sampled window; inflight units {}",
+            summary.log_count, summary.active_inflight_units
+        );
+    }
+    if summary.recent_selection_events == 1 {
+        return format!(
+            "1 selection event observed in the sampled window; inflight units {}; {} active runtime log(s)",
+            summary.active_inflight_units, summary.log_count
+        );
+    }
+
+    let activity_span = summary
+        .recent_first_timestamp
+        .zip(summary.recent_last_timestamp)
+        .map(|(start, end)| format_relative_duration(end.saturating_sub(start)))
+        .unwrap_or_else(|| format!("{}m", recent_load_window_seconds.div_euclid(60)));
+
+    format!(
+        "{} selection event(s) over {}; inflight units {}; {} active runtime log(s)",
         summary.recent_selection_events,
-        summary.recent_first_timestamp,
-        summary.recent_last_timestamp,
-        runtime_process_count,
-        recent_load_window_seconds,
+        activity_span,
+        summary.active_inflight_units,
+        summary.log_count
     )
-    .expect("Mojo info load-summary renderer returned invalid output")
 }
 
 pub fn format_info_quota_data_summary_display(
@@ -136,13 +160,13 @@ pub fn format_info_quota_data_summary_display(
     snapshot_profiles: usize,
     unavailable_profiles: usize,
 ) -> String {
-    prodex_mojo_core::info_render::format_quota_data_summary([
-        display_usize(quota_compatible_profiles),
-        display_usize(live_profiles),
-        display_usize(snapshot_profiles),
-        display_usize(unavailable_profiles),
-    ])
-    .expect("Mojo info quota-data renderer returned invalid output")
+    if quota_compatible_profiles == 0 {
+        return "No quota-compatible profiles".to_string();
+    }
+
+    format!(
+        "{quota_compatible_profiles} quota-compatible profile(s): live={live_profiles}, snapshot={snapshot_profiles}, unavailable={unavailable_profiles}"
+    )
 }
 
 pub fn format_info_token_usage_summary_display<'a>(
@@ -151,83 +175,95 @@ pub fn format_info_token_usage_summary_display<'a>(
     total: TokenUsageCounts,
     by_profile: impl IntoIterator<Item = TokenUsageProfileDisplay<'a>>,
 ) -> String {
-    let profiles = by_profile
+    let by_profile = by_profile.into_iter().take(4).collect::<Vec<_>>();
+    if event_count == 0 {
+        return format!("No token_usage events found in {log_count} recent runtime log(s)");
+    }
+
+    let top_profiles = by_profile
         .into_iter()
-        .take(4)
-        .map(
-            |entry| prodex_mojo_core::info_render::InfoTokenUsageProfile {
-                profile: entry.profile,
-                input_tokens: entry.total.input_tokens,
-                cached_input_tokens: entry.total.cached_input_tokens,
-                output_tokens: entry.total.output_tokens,
-                reasoning_tokens: entry.total.reasoning_tokens,
-            },
-        )
-        .collect::<Vec<_>>();
-    prodex_mojo_core::info_render::format_token_usage_summary(
+        .map(|entry| {
+            format!(
+                "{}:{} in/{} cached/{} out/{} reasoning",
+                entry.profile,
+                entry.total.input_tokens,
+                entry.total.cached_input_tokens,
+                entry.total.output_tokens,
+                entry.total.reasoning_tokens
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    let suffix = if top_profiles.is_empty() {
+        String::new()
+    } else {
+        format!("; by profile: {top_profiles}")
+    };
+
+    format!(
+        "{} event(s), logs={}: input={}, cached_input={}, output={}, reasoning={}{}",
         event_count,
         log_count,
-        [
-            total.input_tokens,
-            total.cached_input_tokens,
-            total.output_tokens,
-            total.reasoning_tokens,
-        ],
-        &profiles,
+        total.input_tokens,
+        total.cached_input_tokens,
+        total.output_tokens,
+        total.reasoning_tokens,
+        suffix
     )
-    .expect("Mojo info token-usage renderer returned invalid output")
 }
 
 pub fn format_runtime_policy_summary_display(path: Option<&str>, version: Option<u32>) -> String {
-    prodex_mojo_core::info_render::format_runtime_policy_summary(path, version)
-        .expect("Mojo runtime-policy summary renderer returned invalid output")
+    path.filter(|path| !path.is_empty())
+        .zip(version)
+        .map(|(path, version)| format!("{path} (v{version})"))
+        .unwrap_or_else(|| "disabled".to_string())
 }
 
 pub fn format_runtime_logs_summary_display(directory: &str, format: &str) -> String {
-    prodex_mojo_core::info_render::format_runtime_logs_summary(directory, format)
-        .expect("Mojo runtime-log summary renderer returned invalid output")
+    format!("{directory} ({format})")
 }
 
 pub fn format_runtime_tuning_workers_display(snapshot: RuntimeTuningWorkersDisplay) -> String {
-    prodex_mojo_core::info_render::format_runtime_tuning_workers([
-        display_usize(snapshot.worker_count),
-        display_usize(snapshot.long_lived_worker_count),
-        display_usize(snapshot.async_worker_count),
-        display_usize(snapshot.probe_refresh_worker_count),
-        display_usize(snapshot.active_request_limit),
-        display_usize(snapshot.long_lived_queue_capacity),
-        display_usize(snapshot.lane_responses),
-        display_usize(snapshot.lane_compact),
-        display_usize(snapshot.lane_websocket),
-        display_usize(snapshot.lane_standard),
-        display_usize(snapshot.websocket_connect_worker_count),
-        display_usize(snapshot.websocket_connect_queue_capacity),
-        display_usize(snapshot.websocket_connect_overflow_capacity),
-        display_usize(snapshot.websocket_dns_worker_count),
-        display_usize(snapshot.websocket_dns_queue_capacity),
-        display_usize(snapshot.websocket_dns_overflow_capacity),
-    ])
-    .expect("Mojo runtime-tuning worker renderer returned invalid output")
+    format!(
+        "workers proxy={}, long-lived={}, async={}, probe-refresh={}; active={}, queue={}; lanes responses={}, compact={}, websocket={}, standard={}; ws-connect workers={}, queue={}, overflow={}; ws-dns workers={}, queue={}, overflow={}",
+        snapshot.worker_count,
+        snapshot.long_lived_worker_count,
+        snapshot.async_worker_count,
+        snapshot.probe_refresh_worker_count,
+        snapshot.active_request_limit,
+        snapshot.long_lived_queue_capacity,
+        snapshot.lane_responses,
+        snapshot.lane_compact,
+        snapshot.lane_websocket,
+        snapshot.lane_standard,
+        snapshot.websocket_connect_worker_count,
+        snapshot.websocket_connect_queue_capacity,
+        snapshot.websocket_connect_overflow_capacity,
+        snapshot.websocket_dns_worker_count,
+        snapshot.websocket_dns_queue_capacity,
+        snapshot.websocket_dns_overflow_capacity
+    )
 }
 
 pub fn format_runtime_tuning_budgets_display(snapshot: RuntimeTuningBudgetsDisplay) -> String {
-    prodex_mojo_core::info_render::format_runtime_tuning_budgets([
-        display_usize(snapshot.precommit_attempt_limit),
+    format!(
+        "precommit={}x/{}ms, pressure-precommit={}x/{}ms, continuation={}x/{}ms; admission={}ms, pressure-admission={}ms, long-lived={}ms, pressure-long-lived={}ms",
+        snapshot.precommit_attempt_limit,
         snapshot.precommit_budget_ms,
-        display_usize(snapshot.pressure_precommit_attempt_limit),
+        snapshot.pressure_precommit_attempt_limit,
         snapshot.pressure_precommit_budget_ms,
-        display_usize(snapshot.continuation_precommit_attempt_limit),
+        snapshot.continuation_precommit_attempt_limit,
         snapshot.continuation_precommit_budget_ms,
         snapshot.admission_wait_budget_ms,
         snapshot.pressure_admission_wait_budget_ms,
         snapshot.long_lived_queue_wait_budget_ms,
-        snapshot.pressure_long_lived_queue_wait_budget_ms,
-    ])
-    .expect("Mojo runtime-tuning budget renderer returned invalid output")
+        snapshot.pressure_long_lived_queue_wait_budget_ms
+    )
 }
 
 pub fn format_runtime_tuning_transport_display(snapshot: RuntimeTuningTransportDisplay) -> String {
-    prodex_mojo_core::info_render::format_runtime_tuning_transport([
+    format!(
+        "http-connect={}ms, stream-idle={}ms, sse-lookahead={}ms; ws-connect={}ms, ws-progress={}ms, ws-happy={}ms, ws-stale-reuse={}ms; inflight soft/hard={}/{}",
         snapshot.http_connect_timeout_ms,
         snapshot.stream_idle_timeout_ms,
         snapshot.sse_lookahead_timeout_ms,
@@ -235,10 +271,9 @@ pub fn format_runtime_tuning_transport_display(snapshot: RuntimeTuningTransportD
         snapshot.websocket_precommit_progress_timeout_ms,
         snapshot.websocket_happy_eyeballs_delay_ms,
         snapshot.websocket_previous_response_reuse_stale_ms,
-        display_usize(snapshot.profile_inflight_soft_limit),
-        display_usize(snapshot.profile_inflight_hard_limit),
-    ])
-    .expect("Mojo runtime-tuning transport renderer returned invalid output")
+        snapshot.profile_inflight_soft_limit,
+        snapshot.profile_inflight_hard_limit
+    )
 }
 
 pub fn format_info_pool_remaining_display(
@@ -246,12 +281,15 @@ pub fn format_info_pool_remaining_display(
     profiles_with_data: usize,
     earliest_reset_text: Option<&str>,
 ) -> String {
-    prodex_mojo_core::info_render::format_pool_remaining(
-        total_remaining,
-        profiles_with_data,
-        earliest_reset_text,
-    )
-    .expect("Mojo info pool-remaining renderer returned invalid output")
+    if profiles_with_data == 0 {
+        return "Unavailable".to_string();
+    }
+
+    let mut value = format!("{total_remaining}% across {profiles_with_data} profile(s)");
+    if let Some(reset_text) = earliest_reset_text {
+        value.push_str(&format!("; earliest reset {reset_text}"));
+    }
+    value
 }
 
 pub fn format_info_runway_display(
@@ -291,6 +329,30 @@ pub fn format_info_runway_display(
 }
 
 pub fn format_relative_duration(seconds: i64) -> String {
-    prodex_mojo_core::info_render::format_relative_duration(seconds)
-        .expect("Mojo relative-duration renderer returned invalid output")
+    let seconds = seconds.max(0);
+    if seconds == 0 {
+        return "now".to_string();
+    }
+
+    let days = seconds / 86_400;
+    let hours = (seconds % 86_400) / 3_600;
+    let minutes = (seconds % 3_600) / 60;
+
+    if days > 0 {
+        if hours > 0 {
+            format!("{days}d {hours}h")
+        } else {
+            format!("{days}d")
+        }
+    } else if hours > 0 {
+        if minutes > 0 {
+            format!("{hours}h {minutes}m")
+        } else {
+            format!("{hours}h")
+        }
+    } else if minutes > 0 {
+        format!("{minutes}m")
+    } else {
+        "<1m".to_string()
+    }
 }

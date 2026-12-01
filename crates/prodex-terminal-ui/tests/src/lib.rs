@@ -1,6 +1,7 @@
 use super::*;
 
 mod info_runway;
+mod info_summaries;
 
 #[test]
 fn section_headers_expand_to_requested_width() {
