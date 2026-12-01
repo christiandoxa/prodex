@@ -142,25 +142,6 @@ fn model_aware_scheduler_scores_luna_reserve_instead_of_unknown_additional_capac
         .additional_rate_limits
         .push(additional_limit(100, 100, now));
 
-    let regular_usage = selection_usage(now, 20);
-    let candidates = vec![
-        ReadyProfileCandidate {
-            name: "reserve".to_string(),
-            usage: reserve_usage,
-            order_index: 0,
-            preferred: false,
-            provider_priority: 0,
-            quota_source: RuntimeQuotaSource::LiveProbe,
-        },
-        ReadyProfileCandidate {
-            name: "regular".to_string(),
-            usage: regular_usage,
-            order_index: 1,
-            preferred: false,
-            provider_priority: 0,
-            quota_source: RuntimeQuotaSource::LiveProbe,
-        },
-    ];
     let entries = [
         SelectionEntry {
             name: "reserve",
@@ -174,17 +155,39 @@ fn model_aware_scheduler_scores_luna_reserve_instead_of_unknown_additional_capac
         },
     ];
 
-    let model_aware = schedule_ready_profile_candidates_with_view_for_model(
-        candidates,
-        SelectionView { entries: &entries },
-        None,
-        Some("gpt-5.6-luna"),
-    );
-
-    assert_eq!(
-        model_aware.first().map(|candidate| candidate.name.as_str()),
-        Some("regular")
-    );
+    for (reserve_used, expected) in [(90, "regular"), (10, "reserve")] {
+        let mut reserve_usage = reserve_usage.clone();
+        let limits = &mut reserve_usage.additional_rate_limits[0].rate_limit;
+        limits.primary_window.as_mut().unwrap().used_percent = Some(reserve_used);
+        limits.secondary_window.as_mut().unwrap().used_percent = Some(reserve_used);
+        let reports = [
+            ("reserve", reserve_usage),
+            ("regular", selection_usage(now, 20)),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(order_index, (name, usage))| RunProfileProbeReport {
+            name: name.to_string(),
+            order_index,
+            auth: AuthSummary {
+                label: "chatgpt".to_string(),
+                quota_compatible: true,
+            },
+            result: Ok(usage),
+        })
+        .collect::<Vec<_>>();
+        let ranked = ready_profile_candidates_with_view_for_model(
+            &reports,
+            false,
+            None,
+            SelectionView { entries: &entries },
+            None,
+            900,
+            Some("gpt-5.6-luna"),
+        );
+        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked[0].name, expected, "reserve used {reserve_used}%");
+    }
 }
 
 #[test]
@@ -388,6 +391,111 @@ fn scheduler_preserves_cooldown_and_provider_priority() {
             .map(|candidate| candidate.name.as_str())
             .collect::<Vec<_>>(),
         ["ready", "recent", "lower-provider"]
+    );
+}
+
+#[test]
+fn scheduler_ranks_reserve_reset_and_plan_with_stable_ties() {
+    let now = Local::now().timestamp();
+    let candidate = |name: &str, remaining, weekly_reset, plan: Option<&str>, order_index| {
+        let mut usage = selection_usage(now, remaining);
+        usage.plan_type = plan.map(str::to_owned);
+        usage
+            .rate_limit
+            .as_mut()
+            .unwrap()
+            .secondary_window
+            .as_mut()
+            .unwrap()
+            .reset_at = Some(now + weekly_reset);
+        ReadyProfileCandidate {
+            name: name.to_string(),
+            usage,
+            order_index,
+            preferred: false,
+            provider_priority: 0,
+            quota_source: RuntimeQuotaSource::LiveProbe,
+        }
+    };
+
+    for (candidates, expected) in [
+        (
+            vec![
+                candidate("thin", 65, 86_400, None, 0),
+                candidate("deep", 95, 86_400, None, 1),
+            ],
+            ["deep", "thin"],
+        ),
+        (
+            vec![
+                candidate("slow", 100, 604_800, None, 0),
+                candidate("fast", 80, 86_400, None, 1),
+            ],
+            ["fast", "slow"],
+        ),
+        (
+            vec![
+                candidate("plus", 80, 86_400, Some("plus"), 0),
+                candidate("pro", 70, 86_400, Some("prolite"), 1),
+            ],
+            ["pro", "plus"],
+        ),
+        (
+            vec![
+                candidate("later", 90, 86_400, None, 2),
+                candidate("earlier", 90, 86_400, None, 1),
+            ],
+            ["earlier", "later"],
+        ),
+    ] {
+        let scheduled = schedule_ready_profile_candidates_with_view(
+            candidates,
+            SelectionView { entries: &[] },
+            None,
+        );
+        assert_eq!(
+            scheduled
+                .iter()
+                .map(|candidate| candidate.name.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn preflight_report_readiness_and_merge_preserve_the_current_profile_first() {
+    let now = Local::now().timestamp();
+    let report = |name: &str, order_index, result| RunProfileProbeReport {
+        name: name.to_string(),
+        order_index,
+        auth: AuthSummary {
+            label: "chatgpt".to_string(),
+            quota_compatible: true,
+        },
+        result,
+    };
+    let reports = merge_run_preflight_reports_with_current_first(
+        report("current", 0, Ok(selection_usage(now, 80))),
+        [
+            report("blocked", 0, Ok(selection_usage(now, 0))),
+            report("failed", 1, Err("probe unavailable".to_string())),
+        ],
+    );
+    assert_eq!(
+        reports
+            .iter()
+            .map(|report| (
+                report.name.as_str(),
+                report.order_index,
+                run_profile_probe_is_ready(report, false)
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("current", 0, true),
+            ("blocked", 1, false),
+            ("failed", 2, false)
+        ]
     );
 }
 

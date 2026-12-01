@@ -39,7 +39,7 @@ pub fn schedule_ready_profile_candidates_with_view_for_model<S: ProfileSelection
     )
 }
 
-fn schedule_ready_profile_candidates_with_view_for_model_at<S: ProfileSelectionRead>(
+pub(super) fn schedule_ready_profile_candidates_with_view_for_model_at<S: ProfileSelectionRead>(
     candidates: Vec<ReadyProfileCandidate>,
     selection: S,
     preferred_profile: Option<&str>,
@@ -130,14 +130,6 @@ pub fn ready_profile_score_for_route(
 }
 
 pub fn ready_profile_score_for_route_at(
-    usage: &UsageResponse,
-    route_kind: RuntimeRouteKind,
-    now: i64,
-) -> ReadyProfileScore {
-    ready_profile_score_for_route_at_mojo(usage, route_kind, now)
-}
-
-fn ready_profile_score_for_route_at_mojo(
     usage: &UsageResponse,
     route_kind: RuntimeRouteKind,
     now: i64,

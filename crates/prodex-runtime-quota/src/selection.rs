@@ -302,7 +302,13 @@ pub fn ready_profile_candidates_with_view_for_model<S: ProfileSelectionRead>(
         })
         .collect::<Vec<_>>();
 
-    schedule_ready_profile_candidates_with_view(candidates, selection, preferred_profile)
+    scoring::schedule_ready_profile_candidates_with_view_for_model_at(
+        candidates,
+        selection,
+        preferred_profile,
+        requested_model,
+        now,
+    )
 }
 
 pub fn run_profile_probe_is_ready(
