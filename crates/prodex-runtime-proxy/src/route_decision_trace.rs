@@ -301,9 +301,9 @@ impl RuntimeRouteDecisionTraceBuilder {
 }
 
 pub fn runtime_route_decision_safe_identifier(value: &str) -> (String, bool) {
-    let (safe, truncated) = prodex_mojo_core::runtime_route_reason::safe_identifier(value)
-        .expect("Mojo route-decision identifier policy returned invalid output");
-    (safe.to_string(), truncated)
+    let value = value.trim();
+    let end = value.floor_char_boundary(RUNTIME_ROUTE_DECISION_TRACE_MAX_IDENTIFIER_BYTES);
+    (value[..end].to_owned(), end < value.len())
 }
 
 #[cfg(test)]

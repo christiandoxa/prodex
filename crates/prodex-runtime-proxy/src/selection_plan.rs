@@ -266,8 +266,9 @@ fn mojo_candidate_skip_reason(
         return Ok(None);
     };
     Ok(Some(
-        prodex_mojo_core::runtime_route_reason::label(kind)
-            .map_err(|_| prodex_mojo_core::MojoError::InvalidOutput)?,
+        runtime_route_reason_kind_from_tag(kind)
+            .ok_or(prodex_mojo_core::MojoError::InvalidOutput)?
+            .as_str(),
     ))
 }
 

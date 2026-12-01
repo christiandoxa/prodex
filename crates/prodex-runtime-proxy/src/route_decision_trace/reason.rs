@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::RuntimeRouteDecisionStage;
+use super::{RUNTIME_ROUTE_DECISION_TRACE_MAX_IDENTIFIER_BYTES, RuntimeRouteDecisionStage};
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,82 +41,135 @@ pub enum RuntimeRouteDecisionReasonKind {
     OutputLimitClamped,
 }
 
+const REASONS: [(
+    RuntimeRouteDecisionReasonKind,
+    &str,
+    RuntimeRouteDecisionStage,
+); 34] = {
+    use RuntimeRouteDecisionReasonKind::*;
+    use RuntimeRouteDecisionStage::*;
+    [
+        (AuthFailureBackoff, "auth_failure_backoff", Authentication),
+        (SelectionBackoff, "selection_backoff", CircuitAndBackoff),
+        (RouteCircuitOpen, "route_circuit_open", CircuitAndBackoff),
+        (
+            RouteCircuitHalfOpenProbeWait,
+            "route_circuit_half_open_probe_wait",
+            CircuitAndBackoff,
+        ),
+        (ProfileHealth, "profile_health", Ranking),
+        (ProfilePerformance, "profile_performance", Ranking),
+        (QuotaProbeUnavailable, "quota_probe_unavailable", Quota),
+        (StalePersistedQuota, "stale_persisted_quota", Quota),
+        (QuotaHealthy, "quota_healthy", Quota),
+        (QuotaThin, "quota_thin", Quota),
+        (QuotaCritical, "quota_critical", Quota),
+        (QuotaExhausted, "quota_exhausted", Quota),
+        (QuotaUnknown, "quota_unknown", Quota),
+        (
+            QuotaExhaustedBeforeSend,
+            "quota_exhausted_before_send",
+            Quota,
+        ),
+        (QuotaWindowsUnavailable, "quota_windows_unavailable", Quota),
+        (
+            ProfileInflightSoftLimit,
+            "profile_inflight_soft_limit",
+            Admission,
+        ),
+        (
+            AuthNotQuotaCompatible,
+            "auth_not_quota_compatible",
+            Authentication,
+        ),
+        (PromptCacheAffinity, "prompt_cache_affinity", Ranking),
+        (NegativeCache, "negative_cache", Affinity),
+        (Excluded, "excluded", Affinity),
+        (
+            AffinityOwnerUnavailable,
+            "affinity_owner_unavailable",
+            Affinity,
+        ),
+        (SelectionFailed, "selection_failed", FinalSelection),
+        (Compatible, "compatible", RequestConstraints),
+        (
+            EndpointUnsupported,
+            "endpoint_unsupported",
+            EndpointCapability,
+        ),
+        (
+            RequiredCapabilityMissing,
+            "required_capability_missing",
+            EndpointCapability,
+        ),
+        (
+            CatalogEntryUnavailable,
+            "catalog_entry_unavailable",
+            ModelResolution,
+        ),
+        (
+            ContextWindowUnknown,
+            "context_window_unknown",
+            RequestConstraints,
+        ),
+        (
+            ContextWindowExceeded,
+            "context_window_exceeded",
+            RequestConstraints,
+        ),
+        (
+            OutputLimitUnknown,
+            "output_limit_unknown",
+            RequestConstraints,
+        ),
+        (
+            RequestedOutputExceedsModelLimit,
+            "requested_output_exceeds_model_limit",
+            RequestConstraints,
+        ),
+        (
+            ReasoningReserveUnsupported,
+            "reasoning_reserve_unsupported",
+            RequestConstraints,
+        ),
+        (
+            ReasoningReserveExcessive,
+            "reasoning_reserve_excessive",
+            RequestConstraints,
+        ),
+        (
+            MalformedRequestLimits,
+            "malformed_request_limits",
+            RequestConstraints,
+        ),
+        (
+            OutputLimitClamped,
+            "output_limit_clamped",
+            RequestConstraints,
+        ),
+    ]
+};
+
 impl RuntimeRouteDecisionReasonKind {
     pub fn as_str(self) -> &'static str {
-        prodex_mojo_core::runtime_route_reason::label(self as u8)
-            .expect("Mojo route-decision reason label returned invalid output")
+        REASONS[self as usize].1
     }
 
     pub fn from_label(label: &str) -> Option<Self> {
-        let lookup = prodex_mojo_core::runtime_route_reason::lookup(label)
-            .expect("Mojo route-decision reason lookup returned invalid output");
-        lookup.kind.and_then(runtime_route_reason_kind_from_tag)
+        REASONS
+            .iter()
+            .find_map(|&(kind, name, _)| (name == label).then_some(kind))
     }
 
     pub fn rejection_stage(self) -> RuntimeRouteDecisionStage {
-        let tag = prodex_mojo_core::runtime_route_reason::stage(self as u8)
-            .expect("Mojo route-decision rejection-stage mapping returned invalid output");
-        runtime_route_decision_stage_from_tag(tag).expect("validated Mojo route-decision stage tag")
+        REASONS[self as usize].2
     }
 }
 
 pub(crate) fn runtime_route_reason_kind_from_tag(
     tag: u8,
 ) -> Option<RuntimeRouteDecisionReasonKind> {
-    const VALUES: &[RuntimeRouteDecisionReasonKind] = &[
-        RuntimeRouteDecisionReasonKind::AuthFailureBackoff,
-        RuntimeRouteDecisionReasonKind::SelectionBackoff,
-        RuntimeRouteDecisionReasonKind::RouteCircuitOpen,
-        RuntimeRouteDecisionReasonKind::RouteCircuitHalfOpenProbeWait,
-        RuntimeRouteDecisionReasonKind::ProfileHealth,
-        RuntimeRouteDecisionReasonKind::ProfilePerformance,
-        RuntimeRouteDecisionReasonKind::QuotaProbeUnavailable,
-        RuntimeRouteDecisionReasonKind::StalePersistedQuota,
-        RuntimeRouteDecisionReasonKind::QuotaHealthy,
-        RuntimeRouteDecisionReasonKind::QuotaThin,
-        RuntimeRouteDecisionReasonKind::QuotaCritical,
-        RuntimeRouteDecisionReasonKind::QuotaExhausted,
-        RuntimeRouteDecisionReasonKind::QuotaUnknown,
-        RuntimeRouteDecisionReasonKind::QuotaExhaustedBeforeSend,
-        RuntimeRouteDecisionReasonKind::QuotaWindowsUnavailable,
-        RuntimeRouteDecisionReasonKind::ProfileInflightSoftLimit,
-        RuntimeRouteDecisionReasonKind::AuthNotQuotaCompatible,
-        RuntimeRouteDecisionReasonKind::PromptCacheAffinity,
-        RuntimeRouteDecisionReasonKind::NegativeCache,
-        RuntimeRouteDecisionReasonKind::Excluded,
-        RuntimeRouteDecisionReasonKind::AffinityOwnerUnavailable,
-        RuntimeRouteDecisionReasonKind::SelectionFailed,
-        RuntimeRouteDecisionReasonKind::Compatible,
-        RuntimeRouteDecisionReasonKind::EndpointUnsupported,
-        RuntimeRouteDecisionReasonKind::RequiredCapabilityMissing,
-        RuntimeRouteDecisionReasonKind::CatalogEntryUnavailable,
-        RuntimeRouteDecisionReasonKind::ContextWindowUnknown,
-        RuntimeRouteDecisionReasonKind::ContextWindowExceeded,
-        RuntimeRouteDecisionReasonKind::OutputLimitUnknown,
-        RuntimeRouteDecisionReasonKind::RequestedOutputExceedsModelLimit,
-        RuntimeRouteDecisionReasonKind::ReasoningReserveUnsupported,
-        RuntimeRouteDecisionReasonKind::ReasoningReserveExcessive,
-        RuntimeRouteDecisionReasonKind::MalformedRequestLimits,
-        RuntimeRouteDecisionReasonKind::OutputLimitClamped,
-    ];
-    VALUES.get(usize::from(tag)).copied()
-}
-
-fn runtime_route_decision_stage_from_tag(tag: u8) -> Option<RuntimeRouteDecisionStage> {
-    const VALUES: &[RuntimeRouteDecisionStage] = &[
-        RuntimeRouteDecisionStage::Affinity,
-        RuntimeRouteDecisionStage::ModelResolution,
-        RuntimeRouteDecisionStage::EndpointCapability,
-        RuntimeRouteDecisionStage::RequestConstraints,
-        RuntimeRouteDecisionStage::Governance,
-        RuntimeRouteDecisionStage::Authentication,
-        RuntimeRouteDecisionStage::Quota,
-        RuntimeRouteDecisionStage::CircuitAndBackoff,
-        RuntimeRouteDecisionStage::Admission,
-        RuntimeRouteDecisionStage::Ranking,
-        RuntimeRouteDecisionStage::FinalSelection,
-    ];
-    VALUES.get(usize::from(tag)).copied()
+    REASONS.get(usize::from(tag)).map(|row| row.0)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,8 +229,15 @@ impl From<RuntimeRouteDecisionReasonKind> for RuntimeRouteDecisionReason {
 }
 
 fn runtime_route_trace_reason_label(value: &str) -> String {
-    prodex_mojo_core::runtime_route_reason::normalize_unknown(value)
-        .expect("Mojo route-decision unknown-label normalization returned invalid output")
-        .unwrap_or("unknown")
-        .to_string()
+    let value = value.trim();
+    if !value.is_empty()
+        && value.len() <= RUNTIME_ROUTE_DECISION_TRACE_MAX_IDENTIFIER_BYTES
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+    {
+        value.to_owned()
+    } else {
+        "unknown".to_owned()
+    }
 }
