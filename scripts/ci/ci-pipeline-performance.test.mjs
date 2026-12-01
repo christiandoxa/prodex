@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
 const ci = readFileSync(".github/workflows/ci.yml", "utf8");
@@ -17,6 +17,26 @@ function workflowJob(source, name) {
   const next = source.slice(start + 1).search(/\n  [a-z][a-z0-9-]*:\n/);
   return source.slice(start, next < 0 ? source.length : start + 1 + next);
 }
+
+test("archive checks name exports present in the active Mojo sources", () => {
+  const exports = new Set();
+  for (const file of readdirSync("mojo/prodex_core").filter((name) => name.endsWith(".mojo"))) {
+    const source = readFileSync(`mojo/prodex_core/${file}`, "utf8");
+    for (const [, symbol] of source.matchAll(/@export\("([^"]+)"\)/g)) exports.add(symbol);
+  }
+  const missing = [];
+  for (const workflow of ["ci", "full-test", "bench-calibration", "release-target"]) {
+    const source = readFileSync(`.github/workflows/${workflow}.yml`, "utf8");
+    const checks = [
+      ...source.matchAll(/grep -F\s+['"]?(prodex_[a-z0-9_]+)/g),
+      ...source.matchAll(/^\s+(prodex_[a-z0-9_]+)(?: \\|; do)$/gm),
+    ];
+    for (const [, symbol] of checks) {
+      if (!exports.has(symbol)) missing.push(`${workflow}: ${symbol}`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
 
 test("CI impact logging passes classifier output as data", () => {
   const report = workflowJob(ci, "changes")
@@ -191,8 +211,8 @@ test("trusted main archive cache preserves strict Mojo compile and ABI verificat
   }
   assert.match(linux, /Validate cached or fresh Linux archive/);
   assert.match(platform, /Validate cached or fresh platform archive/);
-  assert.match(linux, /prodex_runtime_profile_provider_order_batch/);
-  assert.match(platform, /prodex_runtime_profile_rotation_order_batch/);
+  assert.match(linux, /prodex_runtime_candidate_plan_batch_v2/);
+  assert.match(platform, /prodex_runtime_quota_route_score_resolution_batch/);
   assert.match(linux, /KGEN_CompilerRT_/);
   assert.match(platform, /KGEN_CompilerRT_/);
   assert.match(platform, /MSVC Mojo archive contains duplicate weak static-string aliases/);
@@ -303,8 +323,8 @@ test("nightly full Rust suite reuses trusted main CI Mojo archive with strict fa
   assert.match(archive, /--features mojo-core/);
   assert.match(archive, /- name: Validate cached or freshly compiled strict Linux Mojo archive\n\s+shell: bash/);
   assert.doesNotMatch(archive, /- name: Validate cached or freshly compiled strict Linux Mojo archive\n\s+if:/);
-  assert.match(archive, /prodex_runtime_profile_provider_order_batch/);
-  assert.match(archive, /prodex_mojo_provider_registry_plan_v1/);
+  assert.match(archive, /prodex_runtime_candidate_plan_batch_v2/);
+  assert.match(archive, /prodex_mojo_rich_catalog_resolve_v1/);
   assert.match(archive, /KGEN_CompilerRT_/);
   assert.match(archive, /name: Upload Linux runtime Mojo archive/);
   assert.match(archive, /path: target\/mojo-runtime\/x86_64-unknown-linux-gnu\/libprodex_mojo_core\.a/);

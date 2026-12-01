@@ -94,11 +94,11 @@ jobs:
           archive="target/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a"
           test -s "${archive}"
           for symbol in \
-            prodex_runtime_profile_provider_order_batch \
-            prodex_runtime_profile_rotation_order_batch \
+            prodex_runtime_candidate_plan_batch_v2 \
+            prodex_runtime_quota_route_score_resolution_batch \
             prodex_mojo_abi_version \
-            prodex_mojo_observability_label_v1 \
-            prodex_mojo_provider_registry_plan_v1; do
+            prodex_mojo_operational_event_plan_v1 \
+            prodex_mojo_rich_catalog_resolve_v1; do
             nm -g "${archive}" | grep -F "${symbol}"
           done
           if nm -u "${archive}" | grep -F 'KGEN_CompilerRT_'; then
