@@ -166,6 +166,22 @@ fn response_envelope_raw_source_preserves_presence_and_overflow_policy() {
 }
 
 #[test]
+fn response_envelope_raw_source_keeps_first_values_and_legacy_counter_tokens() {
+    let mut input =
+        AnthropicRequestKernelInput::new(AnthropicRequestKernelOperation::ResponseEnvelope);
+    input.choice_kind = -1;
+    input.content = Some(
+        r#"{"id":false,"id":"duplicate","model":"model\u002d1","usage":{"input_tokens":0003,"output_tokens":18446744073709551616,"server_tool_use":{"web_search_requests":00,"web_search_requests":1}},"stop_reason":null,"stop_reason":"duplicate"}"#,
+    );
+    input.blocks = Some("[]");
+    input.created_at = 123;
+    assert_eq!(
+        run(input),
+        r#"{"id":"resp_anthropic","object":"response","created_at":123,"model":"model\u002d1","output":[],"usage":{"input_tokens":3,"output_tokens":0,"total_tokens":3},"metadata":{"anthropic":{"stop_reason":null}}}"#
+    );
+}
+
+#[test]
 fn response_envelope_raw_source_fails_closed_for_malformed_and_oversized_input() {
     let mut input =
         AnthropicRequestKernelInput::new(AnthropicRequestKernelOperation::ResponseEnvelope);

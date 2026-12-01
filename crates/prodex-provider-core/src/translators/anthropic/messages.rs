@@ -136,7 +136,7 @@ pub(super) fn translate_anthropic_response_to_responses(
         Err(reason) => return rejected_response(reason),
     };
 
-    let response = match anthropic_response_envelope_mojo(&value, output, unix_now_secs()) {
+    let response = match anthropic_response_envelope(&value, output, unix_now_secs()) {
         Ok(response) => response,
         Err(reason) => return rejected_response(reason),
     };
@@ -150,7 +150,7 @@ pub(super) fn translate_anthropic_response_to_responses(
     )
 }
 
-fn anthropic_response_envelope_mojo(
+fn anthropic_response_envelope(
     value: &Value,
     output: Vec<Value>,
     created_at: u64,

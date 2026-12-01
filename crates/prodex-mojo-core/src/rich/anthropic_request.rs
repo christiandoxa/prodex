@@ -4,6 +4,8 @@ use super::{
 };
 use crate::json_scan::output::JsonOutput;
 
+#[path = "anthropic_request/envelope.rs"]
+mod envelope;
 #[path = "anthropic_request/raw.rs"]
 mod raw;
 #[path = "anthropic_request/web_search.rs"]
@@ -232,9 +234,12 @@ fn write_tool_use(
 pub fn anthropic_request_kernel(
     input: AnthropicRequestKernelInput<'_>,
 ) -> Result<Vec<u8>, MojoError> {
-    use AnthropicRequestKernelOperation::{ToolUseItem, WebSearchCall, WebSearchResult};
+    use AnthropicRequestKernelOperation::{
+        ResponseEnvelope, ToolUseItem, WebSearchCall, WebSearchResult,
+    };
 
     let native: Option<NativeWriter> = match input.operation {
+        ResponseEnvelope => Some(envelope::write),
         WebSearchCall => Some(web_search::write_call),
         WebSearchResult => Some(web_search::write_result),
         ToolUseItem => Some(write_tool_use),

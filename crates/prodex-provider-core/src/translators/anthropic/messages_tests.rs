@@ -3,7 +3,7 @@ use crate::{ProviderTransformLoss, anthropic_messages_translator};
 use serde_json::{Value, json};
 
 #[test]
-fn mojo_response_envelope_matches_expected_fixtures() {
+fn response_envelope_matches_expected_fixtures() {
     let output = vec![json!({"type": "message", "content": [{"text": "x\n\u{1f980}"}]})];
     let cases = [
         (
@@ -58,7 +58,7 @@ fn mojo_response_envelope_matches_expected_fixtures() {
     ];
     for (value, expected) in cases {
         assert_eq!(
-            anthropic_response_envelope_mojo(&value, output.clone(), 123).unwrap(),
+            anthropic_response_envelope(&value, output.clone(), 123).unwrap(),
             expected,
             "{value}"
         );

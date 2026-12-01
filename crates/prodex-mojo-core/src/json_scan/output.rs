@@ -36,6 +36,20 @@ impl JsonOutput {
         Ok(())
     }
 
+    #[cfg(feature = "mojo-rich")]
+    pub(crate) fn unsigned(&mut self, mut value: u64) -> Result<(), MojoError> {
+        let mut decimal = [0; 20];
+        let mut start = decimal.len();
+        loop {
+            start -= 1;
+            decimal[start] = b'0' + (value % 10) as u8;
+            value /= 10;
+            if value == 0 {
+                return self.append(&decimal[start..]);
+            }
+        }
+    }
+
     pub(crate) fn separator(&mut self, start: usize) -> Result<(), MojoError> {
         if self.bytes.len() != start {
             self.append(b",")?;
