@@ -24,13 +24,8 @@ comptime INFO_RENDER_STATUS_FIELDS: Int64 = 24
 comptime INFO_RENDER_STATUS_RESOURCE_METRICS: Int64 = 25
 comptime INFO_RENDER_STATUS_RESOURCE_HISTORY: Int64 = 26
 comptime INFO_RENDER_STATUS_QUOTA_GAUGE: Int64 = 27
-comptime INFO_RENDER_LAUNCH_NO_READY: Int64 = 32
-comptime INFO_RENDER_LAUNCH_BLOCKED: Int64 = 33
 comptime INFO_STATUS_HISTORY_LIMIT: Int64 = 64
 comptime INFO_STATUS_FIELD_COUNT: Int64 = 14
-
-comptime INFO_RUNTIME_LAUNCH_STATUS_BLOCKED: UInt64 = 2
-comptime INFO_RUNTIME_LAUNCH_STATUS_PROBE_FAILED: UInt64 = 3
 
 @fieldwise_init
 struct InfoRenderWriter(Copyable):
@@ -267,116 +262,6 @@ def info_render_relative_duration_value(
     if minutes > 0:
         return info_put_i64(writer, minutes) and info_put_byte(writer, UInt8(109))
     return info_put_literal(writer, StringSlice("<1m"))
-
-
-def info_render_runtime_launch_warning(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    text_address: UInt,
-    status: UInt64,
-) -> Bool:
-    if status == INFO_RUNTIME_LAUNCH_STATUS_BLOCKED:
-        return (
-            info_put_literal(writer, StringSlice("Quota preflight blocked profile '"))
-            and info_put_view(writer, info_text(text_address, 4, 0))
-            and info_put_literal(writer, StringSlice("': "))
-            and info_put_view(writer, info_text(text_address, 4, 3))
-        )
-    if status == INFO_RUNTIME_LAUNCH_STATUS_PROBE_FAILED:
-        return (
-            info_put_literal(
-                writer,
-                StringSlice("Warning: quota preflight failed for '"),
-            )
-            and info_put_view(writer, info_text(text_address, 4, 0))
-            and info_put_literal(writer, StringSlice("': "))
-            and info_put_view(writer, info_text(text_address, 4, 3))
-        )
-    return True
-
-
-def info_launch_quota_error(
-    writer: Pointer[mut=True, InfoRenderWriter, _], text_address: UInt, ending: StringSlice,
-) -> Bool:
-    return (
-        info_put_literal(writer, StringSlice("quota preflight blocked profile '"))
-        and info_put_view(writer, info_text(text_address, 4, 0))
-        and info_put_literal(writer, StringSlice("' "))
-        and info_put_literal(writer, ending)
-    )
-
-
-def info_render_launch_no_ready(
-    writer: Pointer[mut=True, InfoRenderWriter, _], text_address: UInt, failed: Bool,
-) -> Bool:
-    if not info_put_byte(writer, UInt8(49 if failed else 48)):
-        return False
-    for field in range(2 if failed else 4):
-        var prefix = info_status_begin_field_value(writer)
-        if prefix < 0:
-            return False
-        var ok: Bool
-        if field == 0:
-            ok = info_render_runtime_launch_warning(
-                writer, text_address,
-                INFO_RUNTIME_LAUNCH_STATUS_PROBE_FAILED if failed else INFO_RUNTIME_LAUNCH_STATUS_BLOCKED,
-            )
-        elif field == 1:
-            ok = info_put_literal(writer, StringSlice("Continuing without quota gate.") if failed else StringSlice("No ready profile was found."))
-        elif field == 2:
-            ok = info_render_runtime_quota_hint(writer, text_address)
-        else:
-            ok = info_launch_quota_error(writer, text_address, StringSlice("and no ready profile was found"))
-        if not ok or not info_status_finish_field_value(writer, prefix):
-            return False
-    return True
-
-
-def info_render_launch_blocked(
-    writer: Pointer[mut=True, InfoRenderWriter, _], text_address: UInt,
-    text_count: Int64, allow_auto_rotate: Bool,
-) -> Bool:
-    var has_alternatives = text_count > 4
-    var rotate = allow_auto_rotate and has_alternatives
-    if not info_put_byte(writer, UInt8(48 if rotate else 49)):
-        return False
-    var fields = 3 if rotate or (not allow_auto_rotate and not has_alternatives) else 4 if allow_auto_rotate else 5
-    for field in range(fields):
-        var prefix = info_status_begin_field_value(writer)
-        if prefix < 0:
-            return False
-        var ok: Bool
-        if field == 0:
-            ok = info_render_runtime_launch_warning(writer, text_address, INFO_RUNTIME_LAUNCH_STATUS_BLOCKED)
-        elif rotate:
-            var next_profile = info_text(text_address, text_count, 4)
-            if field == 1:
-                ok = info_put_view(writer, next_profile)
-            else:
-                ok = (
-                    info_put_literal(writer, StringSlice("Auto-rotating to profile '"))
-                    and info_put_view(writer, next_profile)
-                    and info_put_literal(writer, StringSlice("'."))
-                )
-        elif field == 1:
-            ok = info_launch_quota_error(
-                writer, text_address,
-                StringSlice("and no other ready profile was found") if allow_auto_rotate else StringSlice("with auto-rotate disabled"),
-            )
-        elif field == 2 and allow_auto_rotate:
-            ok = info_put_literal(writer, StringSlice("No other ready profile was found."))
-        elif field == 2 and has_alternatives:
-            ok = info_put_literal(writer, StringSlice("Other profiles that look ready: "))
-            for index in range(Int64(4), text_count):
-                if index > 4:
-                    ok = ok and info_put_literal(writer, StringSlice(", "))
-                ok = ok and info_put_view(writer, info_text(text_address, text_count, index))
-        elif field == 3 and not allow_auto_rotate:
-            ok = info_put_literal(writer, StringSlice("Rerun without `--no-auto-rotate` to allow fallback."))
-        else:
-            ok = info_render_runtime_quota_hint(writer, text_address)
-        if not ok or not info_status_finish_field_value(writer, prefix):
-            return False
-    return True
 
 
 def info_put_one_decimal(
@@ -1114,22 +999,6 @@ def info_render_status_quota_gauge(
     return True
 
 
-def info_render_runtime_quota_hint(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    text_address: UInt,
-) -> Bool:
-    return (
-        info_put_literal(writer, StringSlice("Inspect with `prodex quota --profile "))
-        and info_put_view(writer, info_text(text_address, 1, 0))
-        and info_put_literal(
-            writer,
-            StringSlice(
-                "` or bypass with `prodex run --skip-quota-check`."
-            ),
-        )
-    )
-
-
 @export("prodex_terminal_info_render_v1")
 def prodex_terminal_info_render_v1(
     abi_version: Int64,
@@ -1148,7 +1017,7 @@ def prodex_terminal_info_render_v1(
     if (
         abi_version != INFO_RENDER_ABI_VERSION
         or operation < INFO_RENDER_HUMAN_BYTES
-        or operation > INFO_RENDER_LAUNCH_BLOCKED
+        or operation > INFO_RENDER_STATUS_QUOTA_GAUGE
         or signed_count < 0
         or unsigned_count < 0
         or text_count < 0
@@ -1164,13 +1033,7 @@ def prodex_terminal_info_render_v1(
     var required_signed: Int64 = 0
     var required_unsigned: Int64 = 0
     var required_text: Int64 = 0
-    if operation == INFO_RENDER_LAUNCH_NO_READY or operation == INFO_RENDER_LAUNCH_BLOCKED:
-        required_text = 4
-        if signed_count != 0 or unsigned_count != 0 or presence > 1 or text_count < 4:
-            return INFO_RENDER_INVALID
-        if operation == INFO_RENDER_LAUNCH_NO_READY and text_count != 4:
-            return INFO_RENDER_INVALID
-    elif operation == INFO_RENDER_STATUS_PROFILE_FILTER:
+    if operation == INFO_RENDER_STATUS_PROFILE_FILTER:
         if signed_count != 0 or text_count != 0:
             return INFO_RENDER_INVALID
         for index in range(unsigned_count):
@@ -1311,11 +1174,7 @@ def prodex_terminal_info_render_v1(
         0,
     )
     var ok = False
-    if operation == INFO_RENDER_LAUNCH_NO_READY:
-        ok = info_render_launch_no_ready(Pointer(to=writer), text_address, presence == 1)
-    elif operation == INFO_RENDER_LAUNCH_BLOCKED:
-        ok = info_render_launch_blocked(Pointer(to=writer), text_address, text_count, presence == 1)
-    elif operation == INFO_RENDER_HUMAN_BYTES:
+    if operation == INFO_RENDER_HUMAN_BYTES:
         ok = info_render_human_bytes(Pointer(to=writer), unsigned_address)
     elif operation == INFO_RENDER_HUMAN_COUNT:
         ok = info_render_human_count(Pointer(to=writer), unsigned_address)

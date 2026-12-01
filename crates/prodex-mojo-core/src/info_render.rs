@@ -1,12 +1,7 @@
 use crate::MojoError;
 
-mod launch_quota;
 mod runway;
 mod status;
-pub use launch_quota::{
-    RuntimeLaunchBlockedSelectedProfilePlan, RuntimeLaunchNoReadyProfilesPlan,
-    blocked_selected_runtime_profile_plan, no_ready_runtime_profiles_plan,
-};
 pub use runway::{InfoRunwayEstimate, InfoRunwayObservation, estimate_info_runway};
 pub use status::{
     InfoStatusFields, InfoStatusProfileChoice, InfoStatusQuotaGauge, InfoStatusReset,
@@ -23,12 +18,6 @@ const HUMAN_COUNT: i64 = 16;
 const TOKEN_EFFICIENCY: i64 = 17;
 const MEMORY_PERCENT: i64 = 18;
 const TEXT_SPARKLINE: i64 = 19;
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InfoRuntimeLaunchSelectedProfileStatus<'a> {
-    Ready,
-    Blocked { blocked_summary: &'a str },
-    ProbeFailed { error: &'a str },
-}
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -87,9 +76,6 @@ fn render_bytes(
             .ok_or(MojoError::InvalidInput)
     })?;
     let output_extra = match operation {
-        launch_quota::LAUNCH_NO_READY | launch_quota::LAUNCH_BLOCKED => {
-            text_bytes.checked_mul(2).ok_or(MojoError::InvalidInput)?
-        }
         status::STATUS_PROFILE_FILTER => unsigned
             .len()
             .checked_mul(21)

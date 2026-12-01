@@ -35,32 +35,60 @@ pub fn scored_runtime_candidate_message(
     )
 }
 
-pub use prodex_mojo_core::info_render::{
-    RuntimeLaunchBlockedSelectedProfilePlan, RuntimeLaunchNoReadyProfilesPlan,
-};
+/// Messages to apply when preflight found no ready profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuntimeLaunchNoReadyProfilesPlan {
+    Blocked {
+        blocked_message: String,
+        no_ready_message: String,
+        inspect_hint: String,
+        error_message: String,
+    },
+    ProbeFailed {
+        warning_message: String,
+        continue_message: String,
+    },
+}
+
+/// A pre-launch rotation or a stop with its ordered messages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuntimeLaunchBlockedSelectedProfilePlan {
+    Rotate {
+        blocked_message: String,
+        next_profile: String,
+        rotate_message: String,
+    },
+    Stop {
+        blocked_message: String,
+        messages: Vec<String>,
+        error_message: String,
+    },
+}
 
 pub fn no_ready_runtime_profiles_plan(
     report: &prodex_shared_types::RunProfileProbeReport,
     profile_name: &str,
     include_code_review: bool,
 ) -> RuntimeLaunchNoReadyProfilesPlan {
-    use prodex_mojo_core::info_render::InfoRuntimeLaunchSelectedProfileStatus;
     match &report.result {
         Ok(usage) => {
             let blocked = prodex_quota::collect_blocked_limits(usage, include_code_review);
-            prodex_mojo_core::info_render::no_ready_runtime_profiles_plan(
-                profile_name,
-                InfoRuntimeLaunchSelectedProfileStatus::Blocked {
-                    blocked_summary: &prodex_quota::format_blocked_limits(&blocked),
-                },
-            )
+            RuntimeLaunchNoReadyProfilesPlan::Blocked {
+                blocked_message: format_blocked_preflight_message(profile_name, &blocked),
+                no_ready_message: "No ready profile was found.".to_string(),
+                inspect_hint: terminal_ui::format_runtime_launch_quota_inspect_hint(profile_name),
+                error_message: format!(
+                    "quota preflight blocked profile '{profile_name}' and no ready profile was found"
+                ),
+            }
         }
-        Err(error) => prodex_mojo_core::info_render::no_ready_runtime_profiles_plan(
-            profile_name,
-            InfoRuntimeLaunchSelectedProfileStatus::ProbeFailed { error },
-        ),
+        Err(error) => RuntimeLaunchNoReadyProfilesPlan::ProbeFailed {
+            warning_message: format!(
+                "Warning: quota preflight failed for '{profile_name}': {error}"
+            ),
+            continue_message: "Continuing without quota gate.".to_string(),
+        },
     }
-    .expect("Mojo no-ready preflight plan failed")
 }
 
 pub fn blocked_selected_runtime_profile_plan(
@@ -69,11 +97,54 @@ pub fn blocked_selected_runtime_profile_plan(
     allow_auto_rotate: bool,
     alternatives: &[String],
 ) -> RuntimeLaunchBlockedSelectedProfilePlan {
-    prodex_mojo_core::info_render::blocked_selected_runtime_profile_plan(
+    let blocked_message = format_blocked_preflight_message(profile_name, blocked);
+
+    if allow_auto_rotate {
+        if let Some(next_profile) = alternatives.first() {
+            return RuntimeLaunchBlockedSelectedProfilePlan::Rotate {
+                blocked_message,
+                next_profile: next_profile.clone(),
+                rotate_message: format!("Auto-rotating to profile '{next_profile}'."),
+            };
+        }
+        return RuntimeLaunchBlockedSelectedProfilePlan::Stop {
+            blocked_message,
+            messages: vec![
+                "No other ready profile was found.".to_string(),
+                terminal_ui::format_runtime_launch_quota_inspect_hint(profile_name),
+            ],
+            error_message: format!(
+                "quota preflight blocked profile '{profile_name}' and no other ready profile was found"
+            ),
+        };
+    }
+
+    let mut messages = Vec::new();
+    if !alternatives.is_empty() {
+        messages.push(format!(
+            "Other profiles that look ready: {}",
+            alternatives.join(", ")
+        ));
+        messages.push("Rerun without `--no-auto-rotate` to allow fallback.".to_string());
+    }
+    messages.push(terminal_ui::format_runtime_launch_quota_inspect_hint(
         profile_name,
-        &prodex_quota::format_blocked_limits(blocked),
-        allow_auto_rotate,
-        alternatives,
+    ));
+    RuntimeLaunchBlockedSelectedProfilePlan::Stop {
+        blocked_message,
+        messages,
+        error_message: format!(
+            "quota preflight blocked profile '{profile_name}' with auto-rotate disabled"
+        ),
+    }
+}
+
+fn format_blocked_preflight_message(
+    profile_name: &str,
+    blocked: &[prodex_quota::BlockedLimit],
+) -> String {
+    format!(
+        "Quota preflight blocked profile '{profile_name}': {}",
+        prodex_quota::format_blocked_limits(blocked)
     )
-    .expect("Mojo blocked-profile preflight plan failed")
 }

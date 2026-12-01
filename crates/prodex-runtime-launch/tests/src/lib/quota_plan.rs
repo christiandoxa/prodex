@@ -86,8 +86,12 @@ fn blocked_selected_runtime_profile_plan_formats_rotation() {
     let blocked = vec![prodex_quota::BlockedLimit {
         message: "5h exhausted until later".to_string(),
     }];
-    let plan =
-        blocked_selected_runtime_profile_plan("main", &blocked, true, &["backup".to_string()]);
+    let plan = blocked_selected_runtime_profile_plan(
+        "main",
+        &blocked,
+        true,
+        &["backup".to_string(), "other".to_string()],
+    );
 
     assert_eq!(
         plan,
@@ -96,6 +100,69 @@ fn blocked_selected_runtime_profile_plan_formats_rotation() {
                 .to_string(),
             next_profile: "backup".to_string(),
             rotate_message: "Auto-rotating to profile 'backup'.".to_string(),
+        }
+    );
+}
+
+#[test]
+fn blocked_preflight_without_alternatives_preserves_stop_reason() {
+    let blocked = [prodex_quota::BlockedLimit {
+        message: "fixture exhausted".to_string(),
+    }];
+    let hint = "Inspect with `prodex quota --profile main` or bypass with `prodex run --skip-quota-check`.";
+    for (allow_auto_rotate, messages, error_message) in [
+        (
+            true,
+            vec![
+                "No other ready profile was found.".to_string(),
+                hint.to_string(),
+            ],
+            "quota preflight blocked profile 'main' and no other ready profile was found",
+        ),
+        (
+            false,
+            vec![hint.to_string()],
+            "quota preflight blocked profile 'main' with auto-rotate disabled",
+        ),
+    ] {
+        assert_eq!(
+            blocked_selected_runtime_profile_plan("main", &blocked, allow_auto_rotate, &[]),
+            RuntimeLaunchBlockedSelectedProfilePlan::Stop {
+                blocked_message: "Quota preflight blocked profile 'main': fixture exhausted"
+                    .to_string(),
+                messages,
+                error_message: error_message.to_string(),
+            }
+        );
+    }
+}
+
+#[test]
+fn blocked_preflight_preserves_long_unicode_and_embedded_delimiters() {
+    let profile = "β🐴\0:;".repeat(4096);
+    let detail = "quota\0:;\n".repeat(256);
+    let blocked = [prodex_quota::BlockedLimit {
+        message: detail.clone(),
+    }];
+    assert_eq!(
+        blocked_selected_runtime_profile_plan(
+            &profile,
+            &blocked,
+            false,
+            std::slice::from_ref(&profile)
+        ),
+        RuntimeLaunchBlockedSelectedProfilePlan::Stop {
+            blocked_message: format!("Quota preflight blocked profile '{profile}': {detail}"),
+            messages: vec![
+                format!("Other profiles that look ready: {profile}"),
+                "Rerun without `--no-auto-rotate` to allow fallback.".to_string(),
+                format!(
+                    "Inspect with `prodex quota --profile {profile}` or bypass with `prodex run --skip-quota-check`."
+                ),
+            ],
+            error_message: format!(
+                "quota preflight blocked profile '{profile}' with auto-rotate disabled"
+            ),
         }
     );
 }
