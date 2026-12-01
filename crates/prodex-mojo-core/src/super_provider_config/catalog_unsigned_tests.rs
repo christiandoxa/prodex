@@ -21,7 +21,7 @@ fn check(value: &str) {
 }
 
 #[test]
-fn compiled_catalog_unsigned_plan_preserves_rust_integer_errors_and_whitespace_order() {
+fn catalog_unsigned_plan_preserves_rust_integer_errors_and_whitespace_order() {
     for prefix in [
         "",
         "+",
@@ -44,28 +44,4 @@ fn compiled_catalog_unsigned_plan_preserves_rust_integer_errors_and_whitespace_o
         catalog_unsigned_value(&long),
         Ok(CatalogUnsignedPlan::Value(2))
     );
-}
-
-#[test]
-fn compiled_catalog_unsigned_abi_rejects_bad_shapes_without_writes() {
-    let mut output = [77_u64; 2];
-    let address = output.as_mut_ptr() as u64;
-    assert_eq!(
-        unsafe { prodex_provider_catalog_uint_v1(2, 0, 0, address) },
-        4
-    );
-    assert_eq!(
-        unsafe { prodex_provider_catalog_uint_v1(1, 0, 1, address) },
-        1
-    );
-    assert_eq!(
-        unsafe { prodex_provider_catalog_uint_v1(1, 0, -1, address) },
-        1
-    );
-    let malformed = [255_u8];
-    assert_eq!(
-        unsafe { prodex_provider_catalog_uint_v1(1, malformed.as_ptr() as u64, 1, address) },
-        1
-    );
-    assert_eq!(output, [77; 2]);
 }

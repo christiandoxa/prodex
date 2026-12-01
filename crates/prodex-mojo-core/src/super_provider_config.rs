@@ -3,7 +3,6 @@ mod catalog_unsigned;
 pub use catalog_unsigned::{CatalogUnsignedPlan, catalog_unsigned_value};
 
 const ABI_VERSION: i64 = 1;
-const CONFIG_RECORDS: usize = 14;
 
 mod types;
 pub use types::{
@@ -48,61 +47,6 @@ unsafe extern "C" {
 
     fn prodex_deepseek_catalog_model_find_v1(abi_version: i64, address: u64, length: i64) -> i64;
 
-    fn prodex_super_toml_string_v1(
-        abi_version: i64,
-        address: u64,
-        length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-
-    fn prodex_super_provider_config_v1(
-        abi_version: i64,
-        provider_id_address: u64,
-        provider_id_length: i64,
-        provider_name_address: u64,
-        provider_name_length: i64,
-        base_url_address: u64,
-        base_url_length: i64,
-        model_address: u64,
-        model_length: i64,
-        web_search_address: u64,
-        web_search_length: i64,
-        context_window: u64,
-        auto_compact_token_limit: u64,
-        image_generation: i64,
-        output_address: u64,
-        output_capacity: i64,
-        records_address: u64,
-        record_count: i64,
-        written_address: u64,
-    ) -> i64;
-
-    fn prodex_external_provider_numeric_config_v1(
-        abi_version: i64,
-        context_address: u64,
-        context_length: i64,
-        context_present: i64,
-        default_context_window: u64,
-        compact_address: u64,
-        compact_length: i64,
-        compact_present: i64,
-        default_auto_compact_token_limit: u64,
-        output_address: u64,
-    ) -> i64;
-
-    fn prodex_external_provider_token_limits_v1(
-        abi_version: i64,
-        is_copilot: i64,
-        default_context_window: u64,
-        default_auto_compact_token_limit: u64,
-        context_window: u64,
-        context_present: i64,
-        auto_compact_token_limit: u64,
-        auto_compact_present: i64,
-        output_address: u64,
-    ) -> i64;
 }
 
 fn signed_len(value: &str) -> Result<i64, MojoError> {
@@ -420,29 +364,19 @@ pub fn toml_string_literal(value: &str) -> Result<String, MojoError> {
     let capacity = value
         .len()
         .checked_mul(2)
-        .and_then(|value| value.checked_add(2))
-        .ok_or(MojoError::InvalidInput)?
-        .max(2);
-    let mut output = vec![0_u8; capacity];
-    let mut written = 0_i64;
-    status(unsafe {
-        prodex_super_toml_string_v1(
-            ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            signed_len(value)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    })?;
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    String::from_utf8(
-        output
-            .get(..written)
-            .ok_or(MojoError::InvalidOutput)?
-            .to_vec(),
-    )
-    .map_err(|_| MojoError::InvalidOutput)
+        .and_then(|length| length.checked_add(2))
+        .filter(|&length| i64::try_from(length).is_ok())
+        .ok_or(MojoError::InvalidInput)?;
+    let mut output = String::with_capacity(capacity);
+    output.push('"');
+    for character in value.chars() {
+        if matches!(character, '"' | '\\') {
+            output.push('\\');
+        }
+        output.push(character);
+    }
+    output.push('"');
+    Ok(output)
 }
 
 pub struct ProviderConfigInput<'a> {
@@ -456,13 +390,24 @@ pub struct ProviderConfigInput<'a> {
     pub image_generation: bool,
 }
 
-fn external_provider_optional_text_parts(
+fn configured_token_limit(
     value: Option<&str>,
-) -> Result<(u64, i64, i64), MojoError> {
+    default: u64,
+    field: ExternalProviderNumericField,
+) -> Result<u64, ExternalProviderConfigError> {
     let Some(value) = value else {
-        return Ok((0, 0, 0));
+        return Ok(default);
     };
-    Ok((value.as_ptr() as usize as u64, signed_len(value)?, 1))
+    let issue = match catalog_unsigned_value(value).map_err(ExternalProviderConfigError::Mojo)? {
+        CatalogUnsignedPlan::Value(value) => return Ok(value),
+        CatalogUnsignedPlan::Empty => ExternalProviderNumericIssue::Empty,
+        CatalogUnsignedPlan::Whitespace => ExternalProviderNumericIssue::Whitespace,
+        CatalogUnsignedPlan::InvalidUnsignedInteger { .. } => {
+            ExternalProviderNumericIssue::InvalidUnsignedInteger
+        }
+        CatalogUnsignedPlan::TooSmall => ExternalProviderNumericIssue::MustBeGreaterThanOne,
+    };
+    Err(ExternalProviderConfigError::InvalidValue { field, issue })
 }
 
 /// Validates configured limits and clamps compacting below the context window.
@@ -472,74 +417,22 @@ pub fn external_provider_numeric_config(
     auto_compact_token_limit: Option<&str>,
     default_auto_compact_token_limit: u64,
 ) -> Result<ExternalProviderNumericConfig, ExternalProviderConfigError> {
-    let (context_address, context_length, context_present) =
-        external_provider_optional_text_parts(context_window)
-            .map_err(ExternalProviderConfigError::Mojo)?;
-    let (compact_address, compact_length, compact_present) =
-        external_provider_optional_text_parts(auto_compact_token_limit)
-            .map_err(ExternalProviderConfigError::Mojo)?;
-    let mut output = [0_u64; 2];
-    let status = unsafe {
-        prodex_external_provider_numeric_config_v1(
-            ABI_VERSION,
-            context_address,
-            context_length,
-            context_present,
-            default_context_window,
-            compact_address,
-            compact_length,
-            compact_present,
-            default_auto_compact_token_limit,
-            output.as_mut_ptr() as usize as u64,
-        )
-    };
-    let issue = |field, issue| ExternalProviderConfigError::InvalidValue { field, issue };
-    match status {
-        0 => Ok(ExternalProviderNumericConfig {
-            context_window: output[0],
-            auto_compact_token_limit: output[1],
-        }),
-        11 => Err(issue(
-            ExternalProviderNumericField::ContextWindow,
-            ExternalProviderNumericIssue::Empty,
-        )),
-        12 => Err(issue(
-            ExternalProviderNumericField::ContextWindow,
-            ExternalProviderNumericIssue::Whitespace,
-        )),
-        13 => Err(issue(
-            ExternalProviderNumericField::ContextWindow,
-            ExternalProviderNumericIssue::InvalidUnsignedInteger,
-        )),
-        14 => Err(issue(
-            ExternalProviderNumericField::ContextWindow,
-            ExternalProviderNumericIssue::MustBeGreaterThanOne,
-        )),
-        21 => Err(issue(
-            ExternalProviderNumericField::AutoCompactTokenLimit,
-            ExternalProviderNumericIssue::Empty,
-        )),
-        22 => Err(issue(
-            ExternalProviderNumericField::AutoCompactTokenLimit,
-            ExternalProviderNumericIssue::Whitespace,
-        )),
-        23 => Err(issue(
-            ExternalProviderNumericField::AutoCompactTokenLimit,
-            ExternalProviderNumericIssue::InvalidUnsignedInteger,
-        )),
-        24 => Err(issue(
-            ExternalProviderNumericField::AutoCompactTokenLimit,
-            ExternalProviderNumericIssue::MustBeGreaterThanOne,
-        )),
-        1 => Err(ExternalProviderConfigError::Mojo(MojoError::InvalidInput)),
-        4 => Err(ExternalProviderConfigError::Mojo(MojoError::AbiMismatch)),
-        _ => Err(ExternalProviderConfigError::Mojo(MojoError::InvalidOutput)),
-    }
+    use ExternalProviderNumericField as Field;
+    let context_window =
+        configured_token_limit(context_window, default_context_window, Field::ContextWindow)?;
+    let compact = configured_token_limit(
+        auto_compact_token_limit,
+        default_auto_compact_token_limit,
+        Field::AutoCompactTokenLimit,
+    )?;
+    Ok(ExternalProviderNumericConfig {
+        context_window,
+        auto_compact_token_limit: compact.min(context_window.saturating_sub(1)),
+    })
 }
 
-/// Applies provider defaults and explicit context/compact limits through the
-/// Mojo-owned Super provider policy. The caller resolves any model catalog
-/// override before passing `default_context_window`.
+/// Apply provider defaults and explicit context and compact limits.
+/// The caller resolves any model catalog override before passing `default_context_window`.
 pub fn external_provider_token_limits(
     is_copilot: bool,
     default_context_window: u64,
@@ -547,98 +440,50 @@ pub fn external_provider_token_limits(
     context_window: Option<u64>,
     auto_compact_token_limit: Option<u64>,
 ) -> Result<ExternalProviderNumericConfig, MojoError> {
-    let (context_window, context_present) = context_window.map_or((0, 0), |value| (value, 1));
-    let (auto_compact_token_limit, auto_compact_present) =
-        auto_compact_token_limit.map_or((0, 0), |value| (value, 1));
-    let mut output = [0_u64; 2];
-    let status = unsafe {
-        prodex_external_provider_token_limits_v1(
-            ABI_VERSION,
-            i64::from(is_copilot),
-            default_context_window,
-            default_auto_compact_token_limit,
-            context_window,
-            context_present,
-            auto_compact_token_limit,
-            auto_compact_present,
-            output.as_mut_ptr() as usize as u64,
-        )
+    let context_window = context_window
+        .filter(|&value| value > 1)
+        .unwrap_or(default_context_window);
+    let default_compact = if is_copilot {
+        context_window.saturating_mul(95) / 100
+    } else {
+        default_auto_compact_token_limit
     };
-    match status {
-        0 => Ok(ExternalProviderNumericConfig {
-            context_window: output[0],
-            auto_compact_token_limit: output[1],
-        }),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    let compact = auto_compact_token_limit
+        .filter(|&value| value > 0)
+        .unwrap_or(default_compact);
+    Ok(ExternalProviderNumericConfig {
+        context_window,
+        auto_compact_token_limit: compact.min(context_window.saturating_sub(1)),
+    })
 }
 
 pub fn provider_config_entries(input: ProviderConfigInput<'_>) -> Result<Vec<String>, MojoError> {
-    let capacity = input
-        .provider_id
-        .len()
-        .checked_mul(7)
-        .and_then(|value| {
-            input
-                .provider_name
-                .len()
-                .checked_add(input.base_url.len())
-                .and_then(|sum| sum.checked_add(input.model.len()))
-                .and_then(|sum| sum.checked_add(input.web_search.len()))
-                .and_then(|sum| sum.checked_mul(2))
-                .and_then(|dynamic| value.checked_add(dynamic))
-        })
-        .and_then(|value| value.checked_add(2048))
-        .ok_or(MojoError::InvalidInput)?
-        .max(2048);
-
-    let mut output = vec![0_u8; capacity];
-    let mut records = [-1_i64; CONFIG_RECORDS * 2];
-    let mut written = 0_i64;
-    status(unsafe {
-        prodex_super_provider_config_v1(
-            ABI_VERSION,
-            input.provider_id.as_ptr() as usize as u64,
-            signed_len(input.provider_id)?,
-            input.provider_name.as_ptr() as usize as u64,
-            signed_len(input.provider_name)?,
-            input.base_url.as_ptr() as usize as u64,
-            signed_len(input.base_url)?,
-            input.model.as_ptr() as usize as u64,
-            signed_len(input.model)?,
-            input.web_search.as_ptr() as usize as u64,
-            signed_len(input.web_search)?,
-            u64::try_from(input.context_window).map_err(|_| MojoError::InvalidInput)?,
-            u64::try_from(input.auto_compact_token_limit).map_err(|_| MojoError::InvalidInput)?,
-            i64::from(input.image_generation),
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            records.as_mut_ptr() as usize as u64,
-            CONFIG_RECORDS as i64,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    })?;
-
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    records
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|record| {
-            let offset = usize::try_from(record[0]).map_err(|_| MojoError::InvalidOutput)?;
-            let length = usize::try_from(record[1]).map_err(|_| MojoError::InvalidOutput)?;
-            let end = offset
-                .checked_add(length)
-                .filter(|end| *end <= written)
-                .ok_or(MojoError::InvalidOutput)?;
-            String::from_utf8(output[offset..end].to_vec()).map_err(|_| MojoError::InvalidOutput)
-        })
-        .collect()
+    let prefix = format!("model_providers.{}", input.provider_id);
+    let requires_openai_auth = !input.provider_id.eq_ignore_ascii_case("prodex-opencode");
+    let provider_id = toml_string_literal(input.provider_id)?;
+    let name = toml_string_literal(input.provider_name)?;
+    let base_url = toml_string_literal(input.base_url)?;
+    let model = toml_string_literal(input.model)?;
+    let web_search = toml_string_literal(input.web_search)?;
+    Ok(vec![
+        format!("model_provider={provider_id}"),
+        format!("model={model}"),
+        format!("{prefix}.name={name}"),
+        format!("{prefix}.base_url={base_url}"),
+        format!("{prefix}.wire_api=\"responses\""),
+        format!("{prefix}.requires_openai_auth={requires_openai_auth}"),
+        format!("{prefix}.supports_websockets=false"),
+        format!("model_context_window={}", input.context_window),
+        format!(
+            "model_auto_compact_token_limit={}",
+            input.auto_compact_token_limit
+        ),
+        "model_reasoning_summary=\"none\"".to_owned(),
+        format!("web_search={web_search}"),
+        "features.apps=false".to_owned(),
+        "features.js_repl=false".to_owned(),
+        format!("features.image_generation={}", input.image_generation),
+    ])
 }
 
 #[cfg(test)]

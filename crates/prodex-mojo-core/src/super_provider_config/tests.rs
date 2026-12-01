@@ -259,6 +259,31 @@ fn super_provider_config_kernel_preserves_aliases_escaping_and_order() {
 }
 
 #[test]
+fn provider_config_uses_the_existing_opencode_auth_rule() {
+    for (id, requires_openai_auth) in [
+        ("prodex-opencode", false),
+        ("PRODEX-OPENCODE", false),
+        ("prodex-gemini", true),
+    ] {
+        let entries = provider_config_entries(ProviderConfigInput {
+            provider_id: id,
+            provider_name: "Example Provider",
+            base_url: "https://provider.example.com/v1",
+            model: "example-model",
+            web_search: "disabled",
+            context_window: 100,
+            auto_compact_token_limit: 80,
+            image_generation: false,
+        })
+        .expect("synthetic provider config");
+        assert_eq!(
+            entries[5],
+            format!("model_providers.{id}.requires_openai_auth={requires_openai_auth}")
+        );
+    }
+}
+
+#[test]
 fn external_provider_numeric_config_matches_rust_validation_oracle() {
     let values = [
         None,
