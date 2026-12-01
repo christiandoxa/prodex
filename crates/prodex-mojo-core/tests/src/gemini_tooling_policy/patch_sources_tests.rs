@@ -5,7 +5,7 @@ fn empty<'a>() -> [Option<&'a str>; GEMINI_PATCH_SOURCE_FIELD_COUNT] {
 }
 
 #[test]
-fn compiled_gemini_patch_sources_preserve_alias_priority_empty_values_and_unicode() {
+fn gemini_patch_sources_preserve_alias_priority_empty_values_and_unicode() {
     let mut fields = empty();
     assert_eq!(
         gemini_apply_patch_sources(&fields),
@@ -47,43 +47,4 @@ fn compiled_gemini_patch_sources_preserve_alias_priority_empty_values_and_unicod
     assert_eq!(selected.explicit, Some("second"));
     fields[2] = None;
     assert_eq!(gemini_apply_patch_sources(&fields).unwrap().explicit, None);
-}
-
-#[test]
-fn compiled_gemini_patch_sources_abi_rejects_bad_late_rows_before_output_write() {
-    let mut words = [0_u64; GEMINI_PATCH_SOURCE_FIELD_COUNT * 3];
-    let mut output = [79_i64; 7];
-    let fields = words.as_ptr() as usize as u64;
-    let result = output.as_mut_ptr() as usize as u64;
-    for (version, data, count, destination, expected) in [
-        (2, fields, 17, result, 4),
-        (1, 0, 17, result, 1),
-        (1, fields, 16, result, 1),
-        (1, fields, 18, result, 1),
-        (1, fields, 17, 0, 1),
-    ] {
-        assert_eq!(
-            unsafe { prodex_gemini_apply_patch_sources_v1(version, data, count, destination) },
-            expected
-        );
-        assert_eq!(output, [79; 7]);
-    }
-    words[16 * 3] = 2;
-    assert_eq!(
-        unsafe {
-            prodex_gemini_apply_patch_sources_v1(1, words.as_ptr() as usize as u64, 17, result)
-        },
-        1
-    );
-    assert_eq!(output, [79; 7]);
-    words[16 * 3] = 1;
-    words[16 * 3 + 1] = 0;
-    words[16 * 3 + 2] = 1;
-    assert_eq!(
-        unsafe {
-            prodex_gemini_apply_patch_sources_v1(1, words.as_ptr() as usize as u64, 17, result)
-        },
-        1
-    );
-    assert_eq!(output, [79; 7]);
 }
