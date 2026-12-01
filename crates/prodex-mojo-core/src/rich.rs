@@ -13,15 +13,6 @@ pub use runtime_doctor_route_health::{
     runtime_doctor_route_health_groups, runtime_doctor_route_latest_reason,
     runtime_doctor_route_marker_matches, runtime_doctor_route_marker_number,
 };
-#[path = "rich/runtime_doctor_degraded_routes.rs"]
-mod runtime_doctor_degraded_routes;
-pub use runtime_doctor_degraded_routes::{
-    RUNTIME_DOCTOR_DEGRADED_ROUTE_KIND_BAD_PAIRING, RUNTIME_DOCTOR_DEGRADED_ROUTE_KIND_CIRCUIT,
-    RUNTIME_DOCTOR_DEGRADED_ROUTE_KIND_HEALTH, RUNTIME_DOCTOR_DEGRADED_ROUTE_KIND_RETRY,
-    RUNTIME_DOCTOR_DEGRADED_ROUTE_KIND_TRANSPORT, RUNTIME_DOCTOR_DEGRADED_ROUTES_MAX_ROWS,
-    RuntimeDoctorDegradedRoutePlan, RuntimeDoctorDegradedRouteRecord,
-    runtime_doctor_degraded_route_render, runtime_doctor_degraded_routes,
-};
 
 use crate::{MojoError, MojoIssue};
 

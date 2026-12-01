@@ -346,6 +346,66 @@ fn runtime_doctor_degraded_routes_preserves_key_fallbacks_decay_and_top_eight_or
 }
 
 #[test]
+fn runtime_doctor_degraded_routes_order_ties_and_deduplicate_route_details() {
+    let retry = BTreeMap::from([("a!".to_string(), 11)]);
+    let transport = BTreeMap::from([
+        ("a".to_string(), 10),
+        ("__route_transport_backoff__:transport:a".to_string(), 2),
+        ("b".to_string(), 3),
+        ("__route_transport_backoff__:transport:b".to_string(), 3),
+    ]);
+    let circuits = BTreeMap::new();
+    let scores = BTreeMap::new();
+    let routes = runtime_doctor_degraded_routes(
+        backoffs(&retry, &transport, &circuits),
+        &scores,
+        0,
+        test_config(),
+    );
+    assert_eq!(
+        routes,
+        [
+            "a/transport transport_backoff until=2",
+            "a/transport transport_backoff until=10",
+            "a!/retry retry_backoff until=11",
+            "b/transport transport_backoff until=3",
+        ]
+    );
+}
+
+#[test]
+fn runtime_doctor_degraded_routes_limit_rows_for_large_saved_maps() {
+    let empty = BTreeMap::new();
+    let scores = BTreeMap::new();
+    let retry = BTreeMap::from([
+        ("0".repeat(4_097), 1),
+        ("alpha".to_string(), 2),
+        ("z".repeat(4_096), 3),
+    ]);
+    let routes =
+        runtime_doctor_degraded_routes(backoffs(&retry, &empty, &empty), &scores, 0, test_config());
+    assert_eq!(
+        routes,
+        [
+            "alpha/retry retry_backoff until=2".to_string(),
+            format!("{}/retry retry_backoff until=3", "z".repeat(4_096)),
+        ]
+    );
+
+    let retry = (0..=65_536)
+        .map(|n| (format!("profile-{n:05}"), n))
+        .collect();
+    let routes =
+        runtime_doctor_degraded_routes(backoffs(&retry, &empty, &empty), &scores, 0, test_config());
+    assert_eq!(
+        routes,
+        (0..8)
+            .map(|n| format!("profile-{n:05}/retry retry_backoff until={n}"))
+            .collect::<Vec<_>>(),
+    );
+}
+
+#[test]
 fn runtime_doctor_quota_freshness_label_preserves_hold_rules() {
     let now = 1_000;
     assert_eq!(
