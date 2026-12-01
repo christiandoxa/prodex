@@ -1,4 +1,4 @@
-use super::{StringView, signed, status};
+use super::{StringView, status};
 use crate::MojoError;
 
 unsafe extern "C" {
@@ -36,22 +36,6 @@ unsafe extern "C" {
         output_address: u64,
         output_capacity: i64,
     ) -> i64;
-    fn prodex_session_report_filter_v1(
-        abi_version: i64,
-        facts_address: u64,
-        facts_count: i64,
-        views_address: u64,
-        views_count: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_session_report_query_matches_v1(
-        abi_version: i64,
-        query_address: u64,
-        query_length: i64,
-        fields_address: u64,
-        fields_count: i64,
-        output_address: u64,
-    ) -> i64;
     fn prodex_session_state_db_row_match_plan_v1(
         abi_version: i64,
         thread_id_address: u64,
@@ -63,20 +47,10 @@ unsafe extern "C" {
         selector_length: i64,
         output_address: u64,
     ) -> i64;
-    fn prodex_session_recent_workspace_plan_v1(
-        abi_version: i64,
-        candidates_address: u64,
-        candidates_count: i64,
-        max_workspaces: i64,
-        output_address: u64,
-        output_capacity: i64,
-        scratch_address: u64,
-        scratch_capacity: i64,
-    ) -> i64;
+
 }
 
 const SESSION_SELECTOR_ABI_VERSION: i64 = 1;
-const SESSION_REPORT_QUERY_FIELD_COUNT: usize = 6;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -84,19 +58,9 @@ struct SessionSelectorIdFfi {
     id: StringView,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct SessionRecentWorkspaceCandidateFfi {
-    modified_epoch: i64,
-    absolute: i64,
-    workspace: StringView,
-}
-
 const _: () = {
     assert!(std::mem::size_of::<SessionSelectorIdFfi>() == 16);
     assert!(std::mem::align_of::<SessionSelectorIdFfi>() == 8);
-    assert!(std::mem::size_of::<SessionRecentWorkspaceCandidateFfi>() == 32);
-    assert!(std::mem::align_of::<SessionRecentWorkspaceCandidateFfi>() == 8);
 };
 
 fn view(value: &str) -> StringView {
@@ -209,18 +173,6 @@ pub struct SessionStateDbRowMatchPlan {
     pub session_id_source: SessionStateDbRowSessionIdSource,
 }
 
-/// Filesystem facts for one recent-session workspace candidate.
-///
-/// The session-store caller owns path discovery and JSONL reads. Mojo owns the
-/// deterministic newest-first, exact-deduplication, relative-path filtering,
-/// and limit plan over these facts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SessionRecentWorkspaceCandidate<'a> {
-    pub modified_epoch: i64,
-    pub absolute: bool,
-    pub workspace: &'a str,
-}
-
 /// Plans state-database row matching without touching SQLite or filesystem state.
 pub fn session_state_db_row_match_plan(
     thread_id: &str,
@@ -263,156 +215,6 @@ pub fn session_state_db_row_match_plan(
         match_kind,
         session_id_source,
     })
-}
-
-/// Plans recent workspace candidates without filesystem or session-store access.
-pub fn session_recent_workspace_plan(
-    candidates: &[SessionRecentWorkspaceCandidate<'_>],
-    max_workspaces: usize,
-) -> Result<Vec<usize>, MojoError> {
-    let candidate_count = signed(candidates.len())?;
-    let selected_limit = max_workspaces.min(candidates.len());
-    let selected_limit = signed(selected_limit)?;
-    let output_capacity = selected_limit
-        .checked_add(1)
-        .ok_or(MojoError::InvalidInput)?;
-    let ffi_candidates = candidates
-        .iter()
-        .map(|candidate| SessionRecentWorkspaceCandidateFfi {
-            modified_epoch: candidate.modified_epoch,
-            absolute: i64::from(candidate.absolute),
-            workspace: view(candidate.workspace),
-        })
-        .collect::<Vec<_>>();
-    let mut output =
-        vec![-1_i64; usize::try_from(output_capacity).map_err(|_| MojoError::InvalidInput)?];
-    let mut scratch = vec![-1_i64; candidates.len()];
-    status(unsafe {
-        prodex_session_recent_workspace_plan_v1(
-            SESSION_SELECTOR_ABI_VERSION,
-            ffi_candidates.as_ptr() as u64,
-            candidate_count,
-            selected_limit,
-            output.as_mut_ptr() as u64,
-            output_capacity,
-            scratch.as_mut_ptr() as u64,
-            candidate_count,
-        )
-    })?;
-    let selected_count = usize::try_from(output[0]).map_err(|_| MojoError::InvalidOutput)?;
-    if selected_count > selected_limit as usize {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut selected = Vec::with_capacity(selected_count);
-    for value in output.iter().skip(1).take(selected_count) {
-        let index = usize::try_from(*value).map_err(|_| MojoError::InvalidOutput)?;
-        if index >= candidates.len() || selected.contains(&index) {
-            return Err(MojoError::InvalidOutput);
-        }
-        selected.push(index);
-    }
-    Ok(selected)
-}
-
-/// Match a query against the six normalized fields shown by `prodex session list`.
-///
-/// Rust applies the standard-library Unicode lowercase mapping before crossing the
-/// ABI. Mojo then owns the bounded, allocation-free substring scan over those
-/// caller-owned UTF-8 views. The fields are ordered as id, thread name, cwd,
-/// profile, model provider, and path; `None` represents an absent optional field.
-/// Host-only path facts plus six borrowed report fields. Compiled Mojo
-/// selects all query, profile, subagent and current-directory filter gates.
-#[derive(Debug, Clone, Copy)]
-pub struct SessionReportFilterInput<'a> {
-    pub has_current_dir: bool,
-    pub current_dir_matches: bool,
-    pub include_subagents: bool,
-    pub is_subagent: bool,
-    pub report_profile: Option<&'a str>,
-    pub filter_profile: Option<&'a str>,
-    pub query: Option<&'a str>,
-    pub fields: [Option<&'a str>; SESSION_REPORT_QUERY_FIELD_COUNT],
-}
-
-/// Evaluate session-report visibility in the compiled production planner.
-/// Rust normalizes Unicode lowercase for substring search and acquires paths;
-/// it does not recompute any filter condition if Mojo fails.
-pub fn session_report_filter_matches(
-    input: SessionReportFilterInput<'_>,
-) -> Result<bool, MojoError> {
-    let facts: [i64; 7] = [
-        i64::from(input.has_current_dir),
-        i64::from(input.current_dir_matches),
-        i64::from(input.include_subagents),
-        i64::from(input.is_subagent),
-        i64::from(input.report_profile.is_some()),
-        i64::from(input.filter_profile.is_some()),
-        i64::from(input.query.is_some()),
-    ];
-    let lowered_query = input.query.map(str::to_lowercase);
-    let lowered_fields = if input.query.is_some() {
-        input.fields.map(|field| field.map(str::to_lowercase))
-    } else {
-        std::array::from_fn(|_| None)
-    };
-    let views: [StringView; 9] = [
-        view(input.report_profile.unwrap_or("")),
-        view(input.filter_profile.unwrap_or("")),
-        view(lowered_query.as_deref().unwrap_or("")),
-        view(lowered_fields[0].as_deref().unwrap_or("")),
-        view(lowered_fields[1].as_deref().unwrap_or("")),
-        view(lowered_fields[2].as_deref().unwrap_or("")),
-        view(lowered_fields[3].as_deref().unwrap_or("")),
-        view(lowered_fields[4].as_deref().unwrap_or("")),
-        view(lowered_fields[5].as_deref().unwrap_or("")),
-    ];
-    let mut output = -1_i64;
-    status(unsafe {
-        prodex_session_report_filter_v1(
-            1,
-            facts.as_ptr() as u64,
-            i64::try_from(facts.len()).map_err(|_| MojoError::InvalidInput)?,
-            views.as_ptr() as u64,
-            i64::try_from(views.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut output as *mut i64) as u64,
-        )
-    })?;
-    match output {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn session_report_query_matches(
-    query: &str,
-    fields: &[Option<&str>; SESSION_REPORT_QUERY_FIELD_COUNT],
-) -> Result<bool, MojoError> {
-    // Own the normalized buffers for the whole FFI call. Applying this at the
-    // adapter boundary guarantees the documented contract for every caller.
-    let normalized_query = query.to_lowercase();
-    let normalized_fields = fields.map(|field| field.map(str::to_lowercase));
-    let query = view(&normalized_query);
-    let ffi_fields = normalized_fields
-        .iter()
-        .map(|field| field.as_deref().map_or_else(StringView::default, view))
-        .collect::<Vec<_>>();
-    let mut output = [-1_i64; 1];
-    status(unsafe {
-        prodex_session_report_query_matches_v1(
-            SESSION_SELECTOR_ABI_VERSION,
-            query.address,
-            i64::try_from(query.length).map_err(|_| MojoError::InvalidInput)?,
-            ffi_fields.as_ptr() as u64,
-            i64::try_from(ffi_fields.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as u64,
-        )
-    })?;
-    match output[0] {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 /// Match a selector against report IDs once, preserving input order for both
@@ -482,8 +284,7 @@ pub fn session_selector_match_plan(
 #[cfg(all(test, prodex_mojo_active))]
 mod tests {
     use super::{
-        SessionReportFilterInput, SessionStateDbRowMatchKind, SessionStateDbRowSessionIdSource,
-        session_report_filter_matches, session_report_query_matches, session_selector_match_plan,
+        SessionStateDbRowMatchKind, SessionStateDbRowSessionIdSource, session_selector_match_plan,
         session_selector_path_span, session_state_db_row_match_plan,
     };
 
@@ -556,99 +357,5 @@ mod tests {
                 .session_id_source,
             SessionStateDbRowSessionIdSource::PathStem
         );
-    }
-
-    #[test]
-    fn session_report_compiled_filter_owns_all_gate_precedence() {
-        let fields = [
-            Some("01900000-0000-7000-8000-000000000301"),
-            Some("Issue Triage"),
-            Some("/home/test-user/Workspace"),
-            Some("Main"),
-            Some("OpenAI"),
-            Some("/home/test-user/.codex/sessions/triage.jsonl"),
-        ];
-        let base = SessionReportFilterInput {
-            has_current_dir: false,
-            current_dir_matches: false,
-            include_subagents: false,
-            is_subagent: false,
-            report_profile: Some("Main"),
-            filter_profile: Some("Main"),
-            query: Some("  TRIAGE  "),
-            fields,
-        };
-        assert_eq!(session_report_filter_matches(base), Ok(true));
-        assert_eq!(
-            session_report_filter_matches(SessionReportFilterInput {
-                query: Some("  \u{2003}\u{00a0} "),
-                ..base
-            }),
-            Ok(true)
-        );
-        assert_eq!(
-            session_report_filter_matches(SessionReportFilterInput {
-                has_current_dir: true,
-                ..base
-            }),
-            Ok(false)
-        );
-        assert_eq!(
-            session_report_filter_matches(SessionReportFilterInput {
-                is_subagent: true,
-                ..base
-            }),
-            Ok(false)
-        );
-        assert_eq!(
-            session_report_filter_matches(SessionReportFilterInput {
-                filter_profile: Some("main"),
-                ..base
-            }),
-            Ok(false)
-        );
-        assert_eq!(
-            session_report_filter_matches(SessionReportFilterInput {
-                query: Some("not present"),
-                ..base
-            }),
-            Ok(false)
-        );
-        assert_eq!(
-            session_report_filter_matches(SessionReportFilterInput {
-                include_subagents: true,
-                is_subagent: true,
-                ..base
-            }),
-            Ok(true)
-        );
-    }
-
-    #[test]
-    fn report_query_matches_normalized_unicode_fields_and_absent_values() {
-        let fields = [
-            Some("01900000-0000-7000-8000-000000000301"),
-            Some("Issue Triage"),
-            Some("/home/test-user/Workspace"),
-            None,
-            Some("OpenAI"),
-            Some("/home/test-user/.codex/sessions/triage.jsonl"),
-        ];
-        assert!(session_report_query_matches("triage", &fields).unwrap());
-        assert!(session_report_query_matches("WORKSPACE", &fields).unwrap());
-        assert!(session_report_query_matches("openai", &fields).unwrap());
-        assert!(!session_report_query_matches("missing", &fields).unwrap());
-        assert!(session_report_query_matches("", &fields).unwrap());
-
-        let unicode = [
-            Some("straße"),
-            Some("i\u{307}stanbul"),
-            None,
-            None,
-            None,
-            Some("/home/test-user/session"),
-        ];
-        assert!(session_report_query_matches("straße", &unicode).unwrap());
-        assert!(session_report_query_matches("i\u{307}", &unicode).unwrap());
     }
 }

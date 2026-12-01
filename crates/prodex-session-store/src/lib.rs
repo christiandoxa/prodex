@@ -123,44 +123,60 @@ pub fn session_report_matches_filter(
     report: &SessionReport,
     filter: &SessionReportFilter<'_>,
 ) -> bool {
-    // Path equivalence uses the OS-aware Rust path owner. All filter
-    // precedence and matching semantics are selected in compiled Mojo.
-    let fields = [
-        Some(report.id.as_str()),
-        report.thread_name.as_deref(),
-        report.cwd.as_deref(),
-        report.profile.as_deref(),
-        report.model_provider.as_deref(),
-        Some(report.path.as_str()),
-    ];
-    prodex_mojo_core::json::session_report_filter_matches(
-        prodex_mojo_core::json::SessionReportFilterInput {
-            has_current_dir: filter.current_dir.is_some(),
-            current_dir_matches: filter
-                .current_dir
-                .is_some_and(|directory| report.matches_current_dir(directory)),
-            include_subagents: filter.include_subagents,
-            is_subagent: report.is_subagent(),
-            report_profile: report.profile.as_deref(),
-            filter_profile: filter.profile,
-            query: filter.query,
-            fields,
-        },
-    )
-    .expect("Mojo session-report filter planner returned invalid output")
+    const MAX_TEXT_BYTES: usize = 1_048_576;
+
+    if filter
+        .current_dir
+        .is_some_and(|directory| !report.matches_current_dir(directory))
+        || (!filter.include_subagents && report.is_subagent())
+        || filter
+            .profile
+            .is_some_and(|profile| report.profile.as_deref() != Some(profile))
+        || report
+            .profile
+            .as_ref()
+            .is_some_and(|profile| profile.len() > MAX_TEXT_BYTES)
+    {
+        return false;
+    }
+
+    let Some(query) = filter.query else {
+        return true;
+    };
+    let lowered = query.to_lowercase();
+    if lowered.len() > MAX_TEXT_BYTES {
+        return false;
+    }
+    let query = lowered.trim();
+    let mut matched = query.is_empty();
+    for field in session_report_search_fields(report).into_iter().flatten() {
+        let field = field.to_lowercase();
+        if field.len() > MAX_TEXT_BYTES {
+            return false;
+        }
+        matched = matched || field.contains(query);
+    }
+    matched
 }
 
 pub fn session_report_matches_query(report: &SessionReport, query: &str) -> bool {
-    let fields = [
+    let query = query.to_lowercase();
+    query.is_empty()
+        || session_report_search_fields(report)
+            .into_iter()
+            .flatten()
+            .any(|field| field.to_lowercase().contains(&query))
+}
+
+fn session_report_search_fields(report: &SessionReport) -> [Option<&str>; 6] {
+    [
         Some(report.id.as_str()),
         report.thread_name.as_deref(),
         report.cwd.as_deref(),
         report.profile.as_deref(),
         report.model_provider.as_deref(),
         Some(report.path.as_str()),
-    ];
-    prodex_mojo_core::json::session_report_query_matches(query, &fields)
-        .expect("Mojo session-report query matcher returned invalid output")
+    ]
 }
 
 pub fn resolve_session_report_by_id<'a>(

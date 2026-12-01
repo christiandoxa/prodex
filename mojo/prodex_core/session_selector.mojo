@@ -1,12 +1,11 @@
 from std.memory import Pointer
 
-from rich_text import rich_trim_bounds, rich_view_ptr, rich_view_valid, rich_views_equal
+from rich_text import rich_view_ptr, rich_view_valid
 from rich_types import ProdexRichStringView
 
 comptime SESSION_SELECTOR_ABI_VERSION: Int64 = 1
 comptime SESSION_SELECTOR_OK: Int64 = 0
 comptime SESSION_SELECTOR_INVALID: Int64 = 1
-comptime SESSION_REPORT_QUERY_FIELD_COUNT: Int64 = 6
 comptime SESSION_STATE_DB_MATCH_NONE: Int64 = 0
 comptime SESSION_STATE_DB_MATCH_PREFIX: Int64 = 1
 comptime SESSION_STATE_DB_MATCH_EXACT: Int64 = 2
@@ -14,13 +13,6 @@ comptime SESSION_STATE_DB_SOURCE_NONE: Int64 = 0
 comptime SESSION_STATE_DB_SOURCE_NORMALIZED_THREAD_ID: Int64 = 1
 comptime SESSION_STATE_DB_SOURCE_THREAD_ID: Int64 = 2
 comptime SESSION_STATE_DB_SOURCE_PATH_STEM: Int64 = 3
-
-
-@fieldwise_init
-struct SessionRecentWorkspaceCandidate(Copyable):
-    var modified_epoch: Int64
-    var absolute: Int64
-    var workspace: ProdexRichStringView
 
 
 def session_selector_ascii_lower(value: UInt8) -> UInt8:
@@ -129,52 +121,6 @@ def session_selector_path_span(
             return (start, candidate_end)
         start = next_start
     return (-1, -1)
-
-
-def session_report_query_contains(
-    field: ProdexRichStringView,
-    query: ProdexRichStringView,
-) -> Bool:
-    """Search one already-normalized report field for the query bytes.
-
-    The Rust adapter applies Unicode ``str::to_lowercase`` before this call,
-    because that is the public session-filter contract. Mojo owns the bounded
-    field scan and therefore never needs to duplicate Rust's Unicode tables.
-    """
-    if query.len == 0:
-        return True
-    if query.len > field.len:
-        return False
-    var source = rich_view_ptr(field)
-    var wanted = rich_view_ptr(query)
-    var last_start = Int64(field.len - query.len)
-    var start: Int64 = 0
-    while start <= last_start:
-        var matched = True
-        for offset in range(Int64(query.len)):
-            if source[unsafe_offset=start + offset] != wanted[unsafe_offset=offset]:
-                matched = False
-                break
-        if matched:
-            return True
-        start += 1
-    return False
-
-
-def session_recent_workspace_seen(
-    candidates: Pointer[mut=False, SessionRecentWorkspaceCandidate, _],
-    output: Pointer[mut=False, Int64, _],
-    selected_count: Int64,
-    candidate_index: Int64,
-) -> Bool:
-    var workspace = candidates[unsafe_offset=candidate_index].workspace.copy()
-    for selected in range(selected_count):
-        var selected_index = output[unsafe_offset=selected + 1]
-        if rich_views_equal(
-            workspace, candidates[unsafe_offset=selected_index].workspace
-        ):
-            return True
-    return False
 
 
 @export("prodex_session_selector_is_full_v1")
@@ -351,78 +297,6 @@ def prodex_session_state_db_row_match_plan_v1(
     return SESSION_SELECTOR_OK
 
 
-@export("prodex_session_recent_workspace_plan_v1")
-def prodex_session_recent_workspace_plan_v1(
-    abi_version: Int64,
-    candidates_address: UInt,
-    candidates_count: Int64,
-    max_workspaces: Int64,
-    output_address: UInt,
-    output_capacity: Int64,
-    scratch_address: UInt,
-    scratch_capacity: Int64,
-) abi("C") -> Int64:
-    if (
-        abi_version != SESSION_SELECTOR_ABI_VERSION
-        or candidates_count < 0
-        or max_workspaces < 0
-        or output_address == 0
-        or output_capacity < 1
-        or scratch_capacity < candidates_count
-        or candidates_count > 0 and candidates_address == 0
-        or candidates_count > 0 and scratch_address == 0
-    ):
-        return SESSION_SELECTOR_INVALID
-    var selected_limit = max_workspaces
-    if selected_limit > candidates_count:
-        selected_limit = candidates_count
-    if output_capacity < selected_limit + 1:
-        return SESSION_SELECTOR_INVALID
-
-    var candidates = Pointer[
-        mut=False, SessionRecentWorkspaceCandidate, ImmUntrackedOrigin
-    ](unsafe_from_address=Int(candidates_address))
-    var output = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var scratch = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(scratch_address)
-    )
-    for index in range(candidates_count):
-        var candidate = candidates[unsafe_offset=index].copy()
-        if (
-            (candidate.absolute != 0 and candidate.absolute != 1)
-            or not rich_view_valid(candidate.workspace, 0x7FFFFFFFFFFFFFFF)
-        ):
-            return SESSION_SELECTOR_INVALID
-        scratch[unsafe_offset=index] = 0
-    output[unsafe_offset=0] = 0
-
-    var selected_count: Int64 = 0
-    while selected_count < selected_limit:
-        var best_index: Int64 = -1
-        for index in range(candidates_count):
-            if scratch[unsafe_offset=index] == 1:
-                continue
-            if best_index < 0 or candidates[unsafe_offset=index].modified_epoch > candidates[
-                unsafe_offset=best_index
-            ].modified_epoch:
-                best_index = index
-        if best_index < 0:
-            break
-        scratch[unsafe_offset=best_index] = 1
-        if candidates[unsafe_offset=best_index].absolute != 1:
-            continue
-        if session_recent_workspace_seen(
-            candidates, output, selected_count, best_index
-        ):
-            continue
-        output[unsafe_offset=selected_count + 1] = best_index
-        selected_count += 1
-    output[unsafe_offset=0] = selected_count
-    return SESSION_SELECTOR_OK
-
-
 @export("prodex_session_selector_match_plan_v1")
 def prodex_session_selector_match_plan_v1(
     abi_version: Int64,
@@ -469,117 +343,4 @@ def prodex_session_selector_match_plan_v1(
             prefix_count += 1
     output[unsafe_offset=0] = exact_count
     output[unsafe_offset=1] = prefix_count
-    return SESSION_SELECTOR_OK
-
-
-@export("prodex_session_report_query_matches_v1")
-def prodex_session_report_query_matches_v1(
-    abi_version: Int64,
-    query_address: UInt,
-    query_length: Int64,
-    fields_address: UInt,
-    fields_count: Int64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if (
-        abi_version != SESSION_SELECTOR_ABI_VERSION
-        or query_length < 0
-        or fields_count != SESSION_REPORT_QUERY_FIELD_COUNT
-        or output_address == 0
-        or (query_length > 0 and query_address == 0)
-        or (fields_count > 0 and fields_address == 0)
-    ):
-        return SESSION_SELECTOR_INVALID
-    var query = ProdexRichStringView(query_address, UInt(query_length))
-    if not rich_view_valid(query, 0x7FFFFFFFFFFFFFFF):
-        return SESSION_SELECTOR_INVALID
-    var fields = Pointer[
-        mut=False, ProdexRichStringView, ImmUntrackedOrigin
-    ](unsafe_from_address=Int(fields_address))
-    for index in range(SESSION_REPORT_QUERY_FIELD_COUNT):
-        var field = fields[unsafe_offset=index].copy()
-        if not rich_view_valid(field, 0x7FFFFFFFFFFFFFFF):
-            return SESSION_SELECTOR_INVALID
-    var output = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    output[unsafe_offset=0] = 0
-    for index in range(SESSION_REPORT_QUERY_FIELD_COUNT):
-        if session_report_query_contains(fields[unsafe_offset=index], query):
-            output[unsafe_offset=0] = 1
-            break
-    return SESSION_SELECTOR_OK
-
-
-# Session report filter ownership. Host supplies path-equality and
-# Unicode-lowercased query/fields, while Mojo chooses all filter gates.
-# facts: has_dir, dir_match, include_subagents, is_subagent,
-#        report_profile_present, filter_profile_present, query_present.
-# views: report profile, requested profile, search query, six search fields.
-comptime SESSION_REPORT_FILTER_ABI_VERSION: Int64 = 1
-comptime SESSION_REPORT_FILTER_FACT_COUNT: Int64 = 7
-comptime SESSION_REPORT_FILTER_VIEW_COUNT: Int64 = 9
-comptime SESSION_REPORT_FILTER_MAX_TEXT_BYTES: Int64 = 1_048_576
-
-
-@export("prodex_session_report_filter_v1")
-def prodex_session_report_filter_v1(
-    abi_version: Int64,
-    facts_address: UInt,
-    facts_count: Int64,
-    views_address: UInt,
-    views_count: Int64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != SESSION_REPORT_FILTER_ABI_VERSION:
-        return 4
-    if (
-        facts_count != SESSION_REPORT_FILTER_FACT_COUNT
-        or views_count != SESSION_REPORT_FILTER_VIEW_COUNT
-        or facts_address == 0 or facts_address % 8 != 0
-        or views_address == 0 or views_address % 8 != 0
-        or output_address == 0 or output_address % 8 != 0
-    ):
-        return SESSION_SELECTOR_INVALID
-    var facts = Pointer[mut=False, Int64, ImmUntrackedOrigin](
-        unsafe_from_address=Int(facts_address)
-    )
-    var views = Pointer[mut=False, ProdexRichStringView, ImmUntrackedOrigin](
-        unsafe_from_address=Int(views_address)
-    )
-    for index in range(SESSION_REPORT_FILTER_FACT_COUNT):
-        if facts[unsafe_offset=index] < 0 or facts[unsafe_offset=index] > 1:
-            return SESSION_SELECTOR_INVALID
-    for index in range(SESSION_REPORT_FILTER_VIEW_COUNT):
-        if not rich_view_valid(
-            views[unsafe_offset=index], SESSION_REPORT_FILTER_MAX_TEXT_BYTES
-        ):
-            return SESSION_SELECTOR_INVALID
-
-    var matches = True
-    if facts[unsafe_offset=0] == 1 and facts[unsafe_offset=1] == 0:
-        matches = False
-    if facts[unsafe_offset=2] == 0 and facts[unsafe_offset=3] == 1:
-        matches = False
-    if facts[unsafe_offset=5] == 1:
-        if facts[unsafe_offset=4] == 0 or not rich_views_equal(
-            views[unsafe_offset=0], views[unsafe_offset=1]
-        ):
-            matches = False
-    if facts[unsafe_offset=6] == 1:
-        var query = views[unsafe_offset=2].copy()
-        var bounds = rich_trim_bounds(query)
-        if bounds[1] > bounds[0]:
-            query.ptr += UInt(bounds[0])
-            query.len = UInt(bounds[1] - bounds[0])
-            var found = False
-            for index in range(Int64(3), SESSION_REPORT_FILTER_VIEW_COUNT):
-                if session_report_query_contains(views[unsafe_offset=index], query):
-                    found = True
-                    break
-            if not found:
-                matches = False
-    Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )[] = Int64(matches)
     return SESSION_SELECTOR_OK

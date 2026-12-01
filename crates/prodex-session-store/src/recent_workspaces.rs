@@ -1,5 +1,6 @@
 use anyhow::Result;
-use prodex_mojo_core::json::SessionRecentWorkspaceCandidate;
+use std::cmp::Reverse;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::{
@@ -22,29 +23,26 @@ pub fn collect_recent_session_workspaces(
         return Ok(Vec::new());
     }
 
-    let candidates = collect_recent_workspace_candidates(shared_codex_root)?;
-    select_recent_workspace_candidates(&candidates, max_workspaces)
+    let mut candidates = collect_recent_workspace_candidates(shared_codex_root)?;
+    Ok(select_recent_workspace_candidates(
+        &mut candidates,
+        max_workspaces,
+    ))
 }
 
 fn select_recent_workspace_candidates(
-    candidates: &[RecentWorkspaceCandidate],
+    candidates: &mut [RecentWorkspaceCandidate],
     max_workspaces: usize,
-) -> Result<Vec<PathBuf>> {
-    let candidate_views = candidates
+) -> Vec<PathBuf> {
+    // Stable sorting preserves the discovery order of equal timestamps.
+    candidates.sort_by_key(|candidate| Reverse(candidate.modified_epoch));
+    let mut seen = HashSet::new();
+    candidates
         .iter()
-        .map(|candidate| SessionRecentWorkspaceCandidate {
-            modified_epoch: candidate.modified_epoch,
-            absolute: candidate.absolute,
-            workspace: &candidate.workspace,
-        })
-        .collect::<Vec<_>>();
-    let selected =
-        prodex_mojo_core::json::session_recent_workspace_plan(&candidate_views, max_workspaces)
-            .expect("Mojo recent-session workspace planner returned invalid output");
-    Ok(selected
-        .into_iter()
-        .map(|index| PathBuf::from(&candidates[index].workspace))
-        .collect())
+        .filter(|candidate| candidate.absolute && seen.insert(candidate.workspace.as_str()))
+        .take(max_workspaces)
+        .map(|candidate| PathBuf::from(&candidate.workspace))
+        .collect()
 }
 
 fn collect_recent_workspace_candidates(
@@ -93,4 +91,41 @@ pub(super) fn session_initial_cwd_from_path(path: &Path) -> Result<Option<PathBu
         return Ok(None);
     }
     Ok(report.cwd.map(PathBuf::from))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_workspaces_preserve_timestamp_ties_and_exact_path_spelling() {
+        let mut candidates = [
+            ("/home/test-user/a", 10, true),
+            ("/home/test-user/b", 30, true),
+            ("/home/test-user/a", 20, true),
+            ("relative", 40, false),
+            ("/home/test-user/a/.", 20, true),
+            ("/home/test-user/c", 20, true),
+        ]
+        .map(
+            |(workspace, modified_epoch, absolute)| RecentWorkspaceCandidate {
+                workspace: workspace.to_owned(),
+                modified_epoch,
+                absolute,
+            },
+        );
+
+        let selected = select_recent_workspace_candidates(&mut candidates, 3);
+        assert_eq!(
+            selected
+                .iter()
+                .map(|path| path.to_str().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                "/home/test-user/b",
+                "/home/test-user/a",
+                "/home/test-user/a/."
+            ]
+        );
+    }
 }

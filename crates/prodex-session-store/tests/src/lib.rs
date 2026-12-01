@@ -410,6 +410,28 @@ fn session_report_query_preserves_unicode_lowercase_semantics() {
     assert!(session_report_matches_query(&report, "İSTANBUL"));
     assert!(!session_report_matches_query(&report, "strasse"));
     assert!(session_report_matches_query(&report, ""));
+    let query = "\u{2003}STRAẞE\u{3000}";
+    assert!(!session_report_matches_query(&report, query));
+    assert!(session_report_matches_filter(
+        &report,
+        &SessionReportFilter {
+            query: Some(query),
+            ..SessionReportFilter::default()
+        }
+    ));
+
+    report.thread_name = Some("İ".repeat(1_048_576 / 3 + 1));
+    assert!(!session_report_matches_filter(
+        &report,
+        &SessionReportFilter {
+            query: Some(""),
+            ..SessionReportFilter::default()
+        }
+    ));
+    assert!(session_report_matches_filter(
+        &report,
+        &SessionReportFilter::default()
+    ));
 }
 
 #[test]
