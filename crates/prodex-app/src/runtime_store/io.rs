@@ -1,11 +1,9 @@
 use anyhow::{Context, Result, bail};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
 
 #[cfg(test)]
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -19,7 +17,6 @@ use crate::{
 
 use crate::{AppPaths, AppState, RecoveredLoad};
 
-static RUNTIME_SIDECAR_GENERATION_CACHE: OnceLock<Mutex<BTreeMap<PathBuf, u64>>> = OnceLock::new();
 pub(crate) const RUNTIME_STORE_JSON_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 #[cfg(test)]
@@ -101,32 +98,6 @@ pub(crate) fn acquire_json_file_lock(path: &Path) -> Result<JsonFileLock> {
     Ok(JsonFileLock { file })
 }
 
-fn runtime_sidecar_generation_cache() -> &'static Mutex<BTreeMap<PathBuf, u64>> {
-    RUNTIME_SIDECAR_GENERATION_CACHE.get_or_init(|| Mutex::new(BTreeMap::new()))
-}
-
-fn runtime_sidecar_cached_generation(path: &Path) -> Option<u64> {
-    runtime_sidecar_generation_cache()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(path)
-        .copied()
-}
-
-pub(crate) fn remember_runtime_sidecar_generation(path: &Path, generation: u64) {
-    runtime_sidecar_generation_cache()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .insert(path.to_path_buf(), generation);
-}
-
-fn forget_runtime_sidecar_generation(path: &Path) {
-    runtime_sidecar_generation_cache()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .remove(path);
-}
-
 pub(crate) fn remove_versioned_json_file_with_backup_under(
     root: &Path,
     path: &Path,
@@ -145,15 +116,6 @@ pub(crate) fn remove_versioned_json_file_with_backup_under(
         report.removed += backup_report.removed;
         report.missing += backup_report.missing;
         report.failures.extend(backup_report.failures);
-    }
-    let primary_exists = path
-        .try_exists()
-        .with_context(|| format!("failed to inspect {}", path.display()))?;
-    let backup_exists = backup_path
-        .try_exists()
-        .with_context(|| format!("failed to inspect {}", backup_path.display()))?;
-    if !primary_exists && !backup_exists {
-        forget_runtime_sidecar_generation(path);
     }
     Ok(report)
 }
@@ -329,6 +291,29 @@ where
     })
 }
 
+pub(crate) fn read_versioned_json_file_with_backup_or_default<T>(
+    path: &Path,
+    backup_path: &Path,
+) -> Result<RecoveredVersionedLoad<T>>
+where
+    T: Default + for<'de> Deserialize<'de>,
+{
+    if path
+        .try_exists()
+        .with_context(|| format!("failed to inspect {}", path.display()))?
+        || backup_path
+            .try_exists()
+            .with_context(|| format!("failed to inspect {}", backup_path.display()))?
+    {
+        return read_versioned_json_file_with_backup(path, backup_path);
+    }
+    Ok(RecoveredVersionedLoad {
+        value: T::default(),
+        generation: 0,
+        recovered_from_backup: false,
+    })
+}
+
 pub(crate) fn write_versioned_json_file_with_backup<T>(
     path: &Path,
     backup_path: &Path,
@@ -347,17 +332,6 @@ where
     })
 }
 
-pub(crate) fn save_versioned_json_file_with_fence<T>(
-    path: &Path,
-    backup_path: &Path,
-    value: &T,
-) -> Result<()>
-where
-    T: Serialize + for<'de> Deserialize<'de>,
-{
-    save_versioned_json_file(path, backup_path, value, RuntimeSidecarSave::Cached)
-}
-
 pub(crate) fn save_versioned_json_file_at_generation<T>(
     path: &Path,
     backup_path: &Path,
@@ -367,12 +341,7 @@ pub(crate) fn save_versioned_json_file_at_generation<T>(
 where
     T: Serialize + for<'de> Deserialize<'de>,
 {
-    save_versioned_json_file(
-        path,
-        backup_path,
-        value,
-        RuntimeSidecarSave::Observed(observed_generation),
-    )
+    save_versioned_json_file(path, backup_path, value, Some(observed_generation))
 }
 
 pub(crate) fn replace_versioned_json_file<T>(
@@ -383,20 +352,14 @@ pub(crate) fn replace_versioned_json_file<T>(
 where
     T: Serialize + for<'de> Deserialize<'de>,
 {
-    save_versioned_json_file(path, backup_path, value, RuntimeSidecarSave::Replace)
-}
-
-enum RuntimeSidecarSave {
-    Cached,
-    Observed(u64),
-    Replace,
+    save_versioned_json_file(path, backup_path, value, None)
 }
 
 fn save_versioned_json_file<T>(
     path: &Path,
     backup_path: &Path,
     value: &T,
-    operation: RuntimeSidecarSave,
+    expected_generation: Option<u64>,
 ) -> Result<()>
 where
     T: Serialize + for<'de> Deserialize<'de>,
@@ -406,36 +369,19 @@ where
             .with_context(|| format!("failed to create {}", parent.display()))?;
     }
     let _lock = acquire_json_file_lock(path)?;
-    let expected_generation = match operation {
-        RuntimeSidecarSave::Cached => runtime_sidecar_cached_generation(path),
-        RuntimeSidecarSave::Observed(generation) => Some(generation),
-        RuntimeSidecarSave::Replace => None,
-    };
     let current_generation = runtime_sidecar_generation_from_disk(path, backup_path)?;
     if let Some(expected_generation) = expected_generation
         && current_generation != expected_generation
     {
-        if current_generation == 0
-            && matches!(operation, RuntimeSidecarSave::Cached)
-            && !path.exists()
-            && !backup_path.exists()
-        {
-            forget_runtime_sidecar_generation(path);
-        } else {
-            return Err(StaleRuntimeSidecarGeneration {
-                path: path.to_path_buf(),
-                expected: expected_generation,
-                current: current_generation,
-            }
-            .into());
+        return Err(StaleRuntimeSidecarGeneration {
+            path: path.to_path_buf(),
+            expected: expected_generation,
+            current: current_generation,
         }
+        .into());
     }
     let next_generation = current_generation.saturating_add(1);
-    write_versioned_json_file_with_backup(path, backup_path, next_generation, value)?;
-    if matches!(operation, RuntimeSidecarSave::Cached) {
-        remember_runtime_sidecar_generation(path, next_generation);
-    }
-    Ok(())
+    write_versioned_json_file_with_backup(path, backup_path, next_generation, value)
 }
 
 #[derive(Debug)]

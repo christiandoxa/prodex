@@ -7,22 +7,51 @@ fn runtime_continuations_first_write_is_fenced_after_missing_read() {
     let (paths, profiles) = first_write_fence_fixture(&temp_dir);
     let path = runtime_continuations_file_path(&paths);
     let backup = runtime_continuations_last_good_file_path(&paths);
-    assert_eq!(
-        load_runtime_continuations_with_recovery(&paths, &profiles)
-            .unwrap()
-            .value,
-        RuntimeContinuationStore::default()
-    );
+    let observed = load_versioned_runtime_continuations(&paths, &profiles).unwrap();
+    assert_eq!(observed.generation, 0);
+    assert_eq!(observed.value, RuntimeContinuationStore::default());
 
     let (local, external) = first_write_fence_stores(Local::now().timestamp());
     write_versioned_runtime_sidecar(&path, &backup, 1, &external);
-    let error = save_runtime_continuations_for_profiles(&paths, &local, &profiles)
-        .expect_err("a concurrent first write must invalidate the empty merge base");
+    let error =
+        save_runtime_continuations_at_generation(&paths, &local, &profiles, observed.generation)
+            .expect_err("a concurrent first write must invalidate the empty merge base");
     assert!(runtime_sidecar_generation_error_is_stale(&error));
 
     let durable =
         read_versioned_json_file_with_backup::<RuntimeContinuationStore>(&path, &backup).unwrap();
     assert_eq!(durable.generation, 1);
+    assert_eq!(durable.value, external);
+}
+
+#[test]
+fn runtime_continuations_update_retries_on_fresh_data() {
+    let _env = TestEnvVarGuard::lock();
+    let temp_dir = TestDir::new();
+    let (paths, profiles) = first_write_fence_fixture(&temp_dir);
+    let path = runtime_continuations_file_path(&paths);
+    let backup = runtime_continuations_last_good_file_path(&paths);
+    let (initial, external) = first_write_fence_stores(Local::now().timestamp());
+    let mut competing = initial.clone();
+    competing
+        .response_profile_bindings
+        .extend(external.response_profile_bindings.clone());
+    write_versioned_runtime_sidecar(&path, &backup, 1, &initial);
+
+    update_existing_runtime_continuations(&paths, &profiles, |continuations| {
+        continuations.response_profile_bindings.remove("resp-local");
+        if !continuations
+            .response_profile_bindings
+            .contains_key("resp-external")
+        {
+            write_versioned_runtime_sidecar(&path, &backup, 2, &competing);
+        }
+    })
+    .expect("continuation update should retry after the competing save");
+
+    let durable =
+        read_versioned_json_file_with_backup::<RuntimeContinuationStore>(&path, &backup).unwrap();
+    assert_eq!(durable.generation, 3);
     assert_eq!(durable.value, external);
 }
 
@@ -150,6 +179,7 @@ fn runtime_continuations_load_legacy_last_good_backup_when_primary_is_invalid() 
 #[test]
 fn runtime_continuations_reject_stale_generation_overwrite() {
     let temp_dir = TestDir::isolated();
+    let _env = TestEnvVarGuard::lock();
     let paths = AppPaths {
         root: temp_dir.path.join("prodex"),
         state_file: temp_dir.path.join("prodex/state.json"),
@@ -180,13 +210,13 @@ fn runtime_continuations_reject_stale_generation_overwrite() {
     save_runtime_continuations_for_profiles(&paths, &initial_store, &profiles)
         .expect("initial continuation save should succeed");
 
-    let wrapped_primary: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(runtime_continuations_file_path(&paths))
-            .expect("initial continuation primary should be readable"),
-    )
-    .expect("initial continuation primary should be valid json");
-    assert_eq!(wrapped_primary["generation"].as_u64(), Some(1));
+    let observed = load_versioned_runtime_continuations(&paths, &profiles)
+        .expect("initial continuation snapshot should load");
+    assert_eq!(observed.generation, 1);
+    assert_eq!(observed.value, initial_store);
 
+    let path = runtime_continuations_file_path(&paths);
+    let backup = runtime_continuations_last_good_file_path(&paths);
     let newer_store = RuntimeContinuationStore {
         response_profile_bindings: BTreeMap::from([(
             "resp-new".to_string(),
@@ -198,11 +228,12 @@ fn runtime_continuations_reject_stale_generation_overwrite() {
         )]),
         ..RuntimeContinuationStore::default()
     };
-    write_versioned_runtime_sidecar(
-        &runtime_continuations_file_path(&paths),
-        &runtime_continuations_last_good_file_path(&paths),
-        2,
-        &newer_store,
+    write_versioned_runtime_sidecar(&path, &backup, 2, &newer_store);
+    assert_eq!(
+        load_runtime_continuations_with_recovery(&paths, &profiles)
+            .expect("newer continuation snapshot should load")
+            .value,
+        newer_store
     );
 
     let stale_store = RuntimeContinuationStore {
@@ -216,30 +247,22 @@ fn runtime_continuations_reject_stale_generation_overwrite() {
         )]),
         ..RuntimeContinuationStore::default()
     };
-    let err = save_runtime_continuations_for_profiles(&paths, &stale_store, &profiles)
-        .expect_err("stale continuation save should be fenced");
+    let err = save_runtime_continuations_at_generation(
+        &paths,
+        &stale_store,
+        &profiles,
+        observed.generation,
+    )
+    .expect_err("a later read must not let a stale continuation save overwrite newer state");
     assert!(
-        err.to_string().contains("stale runtime sidecar generation"),
+        runtime_sidecar_generation_error_is_stale(&err),
         "unexpected stale-save error: {err:#}"
     );
 
-    let wrapped_after: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(runtime_continuations_file_path(&paths))
-            .expect("continuation primary should still be readable"),
-    )
-    .expect("continuation primary should still be valid json");
-    assert_eq!(wrapped_after["generation"].as_u64(), Some(2));
-    assert_eq!(
-        wrapped_after["value"]["response_profile_bindings"]["resp-new"]["profile_name"],
-        serde_json::Value::String("main".to_string())
-    );
-    assert!(
-        !wrapped_after["value"]["response_profile_bindings"]
-            .as_object()
-            .expect("response_profile_bindings should be an object")
-            .contains_key("resp-stale"),
-        "stale writer must not overwrite newer continuation state"
-    );
+    let durable = read_versioned_json_file_with_backup::<RuntimeContinuationStore>(&path, &backup)
+        .expect("newer continuation snapshot should remain readable");
+    assert_eq!(durable.generation, 2);
+    assert_eq!(durable.value, newer_store);
 }
 
 #[test]

@@ -3,12 +3,11 @@ use super::{AppState, AppStateIoExt};
 use super::{
     ProfileEntry, RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT, RecoveredLoad, RecoveredVersionedLoad,
     RuntimeContinuationJournal, RuntimeContinuationStore, load_app_state_profiles_read_only,
-    read_versioned_json_file_with_backup, remember_runtime_sidecar_generation,
-    replace_versioned_json_file, runtime_continuation_compaction_policy,
-    runtime_continuation_journal_file_path, runtime_continuation_journal_last_good_file_path,
-    runtime_continuations_file_path, runtime_continuations_last_good_file_path,
-    runtime_sidecar_generation_error_is_stale, runtime_take_fault_injection,
-    save_versioned_json_file_at_generation, save_versioned_json_file_with_fence,
+    read_versioned_json_file_with_backup_or_default, replace_versioned_json_file,
+    runtime_continuation_compaction_policy, runtime_continuation_journal_file_path,
+    runtime_continuation_journal_last_good_file_path, runtime_continuations_file_path,
+    runtime_continuations_last_good_file_path, runtime_sidecar_generation_error_is_stale,
+    runtime_take_fault_injection, save_versioned_json_file_at_generation,
 };
 use anyhow::{Result, bail};
 use chrono::Local;
@@ -94,39 +93,85 @@ pub(crate) fn load_runtime_continuations_with_recovery(
     paths: &AppPaths,
     profiles: &BTreeMap<String, ProfileEntry>,
 ) -> Result<RecoveredLoad<RuntimeContinuationStore>> {
-    let path = runtime_continuations_file_path(paths);
-    if !path.exists() && !runtime_continuations_last_good_file_path(paths).exists() {
-        // A merge based on an absent sidecar must be fenced against its first write.
-        remember_runtime_sidecar_generation(&path, 0);
-        return Ok(RecoveredLoad {
-            value: RuntimeContinuationStore::default(),
-            recovered_from_backup: false,
-        });
-    }
-    let loaded = read_versioned_json_file_with_backup::<RuntimeContinuationStore>(
-        &path,
-        &runtime_continuations_last_good_file_path(paths),
-    )?;
-    remember_runtime_sidecar_generation(&path, loaded.generation);
+    let loaded = load_versioned_runtime_continuations(paths, profiles)?;
     Ok(RecoveredLoad {
-        value: compact_runtime_continuation_store(loaded.value, profiles),
+        value: loaded.value,
         recovered_from_backup: loaded.recovered_from_backup,
     })
 }
 
+pub(crate) fn load_versioned_runtime_continuations(
+    paths: &AppPaths,
+    profiles: &BTreeMap<String, ProfileEntry>,
+) -> Result<RecoveredVersionedLoad<RuntimeContinuationStore>> {
+    let mut loaded = read_versioned_json_file_with_backup_or_default(
+        &runtime_continuations_file_path(paths),
+        &runtime_continuations_last_good_file_path(paths),
+    )?;
+    loaded.value = compact_runtime_continuation_store(loaded.value, profiles);
+    Ok(loaded)
+}
+
+#[cfg(test)]
 pub(crate) fn save_runtime_continuations_for_profiles(
     paths: &AppPaths,
     continuations: &RuntimeContinuationStore,
     profiles: &BTreeMap<String, ProfileEntry>,
 ) -> Result<()> {
     check_runtime_continuations_save_fault()?;
-    let path = runtime_continuations_file_path(paths);
     let compacted = compact_runtime_continuation_store(continuations.clone(), profiles);
-    save_versioned_json_file_with_fence(
-        &path,
+    replace_versioned_json_file(
+        &runtime_continuations_file_path(paths),
         &runtime_continuations_last_good_file_path(paths),
         &compacted,
     )
+}
+
+pub(crate) fn save_runtime_continuations_at_generation(
+    paths: &AppPaths,
+    continuations: &RuntimeContinuationStore,
+    profiles: &BTreeMap<String, ProfileEntry>,
+    observed_generation: u64,
+) -> Result<()> {
+    check_runtime_continuations_save_fault()?;
+    let compacted = compact_runtime_continuation_store(continuations.clone(), profiles);
+    save_versioned_json_file_at_generation(
+        &runtime_continuations_file_path(paths),
+        &runtime_continuations_last_good_file_path(paths),
+        &compacted,
+        observed_generation,
+    )
+}
+
+pub(crate) fn update_existing_runtime_continuations(
+    paths: &AppPaths,
+    profiles: &BTreeMap<String, ProfileEntry>,
+    update: impl Fn(&mut RuntimeContinuationStore),
+) -> Result<()> {
+    let path = runtime_continuations_file_path(paths);
+    let backup_path = runtime_continuations_last_good_file_path(paths);
+    for attempt in 0..=RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT {
+        if !path.exists() && !backup_path.exists() {
+            return Ok(());
+        }
+        let mut loaded = load_versioned_runtime_continuations(paths, profiles)?;
+        update(&mut loaded.value);
+        match save_runtime_continuations_at_generation(
+            paths,
+            &loaded.value,
+            profiles,
+            loaded.generation,
+        ) {
+            Err(err)
+                if runtime_sidecar_generation_error_is_stale(&err)
+                    && attempt < RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT =>
+            {
+                continue;
+            }
+            result => return result,
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn reset_runtime_continuations(paths: &AppPaths) -> Result<()> {
@@ -160,17 +205,10 @@ fn load_versioned_runtime_continuation_journal(
     paths: &AppPaths,
     profiles: &BTreeMap<String, ProfileEntry>,
 ) -> Result<RecoveredVersionedLoad<RuntimeContinuationJournal>> {
-    let path = runtime_continuation_journal_file_path(paths);
-    let backup_path = runtime_continuation_journal_last_good_file_path(paths);
-    if !path.exists() && !backup_path.exists() {
-        return Ok(RecoveredVersionedLoad {
-            value: RuntimeContinuationJournal::default(),
-            generation: 0,
-            recovered_from_backup: false,
-        });
-    }
-    let mut loaded =
-        read_versioned_json_file_with_backup::<RuntimeContinuationJournal>(&path, &backup_path)?;
+    let mut loaded = read_versioned_json_file_with_backup_or_default::<RuntimeContinuationJournal>(
+        &runtime_continuation_journal_file_path(paths),
+        &runtime_continuation_journal_last_good_file_path(paths),
+    )?;
     loaded.value.continuations =
         compact_runtime_continuation_store(loaded.value.continuations, profiles);
     Ok(loaded)

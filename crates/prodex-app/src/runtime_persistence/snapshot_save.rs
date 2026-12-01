@@ -2,20 +2,20 @@ use super::*;
 
 struct PreparedRuntimeStateSnapshotSave {
     state: AppState,
-    continuations: RuntimeContinuationStore,
+    continuations: RecoveredVersionedLoad<RuntimeContinuationStore>,
     json: String,
-    profile_scores: BTreeMap<String, RuntimeProfileHealth>,
+    profile_scores: RecoveredVersionedLoad<BTreeMap<String, RuntimeProfileHealth>>,
     usage_snapshots: PreparedRuntimeUsageSnapshotSave,
-    backoffs: RuntimeProfileBackoffs,
+    backoffs: RecoveredVersionedLoad<RuntimeProfileBackoffs>,
 }
 
 struct PreparedRuntimeStateSelectedSnapshotSave {
     profiles: BTreeMap<String, ProfileEntry>,
-    continuations: Option<RuntimeContinuationStore>,
+    continuations: Option<RecoveredVersionedLoad<RuntimeContinuationStore>>,
     json: Option<String>,
-    profile_scores: Option<BTreeMap<String, RuntimeProfileHealth>>,
+    profile_scores: Option<RecoveredVersionedLoad<BTreeMap<String, RuntimeProfileHealth>>>,
     usage_snapshots: Option<PreparedRuntimeUsageSnapshotSave>,
-    backoffs: Option<RuntimeProfileBackoffs>,
+    backoffs: Option<RecoveredVersionedLoad<RuntimeProfileBackoffs>>,
 }
 
 fn runtime_state_file_is_durable(paths: &AppPaths) -> bool {
@@ -215,31 +215,37 @@ fn prepare_runtime_state_selected_snapshot_save(
         )
         .context("invalid runtime state selected snapshot merge plan")?;
     let mut existing_continuations = if prepare_plan.load.needs_existing_continuations {
-        Some(
-            load_runtime_continuations_with_recovery(
-                &snapshot.paths,
-                &profiles_for_continuation_load,
-            )?
-            .value,
-        )
+        Some(load_versioned_runtime_continuations(
+            &snapshot.paths,
+            &profiles_for_continuation_load,
+        )?)
     } else {
         None
     };
     if let Some(existing_continuations) = existing_continuations.as_mut() {
         rewrite_unavailable_profile_bindings(
-            existing_continuations,
+            &mut existing_continuations.value,
             &profiles_for_continuation_load,
         );
     }
     let merged = prodex_runtime_store::merge_runtime_state_selected_snapshot_sections(
         &snapshot,
         existing_state.as_ref(),
-        existing_continuations.as_ref(),
+        existing_continuations.as_ref().map(|loaded| &loaded.value),
         now,
         state_policy,
         continuation_policy,
     )
     .context("invalid runtime state selected snapshot merge plan")?;
+    let continuations = match merged.continuations {
+        Some(value) => {
+            let mut loaded = existing_continuations
+                .context("selected snapshot continuation write has no observed generation")?;
+            loaded.value = value;
+            Some(loaded)
+        }
+        None => None,
+    };
 
     let json = if prepare_plan.writes_state {
         Some(serialize_runtime_state_snapshot_for_save(
@@ -290,7 +296,7 @@ fn prepare_runtime_state_selected_snapshot_save(
 
     Ok(PreparedRuntimeStateSelectedSnapshotSave {
         profiles: merged.profiles,
-        continuations: merged.continuations,
+        continuations,
         json,
         profile_scores,
         usage_snapshots,
@@ -302,7 +308,7 @@ fn merge_runtime_state_and_continuations_for_save(
     paths: &AppPaths,
     snapshot: &AppState,
     continuations: &RuntimeContinuationStore,
-) -> Result<(AppState, RuntimeContinuationStore)> {
+) -> Result<(AppState, RecoveredVersionedLoad<RuntimeContinuationStore>)> {
     let existing = AppState::load_with_recovery_unlocked(paths)?.value;
     let state_is_durable = runtime_state_file_is_durable(paths);
     let snapshot = runtime_snapshot_for_save(paths, &existing, snapshot);
@@ -321,7 +327,7 @@ fn merge_runtime_state_and_continuations_for_save(
     let mut continuations = continuations.clone();
     rewrite_unavailable_profile_bindings(&mut continuations, continuation_profiles);
     let mut existing_continuations =
-        load_runtime_continuations_with_recovery(paths, continuation_profiles)?;
+        load_versioned_runtime_continuations(paths, continuation_profiles)?;
     rewrite_unavailable_profile_bindings(&mut existing_continuations.value, continuation_profiles);
     let merged = prodex_runtime_store::merge_runtime_state_and_continuations_for_save(
         existing,
@@ -332,7 +338,8 @@ fn merge_runtime_state_and_continuations_for_save(
         app_state_compaction_policy(),
         runtime_continuation_compaction_policy(),
     );
-    Ok((merged.state, merged.continuations))
+    existing_continuations.value = merged.continuations;
+    Ok((merged.state, existing_continuations))
 }
 
 fn serialize_runtime_state_snapshot_for_save(state: &AppState) -> Result<String> {
@@ -343,27 +350,25 @@ fn merge_runtime_profile_scores_for_save(
     paths: &AppPaths,
     profiles: &BTreeMap<String, ProfileEntry>,
     desired_scores: &BTreeMap<String, RuntimeProfileHealth>,
-) -> Result<BTreeMap<String, RuntimeProfileHealth>> {
-    let existing_scores = load_runtime_profile_scores(paths, profiles)?;
-    Ok(merge_runtime_profile_scores(
-        &existing_scores,
-        desired_scores,
-        profiles,
-    ))
+) -> Result<RecoveredVersionedLoad<BTreeMap<String, RuntimeProfileHealth>>> {
+    let mut loaded = load_versioned_runtime_profile_scores(paths, profiles)?;
+    loaded.value = merge_runtime_profile_scores(&loaded.value, desired_scores, profiles);
+    Ok(loaded)
 }
 
 fn merge_runtime_backoffs_for_save(
     paths: &AppPaths,
     profiles: &BTreeMap<String, ProfileEntry>,
     desired_backoffs: &RuntimeProfileBackoffs,
-) -> Result<RuntimeProfileBackoffs> {
-    let existing_backoffs = load_runtime_profile_backoffs(paths, profiles)?;
-    Ok(merge_runtime_profile_backoffs(
-        &existing_backoffs,
+) -> Result<RecoveredVersionedLoad<RuntimeProfileBackoffs>> {
+    let mut loaded = load_versioned_runtime_profile_backoffs(paths, profiles)?;
+    loaded.value = merge_runtime_profile_backoffs(
+        &loaded.value,
         desired_backoffs,
         profiles,
         Local::now().timestamp(),
-    ))
+    );
+    Ok(loaded)
 }
 
 fn persist_runtime_state_snapshot_save(
@@ -373,19 +378,26 @@ fn persist_runtime_state_snapshot_save(
     // Continuations are restored as the stronger source of truth on startup,
     // so persist them before the state snapshot to reduce crash windows where
     // a newer state file could be overwritten by an older continuation sidecar.
-    save_runtime_continuations_for_profiles(
+    save_runtime_continuations_at_generation(
         paths,
-        &prepared.continuations,
+        &prepared.continuations.value,
         &prepared.state.profiles,
+        prepared.continuations.generation,
     )?;
     write_state_json_atomic(paths, &prepared.json)?;
-    save_runtime_profile_scores_for_profiles(
+    save_runtime_profile_scores_at_generation(
         paths,
-        &prepared.profile_scores,
+        &prepared.profile_scores.value,
         &prepared.state.profiles,
+        prepared.profile_scores.generation,
     )?;
     persist_runtime_usage_snapshot_save(paths, &prepared.usage_snapshots)?;
-    save_runtime_profile_backoffs_for_profiles(paths, &prepared.backoffs, &prepared.state.profiles)
+    save_runtime_profile_backoffs_at_generation(
+        paths,
+        &prepared.backoffs.value,
+        &prepared.state.profiles,
+        prepared.backoffs.generation,
+    )
 }
 
 fn persist_runtime_state_selected_snapshot_save(
@@ -393,19 +405,34 @@ fn persist_runtime_state_selected_snapshot_save(
     prepared: &PreparedRuntimeStateSelectedSnapshotSave,
 ) -> Result<()> {
     if let Some(continuations) = prepared.continuations.as_ref() {
-        save_runtime_continuations_for_profiles(paths, continuations, &prepared.profiles)?;
+        save_runtime_continuations_at_generation(
+            paths,
+            &continuations.value,
+            &prepared.profiles,
+            continuations.generation,
+        )?;
     }
     if let Some(json) = prepared.json.as_ref() {
         write_state_json_atomic(paths, json)?;
     }
     if let Some(profile_scores) = prepared.profile_scores.as_ref() {
-        save_runtime_profile_scores_for_profiles(paths, profile_scores, &prepared.profiles)?;
+        save_runtime_profile_scores_at_generation(
+            paths,
+            &profile_scores.value,
+            &prepared.profiles,
+            profile_scores.generation,
+        )?;
     }
     if let Some(usage_snapshots) = prepared.usage_snapshots.as_ref() {
         persist_runtime_usage_snapshot_save(paths, usage_snapshots)?;
     }
     if let Some(backoffs) = prepared.backoffs.as_ref() {
-        save_runtime_profile_backoffs_for_profiles(paths, backoffs, &prepared.profiles)?;
+        save_runtime_profile_backoffs_at_generation(
+            paths,
+            &backoffs.value,
+            &prepared.profiles,
+            backoffs.generation,
+        )?;
     }
     Ok(())
 }

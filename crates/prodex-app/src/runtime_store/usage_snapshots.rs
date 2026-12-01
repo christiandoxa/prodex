@@ -1,9 +1,9 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::Local;
 use std::collections::BTreeMap;
 
 use super::io::{
-    read_versioned_json_file_with_backup, runtime_usage_snapshots_file_path,
+    read_versioned_json_file_with_backup_or_default, runtime_usage_snapshots_file_path,
     runtime_usage_snapshots_last_good_file_path, save_versioned_json_file_at_generation,
 };
 use crate::{
@@ -48,22 +48,10 @@ pub(crate) fn load_runtime_usage_snapshots_with_recovery(
 fn load_versioned_runtime_usage_snapshots(
     paths: &AppPaths,
 ) -> Result<RecoveredVersionedLoad<BTreeMap<String, RuntimeProfileUsageSnapshot>>> {
-    let path = runtime_usage_snapshots_file_path(paths);
-    let backup_path = runtime_usage_snapshots_last_good_file_path(paths);
-    if !path
-        .try_exists()
-        .with_context(|| format!("failed to inspect {}", path.display()))?
-        && !backup_path
-            .try_exists()
-            .with_context(|| format!("failed to inspect {}", backup_path.display()))?
-    {
-        return Ok(RecoveredVersionedLoad {
-            value: BTreeMap::new(),
-            generation: 0,
-            recovered_from_backup: false,
-        });
-    }
-    read_versioned_json_file_with_backup(&path, &backup_path)
+    read_versioned_json_file_with_backup_or_default(
+        &runtime_usage_snapshots_file_path(paths),
+        &runtime_usage_snapshots_last_good_file_path(paths),
+    )
 }
 
 #[cfg(test)]

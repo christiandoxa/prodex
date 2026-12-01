@@ -56,13 +56,12 @@ fn sidecar_io_error_with_generation_message_in_path_is_not_stale() {
 }
 
 #[test]
-fn cached_generation_with_missing_sidecars_does_not_relock() {
-    let root = temp_root("cached-generation-missing-sidecars");
+fn replacing_removed_sidecars_does_not_relock() {
+    let root = temp_root("replacing-removed-sidecars");
     let path = root.join("runtime.json");
     let backup_path = root.join("runtime.json.last-good");
     let value = serde_json::json!({"source": "initial"});
-    save_versioned_json_file_with_fence(&path, &backup_path, &value)
-        .expect("initial sidecar should save");
+    replace_versioned_json_file(&path, &backup_path, &value).expect("initial sidecar should save");
     fs::remove_file(&path).expect("primary should be removed");
     fs::remove_file(&backup_path).expect("last-good should be removed");
 
@@ -70,7 +69,7 @@ fn cached_generation_with_missing_sidecars_does_not_relock() {
     let worker_path = path.clone();
     let worker_backup_path = backup_path.clone();
     let worker = std::thread::spawn(move || {
-        let result = save_versioned_json_file_with_fence(
+        let result = replace_versioned_json_file(
             &worker_path,
             &worker_backup_path,
             &serde_json::json!({"source": "recreated"}),
@@ -80,7 +79,7 @@ fn cached_generation_with_missing_sidecars_does_not_relock() {
     });
     result_rx
         .recv_timeout(std::time::Duration::from_secs(1))
-        .expect("cached-generation recovery should not deadlock")
+        .expect("sidecar replacement should not deadlock")
         .expect("sidecar should save after both files disappear");
     worker.join().expect("save worker should not panic");
 
@@ -97,7 +96,7 @@ fn versioned_sidecar_cleanup_waits_for_primary_lock() {
     let root = temp_root("sidecar-cleanup-lock");
     let path = root.join("runtime.json");
     let backup_path = root.join("runtime.json.last-good");
-    save_versioned_json_file_with_fence(&path, &backup_path, &serde_json::json!({"ok": true}))
+    replace_versioned_json_file(&path, &backup_path, &serde_json::json!({"ok": true}))
         .expect("sidecar should save");
     let lock = acquire_json_file_lock(&path).expect("test should hold the sidecar lock");
 

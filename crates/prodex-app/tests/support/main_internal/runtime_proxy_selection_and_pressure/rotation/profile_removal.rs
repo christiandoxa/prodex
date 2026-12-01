@@ -508,7 +508,7 @@ fn remove_all_profiles_clears_state_and_continuation_sidecars() {
     )
     .expect("initial continuations should load");
     let competing_generation = saved.generation + 1;
-    // A separate process can advance the disk generation after the cached save.
+    // A separate process can advance the disk generation before profile removal.
     write_versioned_runtime_sidecar(
         &continuations_path,
         &continuations_backup,

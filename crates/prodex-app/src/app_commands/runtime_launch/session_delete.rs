@@ -75,13 +75,9 @@ fn clear_codex_session_continuation_sidecars(
     compact_key: &str,
     now: i64,
 ) -> Result<()> {
-    let continuations_exist = runtime_continuations_file_path(paths).exists()
-        || runtime_continuations_last_good_file_path(paths).exists();
-    if continuations_exist {
-        let mut continuations = load_runtime_continuations_with_recovery(paths, profiles)?.value;
-        clear_codex_session_continuations(&mut continuations, session_id, compact_key, now);
-        save_runtime_continuations_for_profiles(paths, &continuations, profiles)?;
-    }
+    update_existing_runtime_continuations(paths, profiles, |continuations| {
+        clear_codex_session_continuations(continuations, session_id, compact_key, now);
+    })?;
 
     let journal_exists = runtime_continuation_journal_file_path(paths).exists()
         || runtime_continuation_journal_last_good_file_path(paths).exists();
