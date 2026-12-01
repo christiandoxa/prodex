@@ -36,84 +36,59 @@ pub(super) fn profile_import_exported_profile(
 }
 
 pub(super) fn validate_exported_secret_files(exported: &ExportedProfile) -> Result<()> {
-    let mut seen_paths = Vec::new();
+    let (required_path, optional_path) = match &exported.provider {
+        ProfileProvider::Gemini { .. } => (Some(GEMINI_OAUTH_SECRET_FILE), None),
+        ProfileProvider::Anthropic { .. } => (Some(CLAUDE_CREDENTIALS_FILE), None),
+        ProfileProvider::Kiro { .. } => {
+            (Some(KIRO_CREDENTIALS_FILE), Some(KIRO_MODEL_CATALOG_FILE))
+        }
+        ProfileProvider::Openai | ProfileProvider::Copilot { .. } | ProfileProvider::Agy { .. } => {
+            (None, None)
+        }
+    };
+    let mut seen_required = false;
+    let mut seen_optional = false;
 
     for secret_file in &exported.secret_files {
-        validate_exported_secret_file_path(&secret_file.path, &exported.name)?;
-        let previous_paths = seen_paths.iter().map(String::as_str).collect::<Vec<_>>();
-        match prodex_mojo_core::profile_export::profile_import_secret_file_policy(
-            exported.provider.label(),
-            prodex_mojo_core::profile_export::ProfileImportSecretFilePolicyMode::Item,
-            Some(&secret_file.path),
-            &previous_paths,
-        )
-        .map_err(|error| {
-            anyhow::anyhow!("Mojo profile-import secret-file policy failed: {error:?}")
-        })? {
-            prodex_mojo_core::profile_export::ProfileImportSecretFilePolicy::Accepted => {}
-            prodex_mojo_core::profile_export::ProfileImportSecretFilePolicy::Duplicate => {
-                bail!(
-                    "profile export bundle contains duplicate secret file '{}' for profile '{}'",
-                    secret_file.path,
-                    exported.name
-                );
-            }
-            prodex_mojo_core::profile_export::ProfileImportSecretFilePolicy::Unexpected => {
-                bail!(
-                    "profile export bundle contains unexpected secret file '{}' for profile '{}'",
-                    secret_file.path,
-                    exported.name
-                );
-            }
-            _ => bail!("Mojo returned an invalid imported secret-file item result"),
+        let path = secret_file.path.as_str();
+        validate_exported_secret_file_path(path, &exported.name)?;
+        let seen = if Some(path) == required_path {
+            &mut seen_required
+        } else if Some(path) == optional_path {
+            &mut seen_optional
+        } else {
+            bail!(
+                "profile export bundle contains unexpected secret file '{path}' for profile '{}'",
+                exported.name
+            );
+        };
+        if *seen {
+            bail!(
+                "profile export bundle contains duplicate secret file '{path}' for profile '{}'",
+                exported.name
+            );
         }
-        validate_exported_secret_file_content(exported, &secret_file.path, &secret_file.text)?;
-        seen_paths.push(secret_file.path.clone());
+        validate_exported_secret_file_content(exported, path, &secret_file.text)?;
+        *seen = true;
     }
 
-    let previous_paths = seen_paths.iter().map(String::as_str).collect::<Vec<_>>();
-    match prodex_mojo_core::profile_export::profile_import_secret_file_policy(
-        exported.provider.label(),
-        prodex_mojo_core::profile_export::ProfileImportSecretFilePolicyMode::Required,
-        None,
-        &previous_paths,
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo profile-import secret-file policy failed: {error:?}"))?
+    if let Some(path) = required_path
+        && !seen_required
     {
-        prodex_mojo_core::profile_export::ProfileImportSecretFilePolicy::Accepted => Ok(()),
-        prodex_mojo_core::profile_export::ProfileImportSecretFilePolicy::MissingGemini => {
-            bail!(
-                "profile export bundle is missing secret file '{}' for profile '{}'",
-                GEMINI_OAUTH_SECRET_FILE,
-                exported.name
-            );
-        }
-        prodex_mojo_core::profile_export::ProfileImportSecretFilePolicy::MissingAnthropic => {
-            bail!(
-                "profile export bundle is missing secret file '{}' for profile '{}'",
-                CLAUDE_CREDENTIALS_FILE,
-                exported.name
-            );
-        }
-        prodex_mojo_core::profile_export::ProfileImportSecretFilePolicy::MissingKiro => {
-            bail!(
-                "profile export bundle is missing secret file '{}' for profile '{}'",
-                KIRO_CREDENTIALS_FILE,
-                exported.name
-            );
-        }
-        _ => bail!("Mojo returned an invalid imported secret-file requirement result"),
+        bail!(
+            "profile export bundle is missing secret file '{path}' for profile '{}'",
+            exported.name
+        );
     }
+    Ok(())
 }
 
 pub(super) fn validate_exported_secret_file_path(path: &str, profile_name: &str) -> Result<()> {
-    let is_absolute = Path::new(path).is_absolute();
-    let is_safe =
-        prodex_mojo_core::profile_export::profile_import_secret_path_is_safe(path, is_absolute)
-            .map_err(|error| {
-                anyhow::anyhow!("Mojo profile-import secret path failed: {error:?}")
-            })?;
-    if !is_safe {
+    if path.trim().is_empty()
+        || Path::new(path).is_absolute()
+        || path.contains(['/', '\\'])
+        || matches!(path, "." | "..")
+    {
         bail!(
             "profile export bundle contains unsafe secret file path '{}' for profile '{}'",
             path,
@@ -246,3 +221,7 @@ pub(crate) fn write_imported_auth_update_journal(
     prodex_profile_export::write_profile_import_auth_update_journal(&journal_path, &journal)?;
     Ok(journal_path)
 }
+
+#[cfg(test)]
+#[path = "secrets_tests.rs"]
+mod tests;

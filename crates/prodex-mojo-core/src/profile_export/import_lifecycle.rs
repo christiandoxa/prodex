@@ -13,19 +13,6 @@ unsafe extern "C" {
         operation_count_address: u64,
         profile_count_address: u64,
     ) -> i64;
-    fn prodex_profile_import_secret_path_valid_v1(
-        abi_version: i64,
-        path_address: u64,
-        path_is_absolute: i64,
-    ) -> i64;
-    fn prodex_profile_import_secret_file_policy_v1(
-        abi_version: i64,
-        operation: i64,
-        provider_address: u64,
-        current_address: u64,
-        previous_address: u64,
-        previous_count: i64,
-    ) -> i64;
     fn prodex_profile_import_auth_journal_commit_v1(
         abi_version: i64,
         profile_exists: i64,
@@ -215,94 +202,6 @@ pub fn profile_import_journal_order(
     Ok(order)
 }
 
-/// Ask Mojo whether an exported secret path is a safe, nonempty leaf name.
-pub fn profile_import_secret_path_is_safe(
-    path: &str,
-    is_absolute: bool,
-) -> Result<bool, MojoError> {
-    ensure_rich_abi()?;
-    let view = ProfileImportStringView::from(Some(path))?;
-    let status = unsafe {
-        prodex_profile_import_secret_path_valid_v1(
-            ABI_IMPORT_LIFECYCLE_VERSION,
-            (&view as *const ProfileImportStringView) as usize as u64,
-            i64::from(is_absolute),
-        )
-    };
-    match status {
-        0 => Ok(true),
-        1 => Ok(false),
-        99 => Err(MojoError::InvalidInput),
-        100 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Select the provider-specific imported secret-file schema result.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProfileImportSecretFilePolicy {
-    Accepted,
-    Duplicate,
-    Unexpected,
-    MissingGemini,
-    MissingAnthropic,
-    MissingKiro,
-}
-
-/// Which bounded secret-file schema fact the Mojo operation should check.
-#[repr(i64)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProfileImportSecretFilePolicyMode {
-    Item = 0,
-    Required = 1,
-}
-
-/// Ask Mojo to validate one imported filename or the provider's required filename.
-pub fn profile_import_secret_file_policy(
-    provider: &str,
-    mode: ProfileImportSecretFilePolicyMode,
-    current: Option<&str>,
-    previous: &[&str],
-) -> Result<ProfileImportSecretFilePolicy, MojoError> {
-    ensure_rich_abi()?;
-    let provider_view = ProfileImportStringView::from(Some(provider))?;
-    let current_view = current
-        .map(|value| ProfileImportStringView::from(Some(value)))
-        .transpose()?;
-    let previous_views = previous
-        .iter()
-        .map(|value| ProfileImportStringView::from(Some(value)))
-        .collect::<Result<Vec<_>, _>>()?;
-    let previous_address = if previous_views.is_empty() {
-        0
-    } else {
-        previous_views.as_ptr() as usize as u64
-    };
-    let status = unsafe {
-        prodex_profile_import_secret_file_policy_v1(
-            ABI_IMPORT_LIFECYCLE_VERSION,
-            mode as i64,
-            (&provider_view as *const ProfileImportStringView) as usize as u64,
-            current_view.as_ref().map_or(0, |view| {
-                (view as *const ProfileImportStringView) as usize as u64
-            }),
-            previous_address,
-            i64::try_from(previous_views.len()).map_err(|_| MojoError::InvalidInput)?,
-        )
-    };
-    match status {
-        0 => Ok(ProfileImportSecretFilePolicy::Accepted),
-        1 => Ok(ProfileImportSecretFilePolicy::Duplicate),
-        2 => Ok(ProfileImportSecretFilePolicy::Unexpected),
-        3 => Ok(ProfileImportSecretFilePolicy::MissingGemini),
-        4 => Ok(ProfileImportSecretFilePolicy::MissingAnthropic),
-        5 => Ok(ProfileImportSecretFilePolicy::MissingKiro),
-        99 => Err(MojoError::InvalidInput),
-        100 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 /// Ask Mojo whether all journaled post-update fields match the current host snapshot.
 pub fn profile_import_auth_journal_is_committed(
     input: ProfileImportAuthJournalCommitInput,
@@ -446,18 +345,6 @@ mod tests {
             .unwrap(),
             vec![2, 1, 0]
         );
-    }
-
-    #[test]
-    fn profile_import_secret_path_rules_are_mojo_owned() {
-        assert!(profile_import_secret_path_is_safe("auth.json", false).unwrap());
-        for path in ["", " \u{3000} ", "../auth.json", "a/b", "a\\b", ".", ".."] {
-            assert!(
-                !profile_import_secret_path_is_safe(path, false).unwrap(),
-                "{path:?}"
-            );
-        }
-        assert!(!profile_import_secret_path_is_safe("auth.json", true).unwrap());
     }
 
     #[test]
