@@ -271,8 +271,9 @@ If a runtime test needs parallel coverage, prefer a separate process with isolat
 
 ### Default and real Mojo validation
 
-The runtime still uses compiled Mojo kernels for selection and other proxy decisions.
-Quota window classification, rendering, and watch controls run directly in Rust.
+The workspace still builds compiled Mojo kernels for provider translation and runtime
+helpers. Profile candidate planning, quota window classification, rendering, and watch
+controls run directly in Rust.
 Install the pinned Mojo compiler (`mojo==1.2.0`) or provide a target-matched archive through
 `PRODEX_MOJO_ARCHIVE` before running Cargo commands that build `prodex-runtime-quota` or its
 dependents. An empty root default-feature list does not remove these transitive requirements.

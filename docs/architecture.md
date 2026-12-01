@@ -107,8 +107,8 @@ Runtime proxy edit points:
 
 For fresh profile selection, start in `crates/prodex-app/src/runtime_proxy/selection/next.rs`. Its
 `prepare` module reads current quota and load from the selection catalog. The app's
-`selection_plan.rs` builds inputs for `prodex-runtime-proxy`, which calls the Mojo candidate
-planner. The app walks the returned candidates and owns retries and transport effects.
+`selection_plan.rs` builds inputs for the candidate planner in `prodex-runtime-proxy`.
+The app walks the returned candidates and owns retries and transport effects.
 
 ## State And Persistence
 
@@ -201,10 +201,8 @@ Key crates:
 - `prodex-codex-config`: Codex config parsing helpers.
 - `prodex-optional-tools`: side-effect-free optional-tool discovery and validation plus temporary-overlay activation.
 - `prodex-housekeeping`: cleanup and duplicate-detection helpers.
-- `prodex-context`: context audit and compression helpers. Rust owns filesystem/process
-  collection, ANSI/line normalization, Unicode trim compatibility, and diagnostic classifiers;
-  the Mojo-enabled build owns bounded UTF-8 duplicate grouping and critical-signal row planning
-  through `prodex-mojo-core`.
+- `prodex-context`: context audit and compression helpers, including bounded duplicate grouping,
+  critical-signal classification, and line normalization.
 
 Provider-aware Super model choices use one `prodex-app::runtime_tools::sub_agent_catalog`
 effective-catalog loader. It assembles existing local sources (OpenAI cache, imported profile
@@ -295,18 +293,13 @@ When a rule fires, prefer one of these fixes:
 
 ## Provider and launch ownership
 
-`prodex-runtime-launch/mojo` delegates Codex argument/configuration plans through
-versioned borrowed OS-string views, retaining native ownership in Rust. Provider
-JSON transformations use a shared Serde acquisition module, parent-checked
-borrowed JSON records, caller-owned scratch and an exactly measured output arena.
-DeepSeek tool shaping, messages, adjacency, and metadata use Mojo. Rust parses
-the compatibility inputs and materializes the validated result. Gemini request
-validation, generation configuration, and content projection run directly in
-Rust. The app handles transport, affinity, process supervision, credentials,
-and durable state.
-Provider error class/cooldown and rejected-request-member decisions use Mojo in
-every feature mode. Rust retains bounded Serde error-body parsing and structured
-code selection; Mojo receives the 64 KiB-bounded error tree for member matching.
+`prodex-runtime-launch` owns Codex argument and configuration planning and preserves
+native OS strings during launch. The app handles transport, affinity, process
+supervision, credentials, and durable state. Gemini request and response translation,
+including stream events and grounding, runs in Rust. Remaining DeepSeek transforms
+use bounded JSON inputs and caller-owned output buffers across the Mojo boundary.
+Provider error classification, cooldown, and rejected-request-member decisions run
+in Rust on bounded error bodies.
 Kiro model-catalog array precedence, aliases, Unicode trimming, and optional
 metadata selection use a versioned Mojo plan. Rust retains Serde tree acquisition,
 checked output mapping, canonical catalog deduplication, and provider-limit checks;
