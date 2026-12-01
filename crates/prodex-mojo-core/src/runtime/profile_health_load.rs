@@ -1,39 +1,34 @@
-//! Load and latency projections through the shared profile-health policy ABI.
-use super::*;
+//! Load and latency score policy for the proxy's bounded admission lanes.
 
-pub fn profile_inflight_weight(heavy_context: bool) -> Result<usize, crate::MojoError> {
-    let [value] = runtime_health_policy::<1, 1>(
-        RUNTIME_HEALTH_POLICY_INFLIGHT_WEIGHT,
-        [u64::from(heavy_context)],
-    )?;
-    usize::try_from(value).map_err(|_| crate::MojoError::InvalidOutput)
+use crate::MojoError;
+
+pub fn profile_inflight_weight(heavy_context: bool) -> Result<usize, MojoError> {
+    Ok(1 + usize::from(heavy_context))
 }
 
 pub fn profile_inflight_effective_hard_limit(
     configured_limit: usize,
     weight: usize,
-) -> Result<usize, crate::MojoError> {
-    let [value] = runtime_health_policy::<2, 1>(
-        RUNTIME_HEALTH_POLICY_INFLIGHT_HARD_LIMIT,
-        [configured_limit as u64, weight as u64],
-    )?;
-    usize::try_from(value).map_err(|_| crate::MojoError::InvalidOutput)
+) -> Result<usize, MojoError> {
+    if weight == 0 {
+        return Err(MojoError::InvalidInput);
+    }
+    Ok(configured_limit.max(weight))
 }
 
 pub fn profile_inflight_soft_limit(
     route_kind: i64,
     pressure_mode: bool,
     base_limit: usize,
-) -> Result<usize, crate::MojoError> {
-    let [value] = runtime_health_policy::<3, 1>(
-        RUNTIME_HEALTH_POLICY_INFLIGHT_SOFT_LIMIT,
-        [
-            u64::try_from(route_kind).map_err(|_| crate::MojoError::InvalidInput)?,
-            u64::from(pressure_mode),
-            base_limit as u64,
-        ],
-    )?;
-    usize::try_from(value).map_err(|_| crate::MojoError::InvalidOutput)
+) -> Result<usize, MojoError> {
+    if !(0..=3).contains(&route_kind) {
+        return Err(MojoError::InvalidInput);
+    }
+    if !pressure_mode {
+        return Ok(base_limit.max(1));
+    }
+    let reduction = if matches!(route_kind, 0 | 2) { 1 } else { 2 };
+    Ok(base_limit.saturating_sub(reduction).max(1))
 }
 
 pub fn profile_latency_penalty(
@@ -41,42 +36,41 @@ pub fn profile_latency_penalty(
     route_kind: i64,
     stage_kind: i64,
     max_penalty: u32,
-) -> Result<u32, crate::MojoError> {
-    let [value] = runtime_health_policy::<4, 1>(
-        RUNTIME_HEALTH_POLICY_LATENCY_PENALTY,
-        [
-            elapsed_ms,
-            u64::try_from(route_kind).map_err(|_| crate::MojoError::InvalidInput)?,
-            u64::try_from(stage_kind).map_err(|_| crate::MojoError::InvalidInput)?,
-            u64::from(max_penalty),
-        ],
-    )?;
-    u32::try_from(value).map_err(|_| crate::MojoError::InvalidOutput)
+) -> Result<u32, MojoError> {
+    if !(0..=3).contains(&route_kind) || !(0..=2).contains(&stage_kind) {
+        return Err(MojoError::InvalidInput);
+    }
+    let (good, warn, poor, severe) = match (route_kind, stage_kind) {
+        (0, 1) | (2, 2) => (120, 300, 700, 1500),
+        (1 | 3, _) => (80, 180, 400, 900),
+        _ => (100, 250, 600, 1200),
+    };
+    Ok(match elapsed_ms {
+        age if age <= good => 0,
+        age if age <= warn => 2,
+        age if age <= poor => 4,
+        age if age <= severe => 7,
+        _ => max_penalty,
+    })
 }
 
 pub fn profile_latency_next_score(
     current_score: u32,
     observed_penalty: u32,
-) -> Result<u32, crate::MojoError> {
-    let [value] = runtime_health_policy::<2, 1>(
-        RUNTIME_HEALTH_POLICY_LATENCY_NEXT_SCORE,
-        [u64::from(current_score), u64::from(observed_penalty)],
-    )?;
-    u32::try_from(value).map_err(|_| crate::MojoError::InvalidOutput)
+) -> Result<u32, MojoError> {
+    if observed_penalty == 0 {
+        return Ok(current_score.saturating_sub(2));
+    }
+    let weighted = (u64::from(current_score) * 2 + u64::from(observed_penalty)).div_ceil(3);
+    u32::try_from(weighted).map_err(|_| MojoError::InvalidOutput)
 }
 
 pub fn profile_latency_failure_score(
     current_score: u32,
     failure_penalty: u32,
     max_penalty: u32,
-) -> Result<u32, crate::MojoError> {
-    let [value] = runtime_health_policy::<3, 1>(
-        RUNTIME_HEALTH_POLICY_LATENCY_FAILURE_SCORE,
-        [
-            u64::from(current_score),
-            u64::from(failure_penalty),
-            u64::from(max_penalty),
-        ],
-    )?;
-    u32::try_from(value).map_err(|_| crate::MojoError::InvalidOutput)
+) -> Result<u32, MojoError> {
+    Ok(current_score
+        .saturating_add(failure_penalty)
+        .min(max_penalty))
 }

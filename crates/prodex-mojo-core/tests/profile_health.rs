@@ -4,12 +4,12 @@ use prodex_mojo_core::runtime::{
     ProfileBackoffMergeAction, ProfileHealthScoreInput, ProfileRecoveryCandidate,
     RUNTIME_PROFILE_SCHEDULE_MAX_COUNT, profile_backoff_merge_action,
     profile_backoff_update_should_retain, profile_circuit_half_open_seconds,
-    profile_health_coupling_score, profile_health_sort_key_batch, profile_recovery_plan_batch,
-    profile_score_should_retain,
+    profile_circuit_open_seconds, profile_health_coupling_score, profile_health_sort_key_batch,
+    profile_recovery_plan_batch, profile_score_should_retain,
 };
 
 #[test]
-fn half_open_circuit_timing_abi_caps_mojo_policy_boundaries() {
+fn half_open_circuit_timing_caps_exponential_delay() {
     for (score, base, maximum, expected) in [
         (0, 5, 60, 5),
         (4, 5, 60, 5),
@@ -25,6 +25,12 @@ fn half_open_circuit_timing_abi_caps_mojo_policy_boundaries() {
         );
     }
     assert!(profile_circuit_half_open_seconds(0, 4, 5, -1).is_err());
+}
+
+#[test]
+fn reopen_circuit_saturates_at_the_legacy_exponent_boundary() {
+    assert_eq!(profile_circuit_open_seconds(4, 61, 4, 62, 0, 60), Ok(0));
+    assert_eq!(profile_circuit_open_seconds(4, 62, 4, 62, 0, 60), Ok(60));
 }
 
 #[test]

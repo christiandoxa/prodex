@@ -54,14 +54,6 @@ unsafe extern "C" {
         output: u64,
         output_count: i64,
     ) -> i64;
-    fn prodex_runtime_health_policy_v2(
-        abi_version: i64,
-        operation: i64,
-        fields: u64,
-        field_count: i64,
-        output: u64,
-        output_count: i64,
-    ) -> i64;
 }
 
 /// Computes route health sort keys for a bounded batch of normalized profiles.
@@ -114,9 +106,6 @@ pub fn profile_health_sort_key_batch(
 }
 
 const RUNTIME_HEALTH_SCALAR_BACKOFF_SORT_KEY: i64 = 4;
-const RUNTIME_HEALTH_SCALAR_HALF_OPEN_SECONDS: i64 = 5;
-const RUNTIME_HEALTH_SCALAR_OPEN_SECONDS: i64 = 6;
-const RUNTIME_HEALTH_SCALAR_SOFTEN_UNTIL: i64 = 7;
 const RUNTIME_HEALTH_SCALAR_SCORE_RETAIN: i64 = 8;
 const RUNTIME_HEALTH_SCALAR_SCORE_REPLACE: i64 = 9;
 const RUNTIME_HEALTH_SCALAR_SCORE_CLEAR: i64 = 10;
@@ -471,21 +460,38 @@ pub fn profile_backoff_sort_key(
     ))
 }
 
+fn circuit_duration(
+    score: u32,
+    threshold: u32,
+    stage: u32,
+    base_seconds: i64,
+    max_seconds: i64,
+) -> i64 {
+    let exponent = score.saturating_sub(threshold).min(3).saturating_add(stage);
+    if exponent >= 62 {
+        return max_seconds;
+    }
+    base_seconds
+        .saturating_mul(1_i64 << exponent)
+        .min(max_seconds)
+}
+
 pub fn profile_circuit_half_open_seconds(
     score: u32,
     threshold: u32,
     base_seconds: i64,
     max_seconds: i64,
 ) -> Result<i64, crate::MojoError> {
-    Ok(runtime_health_scalar::<4, 1>(
-        RUNTIME_HEALTH_SCALAR_HALF_OPEN_SECONDS,
-        [
-            i64::from(score),
-            i64::from(threshold),
-            base_seconds,
-            max_seconds,
-        ],
-    )?[0])
+    if base_seconds < 0 || max_seconds < 0 {
+        return Err(crate::MojoError::InvalidInput);
+    }
+    Ok(circuit_duration(
+        score,
+        threshold,
+        0,
+        base_seconds,
+        max_seconds,
+    ))
 }
 
 pub fn profile_circuit_open_seconds(
@@ -496,17 +502,16 @@ pub fn profile_circuit_open_seconds(
     base_seconds: i64,
     max_seconds: i64,
 ) -> Result<i64, crate::MojoError> {
-    Ok(runtime_health_scalar::<6, 1>(
-        RUNTIME_HEALTH_SCALAR_OPEN_SECONDS,
-        [
-            i64::from(score),
-            i64::from(reopen_stage),
-            i64::from(threshold),
-            i64::from(max_reopen_stage),
-            base_seconds,
-            max_seconds,
-        ],
-    )?[0])
+    if base_seconds < 0 || max_seconds < 0 {
+        return Err(crate::MojoError::InvalidInput);
+    }
+    Ok(circuit_duration(
+        score,
+        threshold,
+        reopen_stage.min(max_reopen_stage),
+        base_seconds,
+        max_seconds,
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -521,53 +526,19 @@ pub fn profile_soften_backoff_until(
     now: i64,
     max_future_seconds: i64,
 ) -> Result<ProfileBackoffSoftening, crate::MojoError> {
-    let output = runtime_health_scalar::<3, 3>(
-        RUNTIME_HEALTH_SCALAR_SOFTEN_UNTIL,
-        [until, now, max_future_seconds],
-    )?;
-    if !matches!(output[0], 0 | 1) || !matches!(output[2], 0 | 1) {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    Ok(ProfileBackoffSoftening {
-        keep: output[0] == 1,
-        until: output[1],
-        changed: output[2] == 1,
-    })
-}
-
-const RUNTIME_HEALTH_POLICY_BAD_PAIRING_NEXT: i64 = 8;
-const RUNTIME_HEALTH_POLICY_BUMP_DECISION: i64 = 9;
-const RUNTIME_HEALTH_POLICY_RECOVERY_DECISION: i64 = 10;
-const RUNTIME_HEALTH_POLICY_INFLIGHT_WEIGHT: i64 = 11;
-const RUNTIME_HEALTH_POLICY_INFLIGHT_HARD_LIMIT: i64 = 12;
-const RUNTIME_HEALTH_POLICY_INFLIGHT_SOFT_LIMIT: i64 = 13;
-const RUNTIME_HEALTH_POLICY_LATENCY_PENALTY: i64 = 14;
-const RUNTIME_HEALTH_POLICY_LATENCY_NEXT_SCORE: i64 = 15;
-const RUNTIME_HEALTH_POLICY_LATENCY_FAILURE_SCORE: i64 = 16;
-
-fn runtime_health_policy<const N: usize, const M: usize>(
-    operation: i64,
-    fields: [u64; N],
-) -> Result<[u64; M], crate::MojoError> {
-    let mut output = [0_u64; M];
-    let status = unsafe {
-        prodex_runtime_health_policy_v2(
-            2,
-            operation,
-            fields.as_ptr() as u64,
-            i64::try_from(N).map_err(|_| crate::MojoError::InvalidInput)?,
-            output.as_mut_ptr() as u64,
-            i64::try_from(M).map_err(|_| crate::MojoError::InvalidInput)?,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 | 2 => crate::MojoError::InvalidInput,
-            4 => crate::MojoError::AbiMismatch,
-            _ => crate::MojoError::InvalidOutput,
+    if until <= now {
+        return Ok(ProfileBackoffSoftening {
+            keep: false,
+            until,
+            changed: true,
         });
     }
-    Ok(output)
+    let retained = until.min(now.saturating_add(max_future_seconds.max(0)));
+    Ok(ProfileBackoffSoftening {
+        keep: true,
+        until: retained,
+        changed: retained != until,
+    })
 }
 
 pub fn profile_bad_pairing_next_score(
@@ -575,15 +546,7 @@ pub fn profile_bad_pairing_next_score(
     delta: u32,
     max_score: u32,
 ) -> Result<u32, crate::MojoError> {
-    let [score] = runtime_health_policy::<3, 1>(
-        RUNTIME_HEALTH_POLICY_BAD_PAIRING_NEXT,
-        [
-            u64::from(current_score),
-            u64::from(delta),
-            u64::from(max_score),
-        ],
-    )?;
-    u32::try_from(score).map_err(|_| crate::MojoError::InvalidOutput)
+    Ok(current_score.saturating_add(delta).min(max_score))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -609,33 +572,38 @@ pub struct ProfileHealthBumpPlan {
 pub fn profile_health_bump_plan(
     input: ProfileHealthBumpInput,
 ) -> Result<ProfileHealthBumpPlan, crate::MojoError> {
-    let output = runtime_health_policy::<9, 5>(
-        RUNTIME_HEALTH_POLICY_BUMP_DECISION,
-        [
-            u64::from(input.current_score),
-            u64::from(input.delta),
-            u64::from(input.max_score),
-            u64::from(input.circuit_open_threshold),
-            u64::from(input.circuit_already_open),
-            u64::from(input.current_reopen_stage),
-            u64::from(input.max_reopen_stage),
-            u64::try_from(input.circuit_open_seconds)
-                .map_err(|_| crate::MojoError::InvalidInput)?,
-            u64::try_from(input.circuit_open_max_seconds)
-                .map_err(|_| crate::MojoError::InvalidInput)?,
-        ],
-    )?;
-    if !matches!(output[1], 0 | 1) || !matches!(output[3], 0 | 1) {
-        return Err(crate::MojoError::InvalidOutput);
+    if input.circuit_open_seconds < 0 || input.circuit_open_max_seconds < 0 {
+        return Err(crate::MojoError::InvalidInput);
     }
+    let next_score = input
+        .current_score
+        .saturating_add(input.delta)
+        .min(input.max_score);
+    if next_score < input.circuit_open_threshold {
+        return Ok(ProfileHealthBumpPlan {
+            next_score,
+            circuit_reopen_stage: None,
+            circuit_open_seconds: None,
+        });
+    }
+    let stage = if input.circuit_already_open {
+        input
+            .current_reopen_stage
+            .saturating_add(1)
+            .min(input.max_reopen_stage)
+    } else {
+        0
+    };
     Ok(ProfileHealthBumpPlan {
-        next_score: u32::try_from(output[0]).map_err(|_| crate::MojoError::InvalidOutput)?,
-        circuit_reopen_stage: (output[1] == 1)
-            .then(|| u32::try_from(output[2]).map_err(|_| crate::MojoError::InvalidOutput))
-            .transpose()?,
-        circuit_open_seconds: (output[3] == 1)
-            .then(|| i64::try_from(output[4]).map_err(|_| crate::MojoError::InvalidOutput))
-            .transpose()?,
+        next_score,
+        circuit_reopen_stage: Some(stage),
+        circuit_open_seconds: Some(circuit_duration(
+            next_score,
+            input.circuit_open_threshold,
+            stage,
+            input.circuit_open_seconds,
+            input.circuit_open_max_seconds,
+        )),
     })
 }
 
@@ -651,26 +619,16 @@ pub fn profile_health_recovery_plan(
     max_success_streak: u32,
     recovery_score: u32,
 ) -> Result<ProfileHealthRecoveryPlan, crate::MojoError> {
-    let output = runtime_health_policy::<5, 4>(
-        RUNTIME_HEALTH_POLICY_RECOVERY_DECISION,
-        [
-            u64::from(current_score.is_some()),
-            u64::from(current_score.unwrap_or(0)),
-            u64::from(current_success_streak),
-            u64::from(max_success_streak),
-            u64::from(recovery_score),
-        ],
-    )?;
-    if !matches!(output[0], 0 | 1) || !matches!(output[2], 0 | 1) {
-        return Err(crate::MojoError::InvalidOutput);
-    }
+    let next_streak = current_success_streak
+        .saturating_add(1)
+        .min(max_success_streak);
+    let recovery = recovery_score.saturating_add(u32::from(next_streak > 1));
+    let next_score = current_score
+        .map(|score| score.saturating_sub(recovery))
+        .filter(|&score| score != 0);
     Ok(ProfileHealthRecoveryPlan {
-        next_score: (output[0] == 1)
-            .then(|| u32::try_from(output[1]).map_err(|_| crate::MojoError::InvalidOutput))
-            .transpose()?,
-        next_success_streak: (output[2] == 1)
-            .then(|| u32::try_from(output[3]).map_err(|_| crate::MojoError::InvalidOutput))
-            .transpose()?,
+        next_score,
+        next_success_streak: next_score.map(|_| next_streak),
     })
 }
 
