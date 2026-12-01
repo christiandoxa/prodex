@@ -2,27 +2,9 @@ use super::{
     RuntimeLogCleanupReport, RuntimeLogFileEntry, RuntimeLogPolicy, remove_runtime_log_file,
     runtime_log_is_removable,
 };
-use prodex_mojo_core::log_throughput_policy::{self as mojo_retention, LogRetentionCandidate};
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::path::PathBuf;
-
-fn candidate(
-    log: &RuntimeLogFileEntry,
-    removable: bool,
-    unavailable: bool,
-) -> LogRetentionCandidate<'_> {
-    LogRetentionCandidate {
-        file_name: log
-            .path
-            .file_name()
-            .expect("scanned runtime log has a file name")
-            .as_encoded_bytes(),
-        size: log.size,
-        modified_epoch_seconds: log.modified_epoch_seconds,
-        removable,
-        unavailable,
-    }
-}
 
 pub(super) fn remove_expired_runtime_logs(
     logs: &[RuntimeLogFileEntry],
@@ -33,20 +15,15 @@ pub(super) fn remove_expired_runtime_logs(
     total_bytes: &mut u64,
     remaining_count: &mut usize,
 ) {
-    let candidates = logs
+    let expired = logs
         .iter()
-        .map(|log| {
-            candidate(
-                log,
-                runtime_log_is_removable(&log.path, protected_paths),
-                false,
-            )
+        .filter(|log| {
+            runtime_log_is_removable(&log.path, protected_paths)
+                && log.modified_epoch_seconds < oldest_allowed
         })
         .collect::<Vec<_>>();
-    let selected = mojo_retention::log_expired_candidate_plan(&candidates, oldest_allowed)
-        .expect("Mojo runtime-log expiry candidates returned invalid output");
-    for (log, selected) in logs.iter().zip(selected) {
-        if selected && remove_runtime_log_file(log, report, total_bytes, remaining_count) {
+    for log in expired {
+        if remove_runtime_log_file(log, report, total_bytes, remaining_count) {
             removed_paths.insert(log.path.clone());
         }
     }
@@ -63,37 +40,30 @@ pub(super) fn remove_over_budget_runtime_logs(
 ) {
     let mut unavailable_paths = removed_paths.clone();
     loop {
-        let candidates = logs
+        // Recheck writer locks before retrying after a failed removal.
+        let mut candidates = logs
             .iter()
-            .map(|log| {
-                candidate(
-                    log,
-                    runtime_log_is_removable(&log.path, protected_paths),
-                    unavailable_paths.contains(&log.path),
-                )
+            .filter(|log| {
+                runtime_log_is_removable(&log.path, protected_paths)
+                    && !unavailable_paths.contains(&log.path)
             })
             .collect::<Vec<_>>();
-        let selected = mojo_retention::log_over_budget_candidate_plan(
-            &candidates,
-            *remaining_count,
-            policy.max_files,
-            *total_bytes,
-            policy.total_bytes,
-        )
-        .expect("Mojo runtime-log budget candidates returned invalid output");
-        if selected.is_empty() {
-            break;
-        }
+        candidates.sort_by_key(|&log| {
+            (
+                log.modified_epoch_seconds,
+                log.path.file_name().map(OsStr::as_encoded_bytes),
+            )
+        });
         let mut failed = false;
-        for index in selected {
-            let log = logs
-                .get(index)
-                .expect("Mojo runtime-log budget plan returned an invalid candidate index");
-            if remove_runtime_log_file(log, report, total_bytes, remaining_count) {
+        for log in candidates {
+            if *remaining_count <= policy.max_files && *total_bytes <= policy.total_bytes {
+                return;
+            }
+            let removed = remove_runtime_log_file(log, report, total_bytes, remaining_count);
+            unavailable_paths.insert(log.path.clone());
+            if removed {
                 removed_paths.insert(log.path.clone());
-                unavailable_paths.insert(log.path.clone());
             } else {
-                unavailable_paths.insert(log.path.clone());
                 failed = true;
                 break;
             }
@@ -109,6 +79,47 @@ mod tests {
     use super::*;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn expiry_keeps_the_exact_cutoff_and_protected_paths() {
+        let root = std::env::temp_dir().join(format!(
+            "prodex-runtime-log-expiry-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let logs = [("older", -11), ("cutoff", -10), ("protected", -12)].map(|(name, time)| {
+            let path = root.join(format!("prodex-runtime-{name}.log"));
+            fs::write(&path, b"x").unwrap();
+            RuntimeLogFileEntry {
+                path,
+                size: 1,
+                modified_epoch_seconds: time,
+            }
+        });
+        let mut report = RuntimeLogCleanupReport::default();
+        let mut removed = BTreeSet::new();
+        let mut total_bytes = 3;
+        let mut count = 3;
+        remove_expired_runtime_logs(
+            &logs,
+            -10,
+            &BTreeSet::from([&logs[2].path]),
+            &mut removed,
+            &mut report,
+            &mut total_bytes,
+            &mut count,
+        );
+        assert_eq!(removed, BTreeSet::from([logs[0].path.clone()]));
+        assert!(!logs[0].path.exists());
+        assert!(logs[1].path.exists());
+        assert!(logs[2].path.exists());
+        assert_eq!((report.removed, total_bytes, count), (1, 2, 2));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn budget_selection_replans_after_an_oldest_file_cannot_be_removed() {

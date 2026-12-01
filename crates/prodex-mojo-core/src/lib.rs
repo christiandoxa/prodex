@@ -133,8 +133,6 @@ mod json_scan;
 pub mod live_log_record;
 #[cfg(feature = "mojo-rich")]
 pub mod log;
-#[cfg(feature = "mojo-runtime")]
-pub mod log_throughput_policy;
 pub mod observability;
 #[cfg(feature = "mojo-runtime")]
 pub mod optional_tools_policy;

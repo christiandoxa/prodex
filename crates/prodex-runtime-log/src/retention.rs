@@ -1,10 +1,11 @@
 use super::RuntimeAsyncLoggerInner;
 use fs2::FileExt;
-use prodex_mojo_core::log_throughput_policy as mojo_retention;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -72,35 +73,35 @@ impl RuntimeLogPolicy {
         default_max_age_seconds: i64,
         default_max_files: usize,
     ) -> Self {
+        assert!(
+            default_max_age_seconds >= 0,
+            "runtime-log default age must be nonnegative"
+        );
         let defaults = Self {
             max_files: default_max_files,
             max_age_seconds: default_max_age_seconds,
             ..Self::default()
         };
         Self {
-            max_file_bytes: bounded_environment_u64(
+            max_file_bytes: bounded_environment(
                 RUNTIME_LOG_MAX_FILE_BYTES_ENV,
                 defaults.max_file_bytes,
-                1,
-                MAX_RUNTIME_LOG_FILE_BYTES,
+                1..=MAX_RUNTIME_LOG_FILE_BYTES,
             ),
-            max_files: bounded_environment_usize(
+            max_files: bounded_environment(
                 RUNTIME_LOG_MAX_FILES_ENV,
                 defaults.max_files,
-                1,
-                MAX_RUNTIME_LOG_FILES,
+                1..=MAX_RUNTIME_LOG_FILES,
             ),
-            total_bytes: bounded_environment_u64(
+            total_bytes: bounded_environment(
                 RUNTIME_LOG_TOTAL_BYTES_ENV,
                 defaults.total_bytes,
-                1,
-                MAX_RUNTIME_LOG_TOTAL_BYTES,
+                1..=MAX_RUNTIME_LOG_TOTAL_BYTES,
             ),
-            max_age_seconds: bounded_environment_i64(
+            max_age_seconds: bounded_environment(
                 RUNTIME_LOG_MAX_AGE_SECONDS_ENV,
                 defaults.max_age_seconds,
-                1,
-                MAX_RUNTIME_LOG_AGE_SECONDS,
+                1..=MAX_RUNTIME_LOG_AGE_SECONDS,
             ),
             record_to_disk: runtime_log_recording_enabled(),
         }
@@ -108,45 +109,27 @@ impl RuntimeLogPolicy {
 
     pub(super) fn normalized(self) -> Self {
         let defaults = Self::default();
-        let max_file_bytes = mojo_retention::bounded_policy_value(
-            Some(self.max_file_bytes),
-            defaults.max_file_bytes,
-            1,
-            MAX_RUNTIME_LOG_FILE_BYTES,
-        )
-        .expect("Mojo runtime-log max-file policy returned invalid output");
-        let max_files = mojo_retention::bounded_policy_value(
-            u64::try_from(self.max_files).ok(),
-            u64::try_from(defaults.max_files).expect("default max files fits u64"),
-            1,
-            u64::try_from(MAX_RUNTIME_LOG_FILES).expect("max files fits u64"),
-        )
-        .and_then(|value| {
-            usize::try_from(value).map_err(|_| prodex_mojo_core::MojoError::InvalidOutput)
-        })
-        .expect("Mojo runtime-log max-files policy returned invalid output");
-        let total_bytes = mojo_retention::bounded_policy_value(
-            Some(self.total_bytes),
-            defaults.total_bytes,
-            1,
-            MAX_RUNTIME_LOG_TOTAL_BYTES,
-        )
-        .expect("Mojo runtime-log total-bytes policy returned invalid output");
-        let max_age_seconds = mojo_retention::bounded_policy_value(
-            u64::try_from(self.max_age_seconds).ok(),
-            u64::try_from(defaults.max_age_seconds).expect("default max age fits u64"),
-            1,
-            u64::try_from(MAX_RUNTIME_LOG_AGE_SECONDS).expect("max age fits u64"),
-        )
-        .and_then(|value| {
-            i64::try_from(value).map_err(|_| prodex_mojo_core::MojoError::InvalidOutput)
-        })
-        .expect("Mojo runtime-log max-age policy returned invalid output");
         Self {
-            max_file_bytes,
-            max_files,
-            total_bytes,
-            max_age_seconds,
+            max_file_bytes: bounded_value(
+                Some(self.max_file_bytes),
+                defaults.max_file_bytes,
+                1..=MAX_RUNTIME_LOG_FILE_BYTES,
+            ),
+            max_files: bounded_value(
+                Some(self.max_files),
+                defaults.max_files,
+                1..=MAX_RUNTIME_LOG_FILES,
+            ),
+            total_bytes: bounded_value(
+                Some(self.total_bytes),
+                defaults.total_bytes,
+                1..=MAX_RUNTIME_LOG_TOTAL_BYTES,
+            ),
+            max_age_seconds: bounded_value(
+                Some(self.max_age_seconds),
+                defaults.max_age_seconds,
+                1..=MAX_RUNTIME_LOG_AGE_SECONDS,
+            ),
             record_to_disk: self.record_to_disk,
         }
     }
@@ -275,11 +258,9 @@ pub(super) fn write_log_line(
     let mut active_path = writer.ensure_active_path(requested_path)?;
     let line_len = u64::try_from(line.len()).unwrap_or(u64::MAX);
     let current_size = writer.active_size(&active_path)?;
-    let rotation =
-        mojo_retention::log_rotation_plan(current_size, line_len, inner.policy.max_file_bytes)
-            .expect("Mojo runtime-log rotation policy returned invalid output");
+    let max_file_bytes = inner.policy.max_file_bytes;
     let mut rotated = false;
-    if rotation.rotate_before_write {
+    if current_size > 0 && current_size.saturating_add(line_len) > max_file_bytes {
         active_path = writer.rotate(requested_path, &active_path)?;
         rotated = true;
     }
@@ -290,7 +271,7 @@ pub(super) fn write_log_line(
     let next_size = writer.active_size(&active_path)?.saturating_add(line_len);
     writer.active_sizes.insert(active_path.clone(), next_size);
 
-    if rotation.rotate_after_oversized_line && writer.rotate(requested_path, &active_path).is_ok() {
+    if line_len > max_file_bytes && writer.rotate(requested_path, &active_path).is_ok() {
         rotated = true;
     }
     if rotated {
@@ -568,15 +549,15 @@ fn inspect_runtime_log_entry(path: PathBuf, log_prefix: &str, scan: &mut Runtime
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return;
     };
-    match mojo_retention::log_scanned_basename_kind(name, log_prefix)
-        .expect("compiled Mojo runtime-log basename classification failed")
-    {
-        mojo_retention::LogRetentionFileKind::Ignore => return,
-        mojo_retention::LogRetentionFileKind::Lock => {
-            scan.lock_paths.push(path);
-            return;
-        }
-        mojo_retention::LogRetentionFileKind::Log => {}
+    if !name.starts_with(log_prefix) {
+        return;
+    }
+    if name.ends_with(RUNTIME_LOG_ACTIVE_LOCK_SUFFIX) {
+        scan.lock_paths.push(path);
+        return;
+    }
+    if !name.ends_with(".log") {
+        return;
     }
     let Ok(metadata) = fs::symlink_metadata(&path) else {
         scan.report.scan_failures += 1;
@@ -670,44 +651,23 @@ fn remove_runtime_log_file(
     }
 }
 
-fn bounded_environment_u64(name: &str, default: u64, min: u64, max: u64) -> u64 {
-    let raw = std::env::var(name).ok();
-    mojo_retention::bounded_text_policy_value(raw.as_deref(), default, min, max)
-        .expect("Mojo runtime-log environment bound policy returned invalid output")
+fn bounded_value<T: Ord>(value: Option<T>, default: T, range: RangeInclusive<T>) -> T {
+    value
+        .filter(|value| range.contains(value))
+        .unwrap_or(default)
 }
 
-fn bounded_environment_usize(name: &str, default: usize, min: usize, max: usize) -> usize {
-    let raw = std::env::var(name).ok();
-    mojo_retention::bounded_text_policy_value(
-        raw.as_deref(),
-        u64::try_from(default).expect("runtime-log default fits u64"),
-        u64::try_from(min).expect("runtime-log min fits u64"),
-        u64::try_from(max).expect("runtime-log max fits u64"),
-    )
-    .and_then(|value| {
-        usize::try_from(value).map_err(|_| prodex_mojo_core::MojoError::InvalidOutput)
-    })
-    .expect("Mojo runtime-log environment max-files policy returned invalid output")
-}
-
-fn bounded_environment_i64(name: &str, default: i64, min: i64, max: i64) -> i64 {
-    let raw = std::env::var(name).ok();
-    mojo_retention::bounded_text_policy_value(
-        raw.as_deref(),
-        u64::try_from(default).expect("runtime-log default age fits u64"),
-        u64::try_from(min).expect("runtime-log min age fits u64"),
-        u64::try_from(max).expect("runtime-log max age fits u64"),
-    )
-    .and_then(|value| i64::try_from(value).map_err(|_| prodex_mojo_core::MojoError::InvalidOutput))
-    .expect("Mojo runtime-log environment max-age policy returned invalid output")
+fn bounded_environment<T: FromStr + Ord>(name: &str, default: T, range: RangeInclusive<T>) -> T {
+    let value = std::env::var(name).ok().and_then(|raw| raw.parse().ok());
+    bounded_value(value, default, range)
 }
 
 #[cfg(test)]
-mod scanner_mojo_tests {
+mod scanner_tests {
     use super::*;
 
     #[test]
-    fn compiled_runtime_log_basename_policy_reaches_disk_scanner_and_keeps_symlink_exclusion() {
+    fn disk_scanner_keeps_case_sensitive_names_and_excludes_symlinks() {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()

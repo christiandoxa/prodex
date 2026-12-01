@@ -389,7 +389,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/deepseek.mojo");
         sources.push("../../mojo/prodex_core/rich_fallback.mojo");
         sources.push("../../mojo/prodex_core/log_semantics.mojo");
-        sources.push("../../mojo/prodex_core/log_throughput_policy.mojo");
         sources.push("../../mojo/prodex_core/live_log_record.mojo");
         sources.push("../../mojo/prodex_core/super_expose.mojo");
         sources.push("../../mojo/prodex_core/super_expose_tools.mojo");
