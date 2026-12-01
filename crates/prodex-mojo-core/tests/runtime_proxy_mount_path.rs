@@ -1,9 +1,9 @@
-#![cfg(all(feature = "mojo-runtime", feature = "mojo-rich", prodex_mojo_required))]
+#![cfg(feature = "mojo-rich")]
 
 use prodex_mojo_core::rich::runtime_proxy_mount_path;
 
 #[test]
-fn compiled_mojo_preserves_mount_trim_and_slash_boundaries() {
+fn runtime_proxy_preserves_mount_trim_and_slash_boundaries() {
     for (input, expected) in [
         ("", ""),
         ("   ", ""),

@@ -491,36 +491,6 @@ unsafe extern "C" {
         hash_capacity: i64,
         result: u64,
     ) -> i64;
-    fn prodex_runtime_proxy_path_plan_v2(
-        abi_version: i64,
-        path_address: u64,
-        path_length: i64,
-        websocket: i64,
-        output: *mut i64,
-    ) -> i64;
-    fn prodex_runtime_proxy_mount_path_v1(
-        abi_version: i64,
-        mount_address: u64,
-        mount_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: *mut i64,
-    ) -> i64;
-    fn prodex_runtime_proxy_escape_dot_segments_v1(
-        abi_version: i64,
-        path_address: u64,
-        path_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: *mut i64,
-        changed_address: *mut i64,
-    ) -> i64;
-    fn prodex_runtime_provider_route_plan_v1(
-        abi_version: i64,
-        path_address: u64,
-        path_length: i64,
-        output: *mut i64,
-    ) -> i64;
     fn prodex_provider_error_classify_v1(
         status: i64,
         status_present: i64,

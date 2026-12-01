@@ -1,5 +1,8 @@
-use super::*;
+use crate::MojoError;
 use std::borrow::Cow;
+
+const HTTP_ONLY_PREFIX: &str = "/_prodex/http";
+const PROXY_MOUNT: &str = "/backend-api/prodex";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeProxyPathPlan {
@@ -17,129 +20,79 @@ pub struct RuntimeProxyPathPlan {
     pub long_lived: bool,
 }
 
-/// Normalizes a runtime proxy mount path using Rust-compatible Unicode trim
-/// and slash-boundary semantics. Rust materializes the validated bytes while
-/// Mojo owns the deterministic path decision.
+/// Normalizes a runtime proxy mount path using Unicode trim and slash boundaries.
 pub fn runtime_proxy_mount_path(mount_path: &str) -> Result<String, MojoError> {
-    ensure_rich_abi()?;
-    let capacity = mount_path
-        .len()
-        .checked_add(1)
-        .ok_or(MojoError::InvalidInput)?
-        .max(1);
-    let mut output = vec![0_u8; capacity];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_runtime_proxy_mount_path_v1(
-            1,
-            mount_path.as_ptr() as usize as u64,
-            i64::try_from(mount_path.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            &mut written,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
+    if mount_path.len() >= i64::MAX as usize {
+        return Err(MojoError::InvalidInput);
     }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    output
-        .get(..written)
-        .ok_or(MojoError::InvalidOutput)
-        .and_then(|value| String::from_utf8(value.to_vec()).map_err(|_| MojoError::InvalidOutput))
+    let mount = mount_path.trim();
+    if matches!(mount, "" | "/") {
+        return Ok(String::new());
+    }
+    let mount = mount.trim_matches('/');
+    let mut normalized = String::with_capacity(mount.len() + 1);
+    normalized.push('/');
+    normalized.push_str(mount);
+    Ok(normalized)
 }
 
 /// Escapes dot-only URL path segments before forwarding a runtime request.
-pub fn runtime_proxy_escape_dot_segments<'a>(
-    path_and_query: &'a str,
-) -> Result<Cow<'a, str>, MojoError> {
-    ensure_rich_abi()?;
-    let capacity = path_and_query
+pub fn runtime_proxy_escape_dot_segments(path_and_query: &str) -> Result<Cow<'_, str>, MojoError> {
+    let max_output_length = path_and_query
         .len()
         .checked_mul(5)
-        .ok_or(MojoError::InvalidInput)?
-        .max(1);
-    let mut output = vec![0_u8; capacity];
-    let mut written = -1_i64;
-    let mut changed = -1_i64;
-    let status = unsafe {
-        prodex_runtime_proxy_escape_dot_segments_v1(
-            1,
-            path_and_query.as_ptr() as usize as u64,
-            i64::try_from(path_and_query.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            &mut written,
-            &mut changed,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
+        .ok_or(MojoError::InvalidInput)?;
+    i64::try_from(max_output_length).map_err(|_| MojoError::InvalidInput)?;
+    let path_end = path_and_query.find('?').unwrap_or(path_and_query.len());
+    let path = &path_and_query[..path_end];
+    let mut escaped = String::new();
+    let mut copied = 0;
+    let mut offset = 0;
+    for part in path.split_inclusive('/') {
+        let segment = part.strip_suffix('/').unwrap_or(part);
+        let replacement = match segment {
+            "." | "%2e" | "%2E" => Some("%252e"),
+            ".." | ".%2e" | ".%2E" | "%2e." | "%2E." | "%2e%2e" | "%2e%2E" | "%2E%2e"
+            | "%2E%2E" => Some("%252e%252e"),
+            _ => None,
+        };
+        if let Some(replacement) = replacement {
+            escaped.push_str(&path[copied..offset]);
+            escaped.push_str(replacement);
+            copied = offset + segment.len();
+        }
+        offset += part.len();
     }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    let bytes = output.get(..written).ok_or(MojoError::InvalidOutput)?;
-    match changed {
-        0 if bytes == path_and_query.as_bytes() => Ok(Cow::Borrowed(path_and_query)),
-        0 => Err(MojoError::InvalidOutput),
-        1 => String::from_utf8(bytes.to_vec())
-            .map(Cow::Owned)
-            .map_err(|_| MojoError::InvalidOutput),
-        _ => Err(MojoError::InvalidOutput),
+    if escaped.is_empty() {
+        return Ok(Cow::Borrowed(path_and_query));
     }
+    escaped.push_str(&path_and_query[copied..]);
+    Ok(Cow::Owned(escaped))
 }
 
-fn runtime_proxy_bool_output(value: i64) -> Result<bool, MojoError> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
+fn mount_suffix_start(path: &str) -> Option<usize> {
+    let suffix = path.strip_prefix(PROXY_MOUNT)?;
+    if !suffix.is_empty() && !suffix.starts_with('/') {
+        return None;
     }
-}
-
-fn runtime_proxy_query_mark(path_and_query: &str, value: i64) -> Result<Option<usize>, MojoError> {
-    if value < 0 {
-        return Ok(None);
-    }
-    let index = usize::try_from(value).map_err(|_| MojoError::InvalidOutput)?;
-    if index >= path_and_query.len()
-        || path_and_query.as_bytes().get(index) != Some(&b'?')
-        || !path_and_query.is_char_boundary(index)
-    {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(Some(index))
-}
-
-fn runtime_proxy_mount_suffix_start(
-    path_and_query: &str,
-    path_end: usize,
-    mounted: bool,
-    value: i64,
-) -> Result<Option<usize>, MojoError> {
-    if !mounted {
-        return (value == -1)
-            .then_some(None)
-            .ok_or(MojoError::InvalidOutput);
-    }
-    let index = usize::try_from(value).map_err(|_| MojoError::InvalidOutput)?;
-    if index > path_end || !path_and_query.is_char_boundary(index) {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(Some(index))
+    // A legacy mount strips its version only when another segment follows.
+    let legacy_offset = suffix
+        .strip_prefix("/v")
+        .and_then(|suffix| suffix.split_once('/'))
+        .filter(|(version, _)| {
+            version
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || byte == b'.')
+                && version.bytes().any(|byte| byte.is_ascii_digit())
+        })
+        .map_or(0, |(version, _)| 2 + version.len());
+    Some(PROXY_MOUNT.len() + legacy_offset)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeProviderRoutePlan {
-    /// -1 unsupported; 0 responses; 1 compact; 2 chat; 3 messages;
-    /// 4 embeddings; 5 models list; 6 models single.
+    /// -1 unsupported, 0 responses, 1 compact, 2 chat, 3 messages,
+    /// 4 embeddings, 5 models list, 6 models single.
     pub route_kind: i64,
     pub model_id_range: Option<(usize, usize)>,
     pub path_end: usize,
@@ -148,49 +101,25 @@ pub struct RuntimeProviderRoutePlan {
 pub fn runtime_provider_route_plan(
     path_and_query: &str,
 ) -> Result<RuntimeProviderRoutePlan, MojoError> {
-    ensure_rich_abi()?;
-    let path_length = i64::try_from(path_and_query.len()).map_err(|_| MojoError::InvalidInput)?;
-    let mut output = [-1_i64; 4];
-    let status = unsafe {
-        prodex_runtime_provider_route_plan_v1(
-            1,
-            path_and_query.as_ptr() as usize as u64,
-            path_length,
-            output.as_mut_ptr(),
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    if !(-1..=6).contains(&output[0]) {
-        return Err(MojoError::InvalidOutput);
-    }
-    let path_end = usize::try_from(output[3]).map_err(|_| MojoError::InvalidOutput)?;
-    if path_end > path_and_query.len() || !path_and_query.is_char_boundary(path_end) {
-        return Err(MojoError::InvalidOutput);
-    }
-    let model_id_range = if output[0] == 6 {
-        let start = usize::try_from(output[1]).map_err(|_| MojoError::InvalidOutput)?;
-        let end = usize::try_from(output[2]).map_err(|_| MojoError::InvalidOutput)?;
-        if start >= end
-            || end != path_end
-            || !path_and_query.is_char_boundary(start)
-            || !path_and_query.is_char_boundary(end)
-        {
-            return Err(MojoError::InvalidOutput);
-        }
-        Some((start, end))
-    } else {
-        if output[1] != -1 || output[2] != -1 {
-            return Err(MojoError::InvalidOutput);
-        }
-        None
+    let path_end = path_and_query.find('?').unwrap_or(path_and_query.len());
+    let path = &path_and_query[..path_end];
+    let path = path.strip_prefix("/v1").unwrap_or(path);
+    let model_id_range = path
+        .strip_prefix("/models/")
+        .filter(|id| !id.is_empty())
+        .map(|id| (path_end - id.len(), path_end));
+    let route_kind = match path {
+        "/responses" => 0,
+        "/responses/compact" => 1,
+        "/chat/completions" => 2,
+        "/messages" => 3,
+        "/embeddings" => 4,
+        "/models" => 5,
+        _ if model_id_range.is_some() => 6,
+        _ => -1,
     };
     Ok(RuntimeProviderRoutePlan {
-        route_kind: output[0],
+        route_kind,
         model_id_range,
         path_end,
     })
@@ -200,51 +129,53 @@ pub fn runtime_proxy_path_plan(
     path_and_query: &str,
     websocket: bool,
 ) -> Result<RuntimeProxyPathPlan, MojoError> {
-    ensure_rich_abi()?;
-    let path_length = i64::try_from(path_and_query.len()).map_err(|_| MojoError::InvalidInput)?;
-    let mut output = [-1_i64; 12];
-    let status = unsafe {
-        prodex_runtime_proxy_path_plan_v2(
-            2,
-            path_and_query.as_ptr() as usize as u64,
-            path_length,
-            i64::from(websocket),
-            output.as_mut_ptr(),
-        )
+    let query_mark = path_and_query.find('?');
+    let path_end = query_mark.unwrap_or(path_and_query.len());
+    let path = &path_and_query[..path_end];
+    let http_only_prefix_len = if path
+        .strip_prefix(HTTP_ONLY_PREFIX)
+        .is_some_and(|suffix| suffix.starts_with('/'))
+    {
+        HTTP_ONLY_PREFIX.len()
+    } else {
+        0
     };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    let path_end = usize::try_from(output[2]).map_err(|_| MojoError::InvalidOutput)?;
-    if path_end > path_and_query.len() || !path_and_query.is_char_boundary(path_end) {
-        return Err(MojoError::InvalidOutput);
-    }
-    let query_mark = runtime_proxy_query_mark(path_and_query, output[3])?;
-    let mounted = runtime_proxy_bool_output(output[0])?;
-    let mount_suffix_start =
-        runtime_proxy_mount_suffix_start(path_and_query, path_end, mounted, output[1])?;
-    if !(0..=3).contains(&output[9]) {
-        return Err(MojoError::InvalidOutput);
-    }
-    let http_only_prefix_len = usize::try_from(output[11]).map_err(|_| MojoError::InvalidOutput)?;
-    if http_only_prefix_len > path_end || !path_and_query.is_char_boundary(http_only_prefix_len) {
-        return Err(MojoError::InvalidOutput);
-    }
+    let mount_suffix_start = mount_suffix_start(&path[http_only_prefix_len..])
+        .map(|offset| http_only_prefix_len + offset);
+    let effective = &path[mount_suffix_start.unwrap_or(http_only_prefix_len)..];
+
+    let responses = effective.ends_with("/codex/responses")
+        || mount_suffix_start.is_some() && effective == "/responses";
+    let chat_completions = effective.ends_with("/chat/completions");
+    let compact = effective.ends_with("/responses/compact");
+    let live = effective.ends_with("/live");
+    let realtime_call = live || effective.ends_with("/realtime/calls");
+    let realtime_websocket = live
+        || effective.ends_with("/realtime")
+        || effective
+            .rsplit_once("/live/")
+            .is_some_and(|(_, call)| !call.is_empty() && !call.contains('/'));
+    let route_kind = if websocket {
+        2
+    } else if compact {
+        1
+    } else if responses || chat_completions {
+        0
+    } else {
+        3
+    };
     Ok(RuntimeProxyPathPlan {
         http_only_prefix_len,
         mount_suffix_start,
         path_end,
         query_mark,
-        responses: runtime_proxy_bool_output(output[4])?,
-        chat_completions: runtime_proxy_bool_output(output[5])?,
-        compact: runtime_proxy_bool_output(output[6])?,
-        realtime_call: runtime_proxy_bool_output(output[7])?,
-        realtime_websocket: runtime_proxy_bool_output(output[8])?,
-        route_kind: output[9],
-        long_lived: runtime_proxy_bool_output(output[10])?,
+        responses,
+        chat_completions,
+        compact,
+        realtime_call,
+        realtime_websocket,
+        route_kind,
+        long_lived: websocket || responses || chat_completions,
     })
 }
 
@@ -253,44 +184,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn runtime_proxy_transport_path_plan_rejects_invalid_abi_inputs() {
-        let path = b"/_prodex/http/backend-api/prodex/responses";
-        let mut output = [-1_i64; 12];
-        for (version, address, length, websocket, output_address) in [
-            (
-                1,
-                path.as_ptr() as u64,
-                path.len() as i64,
-                0,
-                output.as_mut_ptr(),
-            ),
-            (2, 0, path.len() as i64, 0, output.as_mut_ptr()),
-            (2, path.as_ptr() as u64, -1, 0, output.as_mut_ptr()),
-            (
-                2,
-                path.as_ptr() as u64,
-                path.len() as i64,
-                2,
-                output.as_mut_ptr(),
-            ),
-            (
-                2,
-                path.as_ptr() as u64,
-                path.len() as i64,
-                0,
-                std::ptr::null_mut(),
-            ),
-        ] {
-            let status = unsafe {
-                prodex_runtime_proxy_path_plan_v2(
-                    version,
-                    address,
-                    length,
-                    websocket,
-                    output_address,
-                )
-            };
-            assert_ne!(status, 0);
-        }
+    fn runtime_proxy_transport_path_plan_keeps_original_byte_offsets() {
+        let mount = "/_prodex/http/backend-api/prodex/v0.2";
+        let suffix = "/live/live/例";
+        let path = format!("{mount}{suffix}?query=/responses");
+        let end = mount.len() + suffix.len();
+        assert_eq!(
+            runtime_proxy_path_plan(&path, true),
+            Ok(RuntimeProxyPathPlan {
+                http_only_prefix_len: "/_prodex/http".len(),
+                mount_suffix_start: Some(mount.len()),
+                path_end: end,
+                query_mark: Some(end),
+                responses: false,
+                chat_completions: false,
+                compact: false,
+                realtime_call: false,
+                realtime_websocket: true,
+                route_kind: 2,
+                long_lived: true,
+            }),
+        );
+    }
+
+    #[test]
+    fn runtime_provider_route_plan_uses_original_model_id_bytes() {
+        let prefix = "/v1/models/";
+        let model = "例/group%2fmodel";
+        let path = format!("{prefix}{model}?trace=1");
+        let end = prefix.len() + model.len();
+        assert_eq!(
+            runtime_provider_route_plan(&path),
+            Ok(RuntimeProviderRoutePlan {
+                route_kind: 6,
+                model_id_range: Some((prefix.len(), end)),
+                path_end: end,
+            }),
+        );
     }
 }
