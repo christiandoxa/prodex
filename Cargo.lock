@@ -2763,7 +2763,6 @@ dependencies = [
  "anyhow",
  "filetime",
  "prodex-core",
- "prodex-mojo-core",
  "prodex-session-store",
  "prodex-time",
  "rusqlite",

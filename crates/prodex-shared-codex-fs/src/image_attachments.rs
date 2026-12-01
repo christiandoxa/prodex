@@ -1,5 +1,4 @@
 use super::*;
-use prodex_mojo_core::shared_attachment_policy::{ImageTagScan, image_tag_path_ranges};
 use std::borrow::Cow;
 use std::io::{Read, Write};
 
@@ -7,8 +6,13 @@ use std::io::{Read, Write};
 mod goal_file;
 pub(crate) use goal_file::persist_codex_goal_objective_attachments;
 
+mod image_tags;
+use image_tags::{ImageTagScan, image_tag_path_ranges};
 mod inline_path;
 use inline_path::InlinePath;
+
+#[cfg(any(windows, test))]
+mod path_codec;
 
 const CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -170,7 +174,7 @@ pub(crate) fn codex_session_image_attachments_are_stable(
     let stable_image_dir = codex_home.join(SESSION_IMAGE_ATTACHMENT_DIR);
     let stable_attachment_dir = codex_home.join(SESSION_ATTACHMENT_DIR);
     for range in image_tag_path_ranges(contents, ImageTagScan::WholeTags)
-        .expect("Mojo shared attachment image-tag scan returned invalid output")
+        .expect("bounded session image-tag scan failed")
     {
         let raw_path = &contents[range.start..range.end];
         let decoded_path = decode_codex_session_path(raw_path);
@@ -219,7 +223,7 @@ pub(crate) fn codex_session_persisted_attachment_paths(contents: &str) -> Vec<Pa
     };
 
     for range in image_tag_path_ranges(contents, ImageTagScan::WholeTags)
-        .expect("Mojo shared attachment image-tag scan returned invalid output")
+        .expect("bounded session image-tag scan failed")
     {
         let decoded_path = decode_codex_session_path(&contents[range.start..range.end]);
         let path = Path::new(decoded_path.as_ref());
@@ -382,8 +386,7 @@ fn render_codex_session_path(path: &Path, raw_path: &str) -> String {
     let rendered = path.display().to_string();
     #[cfg(windows)]
     {
-        prodex_mojo_core::shared_attachment_policy::render_session_path(&rendered, raw_path)
-            .expect("compiled Mojo session path rendering returned invalid output")
+        path_codec::render_session_path(&rendered, raw_path).expect("session path rendering failed")
     }
     #[cfg(not(windows))]
     {
@@ -395,10 +398,7 @@ fn render_codex_session_path(path: &Path, raw_path: &str) -> String {
 fn decode_codex_session_path(raw_path: &str) -> Cow<'_, str> {
     #[cfg(windows)]
     {
-        Cow::Owned(
-            prodex_mojo_core::shared_attachment_policy::decode_session_path(raw_path)
-                .expect("compiled Mojo session path decoding returned invalid output"),
-        )
+        Cow::Owned(path_codec::decode_session_path(raw_path).expect("session path decoding failed"))
     }
     #[cfg(not(windows))]
     {

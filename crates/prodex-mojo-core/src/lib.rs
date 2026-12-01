@@ -10,9 +10,6 @@ pub const MOJO_ACTIVE: bool = cfg!(prodex_mojo_active);
 pub const MOJO_REQUIRED: bool = cfg!(prodex_mojo_required);
 pub const MOJO_VERSION: Option<&str> = option_env!("PRODEX_MOJO_VERSION");
 
-#[cfg(feature = "mojo-runtime")]
-mod text_output;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MojoError {
     InvalidInput,
@@ -177,8 +174,6 @@ pub mod runtime_state;
 pub mod runtime_state_quota;
 #[cfg(feature = "mojo-runtime")]
 pub mod session_cli_policy;
-#[cfg(feature = "mojo-runtime")]
-pub mod shared_attachment_policy;
 #[cfg(feature = "mojo-runtime")]
 pub mod smart_context_artifact_ref;
 #[cfg(feature = "mojo-runtime")]

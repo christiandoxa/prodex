@@ -56,14 +56,10 @@ mod session_prompt_write;
 pub use self::session_prompt_write::{
     SessionPromptWriteJsonCheck, session_prompt_write_json_check,
 };
-#[cfg(feature = "mojo-runtime")]
-mod native_text;
 mod session_report;
 pub use self::session_report::{
     SessionReportUpdatePlan, session_report_metadata_json, session_report_update_json,
 };
-#[cfg(feature = "mojo-runtime")]
-pub(crate) use native_text::render_native_text;
 #[cfg(feature = "mojo-rich")]
 mod deepseek_function_tools;
 #[cfg(feature = "mojo-rich")]
