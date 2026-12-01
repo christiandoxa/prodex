@@ -1,4 +1,4 @@
-use crate::{MojoError, abi_status as validate_status};
+use crate::MojoError;
 #[path = "runtime_overlay_policy/hook_trust.rs"]
 mod hook_trust;
 pub use hook_trust::{hook_config_write_succeeded, untrusted_hook_indices};
@@ -11,16 +11,7 @@ pub use path_alias::lexical_workspace_component_indices;
 mod trust_entries;
 pub use trust_entries::workspace_trust_entry_indices;
 
-const ABI_VERSION: i64 = 1;
 const MAX_OPTIONAL_TOOLS: usize = 6;
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct ArgumentView {
-    address: u64,
-    length: u64,
-    valid_utf8: i64,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OverlayConfigAssignmentViolation {
@@ -65,129 +56,59 @@ pub enum OverlayToolPlanDecision {
     SkipIncompatible(u8),
 }
 
-unsafe extern "C" {
-    fn prodex_runtime_overlay_config_assignments_v1(
-        abi_version: i64,
-        arguments_address: u64,
-        count: i64,
-        records_address: u64,
-        record_capacity: i64,
-        result_address: u64,
-    ) -> i64;
-    fn prodex_runtime_overlay_workspace_trust_indices_v1(
-        abi_version: i64,
-        arguments_address: u64,
-        count: i64,
-        indices_address: u64,
-        index_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-}
-
-fn views(arguments: &[Option<&str>]) -> Result<Vec<ArgumentView>, MojoError> {
-    arguments
-        .iter()
-        .map(|argument| match argument {
-            Some(value) => Ok(ArgumentView {
-                address: value.as_ptr() as usize as u64,
-                length: u64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-                valid_utf8: 1,
-            }),
-            None => Ok(ArgumentView {
-                address: 0,
-                length: 0,
-                valid_utf8: 0,
-            }),
-        })
-        .collect()
-}
-
-fn argument_slice(
-    arguments: &[Option<&str>],
-    index: i64,
-    offset: i64,
-    length: i64,
-) -> Result<String, MojoError> {
-    let index = usize::try_from(index).map_err(|_| MojoError::InvalidOutput)?;
-    let value = arguments
-        .get(index)
-        .and_then(|value| *value)
-        .ok_or(MojoError::InvalidOutput)?;
-    let offset = usize::try_from(offset).map_err(|_| MojoError::InvalidOutput)?;
-    let length = usize::try_from(length).map_err(|_| MojoError::InvalidOutput)?;
-    let end = offset.checked_add(length).ok_or(MojoError::InvalidOutput)?;
-    value
-        .get(offset..end)
-        .map(str::to_string)
-        .ok_or(MojoError::InvalidOutput)
+fn inline_config_assignment(argument: &str) -> Option<&str> {
+    argument.strip_prefix("--config=").or_else(|| {
+        argument
+            .strip_prefix("-c")
+            .filter(|value| !value.is_empty())
+    })
 }
 
 pub fn config_assignments(
     arguments: &[Option<&str>],
 ) -> Result<Result<Vec<String>, OverlayConfigAssignmentViolation>, MojoError> {
-    let views = views(arguments)?;
-    let capacity = arguments.len();
-    let mut records = vec![-1_i64; capacity.saturating_mul(3)];
-    let mut result = [0_i64, -1_i64];
-    let status = unsafe {
-        prodex_runtime_overlay_config_assignments_v1(
-            ABI_VERSION,
-            views.as_ptr() as usize as u64,
-            i64::try_from(views.len()).map_err(|_| MojoError::InvalidInput)?,
-            records.as_mut_ptr() as usize as u64,
-            i64::try_from(capacity).map_err(|_| MojoError::InvalidInput)?,
-            result.as_mut_ptr() as usize as u64,
-        )
-    };
-    validate_status(status)?;
-    match result[0] {
-        1 => return Ok(Err(OverlayConfigAssignmentViolation::MissingValue)),
-        2 => return Ok(Err(OverlayConfigAssignmentViolation::ValueNotUtf8)),
-        0 => {}
-        _ => return Err(MojoError::InvalidOutput),
+    let mut assignments = Vec::new();
+    let mut arguments = arguments.iter().copied();
+    while let Some(argument) = arguments.next() {
+        let Some(argument) = argument else { continue };
+        let assignment = match argument {
+            "-c" | "--config" => match arguments.next() {
+                Some(Some(value)) => Some(value),
+                Some(None) => return Ok(Err(OverlayConfigAssignmentViolation::ValueNotUtf8)),
+                None => return Ok(Err(OverlayConfigAssignmentViolation::MissingValue)),
+            },
+            _ => inline_config_assignment(argument),
+        };
+        if let Some(assignment) = assignment {
+            assignments.push(assignment.to_owned());
+        }
     }
-    let written = usize::try_from(result[1]).map_err(|_| MojoError::InvalidOutput)?;
-    if written > capacity {
-        return Err(MojoError::InvalidOutput);
-    }
-    (0..written)
-        .map(|index| {
-            let base = index * 3;
-            argument_slice(
-                arguments,
-                records[base],
-                records[base + 1],
-                records[base + 2],
-            )
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map(Ok)
+    Ok(Ok(assignments))
 }
 
 pub fn workspace_trust_indices(arguments: &[Option<&str>]) -> Result<Vec<usize>, MojoError> {
-    let views = views(arguments)?;
-    let mut indices = vec![-1_i64; arguments.len()];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_runtime_overlay_workspace_trust_indices_v1(
-            ABI_VERSION,
-            views.as_ptr() as usize as u64,
-            i64::try_from(views.len()).map_err(|_| MojoError::InvalidInput)?,
-            indices.as_mut_ptr() as usize as u64,
-            i64::try_from(indices.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    validate_status(status)?;
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > indices.len() {
-        return Err(MojoError::InvalidOutput);
+    let mut selected = Vec::new();
+    let mut arguments = arguments.iter().copied().enumerate();
+    while let Some((index, argument)) = arguments.next() {
+        let Some(argument) = argument else { continue };
+        if matches!(argument, "-c" | "--config") {
+            if let Some((value_index, Some(value))) = arguments.next()
+                && value.trim().starts_with("projects=")
+            {
+                selected.extend([index, value_index]);
+            }
+        } else if inline_config_assignment(argument).is_some_and(|assignment| {
+            let assignment = if argument.starts_with("-c") {
+                assignment.trim_start_matches('=')
+            } else {
+                assignment
+            };
+            assignment.trim().starts_with("projects=")
+        }) {
+            selected.push(index);
+        }
     }
-    indices.truncate(written);
-    indices
-        .into_iter()
-        .map(|index| usize::try_from(index).map_err(|_| MojoError::InvalidOutput))
-        .collect()
+    Ok(selected)
 }
 
 pub fn transport_flags(arguments: &[Option<&str>]) -> Result<OverlayTransportFlags, MojoError> {
@@ -274,10 +195,7 @@ pub fn fresh_projection(
                 }
             }
             "--dangerously-bypass-approvals-and-sandbox" => continue,
-            argument
-                if argument.starts_with("--config=")
-                    || (argument.starts_with("-c") && argument.len() > 2) =>
-            {
+            argument if inline_config_assignment(argument).is_some() => {
                 actions.push(FreshProjectionAction::ConfigArg(index));
                 continue;
             }
@@ -432,6 +350,27 @@ mod tests {
                 index: 0,
                 value_start: 8,
             }]
+        );
+    }
+
+    #[test]
+    fn workspace_trust_keeps_short_config_equals_and_whitespace_rules() {
+        let args = [
+            Some("-c==\u{2003}projects={}"),
+            Some("--config==projects={}"),
+            Some("--config=\u{2003}projects={}"),
+            Some("--config"),
+            None,
+            Some("-c=\u{2003}=projects={}"),
+        ];
+        assert_eq!(workspace_trust_indices(&args), Ok(vec![0, 2]));
+        assert_eq!(
+            config_assignments(&args[..3]),
+            Ok(Ok(vec![
+                "==\u{2003}projects={}".to_owned(),
+                "=projects={}".to_owned(),
+                "\u{2003}projects={}".to_owned(),
+            ]))
         );
     }
 
