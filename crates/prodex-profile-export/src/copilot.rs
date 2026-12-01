@@ -264,8 +264,15 @@ pub fn copilot_token_from_config(
 }
 
 pub fn parse_copilot_version(raw: &str) -> (u64, u64, u64) {
-    prodex_mojo_core::profile_export::copilot_version_triplet(raw)
-        .expect("Mojo Copilot version parser returned invalid output")
+    let mut parts = raw.split('.');
+    let mut parse_part = || {
+        let part = parts.next().unwrap_or_default();
+        let end = part
+            .find(|ch: char| !ch.is_ascii_digit())
+            .unwrap_or(part.len());
+        part[..end].parse::<u64>().unwrap_or_default()
+    };
+    (parse_part(), parse_part(), parse_part())
 }
 
 pub fn copilot_platform_label() -> &'static str {
@@ -273,19 +280,72 @@ pub fn copilot_platform_label() -> &'static str {
 }
 
 pub fn copilot_platform_label_for(os: &str, arch: &str) -> &'static str {
-    prodex_mojo_core::profile_export::copilot_platform_label(os, arch)
-        .expect("Mojo Copilot platform planner returned invalid output")
+    match (os, arch) {
+        ("linux", "aarch64") => "linux-arm64",
+        ("macos", "x86_64") => "darwin-x64",
+        ("macos", "aarch64") => "darwin-arm64",
+        ("windows", "x86_64") => "win32-x64",
+        ("windows", "aarch64") => "win32-arm64",
+        _ => "linux-x64",
+    }
 }
 
 pub fn copilot_user_api_origin(host: &str) -> Result<String> {
-    prodex_mojo_core::profile_export::copilot_user_api_origin(host)
-        .map_err(|error| anyhow::anyhow!("Mojo Copilot user API origin failed: {error:?}"))?
-        .ok_or_else(|| anyhow::anyhow!("invalid Copilot host '{}'", host))
+    let normalized = host.trim().trim_end_matches('/');
+    let (scheme, rest) = normalized
+        .split_once("://")
+        .unwrap_or(("https", normalized));
+    let invalid_host = || anyhow::anyhow!("invalid Copilot host '{host}'");
+    if scheme.is_empty() {
+        return Err(invalid_host());
+    }
+    let authority = rest
+        .split(['/', '?', '#'])
+        .next()
+        .filter(|authority| !authority.is_empty())
+        .ok_or_else(invalid_host)?;
+
+    let (hostname, has_explicit_port) = if let Some(bracketed) = authority.strip_prefix('[') {
+        let (hostname, suffix) = bracketed.split_once(']').ok_or_else(invalid_host)?;
+        (hostname, suffix.starts_with(':'))
+    } else if let Some((hostname, port)) = authority.rsplit_once(':')
+        && !hostname.is_empty()
+        && !port.is_empty()
+        && port.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        (hostname, true)
+    } else {
+        (authority, false)
+    };
+    if hostname.is_empty() {
+        return Err(invalid_host());
+    }
+    let local_host = matches!(hostname, "localhost" | "127.0.0.1" | "::1");
+    let prefix = if has_explicit_port || local_host || hostname.starts_with("api.") {
+        ""
+    } else {
+        "api."
+    };
+    Ok(format!("{scheme}://{prefix}{authority}"))
 }
 
 pub fn default_copilot_models_api_url(host: &str) -> String {
-    prodex_mojo_core::profile_export::copilot_models_api_url(host)
-        .expect("Mojo Copilot models API URL planner returned invalid output")
+    let normalized = host.trim().trim_end_matches('/');
+    if ["https://github.com", "http://github.com", "github.com"]
+        .into_iter()
+        .any(|github| normalized.eq_ignore_ascii_case(github))
+    {
+        return "https://api.githubcopilot.com".to_owned();
+    }
+
+    let fallback_host = normalized
+        .strip_prefix("https://")
+        .or_else(|| normalized.strip_prefix("http://"))
+        .unwrap_or(normalized);
+    if let Some(subdomain) = fallback_host.strip_suffix(".ghe.com") {
+        return format!("https://copilot-api.{subdomain}.ghe.com");
+    }
+    format!("https://api.{fallback_host}")
 }
 
 pub fn parse_copilot_user_info_json_response(

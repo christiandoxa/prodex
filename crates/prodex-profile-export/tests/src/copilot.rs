@@ -183,9 +183,22 @@ fn copilot_import_candidates_count_the_last_user_before_deduplication() {
 }
 
 #[test]
-fn copilot_url_helpers_match_import_expectations() {
+fn copilot_metadata_preserves_version_prefixes_and_platform_fallback() {
     assert_eq!(parse_copilot_version("1.2.3-beta"), (1, 2, 3));
+    assert_eq!(parse_copilot_version("18446744073709551616.2.3"), (0, 2, 3));
     assert_eq!(copilot_platform_label_for("linux", "x86_64"), "linux-x64");
+    assert_eq!(
+        copilot_platform_label_for("windows", "aarch64"),
+        "win32-arm64"
+    );
+    assert_eq!(
+        copilot_platform_label_for("windows", "unknown"),
+        "linux-x64"
+    );
+}
+
+#[test]
+fn copilot_url_helpers_match_import_expectations() {
     assert_eq!(
         copilot_user_api_origin("github.com").unwrap(),
         "https://api.github.com"
@@ -224,6 +237,7 @@ fn copilot_url_helpers_match_import_expectations() {
     );
     assert!(copilot_user_api_origin("://host").is_err());
     assert!(copilot_user_api_origin("   ").is_err());
+    assert!(copilot_user_api_origin("https://[]:443").is_err());
     assert_eq!(
         default_copilot_models_api_url("https://Enterprise.GHE.com"),
         "https://api.Enterprise.GHE.com"

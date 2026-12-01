@@ -148,8 +148,6 @@ pub mod log_throughput_policy;
 pub mod observability;
 #[cfg(feature = "mojo-runtime")]
 pub mod optional_tools_policy;
-#[cfg(all(feature = "mojo-runtime", feature = "mojo-rich"))]
-pub mod profile_export;
 #[cfg(feature = "mojo-runtime")]
 pub mod profile_identity;
 #[cfg(feature = "mojo-runtime")]
