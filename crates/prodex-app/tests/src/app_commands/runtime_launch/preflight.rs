@@ -283,7 +283,7 @@ fn runtime_launch_preflight_accepts_luna_reserve_without_upsell_banner() {
         .to_string(),
     )
     .unwrap();
-    let mut state = AppState {
+    let state = AppState {
         active_profile: Some("main".to_string()),
         profiles: BTreeMap::from([(
             "main".to_string(),
@@ -354,7 +354,11 @@ fn runtime_launch_preflight_accepts_luna_reserve_without_upsell_banner() {
         external_provider_api_key: None,
     };
 
-    let selection = select_runtime_launch_profile(&paths, &mut state, &request)
+    let mut observed = RegisteredAppState {
+        state,
+        ..RegisteredAppState::default()
+    };
+    let selection = select_runtime_launch_profile(&paths, &mut observed, &request)
         .expect("an authenticated mapped Reserve bucket should satisfy Luna preflight");
     handle.join().expect("quota test server should finish");
 
@@ -425,7 +429,7 @@ fn prepare_runtime_launch_auto_selects_ready_snapshot_before_current_network_pre
     )
     .unwrap();
 
-    let mut state = AppState::load(&paths).unwrap();
+    let mut observed = load_registered_app_state_and_repair(&paths).unwrap();
     let request = RuntimeLaunchRequest {
         profile: None,
         allow_auto_rotate: true,
@@ -445,7 +449,7 @@ fn prepare_runtime_launch_auto_selects_ready_snapshot_before_current_network_pre
         external_provider: None,
         external_provider_api_key: None,
     };
-    let selection = select_runtime_launch_profile(&paths, &mut state, &request).unwrap();
+    let selection = select_runtime_launch_profile(&paths, &mut observed, &request).unwrap();
 
     assert_eq!(selection.codex_home, ready_home);
     let state = AppState::load(&paths).unwrap();

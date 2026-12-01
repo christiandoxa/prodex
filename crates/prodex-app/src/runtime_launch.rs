@@ -37,7 +37,7 @@ pub(super) use proxy_startup::{
     RuntimeDeepSeekWebSearchMode, RuntimeGeminiOAuthProfileAuth, RuntimeGeminiProviderAuth,
     RuntimeKiroProfileAuth, RuntimeLocalRewriteProviderOptions,
     RuntimeLocalRewriteProxyStartOptions, RuntimeRotationProxyListen,
-    RuntimeRotationProxyStartOptions, start_runtime_local_rewrite_proxy,
+    RuntimeRotationProxyStartOptions, start_runtime_local_rewrite_proxy_with_registrations,
     start_runtime_rotation_proxy_with_options,
 };
 

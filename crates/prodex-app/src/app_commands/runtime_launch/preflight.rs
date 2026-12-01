@@ -7,12 +7,12 @@ use std::collections::BTreeMap;
 
 pub(super) fn select_runtime_launch_profile(
     paths: &AppPaths,
-    state: &mut AppState,
+    observed: &mut RegisteredAppState,
     request: &RuntimeLaunchRequest<'_>,
 ) -> Result<RuntimeLaunchSelection> {
     let mut selection = RuntimeLaunchSelection::resolve(
         paths,
-        state,
+        &observed.state,
         request.profile,
         request.model_provider_override,
         request.profile_v2_name,
@@ -26,11 +26,11 @@ pub(super) fn select_runtime_launch_profile(
 
     if request.allow_auto_rotate
         && !selection.explicit_profile_requested
-        && state.profiles.len() > 1
+        && observed.state.profiles.len() > 1
     {
-        run_auto_runtime_launch_preflight(paths, state, request, &mut selection)?;
+        run_auto_runtime_launch_preflight(paths, observed, request, &mut selection)?;
     } else {
-        run_selected_runtime_launch_preflight(paths, state, request, &mut selection)?;
+        run_selected_runtime_launch_preflight(paths, observed, request, &mut selection)?;
     }
 
     Ok(selection)
@@ -38,7 +38,7 @@ pub(super) fn select_runtime_launch_profile(
 
 pub(super) fn record_runtime_launch_profile_selection(
     paths: &AppPaths,
-    state: &mut AppState,
+    observed: &mut RegisteredAppState,
     selection: &RuntimeLaunchSelection,
     update: RuntimeLaunchProfileUpdate,
 ) -> Result<()> {
@@ -47,7 +47,7 @@ pub(super) fn record_runtime_launch_profile_selection(
     }
     if let Some(profile_name) = save_runtime_launch_profile_selection(
         paths,
-        state,
+        observed,
         &selection.selected_profile_name,
         update,
     )? {
@@ -63,14 +63,15 @@ pub(super) fn record_runtime_launch_profile_selection(
 
 fn run_auto_runtime_launch_preflight(
     paths: &AppPaths,
-    state: &mut AppState,
+    observed: &mut RegisteredAppState,
     request: &RuntimeLaunchRequest<'_>,
     selection: &mut RuntimeLaunchSelection,
 ) -> Result<()> {
-    if try_runtime_launch_snapshot_preflight(paths, state, request, selection)? {
+    if try_runtime_launch_snapshot_preflight(paths, observed, request, selection)? {
         return Ok(());
     }
 
+    let state = &observed.state;
     let current_report = probe_run_profile(
         state,
         &selection.initial_profile_name,
@@ -107,7 +108,7 @@ fn run_auto_runtime_launch_preflight(
         if best_candidate.name != selection.initial_profile_name {
             rotate_to_scored_runtime_candidate(
                 paths,
-                state,
+                observed,
                 request,
                 selection,
                 best_candidate,
@@ -126,7 +127,7 @@ fn run_auto_runtime_launch_preflight(
 
 fn rotate_to_scored_runtime_candidate(
     paths: &AppPaths,
-    state: &mut AppState,
+    observed: &mut RegisteredAppState,
     request: &RuntimeLaunchRequest<'_>,
     selection: &mut RuntimeLaunchSelection,
     best_candidate: &ReadyProfileCandidate,
@@ -140,7 +141,7 @@ fn rotate_to_scored_runtime_candidate(
         include_code_review,
     );
 
-    activate_runtime_launch_profile(paths, state, request, selection, &best_candidate.name)?;
+    activate_runtime_launch_profile(paths, observed, request, selection, &best_candidate.name)?;
     let mut messages = Vec::new();
     if let Some(warning) = selection_message.warning.as_deref() {
         messages.push(warning.to_string());
@@ -201,11 +202,11 @@ pub(super) fn handle_no_ready_runtime_profiles(
 
 fn run_selected_runtime_launch_preflight(
     paths: &AppPaths,
-    state: &mut AppState,
+    observed: &mut RegisteredAppState,
     request: &RuntimeLaunchRequest<'_>,
     selection: &mut RuntimeLaunchSelection,
 ) -> Result<()> {
-    if try_runtime_launch_snapshot_preflight(paths, state, request, selection)? {
+    if try_runtime_launch_snapshot_preflight(paths, observed, request, selection)? {
         return Ok(());
     }
 
@@ -218,7 +219,7 @@ fn run_selected_runtime_launch_preflight(
             let blocked = runtime_launch_blocked_limits_for_request(&usage, request);
             if !blocked.is_empty() {
                 handle_blocked_selected_runtime_profile(
-                    paths, state, request, selection, &blocked,
+                    paths, observed, request, selection, &blocked,
                 )?;
             }
         }
@@ -274,15 +275,18 @@ pub(super) fn runtime_launch_preflight_error_message(err: &anyhow::Error) -> Str
 
 fn try_runtime_launch_snapshot_preflight(
     paths: &AppPaths,
-    state: &mut AppState,
+    observed: &mut RegisteredAppState,
     request: &RuntimeLaunchRequest<'_>,
     selection: &mut RuntimeLaunchSelection,
 ) -> Result<bool> {
-    let snapshots = load_runtime_usage_snapshots(paths, &state.profiles).unwrap_or_default();
+    let snapshots =
+        load_runtime_usage_snapshots(paths, &observed.state.profiles).unwrap_or_default();
     if request.allow_auto_rotate
         && !selection.explicit_profile_requested
-        && state.profiles.len() > 1
-        && try_runtime_launch_auto_snapshot_preflight(paths, state, request, selection, &snapshots)?
+        && observed.state.profiles.len() > 1
+        && try_runtime_launch_auto_snapshot_preflight(
+            paths, observed, request, selection, &snapshots,
+        )?
     {
         return Ok(true);
     }
@@ -300,11 +304,12 @@ fn try_runtime_launch_snapshot_preflight(
 
 fn try_runtime_launch_auto_snapshot_preflight(
     paths: &AppPaths,
-    state: &mut AppState,
+    observed: &mut RegisteredAppState,
     request: &RuntimeLaunchRequest<'_>,
     selection: &mut RuntimeLaunchSelection,
     snapshots: &BTreeMap<String, RuntimeProfileUsageSnapshot>,
 ) -> Result<bool> {
+    let state = &observed.state;
     let snapshot_reports =
         runtime_launch_snapshot_reports(state, &selection.initial_profile_name, snapshots, request);
     let ready_candidates = ready_profile_candidates_for_model(
@@ -327,7 +332,7 @@ fn try_runtime_launch_auto_snapshot_preflight(
         .find(|report| report.name == selection.initial_profile_name);
     rotate_to_scored_runtime_candidate(
         paths,
-        state,
+        observed,
         request,
         selection,
         best_candidate,
@@ -450,13 +455,13 @@ fn runtime_launch_blocked_snapshot_message(blocked: &[BlockedLimit]) -> String {
 
 fn handle_blocked_selected_runtime_profile(
     paths: &AppPaths,
-    state: &mut AppState,
+    observed: &mut RegisteredAppState,
     request: &RuntimeLaunchRequest<'_>,
     selection: &mut RuntimeLaunchSelection,
     blocked: &[BlockedLimit],
 ) -> Result<()> {
     let alternatives = find_ready_profiles_for_model(
-        state,
+        &observed.state,
         &selection.initial_profile_name,
         request.base_url,
         request.include_code_review,
@@ -476,7 +481,7 @@ fn handle_blocked_selected_runtime_profile(
             next_profile,
             rotate_message,
         } => {
-            activate_runtime_launch_profile(paths, state, request, selection, &next_profile)?;
+            activate_runtime_launch_profile(paths, observed, request, selection, &next_profile)?;
             print_runtime_launch_notice("Quota Preflight", vec![blocked_message, rotate_message])?;
         }
         prodex_runtime_launch::RuntimeLaunchBlockedSelectedProfilePlan::Stop {
@@ -501,20 +506,20 @@ fn print_runtime_launch_notice(title: &str, messages: Vec<String>) -> Result<()>
 
 fn activate_runtime_launch_profile(
     paths: &AppPaths,
-    state: &mut AppState,
+    observed: &mut RegisteredAppState,
     request: &RuntimeLaunchRequest<'_>,
     selection: &mut RuntimeLaunchSelection,
     profile_name: &str,
 ) -> Result<()> {
     selection.select_profile(
-        state,
+        &observed.state,
         profile_name,
         request.model_provider_override,
         request.profile_v2_name,
     )?;
     record_runtime_launch_profile_selection(
         paths,
-        state,
+        observed,
         selection,
         RuntimeLaunchProfileUpdate::ActivateForQuota,
     )

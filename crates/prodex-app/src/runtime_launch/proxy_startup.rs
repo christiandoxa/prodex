@@ -60,8 +60,9 @@ pub(crate) use listener::RuntimeRotationProxyListen;
 use listener::bind_runtime_rotation_proxy;
 pub(crate) use local_rewrite::{
     RUNTIME_LOCAL_REWRITE_PROXY_MOUNT_PATH, RuntimeLocalRewriteProviderOptions,
-    RuntimeLocalRewriteProxyStartOptions, start_runtime_local_rewrite_proxy,
+    RuntimeLocalRewriteProxyStartOptions,
 };
+pub(crate) use local_rewrite_constraints::start_runtime_local_rewrite_proxy_with_registrations;
 pub(crate) use local_rewrite_copilot::{RuntimeCopilotProfileAuth, RuntimeCopilotProviderAuth};
 pub(crate) use local_rewrite_kiro::RuntimeKiroProfileAuth;
 use recovery::runtime_startup_recovery_or_default;
@@ -99,6 +100,7 @@ pub(crate) fn start_runtime_rotation_proxy_with_listen_addr(
     start_runtime_rotation_proxy_with_options(RuntimeRotationProxyStartOptions {
         paths,
         state,
+        profile_registrations: None,
         current_profile,
         upstream_base_url,
         include_code_review,
@@ -114,6 +116,7 @@ pub(crate) fn start_runtime_rotation_proxy_with_listen_addr(
 pub(crate) struct RuntimeRotationProxyStartOptions<'a> {
     pub(crate) paths: &'a AppPaths,
     pub(crate) state: &'a AppState,
+    pub(crate) profile_registrations: Option<&'a BTreeMap<String, String>>,
     pub(crate) current_profile: &'a str,
     pub(crate) upstream_base_url: String,
     pub(crate) include_code_review: bool,
@@ -132,6 +135,7 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
     let RuntimeRotationProxyStartOptions {
         paths,
         state,
+        profile_registrations,
         current_profile,
         upstream_base_url,
         include_code_review,
@@ -143,6 +147,21 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
         listen,
     } = options;
     validate_credential_free_http_url(&upstream_base_url, "runtime upstream base URL")?;
+    let loaded = crate::app_state::load_app_state_with_registration_recovery(paths);
+    let loaded = if let Some(observed_registrations) = profile_registrations {
+        let loaded = loaded?;
+        let (current, registrations) = &loaded.value;
+        for (name, profile) in &state.profiles {
+            anyhow::ensure!(
+                current.profiles.get(name) == Some(profile)
+                    && registrations.get(name) == observed_registrations.get(name),
+                "profile '{name}' was removed or changed during runtime proxy startup"
+            );
+        }
+        Ok(loaded)
+    } else {
+        loaded
+    };
     let runtime_config = Arc::new(RuntimeConfig::from_env_policy_and_cli(paths)?);
     let log_path = initialize_runtime_proxy_log_path_from_config(&runtime_config)?;
     for key in runtime_config.compatibility_defaults() {
@@ -179,11 +198,14 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
     let persisted = runtime_startup_recovery_or_default(
         &log_path,
         "state",
-        crate::app_state::load_app_state_with_registration_recovery(paths),
+        loaded,
         "provided_state",
         (state.clone(), BTreeMap::new()),
     );
-    let (persisted_state, profile_registrations) = persisted.value;
+    let (persisted_state, persisted_registrations) = persisted.value;
+    let profile_registrations = profile_registrations
+        .cloned()
+        .unwrap_or(persisted_registrations);
     let mut restored_state = merge_runtime_state_snapshot(state.clone(), &persisted_state);
     let persisted_continuations = runtime_startup_recovery_or_default(
         &log_path,
@@ -581,6 +603,7 @@ mod url_boundary_tests {
             match start_runtime_rotation_proxy_with_options(RuntimeRotationProxyStartOptions {
                 paths: &paths,
                 state: &state,
+                profile_registrations: None,
                 current_profile: "main",
                 upstream_base_url: format!("https://user:{sentinel}@example.test"),
                 include_code_review: false,

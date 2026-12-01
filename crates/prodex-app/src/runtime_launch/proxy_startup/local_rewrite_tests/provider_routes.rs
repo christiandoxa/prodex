@@ -171,6 +171,7 @@ fn start_provider_stream_fixture(
         },
         Arc::new(config),
         false,
+        None,
     )
     .unwrap()
 }

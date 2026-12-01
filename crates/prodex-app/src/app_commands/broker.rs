@@ -7,10 +7,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::{
-    AppPaths, AppState, AppStateIoExt, RUNTIME_BROKER_IDLE_GRACE_SECONDS,
-    RUNTIME_BROKER_LEASE_SCAN_INTERVAL_MS, RUNTIME_BROKER_POLL_INTERVAL_MS,
-    RUNTIME_PROXY_OPENAI_MOUNT_PATH, RuntimeBrokerArgs, RuntimeBrokerMetadata,
-    RuntimeBrokerRegistry, RuntimeRotationProxy, RuntimeRotationProxyListen,
+    AppPaths, RUNTIME_BROKER_IDLE_GRACE_SECONDS, RUNTIME_BROKER_LEASE_SCAN_INTERVAL_MS,
+    RUNTIME_BROKER_POLL_INTERVAL_MS, RUNTIME_PROXY_OPENAI_MOUNT_PATH, RuntimeBrokerArgs,
+    RuntimeBrokerMetadata, RuntimeBrokerRegistry, RuntimeRotationProxy, RuntimeRotationProxyListen,
     RuntimeRotationProxyStartOptions, audit_log_event, cleanup_runtime_broker_stale_leases,
     register_runtime_broker_metadata, register_runtime_proxy_persistence_mode,
     remove_runtime_broker_capability_if_matches,
@@ -23,10 +22,12 @@ use crate::{
 pub(crate) fn handle_runtime_broker(_args: RuntimeBrokerArgs) -> Result<()> {
     let bootstrap = read_runtime_broker_bootstrap(std::io::stdin().lock())?;
     let paths = AppPaths::discover()?;
-    let state = AppState::load(&paths)?;
+    let (state, registrations) =
+        crate::app_state::load_app_state_with_registration_recovery(&paths)?.value;
     let mut proxy = start_runtime_rotation_proxy_with_options(RuntimeRotationProxyStartOptions {
         paths: &paths,
         state: &state,
+        profile_registrations: Some(&registrations),
         current_profile: &bootstrap.current_profile,
         upstream_base_url: bootstrap.upstream_base_url.clone(),
         include_code_review: bootstrap.include_code_review,

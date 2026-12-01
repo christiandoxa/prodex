@@ -1,4 +1,7 @@
 use super::*;
+use crate::app_state::{
+    RegisteredAppState, load_app_state_registry_read_only, load_registered_app_state_and_repair,
+};
 use crate::runtime_launch::emit_runtime_timing as emit_timing;
 mod command_server;
 mod gateway;
@@ -182,7 +185,7 @@ pub(crate) fn remove_codex_config_overrides(
 struct RuntimeLaunchPreparationBuilder<'a> {
     request: RuntimeLaunchRequest<'a>,
     paths: AppPaths,
-    state: AppState,
+    profile_state: RegisteredAppState,
     selection: RuntimeLaunchSelection,
 }
 impl<'a> RuntimeLaunchPreparationBuilder<'a> {
@@ -192,27 +195,30 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
     ) -> Result<Self> {
         let profile_started = Instant::now();
         let paths = AppPaths::discover()?;
-        let mut state = AppState::load_and_repair(&paths)?;
+        let mut profile_state = load_registered_app_state_and_repair(&paths)?;
         let selection = match gateway_provider {
-            Some(gateway_provider) => gateway_provider.select(&paths, &state, &request)?,
-            None => select_runtime_launch_profile(&paths, &mut state, &request)?,
+            Some(gateway_provider) => {
+                gateway_provider.select(&paths, &profile_state.state, &request)?
+            }
+            None => select_runtime_launch_profile(&paths, &mut profile_state, &request)?,
         };
         let update = if !selection.profileless_local_home
             && !selection.explicit_profile_requested
             && selection.non_openai_model_provider.is_none()
-            && state.active_profile.as_deref() != Some(selection.selected_profile_name.as_str())
+            && profile_state.state.active_profile.as_deref()
+                != Some(selection.selected_profile_name.as_str())
         {
             RuntimeLaunchProfileUpdate::RecordRunAndActivateIfUnchanged
         } else {
             RuntimeLaunchProfileUpdate::RecordRun
         };
         emit_timing("startup.profile_resolution_ms", profile_started);
-        record_runtime_launch_profile_selection(&paths, &mut state, &selection, update)?;
+        record_runtime_launch_profile_selection(&paths, &mut profile_state, &selection, update)?;
 
         Ok(Self {
             request,
             paths,
-            state,
+            profile_state,
             selection,
         })
     }
@@ -225,7 +231,7 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
     ) -> Result<PreparedRuntimeLaunch> {
         record_runtime_launch_profile_selection(
             &self.paths,
-            &mut self.state,
+            &mut self.profile_state,
             &self.selection,
             RuntimeLaunchProfileUpdate::RecordRun,
         )?;
@@ -237,6 +243,16 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
         listen_addr: Option<SocketAddr>,
         gateway_provider: Option<GatewayProviderLaunch<'_>>,
     ) -> Result<PreparedRuntimeLaunch> {
+        if !self.selection.profileless_local_home {
+            let profile_name = &self.selection.selected_profile_name;
+            let registry = load_app_state_registry_read_only(&self.paths)?;
+            anyhow::ensure!(
+                registry.as_ref().is_some_and(|current| self
+                    .profile_state
+                    .matches_profile(profile_name, current)),
+                "profile '{profile_name}' was removed or changed during runtime launch preparation"
+            );
+        }
         if terminal_output {
             self.handle_non_openai_model_provider()?;
         }
@@ -251,6 +267,7 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
             // ponytail: runtime launch only prepares links; full maintenance is explicit.
             let shared_fs_started = Instant::now();
             if self
+                .profile_state
                 .state
                 .profiles
                 .get(&self.selection.selected_profile_name)
@@ -275,7 +292,7 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
         let proxy_started = Instant::now();
         let runtime_proxy = RuntimeProxyStartupFactory::build_with_listen(
             &self.paths,
-            &self.state,
+            &self.profile_state,
             &self.selection,
             &self.request,
             listen_addr,
@@ -311,7 +328,7 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
             if let Some(provider) = self.request.external_provider {
                 let rotation = if runtime_external_provider_has_rotation_summary(provider) {
                     runtime_external_provider_rotation_summary(
-                        &self.state,
+                        &self.profile_state.state,
                         &self.selection.selected_profile_name,
                         provider,
                         self.request.external_provider_api_key,
@@ -350,6 +367,7 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
         }
 
         Ok(self
+            .profile_state
             .state
             .profiles
             .get(&self.selection.selected_profile_name)
@@ -383,7 +401,7 @@ struct RuntimeProxyStartupFactory;
 impl RuntimeProxyStartupFactory {
     fn build_with_listen(
         paths: &AppPaths,
-        state: &AppState,
+        profile_state: &RegisteredAppState,
         selection: &RuntimeLaunchSelection,
         request: &RuntimeLaunchRequest<'_>,
         listen_addr: Option<SocketAddr>,
@@ -410,7 +428,7 @@ impl RuntimeProxyStartupFactory {
         if let Some(local_upstream_base_url) = local_upstream_base_url {
             return Ok(Some(start_local_rewrite_proxy_endpoint(
                 paths,
-                state,
+                profile_state,
                 selection,
                 request,
                 local_upstream_base_url,
@@ -431,7 +449,7 @@ impl RuntimeProxyStartupFactory {
         if rewrites_requests || (proxy_required && fixed) {
             return Ok(Some(start_runtime_proxy_endpoint(
                 paths,
-                state,
+                profile_state,
                 selection,
                 request,
                 runtime_upstream_base_url,
@@ -441,7 +459,7 @@ impl RuntimeProxyStartupFactory {
         }
         if proxy_required
             || should_enable_runtime_rotation_proxy(
-                state,
+                &profile_state.state,
                 &selection.selected_profile_name,
                 request.allow_auto_rotate,
             )
@@ -607,7 +625,7 @@ fn runtime_local_rewrite_proxy_dry_run_endpoint(
 
 fn start_runtime_proxy_endpoint(
     paths: &AppPaths,
-    state: &AppState,
+    profile_state: &RegisteredAppState,
     selection: &RuntimeLaunchSelection,
     request: &RuntimeLaunchRequest<'_>,
     runtime_upstream_base_url: String,
@@ -616,11 +634,12 @@ fn start_runtime_proxy_endpoint(
 ) -> Result<RuntimeProxyEndpoint> {
     let model_context_window_tokens =
         runtime_launch_effective_model_context_window_tokens(request, &selection.codex_home)?;
-    let proxy_state = runtime_proxy_endpoint_state(state, selection, fixed)?;
+    let proxy_state = runtime_proxy_endpoint_state(&profile_state.state, selection, fixed)?;
     let live_upstream_base_url = runtime_upstream_base_url.clone();
     let mut proxy = start_runtime_rotation_proxy_with_options(RuntimeRotationProxyStartOptions {
         paths,
         state: proxy_state.as_ref(),
+        profile_registrations: Some(&profile_state.registrations),
         current_profile: &selection.selected_profile_name,
         upstream_base_url: runtime_upstream_base_url,
         include_code_review: request.include_code_review,
@@ -664,7 +683,7 @@ fn start_runtime_proxy_endpoint(
 
 fn start_local_rewrite_proxy_endpoint(
     paths: &AppPaths,
-    state: &AppState,
+    profile_state: &RegisteredAppState,
     selection: &RuntimeLaunchSelection,
     request: &RuntimeLaunchRequest<'_>,
     upstream_base_url: String,
@@ -674,17 +693,21 @@ fn start_local_rewrite_proxy_endpoint(
         runtime_launch_effective_model_context_window_tokens(request, &selection.codex_home)?;
     let live_upstream_base_url = upstream_base_url.clone();
     let listen_addr = listen_addr.map(|address| address.to_string());
-    let mut proxy = start_runtime_local_rewrite_proxy(RuntimeLocalRewriteProxyStartOptions {
-        paths,
-        state,
-        upstream_base_url,
-        provider: runtime_local_rewrite_provider_options(state, selection, request)?,
-        upstream_no_proxy: request.upstream_no_proxy,
-        smart_context_enabled: request.smart_context_enabled,
-        presidio_redaction_enabled: request.presidio_redaction_enabled,
-        model_context_window_tokens,
-        preferred_listen_addr: listen_addr.as_deref(),
-    })?;
+    let state = &profile_state.state;
+    let mut proxy = crate::runtime_launch::start_runtime_local_rewrite_proxy_with_registrations(
+        RuntimeLocalRewriteProxyStartOptions {
+            paths,
+            state,
+            upstream_base_url,
+            provider: runtime_local_rewrite_provider_options(state, selection, request)?,
+            upstream_no_proxy: request.upstream_no_proxy,
+            smart_context_enabled: request.smart_context_enabled,
+            presidio_redaction_enabled: request.presidio_redaction_enabled,
+            model_context_window_tokens,
+            preferred_listen_addr: listen_addr.as_deref(),
+        },
+        Some(&profile_state.registrations),
+    )?;
     let live_log_source = publish_runtime_live_log_source(
         paths,
         &proxy,

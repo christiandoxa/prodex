@@ -319,7 +319,7 @@ fn runtime_launch_selection_respects_concurrent_profile_changes() {
         legacy_shared_codex_root: root.join("shared"),
         root,
     };
-    let mut observed = AppState {
+    let state = AppState {
         profiles: ["main", "other"]
             .into_iter()
             .map(|name| {
@@ -336,9 +336,10 @@ fn runtime_launch_selection_respects_concurrent_profile_changes() {
             .collect(),
         ..AppState::default()
     };
-    observed.save(&paths).unwrap();
+    state.save(&paths).unwrap();
+    let mut observed = load_registered_app_state_and_repair(&paths).unwrap();
 
-    let mut current = observed.clone();
+    let mut current = observed.state.clone();
     activate_profile(&mut current, "other");
     current.save(&paths).unwrap();
     let activated_fallback = save_runtime_launch_profile_selection(
@@ -349,11 +350,11 @@ fn runtime_launch_selection_respects_concurrent_profile_changes() {
     )
     .unwrap();
     assert_eq!(activated_fallback, None);
-    assert_eq!(observed.active_profile.as_deref(), Some("other"));
-    assert!(observed.last_run_selected_at.contains_key("main"));
-    assert_eq!(AppState::load(&paths).unwrap(), observed);
+    assert_eq!(observed.state.active_profile.as_deref(), Some("other"));
+    assert!(observed.state.last_run_selected_at.contains_key("main"));
+    assert_eq!(AppState::load(&paths).unwrap(), observed.state);
 
-    let mut replacement = observed.clone();
+    let mut replacement = observed.state.clone();
     replacement.profiles.get_mut("main").unwrap().codex_home = paths.root.join("replacement");
     replacement.save(&paths).unwrap();
     let error = save_runtime_launch_profile_selection(
@@ -369,7 +370,138 @@ fn runtime_launch_selection_respects_concurrent_profile_changes() {
             .contains("profile 'main' was removed or changed")
     );
     assert_eq!(AppState::load(&paths).unwrap(), replacement);
+
+    replacement
+        .save_with_removed_profiles(&paths, &["main".to_string()])
+        .unwrap();
+    let mut recreated = AppState::load(&paths).unwrap();
+    recreated
+        .profiles
+        .insert("main".to_string(), observed.state.profiles["main"].clone());
+    recreated.save(&paths).unwrap();
+    let recreated = load_registered_app_state_and_repair(&paths).unwrap();
+    assert_eq!(recreated.state.profiles, observed.state.profiles);
+    assert_ne!(
+        recreated.registrations["main"],
+        observed.registrations["main"]
+    );
+
+    let error = save_runtime_launch_profile_selection(
+        &paths,
+        &mut observed,
+        "main",
+        RuntimeLaunchProfileUpdate::ActivateForQuota,
+    )
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("profile 'main' was removed or changed")
+    );
+    assert_eq!(AppState::load(&paths).unwrap(), recreated.state);
     fs::remove_dir_all(&paths.root).unwrap();
+}
+
+#[test]
+fn runtime_launch_rejects_recreated_profile_before_continuation_migration() {
+    let root = crate::test_support::TestTempDir::new("runtime-launch-profile-recreation");
+    let _home = TestEnvVarGuard::set("PRODEX_HOME", &root.path().to_string_lossy());
+    let _shared = TestEnvVarGuard::set(
+        "PRODEX_SHARED_CODEX_HOME",
+        &root.path().join("shared-codex").to_string_lossy(),
+    );
+    let _code = TestEnvVarGuard::set("CODEX_HOME", &root.path().join("codex").to_string_lossy());
+    let _claude = TestEnvVarGuard::set(
+        "CLAUDE_CONFIG_DIR",
+        &root.path().join("claude").to_string_lossy(),
+    );
+    let _logs = TestEnvVarGuard::set(
+        "PRODEX_RUNTIME_LOG_DIR",
+        &root.path().join("logs").to_string_lossy(),
+    );
+    let paths = AppPaths::discover().unwrap();
+    let codex_home = paths.root.join("main-home");
+    create_codex_home_if_missing(&codex_home).unwrap();
+    let mut state = AppState {
+        active_profile: Some("main".to_string()),
+        profiles: BTreeMap::from([(
+            "main".to_string(),
+            ProfileEntry {
+                codex_home,
+                managed: false,
+                email: None,
+                provider: ProfileProvider::Openai,
+            },
+        )]),
+        response_profile_bindings: BTreeMap::from([(
+            "resp_previous_registration".to_string(),
+            prodex_state::ResponseProfileBinding {
+                profile_name: "main".to_string(),
+                bound_at: chrono::Local::now().timestamp(),
+                binding_identity: None,
+            },
+        )]),
+        ..AppState::default()
+    };
+    state.save(&paths).unwrap();
+    let (_, original_registrations) =
+        crate::app_state::load_app_state_with_registration_recovery(&paths)
+            .unwrap()
+            .value;
+
+    let builder = RuntimeLaunchPreparationBuilder::from_request(
+        RuntimeLaunchRequest {
+            profile: Some("main"),
+            allow_auto_rotate: false,
+            auto_redeem: false,
+            skip_quota_check: true,
+            base_url: Some("http://127.0.0.1:9"),
+            upstream_no_proxy: true,
+            include_code_review: false,
+            requested_model: None,
+            smart_context_enabled: false,
+            presidio_redaction_enabled: false,
+            model_context_window_tokens: None,
+            gemini_thinking_budget_tokens: None,
+            force_runtime_proxy: true,
+            model_provider_override: None,
+            profile_v2_name: None,
+            external_provider: None,
+            external_provider_api_key: None,
+        },
+        None,
+    )
+    .unwrap();
+
+    AppState::default()
+        .save_with_removed_profiles(&paths, &["main".to_string()])
+        .unwrap();
+    state.response_profile_bindings.clear();
+    state.save(&paths).unwrap();
+    let (current, current_registrations) =
+        crate::app_state::load_app_state_with_registration_recovery(&paths)
+            .unwrap()
+            .value;
+    assert_eq!(current, state);
+    assert_ne!(
+        original_registrations["main"],
+        current_registrations["main"]
+    );
+
+    let continuation_path = crate::runtime_persistence::runtime_continuations_file_path(&paths);
+    let listen = "127.0.0.1:0".parse().unwrap();
+    let error = match builder.build_with_proxy_listen(false, Some(listen), None) {
+        Ok(launch) => {
+            drop(launch);
+            panic!(
+                "startup accepted recreated profile (continuation sidecar written: {})",
+                continuation_path.exists()
+            );
+        }
+        Err(error) => error,
+    };
+    assert!(format!("{error:#}").contains("profile 'main'"), "{error:#}");
+    assert!(!continuation_path.exists());
 }
 
 #[test]

@@ -51,6 +51,9 @@ Each new profile registration receives a durable identity. If a profile is
 removed and recreated under the same name, journal and snapshot saves discard
 incoming bindings recorded under the earlier registration. Existing state
 without registration identities remains readable.
+Launch preparation carries the selected registration from quota preflight
+through proxy startup. If that profile is replaced during preparation, the
+launch stops before restoring its previous bindings.
 
 ## Quota And Health
 

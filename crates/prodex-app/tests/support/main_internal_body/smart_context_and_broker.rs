@@ -47,6 +47,7 @@ fn default_super_shortcut_rewrites_same_request_duplicate_losslessly() {
     let proxy = start_runtime_rotation_proxy_with_options(RuntimeRotationProxyStartOptions {
         paths: &paths,
         state: &state,
+        profile_registrations: None,
         current_profile: "second",
         upstream_base_url: backend.base_url(),
         include_code_review: false,
@@ -400,6 +401,7 @@ fn runtime_proxy_presidio_redaction_failure_uses_generic_response_and_logs_no_en
     let proxy = start_runtime_rotation_proxy_with_options(RuntimeRotationProxyStartOptions {
         paths: &paths,
         state: &state,
+        profile_registrations: None,
         current_profile: "primary",
         upstream_base_url: backend.base_url(),
         include_code_review: false,
@@ -474,6 +476,7 @@ fn runtime_proxy_oversized_request_body_uses_generic_response_and_redacted_log()
     let proxy = start_runtime_rotation_proxy_with_options(RuntimeRotationProxyStartOptions {
         paths: &paths,
         state: &state,
+        profile_registrations: None,
         current_profile: "primary",
         upstream_base_url: backend.base_url(),
         include_code_review: false,
@@ -551,6 +554,7 @@ fn large_codex_image_request_preserves_profile_affinity() {
     let proxy = start_runtime_rotation_proxy_with_options(RuntimeRotationProxyStartOptions {
         paths: &paths,
         state: &state,
+        profile_registrations: None,
         current_profile: "primary",
         upstream_base_url: backend.base_url(),
         include_code_review: false,

@@ -88,6 +88,31 @@ impl ProfileRegistry {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct RegisteredAppState {
+    pub(crate) state: AppState,
+    pub(crate) registrations: BTreeMap<String, String>,
+}
+
+impl RegisteredAppState {
+    fn from_state_and_registry(state: AppState, registry: Option<&ProfileRegistry>) -> Self {
+        Self {
+            state,
+            registrations: registry
+                .map(|registry| registry.registrations.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    pub(crate) fn matches_profile(&self, name: &str, current: &ProfileRegistry) -> bool {
+        self.state
+            .profiles
+            .get(name)
+            .is_some_and(|profile| current.profiles.get(name) == Some(profile))
+            && !current.registration_changed(name, &self.registrations)
+    }
+}
+
 pub(crate) fn load_app_state_with_registration_recovery(
     paths: &AppPaths,
 ) -> Result<RecoveredLoad<(AppState, BTreeMap<String, String>)>> {
@@ -133,6 +158,22 @@ pub(crate) fn load_app_state_with_registry_unlocked(
     })
 }
 
+pub(crate) fn load_registered_app_state_and_repair(paths: &AppPaths) -> Result<RegisteredAppState> {
+    if !app_state_files_exist(&paths.state_file, &state_last_good_file_path(paths))? {
+        return Ok(RegisteredAppState::default());
+    }
+    let _lock = acquire_state_file_lock(paths)?;
+    let loaded = load_app_state_with_registry_unlocked(paths)?;
+    let (state, registry) = loaded.value;
+    let compacted = compact_app_state(state.clone(), Local::now().timestamp());
+    let repair = loaded.recovered_from_backup || compacted != state;
+    let registered = RegisteredAppState::from_state_and_registry(compacted, registry.as_ref());
+    if repair {
+        write_app_state(paths, &registered.state, registry)?;
+    }
+    Ok(registered)
+}
+
 impl AppStateIoExt for AppState {
     fn load_with_recovery(paths: &AppPaths) -> Result<RecoveredLoad<Self>> {
         let loaded = load_app_state_with_registration_recovery(paths)?;
@@ -148,17 +189,7 @@ impl AppStateIoExt for AppState {
     }
 
     fn load_and_repair(paths: &AppPaths) -> Result<Self> {
-        if !app_state_files_exist(&paths.state_file, &state_last_good_file_path(paths))? {
-            return Ok(Self::default());
-        }
-        let _lock = acquire_state_file_lock(paths)?;
-        let loaded = load_app_state_with_registry_unlocked(paths)?;
-        let (state, registry) = loaded.value;
-        let compacted = compact_app_state(state.clone(), Local::now().timestamp());
-        if loaded.recovered_from_backup || compacted != state {
-            write_app_state(paths, &compacted, registry)?;
-        }
-        Ok(compacted)
+        Ok(load_registered_app_state_and_repair(paths)?.state)
     }
 
     fn save(&self, paths: &AppPaths) -> Result<()> {
@@ -233,18 +264,17 @@ pub(crate) enum RuntimeLaunchProfileUpdate {
 /// Returns the profile name if this update activated an implicit fallback.
 pub(crate) fn save_runtime_launch_profile_selection(
     paths: &AppPaths,
-    observed: &mut AppState,
+    observed: &mut RegisteredAppState,
     profile_name: &str,
     update: RuntimeLaunchProfileUpdate,
 ) -> Result<Option<String>> {
     let _lock = acquire_state_file_lock(paths)?;
     let (mut current, registry) = load_app_state_with_registry_unlocked(paths)?.value;
-    // Quota preflight runs outside the lock, so its selected profile must still match.
+    // Quota preflight runs outside the lock, so its selected registration must still match.
     anyhow::ensure!(
-        observed
-            .profiles
-            .get(profile_name)
-            .is_some_and(|profile| current.profiles.get(profile_name) == Some(profile)),
+        registry
+            .as_ref()
+            .is_some_and(|registry| observed.matches_profile(profile_name, registry)),
         "profile '{profile_name}' was removed or changed during runtime launch preparation"
     );
 
@@ -260,7 +290,7 @@ pub(crate) fn save_runtime_launch_profile_selection(
     let activated_fallback = if matches!(
         update,
         RuntimeLaunchProfileUpdate::RecordRunAndActivateIfUnchanged
-    ) && current.active_profile == observed.active_profile
+    ) && current.active_profile == observed.state.active_profile
     {
         current.active_profile = Some(profile_name.to_string());
         current.active_profile.clone()
@@ -268,8 +298,9 @@ pub(crate) fn save_runtime_launch_profile_selection(
         None
     };
     let current = compact_app_state(current, Local::now().timestamp());
-    write_app_state(paths, &current, registry)?;
-    *observed = current;
+    let registered = RegisteredAppState::from_state_and_registry(current, registry.as_ref());
+    write_app_state(paths, &registered.state, registry)?;
+    *observed = registered;
     Ok(activated_fallback)
 }
 

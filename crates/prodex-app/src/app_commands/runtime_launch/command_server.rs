@@ -1,12 +1,13 @@
 use super::{
-    AppPaths, AppState, AppStateIoExt, PreparedRuntimeLaunch, Result, RunArgs, RunCommandStrategy,
-    RuntimeLaunchDryRunChild, RuntimeLaunchPreparationBuilder, RuntimeLaunchRequest,
-    RuntimeLaunchSelection, RuntimeLaunchStrategy, codex_child_plan, default_codex_home,
-    execute_runtime_launch, exit_with_status, extract_prodex_dry_run_flag,
-    is_codex_command_server_subcommand, print_runtime_launch_dry_run,
-    print_runtime_launch_dry_run_report, prodex_dry_run_requested, remove_upstream_proxy_env,
-    run_child_plan, validate_credential_free_http_url, validate_runtime_launch_upstream_base_url,
+    AppPaths, PreparedRuntimeLaunch, Result, RunArgs, RunCommandStrategy, RuntimeLaunchDryRunChild,
+    RuntimeLaunchPreparationBuilder, RuntimeLaunchRequest, RuntimeLaunchSelection,
+    RuntimeLaunchStrategy, codex_child_plan, default_codex_home, execute_runtime_launch,
+    exit_with_status, extract_prodex_dry_run_flag, is_codex_command_server_subcommand,
+    print_runtime_launch_dry_run, print_runtime_launch_dry_run_report, prodex_dry_run_requested,
+    remove_upstream_proxy_env, run_child_plan, validate_credential_free_http_url,
+    validate_runtime_launch_upstream_base_url,
 };
+use crate::app_state::load_registered_app_state_and_repair;
 use std::ffi::OsString;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,10 +106,10 @@ fn prepare_codex_command_server_runtime_launch(
     request: RuntimeLaunchRequest<'_>,
 ) -> Result<PreparedRuntimeLaunch> {
     let paths = AppPaths::discover()?;
-    let state = AppState::load_and_repair(&paths)?;
+    let profile_state = load_registered_app_state_and_repair(&paths)?;
     let selection = RuntimeLaunchSelection::resolve(
         &paths,
-        &state,
+        &profile_state.state,
         request.profile,
         request.model_provider_override,
         request.profile_v2_name,
@@ -119,7 +120,7 @@ fn prepare_codex_command_server_runtime_launch(
     RuntimeLaunchPreparationBuilder {
         request,
         paths,
-        state,
+        profile_state,
         selection,
     }
     .build_with_terminal_output(false)

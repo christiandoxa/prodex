@@ -13,6 +13,7 @@ pub(super) use self::context::{
     RuntimeLocalRewriteRequestContext,
 };
 use self::listener_worker::spawn_runtime_local_rewrite_listener_worker;
+#[cfg(test)]
 pub(crate) use super::local_rewrite_constraints::start_runtime_local_rewrite_proxy;
 use super::local_rewrite_copilot::runtime_copilot_oauth_pool_from_provider;
 use super::local_rewrite_gemini::runtime_gemini_oauth_pool_from_provider;
@@ -190,6 +191,7 @@ pub(super) fn start_runtime_local_rewrite_proxy_with_file_access(
     options: RuntimeLocalRewriteProxyStartOptions<'_>,
     runtime_config: Arc<RuntimeConfig>,
     allow_local_file_access: bool,
+    profile_registrations: Option<&BTreeMap<String, String>>,
 ) -> Result<RuntimeRotationProxy> {
     validate_credential_free_http_url(&options.upstream_base_url, "runtime upstream base URL")?;
     let (server, listen_addr) = runtime_local_rewrite_server(options.preferred_listen_addr)?;
@@ -198,6 +200,7 @@ pub(super) fn start_runtime_local_rewrite_proxy_with_file_access(
         runtime_config,
         allow_local_file_access,
         listen_addr,
+        profile_registrations,
     )?;
     let RuntimeLocalRewritePrepared {
         runtime_config,
@@ -259,6 +262,7 @@ fn prepare_runtime_local_rewrite_application(
     runtime_config: Arc<RuntimeConfig>,
     allow_local_file_access: bool,
     listen_addr: SocketAddr,
+    profile_registrations: Option<&BTreeMap<String, String>>,
 ) -> Result<RuntimeLocalRewritePrepared> {
     crate::runtime_request_memory::initialize_request_memory_budget();
     let RuntimeLocalRewriteProxyStartOptions {
@@ -337,15 +341,17 @@ fn prepare_runtime_local_rewrite_application(
         })),
     };
     let marker_guard = RuntimeProxyMarkerGuard::new(&log_path);
-    let profile_registrations = runtime_startup_recovery_or_default(
-        &log_path,
-        "profile_registry",
-        crate::app_state::load_app_state_with_registration_recovery(paths),
-        "empty",
-        (Default::default(), BTreeMap::new()),
-    )
-    .value
-    .1;
+    let profile_registrations = profile_registrations.cloned().unwrap_or_else(|| {
+        runtime_startup_recovery_or_default(
+            &log_path,
+            "profile_registry",
+            crate::app_state::load_app_state_with_registration_recovery(paths),
+            "empty",
+            (Default::default(), BTreeMap::new()),
+        )
+        .value
+        .1
+    });
     register_runtime_proxy_persistence_mode(&log_path, true)
         .observe_profile_registrations(profile_registrations);
     register_runtime_smart_context_proxy_state(

@@ -295,6 +295,7 @@ fn runtime_broker_command_registers_follower_when_owner_lock_is_busy() {
     let proxy = start_runtime_rotation_proxy_with_options(RuntimeRotationProxyStartOptions {
         paths: &paths,
         state: &state,
+        profile_registrations: None,
         current_profile: &bootstrap.current_profile,
         upstream_base_url: bootstrap.upstream_base_url.clone(),
         include_code_review: bootstrap.include_code_review,
