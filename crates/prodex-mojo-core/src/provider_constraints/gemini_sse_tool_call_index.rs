@@ -1,42 +1,8 @@
+use crate::MojoError;
+
 pub use crate::gemini_tool_response_order::gemini_tool_response_part_order;
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-struct GeminiStringView {
-    ptr: u64,
-    len: u64,
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-struct GeminiToolCallIndexRecordAbi {
-    index: u64,
-    explicit_call_id: i64,
-    done: i64,
-    name_present: i64,
-    name: GeminiStringView,
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-struct GeminiToolCallIndexBindingAbi {
-    id: GeminiStringView,
-    index: u64,
-}
-
-const _: () = {
-    assert!(std::mem::size_of::<GeminiStringView>() == 16);
-    assert!(std::mem::align_of::<GeminiStringView>() == 8);
-    assert!(std::mem::offset_of!(GeminiStringView, ptr) == 0);
-    assert!(std::mem::offset_of!(GeminiStringView, len) == 8);
-    assert!(std::mem::size_of::<GeminiToolCallIndexRecordAbi>() == 48);
-    assert!(std::mem::offset_of!(GeminiToolCallIndexRecordAbi, name) == 32);
-    assert!(std::mem::size_of::<GeminiToolCallIndexBindingAbi>() == 24);
-};
-
-const GEMINI_TOOL_CALL_INDEX_ABI_VERSION: i64 = 1;
-
-/// Existing Gemini SSE tool-call state projected into the index-selection ABI.
+/// Existing Gemini SSE tool-call state.
 #[derive(Debug, Clone, Copy)]
 pub struct GeminiToolCallIndexRecord<'a> {
     pub index: usize,
@@ -45,94 +11,67 @@ pub struct GeminiToolCallIndexRecord<'a> {
     pub name: Option<&'a str>,
 }
 
-/// Existing explicit Gemini tool-call ID binding projected into the index ABI.
+/// Binding for a provider-assigned Gemini tool-call ID.
 #[derive(Debug, Clone, Copy)]
 pub struct GeminiToolCallIndexBinding<'a> {
     pub id: &'a str,
     pub index: usize,
 }
 
-unsafe extern "C" {
-    fn prodex_provider_constraints_gemini_tool_call_index_v1(
-        abi_version: i64,
-        part_index: u64,
-        explicit_call_id_present: i64,
-        explicit_call_id: *const GeminiStringView,
-        name: *const GeminiStringView,
-        records: *const GeminiToolCallIndexRecordAbi,
-        record_count: i64,
-        bindings: *const GeminiToolCallIndexBindingAbi,
-        binding_count: i64,
-        output_index: *mut u64,
-    ) -> i64;
-}
-
-fn string_view(value: &str) -> GeminiStringView {
-    GeminiStringView {
-        ptr: value.as_ptr() as u64,
-        len: value.len() as u64,
-    }
-}
-
-/// Selects the existing Rust tool-call index without crossing JSON or stream events.
+/// Resolve an existing tool-call index or allocate an unused position.
 pub fn gemini_tool_call_index(
     part_index: usize,
     explicit_call_id: Option<&str>,
     name: &str,
     records: &[GeminiToolCallIndexRecord<'_>],
     bindings: &[GeminiToolCallIndexBinding<'_>],
-) -> Result<usize, crate::MojoError> {
-    let explicit_call_id_present = explicit_call_id.is_some();
-    let records = records
-        .iter()
-        .map(|record| {
-            Ok(GeminiToolCallIndexRecordAbi {
-                index: u64::try_from(record.index).map_err(|_| crate::MojoError::InvalidInput)?,
-                explicit_call_id: i64::from(record.explicit_call_id),
-                done: i64::from(record.done),
-                name_present: i64::from(record.name.is_some()),
-                name: record
-                    .name
-                    .map(string_view)
-                    .unwrap_or(GeminiStringView { ptr: 0, len: 0 }),
-            })
-        })
-        .collect::<Result<Vec<_>, crate::MojoError>>()?;
-    let bindings = bindings
-        .iter()
-        .map(|binding| {
-            Ok(GeminiToolCallIndexBindingAbi {
-                id: string_view(binding.id),
-                index: u64::try_from(binding.index).map_err(|_| crate::MojoError::InvalidInput)?,
-            })
-        })
-        .collect::<Result<Vec<_>, crate::MojoError>>()?;
-    let part_index = u64::try_from(part_index).map_err(|_| crate::MojoError::InvalidInput)?;
-    let explicit_call_id = explicit_call_id
-        .map(string_view)
-        .unwrap_or(GeminiStringView { ptr: 0, len: 0 });
-    let name = string_view(name);
-    let mut output_index = 0_u64;
-    let status = unsafe {
-        prodex_provider_constraints_gemini_tool_call_index_v1(
-            GEMINI_TOOL_CALL_INDEX_ABI_VERSION,
-            part_index,
-            i64::from(explicit_call_id_present),
-            &explicit_call_id,
-            &name,
-            records.as_ptr(),
-            i64::try_from(records.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            bindings.as_ptr(),
-            i64::try_from(bindings.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            &mut output_index,
-        )
-    };
-    match status {
-        0 => usize::try_from(output_index).map_err(|_| crate::MojoError::InvalidOutput),
-        1 => Err(crate::MojoError::AbiMismatch),
-        2 => Err(crate::MojoError::InvalidInput),
-        _ => Err(crate::MojoError::InvalidOutput),
+) -> Result<usize, MojoError> {
+    if explicit_call_id.is_some_and(str::is_empty)
+        || records
+            .windows(2)
+            .any(|pair| pair[0].index >= pair[1].index)
+    {
+        return Err(MojoError::InvalidInput);
     }
+    let existing = records
+        .binary_search_by_key(&part_index, |record| record.index)
+        .ok()
+        .map(|index| &records[index]);
+    if let Some(id) = explicit_call_id {
+        if let Some(binding) = bindings.iter().find(|binding| binding.id == id) {
+            return Ok(binding.index);
+        }
+    } else {
+        let active_implicit =
+            |record: &GeminiToolCallIndexRecord<'_>| !record.done && !record.explicit_call_id;
+        if existing.is_some_and(|record| {
+            active_implicit(record)
+                && record
+                    .name
+                    .is_none_or(|existing_name| existing_name == name)
+        }) {
+            return Ok(part_index);
+        }
+        if let Some(record) = records
+            .iter()
+            .find(|record| active_implicit(record) && record.name == Some(name))
+        {
+            return Ok(record.index);
+        }
+    }
+    if existing.is_none() {
+        return Ok(part_index);
+    }
+    let mut index = records.len();
+    for record in records {
+        if record.index > index {
+            break;
+        }
+        if record.index == index {
+            index = index.checked_add(1).ok_or(MojoError::InvalidInput)?;
+        }
+    }
+    Ok(index)
 }
 
 /// Return unfinished tool-call positions in their original order.
@@ -146,7 +85,76 @@ pub fn gemini_sse_pending_tool_positions(done: &[bool]) -> Result<Vec<usize>, cr
 
 #[cfg(all(test, feature = "mojo-provider-constraints"))]
 mod tests {
-    use super::{gemini_sse_pending_tool_positions, gemini_tool_response_part_order};
+    use super::*;
+
+    #[test]
+    fn tool_index_validates_order_and_preserves_explicit_bindings_and_gaps() {
+        let completed = GeminiToolCallIndexRecord {
+            index: 0,
+            explicit_call_id: false,
+            done: true,
+            name: Some("synthetic-tool"),
+        };
+        let records = [
+            completed,
+            GeminiToolCallIndexRecord {
+                index: 3,
+                ..completed
+            },
+            GeminiToolCallIndexRecord {
+                index: 4,
+                ..completed
+            },
+        ];
+        let bindings = [
+            GeminiToolCallIndexBinding {
+                id: "synthetic-id",
+                index: usize::MAX,
+            },
+            GeminiToolCallIndexBinding {
+                id: "synthetic-id",
+                index: 3,
+            },
+        ];
+        assert_eq!(
+            gemini_tool_call_index(
+                0,
+                Some("synthetic-id"),
+                "synthetic-tool",
+                &records,
+                &bindings
+            ),
+            Ok(usize::MAX)
+        );
+        assert_eq!(
+            gemini_tool_call_index(0, None, "synthetic-tool", &records, &bindings),
+            Ok(5)
+        );
+        assert_eq!(
+            gemini_tool_call_index(0, Some(""), "synthetic-tool", &records, &bindings),
+            Err(MojoError::InvalidInput)
+        );
+        assert_eq!(
+            gemini_tool_call_index(
+                0,
+                Some("synthetic-id"),
+                "synthetic-tool",
+                &records[1..],
+                &bindings
+            ),
+            Ok(usize::MAX)
+        );
+        assert_eq!(
+            gemini_tool_call_index(
+                0,
+                Some("synthetic-id"),
+                "synthetic-tool",
+                &[completed, completed],
+                &bindings
+            ),
+            Err(MojoError::InvalidInput)
+        );
+    }
 
     #[test]
     fn gemini_sse_completion_selects_only_pending_calls_in_stable_order() {

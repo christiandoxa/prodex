@@ -21,7 +21,6 @@ pub use quota_headers::{
     provider_quota_openai_used_percent,
 };
 mod gemini_bridge_request;
-mod gemini_request;
 mod gemini_request_content;
 mod gemini_retry_policy;
 mod gemini_signature_choice;
@@ -31,10 +30,6 @@ pub use crate::gemini_failure_policy::{GeminiFailureOperation, gemini_failure_po
 pub use gemini_bridge_request::{
     GeminiBridgeRequestKernelInput, GeminiBridgeRequestOperation, gemini_bridge_request_kernel,
     gemini_builtin_tool_positions,
-};
-pub use gemini_request::{
-    GEMINI_REQUEST_FIELD_PLAN_MAX_FIELDS, GeminiRequestField, GeminiRequestFieldTarget,
-    gemini_request_field_plan,
 };
 pub use gemini_request_content::{
     GeminiFunctionToolSource, GeminiRequestContentKernelInput, GeminiRequestContentOperation,
@@ -52,9 +47,8 @@ pub use gemini_sse_tool_call_index::{
 };
 
 pub fn self_test() -> bool {
-    gemini_request_field_plan(0, 0, 0).is_ok_and(|fields| fields.is_empty())
-        && provider_reasoning_effort_class(" XHIGH ")
-            .is_ok_and(|value| value == ProviderReasoningEffortClass::XHigh)
+    provider_reasoning_effort_class(" XHIGH ")
+        .is_ok_and(|value| value == ProviderReasoningEffortClass::XHigh)
         && provider_copilot_prompt_token_limit(" GPT-5.4 ")
             .is_ok_and(|value| value == Some(922_000))
         && provider_precommit_openai_credential_retry(401, false, false, true)
