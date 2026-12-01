@@ -123,15 +123,11 @@ fn merge_profile_quota_watch_snapshot(
     previous: &ProfileQuotaWatchSnapshot,
     next: ProfileQuotaWatchSnapshot,
 ) -> ProfileQuotaWatchSnapshot {
-    let preserve = prodex_mojo_core::quota_watch_policy::preserve_report(
-        previous.quota.is_ok(),
-        next.quota.is_ok(),
-        false,
-        true,
-        true,
-    )
-    .expect("Mojo quota-watch profile merge policy failed");
-    if preserve { previous.clone() } else { next }
+    if previous.quota.is_ok() && next.quota.is_err() {
+        previous.clone()
+    } else {
+        next
+    }
 }
 
 fn profile_quota_tui_should_quit(redraw_needed: &mut bool) -> Result<bool> {

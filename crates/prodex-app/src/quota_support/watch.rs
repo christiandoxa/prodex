@@ -67,53 +67,20 @@ enum QuotaWatchCommandOutcome {
 }
 
 fn quota_watch_command(key: KeyEvent) -> Option<QuotaWatchCommand> {
-    let (key_kind, char_code) = match key.code {
-        KeyCode::Esc => (1, None),
-        KeyCode::Char(value) => (2, Some(value)),
-        KeyCode::Down => (3, None),
-        KeyCode::Up => (4, None),
-        _ => (0, None),
-    };
-    match prodex_mojo_core::quota_watch_policy::key_action(
-        key_kind,
-        char_code,
-        key.modifiers.contains(KeyModifiers::CONTROL),
-    )
-    .expect("Mojo quota-watch key classification failed")
-    {
-        prodex_mojo_core::quota_watch_policy::ACTION_UP => Some(QuotaWatchCommand::Up),
-        prodex_mojo_core::quota_watch_policy::ACTION_DOWN => Some(QuotaWatchCommand::Down),
-        prodex_mojo_core::quota_watch_policy::ACTION_SORT => Some(QuotaWatchCommand::Sort),
-        prodex_mojo_core::quota_watch_policy::ACTION_FILTER => Some(QuotaWatchCommand::Filter),
-        prodex_mojo_core::quota_watch_policy::ACTION_UPDATE => Some(QuotaWatchCommand::Update),
-        prodex_mojo_core::quota_watch_policy::ACTION_QUIT => Some(QuotaWatchCommand::Quit),
-        -1 => None,
-        _ => unreachable!("validated Mojo quota-watch action"),
+    match key.code {
+        KeyCode::Esc | KeyCode::Char('q' | 'Q') => Some(QuotaWatchCommand::Quit),
+        KeyCode::Char('c' | 'z') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(QuotaWatchCommand::Quit)
+        }
+        KeyCode::Down | KeyCode::Char('j') => Some(QuotaWatchCommand::Down),
+        KeyCode::Up | KeyCode::Char('k') => Some(QuotaWatchCommand::Up),
+        KeyCode::Char('s') => Some(QuotaWatchCommand::Sort),
+        KeyCode::Char('f') => Some(QuotaWatchCommand::Filter),
+        KeyCode::Char('u' | 'U') => Some(QuotaWatchCommand::Update),
+        _ => None,
     }
 }
 
-fn quota_watch_provider_filter_kind(provider_filter: QuotaProviderFilter) -> i64 {
-    provider_filter.policy_kind()
-}
-
-fn quota_watch_snapshot_kind(report: &QuotaReport) -> (i64, Option<&str>) {
-    match report.result.as_ref() {
-        Ok(ProviderQuotaSnapshot::OpenAi(_)) => {
-            (prodex_mojo_core::quota_watch_policy::SNAPSHOT_OPENAI, None)
-        }
-        Ok(ProviderQuotaSnapshot::Gemini(_)) => {
-            (prodex_mojo_core::quota_watch_policy::SNAPSHOT_GEMINI, None)
-        }
-        Ok(ProviderQuotaSnapshot::Copilot(_)) => {
-            (prodex_mojo_core::quota_watch_policy::SNAPSHOT_COPILOT, None)
-        }
-        Ok(ProviderQuotaSnapshot::External(info)) => (
-            prodex_mojo_core::quota_watch_policy::SNAPSHOT_EXTERNAL,
-            Some(info.provider.as_str()),
-        ),
-        Err(_) => (prodex_mojo_core::quota_watch_policy::SNAPSHOT_NONE, None),
-    }
-}
 #[derive(Debug, Clone)]
 struct ProfileQuotaWatchSnapshot {
     updated: String,
@@ -386,16 +353,7 @@ fn filter_quota_reports_by_provider(
 ) -> Vec<QuotaReport> {
     reports
         .iter()
-        .filter(|report| {
-            let (snapshot_kind, provider) = quota_watch_snapshot_kind(report);
-            prodex_mojo_core::quota_watch_policy::filter_matches(
-                quota_watch_provider_filter_kind(provider_filter),
-                snapshot_kind,
-                &report.auth.label,
-                provider,
-            )
-            .expect("Mojo quota-watch provider filter policy failed")
-        })
+        .filter(|report| provider_filter.matches_report(report))
         .cloned()
         .collect()
 }
@@ -577,29 +535,21 @@ fn merge_all_quota_watch_snapshot(
     previous: &AllQuotaWatchSnapshot,
     next: AllQuotaWatchSnapshot,
 ) -> AllQuotaWatchSnapshot {
-    let plan = prodex_mojo_core::quota_watch_policy::merge_plan(
-        all_quota_watch_snapshot_kind(previous),
-        all_quota_watch_snapshot_kind(&next),
-    )
-    .expect("Mojo quota-watch snapshot merge policy failed");
-    match plan {
-        prodex_mojo_core::quota_watch_policy::SNAPSHOT_KEEP_PREVIOUS => previous.clone(),
-        prodex_mojo_core::quota_watch_policy::SNAPSHOT_MERGE_REPORTS => {
-            let AllQuotaWatchSnapshot::Reports {
+    match (previous, next) {
+        (AllQuotaWatchSnapshot::Reports { .. }, AllQuotaWatchSnapshot::Error { .. }) => {
+            previous.clone()
+        }
+        (
+            AllQuotaWatchSnapshot::Reports {
                 reports: previous_reports,
                 ..
-            } = previous
-            else {
-                unreachable!("Mojo quota-watch merge plan requires report snapshot");
-            };
-            let AllQuotaWatchSnapshot::Reports {
+            },
+            AllQuotaWatchSnapshot::Reports {
                 updated,
                 profile_count,
                 mut reports,
-            } = next
-            else {
-                unreachable!("Mojo quota-watch merge plan requires report snapshot");
-            };
+            },
+        ) => {
             preserve_previous_successful_quota_reports(previous_reports, &mut reports);
             AllQuotaWatchSnapshot::Reports {
                 updated,
@@ -607,17 +557,7 @@ fn merge_all_quota_watch_snapshot(
                 reports,
             }
         }
-        prodex_mojo_core::quota_watch_policy::SNAPSHOT_USE_NEXT => next,
-        _ => unreachable!("validated Mojo quota-watch merge plan"),
-    }
-}
-
-fn all_quota_watch_snapshot_kind(snapshot: &AllQuotaWatchSnapshot) -> i64 {
-    match snapshot {
-        AllQuotaWatchSnapshot::Loading { .. } => 0,
-        AllQuotaWatchSnapshot::Reports { .. } => 1,
-        AllQuotaWatchSnapshot::Empty { .. } => 2,
-        AllQuotaWatchSnapshot::Error { .. } => 3,
+        (_, next) => next,
     }
 }
 
@@ -657,26 +597,17 @@ fn preserve_previous_successful_quota_reports(
     reports: &mut [QuotaReport],
 ) {
     for report in reports {
-        let Some(previous) = previous_reports.iter().find(|previous| {
+        let Err(error) = &report.result else {
+            continue;
+        };
+        if prodex_quota::quota_error_auth_failure(error, true) {
+            continue;
+        }
+        if let Some(previous) = previous_reports.iter().find(|previous| {
             previous.name == report.name
                 && previous.result.is_ok()
                 && previous.auth.label == report.auth.label
-        }) else {
-            continue;
-        };
-        if prodex_mojo_core::quota_watch_policy::preserve_report(
-            previous.result.is_ok(),
-            report.result.is_ok(),
-            report
-                .result
-                .as_ref()
-                .err()
-                .is_some_and(|error| prodex_quota::quota_error_auth_failure(error, true)),
-            previous.name == report.name,
-            previous.auth.label == report.auth.label,
-        )
-        .expect("Mojo quota-watch report preservation policy failed")
-        {
+        }) {
             *report = previous.clone();
         }
     }
@@ -687,26 +618,17 @@ fn apply_quota_watch_command(
     scroll_offset: usize,
     max_scroll_offset: usize,
 ) -> QuotaWatchCommandOutcome {
-    let action = match command {
-        QuotaWatchCommand::Up => prodex_mojo_core::quota_watch_policy::ACTION_UP,
-        QuotaWatchCommand::Down => prodex_mojo_core::quota_watch_policy::ACTION_DOWN,
-        QuotaWatchCommand::Sort => prodex_mojo_core::quota_watch_policy::ACTION_SORT,
-        QuotaWatchCommand::Filter => prodex_mojo_core::quota_watch_policy::ACTION_FILTER,
-        QuotaWatchCommand::Update => prodex_mojo_core::quota_watch_policy::ACTION_UPDATE,
-        QuotaWatchCommand::Quit => prodex_mojo_core::quota_watch_policy::ACTION_QUIT,
-    };
-    let (outcome, next_offset) =
-        prodex_mojo_core::quota_watch_policy::action(action, scroll_offset, max_scroll_offset)
-            .expect("Mojo quota-watch action policy failed");
-    match outcome {
-        prodex_mojo_core::quota_watch_policy::OUTCOME_CONTINUE => {
-            QuotaWatchCommandOutcome::Continue(next_offset)
+    match command {
+        QuotaWatchCommand::Up => {
+            QuotaWatchCommandOutcome::Continue(scroll_offset.saturating_sub(1))
         }
-        prodex_mojo_core::quota_watch_policy::OUTCOME_SORT => QuotaWatchCommandOutcome::Sort,
-        prodex_mojo_core::quota_watch_policy::OUTCOME_FILTER => QuotaWatchCommandOutcome::Filter,
-        prodex_mojo_core::quota_watch_policy::OUTCOME_UPDATE => QuotaWatchCommandOutcome::Update,
-        prodex_mojo_core::quota_watch_policy::OUTCOME_QUIT => QuotaWatchCommandOutcome::Quit,
-        _ => unreachable!("validated Mojo quota-watch action outcome"),
+        QuotaWatchCommand::Down => QuotaWatchCommandOutcome::Continue(
+            scroll_offset + usize::from(scroll_offset < max_scroll_offset),
+        ),
+        QuotaWatchCommand::Sort => QuotaWatchCommandOutcome::Sort,
+        QuotaWatchCommand::Filter => QuotaWatchCommandOutcome::Filter,
+        QuotaWatchCommand::Update => QuotaWatchCommandOutcome::Update,
+        QuotaWatchCommand::Quit => QuotaWatchCommandOutcome::Quit,
     }
 }
 

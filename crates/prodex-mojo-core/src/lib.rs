@@ -171,8 +171,6 @@ pub mod provider_usage;
 #[cfg(feature = "mojo-quota")]
 pub mod quota;
 #[cfg(feature = "mojo-runtime")]
-pub mod quota_watch_policy;
-#[cfg(feature = "mojo-runtime")]
 pub mod redaction;
 #[cfg(feature = "mojo-rich")]
 pub mod rich;

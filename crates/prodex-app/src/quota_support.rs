@@ -115,44 +115,36 @@ impl QuotaProviderFilter {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn matches_report(self, report: &QuotaReport) -> bool {
-        let (snapshot_kind, provider) = match report.result.as_ref() {
-            Ok(ProviderQuotaSnapshot::OpenAi(_)) => {
-                (prodex_mojo_core::quota_watch_policy::SNAPSHOT_OPENAI, None)
-            }
-            Ok(ProviderQuotaSnapshot::Gemini(_)) => {
-                (prodex_mojo_core::quota_watch_policy::SNAPSHOT_GEMINI, None)
-            }
-            Ok(ProviderQuotaSnapshot::Copilot(_)) => {
-                (prodex_mojo_core::quota_watch_policy::SNAPSHOT_COPILOT, None)
-            }
-            Ok(ProviderQuotaSnapshot::External(info)) => (
-                prodex_mojo_core::quota_watch_policy::SNAPSHOT_EXTERNAL,
-                Some(info.provider.as_str()),
-            ),
-            Err(_) => (prodex_mojo_core::quota_watch_policy::SNAPSHOT_NONE, None),
-        };
-        prodex_mojo_core::quota_watch_policy::filter_matches(
-            self.policy_kind(),
-            snapshot_kind,
-            &report.auth.label,
-            provider,
-        )
-        .expect("Mojo quota-watch report filter policy failed")
-    }
-
-    fn policy_kind(self) -> i64 {
+        let auth = &report.auth.label;
+        let snapshot = report.result.as_ref();
         match self {
-            Self::All => prodex_mojo_core::quota_watch_policy::FILTER_ALL,
-            Self::OpenAi => prodex_mojo_core::quota_watch_policy::FILTER_OPENAI,
-            Self::Gemini => prodex_mojo_core::quota_watch_policy::FILTER_GEMINI,
-            Self::Anthropic => prodex_mojo_core::quota_watch_policy::FILTER_ANTHROPIC,
-            Self::Copilot => prodex_mojo_core::quota_watch_policy::FILTER_COPILOT,
-            Self::Kiro => prodex_mojo_core::quota_watch_policy::FILTER_KIRO,
-            Self::DeepSeek => prodex_mojo_core::quota_watch_policy::FILTER_DEEPSEEK,
-            Self::Local => prodex_mojo_core::quota_watch_policy::FILTER_LOCAL,
-            Self::Agy => prodex_mojo_core::quota_watch_policy::FILTER_AGY,
+            Self::All => true,
+            Self::OpenAi => {
+                matches!(snapshot, Ok(ProviderQuotaSnapshot::OpenAi(_)))
+                    || auth.eq_ignore_ascii_case("chatgpt")
+            }
+            Self::Gemini => {
+                matches!(snapshot, Ok(ProviderQuotaSnapshot::Gemini(_)))
+                    || auth.eq_ignore_ascii_case("gemini")
+            }
+            Self::Anthropic => auth.eq_ignore_ascii_case("anthropic"),
+            Self::Copilot => {
+                matches!(snapshot, Ok(ProviderQuotaSnapshot::Copilot(_)))
+                    || auth.eq_ignore_ascii_case("copilot")
+            }
+            Self::Kiro => auth.eq_ignore_ascii_case("kiro"),
+            Self::DeepSeek => {
+                auth.eq_ignore_ascii_case("deepseek-key")
+                    || matches!(snapshot, Ok(ProviderQuotaSnapshot::External(info))
+                        if info.provider.eq_ignore_ascii_case("deepseek"))
+            }
+            Self::Local => {
+                auth.eq_ignore_ascii_case("local")
+                    || matches!(snapshot, Ok(ProviderQuotaSnapshot::External(info))
+                        if info.provider.eq_ignore_ascii_case("local openai-compatible"))
+            }
+            Self::Agy => false,
         }
     }
 
