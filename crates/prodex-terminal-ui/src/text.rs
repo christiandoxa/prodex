@@ -104,7 +104,7 @@ pub fn wrap_text(input: &str, width: usize) -> Vec<String> {
             for_each_token_chunk(token, width, |chunk, cells| {
                 if line.is_empty() {
                     used = cells;
-                } else if used < width && cells <= width - used - 1 {
+                } else if used < width && cells < width - used {
                     line.push(' ');
                     used += 1 + cells;
                 } else {
