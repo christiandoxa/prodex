@@ -8,10 +8,6 @@ use crate::{
 };
 use chrono::{Local, TimeZone};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use prodex_mojo_core::log::{
-    LogTuiHeaderMode, LogTuiQuotaMode, log_tui_header_gap, log_tui_header_layout,
-    log_tui_quota_layout,
-};
 use prodex_quota::RuntimeQuotaWindowStatus;
 use prodex_runtime_doctor::read_runtime_log_tail;
 use ratatui::text::{Line, Text};
@@ -79,28 +75,23 @@ pub(super) fn render_log_header_with_display(
         None => format_output_tokens_per_second(None),
     };
     let throughput_width = terminal_ui::text_width(&throughput);
-    let layout = log_tui_header_layout(
-        width,
-        terminal_ui::text_width(title),
-        throughput_width,
-        detail.is_some(),
-    )
-    .expect("compiled Mojo log TUI header layout returned invalid output");
-    let left = match layout.mode {
-        LogTuiHeaderMode::ThroughputOnly => {
-            return terminal_ui::fit_cell(&throughput, layout.inner_width);
-        }
-        LogTuiHeaderMode::TitleOnly => title.to_string(),
-        LogTuiHeaderMode::TitleAndDetail => format!(
-            "{title}  {}",
-            detail
-                .expect("compiled Mojo requested an absent log header detail")
-                .render(layout.detail_width)
-        ),
-        LogTuiHeaderMode::ClippedTitle => terminal_ui::fit_cell(title, layout.left_width),
+    let inner_width = width.saturating_sub(2);
+    if inner_width <= throughput_width {
+        return terminal_ui::fit_cell(&throughput, inner_width);
+    }
+
+    let left_width = (inner_width - throughput_width).saturating_sub(2);
+    let title_width = terminal_ui::text_width(title);
+    let left = if title_width > left_width {
+        terminal_ui::fit_cell(title, left_width)
+    } else if let Some(detail) = detail
+        && left_width - title_width > 2
+    {
+        format!("{title}  {}", detail.render(left_width - title_width - 2))
+    } else {
+        title.to_owned()
     };
-    let gap = log_tui_header_gap(width, terminal_ui::text_width(&left), throughput_width)
-        .expect("compiled Mojo log TUI header gap returned invalid output");
+    let gap = (inner_width - throughput_width).saturating_sub(terminal_ui::text_width(&left));
     format!("{left}{}{}", " ".repeat(gap), throughput)
 }
 
@@ -151,30 +142,24 @@ impl LogTuiHeaderDetail {
     }
 
     pub(super) fn render(&self, width: usize) -> String {
-        let suffix = self
-            .quota
-            .as_ref()
-            .map(|quota| format!("  {}  {}", quota.five_hour, quota.weekly));
-        let layout = log_tui_quota_layout(
-            width,
-            terminal_ui::text_width(&self.profile),
-            suffix.as_deref().map(terminal_ui::text_width),
-        )
-        .expect("compiled Mojo log TUI quota segment layout returned invalid output");
-        match layout.mode {
-            LogTuiQuotaMode::Empty => String::new(),
-            LogTuiQuotaMode::ProfileOnly => terminal_ui::middle_ellipsize(&self.profile, width),
-            LogTuiQuotaMode::Full => format!(
-                "{}{}",
-                self.profile,
-                suffix.expect("compiled Mojo selected absent full log quota suffix")
-            ),
-            LogTuiQuotaMode::Shortened => format!(
-                "{}{}",
-                terminal_ui::middle_ellipsize(&self.profile, layout.profile_width),
-                suffix.expect("compiled Mojo selected absent short log quota suffix")
-            ),
+        if width == 0 {
+            return String::new();
         }
+
+        if let Some(quota) = &self.quota {
+            let suffix = format!("  {}  {}", quota.five_hour, quota.weekly);
+            if let Some(profile_width) = width.checked_sub(terminal_ui::text_width(&suffix)) {
+                if terminal_ui::text_width(&self.profile) <= profile_width {
+                    return format!("{}{suffix}", self.profile);
+                }
+                if profile_width >= 3 {
+                    let profile = terminal_ui::middle_ellipsize(&self.profile, profile_width);
+                    return format!("{profile}{suffix}");
+                }
+            }
+        }
+
+        terminal_ui::middle_ellipsize(&self.profile, width)
     }
 }
 

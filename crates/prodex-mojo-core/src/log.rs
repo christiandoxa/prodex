@@ -3,14 +3,9 @@ use crate::MojoError;
 mod level;
 mod pointers;
 use pointers::{mutable_pointer_address, pointer_address};
-mod tui;
 mod upstream_binary_path;
 mod upstream_payload_bounds;
 pub use level::classify_log_level;
-pub use tui::{
-    LogTuiHeaderLayout, LogTuiHeaderMode, LogTuiQuotaLayout, LogTuiQuotaMode, log_tui_header_gap,
-    log_tui_header_layout, log_tui_quota_layout,
-};
 pub use upstream_binary_path::upstream_binary_path;
 pub use upstream_payload_bounds::{
     UpstreamPayloadStringBudgetPlan, upstream_payload_log_prefix,

@@ -6,7 +6,7 @@ fn human_log_modes_share_the_compact_title() {
 }
 
 #[test]
-fn compiled_log_tui_header_layout_reaches_live_unicode_and_atomic_quota_consumer() {
+fn log_tui_header_preserves_unicode_width_and_atomic_quota() {
     let snapshot = crate::RuntimeProfileUsageSnapshot {
         checked_at: 0,
         plan_type: None,
@@ -31,6 +31,14 @@ fn compiled_log_tui_header_layout_reaches_live_unicode_and_atomic_quota_consumer
     assert_eq!(terminal_ui::text_width(&header), 78);
     assert!(header.ends_with("7 t/s"));
     assert!(header.contains("weekly 80%"));
+    assert_eq!(
+        render_log_header(LOG_TUI_TITLE, "ignored", Some(&detail), None, 7),
+        "— t/s",
+    );
+    assert_eq!(
+        render_log_header(LOG_TUI_TITLE, "ignored", Some(&detail), None, 8),
+        " — t/s",
+    );
     assert_eq!(
         render_log_header(LOG_TUI_TITLE, "ignored", None, None, 0),
         "",
