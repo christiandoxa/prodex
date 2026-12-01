@@ -1,19 +1,4 @@
-use super::{
-    ABI_VERSION, LOGIN_POLICY, METADATA_WORDS, MojoError, boolean, prodex_mojo_launch_args_v1,
-    prodex_super_choice_policy_v1, status, views,
-};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoginArgumentMethod {
-    ChatGpt,
-    DeviceCode,
-    ApiKey,
-    AccessToken,
-    Claude,
-    Antigravity,
-    Status,
-    OpenCode,
-}
+use super::{MojoError, prodex_super_choice_policy_v1};
 
 #[repr(i64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,13 +80,6 @@ unsafe extern "C" {
         output_capacity: i64,
         output_count_address: u64,
     ) -> i64;
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LoginArgumentPlan {
-    pub method: LoginArgumentMethod,
-    pub removed_gemini_oauth: bool,
-    pub base_url_allowed: bool,
 }
 
 fn super_choice_policy(
@@ -435,68 +413,6 @@ pub fn super_prompt_format_label(
     let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
     let bytes = output.get(..written).ok_or(MojoError::InvalidOutput)?;
     String::from_utf8(bytes.to_vec()).map_err(|_| MojoError::InvalidOutput)
-}
-
-pub fn login_argument_plan(arguments: &[Option<&str>]) -> Result<LoginArgumentPlan, MojoError> {
-    let input = views(arguments)?;
-    let mut meta = [0_i64; METADATA_WORDS];
-    status(unsafe {
-        prodex_mojo_launch_args_v1(
-            ABI_VERSION,
-            LOGIN_POLICY,
-            0,
-            input.as_ptr() as u64,
-            input.len() as i64,
-            0,
-            0,
-            0,
-            meta.as_mut_ptr() as u64,
-        )
-    })?;
-    let method = match meta[0] {
-        0 => LoginArgumentMethod::ChatGpt,
-        1 => LoginArgumentMethod::DeviceCode,
-        2 => LoginArgumentMethod::ApiKey,
-        3 => LoginArgumentMethod::AccessToken,
-        4 => LoginArgumentMethod::Claude,
-        5 => LoginArgumentMethod::Antigravity,
-        6 => LoginArgumentMethod::Status,
-        7 => LoginArgumentMethod::OpenCode,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    Ok(LoginArgumentPlan {
-        method,
-        removed_gemini_oauth: boolean(meta[1])?,
-        base_url_allowed: boolean(meta[2])?,
-    })
-}
-
-#[cfg(test)]
-mod login_policy_tests {
-    use super::*;
-
-    #[test]
-    fn login_argument_policy_preserves_method_precedence() {
-        let plan = login_argument_plan(&[
-            Some("--device-auth"),
-            Some("--with-claude"),
-            Some("--with-api-key"),
-            Some("--with-google"),
-        ])
-        .unwrap();
-        assert_eq!(plan.method, LoginArgumentMethod::ApiKey);
-        assert!(plan.removed_gemini_oauth);
-        assert!(plan.base_url_allowed);
-
-        let status = login_argument_plan(&[Some("status"), Some("--with-api-key")]).unwrap();
-        assert_eq!(status.method, LoginArgumentMethod::Status);
-        assert!(!status.removed_gemini_oauth);
-        assert!(!status.base_url_allowed);
-
-        let opaque = login_argument_plan(&[None, Some("--device-auth")]).unwrap();
-        assert_eq!(opaque.method, LoginArgumentMethod::DeviceCode);
-        assert!(!opaque.base_url_allowed);
-    }
 }
 
 #[cfg(test)]

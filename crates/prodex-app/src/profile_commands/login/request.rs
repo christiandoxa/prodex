@@ -3,34 +3,32 @@ use crate::validate_credential_free_http_url;
 use anyhow::Result;
 use std::ffi::OsString;
 
-fn login_argument_plan(codex_args: &[OsString]) -> prodex_mojo_core::launch::LoginArgumentPlan {
-    let arguments = codex_args
-        .iter()
-        .map(|arg| arg.to_str())
-        .collect::<Vec<_>>();
-    prodex_mojo_core::launch::login_argument_plan(&arguments)
-        .expect("Mojo login argument policy returned invalid output")
-}
-
 pub(super) fn infer_login_method(codex_args: &[OsString]) -> LoginMethod {
-    match login_argument_plan(codex_args).method {
-        prodex_mojo_core::launch::LoginArgumentMethod::ChatGpt => LoginMethod::ChatGpt,
-        prodex_mojo_core::launch::LoginArgumentMethod::DeviceCode => LoginMethod::DeviceCode,
-        prodex_mojo_core::launch::LoginArgumentMethod::ApiKey => LoginMethod::ApiKey,
-        prodex_mojo_core::launch::LoginArgumentMethod::AccessToken => LoginMethod::AccessToken,
-        prodex_mojo_core::launch::LoginArgumentMethod::Claude => LoginMethod::Claude,
-        prodex_mojo_core::launch::LoginArgumentMethod::Antigravity => LoginMethod::Antigravity,
-        prodex_mojo_core::launch::LoginArgumentMethod::Status => LoginMethod::Status,
-        prodex_mojo_core::launch::LoginArgumentMethod::OpenCode => LoginMethod::OpenCode,
+    if codex_args.first().is_some_and(|arg| arg == "status") {
+        return LoginMethod::Status;
     }
+    codex_args
+        .iter()
+        .filter_map(|arg| match arg.to_str() {
+            Some("--with-opencode") => Some((6, LoginMethod::OpenCode)),
+            Some("--with-api-key") => Some((5, LoginMethod::ApiKey)),
+            Some("--with-claude" | "--claude") => Some((4, LoginMethod::Claude)),
+            Some("--with-antigravity" | "--antigravity" | "--with-agy" | "--agy") => {
+                Some((3, LoginMethod::Antigravity))
+            }
+            Some("--with-access-token") => Some((2, LoginMethod::AccessToken)),
+            Some("--device-auth") => Some((1, LoginMethod::DeviceCode)),
+            _ => None,
+        })
+        .max_by_key(|(priority, _)| *priority)
+        .map_or(LoginMethod::ChatGpt, |(_, method)| method)
 }
 
 pub(super) fn gemini_oauth_login_requested(codex_args: &[OsString]) -> bool {
-    login_argument_plan(codex_args).removed_gemini_oauth
-}
-
-pub(super) fn login_method_allows_base_url(codex_args: &[OsString]) -> bool {
-    login_argument_plan(codex_args).base_url_allowed
+    !codex_args.first().is_some_and(|arg| arg == "status")
+        && codex_args
+            .iter()
+            .any(|arg| arg == "--with-google" || arg == "--google")
 }
 
 pub(super) fn normalize_optional_base_url(value: &str) -> Result<Option<String>> {
@@ -77,5 +75,33 @@ mod tests {
         assert!(!gemini_oauth_login_requested(&[OsString::from(
             "--with-api-key"
         )]));
+        assert!(!gemini_oauth_login_requested(&[
+            "status".into(),
+            "--google".into()
+        ]));
+    }
+
+    #[test]
+    fn login_methods_keep_flag_precedence_and_status_requires_first_position() {
+        assert_eq!(
+            infer_login_method(&[
+                "--with-api-key".into(),
+                "--device-auth".into(),
+                "--claude".into()
+            ]),
+            LoginMethod::ApiKey
+        );
+        assert_eq!(
+            infer_login_method(&[
+                "--with-opencode".into(),
+                "status".into(),
+                "--with-api-key".into()
+            ]),
+            LoginMethod::OpenCode
+        );
+        assert_eq!(
+            infer_login_method(&["status".into(), "--with-api-key".into()]),
+            LoginMethod::Status
+        );
     }
 }

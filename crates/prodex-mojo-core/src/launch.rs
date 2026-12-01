@@ -10,11 +10,10 @@ pub use runtime_feature_plan::{
 #[path = "launch/menu_policy.rs"]
 mod menu_policy;
 pub use menu_policy::{
-    LoginArgumentMethod, LoginArgumentPlan, SuperPromptChoiceKey, SuperPromptLabelKind,
-    SuperPromptTextAction, SuperPromptTextKey, login_argument_plan, super_choice_initial_index,
-    super_choice_key_plan, super_choice_visible_range, super_prompt_choice_event_plan,
-    super_prompt_choice_index, super_prompt_format_label, super_prompt_text_event_plan,
-    super_prompt_text_prefix_length, super_prompt_value_index,
+    SuperPromptChoiceKey, SuperPromptLabelKind, SuperPromptTextAction, SuperPromptTextKey,
+    super_choice_initial_index, super_choice_key_plan, super_choice_visible_range,
+    super_prompt_choice_event_plan, super_prompt_choice_index, super_prompt_format_label,
+    super_prompt_text_event_plan, super_prompt_text_prefix_length, super_prompt_value_index,
 };
 
 #[path = "launch/recovery.rs"]
@@ -32,7 +31,6 @@ const ABI_VERSION: i64 = 1;
 const METADATA_WORDS: usize = 11;
 const SCAN_SUPER_OVERRIDES: i64 = 10;
 const FIND_SUPER_EXPOSE_ALIAS: i64 = 11;
-const LOGIN_POLICY: i64 = 12;
 
 /// Stable tag for a Prodex-owned override found in the Codex argument tail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,14 +245,6 @@ pub(super) fn index(value: i64, count: usize) -> Result<usize, MojoError> {
         .ok()
         .filter(|&value| value < count)
         .ok_or(MojoError::InvalidOutput)
-}
-
-pub(super) fn boolean(value: i64) -> Result<bool, MojoError> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 /// Find the `expose` argument following the `super` or `s` alias.
