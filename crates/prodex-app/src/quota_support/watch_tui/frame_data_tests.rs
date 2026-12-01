@@ -85,8 +85,11 @@ fn quota_watch_rows_keep_present_copilot_plan_and_error_detail() {
         assert_eq!(fields[4], ("Reset".to_string(), "unavailable".to_string()));
     }
 
-    let row = build_all_quota_watch_tui_row(&report(Err("bad \"credential\" 🧭".into())), true);
-    assert_eq!(row.detail.as_deref(), Some("error: bad \"credential\" 🧭"));
+    let row = build_all_quota_watch_tui_row(&report(Err("opaque \"diagnostic\" 🧭".into())), true);
+    assert_eq!(
+        row.detail.as_deref(),
+        Some("error: opaque \"diagnostic\" 🧭")
+    );
     assert_eq!(row.remaining, "-");
 }
 
