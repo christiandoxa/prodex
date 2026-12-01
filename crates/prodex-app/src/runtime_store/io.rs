@@ -211,6 +211,35 @@ pub(crate) fn read_json_file_with_backup_unlocked<T>(
     backup_path: &Path,
     parse: impl Fn(&str) -> Result<T>,
 ) -> Result<RecoveredLoad<T>> {
+    read_json_file_with_backup_mode(path, backup_path, parse, JsonBackupRecovery::RepairPrimary)
+}
+
+pub(crate) fn load_json_file_with_backup_read_only<T>(
+    path: &Path,
+    backup_path: &Path,
+) -> Result<RecoveredLoad<T>>
+where
+    T: for<'de> Deserialize<'de>,
+{
+    read_json_file_with_backup_mode(
+        path,
+        backup_path,
+        |content| Ok(serde_json::from_str::<T>(content)?),
+        JsonBackupRecovery::ReadOnly,
+    )
+}
+
+enum JsonBackupRecovery {
+    RepairPrimary,
+    ReadOnly,
+}
+
+fn read_json_file_with_backup_mode<T>(
+    path: &Path,
+    backup_path: &Path,
+    parse: impl Fn(&str) -> Result<T>,
+    recovery: JsonBackupRecovery,
+) -> Result<RecoveredLoad<T>> {
     let primary = read_json_file_primary(path, &parse);
     match primary {
         Ok(value) => Ok(RecoveredLoad {
@@ -218,24 +247,42 @@ pub(crate) fn read_json_file_with_backup_unlocked<T>(
             recovered_from_backup: false,
         }),
         Err(primary_err) => {
-            let backup_content = read_json_file_to_string(backup_path).with_context(|| {
-                format!(
-                    "failed to read {} after primary load error: {primary_err:#}",
-                    backup_path.display()
-                )
-            })?;
-            let value = parse(&backup_content).with_context(|| {
-                format!(
-                    "failed to parse {} after primary load error: {primary_err:#}",
-                    backup_path.display()
-                )
-            })?;
+            let backup = read_json_file_to_string(backup_path)
+                .with_context(|| {
+                    format!(
+                        "failed to read {} after primary load error: {primary_err:#}",
+                        backup_path.display()
+                    )
+                })
+                .and_then(|content| {
+                    let value = parse(&content).with_context(|| {
+                        format!(
+                            "failed to parse {} after primary load error: {primary_err:#}",
+                            backup_path.display()
+                        )
+                    })?;
+                    Ok((value, content))
+                });
 
-            // Keep valid backup usable if best-effort primary repair hits a filesystem fault.
-            let _ = write_private_file_atomic(path, backup_content.as_bytes());
+            let (value, recovered_from_backup) = match recovery {
+                JsonBackupRecovery::RepairPrimary => {
+                    let (value, backup_content) = backup?;
+                    // A failed repair leaves the valid backup usable.
+                    let _ = write_private_file_atomic(path, backup_content.as_bytes());
+                    (value, true)
+                }
+                // A concurrent writer may have published a valid primary during the unlocked read.
+                JsonBackupRecovery::ReadOnly => match read_json_file_primary(path, &parse) {
+                    Ok(value) => (value, false),
+                    Err(_) => {
+                        let (value, _) = backup?;
+                        (value, true)
+                    }
+                },
+            };
             Ok(RecoveredLoad {
                 value,
-                recovered_from_backup: true,
+                recovered_from_backup,
             })
         }
     }

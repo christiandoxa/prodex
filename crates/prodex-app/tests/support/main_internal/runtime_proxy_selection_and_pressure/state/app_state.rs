@@ -1,6 +1,77 @@
 use super::*;
 
 #[test]
+fn runtime_continuation_journal_reads_backup_profiles_without_repairing_state() {
+    let _env = TestEnvVarGuard::lock();
+    let temp_dir = TestDir::new();
+    let paths = RuntimeProxyFixtureBuilder::new()
+        .build_runtime(&temp_dir)
+        .paths;
+    let state = AppState {
+        profiles: BTreeMap::from([(
+            "main".to_owned(),
+            ProfileEntry {
+                codex_home: paths.managed_profiles_root.join("main"),
+                managed: true,
+                email: None,
+                provider: ProfileProvider::Openai,
+            },
+        )]),
+        ..AppState::default()
+    };
+    state.save(&paths).unwrap();
+    let corrupt = b"{broken";
+    fs::write(&paths.state_file, corrupt).unwrap();
+
+    let state_lock = acquire_state_file_lock(&paths).unwrap();
+    let (finished, completion) = std::sync::mpsc::channel();
+    let worker_paths = paths.clone();
+    let worker = thread::spawn(move || {
+        let now = Local::now().timestamp();
+        let incoming = RuntimeContinuationStore {
+            response_profile_bindings: BTreeMap::from([(
+                "resp-backup".to_owned(),
+                ResponseProfileBinding {
+                    binding_identity: None,
+                    profile_name: "main".to_owned(),
+                    bound_at: now,
+                },
+            )]),
+            ..RuntimeContinuationStore::default()
+        };
+        finished
+            .send(save_runtime_continuation_journal_for_profiles(
+                &worker_paths,
+                &incoming,
+                &BTreeMap::new(),
+                now,
+            ))
+            .unwrap();
+    });
+    let completed = completion.recv_timeout(ci_timing_upper_bound_ms(5_000, 30_000));
+    let primary_while_locked = fs::read(&paths.state_file);
+    drop(state_lock);
+    worker.join().unwrap();
+    completed
+        .expect("journal save should finish while the state lock is held")
+        .unwrap();
+    assert_eq!(primary_while_locked.unwrap(), corrupt);
+
+    let journal = load_runtime_continuation_journal_with_recovery(&paths, &state.profiles).unwrap();
+    assert_eq!(
+        journal.value.continuations.response_profile_bindings["resp-backup"].profile_name,
+        "main"
+    );
+    let repaired = AppState::load_with_recovery(&paths).unwrap();
+    assert!(repaired.recovered_from_backup);
+    assert_eq!(repaired.value, state);
+    assert_eq!(
+        fs::read(&paths.state_file).unwrap(),
+        fs::read(state_last_good_file_path(&paths)).unwrap()
+    );
+}
+
+#[test]
 fn app_state_save_merges_existing_runtime_bindings() {
     let temp_dir = TestDir::isolated();
     let now = Local::now().timestamp();

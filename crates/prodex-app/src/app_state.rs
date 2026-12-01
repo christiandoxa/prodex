@@ -1,11 +1,13 @@
 use anyhow::{Context, Result};
 use chrono::Local;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::{
     AppPaths, AuthSummary, RecoveredLoad, acquire_state_file_lock, compact_app_state,
-    load_json_file_with_backup, load_json_file_with_backup_unlocked, read_auth_summary,
-    state_last_good_file_path, write_state_json_atomic,
+    load_json_file_with_backup, load_json_file_with_backup_read_only,
+    load_json_file_with_backup_unlocked, read_auth_summary, state_last_good_file_path,
+    write_state_json_atomic,
 };
 
 pub(crate) use prodex_state::{
@@ -114,6 +116,19 @@ impl AppStateIoExt for AppState {
     fn save_with_removed_profiles(&self, paths: &AppPaths, removed: &[String]) -> Result<()> {
         save_app_state(self, paths, removed)
     }
+}
+
+/// Reads the durable profile registry without locking or repairing the state file.
+pub(crate) fn load_app_state_profiles_read_only(
+    paths: &AppPaths,
+) -> Result<Option<BTreeMap<String, ProfileEntry>>> {
+    let backup_path = state_last_good_file_path(paths);
+    if !paths.state_file.exists() && !backup_path.exists() {
+        return Ok(None);
+    }
+
+    let loaded = load_json_file_with_backup_read_only::<AppState>(&paths.state_file, &backup_path)?;
+    Ok(Some(loaded.value.profiles))
 }
 
 fn save_app_state(state: &AppState, paths: &AppPaths, removed: &[String]) -> Result<()> {

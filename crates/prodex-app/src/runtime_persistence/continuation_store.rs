@@ -1,12 +1,13 @@
-use super::AppStateIoExt;
+#[cfg(test)]
+use super::{AppState, AppStateIoExt};
 use super::{
-    AppState, ProfileEntry, RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT, RecoveredLoad,
-    RuntimeContinuationJournal, RuntimeContinuationStore, read_versioned_json_file_with_backup,
-    remember_runtime_sidecar_generation, runtime_continuation_compaction_policy,
-    runtime_continuation_journal_file_path, runtime_continuation_journal_last_good_file_path,
-    runtime_continuations_file_path, runtime_continuations_last_good_file_path,
-    runtime_sidecar_generation_error_is_stale, runtime_take_fault_injection,
-    save_versioned_json_file_with_fence, state_last_good_file_path,
+    ProfileEntry, RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT, RecoveredLoad,
+    RuntimeContinuationJournal, RuntimeContinuationStore, load_app_state_profiles_read_only,
+    read_versioned_json_file_with_backup, remember_runtime_sidecar_generation,
+    runtime_continuation_compaction_policy, runtime_continuation_journal_file_path,
+    runtime_continuation_journal_last_good_file_path, runtime_continuations_file_path,
+    runtime_continuations_last_good_file_path, runtime_sidecar_generation_error_is_stale,
+    runtime_take_fault_injection, save_versioned_json_file_with_fence,
 };
 use anyhow::{Result, bail};
 use chrono::Local;
@@ -168,22 +169,19 @@ pub(crate) fn save_runtime_continuation_journal_for_profiles(
     profiles: &BTreeMap<String, ProfileEntry>,
     saved_at: i64,
 ) -> Result<()> {
-    let profiles = if paths.state_file.exists() || state_last_good_file_path(paths).exists() {
-        AppState::load_with_recovery_unlocked(paths)?.value.profiles
-    } else {
-        profiles.clone()
-    };
-    let mut incoming = compact_runtime_continuation_store(continuations.clone(), &profiles);
-    rewrite_unavailable_profile_bindings(&mut incoming, &profiles);
+    let durable_profiles = load_app_state_profiles_read_only(paths)?;
+    let profiles = durable_profiles.as_ref().unwrap_or(profiles);
+    let mut incoming = compact_runtime_continuation_store(continuations.clone(), profiles);
+    rewrite_unavailable_profile_bindings(&mut incoming, profiles);
     for attempt in 0..=RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT {
-        let mut existing = load_runtime_continuation_journal_with_recovery(paths, &profiles)?;
-        rewrite_unavailable_profile_bindings(&mut existing.value.continuations, &profiles);
+        let mut existing = load_runtime_continuation_journal_with_recovery(paths, profiles)?;
+        rewrite_unavailable_profile_bindings(&mut existing.value.continuations, profiles);
         let journal = RuntimeContinuationJournal {
             saved_at: saved_at.max(existing.value.saved_at),
             continuations: merge_runtime_continuation_store(
                 &existing.value.continuations,
                 &incoming,
-                &profiles,
+                profiles,
             ),
         };
         match save_versioned_json_file_with_fence(
