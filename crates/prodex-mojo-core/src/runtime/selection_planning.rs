@@ -296,20 +296,6 @@ unsafe extern "C" {
         reuse_stale_after_ms: u64,
         output: *mut i64,
     ) -> i64;
-    fn prodex_runtime_websocket_response_plan_v1(
-        reuse_existing_session: i64,
-        request_previous_response_present: i64,
-        request_session_present: i64,
-        request_turn_state_present: i64,
-        turn_state_override_present: i64,
-        promote_committed_profile: i64,
-        bound_profile_present: i64,
-        turn_state_profile_present: i64,
-        compact_followup_profile_present: i64,
-        bound_session_profile_present: i64,
-        direct_fallback_reason: i64,
-        output: *mut i64,
-    ) -> i64;
 }
 
 pub fn waitable_candidate_eligible(

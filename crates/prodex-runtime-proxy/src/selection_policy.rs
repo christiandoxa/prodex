@@ -179,11 +179,8 @@ pub fn runtime_websocket_previous_response_reuse_is_stale_at(
     reuse_terminal_idle: Option<Duration>,
     stale_after: Duration,
 ) -> bool {
-    mojo::websocket_previous_response_reuse_is_stale_at(
-        nonreplayable_previous_response_reuse,
-        reuse_terminal_idle,
-        stale_after,
-    )
+    nonreplayable_previous_response_reuse
+        && reuse_terminal_idle.is_some_and(|idle| idle >= stale_after)
 }
 
 pub fn runtime_websocket_reuse_watchdog_previous_response_fresh_fallback_allowed(

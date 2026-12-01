@@ -44,19 +44,12 @@ pub fn runtime_websocket_should_promote_committed_profile(
     _request_session_id_header_present: bool,
     bound_session_profile: Option<&str>,
 ) -> bool {
-    prodex_mojo_core::runtime::websocket_response_plan(
-        prodex_mojo_core::runtime::WebsocketResponsePlanInput {
-            request_previous_response_present: previous_response_id.is_some(),
-            request_turn_state_present: request_turn_state.is_some(),
-            bound_profile_present: bound_profile.is_some(),
-            turn_state_profile_present: turn_state_profile.is_some(),
-            compact_followup_profile_present: compact_followup_profile.is_some(),
-            bound_session_profile_present: bound_session_profile.is_some(),
-            ..Default::default()
-        },
-    )
-    .expect("Mojo websocket commit planning returned an invalid result")
-    .committed_profile_promotion_allowed
+    previous_response_id.is_none()
+        && bound_profile.is_none()
+        && request_turn_state.is_none()
+        && turn_state_profile.is_none()
+        && compact_followup_profile.is_none()
+        && bound_session_profile.is_none()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,14 +72,7 @@ impl RuntimeWebsocketDirectCurrentFallbackReason {
     }
 
     pub fn reset_previous_response_retry_index_on_local_block(self) -> bool {
-        prodex_mojo_core::runtime::websocket_response_plan(
-            prodex_mojo_core::runtime::WebsocketResponsePlanInput {
-                direct_fallback_reason: self as i64,
-                ..Default::default()
-            },
-        )
-        .expect("Mojo websocket fallback planning returned an invalid result")
-        .reset_retry_index_on_local_block
+        matches!(self, Self::PrecommitBudgetExhausted)
     }
 }
 
