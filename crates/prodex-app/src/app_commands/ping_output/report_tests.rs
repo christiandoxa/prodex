@@ -1,5 +1,5 @@
 use super::super::{PingResult, PingStatus};
-use super::{render_ping_result, render_ping_summary};
+use super::{ping_summary_text, render_ping_result, render_ping_summary};
 use std::time::Duration;
 
 fn sample(profile: &str, status: PingStatus) -> PingResult {
@@ -136,4 +136,16 @@ fn ping_report_preserves_original_complete_output() {
     let expected: serde_json::Value =
         serde_json::from_str(include_str!("report_baseline.json")).unwrap();
     assert_eq!(serde_json::Value::Array(actual), expected);
+}
+
+#[test]
+fn ping_report_json_rejects_times_wider_than_u64() {
+    assert!(ping_summary_text(&[], Duration::MAX, true).is_err());
+
+    let mut result = sample("synthetic-wide", PingStatus::Pass);
+    result.first_response_latency_ms = Some(u128::MAX);
+    assert!(ping_summary_text(std::slice::from_ref(&result), Duration::ZERO, true).is_err());
+    result.first_response_latency_ms = None;
+    result.latency_ms = Some(u128::MAX);
+    assert!(ping_summary_text(&[result], Duration::ZERO, true).is_err());
 }

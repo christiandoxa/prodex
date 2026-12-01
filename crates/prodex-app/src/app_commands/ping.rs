@@ -49,26 +49,6 @@ impl PingStatus {
     fn is_failure(self) -> bool {
         self != Self::Pass
     }
-
-    fn mojo_code(self) -> i64 {
-        match self {
-            Self::Pass => prodex_mojo_core::rich::PING_STATUS_OK,
-            Self::ProtocolFailed => prodex_mojo_core::rich::PING_STATUS_PROTOCOL_FAILED,
-            Self::UnexpectedResponse => prodex_mojo_core::rich::PING_STATUS_UNEXPECTED_RESPONSE,
-            Self::TurnFailed => prodex_mojo_core::rich::PING_STATUS_TURN_FAILED,
-            Self::AuthFailed => prodex_mojo_core::rich::PING_STATUS_AUTH_FAILED,
-            Self::DnsFailed => prodex_mojo_core::rich::PING_STATUS_DNS_FAILED,
-            Self::TlsFailed => prodex_mojo_core::rich::PING_STATUS_TLS_FAILED,
-            Self::Timeout => prodex_mojo_core::rich::PING_STATUS_TIMEOUT,
-            Self::RateLimited => prodex_mojo_core::rich::PING_STATUS_RATE_LIMITED,
-            Self::QuotaExhausted => prodex_mojo_core::rich::PING_STATUS_QUOTA_EXHAUSTED,
-            Self::UpstreamOverloaded => prodex_mojo_core::rich::PING_STATUS_UPSTREAM_OVERLOADED,
-            Self::ModelUnavailable => prodex_mojo_core::rich::PING_STATUS_MODEL_UNAVAILABLE,
-            Self::ProcessFailed => prodex_mojo_core::rich::PING_STATUS_PROCESS_FAILED,
-            Self::SpawnFailed => prodex_mojo_core::rich::PING_STATUS_SPAWN_FAILED,
-            Self::Cancelled => prodex_mojo_core::rich::PING_STATUS_CANCELLED,
-        }
-    }
 }
 
 #[derive(Debug, Clone)]

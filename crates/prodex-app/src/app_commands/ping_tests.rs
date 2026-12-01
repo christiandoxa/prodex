@@ -1,4 +1,4 @@
-use super::ping_output::ping_report_text;
+use super::ping_output::ping_summary_text;
 use super::ping_process::ping_command_args;
 #[cfg(unix)]
 use super::ping_process::{run_ping_child, run_ping_child_in_test_cwd};
@@ -68,7 +68,7 @@ fn ping_result_with_status(status: PingStatus) -> super::PingResult {
 }
 
 #[test]
-fn ping_summary_buckets_are_selected_by_mojo_for_the_app_caller() {
+fn ping_json_summary_counts_each_status_bucket() {
     let results = [
         ping_result_with_status(PingStatus::Pass),
         ping_result_with_status(PingStatus::QuotaExhausted),
@@ -76,12 +76,7 @@ fn ping_summary_buckets_are_selected_by_mojo_for_the_app_caller() {
         ping_result_with_status(PingStatus::Timeout),
         ping_result_with_status(PingStatus::ProtocolFailed),
     ];
-    let text = ping_report_text(
-        &results,
-        std::time::Duration::ZERO,
-        prodex_mojo_core::rich::PingReportKind::SummaryJson,
-    )
-    .unwrap();
+    let text = ping_summary_text(&results, std::time::Duration::ZERO, true).unwrap();
     let report: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
         report["summary"],
