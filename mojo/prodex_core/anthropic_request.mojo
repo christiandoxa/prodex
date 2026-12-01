@@ -23,8 +23,6 @@ comptime ANTHROPIC_TOOL_RESULT_BLOCK: Int64 = 5
 comptime ANTHROPIC_TOOL_DECLARATION: Int64 = 6
 comptime ANTHROPIC_TOOL_CHOICE: Int64 = 7
 comptime ANTHROPIC_WEB_SEARCH_TOOL: Int64 = 8
-comptime ANTHROPIC_WEB_SEARCH_CALL: Int64 = 9
-comptime ANTHROPIC_TOOL_USE_ITEM: Int64 = 10
 comptime ANTHROPIC_TOOL_USAGE: Int64 = 11
 comptime ANTHROPIC_APPEND_MESSAGE: Int64 = 12
 comptime ANTHROPIC_RESPONSE_MESSAGE: Int64 = 13
@@ -41,7 +39,6 @@ comptime ANTHROPIC_STREAM_COMPLETED: Int64 = 28
 comptime ANTHROPIC_STREAM_ERROR: Int64 = 29
 comptime ANTHROPIC_STREAM_EVENT: Int64 = 30
 comptime ANTHROPIC_RESPONSE_ENVELOPE: Int64 = 31
-comptime ANTHROPIC_WEB_SEARCH_RESULT: Int64 = 32
 comptime ANTHROPIC_RESPONSE_OUTPUT: Int64 = 33
 comptime ANTHROPIC_UINT64_MAX: UInt64 = 18_446_744_073_709_551_615
 comptime ANTHROPIC_INT64_MAX: UInt64 = 9_223_372_036_854_775_807
@@ -534,89 +531,6 @@ def anthropic_request_write_web_search_tool(
         return False
     if not anthropic_request_put_optional(writer, StringSlice(',"max_uses":'), input.max_uses):
         return False
-    return anthropic_request_put_byte(writer, 125)
-
-
-def anthropic_request_write_web_search_call(
-    writer: Pointer[mut=True, AnthropicRequestKernelWriter, _],
-    input: ProdexAnthropicRequestKernelInput,
-) -> Bool:
-    if (
-        input.id.len == 0
-        or (
-            input.queries.len == 0
-            and input.content.len < 2
-            and input.stream == 0
-        )
-        or input.choice_kind < 0
-        or input.choice_kind > 1
-    ):
-        return False
-    if not anthropic_request_put_literal(
-        writer, StringSlice('{"type":"web_search_call","id":')
-    ) or not anthropic_request_put_view(writer, input.id):
-        return False
-    if input.choice_kind == 1:
-        if not anthropic_request_put_literal(
-            writer, StringSlice(',"status":"in_progress"')
-        ):
-            return False
-    elif not anthropic_request_put_literal(
-        writer, StringSlice(',"status":"completed"')
-    ):
-        return False
-    if not anthropic_request_put_literal(
-        writer, StringSlice(',"action":{"type":"search","queries":')
-    ):
-        return False
-    if input.queries.len > 0:
-        if not anthropic_request_put_view(writer, input.queries):
-            return False
-    elif input.stream == 1:
-        if input.input.len == 0:
-            if not anthropic_request_put_literal(writer, StringSlice("[]")):
-                return False
-        elif not anthropic_request_write_web_search_input_queries(
-            writer, input.input.copy(), 0, Int64(input.input.len), True
-        ):
-            return False
-    elif not anthropic_request_write_web_search_queries(
-        writer, input.content.copy(), 0, Int64(input.content.len)
-    ):
-        return False
-    if not anthropic_request_put_literal(writer, StringSlice(',"sources":')):
-        return False
-    if input.blocks.len > 0:
-        if not anthropic_request_put_view(writer, input.blocks):
-            return False
-    elif not anthropic_request_put_literal(writer, StringSlice("[]")):
-        return False
-    return anthropic_request_put_literal(writer, StringSlice("}}"))
-
-
-def anthropic_request_write_tool_use_item(
-    writer: Pointer[mut=True, AnthropicRequestKernelWriter, _],
-    input: ProdexAnthropicRequestKernelInput,
-) -> Bool:
-    if input.id.len == 0 or input.name.len == 0 or input.arguments.len == 0:
-        return False
-    if not anthropic_request_put_literal(
-        writer, StringSlice('{"type":"function_call","call_id":')
-    ) or not anthropic_request_put_view(writer, input.id):
-        return False
-    if not anthropic_request_put_literal(writer, StringSlice(',"name":')):
-        return False
-    if not anthropic_request_put_view(writer, input.name):
-        return False
-    if not anthropic_request_put_literal(writer, StringSlice(',"arguments":')):
-        return False
-    if not anthropic_request_put_view(writer, input.arguments):
-        return False
-    if input.namespace.len > 0:
-        if not anthropic_request_put_literal(writer, StringSlice(',"namespace":')):
-            return False
-        if not anthropic_request_put_view(writer, input.namespace):
-            return False
     return anthropic_request_put_byte(writer, 125)
 
 
@@ -1197,170 +1111,6 @@ def anthropic_request_ranges_equal(
         ):
             return False
     return True
-
-
-def anthropic_request_web_search_output_matches(
-    output: ProdexRichStringView,
-    item_start: Int64,
-    item_end: Int64,
-    result: ProdexRichStringView,
-    tool_use_id: Array[Int64, 2],
-) -> Bool:
-    if not anthropic_request_range_is_string(result, tool_use_id):
-        return False
-    var kind = anthropic_request_object_field(
-        output, item_start, item_end, StringSlice('"type"')
-    )
-    var id = anthropic_request_object_field(
-        output, item_start, item_end, StringSlice('"id"')
-    )
-    return (
-        anthropic_request_range_matches_literal(
-            output, kind[0], kind[1], StringSlice('"web_search_call"')
-        )
-        and anthropic_request_range_is_string(output, id)
-        and anthropic_request_ranges_equal(
-            output, id[0], id[1], result, tool_use_id[0], tool_use_id[1]
-        )
-    )
-
-
-def anthropic_request_last_web_search_output_index(
-    output: ProdexRichStringView,
-    result: ProdexRichStringView,
-) -> Int64:
-    if (
-        output.len < 2
-        or anthropic_request_byte(output, 0) != 91
-        or anthropic_request_byte(output, Int64(output.len) - 1) != 93
-    ):
-        return -1
-    var tool_use_id = anthropic_request_object_field(
-        result, 0, Int64(result.len), StringSlice('"tool_use_id"')
-    )
-    if not anthropic_request_range_is_string(result, tool_use_id):
-        return -1
-    var target: Int64 = -1
-    var item_index: Int64 = 0
-    var end = Int64(output.len) - 1
-    var index = anthropic_request_skip_ws(output, 1, end)
-    while index < end:
-        var item_end = anthropic_request_value_end(output, index, end, 0)
-        if item_end < 0:
-            return -1
-        if anthropic_request_web_search_output_matches(
-            output, index, item_end, result, tool_use_id
-        ):
-            target = item_index
-        item_index += 1
-        index = anthropic_request_skip_ws(output, item_end, end)
-        if index < end and anthropic_request_byte(output, index) == 44:
-            index = anthropic_request_skip_ws(output, index + 1, end)
-        else:
-            break
-    return target
-
-
-def anthropic_request_write_web_search_output_with_sources(
-    writer: Pointer[mut=True, AnthropicRequestKernelWriter, _],
-    output: ProdexRichStringView,
-    item_start: Int64,
-    item_end: Int64,
-    result: ProdexRichStringView,
-) -> Bool:
-    var id = anthropic_request_object_field(
-        output, item_start, item_end, StringSlice('"id"')
-    )
-    var status = anthropic_request_object_field(
-        output, item_start, item_end, StringSlice('"status"')
-    )
-    var action = anthropic_request_object_field(
-        output, item_start, item_end, StringSlice('"action"')
-    )
-    var queries = anthropic_request_object_field(
-        output, action[0], action[1], StringSlice('"queries"')
-    )
-    if (
-        not anthropic_request_range_is_string(output, id)
-        or not anthropic_request_range_is_string(output, status)
-        or queries[0] < 0
-    ):
-        return anthropic_request_put_view_range(
-            writer, output, item_start, item_end
-        )
-    return (
-        anthropic_request_put_literal(
-            writer, StringSlice('{"type":"web_search_call","id":')
-        )
-        and anthropic_request_put_view_range(writer, output, id[0], id[1])
-        and anthropic_request_put_literal(writer, StringSlice(',"status":'))
-        and anthropic_request_put_view_range(
-            writer, output, status[0], status[1]
-        )
-        and anthropic_request_put_literal(
-            writer, StringSlice(',"action":{"type":"search","queries":')
-        )
-        and anthropic_request_put_view_range(
-            writer, output, queries[0], queries[1]
-        )
-        and anthropic_request_put_literal(writer, StringSlice(',"sources":'))
-        and anthropic_request_write_web_search_sources(
-            writer, result, 0, Int64(result.len)
-        )
-        and anthropic_request_put_literal(writer, StringSlice("}}"))
-    )
-
-
-def anthropic_request_write_web_search_result(
-    writer: Pointer[mut=True, AnthropicRequestKernelWriter, _],
-    input: ProdexAnthropicRequestKernelInput,
-) -> Bool:
-    if input.content.len == 0 or input.choice_kind < 0 or input.choice_kind > 1:
-        return False
-    if input.choice_kind == 0:
-        return anthropic_request_write_web_search_sources(
-            writer, input.content.copy(), 0, Int64(input.content.len)
-        )
-    if (
-        input.blocks.len < 2
-        or anthropic_request_byte(input.blocks, 0) != 91
-        or anthropic_request_byte(
-            input.blocks, Int64(input.blocks.len) - 1
-        ) != 93
-    ):
-        return False
-    var output = input.blocks.copy()
-    var result = input.content.copy()
-    var target = anthropic_request_last_web_search_output_index(output, result)
-    if target < 0:
-        return anthropic_request_put_view(writer, output)
-    if not anthropic_request_put_byte(writer, 91):
-        return False
-    var first = True
-    var item_index: Int64 = 0
-    var end = Int64(output.len) - 1
-    var index = anthropic_request_skip_ws(output, 1, end)
-    while index < end:
-        var item_end = anthropic_request_value_end(output, index, end, 0)
-        if item_end < 0:
-            return False
-        if not first and not anthropic_request_put_byte(writer, 44):
-            return False
-        first = False
-        if item_index == target:
-            if not anthropic_request_write_web_search_output_with_sources(
-                writer, output, index, item_end, result
-            ):
-                return False
-        elif not anthropic_request_put_view_range(writer, output, index, item_end):
-            return False
-        item_index += 1
-        index = anthropic_request_skip_ws(output, item_end, end)
-        if index < end and anthropic_request_byte(output, index) == 44:
-            index = anthropic_request_skip_ws(output, index + 1, end)
-        else:
-            break
-    return anthropic_request_put_byte(writer, 93)
 
 
 def anthropic_request_array_item_range(
@@ -2401,16 +2151,7 @@ def anthropic_request_input_valid(input: ProdexAnthropicRequestKernelInput) -> B
         and anthropic_request_view_valid(input.id)
         and anthropic_request_view_valid(input.name)
         and anthropic_request_view_valid(input.namespace)
-        and (
-            anthropic_request_view_valid(input.input)
-            or (
-                input.operation == ANTHROPIC_WEB_SEARCH_CALL
-                and input.stream == 1
-                and rich_view_valid(
-                    input.input, ANTHROPIC_REQUEST_KERNEL_MAX_BYTES
-                )
-            )
-        )
+        and anthropic_request_view_valid(input.input)
         and anthropic_request_view_valid(input.content)
         and anthropic_request_view_valid(input.arguments)
         and anthropic_request_view_valid(input.delta)
@@ -2444,10 +2185,6 @@ def anthropic_request_write_operation(
         return anthropic_request_write_tool_choice(writer, input)
     if input.operation == ANTHROPIC_WEB_SEARCH_TOOL:
         return anthropic_request_write_web_search_tool(writer, input)
-    if input.operation == ANTHROPIC_WEB_SEARCH_CALL:
-        return anthropic_request_write_web_search_call(writer, input)
-    if input.operation == ANTHROPIC_TOOL_USE_ITEM:
-        return anthropic_request_write_tool_use_item(writer, input)
     if input.operation == ANTHROPIC_TOOL_USAGE:
         return anthropic_request_write_tool_usage(writer, input)
     if input.operation == ANTHROPIC_APPEND_MESSAGE:
@@ -2456,8 +2193,6 @@ def anthropic_request_write_operation(
         return anthropic_request_write_response_message(writer, input)
     if input.operation == ANTHROPIC_RESPONSE_REASONING:
         return anthropic_request_write_response_reasoning(writer, input)
-    if input.operation == ANTHROPIC_WEB_SEARCH_RESULT:
-        return anthropic_request_write_web_search_result(writer, input)
     if input.operation == ANTHROPIC_RESPONSE_OUTPUT:
         return anthropic_request_write_response_output(writer, input)
     if input.operation == ANTHROPIC_STREAM_EVENT:

@@ -1,5 +1,7 @@
 //! Bounded structural scanning for provider JSON fragments.
 
+#[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]
+pub(crate) mod output;
 #[cfg(any(feature = "mojo-runtime", feature = "mojo-provider-constraints"))]
 pub(crate) mod raw;
 #[cfg(any(feature = "mojo-runtime", feature = "mojo-provider-constraints"))]
@@ -55,7 +57,14 @@ pub(crate) fn scan_string(bytes: &[u8]) -> Option<&[u8]> {
 // This is a structural scanner over the provider codec's JSON. Primitive
 // syntax and escape contents remain with the caller's JSON decoder.
 pub(crate) fn scan_value(bytes: &[u8], depth: usize) -> Option<&[u8]> {
-    if depth > MAX_DEPTH {
+    scan_value_with_limit::<MAX_DEPTH>(bytes, depth)
+}
+
+pub(crate) fn scan_value_with_limit<const LIMIT: usize>(
+    bytes: &[u8],
+    depth: usize,
+) -> Option<&[u8]> {
+    if depth > LIMIT {
         return None;
     }
     let bytes = skip_whitespace(bytes);
@@ -82,7 +91,7 @@ pub(crate) fn scan_value(bytes: &[u8], depth: usize) -> Option<&[u8]> {
         if object {
             rest = skip_whitespace(scan_string(rest)?).strip_prefix(b":")?;
         }
-        rest = skip_whitespace(scan_value(rest, depth + 1)?);
+        rest = skip_whitespace(scan_value_with_limit::<LIMIT>(rest, depth + 1)?);
         let (&separator, tail) = rest.split_first()?;
         if separator == closing {
             return Some(tail);

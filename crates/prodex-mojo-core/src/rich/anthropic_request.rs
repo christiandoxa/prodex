@@ -2,6 +2,12 @@ use super::{
     MojoError, RICH_ABI_VERSION, RichStringView, ensure_rich_abi, mojo_mut_pointer_address,
     mojo_pointer_address,
 };
+use crate::json_scan::output::JsonOutput;
+
+#[path = "anthropic_request/raw.rs"]
+mod raw;
+#[path = "anthropic_request/web_search.rs"]
+mod web_search;
 
 const ANTHROPIC_REQUEST_KERNEL_MAX_BYTES: usize = 4 * 1024 * 1024;
 
@@ -111,6 +117,38 @@ impl<'a> AnthropicRequestKernelInput<'a> {
             tool_use_id: None,
         }
     }
+
+    fn fragments_without_tool_input(self) -> impl Iterator<Item = &'a str> {
+        [
+            self.index,
+            self.model,
+            self.system,
+            self.messages,
+            self.max_tokens,
+            self.temperature,
+            self.top_p,
+            self.stop_sequences,
+            self.tools,
+            self.tool_choice,
+            self.role,
+            self.blocks,
+            self.id,
+            self.name,
+            self.namespace,
+            self.content,
+            self.arguments,
+            self.delta,
+            self.error,
+            self.queries,
+            self.allowed_domains,
+            self.blocked_domains,
+            self.user_location,
+            self.max_uses,
+            self.tool_use_id,
+        ]
+        .into_iter()
+        .flatten()
+    }
 }
 
 #[repr(C)]
@@ -165,51 +203,51 @@ fn kernel_view(value: Option<&str>) -> RichStringView {
     value.map(super::view).unwrap_or_default()
 }
 
-fn input_bytes(input: &AnthropicRequestKernelInput<'_>) -> Result<usize, MojoError> {
-    [
-        input.index,
-        input.model,
-        input.system,
-        input.messages,
-        input.max_tokens,
-        input.temperature,
-        input.top_p,
-        input.stop_sequences,
-        input.tools,
-        input.tool_choice,
-        input.role,
-        input.blocks,
-        input.id,
-        input.name,
-        input.namespace,
-        input.input,
-        input.content,
-        input.arguments,
-        input.delta,
-        input.error,
-        input.queries,
-        input.allowed_domains,
-        input.blocked_domains,
-        input.user_location,
-        input.max_uses,
-        input.tool_use_id,
-    ]
-    .into_iter()
-    .flatten()
-    .try_fold(0_usize, |total, value| {
-        total
-            .checked_add(value.len())
-            .ok_or(MojoError::InvalidInput)
-    })
+type NativeWriter = fn(&mut JsonOutput, AnthropicRequestKernelInput<'_>) -> Result<(), MojoError>;
+
+fn write_tool_use(
+    output: &mut JsonOutput,
+    input: AnthropicRequestKernelInput<'_>,
+) -> Result<(), MojoError> {
+    let (Some(id), Some(name), Some(arguments)) = (input.id, input.name, input.arguments) else {
+        return Err(MojoError::InvalidInput);
+    };
+    if id.is_empty() || name.is_empty() || arguments.is_empty() {
+        return Err(MojoError::InvalidInput);
+    }
+    output.append(br#"{"type":"function_call","call_id":"#)?;
+    output.append(id.as_bytes())?;
+    output.append(br#","name":"#)?;
+    output.append(name.as_bytes())?;
+    output.append(br#","arguments":"#)?;
+    output.append(arguments.as_bytes())?;
+    if let Some(namespace) = input.namespace.filter(|namespace| !namespace.is_empty()) {
+        output.append(br#","namespace":"#)?;
+        output.append(namespace.as_bytes())?;
+    }
+    output.append(b"}")
 }
 
-/// Runs one bounded Anthropic request, response, message, tool, web-search, or
-/// stream JSON writer in compiled Mojo.
+/// Runs one bounded Anthropic request, response, message, tool, web-search, or stream JSON writer.
 pub fn anthropic_request_kernel(
     input: AnthropicRequestKernelInput<'_>,
 ) -> Result<Vec<u8>, MojoError> {
-    ensure_rich_abi()?;
-    let input_bytes = input_bytes(&input)?;
+    use AnthropicRequestKernelOperation::{ToolUseItem, WebSearchCall, WebSearchResult};
+
+    let native: Option<NativeWriter> = match input.operation {
+        WebSearchCall => Some(web_search::write_call),
+        WebSearchResult => Some(web_search::write_result),
+        ToolUseItem => Some(write_tool_use),
+        _ => None,
+    };
+    if native.is_none() {
+        ensure_rich_abi()?;
+    }
+    let input_bytes = input
+        .fragments_without_tool_input()
+        .chain(input.input)
+        .try_fold(0_usize, |total, value| total.checked_add(value.len()))
+        .ok_or(MojoError::InvalidInput)?;
     if input_bytes > ANTHROPIC_REQUEST_KERNEL_MAX_BYTES {
         return Err(MojoError::InvalidInput);
     }
@@ -217,6 +255,18 @@ pub fn anthropic_request_kernel(
         .checked_mul(6)
         .and_then(|value| value.checked_add(4096))
         .ok_or(MojoError::InvalidInput)?;
+    if let Some(write) = native {
+        let partial_tool_input = input.operation == WebSearchCall && input.stream;
+        if !(-1..=7).contains(&input.choice_kind)
+            || !input.fragments_without_tool_input().all(raw::valid)
+            || (!partial_tool_input && !input.input.is_none_or(raw::valid))
+        {
+            return Err(super::status_error(super::RICH_STATUS_UTF8, 9, 1, 0, 0));
+        }
+        let mut output = JsonOutput::new(capacity);
+        let result = write(&mut output, input);
+        return output.finish(result);
+    }
     let ffi_input = AnthropicRequestKernelFfiInput {
         operation: input.operation as i64,
         stream: i64::from(input.stream),

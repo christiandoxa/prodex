@@ -3,6 +3,7 @@
 use prodex_mojo_core::rich::{
     AnthropicRequestKernelInput, AnthropicRequestKernelOperation, anthropic_request_kernel,
 };
+use prodex_mojo_core::{MojoError, MojoIssue};
 
 fn run(input: AnthropicRequestKernelInput<'_>) -> String {
     String::from_utf8(anthropic_request_kernel(input).expect("Anthropic kernel"))
@@ -39,7 +40,7 @@ fn web_search_result_updates_only_the_last_matching_call() {
 }
 
 #[test]
-fn web_search_call_accepts_incomplete_stream_input_without_recomputing_in_rust() {
+fn web_search_call_accepts_incomplete_stream_input() {
     let id = r#""srv_1""#;
     let input_json = r#"{"query":"unfinished""#;
     let sources = "[]";
@@ -72,6 +73,58 @@ fn web_search_call_stream_preserves_query_array_values() {
     assert_eq!(
         run(input),
         r#"{"type":"web_search_call","id":"srv_1","status":"in_progress","action":{"type":"search","queries":["query",7,{"kind":"legacy"}],"sources":[]}}"#
+    );
+}
+
+#[test]
+fn web_search_preserves_raw_keys_and_partial_stream_members() {
+    let mut input =
+        AnthropicRequestKernelInput::new(AnthropicRequestKernelOperation::WebSearchCall);
+    input.id = Some(r#""search_1""#);
+    input.stream = true;
+    input.input = Some(r#"{"qu\u0065ry":"escaped key","query":"first 🦀" unfinished}"#);
+    assert_eq!(
+        run(input),
+        r#"{"type":"web_search_call","id":"search_1","status":"completed","action":{"type":"search","queries":["first 🦀"],"sources":[]}}"#
+    );
+
+    input.stream = false;
+    input.input = None;
+    input.content =
+        Some(r#"{"input":{"query":false,"query":"later","queries":["one",7,"t\u0077o"]}}"#);
+    assert_eq!(
+        run(input),
+        r#"{"type":"web_search_call","id":"search_1","status":"completed","action":{"type":"search","queries":["one","t\u0077o"],"sources":[]}}"#
+    );
+}
+
+#[test]
+fn tool_use_item_retains_fragment_bytes_and_anthropic_depth_limit() {
+    let mut input = AnthropicRequestKernelInput::new(AnthropicRequestKernelOperation::ToolUseItem);
+    input.id = Some(r#""call_1""#);
+    input.name = Some(r#""run\u002dtool""#);
+    input.namespace = Some(r#""group""#);
+    input.arguments = Some(r#" { "body": ["🦀", null] }"#);
+    let accepted = format!("{}0{}", "[".repeat(128), "]".repeat(128));
+    input.messages = Some(&accepted);
+    assert_eq!(
+        run(input),
+        r#"{"type":"function_call","call_id":"call_1","name":"run\u002dtool","arguments": { "body": ["🦀", null] },"namespace":"group"}"#
+    );
+
+    let rejected = format!("{}0{}", "[".repeat(129), "]".repeat(129));
+    input.messages = Some(&rejected);
+    assert_eq!(
+        anthropic_request_kernel(input),
+        Err(MojoError::Structured(MojoIssue {
+            domain: 9,
+            kind: 1,
+            field: 0,
+            object_index: -1,
+            byte_offset: 0,
+            byte_length: 0,
+            expected: 0,
+        }))
     );
 }
 

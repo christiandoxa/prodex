@@ -389,7 +389,7 @@ fn web_search_sources_filter_malformed_entries_at_provider_boundary() {
 }
 
 #[test]
-fn web_search_stream_item_uses_mojo_in_every_feature_mode() {
+fn web_search_stream_item_reports_in_progress_with_query() {
     assert_eq!(
         super::anthropic_web_search_stream_item(
             "srv_1",
