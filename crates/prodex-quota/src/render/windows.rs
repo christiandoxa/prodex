@@ -303,69 +303,70 @@ pub fn collect_blocked_limits(
     usage: &UsageResponse,
     include_code_review: bool,
 ) -> Vec<BlockedLimit> {
-    use prodex_mojo_core::quota::{
-        QuotaBlockedWindowInput, QuotaBlockedWindowKind, quota_blocked_windows_json,
-    };
-    let mut windows = Vec::new();
-    if let Some(main) = usage.rate_limit.as_ref() {
-        for label in ["5h", "weekly"] {
-            if let Some(window) = find_main_window(main, label) {
-                windows.push((QuotaBlockedWindowKind::Main, [None; 3], window));
+    let mut blocked = Vec::new();
+    if !openai_quota_has_ready_runtime_limit(usage) {
+        if let Some(main) = usage.rate_limit.as_ref() {
+            for label in ["5h", "weekly"] {
+                let Some(window) = find_main_window(main, label) else {
+                    continue;
+                };
+                match window.used_percent {
+                    None => blocked.push(BlockedLimit {
+                        message: format!("{label} quota unknown"),
+                    }),
+                    Some(used) if used >= 100 => blocked.push(exhausted_window(window, "")),
+                    Some(_) => {}
+                }
             }
+        } else {
+            blocked.extend(
+                ["5h quota unavailable", "weekly quota unavailable"].map(|message| BlockedLimit {
+                    message: message.to_owned(),
+                }),
+            );
+        }
+        for additional in &usage.additional_rate_limits {
+            let label = additional
+                .limit_name
+                .as_deref()
+                .or(additional.metered_feature.as_deref())
+                .or(additional.limit_id.as_deref())
+                .unwrap_or_default();
+            blocked.extend(exhausted_pair(&additional.rate_limit, label));
+        }
+        if blocked.is_empty() {
+            blocked.push(BlockedLimit {
+                message: "quota unavailable".to_owned(),
+            });
         }
     }
-    for additional in &usage.additional_rate_limits {
-        let names = [
-            additional.limit_name.as_deref(),
-            additional.metered_feature.as_deref(),
-            additional.limit_id.as_deref(),
-        ];
-        for window in [
-            additional.rate_limit.primary_window.as_ref(),
-            additional.rate_limit.secondary_window.as_ref(),
-        ]
+    if include_code_review && let Some(pair) = usage.code_review_rate_limit.as_ref() {
+        blocked.extend(exhausted_pair(pair, "code-review"));
+    }
+    blocked
+}
+
+fn exhausted_pair<'a>(
+    pair: &'a WindowPair,
+    label: &'a str,
+) -> impl Iterator<Item = BlockedLimit> + 'a {
+    [pair.primary_window.as_ref(), pair.secondary_window.as_ref()]
         .into_iter()
         .flatten()
-        {
-            windows.push((QuotaBlockedWindowKind::Additional, names, window));
-        }
+        .filter(|window| window.used_percent.is_some_and(|used| used >= 100))
+        .map(move |window| exhausted_window(window, label))
+}
+
+fn exhausted_window(window: &UsageWindow, name: &str) -> BlockedLimit {
+    let label = window_label(window.limit_window_seconds);
+    let reset = format_reset_time(window.reset_at);
+    BlockedLimit {
+        message: if name.is_empty() {
+            format!("{label} exhausted until {reset}")
+        } else {
+            format!("{name} {label} exhausted until {reset}")
+        },
     }
-    for window in usage
-        .code_review_rate_limit
-        .iter()
-        .flat_map(|pair| [pair.primary_window.as_ref(), pair.secondary_window.as_ref()])
-        .flatten()
-    {
-        windows.push((QuotaBlockedWindowKind::CodeReview, [None; 3], window));
-    }
-    let resets = windows
-        .iter()
-        .map(|(_, _, window)| format_reset_time(window.reset_at))
-        .collect::<Vec<_>>();
-    let inputs = windows
-        .iter()
-        .zip(&resets)
-        .map(|((kind, names, window), reset)| QuotaBlockedWindowInput {
-            kind: *kind,
-            used_percent: window.used_percent,
-            seconds: window.limit_window_seconds,
-            names: *names,
-            reset,
-        })
-        .collect::<Vec<_>>();
-    let json = quota_blocked_windows_json(
-        openai_quota_has_ready_runtime_limit(usage),
-        usage.rate_limit.is_some(),
-        include_code_review,
-        &inputs,
-    )
-    .expect("Mojo quota blocked-window renderer failed");
-    let messages: Vec<String> = serde_json::from_str(&json)
-        .expect("Mojo quota blocked-window renderer returned invalid JSON");
-    messages
-        .into_iter()
-        .map(|message| BlockedLimit { message })
-        .collect()
 }
 
 pub fn find_main_window<'a>(main: &'a WindowPair, expected_label: &str) -> Option<&'a UsageWindow> {

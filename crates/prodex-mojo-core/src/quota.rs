@@ -9,12 +9,10 @@ pub use gemini_numeric::{
     GeminiBucketTextInput, gemini_bucket_numeric_batch, gemini_bucket_text_numeric_batch,
 };
 mod auth_policy;
-mod blocked;
 pub use auth_policy::{
     quota_auth_filter_matches, quota_auth_filter_parse, quota_auth_needs_proactive_refresh,
     quota_auth_summary_kind, quota_usage_auth_kind,
 };
-pub use blocked::{QuotaBlockedWindowInput, QuotaBlockedWindowKind, quota_blocked_windows_json};
 mod panel_text;
 pub use panel_text::quota_panel_first_line;
 mod model_capacity;
