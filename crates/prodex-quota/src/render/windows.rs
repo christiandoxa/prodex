@@ -1,5 +1,4 @@
 use super::*;
-use prodex_mojo_core::rich::ascii_casefold_find;
 
 pub fn required_main_window_snapshot(
     usage: &UsageResponse,
@@ -137,16 +136,13 @@ pub fn quota_reset_at_from_message(message: &str) -> Option<i64> {
         return Some(reset_at);
     }
 
-    let marker =
-        ascii_casefold_find(message, "try again at ").expect("Mojo retry marker search failed")?;
-    let candidate = message
-        .get(marker + "try again at ".len()..)?
+    const MARKER: &str = "try again at ";
+    let marker = find_ascii_case_insensitive(message, MARKER)?;
+    let candidate = message[marker + MARKER.len()..]
         .trim()
         .trim_end_matches('.');
-    let parsed = prodex_mojo_core::quota::quota_retry_time_candidate(candidate)
-        .expect("Mojo quota retry-time text parser returned invalid output")?;
-    match parsed {
-        prodex_mojo_core::quota::QuotaRetryTimeCandidate::LocalClock(clock) => {
+    match quota_retry_time_candidate(candidate)? {
+        QuotaRetryTimeCandidate::LocalClock(clock) => {
             let time = chrono::NaiveTime::parse_from_str(&clock, "%I:%M %p").ok()?;
             let now = Local::now();
             let mut naive = now.date_naive().and_time(time);
@@ -163,7 +159,7 @@ pub fn quota_reset_at_from_message(message: &str) -> Option<i64> {
             }
             Some(parsed.timestamp())
         }
-        prodex_mojo_core::quota::QuotaRetryTimeCandidate::LocalDateTime(normalized) => {
+        QuotaRetryTimeCandidate::LocalDateTime(normalized) => {
             let naive =
                 chrono::NaiveDateTime::parse_from_str(&normalized, "%b %d, %Y %I:%M %p").ok()?;
             Local
@@ -173,6 +169,39 @@ pub fn quota_reset_at_from_message(message: &str) -> Option<i64> {
                 .map(|datetime| datetime.timestamp())
         }
     }
+}
+
+enum QuotaRetryTimeCandidate {
+    LocalClock(String),
+    LocalDateTime(String),
+}
+
+fn quota_retry_time_candidate(candidate: &str) -> Option<QuotaRetryTimeCandidate> {
+    if candidate.len() > 8192 {
+        return None;
+    }
+    let mut tokens = candidate
+        .split([' ', '\t', '\r', '\n'])
+        .filter(|token| !token.is_empty());
+    let first = tokens.next()?;
+    let second = tokens.next()?;
+    if first.contains(':') {
+        let clock = format!("{first} {second}");
+        return (clock.len() <= 1024).then_some(QuotaRetryTimeCandidate::LocalClock(clock));
+    }
+
+    let day_end = second
+        .find(|ch: char| !ch.is_ascii_digit())
+        .unwrap_or(second.len());
+    if day_end == 0 {
+        return None;
+    }
+    let day = &second[..day_end];
+    let year = tokens.next()?;
+    let time = tokens.next()?;
+    let period = tokens.next()?;
+    let timestamp = format!("{first} {day}, {year} {time} {period}");
+    (timestamp.len() <= 1024).then_some(QuotaRetryTimeCandidate::LocalDateTime(timestamp))
 }
 
 fn quota_reset_at_from_json_message(message: &str) -> Option<i64> {
@@ -427,10 +456,14 @@ pub fn format_blocked_quota_status(blocked: &[BlockedLimit]) -> String {
 }
 
 fn contains_ascii_case_insensitive(value: &str, needle: &str) -> bool {
+    find_ascii_case_insensitive(value, needle).is_some()
+}
+
+fn find_ascii_case_insensitive(value: &str, needle: &str) -> Option<usize> {
     value
         .as_bytes()
         .windows(needle.len())
-        .any(|part| part.eq_ignore_ascii_case(needle.as_bytes()))
+        .position(|part| part.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
 pub fn quota_error_auth_failure(error: &str, include_token_invalidated: bool) -> bool {

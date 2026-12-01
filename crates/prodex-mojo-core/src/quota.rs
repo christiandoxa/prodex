@@ -33,13 +33,11 @@ pub use reset_credits::{
 mod window_duration;
 pub use window_duration::quota_window_duration_seconds;
 mod report_sort;
-mod retry_time;
 pub use report_sort::{
     QuotaReportPagePlan, QuotaReportSortBatchInput, QuotaReportSortProjection,
     quota_report_compare, quota_report_page_plan, quota_report_sort_batch,
     quota_report_sort_projection,
 };
-pub use retry_time::{QuotaRetryTimeCandidate, quota_retry_time_candidate};
 mod usage_response;
 pub use usage_response::{
     QuotaIndexedRateLimitInput, QuotaIndexedRateLimitPlan, QuotaUsageAdmissionAliases,

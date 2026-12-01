@@ -108,3 +108,11 @@ fn human_retry_clock_is_future_local_time_without_changing_model_or_session() {
         assert_eq!(quota_reset_at_from_message(malformed), None, "{malformed}");
     }
 }
+
+#[test]
+fn oversized_retry_time_text_is_ignored() {
+    let oversized_clock = format!("Try again at {}:00 PM.", "1".repeat(1_024));
+    let oversized_date = format!("Try again at Mar 24th, {} 2:04 AM.", "1".repeat(1_024));
+    assert_eq!(quota_reset_at_from_message(&oversized_clock), None);
+    assert_eq!(quota_reset_at_from_message(&oversized_date), None);
+}
