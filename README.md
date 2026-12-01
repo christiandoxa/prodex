@@ -22,7 +22,6 @@ Manage multiple Codex accounts, rotate eligible profiles as quota runs out, and 
 - [Commands](#commands)
 - [Modes](#modes)
 - [Sub-agents](docs/sub-agents.md)
-- [Harness modes](#harness-modes)
 - [Profiles](#profiles)
 - [Local model support](#local-model-support)
 - [Utilities and diagnostics](#utilities-and-diagnostics)
@@ -973,50 +972,6 @@ The standard Presidio Analyzer image is English-only. Indonesian detection requi
 
 </details>
 
-## Harness modes
-
-A harness mode is model-facing request policy for a local provider bridge. Native remains the default.
-
-<details>
-<summary>Harness modes, examples, and evaluated-policy boundaries</summary>
-
-Prodex supports `native`, `minimal`, and the explicit evaluation-backed `evaluated` mode. Omitting `--harness` selects `native`, so existing launches remain unchanged.
-
-```bash
-prodex s --provider anthropic --harness native
-prodex s --provider anthropic --model claude-sonnet-4-6 --harness evaluated
-prodex s deepseek --harness minimal
-prodex s gemini --model gemini-3.1-pro-preview --harness evaluated
-prodex super --url http://127.0.0.1:8131 --harness minimal
-prodex gateway --provider gemini --harness native
-```
-
-<details>
-<summary>Exact mode behavior and Evaluated policy boundaries</summary>
-
-Native preserves existing request bytes, headers, responses, and streams. Minimal only prepends a
-versioned Prodex instruction to eligible canonical `/v1/responses` inference requests. Evaluated
-matches the already-selected provider/model against a versioned catalog; it never chooses or
-reroutes a provider/model, and unknown pairs are no-ops at the harness layer.
-
-Current Evaluated policies translate supported Anthropic Responses traffic through native
-`/v1/messages` and reversibly map Gemini's canonical `exec_command` tool to
-`run_shell_command`, restoring the canonical name in typed buffered and SSE tool calls. Ambiguous
-tool aliases and unsupported/lossy Anthropic shapes fail closed instead of silently changing
-semantics.
-
-The harness is fixed for the bridge or gateway lifetime. It does not change account affinity,
-pre-commit rotation, retries, approvals, tools, or streaming commit semantics. Harness selection
-never creates a second agent runtime: Codex still owns its agent loop, tools, sandbox, approvals,
-skills, hooks, reconnect behavior, and TUI.
-
-</details>
-
-See [docs/harness-modes.md](./docs/harness-modes.md) for exact scope, diagnostics, evaluation
-catalog behavior, and non-goals.
-
-</details>
-
 ## Profiles
 
 <details>
@@ -1245,7 +1200,6 @@ Contributor testing guidance lives in [docs/testing.md](./docs/testing.md), incl
 - [docs/state-model.md](./docs/state-model.md) — state ownership and persistence model
 - [docs/runtime-policy.md](./docs/runtime-policy.md) — runtime policy keys, environment overrides, and runtime log path resolution
 - [docs/deployment.md](./docs/deployment.md) — current CLI container notes and retained legacy deployment reference
-- [docs/harness-modes.md](./docs/harness-modes.md) — Harness Mode semantics, evaluated policies, scope, and diagnostics
 - [docs/sub-agents.md](./docs/sub-agents.md) — Super sub-agent CLI, child command, and isolation contract
 - [docs/testing.md](./docs/testing.md) — contributor testing guidance
 

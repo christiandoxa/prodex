@@ -17,7 +17,6 @@ not retained here; Git history is the record for obsolete material.
 | [Optional tools](optional-tools.md) | Discovery, validation, and activation |
 | [Smart Context](smart-context.md) | Safety, migration, and runtime verification |
 | [Provider conformance](provider-conformance.md) | Adapter contract |
-| [Harness modes](harness-modes.md) | Model-facing request policy |
 | [Super sub-agents](sub-agents.md) | Staged CLI contract, session boundaries, and local-process design |
 
 ## Security, Operations, and Release

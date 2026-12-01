@@ -101,6 +101,15 @@ Primary pin sources:
 
 ## Required gates
 
+The `tiny_http` transport patch keeps the upstream 0.12.0 archive provenance,
+licenses, and file digests in `vendor/tiny_http/PRODEX-PATCH.json`.
+`node scripts/ci/tiny-http-patch-guard.mjs` checks the exact vendored bytes and
+the Cargo patch selection. Descriptor-pressure tests use separate Linux
+processes limited to 96 descriptors. Each releases the pressure and checks
+that the original queued request and a second request succeed on the same
+address. The original failure and recovery evidence is recorded in the
+[0.438.0 release notes](release-notes/0.438.0.md#local-proxy-recovery-under-descriptor-pressure).
+
 The `rust-quality`, `kics`, and `supply-chain` jobs run in parallel. The first
 two run for every commit. `rust-quality`
 generates the production-only Clippy JSON report, enforces zero Clippy warnings
