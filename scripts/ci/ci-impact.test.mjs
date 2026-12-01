@@ -100,10 +100,8 @@ test("classifies docs and npm release tooling as lightweight", () => {
   assert.deepEqual(result.unknownPaths, []);
 });
 
-test("classifies PostgreSQL proof, backup, and impact classifier paths as heavy", () => {
+test("classifies PostgreSQL image proof and impact classifier paths as heavy", () => {
   const paths = [
-    "scripts/ci/backup-restore-drill.mjs",
-    "scripts/ci/backup-restore-drill.test.mjs",
     "scripts/ci/ci-impact.mjs",
     "scripts/ci/ci-impact.test.mjs",
     "scripts/ci/storage-postgres-proof.mjs",

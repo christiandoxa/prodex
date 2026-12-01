@@ -154,8 +154,6 @@
         "install.ps1",
         "install.sh",
         "scripts/install.test.mjs",
-        "scripts/ci/backup-restore-drill.mjs",
-        "scripts/ci/backup-restore-drill.test.mjs",
         "scripts/ci/ci-impact.mjs",
         "scripts/ci/ci-impact.test.mjs",
         "scripts/ci/main-internal-core-shard.mjs",

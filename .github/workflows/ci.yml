@@ -506,11 +506,10 @@ jobs:
       - name: Validate the fuzz dependency lock
         run: cargo metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 >/dev/null
 
-      - name: Build all fuzz targets
-        run: cargo +nightly-2026-07-11 fuzz build --fuzz-dir fuzz
-
-      - name: Run bounded fuzz smoke
-        run: node scripts/ci/fuzz-smoke.mjs
+      - name: Build and run bounded fuzz smoke
+        run: >-
+          cargo +nightly-2026-07-11 fuzz run profile_export_envelope --fuzz-dir fuzz --
+          -max_total_time=10 -timeout=5 -rss_limit_mb=2048
 
   docs-lint:
     runs-on: ubuntu-latest

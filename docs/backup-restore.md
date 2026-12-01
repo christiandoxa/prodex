@@ -157,7 +157,9 @@ Drill acceptance:
 
 ### Automated PostgreSQL drill
 
-The former CI recovery gate used this command with its gateway migrator.
+The former CI recovery gate used this command with its gateway migrator. Git
+revision `9ab6de2469770994c4b9a62653a49042cb227656` contains both programs and
+the schema used by the drill.
 
 ```bash
 PRODEX_BACKUP_DRILL_MAX_RECOVERY_POINT_AGE_SECONDS=60 \

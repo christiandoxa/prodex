@@ -15,8 +15,8 @@ Docker updates weekly.
 
 The standalone fuzz workspace uses `cargo-fuzz` 0.13.2 and
 `nightly-2026-07-11`. This dated nightly is only for libFuzzer/AddressSanitizer;
-the product MSRV is independent. CI validates `fuzz/Cargo.lock`, builds the
-`profile_export_envelope` target, and runs `node scripts/ci/fuzz-smoke.mjs`.
+the product MSRV is independent. CI validates `fuzz/Cargo.lock` and lets
+`cargo fuzz run` build and run the bounded `profile_export_envelope` smoke test.
 The harness caps each input at 1 MiB and exercises bounded parsing of export
 envelopes, profiles, nested secrets, and secret files.
 
@@ -268,8 +268,8 @@ docker run --rm \
   --minimal-ui --no-progress
 cargo deny check advisories bans licenses sources
 cargo machete --with-metadata
-cargo +nightly-2026-07-11 fuzz build --fuzz-dir fuzz
-node scripts/ci/fuzz-smoke.mjs
+cargo +nightly-2026-07-11 fuzz run profile_export_envelope --fuzz-dir fuzz -- \
+  -max_total_time=10 -timeout=5 -rss_limit_mb=2048
 ```
 
 The secret boundary guard scans production Rust/CLI sources and documentation
