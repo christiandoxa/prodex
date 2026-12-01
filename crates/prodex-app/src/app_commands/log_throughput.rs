@@ -2,15 +2,17 @@ pub(crate) use super::log_throughput_state::{OutputThroughput, OutputThroughputD
 #[cfg(test)]
 use crate::reports::InfoTokenUsageEvent;
 pub(super) fn format_output_tokens_per_second(rate: Option<f64>) -> String {
-    let Some(plan) = prodex_mojo_core::log_throughput_policy::rate_display_plan(rate)
-        .expect("Mojo log-throughput display policy returned invalid output")
-    else {
+    let Some(rate) = rate.filter(|rate| rate.is_finite() && *rate > 0.0) else {
         return "— t/s".to_string();
     };
-    match plan.decimal_places {
-        0 => format!("{:.0} t/s", plan.display_rate),
-        1 => format!("{:.1} t/s", plan.display_rate),
-        _ => unreachable!("Mojo log-throughput display policy returned invalid precision"),
+    if rate >= 100.0 {
+        return format!("{rate:.0} t/s");
+    }
+    let tenths = (rate * 10.0 + 0.5) as u16;
+    let whole = tenths / 10;
+    match tenths % 10 {
+        0 => format!("{whole} t/s"),
+        fraction => format!("{whole}.{fraction} t/s"),
     }
 }
 
@@ -137,13 +139,31 @@ mod tests {
 
         assert!(active_rate(&mut throughput, now).is_none());
         assert_eq!(display_rate(&mut throughput, Instant::now()), Some(100.0));
-        for rate in [f64::NAN, f64::INFINITY, 0.0, -1.0] {
-            assert_eq!(format_output_tokens_per_second(Some(rate)), "— t/s");
+    }
+
+    #[test]
+    fn throughput_text_preserves_rounding_thresholds_and_invalid_values() {
+        for rate in [
+            None,
+            Some(f64::NAN),
+            Some(f64::INFINITY),
+            Some(0.0),
+            Some(-1.0),
+        ] {
+            assert_eq!(format_output_tokens_per_second(rate), "— t/s");
         }
-        assert_eq!(format_output_tokens_per_second(Some(0.7)), "0.7 t/s");
-        assert_eq!(format_output_tokens_per_second(Some(0.01)), "0 t/s");
-        assert_eq!(format_output_tokens_per_second(Some(99.95)), "100 t/s");
-        assert_eq!(format_output_tokens_per_second(Some(100.6)), "101 t/s");
+        for (rate, expected) in [
+            (0.01, "0 t/s"),
+            (0.74, "0.7 t/s"),
+            (0.75, "0.8 t/s"),
+            (10.04, "10 t/s"),
+            (99.94, "99.9 t/s"),
+            (99.95, "100 t/s"),
+            (100.5, "100 t/s"),
+            (100.6, "101 t/s"),
+        ] {
+            assert_eq!(format_output_tokens_per_second(Some(rate)), expected);
+        }
     }
 
     #[test]
