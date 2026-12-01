@@ -1,4 +1,4 @@
-use super::super::gemini_request_json::{JsonOutput, member};
+use super::super::gemini_request_json::{JsonOutput, member, string_body, write_sanitized_schema};
 use super::GeminiBridgeRequestKernelInput;
 use crate::MojoError::{self, InvalidInput};
 use crate::gemini_thinking::{ThinkingSetting, setting};
@@ -35,15 +35,7 @@ fn write_config(
 ) -> Result<()> {
     output.append(b"{")?;
     let start = output.position();
-    for (name, field) in [
-        (b"temperature".as_slice(), b"\"temperature\":".as_slice()),
-        (b"top_p".as_slice(), b"\"topP\":".as_slice()),
-        (b"max_tokens".as_slice(), b"\"maxOutputTokens\":".as_slice()),
-    ] {
-        if let Some(value) = member(chat, name) {
-            raw_field(output, start, field, value)?;
-        }
-    }
+    write_chat_fields(output, start, chat)?;
     if original.starts_with(b"{") {
         write_original_fields(output, start, original)?;
         write_text_format(output, start, original)?;
@@ -52,9 +44,43 @@ fn write_config(
     output.append(b"}")
 }
 
-fn raw_field(output: &mut JsonOutput, start: usize, field: &[u8], value: &[u8]) -> Result<()> {
-    output.field(start, field)?;
-    output.append(value)
+pub(super) fn write_translator(
+    output: &mut JsonOutput,
+    original: &[u8],
+    model: &[u8],
+) -> Result<()> {
+    output.append(b"{")?;
+    let start = output.position();
+    write_chat_fields(output, start, original)?;
+    write_original_fields(output, start, original)?;
+    let response_format = member(original, b"response_format");
+    let legacy_type = response_format.and_then(|format| member(format, b"type"));
+    if legacy_type == Some(b"\"json_schema\"") {
+        output.field(start, b"\"responseMimeType\":\"application/json\"")?;
+        if let Some(schema) = response_format.and_then(|format| member(format, b"schema")) {
+            output.field(start, b"\"responseJsonSchema\":")?;
+            write_sanitized_schema(output, schema, 0)?;
+        }
+    } else if !write_text_format(output, start, original)?
+        && legacy_type == Some(b"\"json_object\"")
+    {
+        output.field(start, b"\"responseMimeType\":\"application/json\"")?;
+    }
+    write_thinking(output, start, original, model, None)?;
+    output.append(b"}")
+}
+
+fn write_chat_fields(output: &mut JsonOutput, start: usize, chat: &[u8]) -> Result<()> {
+    for (name, field) in [
+        (b"temperature".as_slice(), b"\"temperature\":".as_slice()),
+        (b"top_p".as_slice(), b"\"topP\":".as_slice()),
+        (b"max_tokens".as_slice(), b"\"maxOutputTokens\":".as_slice()),
+    ] {
+        if let Some(value) = member(chat, name) {
+            output.raw_field(start, field, value)?;
+        }
+    }
+    Ok(())
 }
 
 fn non_null(value: Option<&[u8]>) -> Option<&[u8]> {
@@ -116,7 +142,7 @@ fn write_original_fields(output: &mut JsonOutput, start: usize, original: &[u8])
         let value = non_null(member(original, canonical))
             .or_else(|| alias.and_then(|alias| non_null(member(original, alias))));
         if let Some(value) = value {
-            raw_field(output, start, field, value)?;
+            output.raw_field(start, field, value)?;
         }
     }
     if member(original, b"candidateCount").or_else(|| member(original, b"candidate_count"))
@@ -128,34 +154,30 @@ fn write_original_fields(output: &mut JsonOutput, start: usize, original: &[u8])
         .or_else(|| member(original, b"stop_sequences"))
         .or_else(|| member(original, b"stopSequences"));
     if let Some(stop) = non_null(stop) {
-        raw_field(output, start, b"\"stopSequences\":", stop)?;
+        output.raw_field(start, b"\"stopSequences\":", stop)?;
     }
     Ok(())
 }
 
-fn write_text_format(output: &mut JsonOutput, start: usize, original: &[u8]) -> Result<()> {
+fn write_text_format(output: &mut JsonOutput, start: usize, original: &[u8]) -> Result<bool> {
     let Some(format) = member(original, b"text").and_then(|text| member(text, b"format")) else {
-        return Ok(());
+        return Ok(false);
     };
     match member(format, b"type") {
         Some(b"\"json_object\"") => {
-            output.field(start, b"\"responseMimeType\":\"application/json\"")
+            output.field(start, b"\"responseMimeType\":\"application/json\"")?;
         }
         Some(b"\"json_schema\"") => {
             output.field(start, b"\"responseMimeType\":\"application/json\"")?;
             if let Some(schema) =
                 member(format, b"schema").or_else(|| member(format, b"json_schema"))
             {
-                raw_field(output, start, b"\"responseJsonSchema\":", schema)?;
+                output.raw_field(start, b"\"responseJsonSchema\":", schema)?;
             }
-            Ok(())
         }
-        _ => Ok(()),
+        _ => return Ok(false),
     }
-}
-
-fn quote_contents(quoted: &[u8]) -> Option<&[u8]> {
-    quoted.strip_prefix(b"\"")?.strip_suffix(b"\"")
+    Ok(true)
 }
 
 fn write_thinking(
@@ -167,8 +189,8 @@ fn write_thinking(
 ) -> Result<()> {
     let effort = member(original, b"reasoning")
         .and_then(|reasoning| member(reasoning, b"effort"))
-        .and_then(quote_contents);
-    match setting(quote_contents(model).unwrap_or_default(), effort) {
+        .and_then(string_body);
+    match setting(string_body(model).unwrap_or_default(), effort) {
         ThinkingSetting::Disabled => output.field(
             start,
             b"\"thinkingConfig\":{\"includeThoughts\":false,\"thinkingBudget\":0}",

@@ -16,7 +16,6 @@ comptime GEMINI_REQUEST_CONTENT_STATUS_ABI_MISMATCH: Int64 = 3
 comptime GEMINI_REQUEST_CONTENT_MAX_BYTES: Int64 = 4_194_304
 comptime GEMINI_REQUEST_CONTENT_MAX_DEPTH: Int64 = 256
 
-comptime GEMINI_REQUEST_CONTENT_SANITIZE_SCHEMA: Int64 = 1
 comptime GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST: Int64 = 11
 
 
@@ -892,21 +891,11 @@ def gemini_request_content_write_operation(
     writer: Pointer[mut=True, GeminiRequestContentWriter, _],
     input: GeminiRequestContentInput,
 ) -> Bool:
-    var primary = input.primary.copy()
-    if input.operation == GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST:
-        return gemini_request_content_write_system_instruction_from_request(primary, writer)
-    if input.operation == GEMINI_REQUEST_CONTENT_SANITIZE_SCHEMA:
-        var end = Int64(primary.len)
-        var value_end = gemini_request_content_value_end(primary, 0, end, 0)
-        return value_end == end and gemini_request_content_write_sanitized_schema(primary, 0, end, writer, 0)
-    return False
+    return gemini_request_content_write_system_instruction_from_request(input.primary, writer)
 
 
 def gemini_request_content_input_valid(input: GeminiRequestContentInput) -> Bool:
-    if (
-        input.operation != GEMINI_REQUEST_CONTENT_SANITIZE_SCHEMA
-        and input.operation != GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST
-    ):
+    if input.operation != GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST:
         return False
     if input.primary_present < 0 or input.primary_present > 1 or input.secondary_present < 0 or input.secondary_present > 1 or input.tertiary_present < 0 or input.tertiary_present > 1 or input.quaternary_present < 0 or input.quaternary_present > 1:
         return False
@@ -967,9 +956,7 @@ comptime GEMINI_BRIDGE_REQUEST_STATUS_INVALID: Int64 = 1
 comptime GEMINI_BRIDGE_REQUEST_STATUS_CAPACITY: Int64 = 2
 comptime GEMINI_BRIDGE_REQUEST_STATUS_ABI_MISMATCH: Int64 = 3
 
-comptime GEMINI_BRIDGE_REQUEST_GENERATE_CONTENT_REQUEST: Int64 = 1
 comptime GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS: Int64 = 9
-comptime GEMINI_BRIDGE_REQUEST_RAW_TRANSLATOR: Int64 = 10
 
 @fieldwise_init
 struct GeminiBridgeRequestInput(Copyable):
@@ -998,11 +985,7 @@ def gemini_bridge_request_input_flag_valid(value: Int64) -> Bool:
 
 
 def gemini_bridge_request_input_valid(input: GeminiBridgeRequestInput) -> Bool:
-    if not (
-        input.operation == GEMINI_BRIDGE_REQUEST_GENERATE_CONTENT_REQUEST
-        or input.operation == GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS
-        or input.operation == GEMINI_BRIDGE_REQUEST_RAW_TRANSLATOR
-    ):
+    if input.operation != GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS:
         return False
     if not gemini_bridge_request_input_flag_valid(input.primary_present) or not gemini_bridge_request_input_flag_valid(input.secondary_present) or not gemini_bridge_request_input_flag_valid(input.tertiary_present) or not gemini_bridge_request_input_flag_valid(input.quaternary_present) or not gemini_bridge_request_input_flag_valid(input.quinary_present) or not gemini_bridge_request_input_flag_valid(input.senary_present) or not gemini_bridge_request_input_flag_valid(input.septenary_present) or not gemini_bridge_request_input_flag_valid(input.octonary_present):
         return False
@@ -1010,17 +993,7 @@ def gemini_bridge_request_input_valid(input: GeminiBridgeRequestInput) -> Bool:
         return False
     if input.primary_present == 0 and input.primary.len != 0 or input.secondary_present == 0 and input.secondary.len != 0 or input.tertiary_present == 0 and input.tertiary.len != 0 or input.quaternary_present == 0 and input.quaternary.len != 0 or input.quinary_present == 0 and input.quinary.len != 0 or input.senary_present == 0 and input.senary.len != 0 or input.septenary_present == 0 and input.septenary.len != 0 or input.octonary_present == 0 and input.octonary.len != 0:
         return False
-    if input.operation == GEMINI_BRIDGE_REQUEST_GENERATE_CONTENT_REQUEST and (
-        input.tertiary_present == 0 or input.senary_present == 0
-    ):
-        return False
     if input.operation == GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS and input.primary_present == 0:
-        return False
-    if input.operation == GEMINI_BRIDGE_REQUEST_RAW_TRANSLATOR and (
-        input.primary_present == 0
-        or input.tertiary_present == 0
-        or input.senary_present == 0
-    ):
         return False
     return True
 
@@ -1112,99 +1085,6 @@ def gemini_bridge_request_put_literal_field(
         return False
     first[] = False
     return gemini_request_content_put_literal(writer, value)
-
-
-def gemini_bridge_request_write_optional_original_fields(
-    original: GeminiRequestContentStringView,
-    original_bounds: Array[Int64, 2],
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-    first: Pointer[mut=True, Bool, _],
-) -> Bool:
-    if not gemini_bridge_request_is_object(original, original_bounds[0], original_bounds[1]):
-        return True
-    var safety = gemini_bridge_request_object_member(
-        original, original_bounds[0], original_bounds[1], StringSlice("safety_settings")
-    )
-    if safety[0] < 0:
-        safety = gemini_bridge_request_object_member(
-            original, original_bounds[0], original_bounds[1], StringSlice("safetySettings")
-        )
-    if safety[0] >= 0:
-        var safety_view = GeminiRequestContentStringView(
-            original.ptr + UInt64(safety[0]), UInt64(safety[1] - safety[0])
-        )
-        if not gemini_bridge_request_put_raw_field(
-            writer, first, StringSlice("\"safetySettings\":"), safety_view
-        ):
-            return False
-    var cached = gemini_bridge_request_object_member(
-        original, original_bounds[0], original_bounds[1], StringSlice("cached_content")
-    )
-    if cached[0] < 0:
-        cached = gemini_bridge_request_object_member(
-            original, original_bounds[0], original_bounds[1], StringSlice("cachedContent")
-        )
-    if cached[0] >= 0 and not gemini_bridge_request_is_null(original, cached[0], cached[1]):
-        var cached_view = GeminiRequestContentStringView(
-            original.ptr + UInt64(cached[0]), UInt64(cached[1] - cached[0])
-        )
-        if not gemini_bridge_request_put_raw_field(
-            writer, first, StringSlice("\"cachedContent\":"), cached_view
-        ):
-            return False
-    var labels = gemini_bridge_request_object_member(
-        original, original_bounds[0], original_bounds[1], StringSlice("labels")
-    )
-    if labels[0] >= 0 and not gemini_bridge_request_is_null(original, labels[0], labels[1]):
-        var labels_view = GeminiRequestContentStringView(
-            original.ptr + UInt64(labels[0]), UInt64(labels[1] - labels[0])
-        )
-        if not gemini_bridge_request_put_raw_field(
-            writer, first, StringSlice("\"labels\":"), labels_view
-        ):
-            return False
-    return True
-
-
-def gemini_bridge_request_write_content_request(
-    input: GeminiBridgeRequestInput,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-) -> Bool:
-    var original = input.primary.copy()
-    var original_bounds = gemini_bridge_request_value_bounds(original)
-    if not gemini_request_content_fragment_valid(original):
-        return False
-    if not gemini_request_content_fragment_valid(input.tertiary) or not gemini_request_content_fragment_valid(input.senary):
-        return False
-    var first = True
-    var first_ptr = Pointer(to=first)
-    if not gemini_request_content_put_byte(writer, 123):
-        return False
-    if input.secondary_present == 1 and not gemini_bridge_request_put_raw_field(
-        writer, first_ptr, StringSlice("\"systemInstruction\":"), input.secondary
-    ):
-        return False
-    if not gemini_bridge_request_put_raw_field(
-        writer, first_ptr, StringSlice("\"contents\":"), input.tertiary
-    ):
-        return False
-    if input.quaternary_present == 1 and not gemini_bridge_request_put_raw_field(
-        writer, first_ptr, StringSlice("\"tools\":"), input.quaternary
-    ):
-        return False
-    if input.quinary_present == 1 and not gemini_bridge_request_put_raw_field(
-        writer, first_ptr, StringSlice("\"toolConfig\":"), input.quinary
-    ):
-        return False
-    if not gemini_bridge_request_put_raw_field(
-        writer, first_ptr, StringSlice("\"generationConfig\":"), input.senary
-    ):
-        return False
-    if not gemini_bridge_request_write_optional_original_fields(
-        original, original_bounds, writer, first_ptr
-    ):
-        return False
-    return gemini_request_content_put_byte(writer, 125)
 
 
 def gemini_bridge_request_source_bounds(
@@ -3884,91 +3764,6 @@ def gemini_translator_write_tools_field(
 
     return gemini_request_content_put_byte(writer, 93)
 
-def gemini_bridge_request_write_raw_translator(
-    input: GeminiBridgeRequestInput,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-) -> Bool:
-    if (
-        not gemini_request_content_fragment_valid(input.primary)
-        or not gemini_request_content_fragment_valid(input.tertiary)
-        or not gemini_request_content_fragment_valid(input.senary)
-        or gemini_request_content_byte(input.senary, 0) != 34
-    ):
-        return False
-    if input.secondary_present == 1 and not gemini_request_content_fragment_valid(input.secondary):
-        return False
-    if input.quaternary_present == 1 and not gemini_request_content_fragment_valid(input.quaternary):
-        return False
-    if input.quinary_present == 1 and not gemini_request_content_fragment_valid(input.quinary):
-        return False
-
-    var root = gemini_bridge_request_value_bounds(input.primary)
-    if not gemini_bridge_request_is_object(input.primary, root[0], root[1]):
-        return False
-
-    if (
-        not gemini_request_content_put_literal(writer, StringSlice('{"model":'))
-        or not gemini_request_content_put_range(
-            writer, input.senary, 0, Int64(input.senary.len)
-        )
-        or not gemini_request_content_put_literal(writer, StringSlice(',"request":{'))
-    ):
-        return False
-
-    var first = True
-    var first_ptr = Pointer(to=first)
-    if input.secondary_present == 1 and not gemini_bridge_request_put_raw_field(
-        writer,
-        first_ptr,
-        StringSlice('"systemInstruction":'),
-        input.secondary,
-    ):
-        return False
-    if not gemini_bridge_request_put_raw_field(
-        writer,
-        first_ptr,
-        StringSlice('"contents":'),
-        input.tertiary,
-    ):
-        return False
-
-    if not gemini_bridge_request_put_field_prefix(
-        writer, first_ptr, StringSlice('"generationConfig":')
-    ):
-        return False
-    if not gemini_translator_write_generation_config(
-        input.primary, input.senary, writer
-    ):
-        return False
-
-    if not gemini_translator_write_tools_field(
-        input.primary,
-        root,
-        input.quaternary,
-        input.quaternary_present,
-        writer,
-        first_ptr,
-    ):
-        return False
-    if input.quinary_present == 1 and not gemini_bridge_request_put_raw_field(
-        writer,
-        first_ptr,
-        StringSlice('"toolConfig":'),
-        input.quinary,
-    ):
-        return False
-
-    if not gemini_bridge_request_write_optional_original_fields(
-        input.primary, root, writer, first_ptr
-    ):
-        return False
-
-    return (
-        gemini_request_content_put_byte(writer, 125)
-        and gemini_request_content_put_byte(writer, 125)
-    )
-
-
 @export("prodex_gemini_bridge_request_kernel_v1")
 def prodex_gemini_bridge_request_kernel_v1(
     abi_version: Int64,
@@ -3994,13 +3789,7 @@ def prodex_gemini_bridge_request_kernel_v1(
     )
     var writer = GeminiRequestContentWriter(output, output_capacity, 0)
     var writer_ptr = Pointer(to=writer)
-    var ok = False
-    if input.operation == GEMINI_BRIDGE_REQUEST_GENERATE_CONTENT_REQUEST:
-        ok = gemini_bridge_request_write_content_request(input, writer_ptr)
-    elif input.operation == GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS:
-        ok = gemini_bridge_request_write_text_contents(input, writer_ptr)
-    elif input.operation == GEMINI_BRIDGE_REQUEST_RAW_TRANSLATOR:
-        ok = gemini_bridge_request_write_raw_translator(input, writer_ptr)
+    var ok = gemini_bridge_request_write_text_contents(input, writer_ptr)
     if not ok:
         written[] = writer.written
         if writer.written >= output_capacity:

@@ -166,6 +166,30 @@ fn generate_content_body_preserves_raw_fragments_in_both_request_styles() {
 }
 
 #[test]
+fn raw_translator_keeps_tool_order_schema_sanitization_and_metadata_aliases() {
+    let operation = GeminiBridgeRequestOperation::RawTranslatorRequest;
+    let input = GeminiBridgeRequestKernelInput {
+        primary: Some(br#"{
+            "tools":[{"type":"url_context"},{"type":"code_interpreter"},{"function":{"name":"sample","parameters":{"strict":true,"type":"object"}}}],
+            "response_format":{"type":"json_schema","schema":{"$schema":"ignored","title":"keep"}},
+            "text":{"format":{"type":"json_object"}},
+            "safetySettings":[{"category":"ignored"}],
+            "safety_settings":null,
+            "cachedContent":"ignored",
+            "cached_content":null,
+            "labels":{"suite":"sample"}
+        }"#),
+        tertiary: Some(b"[]"),
+        senary: Some(br#""gemini-2.5""#),
+        ..GeminiBridgeRequestKernelInput::new(operation)
+    };
+    assert_eq!(
+        gemini_bridge_request_kernel(input).unwrap(),
+        br#"{"model":"gemini-2.5","request":{"contents":[],"generationConfig":{"responseMimeType":"application/json","responseJsonSchema":{"title":"keep"},"thinkingConfig":{"includeThoughts":true,"thinkingBudget":8192}},"tools":[{"codeExecution":{}},{"urlContext":{}},{"functionDeclarations":[{"name":"sample","description":"","parameters":{"type":"object"}}]}],"safetySettings":null,"labels":{"suite":"sample"}}}"#
+    );
+}
+
+#[test]
 fn generation_config_preserves_duplicate_format_fields_and_effort_presence() {
     let operation = GeminiBridgeRequestOperation::GenerationConfig;
     let config = |original, model, budget| {

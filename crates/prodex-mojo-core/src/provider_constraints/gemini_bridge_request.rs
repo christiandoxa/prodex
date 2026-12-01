@@ -1,5 +1,6 @@
 use crate::MojoError;
 
+mod assembly;
 mod builtin_tools;
 mod generation_config;
 mod request_options;
@@ -178,6 +179,9 @@ pub fn gemini_bridge_request_kernel(
 ) -> Result<Vec<u8>, MojoError> {
     let capacity = output_capacity(&input)?;
     match input.operation {
+        GeminiBridgeRequestOperation::GenerateContentRequest => {
+            return assembly::generate_content(input, capacity);
+        }
         GeminiBridgeRequestOperation::GenerateContentBody => {
             return rewrites::generate_content_body(input, capacity);
         }
@@ -198,6 +202,9 @@ pub fn gemini_bridge_request_kernel(
         }
         GeminiBridgeRequestOperation::ToolConfig => {
             return request_options::tool_config(input, capacity);
+        }
+        GeminiBridgeRequestOperation::RawTranslatorRequest => {
+            return assembly::raw_translator(input, capacity);
         }
         GeminiBridgeRequestOperation::ValidateTranslatorRequest
         | GeminiBridgeRequestOperation::ValidateToolArray => {

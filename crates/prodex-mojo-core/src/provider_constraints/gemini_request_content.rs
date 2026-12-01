@@ -1,4 +1,5 @@
-use crate::MojoError;
+use super::gemini_request_json::{JsonOutput, write_sanitized_schema};
+use crate::{MojoError, json_scan::scan_value};
 
 mod function_schema;
 
@@ -182,14 +183,22 @@ pub fn gemini_request_content_kernel(
         return Err(MojoError::InvalidInput);
     }
     match input.operation {
+        GeminiRequestContentOperation::SanitizeSchema => {
+            let raw = input.primary.unwrap_or_default();
+            if !scan_value(raw, 0).is_some_and(<[u8]>::is_empty) {
+                return Err(MojoError::InvalidInput);
+            }
+            let mut output = JsonOutput::new(capacity);
+            let write = write_sanitized_schema(&mut output, raw, 0);
+            return output.finish(write);
+        }
         GeminiRequestContentOperation::SanitizeFunctionSchema => {
             return function_schema::sanitize(input.primary.unwrap_or_default(), capacity);
         }
         GeminiRequestContentOperation::ToolDeclaration => {
             return Ok(write_tool_declaration(input));
         }
-        GeminiRequestContentOperation::SanitizeSchema
-        | GeminiRequestContentOperation::SystemInstructionFromRequest => {}
+        GeminiRequestContentOperation::SystemInstructionFromRequest => {}
     }
     let mut output = vec![0_u8; capacity];
     let ffi_input = GeminiRequestContentFfiInput {

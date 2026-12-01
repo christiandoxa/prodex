@@ -1,5 +1,8 @@
-use crate::MojoError::{self, Capacity};
-use crate::json_scan::{consume_literal_codepoint, consume_unicode_unit, raw::last_member_span};
+use crate::MojoError::{self, Capacity, InvalidInput};
+use crate::json_scan::{
+    MAX_DEPTH, consume_literal_codepoint, consume_unicode_unit,
+    raw::{array_spans, last_member_span, object_spans},
+};
 
 /// Writes original JSON fragments within the operation's output byte limit.
 pub(super) struct JsonOutput {
@@ -43,6 +46,16 @@ impl JsonOutput {
         self.append(key)
     }
 
+    pub(super) fn raw_field(
+        &mut self,
+        start: usize,
+        key: &[u8],
+        value: &[u8],
+    ) -> Result<(), MojoError> {
+        self.field(start, key)?;
+        self.append(value)
+    }
+
     pub(super) fn finish(self, write: Result<(), MojoError>) -> Result<Vec<u8>, MojoError> {
         match write {
             Ok(()) => Ok(self.bytes),
@@ -56,11 +69,12 @@ pub(super) fn member<'a>(object: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
     Some(&object[last_member_span(object, key)?])
 }
 
+pub(super) fn string_body(token: &[u8]) -> Option<&[u8]> {
+    token.strip_prefix(b"\"")?.strip_suffix(b"\"")
+}
+
 pub(super) fn string_has_non_space(token: &[u8]) -> bool {
-    let Some(mut raw) = token
-        .strip_prefix(b"\"")
-        .and_then(|raw| raw.strip_suffix(b"\""))
-    else {
+    let Some(mut raw) = string_body(token) else {
         return false;
     };
     while let Some((&first, tail)) = raw.split_first() {
@@ -92,4 +106,45 @@ pub(super) fn string_has_non_space(token: &[u8]) -> bool {
         raw = rest;
     }
     false
+}
+
+pub(super) fn write_sanitized_schema(
+    output: &mut JsonOutput,
+    source: &[u8],
+    depth: usize,
+) -> Result<(), MojoError> {
+    if depth > MAX_DEPTH || source.is_empty() {
+        return Err(InvalidInput);
+    }
+    match source[0] {
+        b'[' => {
+            output.append(b"[")?;
+            let start = output.position();
+            for item in array_spans(source, depth + 1)? {
+                let item = &source[item?];
+                output.separator(start)?;
+                write_sanitized_schema(output, item, depth + 1)?;
+            }
+            output.append(b"]")
+        }
+        b'{' => {
+            output.append(b"{")?;
+            let start = output.position();
+            for entry in object_spans(source, depth + 1)? {
+                let (key, value) = entry?;
+                let key = &source[key];
+                if matches!(
+                    key,
+                    b"\"strict\"" | b"\"$schema\"" | b"\"additionalProperties\""
+                ) {
+                    continue;
+                }
+                output.field(start, key)?;
+                output.append(b":")?;
+                write_sanitized_schema(output, &source[value], depth + 1)?;
+            }
+            output.append(b"}")
+        }
+        _ => output.append(source),
+    }
 }
