@@ -34,8 +34,6 @@ fn handle_runtime_standard_upstream_error(
     Err(err)
 }
 
-pub(super) use compact::attempt_runtime_standard_request;
-pub(super) use noncompact::{
-    attempt_runtime_noncompact_standard_request,
-    attempt_runtime_noncompact_standard_request_with_policy,
-};
+pub(crate) use compact::attempt_runtime_standard_request;
+pub(crate) use noncompact::attempt_runtime_noncompact_standard_request;
+pub(super) use noncompact::attempt_runtime_noncompact_standard_request_with_policy;

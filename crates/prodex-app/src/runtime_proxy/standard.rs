@@ -3,6 +3,10 @@ use super::*;
 mod attempts;
 mod compact;
 mod noncompact;
+use attempts::attempt_runtime_noncompact_standard_request_with_policy;
+pub(crate) use attempts::{
+    attempt_runtime_noncompact_standard_request, attempt_runtime_standard_request,
+};
 #[cfg(test)]
 pub(crate) use compact::test_runtime_compact_quota_fallback_exhausted;
 
@@ -152,58 +156,6 @@ fn runtime_proxy_json_response(status: u16, body: &str) -> tiny_http::ResponseBo
         response = response.with_header(header);
     }
     response
-}
-
-pub(crate) fn attempt_runtime_noncompact_standard_request(
-    request_id: u64,
-    request: &RuntimeProxyRequest,
-    shared: &RuntimeRotationProxyShared,
-    profile_name: &str,
-    hard_affinity: bool,
-) -> Result<RuntimeStandardAttempt> {
-    attempts::attempt_runtime_noncompact_standard_request(
-        request_id,
-        request,
-        shared,
-        profile_name,
-        hard_affinity,
-    )
-}
-
-pub(crate) fn attempt_runtime_noncompact_standard_request_with_policy(
-    request_id: u64,
-    request: &RuntimeProxyRequest,
-    shared: &RuntimeRotationProxyShared,
-    profile_name: &str,
-    enforce_local_precommit_quota_guard: bool,
-    hard_affinity: bool,
-) -> Result<RuntimeStandardAttempt> {
-    attempts::attempt_runtime_noncompact_standard_request_with_policy(
-        request_id,
-        request,
-        shared,
-        profile_name,
-        enforce_local_precommit_quota_guard,
-        hard_affinity,
-    )
-}
-
-pub(crate) fn attempt_runtime_standard_request(
-    request_id: u64,
-    request: &RuntimeProxyRequest,
-    shared: &RuntimeRotationProxyShared,
-    profile_name: &str,
-    allow_quota_exhausted_send: bool,
-    hard_affinity: bool,
-) -> Result<RuntimeStandardAttempt> {
-    attempts::attempt_runtime_standard_request(
-        request_id,
-        request,
-        shared,
-        profile_name,
-        allow_quota_exhausted_send,
-        hard_affinity,
-    )
 }
 
 #[cfg(test)]

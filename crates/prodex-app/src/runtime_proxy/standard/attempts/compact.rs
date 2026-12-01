@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(in crate::runtime_proxy::standard) fn attempt_runtime_standard_request(
+pub(crate) fn attempt_runtime_standard_request(
     request_id: u64,
     request: &RuntimeProxyRequest,
     shared: &RuntimeRotationProxyShared,
