@@ -31,11 +31,7 @@ mod profile_route_circuit;
 mod prompt_cache_affinity;
 mod quota_decisions;
 mod quota_route_score;
-pub use quota_route_score::{
-    QuotaProbeOrderInput, QuotaProbeOrderPlan, QuotaSummarySortKey, QuotaSummarySortKeyInput,
-    pressure_band_for_route, quota_probe_order, quota_route_score_batch, quota_score_batch,
-    quota_summary_sort_key,
-};
+pub use quota_route_score::{pressure_band_for_route, quota_route_score_batch, quota_score_batch};
 mod selection_planning;
 mod smart_context_pressure;
 pub mod thread_index;

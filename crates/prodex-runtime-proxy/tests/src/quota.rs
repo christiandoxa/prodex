@@ -29,7 +29,7 @@ fn route_pressure_uses_route_specific_reserve_thresholds() {
 }
 
 #[test]
-fn persisted_summary_sort_key_uses_mojo_ordering_and_preserves_reverse_ties() {
+fn persisted_summary_sort_key_preserves_window_priority_and_reverse_remaining() {
     let summary = RuntimeProxyQuotaSummary {
         five_hour: RuntimeProxyQuotaWindowSummary {
             status: RuntimeSelectionQuotaWindowStatus::Critical,

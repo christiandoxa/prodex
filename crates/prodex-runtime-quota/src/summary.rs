@@ -284,7 +284,7 @@ pub fn runtime_quota_summary_from_cached_sources_for_model(
     )
 }
 
-fn unknown_runtime_quota_summary() -> RuntimeQuotaSummary {
+pub fn unknown_runtime_quota_summary() -> RuntimeQuotaSummary {
     RuntimeQuotaSummary {
         five_hour: RuntimeQuotaWindowSummary {
             status: RuntimeQuotaWindowStatus::Unknown,

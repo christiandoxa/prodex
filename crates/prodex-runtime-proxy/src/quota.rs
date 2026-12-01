@@ -289,29 +289,23 @@ pub fn runtime_proxy_usage_snapshot_is_usable(
 pub fn runtime_proxy_quota_pressure_sort_key_for_route_from_summary(
     summary: RuntimeProxyQuotaSummary,
 ) -> RuntimeProxyQuotaPressureSortKey {
-    let plan = prodex_mojo_core::runtime::quota_summary_sort_key(
-        prodex_mojo_core::runtime::QuotaSummarySortKeyInput {
-            route_band: summary.route_band as i64,
-            weekly_status: summary.weekly.status as i64,
-            five_hour_status: summary.five_hour.status as i64,
-            weekly_remaining: summary.weekly.remaining_percent,
-            five_hour_remaining: summary.five_hour.remaining_percent,
-            weekly_reset_at: summary.weekly.reset_at,
-            five_hour_reset_at: summary.five_hour.reset_at,
-        },
-    )
-    .expect("Mojo quota summary sort-key planning returned an invalid result");
+    let weekly = summary.weekly;
+    let five_hour = summary.five_hour;
+    assert!(
+        (0..=100).contains(&weekly.remaining_percent)
+            && (0..=100).contains(&five_hour.remaining_percent),
+        "quota summary remaining percentages must be between 0 and 100"
+    );
     (
-        mojo::quota_band_from_tag(plan.route_band)
-            .expect("Mojo quota summary sort key returned an invalid pressure band"),
-        plan.route_band_rank,
-        plan.weekly_status_rank,
-        plan.five_hour_status_rank,
-        Reverse(plan.reserve_floor),
-        Reverse(plan.weekly_remaining),
-        Reverse(plan.five_hour_remaining),
-        plan.weekly_reset_at,
-        plan.five_hour_reset_at,
+        summary.route_band,
+        summary.route_band as i64,
+        weekly.status as i64,
+        five_hour.status as i64,
+        Reverse(weekly.remaining_percent.min(five_hour.remaining_percent)),
+        Reverse(weekly.remaining_percent),
+        Reverse(five_hour.remaining_percent),
+        weekly.reset_at,
+        five_hour.reset_at,
     )
 }
 

@@ -47,6 +47,7 @@ pub use summary::{
     runtime_quota_summary_requires_live_source_after_probe,
     runtime_quota_summary_requires_precommit_live_probe, runtime_quota_summary_to_proxy,
     runtime_selection_quota_summary_from_proxy, runtime_selection_quota_summary_to_proxy,
+    unknown_runtime_quota_summary,
 };
 pub use window::{
     runtime_quota_window_observation, runtime_quota_window_observation_at,
