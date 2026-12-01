@@ -460,7 +460,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/gemini_tooling_policy.mojo");
         sources.push("../../mojo/prodex_core/gemini_content_hardening.mojo");
         sources.push("../../mojo/prodex_core/gemini_value_policy.mojo");
-        sources.push("../../mojo/prodex_core/gemini_compact_snippet.mojo");
         sources.push("../../mojo/prodex_core/log_semantics.mojo");
         sources.push("../../mojo/prodex_core/log_transcript_safe.mojo");
         sources.push("../../mojo/prodex_core/log_payload.mojo");

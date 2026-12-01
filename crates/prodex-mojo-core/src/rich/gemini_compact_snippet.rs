@@ -1,68 +1,17 @@
-use super::{
-    RichStringView, ensure_rich_abi, mojo_mut_pointer_address, mojo_pointer_address, view,
-};
 use crate::MojoError;
 
-const ABI_VERSION: i64 = 1;
-const FIELD_COUNT: usize = 12;
-const PRESENT_ITEM_TYPE: i64 = 1 << 0;
-const PRESENT_ROLE: i64 = 1 << 1;
-const PRESENT_NAME: i64 = 1 << 2;
-const PRESENT_CALL_ID: i64 = 1 << 3;
-const PRESENT_CONTENT: i64 = 1 << 4;
+#[path = "gemini_compact_snippet/summary.rs"]
+mod summary;
+#[path = "gemini_compact_snippet/truncation.rs"]
+mod truncation;
 
-unsafe extern "C" {
-    fn prodex_mojo_gemini_compact_snippet_v1(
-        abi_version: i64,
-        views_address: u64,
-        view_count: i64,
-        presence: i64,
-        maximum: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-        emitted_address: u64,
-    ) -> i64;
-    fn prodex_mojo_gemini_compact_truncate_v1(
-        abi_version: i64,
-        mode: i64,
-        input_address: u64,
-        input_length: i64,
-        maximum: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_mojo_gemini_compact_local_summary_v1(
-        abi_version: i64,
-        model_address: u64,
-        snippets_address: u64,
-        snippet_count: i64,
-        original_input_count: i64,
-        maximum: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_mojo_gemini_compact_semantic_summary_v1(
-        abi_version: i64,
-        semantic_address: u64,
-        active_user_address: u64,
-        latest_tool_address: u64,
-        presence: i64,
-        maximum: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_mojo_gemini_compact_semantic_indices_v1(
-        abi_version: i64,
-        item_types_address: u64,
-        roles_address: u64,
-        item_count: i64,
-        output_address: u64,
-    ) -> i64;
-}
+pub use summary::{
+    format_gemini_local_compact_summary, format_gemini_semantic_continuation_summary,
+    plan_gemini_semantic_compact_indices,
+};
+pub use truncation::{truncate_gemini_compact_utf8, truncate_gemini_compact_utf8_edges};
+
+use truncation::CompactText;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GeminiCompactSnippetInput<'a> {
@@ -80,271 +29,71 @@ pub struct GeminiCompactSnippetInput<'a> {
     pub generic: Option<&'a str>,
 }
 
-fn optional_view(value: Option<&str>) -> RichStringView {
-    value.map(view).unwrap_or_default()
-}
-
 pub fn format_gemini_compact_snippet(
     input: GeminiCompactSnippetInput<'_>,
     max_bytes: usize,
 ) -> Result<Option<String>, MojoError> {
-    ensure_rich_abi()?;
-    let fields = [
-        optional_view(input.item_type),
-        optional_view(input.role),
-        optional_view(input.name),
-        optional_view(input.call_id),
-        optional_view(input.content),
-        optional_view(input.text),
-        optional_view(input.arguments),
-        optional_view(input.tool_input),
-        optional_view(input.tool_output),
-        optional_view(input.action),
-        optional_view(input.summary),
-        optional_view(input.generic),
-    ];
-    let mut presence = 0_i64;
-    if input.item_type.is_some() {
-        presence |= PRESENT_ITEM_TYPE;
-    }
-    if input.role.is_some() {
-        presence |= PRESENT_ROLE;
-    }
-    if input.name.is_some() {
-        presence |= PRESENT_NAME;
-    }
-    if input.call_id.is_some() {
-        presence |= PRESENT_CALL_ID;
-    }
-    if input.content.is_some() {
-        presence |= PRESENT_CONTENT;
-    }
-    let output_capacity = max_bytes.checked_add(4).ok_or(MojoError::InvalidInput)?;
-    let mut output = vec![0_u8; output_capacity.max(4)];
-    let mut written = 0_i64;
-    let mut emitted = 0_i64;
-    let status = unsafe {
-        prodex_mojo_gemini_compact_snippet_v1(
-            ABI_VERSION,
-            mojo_pointer_address(fields.as_ptr()),
-            i64::try_from(FIELD_COUNT).map_err(|_| MojoError::InvalidInput)?,
-            presence,
-            i64::try_from(max_bytes).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut written),
-            mojo_mut_pointer_address(&mut emitted),
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        2 => return Err(MojoError::InvalidOutput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > max_bytes || written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    match emitted {
-        0 if written == 0 => Ok(None),
-        1 => String::from_utf8(output[..written].to_vec())
-            .map(Some)
-            .map_err(|_| MojoError::InvalidOutput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn format_gemini_local_compact_summary(
-    model: Option<&str>,
-    snippets: &[String],
-    original_input_count: usize,
-    max_bytes: usize,
-) -> Result<String, MojoError> {
-    ensure_rich_abi()?;
-    let model = optional_view(model);
-    let snippet_views = snippets
-        .iter()
-        .map(|snippet| view(snippet))
-        .collect::<Vec<_>>();
-    let output_capacity = max_bytes.checked_add(4).ok_or(MojoError::InvalidInput)?;
-    let mut output = vec![0_u8; output_capacity.max(4)];
-    let mut written = 0_i64;
-    let status = unsafe {
-        prodex_mojo_gemini_compact_local_summary_v1(
-            ABI_VERSION,
-            mojo_pointer_address(&model),
-            mojo_pointer_address(snippet_views.as_ptr()),
-            i64::try_from(snippet_views.len()).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(original_input_count).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(max_bytes).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut written),
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        2 => return Err(MojoError::InvalidOutput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > max_bytes || written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
-}
-
-pub fn plan_gemini_semantic_compact_indices(
-    item_types: &[Option<&str>],
-    roles: &[Option<&str>],
-) -> Result<(Option<usize>, Option<usize>), MojoError> {
-    ensure_rich_abi()?;
-    if item_types.len() != roles.len() {
-        return Err(MojoError::InvalidInput);
-    }
-    let item_type_views = item_types
-        .iter()
-        .map(|value| optional_view(*value))
-        .collect::<Vec<_>>();
-    let role_views = roles
-        .iter()
-        .map(|value| optional_view(*value))
-        .collect::<Vec<_>>();
-    let mut output = [-1_i64; 2];
-    let status = unsafe {
-        prodex_mojo_gemini_compact_semantic_indices_v1(
-            ABI_VERSION,
-            mojo_pointer_address(item_type_views.as_ptr()),
-            mojo_pointer_address(role_views.as_ptr()),
-            i64::try_from(item_types.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        2 => return Err(MojoError::InvalidOutput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let decode = |value: i64| -> Result<Option<usize>, MojoError> {
-        if value == -1 {
-            return Ok(None);
+    let mut output = CompactText::new(max_bytes)?;
+    let call_id = input.call_id.unwrap_or("unknown");
+    match input.item_type {
+        Some("message") => {
+            let role = input.role.unwrap_or("unknown");
+            let text = input.content.or(input.text).unwrap_or_default();
+            if text.trim().is_empty() {
+                output.append(&[role, " message with no text content"])?;
+            } else {
+                output.append(&[role, " message: ", text])?;
+            }
         }
-        let index = usize::try_from(value).map_err(|_| MojoError::InvalidOutput)?;
-        if index >= item_types.len() {
-            return Err(MojoError::InvalidOutput);
+        Some("function_call") => output.append(&[
+            "tool call ",
+            input.name.unwrap_or("function"),
+            " (",
+            call_id,
+            "): ",
+            input.arguments.unwrap_or_default(),
+        ])?,
+        Some("custom_tool_call") => output.append(&[
+            "custom tool call ",
+            input.name.unwrap_or("custom_tool"),
+            " (",
+            call_id,
+            "): ",
+            input.tool_input.unwrap_or_default(),
+        ])?,
+        Some("function_call_output" | "custom_tool_call_output") => output.append(&[
+            "tool output ",
+            call_id,
+            ": ",
+            input.tool_output.unwrap_or_default(),
+        ])?,
+        Some("local_shell_call") => {
+            output.append(&[
+                "local shell call ",
+                call_id,
+                ": ",
+                input.action.unwrap_or_default(),
+            ])?;
         }
-        Ok(Some(index))
-    };
-    let active_user = decode(output[0])?;
-    let latest_tool = decode(output[1])?;
-    if latest_tool.is_some() && active_user.is_none()
-        || matches!((active_user, latest_tool), (Some(active), Some(tool)) if tool <= active)
-    {
-        return Err(MojoError::InvalidOutput);
+        Some("web_search_call") => {
+            output.append(&["web search: ", input.action.unwrap_or_default()])?
+        }
+        Some("reasoning") => {
+            let summary = input.summary.unwrap_or_default();
+            if summary.trim().is_empty() {
+                return Ok(None);
+            }
+            output.append(&["reasoning summary: ", summary])?;
+        }
+        _ => {
+            let generic = input.generic.unwrap_or_default();
+            if generic.trim().is_empty() {
+                return Ok(None);
+            }
+            output.append(&[input.item_type.unwrap_or("item"), ": ", generic])?;
+        }
     }
-    Ok((active_user, latest_tool))
-}
-
-pub fn format_gemini_semantic_continuation_summary(
-    semantic_summary: &str,
-    active_user: Option<&str>,
-    latest_tool: Option<&str>,
-    max_bytes: usize,
-) -> Result<String, MojoError> {
-    ensure_rich_abi()?;
-    let semantic = view(semantic_summary);
-    let active_user_view = optional_view(active_user);
-    let latest_tool_view = optional_view(latest_tool);
-    let mut presence = 0_i64;
-    if active_user.is_some() {
-        presence |= 1;
-    }
-    if latest_tool.is_some() {
-        presence |= 2;
-    }
-    let output_capacity = max_bytes.checked_add(4).ok_or(MojoError::InvalidInput)?;
-    let mut output = vec![0_u8; output_capacity.max(4)];
-    let mut written = 0_i64;
-    let status = unsafe {
-        prodex_mojo_gemini_compact_semantic_summary_v1(
-            ABI_VERSION,
-            mojo_pointer_address(&semantic),
-            mojo_pointer_address(&active_user_view),
-            mojo_pointer_address(&latest_tool_view),
-            presence,
-            i64::try_from(max_bytes).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut written),
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        2 => return Err(MojoError::InvalidOutput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > max_bytes || written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
-}
-
-fn truncate_gemini_compact_utf8_mode(
-    text: &str,
-    max_bytes: usize,
-    mode: i64,
-) -> Result<String, MojoError> {
-    ensure_rich_abi()?;
-    let mut output = vec![0_u8; max_bytes.max(1)];
-    let mut written = 0_i64;
-    let status = unsafe {
-        prodex_mojo_gemini_compact_truncate_v1(
-            ABI_VERSION,
-            mode,
-            mojo_pointer_address(text.as_ptr()),
-            i64::try_from(text.len()).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(max_bytes).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut written),
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        2 => return Err(MojoError::InvalidOutput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > max_bytes || written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
-}
-
-pub fn truncate_gemini_compact_utf8(text: &str, max_bytes: usize) -> Result<String, MojoError> {
-    truncate_gemini_compact_utf8_mode(text, max_bytes, 1)
-}
-
-pub fn truncate_gemini_compact_utf8_edges(
-    text: &str,
-    max_bytes: usize,
-) -> Result<String, MojoError> {
-    truncate_gemini_compact_utf8_mode(text, max_bytes, 2)
+    output.finish().map(Some)
 }
 
 #[cfg(test)]
@@ -352,7 +101,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gemini_compact_snippet_formatting_is_mojo_owned() {
+    fn compact_snippet_formats_by_type_and_preserves_content_presence() {
         assert_eq!(
             format_gemini_compact_snippet(
                 GeminiCompactSnippetInput {
@@ -436,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_local_compact_summary_formatting_is_mojo_owned() {
+    fn local_compact_summary_keeps_recent_items_and_indents_lines() {
         let snippets = (0..26)
             .map(|index| format!("snippet-{index}\nnext"))
             .collect::<Vec<_>>();
@@ -454,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_semantic_compact_indices_are_mojo_owned() {
+    fn semantic_compact_indices_keep_the_latest_user_and_later_tool() {
         let item_types = [
             Some("function_call_output"),
             Some("message"),
@@ -472,10 +221,14 @@ mod tests {
             plan_gemini_semantic_compact_indices(&[Some("message")], &[Some("assistant")]).unwrap(),
             (None, None)
         );
+        assert_eq!(
+            plan_gemini_semantic_compact_indices(&[Some("message")], &[]),
+            Err(MojoError::InvalidInput)
+        );
     }
 
     #[test]
-    fn gemini_semantic_continuation_summary_formatting_is_mojo_owned() {
+    fn semantic_continuation_summary_preserves_section_order() {
         let summary = format_gemini_semantic_continuation_summary(
             "  semantic state  ",
             Some("  finish this  "),
@@ -495,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_compact_utf8_truncation_is_mojo_owned() {
+    fn compact_truncation_limits_markers_and_keeps_utf8_boundaries() {
         let text = "月".repeat(100);
         for maximum in [0, 1, 12, 64, 512] {
             let tail = truncate_gemini_compact_utf8(&text, maximum).unwrap();
@@ -509,6 +262,24 @@ mod tests {
         assert_eq!(
             truncate_gemini_compact_utf8_edges("abcdef", 6).unwrap(),
             "abcdef"
+        );
+        assert_eq!(
+            truncate_gemini_compact_utf8_edges("abcdef", 3).unwrap(),
+            "\n[."
+        );
+        assert_eq!(
+            format_gemini_compact_snippet(
+                GeminiCompactSnippetInput {
+                    item_type: Some("message"),
+                    role: Some("界"),
+                    content: Some("hello"),
+                    ..Default::default()
+                },
+                14,
+            )
+            .unwrap()
+            .as_deref(),
+            Some("\n[truncated]")
         );
     }
 }
