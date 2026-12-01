@@ -2,15 +2,8 @@ use crate::MojoError;
 
 mod level;
 mod pointers;
-use pointers::{mutable_pointer_address, pointer_address};
-mod upstream_binary_path;
-mod upstream_payload_bounds;
 pub use level::classify_log_level;
-pub use upstream_binary_path::upstream_binary_path;
-pub use upstream_payload_bounds::{
-    UpstreamPayloadStringBudgetPlan, upstream_payload_log_prefix,
-    upstream_payload_string_budget_plan,
-};
+use pointers::{mutable_pointer_address, pointer_address};
 
 const _: () = assert!(std::mem::size_of::<usize>() == std::mem::size_of::<u64>());
 

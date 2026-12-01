@@ -101,8 +101,7 @@ fn readable_upstream_payload(payload_bytes: &[u8], fields: &BTreeMap<String, Str
 }
 
 fn upstream_payload_binary_path(fields: &BTreeMap<String, String>) -> Option<&str> {
-    // Rust reads the seven metadata keys; compiled Mojo exclusively decides
-    // first-present precedence and the Unicode-trimmed value span.
+    const MAX_PATH_BYTES: usize = 1024 * 1024;
     let paths = [
         "path",
         "file_path",
@@ -113,8 +112,20 @@ fn upstream_payload_binary_path(fields: &BTreeMap<String, String>) -> Option<&st
         "uri",
     ]
     .map(|key| fields.get(key).map(String::as_str));
-    prodex_mojo_core::log::upstream_binary_path(paths)
-        .expect("compiled Mojo upstream binary path display planner failed")
+    assert!(
+        paths
+            .iter()
+            .flatten()
+            .all(|path| path.len() <= MAX_PATH_BYTES),
+        "upstream binary path exceeds byte bounds"
+    );
+    // An empty first-present value owns the lookup and suppresses later keys.
+    paths
+        .into_iter()
+        .flatten()
+        .next()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
 }
 
 pub(crate) fn render_upstream_payload_lines(payload: &str, width: usize) -> Vec<String> {
@@ -670,7 +681,7 @@ mod binary_path_tests {
     use super::*;
 
     #[test]
-    fn compiled_upstream_binary_path_priority_does_not_fall_through_empty() {
+    fn upstream_binary_path_priority_does_not_fall_through_empty() {
         let fields = BTreeMap::from([
             ("file_path".to_owned(), " /tmp/later.json ".to_owned()),
             ("uri".to_owned(), "https://example.test/raw".to_owned()),
@@ -689,5 +700,15 @@ mod binary_path_tests {
             Some("雪/metadata.json")
         );
         assert_eq!(upstream_payload_binary_path(&BTreeMap::new()), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "upstream binary path exceeds byte bounds")]
+    fn upstream_binary_path_checks_all_present_fields_before_selection() {
+        let fields = BTreeMap::from([
+            ("path".to_owned(), "/home/test-user/payload.json".to_owned()),
+            ("uri".to_owned(), "x".repeat(1024 * 1024 + 1)),
+        ]);
+        upstream_payload_binary_path(&fields);
     }
 }
