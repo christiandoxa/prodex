@@ -1,87 +1,47 @@
-//! Compiled stable top-K retention of Smart Context rewrite-safety history.
-//! The host owns persisted records; Mojo chooses fresh/sorted tail indexes.
+//! Stable retention and exact-byte merging for Smart Context history.
 
 use crate::MojoError;
-
-unsafe extern "C" {
-    fn prodex_smart_context_unique_tail_select_v1(
-        abi_version: i64,
-        views_address: u64,
-        existing_count: i64,
-        total_count: i64,
-        limit: i64,
-        scratch_address: u64,
-        scratch_capacity: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_smart_context_rewrite_history_select_v1(
-        abi_version: i64,
-        timestamps_address: u64,
-        record_count: i64,
-        now_secs: u64,
-        ttl_secs: u64,
-        history_limit: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-}
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashSet};
 
 /// Return the stable chronological positions of the freshest K records.
-/// No Rust expiration predicate, timestamp sort, or tail-selection fallback.
 pub fn smart_context_rewrite_history_positions(
     timestamps: &[u64],
     now_secs: u64,
     ttl_secs: u64,
     limit: usize,
 ) -> Result<Vec<usize>, MojoError> {
-    let capacity = timestamps.len().min(limit);
-    let mut selected = vec![u64::MAX; capacity];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_smart_context_rewrite_history_select_v1(
-            1,
-            timestamps.as_ptr() as usize as u64,
-            i64::try_from(timestamps.len()).map_err(|_| MojoError::InvalidInput)?,
-            now_secs,
-            ttl_secs,
-            i64::try_from(limit).map_err(|_| MojoError::InvalidInput)?,
-            selected.as_mut_ptr() as usize as u64,
-            i64::try_from(selected.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
+    i64::try_from(limit).map_err(|_| MojoError::InvalidInput)?;
+    if limit == 0 {
+        return Ok(Vec::new());
     }
-    let count = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if count > capacity {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut positions = Vec::with_capacity(count);
-    let mut previous: Option<(u64, usize)> = None;
-    for &raw in &selected[..count] {
-        let index = usize::try_from(raw).map_err(|_| MojoError::InvalidOutput)?;
-        let timestamp = *timestamps.get(index).ok_or(MojoError::InvalidOutput)?;
-        let next = (timestamp, index);
-        if previous.is_some_and(|prev| next <= prev) {
-            return Err(MojoError::InvalidOutput);
+
+    // Keep only the newest K entries. Later original positions win equal timestamps.
+    let mut newest = BinaryHeap::with_capacity(timestamps.len().min(limit));
+    for (index, &timestamp) in timestamps.iter().enumerate() {
+        if timestamp != 0 && now_secs.saturating_sub(timestamp) > ttl_secs {
+            continue;
         }
-        previous = Some(next);
-        positions.push(index);
+        let candidate = Reverse((timestamp, index));
+        if newest.len() < limit {
+            newest.push(candidate);
+        } else if let Some(mut oldest) = newest.peek_mut()
+            && candidate < *oldest
+        {
+            *oldest = candidate;
+        }
     }
-    Ok(positions)
+
+    Ok(newest
+        .into_sorted_vec()
+        .into_iter()
+        .rev()
+        .map(|Reverse((_, index))| index)
+        .collect())
 }
 
-/// Stable, exact-byte canonical JSON deduplication: retain all existing
-/// entries, add only incoming entries not already present, then select the
-/// final K positions. The compiled owner decides all equality and trimming;
-/// Rust only serializes persisted record shapes and materializes the result.
+/// Keep existing entries and append incoming entries with unseen canonical JSON bytes.
+/// Return the final K positions in their original order.
 pub fn smart_context_unique_tail_positions(
     existing: &[Vec<u8>],
     incoming: &[Vec<u8>],
@@ -91,49 +51,25 @@ pub fn smart_context_unique_tail_positions(
         .len()
         .checked_add(incoming.len())
         .ok_or(MojoError::InvalidInput)?;
-    let mut views = Vec::with_capacity(total_count.checked_mul(2).ok_or(MojoError::InvalidInput)?);
-    for value in existing.iter().chain(incoming) {
-        views.push(value.as_ptr() as usize as u64);
-        views.push(u64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?);
+    // Preserve the original bound on the combined history length.
+    total_count
+        .checked_mul(2)
+        .and_then(|count| i64::try_from(count).ok())
+        .ok_or(MojoError::InvalidInput)?;
+    i64::try_from(limit).map_err(|_| MojoError::InvalidInput)?;
+    if limit == 0 {
+        return Ok(Vec::new());
     }
-    let mut scratch = vec![u64::MAX; total_count];
-    let mut output = vec![u64::MAX; total_count.min(limit)];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_smart_context_unique_tail_select_v1(
-            1,
-            views.as_ptr() as usize as u64,
-            i64::try_from(existing.len()).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(total_count).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(limit).map_err(|_| MojoError::InvalidInput)?,
-            scratch.as_mut_ptr() as usize as u64,
-            i64::try_from(scratch.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let count = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if count > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut prior = None;
-    let mut result = Vec::with_capacity(count);
-    for raw in &output[..count] {
-        let position = usize::try_from(*raw).map_err(|_| MojoError::InvalidOutput)?;
-        if position >= total_count || prior.is_some_and(|last| position <= last) {
-            return Err(MojoError::InvalidOutput);
+
+    let mut seen: HashSet<&[u8]> = existing.iter().map(Vec::as_slice).collect();
+    let mut positions: Vec<_> = (0..existing.len()).collect();
+    for (index, value) in incoming.iter().enumerate() {
+        if seen.insert(value) {
+            positions.push(existing.len() + index);
         }
-        prior = Some(position);
-        result.push(position);
     }
-    Ok(result)
+    positions.drain(..positions.len().saturating_sub(limit));
+    Ok(positions)
 }
 
 #[cfg(test)]
@@ -141,7 +77,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compiled_smart_context_unique_tail_preserves_existing_duplicates_and_tail_order() {
+    fn unique_tail_preserves_existing_duplicates_and_tail_order() {
         let existing = ["a", "a", "b"].map(|value| value.as_bytes().to_vec());
         let incoming = ["a", "c", "c", "d", "b", "e"].map(|value| value.as_bytes().to_vec());
         assert_eq!(
@@ -164,7 +100,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_smart_context_unique_tail_matches_test_only_rust_equality_oracle() {
+    fn unique_tail_matches_full_history_equality() {
         for original in [
             vec![],
             vec!["a", "b"],
@@ -209,41 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_smart_context_unique_tail_abi_rejects_invalid_source_before_output() {
-        let item = b"hello";
-        let source = [item.as_ptr() as usize as u64, 5_u64];
-        let invalid = [0_u64, 5_u64];
-        let mut scratch = [59_u64; 1];
-        let mut output = [67_u64; 1];
-        let mut written = 73_i64;
-        let s = scratch.as_mut_ptr() as usize as u64;
-        let o = output.as_mut_ptr() as usize as u64;
-        let w = (&mut written as *mut i64) as usize as u64;
-        let call = |version, view, existing, total, limit, scratch, cap, out, out_cap, written| unsafe {
-            prodex_smart_context_unique_tail_select_v1(
-                version, view, existing, total, limit, scratch, cap, out, out_cap, written,
-            )
-        };
-        let view = source.as_ptr() as usize as u64;
-        assert_eq!(call(2, view, 0, 1, 1, s, 1, o, 1, w), 4);
-        assert_eq!(call(1, 0, 0, 1, 1, s, 1, o, 1, w), 1);
-        assert_eq!(call(1, view, 2, 1, 1, s, 1, o, 1, w), 1);
-        assert_eq!(call(1, view, 0, 1, -1, s, 1, o, 1, w), 1);
-        assert_eq!(call(1, view, 0, 1, 1, 0, 1, o, 1, w), 1);
-        assert_eq!(call(1, view, 0, 1, 1, s, 0, o, 1, w), 1);
-        assert_eq!(call(1, view, 0, 1, 1, s, 1, o, 0, w), 1);
-        assert_eq!(call(1, view, 0, 1, 1, s, 1, o, 1, 0), 1);
-        assert_eq!(
-            call(1, invalid.as_ptr() as usize as u64, 0, 1, 1, s, 1, o, 1, w),
-            1
-        );
-        assert_eq!(scratch, [59]);
-        assert_eq!(output, [67]);
-        assert_eq!(written, 73);
-    }
-
-    #[test]
-    fn compiled_rewrite_history_selection_keeps_newest_k_in_stable_timestamp_order() {
+    fn rewrite_history_keeps_newest_k_in_stable_timestamp_order() {
         assert_eq!(
             smart_context_rewrite_history_positions(
                 &[0, 99_989, 99_990, 100_001, 99_997, 99_999, 99_997],
@@ -276,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_rewrite_history_plan_matches_test_only_stable_sort_oracle() {
+    fn rewrite_history_matches_stable_chronological_sort() {
         for &now in &[0_u64, 1, 99, 100, u64::MAX] {
             for &ttl in &[0_u64, 1, 5, 100, u64::MAX] {
                 let history = [0, 1, 4, 4, 5, 89, 99, 100, 100, 101, 120, u64::MAX];
@@ -301,26 +203,16 @@ mod tests {
     }
 
     #[test]
-    fn compiled_rewrite_history_abi_rejects_invalid_shapes_before_output() {
-        let times = [100_u64, 105, 106];
-        let source = times.as_ptr() as usize as u64;
-        let mut output = [73_u64; 3];
-        let mut written = 79_i64;
-        let output_ptr = output.as_mut_ptr() as usize as u64;
-        let count = (&mut written as *mut i64) as usize as u64;
-        let call = |version, src, len, limit, dest, capacity, count| unsafe {
-            prodex_smart_context_rewrite_history_select_v1(
-                version, src, len, 105, 5, limit, dest, capacity, count,
-            )
-        };
-        assert_eq!(call(2, source, 3, 3, output_ptr, 3, count), 4);
-        assert_eq!(call(1, 0, 3, 3, output_ptr, 3, count), 1);
-        assert_eq!(call(1, source, -1, 3, output_ptr, 3, count), 1);
-        assert_eq!(call(1, source, 3, -1, output_ptr, 3, count), 1);
-        assert_eq!(call(1, source, 3, 3, 0, 3, count), 1);
-        assert_eq!(call(1, source, 3, 3, output_ptr, 2, count), 1);
-        assert_eq!(call(1, source, 3, 3, output_ptr, 3, 0), 1);
-        assert_eq!(output, [73; 3]);
-        assert_eq!(written, 79);
+    fn history_selectors_keep_the_limit_range() {
+        if let Ok(oversized) = usize::try_from(i64::MAX as u64 + 1) {
+            assert_eq!(
+                smart_context_rewrite_history_positions(&[1], 1, 1, oversized),
+                Err(MojoError::InvalidInput),
+            );
+            assert_eq!(
+                smart_context_unique_tail_positions(&[], &[vec![0]], oversized),
+                Err(MojoError::InvalidInput),
+            );
+        }
     }
 }
