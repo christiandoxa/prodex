@@ -3,8 +3,9 @@ use super::*;
 
 mod compact;
 mod continuations;
+mod diagnosis;
 mod log_summary;
-mod mojo;
+mod planning;
 
 pub(super) use continuations::runtime_doctor_has_context_dependent_fail_closed;
 pub use log_summary::runtime_doctor_finalize_log_summary;
@@ -21,16 +22,10 @@ pub fn runtime_doctor_top_facet(summary: &RuntimeDoctorSummary, facet: &str) -> 
 }
 
 pub fn runtime_doctor_finalize_summary(summary: &mut RuntimeDoctorSummary) {
-    let plan = mojo::runtime_doctor_summary_plan(summary);
-    summary.selection_pressure = mojo::pressure_label(plan.selection_pressure).to_string();
-    summary.transport_pressure = mojo::pressure_label(plan.transport_pressure).to_string();
-    summary.persistence_pressure = mojo::pressure_label(plan.persistence_pressure).to_string();
-    summary.quota_freshness_pressure =
-        mojo::pressure_label(plan.quota_freshness_pressure).to_string();
-    summary.startup_audit_pressure = mojo::pressure_label(plan.startup_audit_pressure).to_string();
+    planning::update_pressure(summary);
     summary.route_health = runtime_doctor_route_health(summary);
     if summary.diagnosis.is_empty() {
-        summary.diagnosis = mojo::runtime_doctor_default_diagnosis(summary, &plan);
+        summary.diagnosis = diagnosis::runtime_doctor_default_diagnosis(summary);
     }
 }
 
