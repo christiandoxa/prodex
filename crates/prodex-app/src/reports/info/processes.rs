@@ -1,25 +1,58 @@
 //! Process classification and runtime-log selection.
 
 use super::{BTreeMap, Path, PathBuf, ProcessRow, ProdexProcessInfo, SystemTime};
+use anyhow::{Result, ensure};
 use prodex_cli::Commands;
 
-pub fn parse_ps_process_rows(text: &str) -> Vec<ProcessRow> {
-    let (row_spans, token_spans) = prodex_mojo_core::status_resource::parse_process_rows(text)
-        .expect("Mojo process-row parser returned invalid output");
-    row_spans
-        .into_iter()
-        .map(|row| {
-            let tokens = &token_spans[row.token_start..row.token_start + row.token_count];
-            ProcessRow {
-                pid: row.pid,
-                command: text[tokens[1].start..tokens[1].end].to_string(),
-                args: tokens[2..]
-                    .iter()
-                    .map(|token| text[token.start..token.end].to_string())
-                    .collect(),
-            }
-        })
-        .collect()
+pub(crate) const MAX_PROCESS_TABLE_ROWS: usize = 131_072;
+const MAX_PROCESS_TABLE_BYTES: usize = 1024 * 1024;
+
+pub fn parse_ps_process_rows(text: &str) -> Result<Vec<ProcessRow>> {
+    ensure!(
+        text.len() <= MAX_PROCESS_TABLE_BYTES,
+        "ps output exceeds {MAX_PROCESS_TABLE_BYTES} bytes"
+    );
+    let mut rows = Vec::new();
+    for line in text.split('\n') {
+        let mut fields = process_fields(line);
+        let Some(pid) = fields
+            .next()
+            .and_then(parse_process_unsigned)
+            .and_then(|pid| u32::try_from(pid).ok())
+        else {
+            continue;
+        };
+        let Some(command) = fields.next() else {
+            continue;
+        };
+        ensure!(
+            rows.len() < MAX_PROCESS_TABLE_ROWS,
+            "ps output has too many process rows"
+        );
+        rows.push(ProcessRow {
+            pid,
+            command: command.to_owned(),
+            args: fields.map(str::to_owned).collect(),
+        });
+    }
+    Ok(rows)
+}
+
+pub(crate) fn process_fields(text: &str) -> impl Iterator<Item = &str> {
+    text.split(is_process_whitespace)
+        .filter(|field| !field.is_empty())
+}
+
+pub(crate) fn is_process_whitespace(character: char) -> bool {
+    matches!(character, ' ' | '\t'..='\r')
+}
+
+pub(crate) fn parse_process_unsigned(text: &str) -> Option<u64> {
+    if !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    // Preserve the status counter range when parsing unsigned tokens.
+    text.parse::<i64>().ok().map(|value| value as u64)
 }
 
 pub fn classify_prodex_process_row(

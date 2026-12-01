@@ -125,7 +125,8 @@ fn process_classification_uses_canonical_cli_semantics() {
         "  102 prodex /usr/local/bin/prodex s\n",
         "  103 prodex /usr/local/bin/prodex super doctor\n",
         "  104 prodex /usr/local/bin/prodex info\n",
-    ));
+    ))
+    .unwrap();
     let processes = rows
         .into_iter()
         .map(|row| {
@@ -150,9 +151,11 @@ fn process_classification_uses_canonical_cli_semantics() {
 fn ps_process_parser_skips_malformed_rows_and_preserves_unicode_tokens() {
     let rows = parse_ps_process_rows(concat!(
         "not-a-pid prodex ignored\n",
+        "+104 prodex ignored\n",
         "4294967296 prodex ignored\n",
-        "  105 prodex /usr/bin/prodex run --label café  \n",
-    ));
+        "  105 prodex /usr/bin/prodex run --label\x0bcafé  \n",
+    ))
+    .unwrap();
 
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].pid, 105);
@@ -161,6 +164,12 @@ fn ps_process_parser_skips_malformed_rows_and_preserves_unicode_tokens() {
         rows[0].args,
         vec!["/usr/bin/prodex", "run", "--label", "café"]
     );
+}
+
+#[test]
+fn ps_process_parser_rejects_oversized_text_and_row_count() {
+    assert!(parse_ps_process_rows(&"x".repeat(1_048_577)).is_err());
+    assert!(parse_ps_process_rows(&"0 x\n".repeat(131_073)).is_err());
 }
 
 #[test]

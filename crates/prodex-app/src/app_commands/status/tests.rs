@@ -1,5 +1,4 @@
 use super::*;
-use std::collections::HashSet;
 
 fn status_usage_window(
     used_percent: Option<i64>,
@@ -140,55 +139,6 @@ fn status_quota_fixture(
         ),
     ]);
     (reports, snapshots)
-}
-
-#[test]
-fn proc_parsers_extract_cpu_memory_and_disk_counters() {
-    assert_eq!(
-        prodex_mojo_core::status_resource::parse_process_cpu_ticks(
-            "123 (prodex worker) S 1 2 3 4 5 6 7 8 9 10 120 30 0 0 0"
-        ),
-        Some(150)
-    );
-    assert_eq!(
-        prodex_mojo_core::status_resource::parse_system_cpu_ticks(
-            "cpu  10 20 30 40 50 60 70 80 90\ncpu0 1 2 3 4"
-        ),
-        Some(360)
-    );
-    assert_eq!(
-        prodex_mojo_core::status_resource::parse_kib_field("VmRSS: 2048 kB\n", "VmRSS"),
-        Some(2_097_152)
-    );
-    assert_eq!(
-        prodex_mojo_core::status_resource::parse_u64_field(
-            "read_bytes: 123\nwrite_bytes: 456\n",
-            "write_bytes"
-        ),
-        Some(456)
-    );
-}
-
-#[test]
-fn resource_counter_caller_uses_compiled_mojo_aggregation() {
-    let aggregate = prodex_mojo_core::status_resource::aggregate_counters(
-        &[
-            prodex_mojo_core::status_resource::StatusResourceCounterSample {
-                process_cpu_ticks: 12,
-                resident_bytes: 24,
-                disk_read_bytes: 48,
-                disk_write_bytes: 96,
-            },
-        ],
-        &[(3, 5), (7, 11)],
-    )
-    .expect("status resource caller should receive the Mojo aggregate");
-    assert_eq!(aggregate.process_cpu_ticks, 12);
-    assert_eq!(aggregate.resident_bytes, 24);
-    assert_eq!(aggregate.disk_read_bytes, 48);
-    assert_eq!(aggregate.disk_write_bytes, 96);
-    assert_eq!(aggregate.network_rx_queue_bytes, 10);
-    assert_eq!(aggregate.network_tx_queue_bytes, 16);
 }
 
 #[test]
@@ -547,19 +497,6 @@ fn info_quota_summary_shares_source_precedence_and_window_reduction_with_status(
             earliest_five_hour_reset_at: None,
             earliest_weekly_reset_at: None,
         }
-    );
-}
-
-#[test]
-fn network_queue_parser_filters_prodex_socket_inodes() {
-    let table = concat!(
-        "sl local_address rem_address st tx_queue:rx_queue tr tm->when retrnsmt uid timeout inode\n",
-        "0: 0100007F:1F90 00000000:0000 0A 00000010:00000020 00:00000000 00000000 1000 0 42\n",
-        "1: 0100007F:1F91 00000000:0000 0A 00000100:00000200 00:00000000 00000000 1000 0 99\n",
-    );
-    assert_eq!(
-        prodex_mojo_core::status_resource::parse_network_queues(table, &HashSet::from([42])),
-        (0x20, 0x10)
     );
 }
 

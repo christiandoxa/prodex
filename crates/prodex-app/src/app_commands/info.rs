@@ -198,7 +198,7 @@ pub(crate) fn collect_process_rows_from_ps() -> Result<Vec<ProcessRow>> {
         bail!("ps returned exit status {}", output.status);
     }
     let text = String::from_utf8(output.stdout).context("ps output was not valid UTF-8")?;
-    Ok(parse_ps_process_rows(&text))
+    parse_ps_process_rows(&text)
 }
 
 pub(crate) fn collect_active_runtime_log_paths(processes: &[ProdexProcessInfo]) -> Vec<PathBuf> {
