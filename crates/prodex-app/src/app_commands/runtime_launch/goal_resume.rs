@@ -413,7 +413,7 @@ pub(super) fn write_runtime_goal_session_marker(marker_path: &Path, payload: &Os
             existing_id.is_some(),
             existing_id == Some(incoming),
         )
-        .expect("Mojo native session marker arbitration returned invalid output")
+        .expect("native session marker identity facts must agree")
     };
     if !should_update(requested_id) {
         return Ok(());

@@ -52,28 +52,6 @@ pub enum InPlaceRecoveryAction {
 }
 
 unsafe extern "C" {
-    fn prodex_launch_recovery_retry_delay_v1(abi: i64, attempts_without_progress: i64) -> i64;
-
-    fn prodex_launch_session_marker_update_v1(
-        abi_version: i64,
-        canonical_session: i64,
-        existing_marker: i64,
-        same_session: i64,
-    ) -> i64;
-    fn prodex_launch_exit_status_cancelled_v1(
-        abi_version: i64,
-        exit_code: i64,
-        signal: i64,
-        interrupt_signal: i64,
-        control_c_exit_code: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_launch_recovery_observation_v1(
-        abi: i64,
-        kind: i64,
-        session_matches: i64,
-        recoverable: i64,
-    ) -> i64;
     fn prodex_launch_in_place_recovery_v2(
         abi: i64,
         verified: i64,
@@ -108,60 +86,38 @@ unsafe extern "C" {
     ) -> i64;
 }
 
-/// Decide whether a native hook may replace this launch's recovery marker.
-/// Filesystem observations stay in Rust; Mojo owns identity/cursor arbitration.
+/// Keep the cursor for repeated hooks and retain the canonical root session.
 pub fn session_marker_should_update(
     canonical_session: bool,
     existing_marker: bool,
     same_session: bool,
 ) -> Result<bool, MojoError> {
-    match unsafe {
-        prodex_launch_session_marker_update_v1(
-            1,
-            i64::from(canonical_session),
-            i64::from(existing_marker),
-            i64::from(same_session),
-        )
-    } {
-        0 => Ok(false),
-        1 => Ok(true),
-        -2 => Err(MojoError::InvalidInput),
-        -3 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
+    if same_session && !existing_marker {
+        return Err(MojoError::InvalidInput);
     }
+    Ok(!existing_marker || (canonical_session && !same_session))
 }
 
-/// Decide whether a child exit is explicit cancellation before recovery.
-/// Platform status extraction stays in the host; Mojo owns precedence.
-/// Exit codes are sign-extended i32 values (including Windows NTSTATUS);
-/// -1 in `control_c_exit_code` means the host has no Windows status code.
+/// Exit codes are sign-extended i32 values, including Windows NTSTATUS.
+/// A control-C exit code of -1 denotes a host without Windows status.
 pub fn runtime_exit_status_cancelled(
     exit_code: i64,
     signal: i64,
     interrupt_signal: i64,
     control_c_exit_code: i64,
 ) -> Result<bool, MojoError> {
-    let mut output = 0_i64;
-    let result = unsafe {
-        prodex_launch_exit_status_cancelled_v1(
-            1,
-            exit_code,
-            signal,
-            interrupt_signal,
-            control_c_exit_code,
-            (&mut output as *mut i64) as usize as u64,
-        )
-    };
-    match result {
-        0 => match output {
-            0 => Ok(false),
-            1 => Ok(true),
-            _ => Err(MojoError::InvalidOutput),
-        },
-        -2 => Err(MojoError::InvalidInput),
-        -3 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
+    let windows_status = control_c_exit_code != -1;
+    if i32::try_from(exit_code).is_err()
+        || i32::try_from(control_c_exit_code).is_err()
+        || (!windows_status && exit_code < -1)
+        || signal < -1
+        || interrupt_signal < -1
+    {
+        return Err(MojoError::InvalidInput);
     }
+    Ok(exit_code == 130
+        || (interrupt_signal >= 0 && signal == interrupt_signal)
+        || (windows_status && exit_code == control_c_exit_code))
 }
 
 #[repr(i64)]
@@ -308,35 +264,30 @@ pub fn workflow_evidence_plan(
 
 /// Bounded no-progress retry delay. The host applies it after observing a new
 /// failed turn; elapsed upstream timeout time must not consume this delay.
-pub fn recovery_retry_delay_ms(attempts_without_progress: u32) -> Result<u64, MojoError> {
-    match unsafe { prodex_launch_recovery_retry_delay_v1(1, i64::from(attempts_without_progress)) }
-    {
-        delay @ 0..=60_000 => Ok(delay as u64),
-        -3 => Err(MojoError::AbiMismatch),
-        -2 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
+pub const fn recovery_retry_delay_ms(attempts_without_progress: u32) -> u64 {
+    match attempts_without_progress {
+        0 => 0,
+        1 => 5_000,
+        2 => 10_000,
+        3 => 20_000,
+        4 => 40_000,
+        _ => 60_000,
     }
 }
 
-pub fn recovery_observation_action(
+pub const fn recovery_observation_action(
     kind: RecoveryObservationKind,
     session_matches: bool,
     recoverable: bool,
-) -> Result<RecoveryObservationAction, MojoError> {
-    match unsafe {
-        prodex_launch_recovery_observation_v1(
-            1,
-            kind as i64,
-            i64::from(session_matches),
-            i64::from(recoverable),
-        )
-    } {
-        0 => Ok(RecoveryObservationAction::Ignore),
-        1 => Ok(RecoveryObservationAction::Clear),
-        2 => Ok(RecoveryObservationAction::Arm),
-        -3 => Err(MojoError::AbiMismatch),
-        -2 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
+) -> RecoveryObservationAction {
+    use RecoveryObservationAction as Action;
+    if !session_matches {
+        return Action::Ignore;
+    }
+    match kind {
+        RecoveryObservationKind::Other => Action::Ignore,
+        RecoveryObservationKind::Terminal if recoverable => Action::Arm,
+        RecoveryObservationKind::Activity | RecoveryObservationKind::Terminal => Action::Clear,
     }
 }
 
@@ -392,16 +343,6 @@ mod tests {
             session_marker_should_update(true, false, true),
             Err(MojoError::InvalidInput)
         );
-        assert_eq!(
-            unsafe { prodex_launch_session_marker_update_v1(2, 1, 1, 0) },
-            -3
-        );
-        for fields in [(2, 1, 0), (1, 2, 0), (1, 1, 2), (0, 0, 1)] {
-            assert_eq!(
-                unsafe { prodex_launch_session_marker_update_v1(1, fields.0, fields.1, fields.2) },
-                -2
-            );
-        }
     }
 
     #[test]
@@ -419,20 +360,11 @@ mod tests {
     fn recovery_observation_defers_intermediate_errors_and_ignores_other_sessions() {
         use RecoveryObservationAction::*;
         use RecoveryObservationKind::*;
-        assert_eq!(recovery_observation_action(Other, true, true), Ok(Ignore));
-        assert_eq!(
-            recovery_observation_action(Terminal, false, true),
-            Ok(Ignore)
-        );
-        assert_eq!(recovery_observation_action(Terminal, true, true), Ok(Arm));
-        assert_eq!(
-            recovery_observation_action(Terminal, true, false),
-            Ok(Clear)
-        );
-        assert_eq!(
-            recovery_observation_action(Activity, true, false),
-            Ok(Clear)
-        );
+        assert_eq!(recovery_observation_action(Other, true, true), Ignore);
+        assert_eq!(recovery_observation_action(Terminal, false, true), Ignore);
+        assert_eq!(recovery_observation_action(Terminal, true, true), Arm);
+        assert_eq!(recovery_observation_action(Terminal, true, false), Clear);
+        assert_eq!(recovery_observation_action(Activity, true, false), Clear);
     }
 
     #[test]
@@ -477,10 +409,6 @@ mod tests {
         );
         assert_eq!(
             unsafe { prodex_launch_in_place_recovery_v2(2, 2, 1, 1, 1, 1) },
-            -2
-        );
-        assert_eq!(
-            unsafe { prodex_launch_recovery_observation_v1(1, 3, 1, 1) },
             -2
         );
     }
@@ -670,35 +598,6 @@ mod tests {
             unsafe { prodex_launch_workflow_evidence_v1(1, 0, 0, -1, 0, 0) },
             1
         );
-        let mut output = 77_i64;
-        assert_eq!(
-            unsafe {
-                prodex_launch_exit_status_cancelled_v1(
-                    2,
-                    130,
-                    -1,
-                    -1,
-                    -1,
-                    (&mut output as *mut i64) as u64,
-                )
-            },
-            -3
-        );
-        assert_eq!(output, 77);
-        assert_eq!(
-            unsafe {
-                prodex_launch_exit_status_cancelled_v1(
-                    1,
-                    -2,
-                    -1,
-                    -1,
-                    -1,
-                    (&mut output as *mut i64) as u64,
-                )
-            },
-            -2
-        );
-        assert_eq!(output, 77);
     }
 }
 
@@ -757,9 +656,7 @@ mod retry_delay_tests {
             (6, 60_000),
             (u32::MAX, 60_000),
         ] {
-            assert_eq!(recovery_retry_delay_ms(attempts), Ok(delay));
+            assert_eq!(recovery_retry_delay_ms(attempts), delay);
         }
-        assert_eq!(unsafe { prodex_launch_recovery_retry_delay_v1(2, 0) }, -3);
-        assert_eq!(unsafe { prodex_launch_recovery_retry_delay_v1(1, -1) }, -2);
     }
 }

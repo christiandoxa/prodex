@@ -178,5 +178,5 @@ pub(crate) fn runtime_exit_status_is_cancelled(status: &std::process::ExitStatus
         interrupt_signal,
         control_c_exit_code,
     )
-    .expect("Mojo runtime launch exit policy failed")
+    .expect("invalid native process exit status")
 }

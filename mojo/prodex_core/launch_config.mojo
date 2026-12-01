@@ -3,28 +3,6 @@ from std.memory import Pointer
 from launch_args_common import launch_arg, launch_is, launch_view
 from rich_text import rich_view_valid
 
-# Native recovery is an idle-thread operation, not a frontend relaunch.
-# 0 ignore, 1 clear stale recovery, 2 arm a terminal recoverable failure.
-@export("prodex_launch_recovery_observation_v1")
-def prodex_launch_recovery_observation_v1(
-    abi_version: Int64,
-    kind: Int64,
-    session_matches: Int64,
-    recoverable: Int64,
-) abi("C") -> Int64:
-    if abi_version != 1:
-        return -3
-    if kind < 0 or kind > 2 or (session_matches != 0 and session_matches != 1) or (
-        recoverable != 0 and recoverable != 1
-    ):
-        return -2
-    if session_matches == 0 or kind == 0:
-        return 0
-    if kind == 1:
-        return 1
-    return 2 if recoverable == 1 else 1
-
-
 # Workflow recovery classes: none=0, usageLimit=1, rateLimit=2,
 # overload=3, auth=4, transport=5. The Rust adapter owns JSON envelope
 # projection; this operation owns the class decision for the bounded error tag.
@@ -185,27 +163,6 @@ def prodex_launch_workflow_evidence_v1(
     return PRODEX_WORKFLOW_EVIDENCE_STATUS_OK
 
 
-# Delay after a new failed turn, not time already spent awaiting that turn.
-# An accepted control RPC is not workflow progress. The host supplies the
-# count since the last observed model/tool/compaction progress, and owns clocks.
-@export("prodex_launch_recovery_retry_delay_v1")
-def prodex_launch_recovery_retry_delay_v1(
-    abi_version: Int64, attempts_without_progress: Int64,
-) abi("C") -> Int64:
-    if abi_version != 1:
-        return -3
-    if attempts_without_progress < 0:
-        return -2
-    if attempts_without_progress == 0:
-        return 0
-    if attempts_without_progress >= 5:
-        return 60000
-    var delay: Int64 = 5000
-    for _ in range(Int(attempts_without_progress - 1)):
-        delay *= 2
-    return delay
-
-
 # Goal status: absent=0, active=1, blocked=2, usageLimited=3,
 # paused=4, budgetLimited=5, complete=6, unknown=7.
 # Thread status: unknown=0, idle=1, systemError=2, active=3, notLoaded=4.
@@ -301,78 +258,6 @@ def prodex_launch_native_recovery_wire_v1(
         2, 1, thread_status, Int64((flags & NATIVE_EXPECTED_GOAL) != 0),
         goal_status, Int64(budget_available),
     )
-
-
-# SessionStart identifies the root session shared by its agent tree. Legacy
-# notify identifies the concrete completing thread and inherits the parent's
-# hook command. It must not redirect an established root recovery monitor.
-# Actions: 0=preserve existing marker/cursor; 1=install a new root marker.
-@export("prodex_launch_session_marker_update_v1")
-def prodex_launch_session_marker_update_v1(
-    abi_version: Int64,
-    canonical_session: Int64,
-    existing_marker: Int64,
-    same_session: Int64,
-) abi("C") -> Int64:
-    if abi_version != 1:
-        return -3
-    if (
-        (canonical_session != 0 and canonical_session != 1)
-        or (existing_marker != 0 and existing_marker != 1)
-        or (same_session != 0 and same_session != 1)
-        or (existing_marker == 0 and same_session == 1)
-    ):
-        return -2
-    # Keeping the cursor is equally important: repeated notify/compact hooks
-    # must not seek beyond an unobserved terminal capacity error.
-    if existing_marker == 1 and (same_session == 1 or canonical_session == 0):
-        return 0
-    return 1
-
-
-# A cancelled child must not trigger automatic native-session recovery. Rust
-# supplies platform-specific exit/signal facts; Mojo owns the precedence.
-@export("prodex_launch_exit_status_cancelled_v1")
-def prodex_launch_exit_status_cancelled_v1(
-    abi_version: Int64,
-    exit_code: Int64,
-    signal: Int64,
-    interrupt_signal: Int64,
-    control_c_exit_code: Int64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != 1:
-        return -3
-    # Windows ExitStatus::code() and CONTROL_C_EXIT are signed i32
-    # values. A negative NTSTATUS is a real exit, not an invalid ABI tag.
-    # Only -1 in control_c_exit_code means the host has no Windows status.
-    var windows_status = control_c_exit_code != -1
-    if (
-        exit_code < -2_147_483_648
-        or exit_code > 2_147_483_647
-        or (not windows_status and exit_code < -1)
-        or signal < -1
-        or interrupt_signal < -1
-        or control_c_exit_code < -2_147_483_648
-        or control_c_exit_code > 2_147_483_647
-        or output_address == 0
-    ):
-        return -2
-    var output = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    output[] = 1 if (
-        exit_code == 130
-        or (
-            interrupt_signal >= 0
-            and signal == interrupt_signal
-        )
-        or (
-            windows_status
-            and exit_code == control_c_exit_code
-        )
-    ) else 0
-    return 0
 
 
 # Usage-limit relaunch planning keeps profile facts in Rust and owns only the

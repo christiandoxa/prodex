@@ -49,10 +49,9 @@ impl NativeRecoveryRetry {
     }
 
     fn delay(&self) -> Duration {
-        Duration::from_millis(
-            prodex_mojo_core::launch::recovery_retry_delay_ms(self.attempts)
-                .expect("Mojo native recovery retry delay must be valid"),
-        )
+        Duration::from_millis(prodex_mojo_core::launch::recovery_retry_delay_ms(
+            self.attempts,
+        ))
     }
 }
 

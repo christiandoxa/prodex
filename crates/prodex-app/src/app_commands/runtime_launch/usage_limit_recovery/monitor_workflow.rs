@@ -66,8 +66,7 @@ impl GoalUsageLimitMonitor {
                     workflow::live_recovery_observation_kind(&value),
                     true,
                     class.is_some(),
-                )
-                .expect("Mojo native recovery observation returned invalid output");
+                );
                 match action {
                     prodex_mojo_core::launch::RecoveryObservationAction::Ignore => {}
                     prodex_mojo_core::launch::RecoveryObservationAction::Clear => {

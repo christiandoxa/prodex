@@ -1,5 +1,5 @@
 //! Cross-platform regression for sign-extended Windows process statuses.
-use super::{prodex_launch_exit_status_cancelled_v1, runtime_exit_status_cancelled};
+use super::runtime_exit_status_cancelled;
 use crate::MojoError;
 
 const CONTROL_C_EXIT: i64 = (0xc000_013a_u32 as i32) as i64;
@@ -38,28 +38,18 @@ fn absent_platform_status_does_not_turn_missing_exit_into_cancellation() {
 }
 
 #[test]
-fn malformed_exit_abi_still_rejects_before_touching_output() {
-    let mut output = 77_i64;
-    for (version, code, signal, interrupt, ctrl, expected) in [
-        (2, 0, -1, -1, CONTROL_C_EXIT, -3),
-        (1, i64::from(i32::MIN) - 1, -1, -1, CONTROL_C_EXIT, -2),
-        (1, i64::from(i32::MAX) + 1, -1, -1, CONTROL_C_EXIT, -2),
-        (1, 0, -2, -1, CONTROL_C_EXIT, -2),
-        (1, 0, -1, -2, CONTROL_C_EXIT, -2),
-        (1, 0, -1, -1, i64::from(i32::MIN) - 1, -2),
-        (1, 0, -1, -1, i64::from(i32::MAX) + 1, -2),
+fn invalid_numeric_exit_facts_are_rejected() {
+    for (code, signal, interrupt, ctrl) in [
+        (i64::from(i32::MIN) - 1, -1, -1, CONTROL_C_EXIT),
+        (i64::from(i32::MAX) + 1, -1, -1, CONTROL_C_EXIT),
+        (0, -2, -1, CONTROL_C_EXIT),
+        (0, -1, -2, CONTROL_C_EXIT),
+        (0, -1, -1, i64::from(i32::MIN) - 1),
+        (0, -1, -1, i64::from(i32::MAX) + 1),
     ] {
-        let status = unsafe {
-            prodex_launch_exit_status_cancelled_v1(
-                version,
-                code,
-                signal,
-                interrupt,
-                ctrl,
-                (&mut output as *mut i64) as u64,
-            )
-        };
-        assert_eq!(status, expected);
-        assert_eq!(output, 77);
+        assert_eq!(
+            runtime_exit_status_cancelled(code, signal, interrupt, ctrl),
+            Err(MojoError::InvalidInput),
+        );
     }
 }
