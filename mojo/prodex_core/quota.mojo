@@ -104,11 +104,6 @@ def quota_round_f64(value: Float64) -> Int64:
     return Int64(value - 0.5)
 
 
-@export("prodex_quota_round_f64")
-def prodex_quota_round_f64(value: Float64) abi("C") -> Int64:
-    return quota_round_f64(value)
-
-
 @export("prodex_quota_remaining_percent")
 def prodex_quota_remaining_percent(
     used_percent: Int64,
@@ -162,96 +157,6 @@ def prodex_quota_pressure_band(
         return five_hour_band
     return weekly_band
 
-
-comptime QUOTA_GEMINI_BUCKET_BATCH_MAX_COUNT: Int64 = 1_024
-
-
-@fieldwise_init
-struct GeminiBucketNumericPlan(Copyable):
-    var remaining: Int64
-    var remaining_present: Int64
-    var total: Int64
-    var total_present: Int64
-    var remaining_percent: Int64
-    var remaining_percent_present: Int64
-    var exhausted: Int64
-
-
-def quota_gemini_numeric_plan(amount_state: Int64, amount: Int64, fraction: Float64, has_fraction: Int64) -> GeminiBucketNumericPlan:
-    var has_remaining: Int64 = 0
-    var remaining_value: Int64 = 0
-    var has_total: Int64 = 0
-    var total_value: Int64 = 0
-    var has_percent: Int64 = 0
-    var percent_value: Int64 = 0
-    var exhausted_value: Int64 = 0
-
-    if amount_state == 1:
-        remaining_value = amount
-        has_remaining = 1
-        if has_fraction == 1 and fraction > 0.0:
-            total_value = quota_round_f64(
-                Float64(remaining_value) / fraction
-            )
-            if total_value >= remaining_value:
-                has_total = 1
-    elif amount_state == 0 and has_fraction == 1:
-        remaining_value = quota_round_f64(fraction * 100.0)
-        has_remaining = 1
-        total_value = 100
-        has_total = 1
-    if has_fraction == 1:
-        percent_value = quota_round_f64(fraction * 100.0)
-        has_percent = 1
-    elif has_remaining == 1 and has_total == 1 and total_value > 0:
-        percent_value = quota_round_f64(
-            Float64(remaining_value) / Float64(total_value) * 100.0
-        )
-        has_percent = 1
-
-    if has_fraction == 1 and fraction <= 0.0:
-        exhausted_value = 1
-    elif has_remaining == 1 and remaining_value <= 0:
-        exhausted_value = 1
-
-    return GeminiBucketNumericPlan(remaining_value, has_remaining, total_value, has_total, percent_value, has_percent, exhausted_value)
-
-
-@export("prodex_quota_gemini_bucket_batch")
-def prodex_quota_gemini_bucket_batch(
-    remaining_amount: Pointer[mut=False, Int64, _],
-    remaining_amount_state: Pointer[mut=False, Int64, _],
-    remaining_fraction: Pointer[mut=False, Float64, _],
-    remaining_fraction_present: Pointer[mut=False, Int64, _],
-    remaining: Pointer[mut=True, Int64, _],
-    remaining_present: Pointer[mut=True, Int64, _],
-    total: Pointer[mut=True, Int64, _],
-    total_present: Pointer[mut=True, Int64, _],
-    remaining_percent: Pointer[mut=True, Int64, _],
-    remaining_percent_present: Pointer[mut=True, Int64, _],
-    exhausted: Pointer[mut=True, Int64, _],
-    count: Int64,
-) abi("C") -> Int64:
-    if count < 0 or count > QUOTA_GEMINI_BUCKET_BATCH_MAX_COUNT:
-        return 1
-
-    for index in range(count):
-        var amount_state = remaining_amount_state[unsafe_offset=index]
-        var has_fraction = remaining_fraction_present[unsafe_offset=index]
-        if amount_state < 0 or amount_state > 2:
-            return 2
-        if has_fraction != 0 and has_fraction != 1:
-            return 2
-
-        var plan = quota_gemini_numeric_plan(amount_state, remaining_amount[unsafe_offset=index], remaining_fraction[unsafe_offset=index], has_fraction)
-        remaining[unsafe_offset=index] = plan.remaining
-        remaining_present[unsafe_offset=index] = plan.remaining_present
-        total[unsafe_offset=index] = plan.total
-        total_present[unsafe_offset=index] = plan.total_present
-        remaining_percent[unsafe_offset=index] = plan.remaining_percent
-        remaining_percent_present[unsafe_offset=index] = plan.remaining_percent_present
-        exhausted[unsafe_offset=index] = plan.exhausted
-    return 0
 
 comptime QUOTA_MAIN_AGGREGATION_MAX_COUNT: Int64 = 1_024
 
@@ -2511,7 +2416,7 @@ def prodex_quota_copilot_main_remaining_percent_v1(
         var remaining = (
             chat_remaining if chat_remaining_present == 1 else chat_total
         )
-        percent[] = prodex_quota_round_f64(
+        percent[] = quota_round_f64(
             Float64(remaining) / Float64(chat_total) * 100.0
         )
         present[] = 1
@@ -2522,7 +2427,7 @@ def prodex_quota_copilot_main_remaining_percent_v1(
             if completions_remaining_present == 1
             else completions_total
         )
-        var value = prodex_quota_round_f64(
+        var value = quota_round_f64(
             Float64(remaining) / Float64(completions_total) * 100.0
         )
         if present[] == 0 or value < percent[]:

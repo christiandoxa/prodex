@@ -211,7 +211,6 @@ pub struct GeminiBucketNumericOutput {
 }
 
 unsafe extern "C" {
-    fn prodex_quota_round_f64(value: f64) -> i64;
     fn prodex_quota_remaining_percent(used_percent: i64, has_value: i64) -> i64;
     fn prodex_quota_window_status(remaining_percent: i64, has_window: i64) -> i64;
     fn prodex_quota_pressure_band(five_hour_status: i64, weekly_status: i64) -> i64;
@@ -367,7 +366,12 @@ pub fn quota_error_auth_failure(
 }
 
 pub fn round_f64(value: f64) -> i64 {
-    unsafe { prodex_quota_round_f64(value) }
+    // Match quota display's existing addition and truncation at half boundaries.
+    if value >= 0.0 {
+        (value + 0.5) as i64
+    } else {
+        (value - 0.5) as i64
+    }
 }
 
 pub fn quota_window_pressure(

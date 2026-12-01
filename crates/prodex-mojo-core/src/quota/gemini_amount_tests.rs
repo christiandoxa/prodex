@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn compiled_gemini_records_preserve_presence_percent_and_total_fields() {
+fn gemini_records_preserve_presence_percent_and_total_fields() {
     let inputs = [
         GeminiBucketTextInput {
             remaining_amount: None,
@@ -42,7 +42,7 @@ fn compiled_gemini_records_preserve_presence_percent_and_total_fields() {
 }
 
 #[test]
-fn compiled_gemini_text_matches_parsed_counter_api() {
+fn gemini_text_matches_parsed_counter_api() {
     let text = [
         None,
         Some(""),
@@ -117,91 +117,4 @@ fn compiled_gemini_text_matches_parsed_counter_api() {
             .iter()
             .all(|value| value.remaining.is_none())
     );
-}
-
-#[test]
-fn compiled_gemini_records_validate_all_rows_before_writing() {
-    let text = "42";
-    let mut rows = [
-        InputRow {
-            amount_address: text.as_ptr() as u64,
-            amount_length: 2,
-            amount_source: 3,
-            ..InputRow::default()
-        },
-        InputRow {
-            amount_source: 4,
-            ..InputRow::default()
-        },
-    ];
-    let sentinel = OutputRow {
-        remaining: 77,
-        remaining_present: 77,
-        total: 77,
-        total_present: 77,
-        remaining_percent: 77,
-        remaining_percent_present: 77,
-        exhausted: 77,
-    };
-    let mut output = [sentinel; 2];
-    let mut call = |version, count, capacity| unsafe {
-        prodex_quota_gemini_bucket_records_v1(
-            version,
-            rows.as_ptr() as u64,
-            count,
-            output.as_mut_ptr() as u64,
-            capacity,
-        )
-    };
-    assert_eq!(call(2, 2, 2), 4);
-    assert_eq!(call(1, 2, 1), 3);
-    assert_eq!(call(1, 2, 2), 1);
-    assert_eq!(call(1, 1025, 2), 1);
-    for value in output {
-        assert_eq!(
-            [
-                value.remaining,
-                value.remaining_present,
-                value.total,
-                value.total_present,
-                value.remaining_percent,
-                value.remaining_percent_present,
-                value.exhausted
-            ],
-            [77; 7]
-        );
-    }
-    let malformed = [255_u8];
-    rows[1] = InputRow {
-        amount_source: 3,
-        amount_address: malformed.as_ptr() as u64,
-        amount_length: 1,
-        ..InputRow::default()
-    };
-    assert_eq!(
-        unsafe {
-            prodex_quota_gemini_bucket_records_v1(
-                1,
-                rows.as_ptr() as u64,
-                2,
-                output.as_mut_ptr() as u64,
-                2,
-            )
-        },
-        1
-    );
-    for value in output {
-        assert_eq!(
-            [
-                value.remaining,
-                value.remaining_present,
-                value.total,
-                value.total_present,
-                value.remaining_percent,
-                value.remaining_percent_present,
-                value.exhausted
-            ],
-            [77; 7]
-        );
-    }
 }

@@ -308,6 +308,9 @@ fn round_f64_matches_rust_float_to_int_semantics() {
     ] {
         assert_eq!(round_f64(value), value.round() as i64, "value={value:?}");
     }
+    let just_below_half = f64::from_bits(0.5_f64.to_bits() - 1);
+    assert_eq!(round_f64(just_below_half), 1);
+    assert_eq!(round_f64(-just_below_half), -1);
 }
 
 #[cfg(all(test, feature = "mojo-quota"))]

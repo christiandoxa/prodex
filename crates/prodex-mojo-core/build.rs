@@ -365,7 +365,6 @@ fn selected_sources() -> Vec<&'static str> {
     {
         sources.push("../../mojo/prodex_core/quota.mojo");
         sources.push("../../mojo/prodex_core/quota_blocked_windows.mojo");
-        sources.push("../../mojo/prodex_core/quota_gemini_amount.mojo");
         sources.push("../../mojo/prodex_core/quota_usage_response.mojo");
         sources.push("../../mojo/prodex_core/quota_pool.mojo");
     }
