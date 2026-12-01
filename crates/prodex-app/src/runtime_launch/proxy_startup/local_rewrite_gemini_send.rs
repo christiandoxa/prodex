@@ -23,12 +23,11 @@ use super::super::local_rewrite_upstream::{
 use super::super::provider_bridge::{
     RuntimeProviderBridgeKind, RuntimeProviderErrorClass, runtime_provider_error_class,
     runtime_provider_error_cooldown_ms, runtime_provider_log_request_conformance,
-    runtime_provider_model_from_body, runtime_provider_request_body_with_model,
-    runtime_provider_request_conformance_result,
+    runtime_provider_request_body_with_model, runtime_provider_request_conformance_result,
 };
 use super::super::{
     local_rewrite_gemini_quota::{
-        runtime_gemini_429_is_structured, runtime_gemini_buffered_parts_are_quota_blocked,
+        runtime_gemini_429_is_structured, runtime_gemini_error_is_quota_blocked,
         runtime_gemini_normalized_error_parts,
     },
     local_rewrite_gemini_thought_signatures::runtime_gemini_harden_translated_thoughts as harden_thoughts,
@@ -113,27 +112,6 @@ struct RuntimeGeminiModelAttemptContext<'a, 'context> {
     model_chain: &'a [String],
 }
 
-fn runtime_gemini_responses_route_result(
-    request_id: u64,
-    request: &RuntimeProxyRequest,
-    shared: &RuntimeLocalRewriteProxyShared,
-    body: Vec<u8>,
-    auth: &RuntimeGeminiProviderAuth,
-    endpoint: ProviderEndpoint,
-) -> Option<Result<RuntimeLocalRewriteUpstreamResult>> {
-    if endpoint != ProviderEndpoint::Responses {
-        return None;
-    }
-    match auth {
-        RuntimeGeminiProviderAuth::ApiKeys { api_keys } => Some(
-            super::local_rewrite_gemini_openai::send_runtime_gemini_openai_compatible_request(
-                request_id, request, shared, body, api_keys,
-            ),
-        ),
-        RuntimeGeminiProviderAuth::OAuthProfiles { .. } => None,
-    }
-}
-
 pub(in super::super) fn send_runtime_gemini_upstream_request(
     request_id: u64,
     request: &RuntimeProxyRequest,
@@ -153,15 +131,10 @@ pub(in super::super) fn send_runtime_gemini_upstream_request(
         });
     }
     let responses_route = endpoint == ProviderEndpoint::Responses;
-    if let Some(result) = runtime_gemini_responses_route_result(
-        request_id,
-        request,
-        shared,
-        body.clone(),
-        auth,
-        endpoint,
-    ) {
-        return result;
+    if responses_route && let RuntimeGeminiProviderAuth::ApiKeys { api_keys } = auth {
+        return super::local_rewrite_gemini_openai::send_runtime_gemini_openai_compatible_request(
+            request_id, request, shared, body, api_keys,
+        );
     }
     let binding = runtime_local_rewrite_binding_context(shared, request)?;
     let conversations = shared.gemini_conversations_for_request(request);
@@ -192,21 +165,20 @@ pub(in super::super) fn send_runtime_gemini_upstream_request(
         &body,
         GEMINI_DEFAULT_MODEL,
     );
-    let original_requested_model =
-        runtime_provider_model_from_body(&body).unwrap_or_else(|| GEMINI_DEFAULT_MODEL.to_string());
+    let original_requested_model = common_model_selection.original_model.as_str();
     let requested_model = shared
         .gemini_oauth_pool
         .as_ref()
         .and_then(|pool| pool.selected_model_for_scope(model_scope.as_deref()))
         .filter(|_| {
-            prodex_provider_core::provider_model_allows_session_memory(&original_requested_model)
+            prodex_provider_core::provider_model_allows_session_memory(original_requested_model)
         })
         .unwrap_or_else(|| common_model_selection.model.clone());
     if responses_route
         && let Some(pool) = shared.gemini_oauth_pool.as_ref()
         && original_requested_model != "auto"
     {
-        pool.remember_selected_model(model_scope.as_deref(), &original_requested_model);
+        pool.remember_selected_model(model_scope.as_deref(), original_requested_model);
     }
     let base_body = if requested_model != common_model_selection.model {
         runtime_provider_request_body_with_model(&common_model_selection.body, &requested_model)

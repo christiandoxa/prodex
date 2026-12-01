@@ -1,6 +1,4 @@
-use super::provider_bridge::{
-    RuntimeProviderBridgeKind, RuntimeProviderErrorClass, runtime_provider_error_class,
-};
+use super::provider_bridge::RuntimeProviderErrorClass;
 use crate::RuntimeHeapTrimmedBufferedResponseParts;
 use prodex_mojo_core::rich::ascii_casefold_equal_exact;
 #[cfg(test)]
@@ -18,18 +16,16 @@ pub(super) fn runtime_gemini_429_is_structured(body: &[u8]) -> bool {
     gemini_provider_core_normalized_error_body(429, body).is_some()
 }
 
-pub(super) fn runtime_gemini_buffered_parts_are_quota_blocked(
+// The error handler has already returned unstructured 429 responses.
+pub(super) fn runtime_gemini_error_is_quota_blocked(
     status: u16,
-    parts: &RuntimeHeapTrimmedBufferedResponseParts,
+    body: &[u8],
+    class: RuntimeProviderErrorClass,
 ) -> bool {
-    if status == 429 && !runtime_gemini_429_is_structured(&parts.body) {
-        return false;
-    }
     gemini_provider_core_response_retryable_quota(status)
-        && (extract_runtime_proxy_quota_message(&parts.body).is_some()
-            || gemini_provider_core_google_quota_message(&parts.body).is_some())
-        || runtime_provider_error_class(RuntimeProviderBridgeKind::Gemini, status, &parts.body)
-            == RuntimeProviderErrorClass::Quota
+        && (extract_runtime_proxy_quota_message(body).is_some()
+            || gemini_provider_core_google_quota_message(body).is_some())
+        || class == RuntimeProviderErrorClass::Quota
 }
 
 pub(super) fn runtime_gemini_normalized_error_parts(
@@ -141,12 +137,12 @@ mod tests {
             gemini_provider_core_google_quota_message(&body).as_deref(),
             Some("Quota exceeded for quota metric.")
         );
-        let parts = RuntimeHeapTrimmedBufferedResponseParts {
-            status: 429,
-            headers: Vec::new(),
-            body: body.into(),
-        };
-        assert!(runtime_gemini_buffered_parts_are_quota_blocked(429, &parts));
+        assert!(runtime_gemini_429_is_structured(&body));
+        assert!(runtime_gemini_error_is_quota_blocked(
+            429,
+            &body,
+            RuntimeProviderErrorClass::Other
+        ));
     }
 
     #[test]
@@ -336,10 +332,6 @@ mod tests {
         assert_eq!(normalized.headers, headers);
         assert_eq!(normalized.body.as_slice(), original.as_slice());
         assert!(!runtime_gemini_429_is_structured(&original));
-        assert!(!runtime_gemini_buffered_parts_are_quota_blocked(
-            429,
-            &normalized
-        ));
     }
 
     #[test]

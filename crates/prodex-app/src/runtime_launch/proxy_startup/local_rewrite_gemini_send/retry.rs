@@ -5,7 +5,7 @@ use super::{
     RuntimeProviderBridgeKind, RuntimeProviderErrorClass,
     gemini_provider_core_unsupported_tool_fallback_body,
     runtime_gateway_application_provider_retry_precommit, runtime_gemini_429_is_structured,
-    runtime_gemini_body_has_terminal_quota, runtime_gemini_buffered_parts_are_quota_blocked,
+    runtime_gemini_body_has_terminal_quota, runtime_gemini_error_is_quota_blocked,
     runtime_gemini_error_log_value, runtime_gemini_inline_retry_threshold_ms,
     runtime_gemini_invalid_stream_retry_delay_ms, runtime_gemini_log_builtin_tool_fallback,
     runtime_gemini_log_invalid_stream_model_fallback, runtime_gemini_log_invalid_stream_retry,
@@ -76,7 +76,7 @@ pub(super) fn runtime_gemini_handle_error(
     }
     let class =
         runtime_provider_error_class(RuntimeProviderBridgeKind::Gemini, status, &parts.body);
-    let quota_blocked = runtime_gemini_buffered_parts_are_quota_blocked(status, &parts);
+    let quota_blocked = runtime_gemini_error_is_quota_blocked(status, &parts.body, class);
     let retry_delay_ms =
         runtime_gemini_retry_delay_ms(retry_after.as_deref(), &parts.body, *rate_limit_retry_index);
     let cooldown_ms = retry_delay_ms.unwrap_or_else(|| {
@@ -319,10 +319,7 @@ fn runtime_gemini_rate_limit_retry(
     let Some(delay_ms) = delay_ms else {
         return false;
     };
-    if status != 429
-        || !runtime_gemini_429_is_structured(body)
-        || runtime_gemini_body_has_terminal_quota(body)
-    {
+    if status != 429 || runtime_gemini_body_has_terminal_quota(body) {
         return false;
     }
     if runtime_gemini_should_inline_rate_limit_retry(delay_ms) {

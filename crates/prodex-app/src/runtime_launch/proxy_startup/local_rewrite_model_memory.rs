@@ -14,6 +14,7 @@ pub(super) struct RuntimeLocalRewriteModelMemoryState {
 }
 
 pub(super) struct RuntimeLocalRewriteModelSelection {
+    pub(super) original_model: String,
     pub(super) model: String,
     pub(super) body: Vec<u8>,
 }
@@ -47,7 +48,11 @@ pub(super) fn runtime_local_rewrite_model_selection(
     } else {
         body.to_vec()
     };
-    RuntimeLocalRewriteModelSelection { model, body }
+    RuntimeLocalRewriteModelSelection {
+        original_model,
+        model,
+        body,
+    }
 }
 
 pub(super) fn runtime_local_rewrite_model_allows_session_memory(model: &str) -> bool {
