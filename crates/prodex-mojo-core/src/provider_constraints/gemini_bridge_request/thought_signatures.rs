@@ -173,3 +173,117 @@ impl Hardener {
         Ok(())
     }
 }
+
+pub(super) fn preserve(
+    input: GeminiBridgeRequestKernelInput<'_>,
+    capacity: usize,
+) -> Result<Vec<u8>> {
+    let body = source(input)?;
+    let mut output = JsonOutput::new(capacity);
+    let write = write_messages(&mut output, body);
+    output.finish(write)
+}
+
+fn selected_signature(call: &[u8]) -> Option<&[u8]> {
+    const LEGACY_KEYS: &[&[u8]] = &[
+        b"gemini_thought_signature",
+        b"thought_signature",
+        b"thoughtSignature",
+    ];
+    let first_legacy = |object| LEGACY_KEYS.iter().find_map(|key| member(object, key));
+    // A present but invalid preferred value suppresses all remaining aliases.
+    member(call, b"extra_content")
+        .and_then(|extra| member(extra, b"google"))
+        .and_then(|google| member(google, b"thought_signature"))
+        .or_else(|| first_legacy(call))
+        .or_else(|| member(call, b"function").and_then(first_legacy))
+        .filter(|signature| string_has_non_space(signature))
+}
+
+fn write_messages(output: &mut JsonOutput, body: &[u8]) -> Result<()> {
+    let messages = array_spans(body, 0)?;
+    output.append(b"[")?;
+    let start = output.position();
+    for message in messages {
+        let message = &body[message?];
+        output.separator(start)?;
+        write_message(output, message)?;
+    }
+    output.append(b"]")
+}
+
+fn write_message(output: &mut JsonOutput, message: &[u8]) -> Result<()> {
+    let Some(calls) = member(message, b"tool_calls").filter(|calls| calls.starts_with(b"[")) else {
+        return output.append(message);
+    };
+    let has_signature = array_spans(calls, 0)?
+        .any(|call| call.is_ok_and(|call| selected_signature(&calls[call]).is_some()));
+    if !has_signature {
+        return output.append(message);
+    }
+    output.append(b"{")?;
+    let start = output.position();
+    for entry in object_spans(message, 0)? {
+        let (key, value) = entry?;
+        let (key, value) = (&message[key], &message[value]);
+        output.field(start, key)?;
+        output.append(b":")?;
+        if key == b"\"tool_calls\"" {
+            write_calls(output, value)?;
+        } else {
+            output.append(value)?;
+        }
+    }
+    output.append(b"}")
+}
+
+fn write_calls(output: &mut JsonOutput, calls: &[u8]) -> Result<()> {
+    let entries = array_spans(calls, 0)?;
+    output.append(b"[")?;
+    let start = output.position();
+    for call in entries {
+        let call = &calls[call?];
+        output.separator(start)?;
+        if let Some(signature) = selected_signature(call) {
+            write_signed_call(output, call, signature)?;
+        } else {
+            output.append(call)?;
+        }
+    }
+    output.append(b"]")
+}
+
+fn write_signed_call(output: &mut JsonOutput, call: &[u8], signature: &[u8]) -> Result<()> {
+    output.append(b"{")?;
+    let start = output.position();
+    let mut wrote_extra = false;
+    for entry in object_spans(call, 0)? {
+        let (key, value) = entry?;
+        let key = &call[key];
+        if matches!(
+            key,
+            b"\"gemini_thought_signature\"" | b"\"thought_signature\"" | b"\"thoughtSignature\""
+        ) {
+            continue;
+        }
+        output.field(start, key)?;
+        output.append(b":")?;
+        if key == b"\"extra_content\"" {
+            write_extra_content(output, signature)?;
+            wrote_extra = true;
+        } else {
+            output.append(&call[value])?;
+        }
+    }
+    if !wrote_extra {
+        output.field(start, b"\"extra_content\":")?;
+        write_extra_content(output, signature)?;
+    }
+    output.append(b"}")
+}
+
+fn write_extra_content(output: &mut JsonOutput, signature: &[u8]) -> Result<()> {
+    output.append(b"{\"google\":{\"thought_signature\":")?;
+    output.append(signature)?;
+    output.append(b"}}")
+}

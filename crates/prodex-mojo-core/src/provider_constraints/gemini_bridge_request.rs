@@ -183,6 +183,9 @@ pub fn gemini_bridge_request_kernel(
         GeminiBridgeRequestOperation::HardenToolCallThoughtSignatures => {
             return thought_signatures::harden(input, capacity);
         }
+        GeminiBridgeRequestOperation::PreserveToolCallSignatures => {
+            return thought_signatures::preserve(input, capacity);
+        }
         _ => {}
     }
     let mut output = vec![0_u8; capacity];

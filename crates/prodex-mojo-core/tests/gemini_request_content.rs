@@ -321,12 +321,22 @@ fn signature_choice_keeps_invalid_presence_from_falling_through() {
 }
 
 #[test]
-fn signature_preservation_rewrites_tool_calls_in_mojo() {
+fn signature_preservation_rewrites_tool_calls() {
     let input = br#"[{"role":"assistant","tool_calls":[{"extra_content":{"google":{"thought_signature":"sig-a"}},"gemini_thought_signature":"ignored","function":{"name":"shell"}}]},{"tool_calls":[{"gemini_thought_signature":"  ","thought_signature":"fallback"}]},{"tool_calls":[{"function":{"thoughtSignature":"\u2003sig-b\u3000"}}]},{"tool_calls":[{"gemini_thought_signature":42,"thought_signature":"blocked"}]},{"role":"user","content":"unchanged"}]"#;
 
     assert_eq!(
         preserve_tool_call_signatures(input).unwrap(),
         br#"[{"role":"assistant","tool_calls":[{"extra_content":{"google":{"thought_signature":"sig-a"}},"function":{"name":"shell"}}]},{"tool_calls":[{"gemini_thought_signature":"  ","thought_signature":"fallback"}]},{"tool_calls":[{"function":{"thoughtSignature":"\u2003sig-b\u3000"},"extra_content":{"google":{"thought_signature":"\u2003sig-b\u3000"}}}]},{"tool_calls":[{"gemini_thought_signature":42,"thought_signature":"blocked"}]},{"role":"user","content":"unchanged"}]"#
+    );
+}
+
+#[test]
+fn signature_preservation_blocks_invalid_aliases_and_updates_each_extra_content() {
+    let input = br#" [ { "tool_calls" : [{"extra_content":{"google":{"thought_signature":"\u001c"}},"thoughtSignature":"blocked"},{ "extra_content":{"other":1},"function":{"thoughtSignature":" sample\u03bc "},"extra_content":null }] } ] "#;
+    let output = preserve_tool_call_signatures(input).unwrap();
+    assert_eq!(
+        output,
+        br#"[{"tool_calls":[{"extra_content":{"google":{"thought_signature":"\u001c"}},"thoughtSignature":"blocked"},{"extra_content":{"google":{"thought_signature":" sample\u03bc "}},"function":{"thoughtSignature":" sample\u03bc "},"extra_content":{"google":{"thought_signature":" sample\u03bc "}}}]}]"#
     );
 }
 
