@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{fmt::Write, path::Path};
 
 use super::*;
 
@@ -22,6 +22,41 @@ fn compact_list(values: &[String]) -> String {
     }
 }
 
+fn binding_display(binding: &RuntimeDoctorBindingStateSummary) -> String {
+    let mut text = format!(
+        "active={} profiles={} selected={}",
+        binding.active_profile.as_deref().unwrap_or("-"),
+        binding.profile_count,
+        binding.last_run_selected_profiles
+    );
+    let mut missing = 0_u64;
+    for (label, source) in [
+        ("state", &binding.state),
+        ("runtime", &binding.runtime_continuations),
+        ("journal", &binding.continuation_journal),
+        ("merged", &binding.merged_continuations),
+    ] {
+        let _ = write!(
+            text,
+            " | {label} r={} s={} t={} sid={} total={} profiles={} top=",
+            source.response_bindings,
+            source.session_bindings,
+            source.turn_state_bindings,
+            source.session_id_bindings,
+            source.total_bindings,
+            source.profile_count
+        );
+        if let Some(profile) = source.profiles.first() {
+            let _ = write!(text, "{}={}", profile.profile, profile.total_bindings);
+        } else {
+            text.push('-');
+        }
+        missing = missing.wrapping_add(source.missing_profile_bindings as u64);
+    }
+    let _ = write!(text, " | missing={missing}");
+    text
+}
+
 pub fn runtime_doctor_fields_for_summary(
     summary: &RuntimeDoctorSummary,
     pointer_path: &Path,
@@ -30,36 +65,6 @@ pub fn runtime_doctor_fields_for_summary(
         .log_path
         .as_ref()
         .map(|path| path.display().to_string());
-    let binding = &summary.binding_state;
-    let binding_state = prodex_mojo_core::rich::runtime_doctor_binding_display(
-        prodex_mojo_core::rich::RuntimeDoctorBindingDisplayInput {
-            active_profile: binding.active_profile.as_deref(),
-            profile_count: binding.profile_count as u64,
-            selected_profiles: binding.last_run_selected_profiles as u64,
-            sources: [
-                &binding.state,
-                &binding.runtime_continuations,
-                &binding.continuation_journal,
-                &binding.merged_continuations,
-            ]
-            .map(
-                |source| prodex_mojo_core::rich::RuntimeDoctorBindingDisplaySource {
-                    response_bindings: source.response_bindings as u64,
-                    session_bindings: source.session_bindings as u64,
-                    turn_state_bindings: source.turn_state_bindings as u64,
-                    session_id_bindings: source.session_id_bindings as u64,
-                    total_bindings: source.total_bindings as u64,
-                    profile_count: source.profile_count as u64,
-                    missing_profile_bindings: source.missing_profile_bindings as u64,
-                    top_profile: source
-                        .profiles
-                        .first()
-                        .map(|profile| (profile.profile.as_str(), profile.total_bindings as u64)),
-                },
-            ),
-        },
-    )
-    .expect("Mojo runtime-doctor binding display failed");
     let existence = |exists| if exists { "exists" } else { "missing" };
     let mut fields = vec![
         (
@@ -100,7 +105,10 @@ pub fn runtime_doctor_fields_for_summary(
             summary.quota_freshness_pressure.clone(),
         ),
         ("Profiles".to_owned(), summary.profiles.len().to_string()),
-        ("Binding state".to_owned(), binding_state),
+        (
+            "Binding state".to_owned(),
+            binding_display(&summary.binding_state),
+        ),
         (
             "Degraded routes".to_owned(),
             compact_list(&summary.degraded_routes),

@@ -188,15 +188,6 @@ pub use smart_context_normalization::{
 #[path = "rich/runtime_proxy_body_snippet.rs"]
 mod runtime_proxy_body_snippet;
 pub use runtime_proxy_body_snippet::runtime_proxy_body_snippet;
-#[path = "rich/runtime_doctor_bindings.rs"]
-mod runtime_doctor_bindings;
-pub use runtime_doctor_bindings::*;
-#[path = "rich/runtime_doctor_binding_display.rs"]
-mod runtime_doctor_binding_display;
-pub use runtime_doctor_binding_display::{
-    RuntimeDoctorBindingDisplayInput, RuntimeDoctorBindingDisplaySource,
-    runtime_doctor_binding_display,
-};
 
 #[path = "rich/super_expose.rs"]
 mod super_expose;

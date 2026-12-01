@@ -98,3 +98,20 @@ fn binding_report_preserves_empty_names_and_unsigned_extrema() {
         )
     );
 }
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn binding_report_wraps_the_unsigned_missing_total() {
+    let text = binding_text(RuntimeDoctorBindingStateSummary {
+        state: RuntimeDoctorBindingSourceSummary {
+            missing_profile_bindings: usize::MAX,
+            ..Default::default()
+        },
+        runtime_continuations: RuntimeDoctorBindingSourceSummary {
+            missing_profile_bindings: 2,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    assert!(text.ends_with(" | missing=1"));
+}
