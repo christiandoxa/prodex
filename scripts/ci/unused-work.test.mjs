@@ -92,7 +92,7 @@ test("native macOS CI and both release targets avoid the retiring runner pool", 
 });
 
 
-test("Cargo-backed container fixtures have one static CI owner with Rust and sccache", () => {
+test("CI static and Node test ownership is disjoint and container fixtures have Cargo", () => {
   const fixtures = globSync("scripts/ci/container-build-context*.mjs");
   assert.equal(fixtures.length, 1, "one maintained container context fixture suite is required");
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -103,6 +103,7 @@ test("Cargo-backed container fixtures have one static CI owner with Rust and scc
 
   const staticRunner = readFileSync("scripts/ci/static-guards-parallel.mjs", "utf8");
   const staticTests = [...staticRunner.matchAll(/\["[^"]+", "--test", "([^"]+)"\]/gu)].map((match) => match[1]);
+  assert.deepEqual(staticTests.filter((file) => nodeFiles.includes(file)), [], "Node tests must have one CI owner");
   assert.equal(staticTests.filter((file) => file === fixture).length, 1, "static guards must execute the container fixtures exactly once");
   const processGuard = job(ci, "process-guard");
   assert.match(processGuard, /RUSTC_WRAPPER: sccache/);
