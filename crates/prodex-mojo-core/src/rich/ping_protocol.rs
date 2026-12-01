@@ -14,6 +14,7 @@ pub use failure_detail::ping_structured_failure_detail;
 const PING_PROTOCOL_ABI_VERSION: i64 = 1;
 const PING_PROTOCOL_MAX_BYTES: usize = 4 * 1024 * 1024;
 const PING_STATUS_DETAIL_MAX_BYTES: usize = 128;
+const PING_PROFILE_ORDER_MAX_COUNT: usize = 65_536;
 
 pub const PING_STATUS_OK: i64 = 0;
 pub const PING_STATUS_PROTOCOL_FAILED: i64 = 1;
@@ -89,7 +90,7 @@ fn call(
 /// bytes, with stable indices on equal names. Host retains result ownership.
 pub fn ping_profile_order(names: &[&str]) -> Result<Vec<usize>, MojoError> {
     ensure_rich_abi()?;
-    if names.len() > PING_SUMMARY_MAX_STATUSES
+    if names.len() > PING_PROFILE_ORDER_MAX_COUNT
         || names
             .iter()
             .any(|name| name.len() > PING_PROTOCOL_MAX_BYTES)
