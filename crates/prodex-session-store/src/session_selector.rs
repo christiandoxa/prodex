@@ -59,45 +59,66 @@ pub(super) fn session_path_id_matching_selector(
     selector: &str,
     exact: bool,
 ) -> Option<String> {
-    session_path_id_span(path, selector, exact, false)
+    session_path_id(path, |candidate| {
+        session_id_matches_selector(candidate, selector, exact)
+    })
 }
 
 pub(super) fn session_id_matches_selector(id: &str, selector: &str, exact: bool) -> bool {
-    prodex_mojo_core::json::session_selector_matches(id, selector, exact)
-        .expect("Mojo session selector comparison failed")
+    (!exact || id.len() == selector.len())
+        && id
+            .as_bytes()
+            .get(..selector.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(selector.as_bytes()))
 }
 
 pub(super) fn full_codex_session_id(selector: &str) -> Option<&str> {
-    prodex_mojo_core::json::session_selector_is_full(selector)
-        .expect("Mojo session selector validation failed")
-        .then_some(selector)
+    (selector.len() == 36
+        && selector.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        }))
+    .then_some(selector)
 }
 
 pub(super) fn codex_session_id_from_path(path: &Path) -> Option<String> {
-    session_path_id_span(path, "", true, true)
+    session_path_id(path, |candidate| full_codex_session_id(candidate).is_some())
 }
 
-fn session_path_id_span(
-    path: &Path,
-    selector: &str,
-    exact: bool,
-    require_full: bool,
-) -> Option<String> {
+fn session_path_id(path: &Path, matches: impl FnMut(&str) -> bool) -> Option<String> {
     let name = path.file_name().and_then(|name| name.to_str())?;
     let stem = session_metadata_file_stem(name)
         .or_else(|| path.file_stem().and_then(|stem| stem.to_str()))?;
-    let (start, end) =
-        prodex_mojo_core::json::session_selector_path_span(stem, selector, exact, require_full)
-            .expect("Mojo session selector path scan failed")?;
-    Some(stem[start..end].to_owned())
+    find_session_id_in_stem(stem, matches).map(str::to_owned)
+}
+
+pub(super) fn find_session_id_in_stem(
+    stem: &str,
+    mut matches: impl FnMut(&str) -> bool,
+) -> Option<&str> {
+    if matches(stem) {
+        return Some(stem);
+    }
+
+    // Search consecutive five-component windows, including empty components.
+    let separators = || stem.match_indices('-').map(|(index, _)| index);
+    let starts = std::iter::once(0).chain(separators().map(|index| index + 1));
+    let ends = separators().chain(std::iter::once(stem.len())).skip(4);
+    starts
+        .zip(ends)
+        .map(|(start, end)| &stem[start..end])
+        .find(|candidate| matches(candidate))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{full_codex_session_id, session_id_matches_selector};
+    use super::*;
 
     #[test]
-    fn mojo_selector_keeps_uuid_shape_and_casefold_prefix_contract() {
+    fn selector_keeps_uuid_shape_and_casefold_prefix_contract() {
         let id = "01900000-0000-7000-8000-000000000301";
         assert_eq!(full_codex_session_id(id), Some(id));
         assert_eq!(
@@ -123,5 +144,17 @@ mod tests {
             "01900000-0000-7000-8000-0000000004",
             false
         ));
+        let stem = format!("prefix-{id}-suffix");
+        assert_eq!(
+            find_session_id_in_stem(&stem, |candidate| full_codex_session_id(candidate)
+                .is_some()),
+            Some(id)
+        );
+        assert_eq!(
+            find_session_id_in_stem("é--prefix-a-b-c-d", |candidate| {
+                session_id_matches_selector(candidate, "-prefix-a-b", false)
+            }),
+            Some("-prefix-a-b-c")
+        );
     }
 }

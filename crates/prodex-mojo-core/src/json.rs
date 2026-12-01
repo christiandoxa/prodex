@@ -76,12 +76,6 @@ pub use self::session_report::{
 };
 #[cfg(feature = "mojo-runtime")]
 pub(crate) use native_text::render_native_text;
-mod session_selector;
-pub use self::session_selector::{
-    SessionStateDbRowMatchKind, SessionStateDbRowMatchPlan, SessionStateDbRowSessionIdSource,
-    session_selector_is_full, session_selector_match_plan, session_selector_matches,
-    session_selector_path_span, session_state_db_row_match_plan,
-};
 #[cfg(feature = "mojo-rich")]
 mod deepseek_function_tools;
 #[cfg(feature = "mojo-rich")]

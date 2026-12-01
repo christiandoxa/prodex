@@ -1,7 +1,8 @@
 use super::{
     SessionRepairCandidate, SessionRepairMatchKind, codex_session_id_from_path,
     full_codex_session_id, is_session_metadata_file, session_file_has_resume_metadata_for_selector,
-    session_path_id_matching_selector,
+    session_id_matches_selector, session_path_id_matching_selector,
+    session_selector::find_session_id_in_stem,
 };
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags};
@@ -383,16 +384,11 @@ fn append_state_db_rollout_rows(
     for row in rows {
         let (thread_id, rollout_path) =
             row.with_context(|| format!("failed to read state db {}", db_path.display()))?;
-        let plan = state_db_rollout_row_match_plan(&thread_id, &rollout_path, selector);
-        let Some(match_kind) = session_repair_match_kind(plan.match_kind) else {
+        let Some((match_kind, resolved_session_id)) =
+            state_db_rollout_row_match(&thread_id, &rollout_path, selector)
+        else {
             continue;
         };
-        let resolved_session_id = state_db_rollout_row_session_id(
-            &thread_id,
-            &rollout_path,
-            plan.session_id_source,
-            selector,
-        );
         let path = resolve_state_db_rollout_path(codex_home, &rollout_path);
         if path_is_contained_regular_file(codex_home, &path) && is_session_metadata_file(&path) {
             paths.push(SessionRepairCandidate {
@@ -405,57 +401,49 @@ fn append_state_db_rollout_rows(
     Ok(())
 }
 
-fn state_db_rollout_row_match_plan(
+fn state_db_rollout_row_match(
     thread_id: &str,
     rollout_path: &str,
     selector: &str,
-) -> prodex_mojo_core::json::SessionStateDbRowMatchPlan {
-    let path_stem = Path::new(rollout_path)
-        .file_stem()
-        .and_then(|stem| stem.to_str());
-    prodex_mojo_core::json::session_state_db_row_match_plan(thread_id, path_stem, selector)
-        .expect("Mojo state-db row selector planner returned invalid output")
-}
-
-fn state_db_rollout_row_session_id(
-    thread_id: &str,
-    rollout_path: &str,
-    source: prodex_mojo_core::json::SessionStateDbRowSessionIdSource,
-    selector: &str,
-) -> Option<String> {
-    let normalized_thread_id = thread_id.strip_prefix("thread_").unwrap_or(thread_id);
-    match source {
-        prodex_mojo_core::json::SessionStateDbRowSessionIdSource::NormalizedThreadId
-            if full_codex_session_id(normalized_thread_id).is_some() =>
-        {
-            Some(normalized_thread_id.to_string())
-        }
-        prodex_mojo_core::json::SessionStateDbRowSessionIdSource::ThreadId
-            if full_codex_session_id(thread_id).is_some() =>
-        {
-            Some(thread_id.to_string())
-        }
-        prodex_mojo_core::json::SessionStateDbRowSessionIdSource::PathStem => {
-            session_path_id_matching_selector(Path::new(rollout_path), selector, false)
-        }
-        prodex_mojo_core::json::SessionStateDbRowSessionIdSource::None
-        | prodex_mojo_core::json::SessionStateDbRowSessionIdSource::NormalizedThreadId
-        | prodex_mojo_core::json::SessionStateDbRowSessionIdSource::ThreadId => None,
-    }
-}
-
-fn session_repair_match_kind(
-    kind: prodex_mojo_core::json::SessionStateDbRowMatchKind,
-) -> Option<SessionRepairMatchKind> {
-    match kind {
-        prodex_mojo_core::json::SessionStateDbRowMatchKind::None => None,
-        prodex_mojo_core::json::SessionStateDbRowMatchKind::Prefix => {
-            Some(SessionRepairMatchKind::Prefix)
-        }
-        prodex_mojo_core::json::SessionStateDbRowMatchKind::Exact => {
-            Some(SessionRepairMatchKind::Exact)
-        }
-    }
+) -> Option<(SessionRepairMatchKind, Option<String>)> {
+    let normalized_id = thread_id.strip_prefix("thread_");
+    let path = Path::new(rollout_path);
+    let path_stem = path.file_stem().and_then(|stem| stem.to_str());
+    let thread_matches = |exact| {
+        session_id_matches_selector(thread_id, selector, exact)
+            || normalized_id.is_some_and(|id| session_id_matches_selector(id, selector, exact))
+    };
+    let path_matches = |exact| {
+        path_stem.is_some_and(|stem| {
+            find_session_id_in_stem(stem, |candidate| {
+                session_id_matches_selector(candidate, selector, exact)
+            })
+            .is_some()
+        })
+    };
+    let kind = if thread_matches(true) || path_matches(true) {
+        SessionRepairMatchKind::Exact
+    } else if thread_matches(false) || path_matches(false) {
+        SessionRepairMatchKind::Prefix
+    } else {
+        return None;
+    };
+    let full_thread_id = normalized_id
+        .and_then(full_codex_session_id)
+        .filter(|id| session_id_matches_selector(id, selector, false))
+        .or_else(|| {
+            full_codex_session_id(thread_id)
+                .filter(|id| session_id_matches_selector(id, selector, false))
+        });
+    let resolved_id = if let Some(id) = full_thread_id {
+        Some(id.to_owned())
+    } else if path_matches(false) {
+        // Admission uses the stored path stem. The selected ID uses rollout suffix rules.
+        session_path_id_matching_selector(path, selector, false)
+    } else {
+        None
+    };
+    Some((kind, resolved_id))
 }
 
 pub(super) fn resolve_state_db_rollout_path(codex_home: &Path, rollout_path: &str) -> PathBuf {

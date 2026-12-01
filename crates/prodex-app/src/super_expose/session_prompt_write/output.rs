@@ -60,12 +60,7 @@ impl OutputCursor {
             && target.prodex.birth_identity.as_deref() == Some(self.prodex_birth.as_str())
             && self.codex_pid == target.writer.pid
             && target.writer.birth_identity.as_deref() == Some(self.codex_birth.as_str())
-            && prodex_mojo_core::json::session_selector_matches(
-                &self.thread_id,
-                &target.thread_id,
-                true,
-            )
-            .is_ok_and(|matches| matches)
+            && self.thread_id.eq_ignore_ascii_case(&target.thread_id)
             && self.source_id == source_id
     }
 }

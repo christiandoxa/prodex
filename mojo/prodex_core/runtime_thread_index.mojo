@@ -14,7 +14,6 @@ from parsed_json import (
 )
 from rich_text import rich_view_ptr, rich_view_valid
 from rich_types import ProdexRichStringView
-from session_selector import session_selector_is_full_id
 
 comptime THREAD_INDEX_ABI_VERSION: Int64 = 1
 comptime THREAD_INDEX_MAX_JSON_BYTES: Int64 = 64 * 1024 * 1024
@@ -351,6 +350,25 @@ def thread_index_response_error(
         return 3
     result[unsafe_offset=11] = written[]
     return 0
+
+
+def session_selector_is_full_id(view: ProdexRichStringView) -> Bool:
+    if view.len != 36:
+        return False
+    var ptr = rich_view_ptr(view)
+    for index in range(36):
+        if index == 8 or index == 13 or index == 18 or index == 23:
+            if ptr[unsafe_offset=index] != 45:
+                return False
+        else:
+            var value = ptr[unsafe_offset=index]
+            if not (
+                value >= 48 and value <= 57
+                or value >= 65 and value <= 70
+                or value >= 97 and value <= 102
+            ):
+                return False
+    return True
 
 
 def thread_index_uuid_parse_str(value: ProdexRichStringView) -> Bool:

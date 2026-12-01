@@ -190,29 +190,20 @@ pub fn resolve_session_report_by_id<'a>(
         });
     }
 
-    let ids = reports
+    let matches = reports
         .iter()
-        .map(|report| report.id.as_str())
-        .collect::<Vec<_>>();
-    let (exact_indices, prefix_indices) =
-        prodex_mojo_core::json::session_selector_match_plan(&ids, selector)
-            .expect("Mojo session selector match planner failed");
-    let indices = if exact_indices.is_empty() {
-        prefix_indices
-    } else {
-        exact_indices
-    };
-    match indices.as_slice() {
+        .filter(|report| session_id_matches_selector(&report.id, selector, false));
+    let (exact, prefix): (Vec<_>, Vec<_>) =
+        matches.partition(|report| report.id.len() == selector.len());
+    let matches = if exact.is_empty() { prefix } else { exact };
+    match matches.as_slice() {
         [] => Err(SessionResolveError::Missing {
             selector: selector.to_string(),
         }),
-        [index] => Ok(&reports[*index]),
+        [report] => Ok(report),
         matches => Err(SessionResolveError::Ambiguous {
             selector: selector.to_string(),
-            matches: matches
-                .iter()
-                .map(|&index| reports[index].id.clone())
-                .collect(),
+            matches: matches.iter().map(|report| report.id.clone()).collect(),
         }),
     }
 }

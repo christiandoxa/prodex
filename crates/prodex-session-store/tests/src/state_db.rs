@@ -67,16 +67,6 @@ fn latest_rollout_remains_resolvable_when_state_db_only_has_older_thread() {
 fn resolve_session_report_uses_thread_prefixed_state_db_row() {
     let root = test_temp_dir("session-resolve-thread-prefixed-state-row");
     let session_id = "01900000-0000-7000-8000-000000000301";
-    let plan = prodex_mojo_core::json::session_state_db_row_match_plan(
-        &format!("thread_{session_id}"),
-        Some("rollout-without-an-id"),
-        session_id,
-    )
-    .expect("state-db selector plan should be available");
-    assert_eq!(
-        plan.match_kind,
-        prodex_mojo_core::json::SessionStateDbRowMatchKind::Exact
-    );
     let rollout_dir = root.join("state-db-rollouts");
     fs::create_dir_all(&rollout_dir).expect("rollout directory should be created");
     let session_path = rollout_dir.join("rollout-without-an-id.jsonl");
