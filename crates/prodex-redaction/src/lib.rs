@@ -105,19 +105,7 @@ pub enum SensitiveKeyKind {
 
 /// Classifies sensitive field names using ASCII letters and digits, ignoring punctuation.
 pub fn redaction_sensitive_key_kind(name: &str) -> Option<SensitiveKeyKind> {
-    let normalized = if name
-        .bytes()
-        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
-    {
-        Cow::Borrowed(name)
-    } else {
-        Cow::Owned(
-            name.bytes()
-                .filter(u8::is_ascii_alphanumeric)
-                .map(|byte| char::from(byte.to_ascii_lowercase()))
-                .collect(),
-        )
-    };
+    let normalized = normalized_key(name);
     let key = normalized.as_ref();
     if key.contains("privatekey") {
         return Some(SensitiveKeyKind::PrivateKey);
@@ -150,6 +138,35 @@ pub fn redaction_sensitive_key_kind(name: &str) -> Option<SensitiveKeyKind> {
         });
     }
     None
+}
+
+/// Identifies flags whose values should be masked in command previews.
+pub fn redaction_exec_flag_is_sensitive(argument: &str) -> bool {
+    let flag = argument.trim_start_matches('-');
+    let key = normalized_key(flag.split_once('=').map_or(flag, |(name, _)| name));
+    let key = key.as_ref();
+    matches!(
+        key,
+        "authorization" | "header" | "cookie" | "proxyuser" | "h" | "b" | "u" | "p"
+    ) || ["token", "secret", "password", "apikey"]
+        .into_iter()
+        .any(|suffix| key.ends_with(suffix))
+}
+
+fn normalized_key(name: &str) -> Cow<'_, str> {
+    if name
+        .bytes()
+        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+    {
+        Cow::Borrowed(name)
+    } else {
+        Cow::Owned(
+            name.bytes()
+                .filter(u8::is_ascii_alphanumeric)
+                .map(|byte| char::from(byte.to_ascii_lowercase()))
+                .collect(),
+        )
+    }
 }
 
 fn redaction_redact_json_value(value: &mut serde_json::Value) {

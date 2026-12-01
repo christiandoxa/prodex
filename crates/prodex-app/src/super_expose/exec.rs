@@ -173,9 +173,8 @@ fn exec_log_command_preview(request: &ExecRequest) -> String {
             redact_next = false;
             continue;
         }
-        if exec_log_secret_flag(&raw) {
-            if raw.contains('=') {
-                let key = raw.split_once('=').map_or(raw.as_ref(), |(key, _)| key);
+        if redaction::redaction_exec_flag_is_sensitive(&raw) {
+            if let Some((key, _)) = raw.split_once('=') {
                 rendered.push(format!("{key}=<redacted>"));
             } else {
                 rendered.push(raw.to_string());
@@ -189,11 +188,6 @@ fn exec_log_command_preview(request: &ExecRequest) -> String {
         &crate::redaction_redact_secret_like_text(&rendered.join(" ")),
         EXEC_LOG_COMMAND_MAX_BYTES,
     )
-}
-
-fn exec_log_secret_flag(value: &str) -> bool {
-    prodex_mojo_core::redaction::redaction_cli_flag_sensitive(value)
-        .expect("compiled Mojo expose command flag policy returned invalid output")
 }
 
 fn exec_log_argument(value: &str, quote: bool) -> String {

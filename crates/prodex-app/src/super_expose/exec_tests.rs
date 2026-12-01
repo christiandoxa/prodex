@@ -217,7 +217,10 @@ fn exec_log_preview_shows_command_without_secret_flag_values() {
     let request = parse_request(
         &json!({
             "program": "sh",
-            "args": ["-c", "echo visible", "--api-key", "secret-value", "--token=another-secret"]
+            "args": [
+                "-c", "echo visible", "--api-key", "secret-value", "--token=another-secret",
+                "--api-key=", "-H", "fixture header", "proxy-user", "fixture credential"
+            ]
         }),
         Path::new("."),
         &optional_tools,
@@ -228,8 +231,13 @@ fn exec_log_preview_shows_command_without_secret_flag_values() {
     assert!(preview.contains("echo visible"));
     assert!(preview.contains("--api-key <redacted>"));
     assert!(preview.contains("--token=<redacted>"));
+    assert!(preview.contains("--api-key=<redacted>"));
+    assert!(preview.contains("-H <redacted>"));
+    assert!(preview.contains(" proxy-user <redacted>"));
     assert!(!preview.contains("secret-value"));
     assert!(!preview.contains("another-secret"));
+    assert!(!preview.contains("fixture header"));
+    assert!(!preview.contains("fixture credential"));
 }
 
 #[test]

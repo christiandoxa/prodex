@@ -42,11 +42,6 @@ impl LocalInspectionFindingKind {
 }
 
 unsafe extern "C" {
-    fn prodex_redaction_cli_flag_sensitive_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-    ) -> i64;
     fn prodex_redaction_secret_like_v1(
         abi_version: i64,
         input_address: u64,
@@ -69,24 +64,6 @@ unsafe extern "C" {
         match_count_address: u64,
         written_address: u64,
     ) -> i64;
-}
-
-/// Decide if an expose command-preview flag carries a sensitive value.
-pub fn redaction_cli_flag_sensitive(value: &str) -> Result<bool, MojoError> {
-    let result = unsafe {
-        prodex_redaction_cli_flag_sensitive_v1(
-            REDACTION_ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-        )
-    };
-    match result {
-        0 => Ok(false),
-        1 => Ok(true),
-        -1 => Err(MojoError::InvalidInput),
-        -4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 fn buffer_capacity(input_len: usize) -> Result<usize, MojoError> {
@@ -209,7 +186,3 @@ pub fn local_inspect_and_redact(
 #[cfg(test)]
 #[path = "redaction/tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "redaction/text_snippet_tests.rs"]
-mod text_snippet_tests;
