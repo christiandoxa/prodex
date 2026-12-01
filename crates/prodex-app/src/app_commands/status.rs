@@ -234,7 +234,7 @@ fn watch_status(resource_interval: Duration) -> Result<()> {
         });
 
         if dirty {
-            tui.terminal.try_draw(|frame| {
+            tui.terminal.draw(|frame| {
                 render_status_dashboard(
                     frame,
                     overview.as_ref(),
@@ -242,8 +242,7 @@ fn watch_status(resource_interval: Duration) -> Result<()> {
                     &history,
                     overview_error.as_deref(),
                     refresh.in_flight,
-                )
-                .map_err(io::Error::other)
+                );
             })?;
             dirty = false;
         }

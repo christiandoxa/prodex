@@ -2,7 +2,6 @@ use super::{
     StatusOverview, StatusResourceHistory, StatusResourceSnapshot, format_info_load_summary,
     format_info_pool_remaining, format_info_token_usage_summary,
 };
-use anyhow::Result;
 use chrono::{Local, TimeZone};
 use prodex_mojo_core::info_render;
 use ratatui::Frame;
@@ -19,7 +18,7 @@ pub(super) fn render_status_dashboard(
     history: &StatusResourceHistory,
     error: Option<&str>,
     refreshing: bool,
-) -> Result<()> {
+) {
     let area = frame.area();
     let rows = Layout::default()
         .direction(Direction::Vertical)
@@ -29,7 +28,7 @@ pub(super) fn render_status_dashboard(
             Constraint::Length(1),
         ])
         .split(area);
-    render_status_header(frame, rows[0], overview, refreshing)?;
+    render_status_header(frame, rows[0], overview, refreshing);
 
     if rows[1].height < 14 || rows[1].width < 70 {
         render_compact_status(frame, rows[1], overview, resources, error);
@@ -58,9 +57,8 @@ pub(super) fn render_status_dashboard(
         render_resource_panel(frame, detail[1], resources, history);
     }
 
-    let footer = bar_presentation::status_footer_line(error)?;
+    let footer = bar_presentation::status_footer_line(error);
     frame.render_widget(Paragraph::new(footer), rows[2]);
-    Ok(())
 }
 
 fn render_status_header(
@@ -68,8 +66,8 @@ fn render_status_header(
     area: Rect,
     overview: Option<&StatusOverview>,
     refreshing: bool,
-) -> Result<()> {
-    let line = bar_presentation::status_header_line(overview, refreshing)?;
+) {
+    let line = bar_presentation::status_header_line(overview, refreshing);
     let header = Paragraph::new(line)
         .block(
             Block::default()
@@ -78,7 +76,6 @@ fn render_status_header(
         )
         .alignment(Alignment::Center);
     frame.render_widget(header, area);
-    Ok(())
 }
 
 fn render_quota_gauge(
@@ -143,7 +140,7 @@ fn render_token_panel(frame: &mut Frame<'_>, area: Rect, overview: Option<&Statu
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let (lines, history_title) = token_presentation::status_token_panel_lines(overview)
-        .expect("Mojo status token-panel presentation returned invalid output");
+        .expect("status token number formatting failed");
     let Some(overview) = overview else {
         frame.render_widget(Paragraph::new(lines), inner);
         return;

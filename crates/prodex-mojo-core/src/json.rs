@@ -85,21 +85,13 @@ pub use self::session_prompt_write::{
 #[cfg(feature = "mojo-runtime")]
 mod native_text;
 mod session_report;
-#[cfg(feature = "mojo-runtime")]
-pub(crate) use native_text::render_native_text;
-#[cfg(feature = "mojo-runtime")]
-mod status_tokens;
 pub use self::session_report::{
     SessionReportOrderKey, SessionReportUpdatePlan, session_report_metadata_json,
     session_report_order, session_report_record_shape, session_report_timestamp_sort_key,
     session_report_update_json,
 };
 #[cfg(feature = "mojo-runtime")]
-pub use status_tokens::{StatusTokenPanelInput, status_token_panel_json};
-#[cfg(feature = "mojo-runtime")]
-mod status_bar;
-#[cfg(feature = "mojo-runtime")]
-pub use status_bar::{StatusHeaderInput, status_footer_json, status_header_json};
+pub(crate) use native_text::render_native_text;
 mod session_file_scan;
 mod session_selector;
 pub use self::session_file_scan::{

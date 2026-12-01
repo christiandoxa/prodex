@@ -3,7 +3,7 @@
 from std.memory import Pointer, unsafe_memcpy
 from rich_types import ProdexRichStringView
 from rich_text import rich_view_ptr
-from parsed_json import ParsedJson, pj_literal
+from parsed_json import ParsedJson
 
 @fieldwise_init
 struct JsonSink(Copyable):
@@ -107,18 +107,6 @@ def js_string(sink: Pointer[mut=True, JsonSink, _], view: ProdexRichStringView):
     js_byte(sink, 34)
     js_escaped(sink, view)
     js_byte(sink, 34)
-
-
-def js_text_span(sink: Pointer[mut=True, JsonSink, _], tone: StringSlice, text: ProdexRichStringView):
-    js_byte(sink, 91)
-    js_string(sink, pj_literal(tone))
-    js_byte(sink, 44)
-    js_string(sink, text)
-    js_byte(sink, 93)
-
-
-def js_literal_span(sink: Pointer[mut=True, JsonSink, _], tone: StringSlice, text: StringSlice):
-    js_text_span(sink, tone, pj_literal(text))
 
 
 def js_raw_view(tree: ParsedJson, index: Int64) -> ProdexRichStringView:

@@ -58,8 +58,7 @@ fn status_bars_preserve_original_complete_dashboard_buffers() {
                         &history,
                         error.as_deref(),
                         refreshing,
-                    )
-                    .unwrap();
+                    );
                 })
                 .unwrap();
             let text = format!("{:?}", terminal.backend().buffer());
