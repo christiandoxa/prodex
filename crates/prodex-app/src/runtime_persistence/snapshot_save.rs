@@ -91,51 +91,22 @@ pub(crate) struct RuntimeStateSnapshotSaveInput<'a> {
 pub(crate) fn save_runtime_state_snapshot_if_latest(
     input: RuntimeStateSnapshotSaveInput<'_>,
 ) -> Result<bool> {
-    for attempt in 0..=RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT {
-        if !prodex_runtime_state::runtime_state_snapshot_is_latest_revision(
-            input.latest_revision,
-            input.revision,
-        ) {
-            return Ok(false);
-        }
-
-        let _lock = acquire_state_file_lock(input.paths)?;
-
-        if !prodex_runtime_state::runtime_state_snapshot_is_latest_revision(
-            input.latest_revision,
-            input.revision,
-        ) {
-            return Ok(false);
-        }
-
-        let prepared = prepare_runtime_state_snapshot_save(
-            input.paths,
-            input.snapshot,
-            input.continuations,
-            input.profile_scores,
-            input.usage_snapshots,
-            input.backoffs,
-        )?;
-
-        if !prodex_runtime_state::runtime_state_snapshot_is_latest_revision(
-            input.latest_revision,
-            input.revision,
-        ) {
-            return Ok(false);
-        }
-
-        match persist_runtime_state_snapshot_save(input.paths, &prepared) {
-            Ok(()) => return Ok(true),
-            Err(err)
-                if runtime_sidecar_generation_error_is_stale(&err)
-                    && attempt < RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT =>
-            {
-                continue;
-            }
-            Err(err) => return Err(err),
-        }
-    }
-    Ok(false)
+    save_latest_runtime_snapshot(
+        input.paths,
+        input.revision,
+        input.latest_revision,
+        || {
+            prepare_runtime_state_snapshot_save(
+                input.paths,
+                input.snapshot,
+                input.continuations,
+                input.profile_scores,
+                input.usage_snapshots,
+                input.backoffs,
+            )
+        },
+        |prepared| persist_runtime_state_snapshot_save(input.paths, prepared),
+    )
 }
 
 pub(crate) fn save_runtime_state_selected_snapshot_if_latest(
@@ -143,33 +114,43 @@ pub(crate) fn save_runtime_state_selected_snapshot_if_latest(
     revision: u64,
     latest_revision: &AtomicU64,
 ) -> Result<bool> {
+    save_latest_runtime_snapshot(
+        &snapshot.paths,
+        revision,
+        latest_revision,
+        || prepare_runtime_state_selected_snapshot_save(snapshot),
+        |prepared| persist_runtime_state_selected_snapshot_save(&snapshot.paths, prepared),
+    )
+}
+
+fn save_latest_runtime_snapshot<T>(
+    paths: &AppPaths,
+    revision: u64,
+    latest_revision: &AtomicU64,
+    prepare: impl Fn() -> Result<T>,
+    persist: impl Fn(&T) -> Result<()>,
+) -> Result<bool> {
+    let is_latest = || {
+        prodex_runtime_state::runtime_state_snapshot_is_latest_revision(latest_revision, revision)
+    };
     for attempt in 0..=RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT {
-        if !prodex_runtime_state::runtime_state_snapshot_is_latest_revision(
-            latest_revision,
-            revision,
-        ) {
+        if !is_latest() {
             return Ok(false);
         }
 
-        let _lock = acquire_state_file_lock(&snapshot.paths)?;
+        let _lock = acquire_state_file_lock(paths)?;
 
-        if !prodex_runtime_state::runtime_state_snapshot_is_latest_revision(
-            latest_revision,
-            revision,
-        ) {
+        if !is_latest() {
             return Ok(false);
         }
 
-        let prepared = prepare_runtime_state_selected_snapshot_save(snapshot)?;
+        let prepared = prepare()?;
 
-        if !prodex_runtime_state::runtime_state_snapshot_is_latest_revision(
-            latest_revision,
-            revision,
-        ) {
+        if !is_latest() {
             return Ok(false);
         }
 
-        match persist_runtime_state_selected_snapshot_save(&snapshot.paths, &prepared) {
+        match persist(&prepared) {
             Ok(()) => return Ok(true),
             Err(err)
                 if runtime_sidecar_generation_error_is_stale(&err)
