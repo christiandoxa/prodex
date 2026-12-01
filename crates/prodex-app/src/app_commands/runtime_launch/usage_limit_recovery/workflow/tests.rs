@@ -3,6 +3,15 @@ use super::*;
 const SESSION: &str = "019c9e3d-45a0-7ad0-a6ee-b194ac2d44f9";
 
 #[test]
+fn overlong_codex_error_tag_does_not_trigger_recovery() {
+    let rollout = serde_json::json!({
+        "type": "event_msg",
+        "payload": {"type": "error", "codex_error_info": "x".repeat(257)}
+    });
+    assert_eq!(runtime_workflow_recovery_class(&rollout, SESSION), None);
+}
+
+#[test]
 fn structured_rollout_and_app_server_errors_are_recoverable() {
     for (info, class) in [
         (

@@ -1,7 +1,3 @@
-use prodex_mojo_core::launch::{
-    WorkflowEvidencePlan, WorkflowObservationKind, WorkflowRecoveryClass, workflow_evidence_plan,
-    workflow_recovery_class_with_message,
-};
 use serde_json::{Map, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,8 +88,7 @@ pub(super) fn runtime_workflow_effective_model(value: &Value) -> Option<String> 
         .then(|| model.to_string())
 }
 
-// Wire-envelope projection only; the existing Mojo transition remains the
-// single owner of acceptance, commitment, and side-effect state changes.
+// Map native envelopes to workflow milestones.
 fn native_workflow_observation_flags(object: &Map<String, Value>) -> [bool; 4] {
     let outer = object.get("type").and_then(Value::as_str);
     let payload = object.get("payload").and_then(Value::as_object);
@@ -134,21 +129,6 @@ fn native_workflow_observation_flags(object: &Map<String, Value>) -> [bool; 4] {
     [turn_started, user, assistant, side_effect]
 }
 
-fn native_workflow_observation(object: &Map<String, Value>) -> WorkflowObservationKind {
-    let [turn_started, user, assistant, side_effect] = native_workflow_observation_flags(object);
-    if turn_started {
-        WorkflowObservationKind::TurnStarted
-    } else if side_effect {
-        WorkflowObservationKind::SideEffectObserved
-    } else if assistant {
-        WorkflowObservationKind::AssistantCommitted
-    } else if user {
-        WorkflowObservationKind::UserAccepted
-    } else {
-        WorkflowObservationKind::Other
-    }
-}
-
 /// Updates acceptance evidence and reports a newly observed progress milestone.
 /// Control acknowledgments and synthetic continuation input are not progress.
 pub(super) fn observe_runtime_workflow_evidence(
@@ -159,48 +139,26 @@ pub(super) fn observe_runtime_workflow_evidence(
         return false;
     };
     let was_committed = evidence.stream_committed == Some(true);
-    let observation = native_workflow_observation(object);
-    let current = WorkflowEvidencePlan {
-        acceptance_state: match evidence.acceptance_state {
-            "accepted_but_uncommitted" => 1,
-            "committed" => 2,
-            "side_effect_observed" => 3,
-            _ => 0,
-        },
-        stream_state: match evidence.stream_committed {
-            Some(false) => 0,
-            Some(true) => 1,
-            None => -1,
-        },
-        side_effect_state: match evidence.side_effect_state {
-            "none" => 1,
-            "observed" => 2,
-            _ => 0,
-        },
-    };
-    let plan = workflow_evidence_plan(observation, current)
-        .expect("Mojo workflow evidence transition failed");
-    *evidence = RuntimeWorkflowEvidence {
-        acceptance_state: match plan.acceptance_state {
-            1 => "accepted_but_uncommitted",
-            2 => "committed",
-            3 => "side_effect_observed",
-            _ => "acceptance_ambiguous",
-        },
-        stream_committed: match plan.stream_state {
-            0 => Some(false),
-            1 => Some(true),
-            _ => None,
-        },
-        side_effect_state: match plan.side_effect_state {
-            1 => "none",
-            2 => "observed",
-            _ => "unknown",
-        },
-    };
-    // Only a new output/tool commitment or completed compaction resets the
-    // retry schedule. Keep wire-shape projection alongside the existing
-    // Mojo-owned evidence transition, not in session-file scan orchestration.
+    let [turn_started, user, assistant, side_effect] = native_workflow_observation_flags(object);
+    if turn_started {
+        *evidence = RuntimeWorkflowEvidence::default();
+    } else if side_effect {
+        *evidence = RuntimeWorkflowEvidence {
+            acceptance_state: "side_effect_observed",
+            stream_committed: Some(true),
+            side_effect_state: "observed",
+        };
+    } else if assistant {
+        evidence.acceptance_state = "committed";
+        evidence.stream_committed = Some(true);
+    } else if user {
+        *evidence = RuntimeWorkflowEvidence {
+            acceptance_state: "accepted_but_uncommitted",
+            stream_committed: Some(false),
+            side_effect_state: "none",
+        };
+    }
+    // Only a new output/tool commitment or completed compaction resets retries.
     let compacted = matches!(
         (
             object.get("type").and_then(Value::as_str),
@@ -211,7 +169,7 @@ pub(super) fn observe_runtime_workflow_evidence(
     (!was_committed && evidence.stream_committed == Some(true)) || compacted
 }
 
-/// Projects native event envelopes; policy and precedence are Mojo-owned.
+/// Project activity and terminal events from native envelopes.
 pub(super) fn live_recovery_observation_kind(
     value: &Value,
 ) -> prodex_mojo_core::launch::RecoveryObservationKind {
@@ -336,24 +294,43 @@ fn classify_codex_error(
         .and_then(|object| object.values().find_map(Value::as_object))
         .and_then(http_status);
     let status = outer_status.or(variant_status);
-    if let Some(class) = workflow_recovery_class_with_message(
-        name,
-        status,
-        error.get("message").and_then(Value::as_str),
-    )
-    .expect("Mojo workflow recovery classification failed")
-    {
-        return Some(match class {
-            WorkflowRecoveryClass::UsageLimit => RuntimeWorkflowRecoveryClass::UsageLimit,
-            WorkflowRecoveryClass::RateLimit => RuntimeWorkflowRecoveryClass::RateLimit,
-            WorkflowRecoveryClass::Overload => RuntimeWorkflowRecoveryClass::Overload,
-            WorkflowRecoveryClass::Auth => RuntimeWorkflowRecoveryClass::Auth,
-            WorkflowRecoveryClass::Transport => RuntimeWorkflowRecoveryClass::Transport,
-        });
+    let message = error.get("message").and_then(Value::as_str);
+    use RuntimeWorkflowRecoveryClass as Class;
+    match name {
+        "usage_limit_exceeded" | "usageLimitExceeded" => Some(Class::UsageLimit),
+        "rate_limit_exceeded" | "rateLimitExceeded" => Some(Class::RateLimit),
+        "server_overloaded" | "serverOverloaded" => Some(Class::Overload),
+        "unauthorized" => Some(Class::Auth),
+        "internal_server_error"
+        | "internalServerError"
+        | "http_connection_failed"
+        | "httpConnectionFailed"
+        | "response_stream_connection_failed"
+        | "responseStreamConnectionFailed"
+        | "response_stream_disconnected"
+        | "responseStreamDisconnected"
+        | "response_too_many_failed_attempts"
+        | "responseTooManyFailedAttempts"
+            if matches!(status, None | Some(401 | 429 | 500 | 502 | 503 | 504 | 529)) =>
+        {
+            Some(Class::Transport)
+        }
+        "other"
+            if matches!(status, None | Some(408 | 504))
+                && matches!(
+                    message,
+                    Some(
+                        "request timed out"
+                            | "Error running remote compact task: request timed out"
+                            | "stream disconnected before completion: idle timeout waiting for websocket"
+                    )
+                ) =>
+        {
+            Some(Class::Transport)
+        }
+        "other" => classify_unexpected_status(error),
+        _ => None,
     }
-    (name == "other")
-        .then(|| classify_unexpected_status(error))
-        .flatten()
 }
 
 fn classify_unexpected_status(error: &Map<String, Value>) -> Option<RuntimeWorkflowRecoveryClass> {
