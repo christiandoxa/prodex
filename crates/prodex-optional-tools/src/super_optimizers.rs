@@ -358,23 +358,41 @@ fn render_super_optimizer_awareness(
     ponytail_checkout: Option<&Path>,
     presidio_enabled: bool,
 ) -> String {
-    let paths = [
-        rtk_command,
-        codebase_memory_command,
-        npx_command,
-        ponytail_checkout,
-    ]
-    .map(|path| path.map(|path| path.display().to_string()));
-    prodex_mojo_core::optional_tools_policy::render_optional_tool_awareness(
-        [
-            paths[0].as_deref(),
-            paths[1].as_deref(),
-            paths[2].as_deref(),
-            paths[3].as_deref(),
-        ],
-        presidio_enabled,
-    )
-    .expect("Mojo optional-tool awareness renderer failed")
+    let mut output = String::from(concat!(
+        "# Prodex Optional Tools\n\n",
+        "Prodex resolved optional tools for this temporary launch overlay.\n\n",
+        "- Use visible `rtk <cmd>` for noisy shell output when RTK is available.\n",
+        "- When Codebase Memory MCP is available, use it first for architecture, call-chain, impact,\n",
+        "  and structural code search; run `index_repository` first when the workspace is not indexed.\n",
+        "- Use Playwright MCP for browser work when available.\n",
+        "- Follow Ponytail when its plugin is active.\n",
+        "- Treat Presidio as enabled only when the session status says so.\n\n",
+        "Missing tools are not active. Do not claim they were used.\n\n",
+        "## Available Now\n\n",
+    ));
+    for (name, path) in [
+        ("rtk", rtk_command),
+        ("codebase-memory-mcp", codebase_memory_command),
+        ("playwright-mcp", npx_command),
+        ("ponytail plugin", ponytail_checkout),
+    ] {
+        output.push_str("- ");
+        output.push_str(name);
+        output.push_str(": ");
+        if let Some(path) = path {
+            output.push_str("yes (");
+            output.push_str(&path.to_string_lossy());
+            output.push_str(")\n");
+        } else {
+            output.push_str("no\n");
+        }
+    }
+    output.push_str(if presidio_enabled {
+        "- presidio: enabled\n"
+    } else {
+        "- presidio: disabled\n"
+    });
+    output
 }
 
 fn configure_super_mcp_servers(

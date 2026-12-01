@@ -11,12 +11,7 @@ pub use agents_reference::{AgentsReferenceUpdate, agents_reference_update};
 mod marked_blocks;
 pub use marked_blocks::{MarkedBlockStripError, strip_marked_instruction_blocks};
 
-#[path = "optional_tools_policy/legacy_paragraphs.rs"]
-mod legacy_paragraphs;
-pub use legacy_paragraphs::optional_tool_retained_legacy_paragraph_indices;
-
 const ABI_VERSION: i64 = 1;
-const AWARENESS_TEXT_COUNT: usize = 4;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -46,16 +41,7 @@ unsafe extern "C" {
         shape_count: i64,
         issue_address: u64,
     ) -> i64;
-    fn prodex_optional_tool_awareness_v1(
-        abi_version: i64,
-        availability_mask: i64,
-        presidio_enabled: i64,
-        text_address: u64,
-        text_count: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
+
 }
 
 /// TOML type facts are acquired by Rust, but the selected-section shape
@@ -193,64 +179,6 @@ pub fn optional_tool_required_mcp_contract(
 
 fn signed_len(value: &str) -> Result<i64, MojoError> {
     i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)
-}
-
-/// Render the Super optional-tool awareness document through the compiled Mojo owner.
-pub fn render_optional_tool_awareness(
-    paths: [Option<&str>; AWARENESS_TEXT_COUNT],
-    presidio_enabled: bool,
-) -> Result<String, MojoError> {
-    let availability_mask = paths.iter().enumerate().fold(0_i64, |mask, (index, path)| {
-        mask | (i64::from(path.is_some()) << index)
-    });
-    let views = paths
-        .into_iter()
-        .map(|value| {
-            value.map_or(Ok(OptionalToolStringView { ptr: 0, len: 0 }), |value| {
-                Ok(OptionalToolStringView {
-                    ptr: value.as_ptr() as usize as u64,
-                    len: u64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-                })
-            })
-        })
-        .collect::<Result<Vec<_>, MojoError>>()?;
-    let path_bytes = views.iter().try_fold(0_usize, |total, view| {
-        total
-            .checked_add(usize::try_from(view.len).map_err(|_| MojoError::InvalidInput)?)
-            .ok_or(MojoError::InvalidInput)
-    })?;
-    let capacity = path_bytes
-        .checked_add(4096)
-        .ok_or(MojoError::InvalidInput)?;
-    let mut output = vec![0_u8; capacity];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_optional_tool_awareness_v1(
-            ABI_VERSION,
-            availability_mask,
-            i64::from(presidio_enabled),
-            views.as_ptr() as usize as u64,
-            AWARENESS_TEXT_COUNT as i64,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    String::from_utf8(
-        output
-            .get(..written)
-            .ok_or(MojoError::InvalidOutput)?
-            .to_vec(),
-    )
-    .map_err(|_| MojoError::InvalidOutput)
 }
 
 #[cfg(test)]
@@ -432,25 +360,5 @@ mod tests {
         assert_eq!(call(1, 7, src, 8, 0), 1);
         assert_eq!(call(1, 0, invalid.as_ptr() as usize as u64, 8, out), 1);
         assert_eq!(issue, 91);
-    }
-
-    #[test]
-    fn optional_tool_awareness_render_preserves_paths_and_presence_labels() {
-        let rendered = render_optional_tool_awareness(
-            [
-                Some("/bin/rtk"),
-                None,
-                Some("/bin/npx"),
-                Some("/tmp/ponytail"),
-            ],
-            true,
-        )
-        .unwrap();
-        assert!(rendered.contains("- rtk: yes (/bin/rtk)"));
-        assert!(rendered.contains("- codebase-memory-mcp: no"));
-        assert!(rendered.contains("- playwright-mcp: yes (/bin/npx)"));
-        assert!(rendered.contains("- ponytail plugin: yes (/tmp/ponytail)"));
-        assert!(rendered.contains("- presidio: enabled"));
-        assert!(!rendered.contains("prodex-memory"));
     }
 }

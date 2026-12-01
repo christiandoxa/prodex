@@ -445,15 +445,10 @@ fn remove_legacy_caveman_config(config_path: &Path) -> Result<()> {
     if contents.trim().is_empty() {
         return Ok(());
     }
-    let mut table = if contents.trim().is_empty() {
-        toml::Table::new()
-    } else {
-        match toml::from_str::<toml::Value>(&contents)
-            .with_context(|| format!("failed to parse {}", config_path.display()))?
-        {
-            toml::Value::Table(table) => table,
-            _ => bail!("{} did not parse as a TOML table", config_path.display()),
-        }
+    let toml::Value::Table(mut table) = toml::from_str::<toml::Value>(&contents)
+        .with_context(|| format!("failed to parse {}", config_path.display()))?
+    else {
+        bail!("{} did not parse as a TOML table", config_path.display());
     };
 
     let mut changed = remove_table_entry(&mut table, "marketplaces", LEGACY_CAVEMAN_MARKETPLACE);
@@ -485,27 +480,26 @@ fn remove_legacy_caveman_instructions(table: &mut toml::Table) -> bool {
     else {
         return false;
     };
-    let paragraphs = instructions.split("\n\n").collect::<Vec<_>>();
-    let digests = paragraphs
-        .iter()
-        .map(|paragraph| {
-            let mut digest = [0_u8; 32];
-            digest.copy_from_slice(&Sha256::digest(paragraph.as_bytes()));
-            digest
-        })
-        .collect::<Vec<_>>();
-    let selected =
-        prodex_mojo_core::optional_tools_policy::optional_tool_retained_legacy_paragraph_indices(
-            &digests,
-        )
-        .expect("compiled Mojo legacy Caveman instruction selection failed");
-    if selected.len() == paragraphs.len() {
+    const RETIRED_PARAGRAPH_SHA256: [u8; 32] = [
+        0xa0, 0x7e, 0x8d, 0x51, 0x67, 0xe4, 0x54, 0xf7, 0x63, 0x7e, 0xb0, 0xe3, 0x52, 0x30, 0xa8,
+        0x49, 0x87, 0xc5, 0x37, 0xae, 0x98, 0xd6, 0xf7, 0x95, 0xd2, 0x46, 0x33, 0x8b, 0x65, 0x28,
+        0x10, 0xf1,
+    ];
+    let mut retained = Vec::new();
+    let mut changed = false;
+    for (index, paragraph) in instructions.split("\n\n").enumerate() {
+        if index >= 65_536 {
+            return false;
+        }
+        if Sha256::digest(paragraph.as_bytes())[..] == RETIRED_PARAGRAPH_SHA256 {
+            changed = true;
+        } else {
+            retained.push(paragraph);
+        }
+    }
+    if !changed {
         return false;
     }
-    let retained = selected
-        .into_iter()
-        .map(|index| paragraphs[index])
-        .collect::<Vec<_>>();
     if retained.is_empty() {
         table.remove("developer_instructions");
     } else {
