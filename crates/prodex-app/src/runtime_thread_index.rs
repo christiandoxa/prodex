@@ -20,7 +20,7 @@ mod thread_index_json;
 use crate::json_boundary::{
     APP_JSON_MAX_BYTES as THREAD_INDEX_MAX_JSON_BYTES, app_json_tree as thread_index_json_tree,
 };
-use thread_index_json::dirty_marker_value;
+use thread_index_json::{dirty_marker_contents, dirty_marker_rollout_path};
 
 const THREAD_INDEX_TIMEOUT: Duration = Duration::from_secs(60);
 const TARGETED_THREAD_INDEX_TIMEOUT: Duration = Duration::from_secs(3);
@@ -604,17 +604,7 @@ fn dirty_marker_session_file(paths: &AppPaths, marker_path: &Path) -> Option<Pat
     if contents.len() > THREAD_INDEX_MAX_JSON_BYTES {
         return None;
     }
-    let rollout_path = match dirty_marker_value(&contents) {
-        Some(value) => {
-            let tree = thread_index_json_tree(&value).ok()?;
-            mojo_result(thread_index_mojo::dirty_marker_path(
-                Some((&tree.nodes, &tree.raw)),
-                contents.len(),
-            ))
-            .ok()??
-        }
-        None => mojo_result(thread_index_mojo::dirty_marker_path(None, contents.len())).ok()??,
-    };
+    let rollout_path = dirty_marker_rollout_path(&contents).ok()??;
     let relative = Path::new(&rollout_path);
     if relative.is_absolute()
         || relative
@@ -633,7 +623,7 @@ fn save_dirty_marker(paths: &AppPaths, session_file: &Path) -> Result<()> {
         return Ok(());
     };
     let rollout_path = relative.to_string_lossy();
-    let contents = mojo_result(thread_index_mojo::dirty_marker_contents(&rollout_path))?;
+    let contents = dirty_marker_contents(&rollout_path)?;
     if fs::create_dir_all(&paths.root).is_ok() {
         let _ = crate::runtime_store::write_private_file_atomic(
             &paths.root.join(THREAD_INDEX_DIRTY_FILE),
@@ -658,19 +648,12 @@ fn dirty_marker_targets(paths: &AppPaths, session_file: &Path) -> Result<bool> {
     if contents.len() > THREAD_INDEX_MAX_JSON_BYTES {
         return Ok(false);
     }
+    let rollout_path = dirty_marker_rollout_path(&contents)?;
     let target = relative.to_string_lossy();
-    let matched = match dirty_marker_value(&contents) {
-        Some(value) => {
-            let tree = thread_index_json_tree(&value)?;
-            thread_index_mojo::dirty_marker_targets(
-                Some((&tree.nodes, &tree.raw)),
-                &target,
-                contents.len(),
-            )
-        }
-        None => thread_index_mojo::dirty_marker_targets(None, &target, contents.len()),
-    };
-    mojo_result(matched)
+    if target.len() > THREAD_INDEX_MAX_JSON_BYTES {
+        bail!("thread index dirty marker path exceeds the allowed size");
+    }
+    Ok(rollout_path.as_deref() == Some(target.as_ref()))
 }
 
 #[cfg(test)]

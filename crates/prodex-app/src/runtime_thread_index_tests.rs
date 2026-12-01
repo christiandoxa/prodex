@@ -515,7 +515,7 @@ fn repair_actions_preserve_state_transitions_in_mojo() {
 }
 
 #[test]
-fn dirty_marker_serialization_targeting_and_malformed_boundaries_use_mojo() {
+fn dirty_marker_preserves_wire_format_targeting_and_malformed_boundaries() {
     let root = std::env::temp_dir().join(format!(
         "prodex-thread-index-marker-{}-{}",
         std::process::id(),
@@ -539,14 +539,9 @@ fn dirty_marker_serialization_targeting_and_malformed_boundaries_use_mojo() {
 
     super::save_dirty_marker(&paths, &session_file).unwrap();
     let marker_path = paths.root.join("thread-index-dirty.json");
-    let marker: serde_json::Value =
-        serde_json::from_slice(&fs::read(&marker_path).unwrap()).unwrap();
     assert_eq!(
-        marker,
-        serde_json::json!({
-            "schema_version": 1,
-            "rollout_path": "sessions/current.jsonl"
-        })
+        fs::read(&marker_path).unwrap(),
+        br#"{"schema_version":1,"rollout_path":"sessions/current.jsonl"}"#,
     );
     assert_eq!(
         super::dirty_marker_session_file(&paths, &marker_path).as_deref(),
@@ -555,10 +550,24 @@ fn dirty_marker_serialization_targeting_and_malformed_boundaries_use_mojo() {
     assert!(super::dirty_marker_targets(&paths, &session_file).unwrap());
     assert!(!super::dirty_marker_targets(&paths, &other_session).unwrap());
 
+    fs::write(
+        &marker_path,
+        br#"{"rollout_path":"sessions\/curre\u006et.jsonl","ignored":true,"schema_version":1}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        super::dirty_marker_session_file(&paths, &marker_path).as_deref(),
+        Some(session_file.as_path())
+    );
+    assert!(super::dirty_marker_targets(&paths, &session_file).unwrap());
+
     for malformed in [
         br#"{"schema_version":2,"rollout_path":"sessions/current.jsonl"}"#.as_slice(),
+        br#"{"schema_version":1.0,"rollout_path":"sessions/current.jsonl"}"#.as_slice(),
         br#"{"schema_version":1,"rollout_path":"../outside.jsonl"}"#.as_slice(),
         br#"{"schema_version":1,"schema_version":1,"rollout_path":"sessions/current.jsonl"}"#
+            .as_slice(),
+        br#"{"schema_version":1,"rollout_path":"wrong","rollout_path":"sessions/current.jsonl"}"#
             .as_slice(),
     ] {
         fs::write(&marker_path, malformed).unwrap();
