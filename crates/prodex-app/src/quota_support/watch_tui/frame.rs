@@ -1,8 +1,5 @@
 use super::frame_data::{build_all_quota_watch_tui_row, quota_watch_profile_fields};
 use super::*;
-use prodex_mojo_core::json::{
-    QuotaTuiLine, QuotaTuiTone, quota_tui_line_plan, quota_tui_status_tone,
-};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
@@ -365,20 +362,16 @@ fn quota_watch_table_cell_text(value: &str, width: usize) -> String {
 }
 
 fn quota_watch_status_style(status: &str) -> Style {
-    quota_tui_style(
-        quota_tui_status_tone(status).expect("Mojo quota status tone returned invalid output"),
-    )
+    status_style(status).unwrap_or_default()
 }
 
-fn quota_tui_style(tone: QuotaTuiTone) -> Style {
-    match tone {
-        QuotaTuiTone::Raw => Style::default(),
-        QuotaTuiTone::Title => tui_title_style(),
-        QuotaTuiTone::Muted => tui_muted_style(),
-        QuotaTuiTone::Error => tui_error_style(),
-        QuotaTuiTone::Success => tui_success_style(),
-        QuotaTuiTone::Bold => Style::default().add_modifier(Modifier::BOLD),
-        QuotaTuiTone::Detail => tui_detail_style(),
+fn status_style(status: &str) -> Option<Style> {
+    if status.contains("Blocked") || status.contains("Error") {
+        Some(tui_error_style())
+    } else if status.contains("Ready") || status.contains("healthy") {
+        Some(tui_success_style())
+    } else {
+        None
     }
 }
 
@@ -411,15 +404,80 @@ pub(crate) fn quota_human_tui_text(output: &str) -> Text<'_> {
 }
 
 pub(crate) fn quota_human_tui_spans(line: &str) -> Vec<Span<'_>> {
-    // Valid UTF-8 and fixed output storage make bridge errors renderer invariants.
-    match quota_tui_line_plan(line).expect("Mojo quota line spans returned invalid output") {
-        QuotaTuiLine::Whole(tone) => vec![Span::styled(line, quota_tui_style(tone))],
-        QuotaTuiLine::Field { label, value } => vec![
-            Span::styled(label, tui_title_style()),
-            Span::raw(" "),
-            Span::raw(value),
-        ],
+    let trimmed = line.trim_start();
+    let style =
+        if line.starts_with("== ") || line.starts_with("Quota ") || line.ends_with("profiles") {
+            tui_title_style()
+        } else if let Some((label, value)) = quota_field_spans(line, trimmed) {
+            return vec![
+                Span::styled(label, tui_title_style()),
+                Span::raw(" "),
+                Span::raw(value),
+            ];
+        } else if line
+            .chars()
+            .all(|character| character == '-' || character.is_whitespace())
+        {
+            tui_muted_style()
+        } else if let Some(style) = status_style(line) {
+            style
+        } else if ["thin", "critical", "exhausted"]
+            .into_iter()
+            .any(|word| line.contains(word))
+        {
+            tui_error_style()
+        } else if line.starts_with("PROFILE") {
+            Style::default().add_modifier(Modifier::BOLD)
+        } else if [
+            "workspace:",
+            "error:",
+            "resets:",
+            "status:",
+            "reset credits:",
+        ]
+        .into_iter()
+        .any(|prefix| trimmed.starts_with(prefix))
+        {
+            tui_detail_style()
+        } else if trimmed.starts_with("press ") {
+            tui_muted_style()
+        } else {
+            Style::default()
+        };
+    vec![Span::styled(line, style)]
+}
+
+fn quota_field_spans<'a>(line: &'a str, trimmed: &'a str) -> Option<(&'a str, &'a str)> {
+    let (label, value) = trimmed.split_once(':')?;
+    if !matches!(
+        label,
+        "Available"
+            | "Last Updated"
+            | "5h remaining pool"
+            | "Weekly remaining pool"
+            | "Remaining pool"
+            | "Account"
+            | "Plan"
+            | "Status"
+            | "Main"
+            | "5h"
+            | "Weekly"
+            | "Reset credits"
+            | "Auth"
+            | "Provider"
+            | "Reset"
+            | "Project"
+            | "Bucket"
+            | "Quota"
+            | "Rate groups"
+            | "Model groups"
+            | "Admin API"
+            | "Model provider"
+            | "Source"
+    ) {
+        return None;
     }
+    Some((&line[..line.len() - value.len()], value.trim_start()))
 }
 
 pub(crate) fn quota_watch_tui_table_lines(
