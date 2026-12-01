@@ -271,8 +271,9 @@ If a runtime test needs parallel coverage, prefer a separate process with isolat
 
 ### Default and real Mojo validation
 
-Default runtime and quota paths already use compiled Mojo kernels. Install
-the pinned Mojo compiler (`mojo==1.2.0`) or provide a target-matched archive through
+The runtime still uses compiled Mojo kernels for selection and other proxy decisions.
+Quota window classification, rendering, and watch controls run directly in Rust.
+Install the pinned Mojo compiler (`mojo==1.2.0`) or provide a target-matched archive through
 `PRODEX_MOJO_ARCHIVE` before running Cargo commands that build `prodex-runtime-quota` or its
 dependents. An empty root default-feature list does not remove these transitive requirements.
 
@@ -284,7 +285,7 @@ Cargo manifests define which additional Mojo surfaces each feature enables. The 
 `mojo` feature also enables the runtime proxy's wider Mojo features:
 
 ```bash
-cargo test --locked -p prodex-quota --features mojo
+cargo test --locked -p prodex-quota
 cargo test --locked -p prodex-runtime-proxy --features mojo
 cargo test --locked -p prodex-runtime-quota --features mojo
 cargo test --locked -p prodex-provider-spi --features mojo
@@ -298,7 +299,7 @@ For a strict real-Mojo check, install the pinned stable Mojo package from the
 PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
   cargo build --locked --features mojo-core --bin prodex
 PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo test --locked -p prodex-quota --features mojo -- --test-threads=1
+  cargo test --locked -p prodex-quota -- --test-threads=1
 PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
   cargo test --locked -p prodex-runtime-proxy --features mojo -- --test-threads=1
 PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
