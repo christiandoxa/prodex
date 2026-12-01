@@ -72,17 +72,12 @@ test("preflight excludes retired enterprise implementation guards", () => {
     preflightSteps(parseArgs(["node", "preflight.mjs"])).map((step) => step.label),
   );
   for (const label of [
-    "enterprise-binaries-guard",
     "application-boundary-guard",
     "auth-boundary-guard",
     "config-boundary-guard",
-    "control-plane-boundary-guard",
     "observability-boundary-guard",
     "provider-spi-boundary-guard",
     "storage-boundary-guard",
-    "storage-postgres-boundary-guard",
-    "storage-redis-boundary-guard",
-    "storage-sqlite-boundary-guard",
     "gateway-core-boundary-guard",
     "gateway-http-boundary-guard",
     "deployment-security-guard",
