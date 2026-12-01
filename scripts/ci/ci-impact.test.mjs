@@ -301,7 +301,7 @@ test("changed-tests selects Smart Context lib tests with the nonzero guard", asy
 test("changed-tests selects active provider bridge and runtime config tests", async () => {
   const paths = [
     "crates/prodex-app/src/app_commands/gateway.rs",
-    "crates/prodex-app/src/runtime_config.rs",
+    "crates/prodex-app/src/runtime_config/config/gemini.rs",
     "crates/prodex-app/src/runtime_launch/proxy_startup/provider_bridge.rs",
   ];
   const steps = await buildSteps(paths);
@@ -318,7 +318,7 @@ test("changed-tests selects active provider bridge and runtime config tests", as
   assertSerialAppTestStep(
     runtimeConfig,
     "cargo:prodex-app:runtime-config",
-    "runtime_config::environment::tests::",
+    "runtime_config::",
   );
   assert.equal(steps.some(({ label }) => ["gateway-admin-auth", "gateway-usage"].includes(label)), false);
   assert.ok(steps.some(({ label }) => label === "runtime-hotpath-guard"));

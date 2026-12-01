@@ -517,7 +517,7 @@ export async function buildSteps(paths) {
         "cargo:prodex-app:runtime-config",
         cargoTestStep(
           "cargo:prodex-app:runtime-config",
-          "runtime_config::environment::tests::",
+          "runtime_config::",
         ),
       );
     }
