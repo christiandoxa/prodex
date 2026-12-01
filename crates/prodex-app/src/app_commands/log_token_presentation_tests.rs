@@ -1,7 +1,6 @@
 use super::{InfoTokenUsageEvent, LogStreamItem, log_stream_tui_text_for_view};
-use crate::app_commands::log::log_stream::{log_stream_item_json, project_token_log};
+use crate::app_commands::log::log_stream::{log_stream_item_json, token_log_metadata};
 use crate::app_commands::log_format::render_log_block;
-use prodex_mojo_core::json::LogTokenPresentation;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 
@@ -54,14 +53,9 @@ fn token_presentation_corpus() -> Value {
         events
             .into_iter()
             .map(|event| {
-                let metadata: Vec<(String, String)> =
-                    project_token_log(&event, LogTokenPresentation::Metadata).unwrap();
-                let borrowed_metadata = metadata
-                    .iter()
-                    .map(|(key, value)| (key.as_str(), value.clone()))
-                    .collect::<Vec<_>>();
+                let metadata = token_log_metadata(&event);
                 let plain = [20, 40, 80, 120].map(|width| {
-                    render_log_block(&event.timestamp, "TOKENS", &borrowed_metadata, &[], width)
+                    render_log_block(&event.timestamp, "TOKENS", &metadata, &[], width)
                 });
                 let items = VecDeque::from([LogStreamItem::TokenUsage(event.clone())]);
                 let tui = [20, 80].map(|width| {
@@ -125,4 +119,18 @@ fn token_log_presentations_preserve_original_complete_objects() {
     let expected: Value =
         serde_json::from_str(include_str!("log_token_presentation_baseline.json")).unwrap();
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn token_log_json_preserves_the_rate_wire_spelling_in_both_fields() {
+    let event = InfoTokenUsageEvent {
+        output_tokens_per_second: Some(f64::from_bits(0x4024_98ea_1e0e_3ca3)),
+        ..InfoTokenUsageEvent::default()
+    };
+    let wire = log_stream_item_json(&LogStreamItem::TokenUsage(event)).unwrap();
+    assert_eq!(
+        wire.matches(r#""output_tokens_per_second":10.298661174047371"#)
+            .count(),
+        2
+    );
 }

@@ -5,14 +5,12 @@ use crate::app_commands::log_format::{
     human_event_name, local_log_timestamp, render_log_block, render_text_body,
 };
 use crate::app_commands::log_throughput::OutputThroughput;
-use crate::app_commands::log_tui::format_output_tokens_per_second;
 use crate::app_commands::log_upstream;
 use crate::app_commands::log_upstream_payload;
 use crate::app_commands::log_upstream_payload::UpstreamPayloadEvent;
 use crate::app_commands::log_upstream_payload::parse_runtime_log_line;
 use crate::reports::{InfoTokenUsageEvent, info_token_usage_event_from_line};
 use anyhow::{Context, Result};
-use prodex_mojo_core::json::LogTokenPresentation;
 use prodex_mojo_core::observability::{OperationalDetailFormat, operational_event_detail_plan};
 use std::collections::BTreeMap;
 use std::io::{self, Write};
@@ -27,7 +25,10 @@ use event_source::operational_event_plan;
 
 #[path = "log_stream/token_presentation.rs"]
 mod token_presentation;
-pub(super) use token_presentation::{TokenLogTone, project_token_log};
+use token_presentation::token_log_json;
+pub(super) use token_presentation::{
+    token_log_metadata, token_log_search_text, token_log_tui_lines,
+};
 
 #[derive(Debug, Clone)]
 pub(crate) enum LogStreamItem {
@@ -73,12 +74,7 @@ pub(crate) fn log_stream_item_json(event: &LogStreamItem) -> Result<String> {
         LogStreamItem::Transcript(event) => serde_json::to_string(event),
         LogStreamItem::LoadObservation(event) => serde_json::to_string(&event.event),
         LogStreamItem::LoadAggregate(event) => serde_json::to_string(&event.as_transcript()),
-        LogStreamItem::TokenUsage(event) => {
-            serde_json::to_string(&project_token_log::<serde_json::Value>(
-                event,
-                LogTokenPresentation::Envelope,
-            )?)
-        }
+        LogStreamItem::TokenUsage(event) => token_log_json(event),
         LogStreamItem::UpstreamPayload(event) => serde_json::to_string(event),
     }
     .context("failed to serialize JSON log event")
@@ -299,12 +295,7 @@ pub(crate) fn print_token_usage_event(event: &InfoTokenUsageEvent, json: bool) -
     if json {
         println!("{}", serde_json::to_string(event)?);
     } else {
-        let fields: Vec<(String, String)> =
-            project_token_log(event, LogTokenPresentation::Metadata)?;
-        let meta = fields
-            .iter()
-            .map(|(label, value)| (label.as_str(), value.clone()))
-            .collect::<Vec<_>>();
+        let meta = token_log_metadata(event);
         for line in render_log_block(
             &event.timestamp,
             "TOKENS",

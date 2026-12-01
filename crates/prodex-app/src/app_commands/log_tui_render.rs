@@ -1,4 +1,4 @@
-use super::super::log_stream::{TokenLogTone, project_token_log};
+use super::super::log_stream::{token_log_search_text, token_log_tui_lines};
 use crate::app_commands::log_format::render_text_body;
 use crate::app_commands::log_tui::{
     LOG_TUI_TITLE, LogTuiHeaderDetail, LogTuiState, OutputThroughputDisplay,
@@ -9,7 +9,6 @@ use crate::app_commands::log_upstream_payload::{
 };
 use crate::app_commands::{LogStreamItem, TranscriptEvent, is_routine_load_event, log_event_label};
 use crate::reports::InfoTokenUsageEvent;
-use prodex_mojo_core::json::LogTokenPresentation;
 use prodex_mojo_core::log::{LogTuiSourceTone, log_tui_snapshot_height, log_tui_source_tone};
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::{Color, Modifier, Style};
@@ -17,8 +16,8 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use std::collections::VecDeque;
 use terminal_ui::{
-    tui_accent_style, tui_border_style, tui_connected_footer_block, tui_connected_header_block,
-    tui_metric_style, tui_muted_style, tui_primary_style, tui_title_style, tui_tool_style,
+    tui_border_style, tui_connected_footer_block, tui_connected_header_block, tui_muted_style,
+    tui_primary_style, tui_title_style,
 };
 
 pub(super) fn log_snapshot_tui_height(
@@ -190,10 +189,7 @@ fn log_stream_item_matches(item: &LogStreamItem, query: &str) -> bool {
             )
         }
         LogStreamItem::LoadAggregate(event) => return event.matches(query),
-        LogStreamItem::TokenUsage(event) => {
-            project_token_log::<String>(event, LogTokenPresentation::Search)
-                .expect("compiled token log search projection failed")
-        }
+        LogStreamItem::TokenUsage(event) => token_log_search_text(event),
         LogStreamItem::UpstreamPayload(event) => format!(
             "{} {} {} {} {} {} {} {} {}",
             event.timestamp,
@@ -227,32 +223,7 @@ fn push_log_stream_item_lines(
             let event = event.as_transcript();
             push_transcript_lines(lines, &event, body_width);
         }
-        LogStreamItem::TokenUsage(event) => {
-            let projected: Vec<Vec<(TokenLogTone, String)>> =
-                project_token_log(event, LogTokenPresentation::Tui)
-                    .expect("compiled token log TUI projection failed");
-            lines.extend(projected.into_iter().map(|spans| {
-                Line::from(
-                    spans
-                        .into_iter()
-                        .map(|(tone, text)| {
-                            let style = match tone {
-                                TokenLogTone::Raw => Style::default(),
-                                TokenLogTone::Muted => tui_muted_style(),
-                                TokenLogTone::Token => Style::default()
-                                    .fg(Color::LightMagenta)
-                                    .add_modifier(Modifier::BOLD),
-                                TokenLogTone::Primary => tui_primary_style(),
-                                TokenLogTone::Metric => tui_metric_style(),
-                                TokenLogTone::Accent => tui_accent_style(),
-                                TokenLogTone::Tool => tui_tool_style(),
-                            };
-                            Span::styled(text, style)
-                        })
-                        .collect::<Vec<_>>(),
-                )
-            }));
-        }
+        LogStreamItem::TokenUsage(event) => lines.extend(token_log_tui_lines(event)),
         LogStreamItem::UpstreamPayload(event) => {
             let request = event
                 .request
