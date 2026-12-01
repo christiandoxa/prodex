@@ -307,12 +307,12 @@ pub struct SessionReportMetadataPlan {
     pub model_provider: Option<(usize, usize)>,
 }
 
+#[cfg(feature = "mojo-rich")]
 pub(crate) type JsonKernel =
     unsafe extern "C" fn(i64, i64, i64, u64, i64, u64, i64, u64, i64, i64, u64, i64, u64) -> i64;
 
 // Scratch units are 16-byte, eight-byte-aligned storage owned by the host.
-// Most kernels need one per JSON node; Gemini ordering uses four to host the
-// existing order kernel's typed views, records, ranks and permutations.
+#[cfg(feature = "mojo-rich")]
 pub(crate) fn transform_json_with_scratch(
     nodes: &[JsonNode<'_>],
     raw: &str,
@@ -338,6 +338,7 @@ pub(crate) fn transform_json_with_scratch(
     transform_json_with_views(&input, raw, operation, flag, kernel, &mut scratch)
 }
 
+#[cfg(feature = "mojo-rich")]
 fn transform_json_with_views(
     input: &[NodeFfi],
     raw: &str,
