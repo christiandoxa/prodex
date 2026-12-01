@@ -4,6 +4,8 @@ use crate::{RuntimeDoctorRouteProfileEvent, RuntimeDoctorSummary};
 
 use super::request_timeline::runtime_doctor_request_timeline_detail;
 
+const RUNTIME_DOCTOR_ROUTE_PROFILE_MAX_EVENTS: usize = 20;
+
 fn runtime_doctor_route_profile_action(marker: &str) -> Option<&'static str> {
     let semantics = prodex_mojo_core::rich::runtime_doctor_marker_semantics(marker)
         .expect("Mojo runtime-doctor marker semantics returned invalid output");
@@ -32,7 +34,9 @@ pub(super) fn runtime_doctor_record_route_profile_event(
     marker: &str,
     fields: &BTreeMap<String, String>,
 ) {
-    let action = runtime_doctor_route_profile_action(marker);
+    let Some(action) = runtime_doctor_route_profile_action(marker) else {
+        return;
+    };
     let profile = fields
         .get("profile")
         .filter(|value| !value.is_empty())
@@ -41,17 +45,9 @@ pub(super) fn runtime_doctor_record_route_profile_event(
         .get("route")
         .filter(|value| !value.is_empty())
         .cloned();
-    let plan = prodex_mojo_core::rich::runtime_doctor_route_event_plan(
-        action.is_some(),
-        profile.is_some(),
-        route.is_some(),
-        summary.route_profile_events.len(),
-    )
-    .expect("compiled Mojo route-profile event retention plan returned invalid output");
-    if !plan.accept {
+    if profile.is_none() && route.is_none() {
         return;
     }
-    let action = action.expect("Mojo accepted only known marker actions");
     summary
         .route_profile_events
         .push(RuntimeDoctorRouteProfileEvent {
@@ -62,7 +58,7 @@ pub(super) fn runtime_doctor_record_route_profile_event(
             route,
             detail: runtime_doctor_request_timeline_detail(fields),
         });
-    if plan.evict_oldest {
+    if summary.route_profile_events.len() > RUNTIME_DOCTOR_ROUTE_PROFILE_MAX_EVENTS {
         summary.route_profile_events.remove(0);
     }
 }
@@ -72,10 +68,16 @@ mod event_retention_tests {
     use super::*;
 
     #[test]
-    fn mojo_route_profile_retains_twenty_newest_rows_and_skips_empty_events() {
+    fn route_profile_retains_twenty_newest_rows_and_skips_empty_events() {
         let mut summary = RuntimeDoctorSummary::default();
         let empty = BTreeMap::<String, String>::new();
         runtime_doctor_record_route_profile_event(&mut summary, None, "selection_pick", &empty);
+        runtime_doctor_record_route_profile_event(
+            &mut summary,
+            None,
+            "selection_pick",
+            &BTreeMap::from([("profile".to_owned(), String::new())]),
+        );
         runtime_doctor_record_route_profile_event(
             &mut summary,
             None,
