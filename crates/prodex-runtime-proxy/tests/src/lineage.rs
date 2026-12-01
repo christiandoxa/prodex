@@ -13,13 +13,34 @@ fn binding<'a>(
 }
 
 #[test]
-fn response_turn_state_lineage_keys_round_trip_colons() {
-    let key = runtime_response_turn_state_lineage_key("resp:123", "turn:abc");
+fn response_turn_state_lineage_keys_round_trip_utf8_and_colons() {
+    let key = runtime_response_turn_state_lineage_key("resp:雪", "turn:🦀");
 
+    assert_eq!(key, "__response_turn_state__:8:resp:雪:turn:🦀");
     assert_eq!(
         runtime_response_turn_state_lineage_parts(&key),
-        Some(("resp:123", "turn:abc"))
+        Some(("resp:雪", "turn:🦀"))
     );
+}
+
+#[test]
+fn malformed_response_turn_state_lineage_keys_keep_their_namespace() {
+    use prodex_runtime_state::{
+        runtime_is_compact_session_lineage_key, runtime_is_response_turn_state_lineage_key,
+    };
+
+    let invalid_key = runtime_response_turn_state_lineage_key("resp\u{0085}", "turn");
+    assert_eq!(invalid_key, "__response_turn_state__:__invalid__");
+    for key in [
+        invalid_key.as_str(),
+        "__response_turn_state__:6:resp:雪:turn",
+        "__response_turn_state__:+8:resp:雪:turn",
+        "__response_turn_state__:8:resp:雪:turn:\u{0085}",
+    ] {
+        assert!(runtime_is_response_turn_state_lineage_key(key));
+        assert!(!runtime_is_compact_session_lineage_key(key));
+        assert_eq!(runtime_response_turn_state_lineage_parts(key), None);
+    }
 }
 
 #[test]

@@ -58,9 +58,8 @@ pub fn runtime_previous_response_turn_state_from_bindings<'a>(
     };
     const BINDING_BATCH: usize = 65_536;
     let originals = bindings.into_iter().collect::<Vec<_>>();
-    // The existing compiled lineage key parser acquires original borrowed
-    // response components; Mojo owns all response/profile filtering and
-    // maximum-bound_at selection from those parsed facts.
+    // The lineage key parser borrows response components. Mojo filters by response and profile
+    // and selects the greatest bound_at from the parsed facts.
     let facts = originals
         .iter()
         .map(|binding| RuntimeLineageLatestBindingFact {
