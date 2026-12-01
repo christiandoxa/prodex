@@ -1,7 +1,9 @@
 use super::*;
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read as _, Write as _};
 
 const CODEX_HISTORY_MERGE_MAX_BYTES: u64 = 64 * 1024 * 1024;
+const CODEX_HISTORY_MERGE_MAX_LINES: usize = 4_000_000;
 
 #[derive(Debug)]
 struct HistoryLine {
@@ -25,51 +27,8 @@ pub(super) fn merge_history_files(source: &Path, destination: &Path) -> Result<(
     }
     load_history_lines(source, &mut merged)?;
 
-    let plan = prodex_mojo_core::shared_history_policy::dedup_plan(
-        &merged
-            .iter()
-            .map(|entry| entry.line.as_str())
-            .collect::<Vec<_>>(),
-        CODEX_HISTORY_MERGE_MAX_BYTES,
-    )
-    .expect("Mojo history dedup policy returned invalid output");
-    if plan.exceeds_limit {
-        bail!(
-            "merged history {} exceeds safe size limit ({} bytes)",
-            destination.display(),
-            CODEX_HISTORY_MERGE_MAX_BYTES
-        );
-    }
-    let mut index = 0usize;
-    merged.retain(|_| {
-        let keep = plan.keep[index];
-        index += 1;
-        keep
-    });
-    debug_assert_eq!(merged.len(), plan.unique_count);
-
-    let timestamps = merged.iter().map(|entry| entry.ts).collect::<Vec<_>>();
-    let selected = prodex_mojo_core::shared_history_policy::timestamp_merge_order(&timestamps)
-        .expect("compiled Mojo shared history chronological order returned invalid output");
-    let mut original = merged.into_iter().map(Some).collect::<Vec<_>>();
-    let merged = selected
-        .into_iter()
-        .map(|index| {
-            original[index]
-                .take()
-                .expect("validated Mojo history indices are unique")
-        })
-        .collect::<Vec<_>>();
-
-    let capacity = usize::try_from(plan.total_bytes)
-        .context("merged history size does not fit this platform")?;
-    let mut content = String::with_capacity(capacity);
-    for (index, entry) in merged.iter().enumerate() {
-        if index > 0 {
-            content.push('\n');
-        }
-        content.push_str(&entry.line);
-    }
+    let content = merge_history_content(&merged, destination, CODEX_HISTORY_MERGE_MAX_BYTES)?;
+    drop(merged);
 
     let permissions = match destination_metadata {
         Some(metadata) => metadata.permissions(),
@@ -84,6 +43,55 @@ pub(super) fn merge_history_files(source: &Path, destination: &Path) -> Result<(
         "failed to write merged history",
         |file| file.write_all(content.as_bytes()),
     )
+}
+
+fn merge_history_content(
+    lines: &[HistoryLine],
+    destination: &Path,
+    max_bytes: u64,
+) -> Result<String> {
+    if lines.len() > CODEX_HISTORY_MERGE_MAX_LINES {
+        bail!(
+            "merged history {} exceeds safe line limit ({} lines)",
+            destination.display(),
+            CODEX_HISTORY_MERGE_MAX_LINES
+        );
+    }
+    let mut seen = HashSet::new();
+    let mut order = Vec::new();
+    let mut total_bytes = 0_u64;
+    for (index, entry) in lines.iter().enumerate() {
+        if !seen.insert(entry.line.as_str()) {
+            continue;
+        }
+        total_bytes = total_bytes
+            .saturating_add(u64::from(!order.is_empty()))
+            .saturating_add(entry.line.len() as u64);
+        if total_bytes > max_bytes {
+            bail!(
+                "merged history {} exceeds safe size limit ({} bytes)",
+                destination.display(),
+                max_bytes
+            );
+        }
+        order.push(index);
+    }
+    drop(seen);
+
+    // Untimed lines anchor their positions between chronological runs.
+    for run in order.split_mut(|index| lines[*index].ts.is_none()) {
+        run.sort_unstable_by_key(|&index| (lines[index].ts, index));
+    }
+    let capacity =
+        usize::try_from(total_bytes).context("merged history size does not fit this platform")?;
+    let mut content = String::with_capacity(capacity);
+    for (position, index) in order.into_iter().enumerate() {
+        if position > 0 {
+            content.push('\n');
+        }
+        content.push_str(&lines[index].line);
+    }
+    Ok(content)
 }
 
 fn load_history_lines(path: &Path, merged: &mut Vec<HistoryLine>) -> Result<()> {
@@ -173,6 +181,25 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
+    fn merge_history_content_counts_utf8_bytes_and_only_separates_distinct_lines() {
+        let lines = ["é", "é", "x"].map(|line| HistoryLine {
+            ts: None,
+            line: line.to_string(),
+        });
+        let destination = Path::new("history.jsonl");
+        assert_eq!(
+            merge_history_content(&lines, destination, 4).unwrap(),
+            "é\nx"
+        );
+        assert!(
+            merge_history_content(&lines, destination, 3)
+                .unwrap_err()
+                .to_string()
+                .contains("exceeds safe size limit (3 bytes)")
+        );
+    }
+
+    #[test]
     fn merge_history_files_rejects_oversized_source_before_reading() {
         let root = std::env::temp_dir().join(format!(
             "prodex-history-oversized-{}-{}",
@@ -247,13 +274,13 @@ mod tests {
 }
 
 #[cfg(test)]
-mod compiled_history_timestamp_caller_tests {
+mod chronological_merge_tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn history_root(label: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!(
-            "prodex-history-compiled-order-{label}-{}-{}",
+            "prodex-history-order-{label}-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -265,7 +292,7 @@ mod compiled_history_timestamp_caller_tests {
     }
 
     #[test]
-    fn compiled_history_merge_preserves_missing_timestamp_barriers_and_deduplicates() {
+    fn history_merge_preserves_missing_timestamp_barriers_and_deduplicates() {
         let root = history_root("mixed");
         let source = root.join("source-history.jsonl");
         let destination = root.join("history.jsonl");
@@ -307,7 +334,7 @@ mod compiled_history_timestamp_caller_tests {
     }
 
     #[test]
-    fn compiled_history_merge_orders_equal_negative_timestamps_stably() {
+    fn history_merge_orders_equal_negative_timestamps_stably() {
         let root = history_root("stable");
         let source = root.join("src-history.jsonl");
         let destination = root.join("history.jsonl");
