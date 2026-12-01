@@ -4,7 +4,6 @@ use super::log_transcript_text::{
 use super::*;
 use crate::app_commands::log_format::local_log_timestamp;
 use prodex_mojo_core::json::SessionPromptWriteJsonCheck;
-use prodex_mojo_core::log::TranscriptProtocolSource;
 use prodex_runtime_doctor::read_runtime_log_tail;
 use serde_json::Value;
 use std::path::Path;
@@ -209,35 +208,36 @@ fn reasoning_transcript_event(timestamp: String, payload: &Value) -> Option<Tran
 }
 
 fn event_msg_transcript_event(timestamp: String, payload: &Value) -> Option<TranscriptEvent> {
-    use prodex_mojo_core::log::TranscriptEventKind;
-
     let event_type = payload.get("type").and_then(Value::as_str)?;
-    let status = payload.get("status").and_then(Value::as_str);
-    let plan = prodex_mojo_core::log::classify_transcript_event(event_type, status)
-        .expect("Mojo transcript event classifier returned invalid output");
-    let (source, field) = match plan.kind {
-        TranscriptEventKind::Protocol => {
-            return Some(protocol_transcript_event(
-                timestamp,
-                payload,
-                event_type,
-                plan.protocol_source,
-            ));
-        }
-        TranscriptEventKind::StatusTerminal => {
-            return Some(status_transcript_event(
-                timestamp, payload, event_type, "terminal",
-            ));
-        }
-        TranscriptEventKind::StatusError => {
-            return Some(status_transcript_event(
-                timestamp, payload, event_type, "error",
-            ));
-        }
-        TranscriptEventKind::User => ("user", "message"),
-        TranscriptEventKind::Assistant => ("assistant", "message"),
-        TranscriptEventKind::Reasoning => ("reasoning", "text"),
-        TranscriptEventKind::Unknown => return None,
+    let protocol_source = transcript_protocol_source(event_type).or_else(|| {
+        event_type
+            .contains("tool_call")
+            .then_some(TranscriptProtocolSource::Tool)
+    });
+    if let Some(protocol_source) = protocol_source {
+        return Some(protocol_transcript_event(
+            timestamp,
+            payload,
+            event_type,
+            protocol_source,
+        ));
+    }
+    if transcript_is_status_event(event_type) {
+        let status = payload.get("status").and_then(Value::as_str);
+        let is_error = event_type == "error"
+            || event_type.contains("fail")
+            || event_type.contains("abort")
+            || status.is_some_and(|status| status.contains("fail") || status.contains("error"));
+        let source = if is_error { "error" } else { "terminal" };
+        return Some(status_transcript_event(
+            timestamp, payload, event_type, source,
+        ));
+    }
+    let (source, field) = match event_type {
+        "user_message" => ("user", "message"),
+        "agent_message" => ("assistant", "message"),
+        "agent_reasoning" => ("reasoning", "text"),
+        _ => return None,
     };
     Some(TranscriptEvent {
         timestamp,
@@ -251,14 +251,10 @@ fn event_msg_transcript_event(timestamp: String, payload: &Value) -> Option<Tran
 }
 
 fn response_item_transcript_event(timestamp: String, payload: &Value) -> Option<TranscriptEvent> {
-    use prodex_mojo_core::log::TranscriptItemKind;
-
     let item_type = payload.get("type").and_then(Value::as_str)?;
-    let plan = prodex_mojo_core::log::classify_transcript_item(item_type)
-        .expect("Mojo transcript response-item classifier returned invalid output");
-    let event = match plan.kind {
-        TranscriptItemKind::Message => response_message_transcript_event(timestamp, payload)?,
-        TranscriptItemKind::FunctionCall => tool_call_transcript_event(
+    let event = match item_type {
+        "message" => response_message_transcript_event(timestamp, payload)?,
+        "function_call" => tool_call_transcript_event(
             timestamp,
             payload,
             "tool",
@@ -268,10 +264,10 @@ fn response_item_transcript_event(timestamp: String, payload: &Value) -> Option<
                 .unwrap_or_default()
                 .to_string(),
         ),
-        TranscriptItemKind::FunctionOutput | TranscriptItemKind::CustomOutput => {
+        "function_call_output" | "custom_tool_call_output" => {
             tool_output_transcript_event(timestamp, payload.get("output").and_then(Value::as_str))
         }
-        TranscriptItemKind::CustomCall => tool_call_transcript_event(
+        "custom_tool_call" => tool_call_transcript_event(
             timestamp,
             payload,
             "custom-tool",
@@ -281,7 +277,7 @@ fn response_item_transcript_event(timestamp: String, payload: &Value) -> Option<
                 .unwrap_or_default()
                 .to_string(),
         ),
-        TranscriptItemKind::ShellCall => {
+        "local_shell_call" | "shell_call" => {
             let text = ["command", "arguments", "action"]
                 .into_iter()
                 .find_map(|field| payload.get(field))
@@ -289,18 +285,28 @@ fn response_item_transcript_event(timestamp: String, payload: &Value) -> Option<
                 .unwrap_or_default();
             tool_call_transcript_event(timestamp, payload, "shell", text)
         }
-        TranscriptItemKind::ShellOutput => {
+        "local_shell_call_output" | "shell_call_output" => {
             let text = ["output", "aggregated_output", "stdout"]
                 .into_iter()
                 .find_map(|field| payload.get(field))
                 .and_then(transcript_json_text);
             tool_output_transcript_event(timestamp, text.as_deref())
         }
-        TranscriptItemKind::Reasoning => reasoning_transcript_event(timestamp, payload)?,
-        TranscriptItemKind::Protocol => {
-            protocol_transcript_event(timestamp, payload, item_type, plan.protocol_source)
+        "reasoning" => reasoning_transcript_event(timestamp, payload)?,
+        _ => {
+            let source = transcript_protocol_source(item_type).or_else(|| {
+                matches!(
+                    item_type,
+                    "computer_call"
+                        | "computer_call_output"
+                        | "web_search_call"
+                        | "file_search_call"
+                        | "code_interpreter_call"
+                )
+                .then_some(TranscriptProtocolSource::Tool)
+            })?;
+            protocol_transcript_event(timestamp, payload, item_type, source)
         }
-        TranscriptItemKind::Unknown => return None,
     };
     (!event.text.trim().is_empty()).then_some(event)
 }
@@ -348,6 +354,45 @@ fn transcript_user_message_is_visible(payload: &Value) -> bool {
         SessionPromptWriteJsonCheck::TranscriptPayloadVisible,
     )
     .expect("transcript prompt visibility check failed")
+}
+
+enum TranscriptProtocolSource {
+    Tool,
+    Mcp,
+    Agent,
+}
+
+fn transcript_protocol_source(kind: &str) -> Option<TranscriptProtocolSource> {
+    if kind.contains("mcp") {
+        Some(TranscriptProtocolSource::Mcp)
+    } else if kind.contains("subagent") || kind.contains("sub_agent") {
+        Some(TranscriptProtocolSource::Agent)
+    } else {
+        None
+    }
+}
+
+fn transcript_is_status_event(kind: &str) -> bool {
+    matches!(
+        kind,
+        "task_started"
+            | "task_complete"
+            | "task_completed"
+            | "turn_started"
+            | "turn_complete"
+            | "turn_completed"
+            | "turn_aborted"
+            | "turn_cancelled"
+            | "turn_interrupted"
+            | "turn_failed"
+            | "command_execution_started"
+            | "command_execution_completed"
+            | "command_execution_finished"
+            | "command_execution_output"
+            | "exec_command_begin"
+            | "exec_command_end"
+            | "error"
+    ) || (kind.contains("command") && kind.contains("status"))
 }
 
 fn protocol_transcript_event(
@@ -489,16 +534,42 @@ fn tool_output_transcript_event(timestamp: String, text: Option<&str>) -> Transc
 
 fn transcript_tool_name(value: &str) -> String {
     let value = redaction::redaction_redact_secret_like_text(value);
-    prodex_mojo_core::log::sanitize_transcript_tool_name(&value)
-        .expect("Mojo transcript tool-name sanitizer returned invalid output")
+    if value.is_empty() {
+        return "tool".to_string();
+    }
+    value
+        .chars()
+        .take(96)
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.' | ':') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 fn transcript_safe_operation_value(value: &str) -> Option<String> {
+    const MAX_CHARS: usize = 192;
     let value = redaction::redaction_redact_secret_like_text(value);
-    let (bounded, truncated) = prodex_mojo_core::log::transcript_operation_span(&value)
-        .expect("Mojo transcript operation-value policy returned invalid output")?;
-    let mut result = bounded.to_string();
-    if truncated {
+    let mut end = value.len();
+    let mut has_text = false;
+    for (index, (offset, character)) in value.char_indices().enumerate() {
+        // Reject controls anywhere in the value, including beyond the visible prefix.
+        if character.is_control() {
+            return None;
+        }
+        has_text |= !character.is_whitespace();
+        if index == MAX_CHARS {
+            end = offset;
+        }
+    }
+    if !has_text {
+        return None;
+    }
+    let mut result = value[..end].to_string();
+    if end < value.len() {
         result.push('…');
     }
     Some(result)

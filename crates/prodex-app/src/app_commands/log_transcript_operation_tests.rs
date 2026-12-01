@@ -83,12 +83,7 @@ fn operation_projection_preserves_scalar_types_json_spelling_and_output_order() 
 #[test]
 fn operation_projection_keeps_redacted_protocol_values_and_existing_unicode_bound() {
     let long = "東京🧭".repeat(512);
-    let redacted = redaction::redaction_redact_secret_like_text(&long);
-    let (prefix, truncated) = prodex_mojo_core::log::transcript_operation_span(&redacted)
-        .unwrap()
-        .unwrap();
-    assert!(truncated);
-    let expected = format!("name={prefix}… status=Bearer <redacted>");
+    let expected = format!("name={}… status=Bearer <redacted>", "東京🧭".repeat(64));
     assert_eq!(
         show(
             "event_msg",
@@ -111,4 +106,84 @@ fn operation_projection_keeps_large_container_output_and_final_text_bound() {
     );
     assert!(expected.len() <= 65_536 && expected.ends_with(" …[truncated]"));
     assert!(!expected.contains("FAKE"));
+}
+
+#[test]
+fn operation_classification_keeps_protocol_precedence_and_explicit_response_items() {
+    for (record, operation, payload, source, text) in [
+        (
+            "event_msg",
+            "mcp_tool_call",
+            json!({"status":"failed"}),
+            "mcp",
+            "status=failed",
+        ),
+        (
+            "event_msg",
+            "turn_failed",
+            json!({}),
+            "error",
+            "turn failed",
+        ),
+        (
+            "event_msg",
+            "command_status_update",
+            json!({"status":"ok"}),
+            "terminal",
+            "status=ok",
+        ),
+        (
+            "response_item",
+            "sub_agent_tool_call",
+            json!({}),
+            "agent",
+            "status=tool_call",
+        ),
+        (
+            "response_item",
+            "computer_call",
+            json!({}),
+            "tool",
+            "computer call",
+        ),
+        (
+            "event_msg",
+            "x_sub_agent_mcp_tool_call",
+            json!({}),
+            "mcp",
+            "x sub agent mcp tool call",
+        ),
+    ] {
+        assert_eq!(
+            show(record, operation, payload),
+            vec![(source.into(), text.into())]
+        );
+    }
+    assert!(show("response_item", "vendor_tool_call", json!({})).is_empty());
+}
+
+#[test]
+fn operation_projection_validates_values_and_tool_names_before_rendering() {
+    assert_eq!(
+        show(
+            "event_msg",
+            "mcp_tool_call",
+            json!({"name": format!("{}\u{0085}", "é".repeat(193)), "phase": "started"})
+        ),
+        vec![("mcp".into(), "phase=started".into())]
+    );
+    for (name, expected) in [
+        ("", "tool".to_string()),
+        ("mcp.模型:call", "mcp.__:call".to_string()),
+        (&"x".repeat(120), "x".repeat(96)),
+    ] {
+        assert_eq!(
+            show(
+                "response_item",
+                "function_call",
+                json!({"name": name, "arguments":"value"})
+            ),
+            vec![(format!("tool-call:{expected}"), "value".into())]
+        );
+    }
 }

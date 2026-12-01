@@ -18,7 +18,6 @@ mod runtime_line;
 mod structured_message;
 pub use structured_message::{render_structured_log_message, structured_log_message_field_policy};
 mod snapshot;
-mod transcript;
 mod transcript_ansi;
 mod tui;
 mod upstream_binary_path;
@@ -27,11 +26,6 @@ pub use event_name::render_log_event_name;
 pub use level::classify_log_level;
 pub use runtime_line::{RUNTIME_LOG_FORMAT_JSON, RUNTIME_LOG_FORMAT_TEXT, render_runtime_log_line};
 pub use snapshot::{LogSnapshotItemKind, snapshot_item_order};
-pub use transcript::{
-    TranscriptEventKind, TranscriptEventPlan, TranscriptItemKind, TranscriptItemPlan,
-    TranscriptProtocolSource, classify_transcript_event, classify_transcript_item,
-    sanitize_transcript_tool_name, transcript_operation_span,
-};
 pub use transcript_ansi::strip_transcript_ansi_codes;
 pub use tui::{
     LogTuiHeaderLayout, LogTuiHeaderMode, LogTuiKey, LogTuiKeyPlan, LogTuiQuotaLayout,
