@@ -252,19 +252,24 @@ fn runtime_broker_command_registers_follower_when_owner_lock_is_busy() {
         shared_codex_root: temp_dir.path.join("shared"),
         legacy_shared_codex_root: temp_dir.path.join("prodex/shared"),
     };
-    let profile_home = temp_dir.path.join("homes/main");
-    write_auth_json(&profile_home.join("auth.json"), "main-account");
     let state = AppState {
         active_profile: Some("main".to_string()),
-        profiles: BTreeMap::from([(
-            "main".to_string(),
-            ProfileEntry {
-                codex_home: profile_home,
-                managed: true,
-                email: Some("main@example.com".to_string()),
-                provider: ProfileProvider::Openai,
-            },
-        )]),
+        profiles: ["main", "second"]
+            .into_iter()
+            .map(|name| {
+                let codex_home = temp_dir.path.join("homes").join(name);
+                write_auth_json(&codex_home.join("auth.json"), &format!("{name}-account"));
+                (
+                    name.to_string(),
+                    ProfileEntry {
+                        codex_home,
+                        managed: true,
+                        email: Some(format!("{name}@example.com")),
+                        provider: ProfileProvider::Openai,
+                    },
+                )
+            })
+            .collect(),
         last_run_selected_at: BTreeMap::new(),
         response_profile_bindings: BTreeMap::new(),
         session_profile_bindings: BTreeMap::new(),
@@ -331,6 +336,7 @@ fn runtime_broker_command_registers_follower_when_owner_lock_is_busy() {
         .expect("follower runtime broker health probe should succeed")
         .expect("follower runtime broker should respond");
 
+    assert_eq!(health.current_profile, "main");
     assert_eq!(health.persistence_role, "follower");
     assert_eq!(health.instance_id, "follower-ready-instance");
     assert!(
@@ -343,6 +349,13 @@ fn runtime_broker_command_registers_follower_when_owner_lock_is_busy() {
         crate::read_runtime_proxy_test_log(&proxy.log_path)
             .contains("runtime_recovery retry_layer=session recovery_outcome=test")
     );
+
+    activate_runtime_broker_profile(&client, &paths, &broker_key, &registry, "second")
+        .expect("authenticated broker activation should succeed");
+    let activated = probe_runtime_broker_health(&client, &paths, &broker_key, &registry)
+        .expect("health probe should succeed after activation")
+        .expect("follower runtime broker should respond after activation");
+    assert_eq!(activated.current_profile, "second");
 }
 
 #[test]
@@ -538,11 +551,20 @@ fn wait_for_existing_runtime_broker_recovery_or_exit_yields_mismatched_live_brok
     // If ownership becomes unprovable between observations, production safely prunes
     // the registry while still leaving the busy process untouched. The deterministic
     // version-guard unit test covers DeferredActiveRequests -> Replaced semantics.
+    let child_lease = create_runtime_broker_lease(&paths, broker_key)
+        .expect("lease for a live client PID should be created");
+    let lease_only_outcome =
+        replace_runtime_broker_if_version_mismatch_with_health(&paths, broker_key, &registry, None);
     let _ = child.kill();
     let _ = child.wait();
     health_thread
         .join()
         .expect("busy mismatched health thread should join");
+    assert_eq!(
+        lease_only_outcome.expect("version guard should evaluate the live client lease"),
+        RuntimeBrokerVersionGuardOutcome::DeferredActiveRequests
+    );
+    assert!(child_lease.path.is_file());
 }
 
 #[test]
