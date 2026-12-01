@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -32,6 +32,8 @@ fn gateway_processes_merge_affinity() {
     let (second, second_upstream, second_listen) = start_gemini_gateway(&home);
     assert_ne!(first.0.id(), second.0.id());
 
+    let log_dirs = [&first_upstream, &second_upstream]
+        .map(|upstream| gateway_runtime_log_dir(&home, upstream.local_addr().unwrap()));
     let journal = home.path.join("prodex/runtime-continuation-journal.json");
     let first_bindings = [
         ("response_profile_bindings", "chatcmpl-first"),
@@ -73,11 +75,16 @@ fn gateway_processes_merge_affinity() {
             ],
         );
         assert_eq!(first_response["id"], "chatcmpl-first");
-        wait_for_journal_bindings(&journal, &first_bindings);
+        wait_for_journal_bindings("first gateway", &journal, &first_bindings, &log_dirs);
 
         release_second.send(()).unwrap();
         assert_eq!(second_request.join().unwrap()["id"], "chatcmpl-second");
-        wait_for_journal_bindings(&journal, &[first_bindings, second_bindings].concat());
+        wait_for_journal_bindings(
+            "merged gateway",
+            &journal,
+            &[first_bindings, second_bindings].concat(),
+            &log_dirs,
+        );
     });
 }
 
@@ -155,9 +162,10 @@ fn start_gemini_gateway(home: &TestDir) -> (GatewayChild, TcpListener, SocketAdd
         gateway_command(home)
             .args(["--provider", "gemini", "--base-url", &base_url])
             .env("GEMINI_API_KEY", "fixture-gemini-key")
+            .env("PRODEX_RUNTIME_LOG_RECORD", "1")
             .env(
                 "PRODEX_RUNTIME_LOG_DIR",
-                home.path.join(format!("logs-{}", upstream_addr.port())),
+                gateway_runtime_log_dir(home, upstream_addr),
             )
             .stdout(Stdio::piped())
             .stderr(File::create(&stderr_path).unwrap())
@@ -186,6 +194,10 @@ fn start_gemini_gateway(home: &TestDir) -> (GatewayChild, TcpListener, SocketAdd
     (child, upstream, listen)
 }
 
+fn gateway_runtime_log_dir(home: &TestDir, upstream: SocketAddr) -> PathBuf {
+    home.path.join(format!("logs-{}", upstream.port()))
+}
+
 fn post_gemini_response(listen: SocketAddr, extra_headers: &[(&str, &str)]) -> Value {
     let body =
         json!({"model": "gemini-2.5-pro", "input": "hello from the gateway", "stream": false})
@@ -210,21 +222,59 @@ fn post_gemini_response(listen: SocketAddr, extra_headers: &[(&str, &str)]) -> V
     serde_json::from_str(body).unwrap()
 }
 
-fn wait_for_journal_bindings(journal: &Path, expected: &[(&str, &str)]) {
-    crate::test_wait::wait_for_poll(
-        "gateway bindings in the continuation journal",
-        IO_TIMEOUT,
-        Duration::from_millis(10),
-        || {
-            let file = File::open(journal).ok()?;
-            let journal: Value = serde_json::from_reader(file).ok()?;
+fn wait_for_journal_bindings(
+    phase: &str,
+    journal: &Path,
+    expected: &[(&str, &str)],
+    log_dirs: &[PathBuf; 2],
+) {
+    let result =
+        crate::test_wait::wait_for_poll_result(IO_TIMEOUT, Duration::from_millis(10), || {
+            let file =
+                File::open(journal).map_err(|err| format!("could not open journal ({err})"))?;
+            let journal: Value = serde_json::from_reader(file)
+                .map_err(|err| format!("could not parse journal ({err})"))?;
             let continuations = &journal["value"]["continuations"];
-            expected
+            let missing: Vec<_> = expected
                 .iter()
-                .all(|&(field, key)| continuations[field][key].is_object())
-                .then_some(())
-        },
-    )
+                .copied()
+                .filter(|&(field, key)| !continuations[field][key].is_object())
+                .collect();
+            if missing.is_empty() {
+                return Ok(());
+            }
+            Err(format!(
+                "generation {} missing bindings {missing:?}",
+                journal["generation"]
+            ))
+        });
+
+    if let Err(last_observation) = result {
+        for (child, log_dir) in ["First", "Second"].into_iter().zip(log_dirs) {
+            let markers = journal_save_markers(log_dir);
+            eprintln!(
+                "{child} gateway continuation journal saves:\n{}",
+                markers.as_deref().unwrap_or("no save markers available")
+            );
+        }
+        panic!(
+            "timed out waiting for {phase} journal bindings. Last observation was {last_observation}"
+        );
+    }
+}
+
+fn journal_save_markers(log_dir: &Path) -> Option<String> {
+    let latest = fs::read_to_string(log_dir.join("prodex-runtime-latest.path")).ok()?;
+    let log_name = Path::new(latest.trim_end()).file_name()?;
+    let log = fs::read_to_string(log_dir.join(log_name)).ok()?;
+    let mut markers: Vec<_> = log
+        .lines()
+        .rev()
+        .filter(|line| line.contains("continuation_journal_save_"))
+        .take(8)
+        .collect();
+    markers.reverse();
+    (!markers.is_empty()).then(|| markers.join("\n"))
 }
 
 fn gateway_command(home: &TestDir) -> Command {

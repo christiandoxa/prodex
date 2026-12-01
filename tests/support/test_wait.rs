@@ -10,16 +10,21 @@ pub(crate) fn wait_for_poll<T, F>(
 where
     F: FnMut() -> Option<T>,
 {
+    wait_for_poll_result(timeout, interval, || poll().ok_or(()))
+        .unwrap_or_else(|()| panic!("timed out waiting for {label}"))
+}
+
+pub(crate) fn wait_for_poll_result<T, E>(
+    timeout: Duration,
+    interval: Duration,
+    mut poll: impl FnMut() -> Result<T, E>,
+) -> Result<T, E> {
     let started_at = Instant::now();
     loop {
-        if let Some(value) = poll() {
-            return value;
+        match poll() {
+            Ok(value) => return Ok(value),
+            Err(error) if started_at.elapsed() >= timeout => return Err(error),
+            Err(_) => thread::sleep(interval),
         }
-
-        assert!(
-            started_at.elapsed() < timeout,
-            "timed out waiting for {label}"
-        );
-        thread::sleep(interval);
     }
 }
