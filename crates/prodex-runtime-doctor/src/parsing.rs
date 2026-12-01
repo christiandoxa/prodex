@@ -307,8 +307,7 @@ pub fn read_runtime_log_tail(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     let mut buffer = Vec::new();
     file.read_to_end(&mut buffer)
         .with_context(|| format!("failed to read {}", path.display()))?;
-    let drop_first = prodex_mojo_core::rich::log_tail_boundary(&buffer, start > 0)
-        .expect("compiled Mojo log tail line boundary returned invalid output");
+    let drop_first = runtime_proxy_crate::log_tail_boundary(&buffer, start > 0);
     buffer.drain(..drop_first);
     Ok(buffer)
 }

@@ -1,3 +1,7 @@
+mod parse;
+use parse::{LogToken, LogTokens};
+pub use parse::{PlainLogEnvelope, log_tail_boundary, parse_plain_log_envelope};
+
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -127,22 +131,21 @@ pub fn runtime_proxy_structured_log_message<'a>(
 }
 
 pub fn runtime_proxy_parse_log_message(message: &str) -> RuntimeProxyParsedLogMessage {
-    let plan = prodex_mojo_core::rich::parse_log_message(message)
-        .expect("Mojo runtime log parser returned invalid spans");
-    let event = plan
-        .event
-        .map(|(start, end)| message[start..end].to_string());
-    let fields = plan
-        .fields
-        .into_iter()
-        .map(|span| RuntimeProxyLogField {
-            key: Cow::Owned(message[span.key_start..span.key_end].to_string()),
-            value: Cow::Owned(runtime_proxy_parse_log_field_value(
-                &message[span.value_start..span.value_end],
-            )),
-        })
-        .collect();
-    RuntimeProxyParsedLogMessage { event, fields }
+    let mut parsed = RuntimeProxyParsedLogMessage {
+        event: None,
+        fields: Vec::new(),
+    };
+    for token in LogTokens::new(message) {
+        match token {
+            LogToken::Word(word) if parsed.event.is_none() => parsed.event = Some(word.to_string()),
+            LogToken::Word(_) => {}
+            LogToken::Field { key, value } => parsed.fields.push(RuntimeProxyLogField {
+                key: Cow::Owned(key.to_string()),
+                value: Cow::Owned(runtime_proxy_parse_log_field_value(value)),
+            }),
+        }
+    }
+    parsed
 }
 
 pub fn runtime_proxy_parse_log_event(message: &str) -> Option<RuntimeProxyLogEvent<'static>> {
@@ -184,13 +187,10 @@ fn runtime_proxy_redact_log_field_value_with_policy(
 }
 
 pub fn runtime_proxy_log_event(message: &str) -> Option<&str> {
-    runtime_proxy_log_event_span(message).map(|(start, end)| &message[start..end])
-}
-
-fn runtime_proxy_log_event_span(message: &str) -> Option<(usize, usize)> {
-    prodex_mojo_core::rich::parse_log_message(message)
-        .expect("Mojo runtime log parser returned invalid event span")
-        .event
+    LogTokens::new(message).find_map(|token| match token {
+        LogToken::Word(word) => Some(word),
+        LogToken::Field { .. } => None,
+    })
 }
 
 fn runtime_proxy_log_fields_to_map(
@@ -280,6 +280,35 @@ mod log_parser_tests {
         );
         assert_eq!(runtime_proxy_log_event("  event key=1"), Some("event"));
         assert_eq!(runtime_proxy_log_event("key=value"), None);
+    }
+
+    #[test]
+    fn parses_the_first_word_after_fields_and_ignores_empty_assignments() {
+        let message = "=skip pre=\"quoted \\\"value\\\"\"adjacent=result empty= first later repeated=1 repeated=2";
+        let parsed = runtime_proxy_parse_log_message(message);
+        assert_eq!(runtime_proxy_log_event(message), Some("first"));
+        assert_eq!(parsed.event(), Some("first"));
+        assert_eq!(
+            parsed
+                .fields()
+                .iter()
+                .map(|field| (field.key(), field.value()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("pre", "quoted \"value\""),
+                ("adjacent", "result"),
+                ("repeated", "1"),
+                ("repeated", "2"),
+            ]
+        );
+        assert_eq!(
+            parsed.fields_map().get("repeated").map(String::as_str),
+            Some("2")
+        );
+        assert_eq!(
+            runtime_proxy_log_event("\u{b}event another"),
+            Some("\u{b}event")
+        );
     }
 
     #[test]

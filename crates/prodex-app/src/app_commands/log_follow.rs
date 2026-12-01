@@ -43,8 +43,7 @@ impl FollowedLog {
             file.seek(SeekFrom::Start(start))?;
             let mut bytes = Vec::new();
             file.take(length - start).read_to_end(&mut bytes)?;
-            let skipped = prodex_mojo_core::rich::log_tail_boundary(&bytes, start > 0)
-                .expect("compiled Mojo log tail boundary returned invalid output");
+            let skipped = runtime_proxy_crate::log_tail_boundary(&bytes, start > 0);
             Ok(start + skipped as u64)
         };
         read()

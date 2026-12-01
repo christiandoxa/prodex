@@ -39,11 +39,6 @@ pub use routing::{
     RuntimeProviderRoutePlan, RuntimeProxyPathPlan, runtime_provider_route_plan,
     runtime_proxy_escape_dot_segments, runtime_proxy_mount_path, runtime_proxy_path_plan,
 };
-#[path = "rich/log_parser.rs"]
-mod log_parser;
-pub use log_parser::{
-    LogFieldSpan, LogParsePlan, log_tail_boundary, parse_log_message, parse_plain_log_envelope,
-};
 mod context_plan;
 pub use context_plan::{ContextPlan, ContextPlanAction, ContextPlanItem, plan_context_items};
 mod context;

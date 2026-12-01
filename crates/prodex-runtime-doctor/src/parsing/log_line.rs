@@ -40,8 +40,7 @@ impl<'a> RuntimeDoctorParsedLogLine<'a> {
                 .and_then(serde_json::Value::as_str)
                 .map(runtime_proxy_redact_log_text);
         }
-        prodex_mojo_core::rich::parse_plain_log_envelope(self.line)
-            .expect("compiled Mojo runtime-doctor log envelope failed")
+        runtime_proxy_crate::parse_plain_log_envelope(self.line)
             .timestamp
             .map(runtime_proxy_redact_log_text)
     }
@@ -54,8 +53,7 @@ impl<'a> RuntimeDoctorParsedLogLine<'a> {
         {
             return Cow::Borrowed(message);
         }
-        let envelope = prodex_mojo_core::rich::parse_plain_log_envelope(self.line)
-            .expect("compiled Mojo runtime-doctor log envelope failed");
+        let envelope = runtime_proxy_crate::parse_plain_log_envelope(self.line);
         Cow::Borrowed(envelope.message.trim())
     }
 

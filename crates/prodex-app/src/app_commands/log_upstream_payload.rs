@@ -2,7 +2,7 @@ use super::log_format::{local_log_timestamp, render_text_body};
 use base64::Engine;
 pub(super) use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use prodex_mojo_core::json::LogPayloadJsonPresentation;
-use prodex_mojo_core::rich::parse_plain_log_envelope;
+use runtime_proxy_crate::parse_plain_log_envelope;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -210,15 +210,13 @@ pub(super) fn parse_runtime_log_line(line: &str) -> Option<ParsedRuntimeLogLine>
         });
     }
 
-    let envelope = parse_plain_log_envelope(line).expect("compiled Mojo log envelope failed");
+    let envelope = parse_plain_log_envelope(line);
     let timestamp = envelope.timestamp?;
-    let message = envelope.message;
-    let event = runtime_proxy_crate::runtime_proxy_log_event(message).map(str::to_string);
-    let fields = runtime_proxy_crate::runtime_proxy_log_fields(message);
+    let parsed = runtime_proxy_crate::runtime_proxy_parse_log_message(envelope.message);
     Some(ParsedRuntimeLogLine {
         timestamp: timestamp.to_string(),
-        event,
-        fields,
+        event: parsed.event().map(str::to_string),
+        fields: parsed.fields_map(),
     })
 }
 

@@ -1,8 +1,8 @@
 use super::*;
-use prodex_mojo_core::rich::parse_plain_log_envelope;
 use prodex_mojo_core::super_provider_config::{
     RuntimeModelProviderClass, runtime_model_provider_class,
 };
+use runtime_proxy_crate::parse_plain_log_envelope;
 
 mod adaptive_refresh;
 mod auth;
@@ -410,7 +410,7 @@ fn quota_runtime_profile_from_line(line: &str) -> Option<String> {
             .map(str::to_string);
     }
 
-    let envelope = parse_plain_log_envelope(line).expect("compiled Mojo log envelope failed");
+    let envelope = parse_plain_log_envelope(line);
     let message = envelope.timestamp.map(|_| envelope.message).unwrap_or(line);
     let event = runtime_proxy_crate::runtime_proxy_log_event(message)?;
     if !QUOTA_RUNTIME_PROFILE_EVENTS.contains(&event) {
