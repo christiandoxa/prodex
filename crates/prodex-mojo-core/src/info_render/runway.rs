@@ -1,29 +1,9 @@
-use super::{InfoStringView, MojoError};
+use super::MojoError;
 
-const INFO_RUNWAY_ESTIMATE_ABI_VERSION: i64 = 1;
+const MAX_RUNWAY_OBSERVATIONS: usize = 4096;
+const MAX_PROFILE_BYTES: usize = 65_536;
 
-unsafe extern "C" {
-    fn prodex_mojo_info_runway_estimate_v1(
-        abi_version: i64,
-        timestamps_address: u64,
-        profiles_address: u64,
-        five_hour_address: u64,
-        weekly_address: u64,
-        ordered_indices_address: u64,
-        count: i64,
-        window: i64,
-        current_remaining: i64,
-        now: i64,
-        minimum_span_seconds: i64,
-        present_address: u64,
-        burn_per_hour_address: u64,
-        observed_profiles_address: u64,
-        observed_span_seconds_address: u64,
-        exhaust_at_address: u64,
-    ) -> i64;
-}
-
-/// One parsed quota observation supplied to the Mojo-owned runway estimator.
+/// One parsed quota observation used to estimate runway.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InfoRunwayObservation<'a> {
     pub timestamp: i64,
@@ -32,7 +12,7 @@ pub struct InfoRunwayObservation<'a> {
     pub weekly_remaining: i64,
 }
 
-/// Mojo-computed aggregate quota runway.
+/// Aggregate quota runway.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InfoRunwayEstimate {
     pub burn_per_hour: f64,
@@ -49,88 +29,85 @@ pub fn estimate_info_runway(
     now: i64,
     minimum_span_seconds: i64,
 ) -> Result<Option<InfoRunwayEstimate>, MojoError> {
-    if !matches!(window, 0 | 1) || minimum_span_seconds < 0 {
+    if !matches!(window, 0 | 1)
+        || minimum_span_seconds < 0
+        || observations.len() > MAX_RUNWAY_OBSERVATIONS
+        || observations
+            .iter()
+            .any(|observation| observation.profile.len() > MAX_PROFILE_BYTES)
+    {
         return Err(MojoError::InvalidInput);
     }
-    let timestamps = observations
-        .iter()
-        .map(|observation| observation.timestamp)
-        .collect::<Vec<_>>();
-    let profiles = observations
-        .iter()
-        .map(|observation| {
-            Ok(InfoStringView {
-                ptr: observation.profile.as_ptr() as usize as u64,
-                len: u64::try_from(observation.profile.len())
-                    .map_err(|_| MojoError::InvalidInput)?,
-            })
-        })
-        .collect::<Result<Vec<_>, MojoError>>()?;
-    let five_hour = observations
-        .iter()
-        .map(|observation| observation.five_hour_remaining)
-        .collect::<Vec<_>>();
-    let weekly = observations
-        .iter()
-        .map(|observation| observation.weekly_remaining)
-        .collect::<Vec<_>>();
-    let mut ordered_indices = vec![0_i64; observations.len()];
-    let mut present = -1_i64;
-    let mut burn_per_hour = 0.0_f64;
-    let mut observed_profiles = -1_i64;
-    let mut observed_span_seconds = 0_i64;
-    let mut exhaust_at = 0_i64;
-    let status = unsafe {
-        prodex_mojo_info_runway_estimate_v1(
-            INFO_RUNWAY_ESTIMATE_ABI_VERSION,
-            timestamps.as_ptr() as usize as u64,
-            profiles.as_ptr() as usize as u64,
-            five_hour.as_ptr() as usize as u64,
-            weekly.as_ptr() as usize as u64,
-            ordered_indices.as_mut_ptr() as usize as u64,
-            i64::try_from(observations.len()).map_err(|_| MojoError::InvalidInput)?,
-            window,
-            current_remaining,
-            now,
-            minimum_span_seconds,
-            (&mut present as *mut i64) as usize as u64,
-            (&mut burn_per_hour as *mut f64) as usize as u64,
-            (&mut observed_profiles as *mut i64) as usize as u64,
-            (&mut observed_span_seconds as *mut i64) as usize as u64,
-            (&mut exhaust_at as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidInput),
+    if current_remaining <= 0 {
+        return Ok(Some(InfoRunwayEstimate {
+            burn_per_hour: 0.0,
+            observed_profiles: 0,
+            observed_span_seconds: 0,
+            exhaust_at: now,
+        }));
     }
-    match present {
-        0 => Ok(None),
-        1 if burn_per_hour.is_finite()
-            && burn_per_hour >= 0.0
-            && observed_profiles >= 0
-            && observed_span_seconds >= 0 =>
-        {
-            Ok(Some(InfoRunwayEstimate {
-                burn_per_hour,
-                observed_profiles: usize::try_from(observed_profiles)
-                    .map_err(|_| MojoError::InvalidOutput)?,
-                observed_span_seconds,
-                exhaust_at,
-            }))
+
+    let remaining = |observation: &InfoRunwayObservation<'_>| {
+        if window == 0 {
+            observation.five_hour_remaining
+        } else {
+            observation.weekly_remaining
         }
-        _ => Err(MojoError::InvalidOutput),
+    };
+    let mut ordered = observations.to_vec();
+    // Equal timestamps retain input order, including observations made across a quota reset.
+    ordered.sort_by_key(|observation| (observation.profile, observation.timestamp));
+    let mut burn_per_hour = 0.0;
+    let mut observed_profiles = 0;
+    let mut earliest_timestamp = i64::MAX;
+    let mut latest_timestamp = i64::MIN;
+    for group in ordered.chunk_by(|left, right| left.profile == right.profile) {
+        let [prior @ .., latest] = group else {
+            continue;
+        };
+        let latest_remaining = remaining(latest);
+        let mut earliest = latest;
+        let mut earliest_remaining = latest_remaining;
+        // Stop at the most recent reset. Older windows do not contribute to the rate.
+        for observation in prior.iter().rev() {
+            let candidate = remaining(observation);
+            if candidate < earliest_remaining {
+                break;
+            }
+            earliest = observation;
+            earliest_remaining = candidate;
+        }
+        let burned = earliest_remaining.saturating_sub(latest_remaining);
+        let span_seconds = latest.timestamp.saturating_sub(earliest.timestamp);
+        if burned > 0 && span_seconds >= minimum_span_seconds {
+            burn_per_hour += burned as f64 * 3600.0 / span_seconds as f64;
+            observed_profiles += 1;
+            earliest_timestamp = earliest_timestamp.min(earliest.timestamp);
+            latest_timestamp = latest_timestamp.max(latest.timestamp);
+        }
     }
+
+    if observed_profiles == 0 {
+        return Ok(None);
+    }
+    if !burn_per_hour.is_finite() {
+        return Err(MojoError::InvalidOutput);
+    }
+    let seconds = (current_remaining as f64 / burn_per_hour * 3600.0).ceil() as i64;
+    Ok(Some(InfoRunwayEstimate {
+        burn_per_hour,
+        observed_profiles,
+        observed_span_seconds: latest_timestamp.saturating_sub(earliest_timestamp),
+        exhaust_at: now.saturating_add(seconds),
+    }))
 }
 
 #[cfg(test)]
 mod runway_tests {
-    use super::{InfoRunwayObservation, estimate_info_runway};
+    use super::{InfoRunwayEstimate, InfoRunwayObservation, MojoError, estimate_info_runway};
 
     #[test]
-    fn runway_groups_profiles_and_projects_exhaustion_through_mojo() {
+    fn runway_groups_profiles_and_projects_exhaustion() {
         let observations = [
             InfoRunwayObservation {
                 timestamp: 0,
@@ -165,6 +142,50 @@ mod runway_tests {
         assert_eq!(estimate.observed_span_seconds, 600);
         assert_eq!(estimate.exhaust_at, 1_600);
         assert!((estimate.burn_per_hour - 300.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn runway_uses_post_reset_observations_and_retains_timestamp_ties() {
+        let observations = [(300, 90), (100, 10), (250, 100), (300, 70), (200, 100)].map(
+            |(timestamp, remaining)| InfoRunwayObservation {
+                timestamp,
+                profile: "alpha",
+                five_hour_remaining: 100,
+                weekly_remaining: remaining,
+            },
+        );
+        assert_eq!(
+            estimate_info_runway(&observations, 1, 30, 900, 10),
+            Ok(Some(InfoRunwayEstimate {
+                burn_per_hour: 1_080.0,
+                observed_profiles: 1,
+                observed_span_seconds: 100,
+                exhaust_at: 1_000,
+            }))
+        );
+    }
+
+    #[test]
+    fn runway_rejects_nonfinite_burn_and_oversized_profile_names() {
+        let observations = [100, 50].map(|remaining| InfoRunwayObservation {
+            timestamp: 0,
+            profile: "alpha",
+            five_hour_remaining: remaining,
+            weekly_remaining: 0,
+        });
+        assert_eq!(
+            estimate_info_runway(&observations, 0, 50, 100, 0),
+            Err(MojoError::InvalidOutput)
+        );
+        let name = "x".repeat(65_537);
+        let invalid = InfoRunwayObservation {
+            profile: &name,
+            ..observations[0]
+        };
+        assert_eq!(
+            estimate_info_runway(&[invalid], 0, 0, 100, 1),
+            Err(MojoError::InvalidInput)
+        );
     }
 
     #[test]

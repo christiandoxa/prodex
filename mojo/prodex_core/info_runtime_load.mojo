@@ -2,7 +2,7 @@
 from std.memory import Pointer
 from rich_types import ProdexRichStringView
 from rich_text import rich_view_valid, rich_view_compare
-from info_runway import info_runway_saturating_sub
+from runtime_math import runtime_i64_saturating_sub
 
 
 @fieldwise_init
@@ -102,8 +102,8 @@ def info_runtime_load_plan(
             if row.group == next_row.group and rich_view_compare(row.profile, next_row.profile) == 0:
                 continue
         active_units += row.units
-    var recent_cutoff = info_runway_saturating_sub(now, recent_seconds)
-    var lookback_cutoff = info_runway_saturating_sub(now, lookback_seconds)
+    var recent_cutoff = runtime_i64_saturating_sub(now, recent_seconds)
+    var lookback_cutoff = runtime_i64_saturating_sub(now, lookback_seconds)
     var selected_count: Int64 = 0
     var recent_count: UInt64 = 0
     var first: Int64 = 0
