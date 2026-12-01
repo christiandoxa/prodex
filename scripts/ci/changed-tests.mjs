@@ -207,13 +207,9 @@ async function pathExists(relativePath) {
   }
 }
 
-async function packageNameForCrateDir(crateDir) {
-  return await workspacePackageNameForCrateDir(crateDir);
-}
-
-function addStep(steps, key, step) {
-  if (!steps.has(key)) {
-    steps.set(key, step);
+function addStep(steps, step) {
+  if (!steps.has(step.label)) {
+    steps.set(step.label, step);
   }
 }
 
@@ -221,7 +217,7 @@ async function addNodeCheckStep(steps, filePath) {
   if (!(await pathExists(filePath))) {
     return;
   }
-  addStep(steps, `node-check:${filePath}`, {
+  addStep(steps, {
     label: `node-check:${filePath}`,
     command: "node",
     args: ["--check", filePath],
@@ -232,20 +228,20 @@ async function addUpstreamCompatSteps(steps) {
   for (const scriptPath of UPSTREAM_COMPAT_SCRIPT_PATHS) {
     await addNodeCheckStep(steps, scriptPath);
   }
-  addStep(steps, "upstream-baseline-guard", {
+  addStep(steps, {
     label: "upstream-baseline-guard",
     command: "node",
     args: ["scripts/compat/check-upstream-baseline.mjs"],
   });
   if (await pathExists(CAPTURE_REPLAY_FIXTURE_TESTS_PATH)) {
-    addStep(steps, "capture-replay-fixtures", {
+    addStep(steps, {
       label: "capture-replay-fixtures",
       command: "node",
       args: [CAPTURE_REPLAY_FIXTURE_TESTS_PATH],
     });
   }
   if (await pathExists(WATCH_UPSTREAM_FIXTURE_TESTS_PATH)) {
-    addStep(steps, "watch-upstream-fixtures", {
+    addStep(steps, {
       label: "watch-upstream-fixtures",
       command: "node",
       args: [WATCH_UPSTREAM_FIXTURE_TESTS_PATH],
@@ -255,22 +251,6 @@ async function addUpstreamCompatSteps(steps) {
 
 function isSmartContextPath(filePath) {
   return pathMatchesGroup(filePath, PATH_GROUP_NAMES.smartContext);
-}
-
-function isRuntimeHotPath(filePath) {
-  return pathMatchesGroup(filePath, PATH_GROUP_NAMES.runtimeHotPath);
-}
-
-function isVersionManagedPath(filePath) {
-  return pathMatchesGroup(filePath, PATH_GROUP_NAMES.versionManaged);
-}
-
-function isNodeScriptPath(filePath) {
-  return pathMatchesGroup(filePath, PATH_GROUP_NAMES.nodeScript);
-}
-
-function isSizeGuardRelevantPath(filePath) {
-  return pathMatchesGroup(filePath, PATH_GROUP_NAMES.sizeGuardRelevant);
 }
 
 function isEnterpriseIdBoundaryRelevantPath(filePath) {
@@ -321,18 +301,6 @@ function isEnterpriseDocsGuardRelevantPath(filePath) {
   );
 }
 
-function isReleaseGuardFixturesRelevantPath(filePath) {
-  return pathMatchesGroup(filePath, PATH_GROUP_NAMES.releaseGuardRelevant);
-}
-
-function isUpstreamCompatRelevantPath(filePath) {
-  return pathMatchesGroup(filePath, PATH_GROUP_NAMES.upstreamCompatRelevant);
-}
-
-function isChurnHygieneRelevantPath(filePath) {
-  return pathMatchesGroup(filePath, PATH_GROUP_NAMES.churnHygieneRelevant);
-}
-
 function isGatewaySecurityRelevantPath(filePath) {
   return (
     filePath === "package.json" ||
@@ -345,24 +313,12 @@ function isGatewaySecurityRelevantPath(filePath) {
   );
 }
 
-function isReleaseRunRelevantPath(filePath) {
-  return pathMatchesGroup(filePath, PATH_GROUP_NAMES.releaseRunRelevant);
-}
-
-function isChangelogRelevantPath(filePath) {
-  return pathMatchesGroup(filePath, PATH_GROUP_NAMES.changelogRelevant);
-}
-
 function crateDirForPath(filePath) {
   const parts = filePath.split("/");
   if (parts[0] === "crates" && parts.length >= 2) {
     return `crates/${parts[1]}`;
   }
   return null;
-}
-
-function rootRustTouched(filePath) {
-  return pathMatchesGroup(filePath, PATH_GROUP_NAMES.rootRust);
 }
 
 async function addRootIntegrationStep(steps, paths) {
@@ -394,7 +350,7 @@ async function addRootIntegrationStep(steps, paths) {
   // Shared fixtures and removed targets can affect any integration suite.
   const suiteArgs = suites.size ? [...suites].sort().flatMap((name) => ["--test", name]) : ["--tests"];
   const label = `cargo:${root.name}:integration-tests`;
-  addStep(steps, label, {
+  addStep(steps, {
     label,
     command: "cargo",
     args: ["test", "--locked", "-p", root.name, ...suiteArgs, "--", "--test-threads=1"],
@@ -407,7 +363,7 @@ function addAppCargoSteps(steps, paths) {
   ));
   // Shared code and tests may reach modules that do not follow the source path.
   if ([...modules].some((module) => !APP_TEST_MODULES.has(module))) {
-    addStep(steps, "cargo:prodex-app", {
+    addStep(steps, {
       label: "cargo:prodex-app",
       command: "cargo",
       args: ["test", "--locked", "-p", "prodex-app", "--lib", "--", "--test-threads=1"],
@@ -417,7 +373,7 @@ function addAppCargoSteps(steps, paths) {
   }
   for (const module of modules) {
     const label = `cargo:prodex-app:${module.replaceAll("_", "-")}`;
-    addStep(steps, label, cargoTestStep(label, `${module}::`));
+    addStep(steps, cargoTestStep(label, `${module}::`));
   }
 }
 
@@ -431,7 +387,6 @@ async function addCargoSteps(steps, paths) {
     if (isSmartContextPath(filePath)) {
       addStep(
         steps,
-        "cargo:prodex-app:smart-context",
         cargoTestStep("cargo:prodex-app:smart-context", "smart_context"),
       );
       continue;
@@ -450,8 +405,8 @@ async function addCargoSteps(steps, paths) {
       continue;
     }
 
-    if (rootRustTouched(filePath)) {
-      addStep(steps, "cargo:prodex-root", {
+    if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.rootRust)) {
+      addStep(steps, {
         label: "cargo:prodex-root",
         command: "cargo",
         args: ["check", "--locked", "-q", "-p", "prodex", "--all-targets"],
@@ -461,14 +416,14 @@ async function addCargoSteps(steps, paths) {
 
   for (const crateDir of [...crateDirs].sort()) {
     if (!(await pathExists(`${crateDir}/Cargo.toml`))) {
-      addStep(steps, "cargo:workspace:removed-crate", {
+      addStep(steps, {
         label: "cargo:workspace:removed-crate",
         command: "cargo",
         args: ["test", "--locked", "-q", "--workspace"],
       });
       continue;
     }
-    const packageName = await packageNameForCrateDir(crateDir);
+    const packageName = await workspacePackageNameForCrateDir(crateDir);
     if (packageName === "prodex-app") {
       const appPaths = paths.filter((filePath) =>
         filePath.startsWith(`${crateDir}/`) && !isSmartContextPath(filePath),
@@ -477,7 +432,7 @@ async function addCargoSteps(steps, paths) {
       continue;
     }
     const features = packageName === "prodex-mojo-core" ? ["--features", "mojo-core"] : [];
-    addStep(steps, `cargo:${packageName}`, {
+    addStep(steps, {
       label: `cargo:${packageName}`,
       command: "cargo",
       args: ["test", "--locked", "-q", "-p", packageName, ...features],
@@ -487,7 +442,6 @@ async function addCargoSteps(steps, paths) {
   if (contextTouched) {
     addStep(
       steps,
-      "cargo:prodex-app:smart-context",
       cargoTestStep("cargo:prodex-app:smart-context", "smart_context"),
     );
   }
@@ -498,27 +452,27 @@ export async function buildSteps(paths) {
 
   const markdownPaths = [];
   for (const filePath of paths) {
-    if (isNodeScriptPath(filePath)) {
+    if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.nodeScript)) {
       await addNodeCheckStep(steps, filePath);
     }
 
-    if (isSizeGuardRelevantPath(filePath)) {
-      addStep(steps, "size-guard", {
+    if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.sizeGuardRelevant)) {
+      addStep(steps, {
         label: "size-guard",
         command: "node",
         args: ["scripts/ci/size-guard.mjs"],
       });
-      addStep(steps, "size-guard-fixtures", {
+      addStep(steps, {
         label: "size-guard-fixtures",
         command: "node",
         args: ["--test", "scripts/ci/size-guard.test.mjs"],
       });
-      addStep(steps, "allow-attribute-guard", {
+      addStep(steps, {
         label: "allow-attribute-guard",
         command: "node",
         args: ["scripts/ci/allow-attribute-guard.mjs"],
       });
-      addStep(steps, "env-mutation-guard", {
+      addStep(steps, {
         label: "env-mutation-guard",
         command: "node",
         args: ["scripts/ci/env-mutation-guard.mjs"],
@@ -526,7 +480,7 @@ export async function buildSteps(paths) {
     }
 
     if (isEnterpriseIdBoundaryRelevantPath(filePath)) {
-      addStep(steps, "enterprise-id-boundary-guard", {
+      addStep(steps, {
         label: "enterprise-id-boundary-guard",
         command: "node",
         args: ["scripts/ci/enterprise-id-boundary-guard.mjs"],
@@ -534,7 +488,7 @@ export async function buildSteps(paths) {
     }
 
     if (isEnterpriseDocsGuardRelevantPath(filePath)) {
-      addStep(steps, "enterprise-docs-guard", {
+      addStep(steps, {
         label: "enterprise-docs-guard",
         command: "node",
         args: ["scripts/ci/enterprise-docs-guard.mjs"],
@@ -544,7 +498,6 @@ export async function buildSteps(paths) {
     if (isGatewaySecurityRelevantPath(filePath)) {
       addStep(
         steps,
-        "cargo:prodex-app:provider-bridge",
         cargoTestStep(
           "cargo:prodex-app:provider-bridge",
           "runtime_launch::proxy_startup::provider_bridge::tests::",
@@ -552,7 +505,6 @@ export async function buildSteps(paths) {
       );
       addStep(
         steps,
-        "cargo:prodex-app:runtime-config",
         cargoTestStep(
           "cargo:prodex-app:runtime-config",
           "runtime_config::",
@@ -560,46 +512,46 @@ export async function buildSteps(paths) {
       );
     }
 
-    if (isReleaseGuardFixturesRelevantPath(filePath)) {
-      addStep(steps, "release-guard-fixtures", {
+    if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.releaseGuardRelevant)) {
+      addStep(steps, {
         label: "release-guard-fixtures",
         command: "node",
         args: ["scripts/ci/release-guard-fixture-tests.mjs"],
       });
-      addStep(steps, "release-cut-fixtures", {
+      addStep(steps, {
         label: "release-cut-fixtures",
         command: "node",
         args: ["scripts/ci/release-cut-fixture-tests.mjs"],
       });
-      addStep(steps, "release-hygiene-dry-run", {
+      addStep(steps, {
         label: "release-hygiene-dry-run",
         command: "node",
         args: ["scripts/ci/release-hygiene.mjs", "--dry-run"],
       });
     }
 
-    if (isUpstreamCompatRelevantPath(filePath)) {
+    if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.upstreamCompatRelevant)) {
       await addUpstreamCompatSteps(steps);
     }
 
-    if (isChurnHygieneRelevantPath(filePath)) {
-      addStep(steps, "churn-hygiene-fixtures", {
+    if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.churnHygieneRelevant)) {
+      addStep(steps, {
         label: "churn-hygiene-fixtures",
         command: "node",
         args: ["scripts/ci/churn-hygiene-fixture-tests.mjs"],
       });
     }
 
-    if (isReleaseRunRelevantPath(filePath)) {
-      addStep(steps, "release-run-tests", {
+    if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.releaseRunRelevant)) {
+      addStep(steps, {
         label: "release-run-tests",
         command: "node",
         args: ["--test", RELEASE_RUN_TEST_PATH],
       });
     }
 
-    if (isChangelogRelevantPath(filePath)) {
-      addStep(steps, "changelog-tests", {
+    if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.changelogRelevant)) {
+      addStep(steps, {
         label: "changelog-tests",
         command: "node",
         args: ["--test", CHANGELOG_TEST_PATH],
@@ -611,21 +563,21 @@ export async function buildSteps(paths) {
     }
 
     if (filePath === "CHANGELOG.md") {
-      addStep(steps, "changelog-ci-check", {
+      addStep(steps, {
         label: "changelog-ci-check",
         command: "node",
         args: ["scripts/npm/changelog.mjs", "--ci-check"],
       });
     }
 
-    if (isVersionManagedPath(filePath)) {
-      addStep(steps, "npm-sync-version", {
+    if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.versionManaged)) {
+      addStep(steps, {
         label: "npm-sync-version",
         command: "node",
         args: ["scripts/npm/sync-version.mjs", "--root", "npm"],
         noMutationPaths: VERSION_SYNC_PATHS,
       });
-      addStep(steps, "npm-sync-docs-version", {
+      addStep(steps, {
         label: "npm-sync-docs-version",
         command: "node",
         args: ["scripts/npm/sync-docs-version.mjs"],
@@ -633,21 +585,20 @@ export async function buildSteps(paths) {
       });
     }
 
-    if (isRuntimeHotPath(filePath)) {
-      addStep(steps, "runtime-hotpath-guard", {
+    if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.runtimeHotPath)) {
+      addStep(steps, {
         label: "runtime-hotpath-guard",
         command: "node",
         args: ["scripts/ci/runtime-hotpath-guard.mjs"],
       });
       addStep(
         steps,
-        "cargo:prodex-app:runtime-proxy",
         cargoTestStep("cargo:prodex-app:runtime-proxy", "runtime_proxy::"),
       );
     }
 
     if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.runtimeManifestRelevant)) {
-      addStep(steps, "runtime-test-manifest-guard", {
+      addStep(steps, {
         label: "runtime-test-manifest-guard",
         command: "node",
         args: ["scripts/ci/runtime-test-manifest-guard.mjs"],
@@ -655,12 +606,12 @@ export async function buildSteps(paths) {
     }
 
     if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.runtimePolicyDocsRelevant)) {
-      addStep(steps, "docs-runtime-policy-self-test", {
+      addStep(steps, {
         label: "docs-runtime-policy-self-test",
         command: "node",
         args: ["scripts/docs/runtime-policy.mjs", "--self-test"],
       });
-      addStep(steps, "docs-runtime-policy-check", {
+      addStep(steps, {
         label: "docs-runtime-policy-check",
         command: "node",
         args: ["scripts/docs/runtime-policy.mjs", "--check"],
@@ -669,7 +620,7 @@ export async function buildSteps(paths) {
   }
 
   if (markdownPaths.length > 0) {
-    addStep(steps, "docs-lint", {
+    addStep(steps, {
       label: "docs-lint",
       command: "node",
       args: ["scripts/docs/lint-markdown.mjs", ...markdownPaths.sort()],
