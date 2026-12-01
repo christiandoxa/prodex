@@ -452,7 +452,8 @@ fn profile_export_no_password_explicitly_writes_plain_bundle() {
 fn profile_export_password_protect_uses_env_password_in_non_tty() {
     let sandbox_dir = ProfileCommandsTestDir::new("profile-export-env-password");
     let _env = ProfileCommandsTestEnv::new(&sandbox_dir.path);
-    let _password_guard = TestEnvVarGuard::set("PRODEX_PROFILE_EXPORT_PASSWORD", "secret-password");
+    let password = " test-password ";
+    let _password_guard = TestEnvVarGuard::set("PRODEX_PROFILE_EXPORT_PASSWORD", password);
     seed_profile_export_state();
     let output_path = sandbox_dir.path.join("bundle.json");
 
@@ -469,10 +470,12 @@ fn profile_export_password_protect_uses_env_password_in_non_tty() {
         &envelope,
         ProfileExportEnvelope::EncryptedV2 { .. }
     ));
-    let decoded = prodex_profile_export::decode_profile_export_envelope(envelope, || {
-        Ok("secret-password".to_string())
-    })
-    .expect("encrypted export should decode with env password");
+    let decoded =
+        prodex_profile_export::decode_profile_export_envelope(
+            envelope,
+            || Ok(password.to_string()),
+        )
+        .expect("encrypted export should decode with the original env password");
     assert_eq!(decoded.profiles.len(), 1);
     assert_eq!(decoded.profiles[0].name, "main");
 }

@@ -67,26 +67,6 @@ fn profile_export_policy_kernel_smoke() {
     assert!(validate_pbkdf2_iterations(50_000).is_ok());
     assert_eq!(validate_argon2(0x13, 8 * 1024, 1, 1), Ok(()));
     assert_eq!(
-        profile_export_password_mode_action(false, false, false).unwrap(),
-        ProfileExportPasswordAction::NonInteractiveError
-    );
-    assert_eq!(
-        profile_export_password_mode_action(true, true, false).unwrap(),
-        ProfileExportPasswordAction::Protect
-    );
-    assert_eq!(
-        profile_password_source_action(true, false).unwrap(),
-        ProfileExportPasswordAction::Environment
-    );
-    assert_eq!(
-        profile_export_password_validation(false, false).unwrap(),
-        ProfileExportPasswordAction::Mismatch
-    );
-    assert_eq!(
-        profile_import_password_validation(true).unwrap(),
-        ProfileExportPasswordAction::Empty
-    );
-    assert_eq!(
         profile_import_auth_update_action(false, false).unwrap(),
         ProfileImportAuthUpdateAction::Append
     );
