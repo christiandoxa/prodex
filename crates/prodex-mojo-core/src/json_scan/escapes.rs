@@ -1,5 +1,22 @@
 //! JSON escape decoding shared by structural provider scans.
 
+/// Decode literal bytes using the provider's structural UTF-8 width and masks.
+#[cfg(feature = "mojo-provider-constraints")]
+pub(crate) fn consume_literal_codepoint(input: &[u8]) -> Option<(u32, &[u8])> {
+    let (&byte, tail) = input.split_first()?;
+    let (width, mask) = match byte {
+        0..=127 => return Some((u32::from(byte), tail)),
+        128..=223 => (2, 31),
+        224..=239 => (3, 15),
+        _ => (4, 7),
+    };
+    let (bytes, tail) = tail.split_at_checked(width - 1)?;
+    let codepoint = bytes.iter().fold(u32::from(byte & mask), |value, byte| {
+        (value << 6) | u32::from(byte & 63)
+    });
+    Some((codepoint, tail))
+}
+
 pub(crate) fn consume_unicode_unit(input: &[u8]) -> Option<(u16, &[u8])> {
     let (digits, tail) = input.split_first_chunk::<4>()?;
     let mut unit = 0_u16;

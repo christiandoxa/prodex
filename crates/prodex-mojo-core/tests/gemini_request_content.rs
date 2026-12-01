@@ -89,6 +89,22 @@ fn schema_sanitizer_handles_large_unicode_descriptions() {
 }
 
 #[test]
+fn function_schema_keeps_wire_order_and_fragment_capacity() {
+    assert_eq!(
+        sanitize_function_schema(
+            br#"{"type":"STRING","\u0074ype":"number","type":["integer","null"],"description":"\u001c","format":"\u2003value","required":["","id","id"],"ignored":false}"#
+        )
+        .unwrap(),
+        br#"{"type":"integer","nullable":true,"format":"\u2003value","required":["id","id"]}"#
+    );
+    let repeated = format!(r#"{{"allOf":[{}0]}}"#, "0,".repeat(999));
+    assert_eq!(
+        sanitize_function_schema(repeated.as_bytes()),
+        Err(prodex_mojo_core::MojoError::Capacity)
+    );
+}
+
+#[test]
 fn tool_choice_uses_nested_name_when_valid_and_outer_name_when_nested_is_wrong_typed() {
     assert_eq!(
         tool_config(r#"{"tool_choice":{"function":{"name":7},"name":"fallback🙂"}}"#.as_bytes())
@@ -117,6 +133,11 @@ fn tool_declaration_keeps_the_existing_json_shape() {
     assert_eq!(
         gemini_request_content_kernel(input).unwrap(),
         br#"{"name":"lookup","description":"Look up a record","parameters":{"type":"object"}}"#
+    );
+    input.secondary = None;
+    assert_eq!(
+        gemini_request_content_kernel(input).unwrap(),
+        br#"{"name":"lookup","parameters":{"type":"object"}}"#
     );
 }
 

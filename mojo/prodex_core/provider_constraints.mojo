@@ -17,8 +17,6 @@ comptime GEMINI_REQUEST_CONTENT_MAX_BYTES: Int64 = 4_194_304
 comptime GEMINI_REQUEST_CONTENT_MAX_DEPTH: Int64 = 256
 
 comptime GEMINI_REQUEST_CONTENT_SANITIZE_SCHEMA: Int64 = 1
-comptime GEMINI_REQUEST_CONTENT_SANITIZE_FUNCTION_SCHEMA: Int64 = 2
-comptime GEMINI_REQUEST_CONTENT_TOOL_DECLARATION: Int64 = 8
 comptime GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST: Int64 = 11
 
 
@@ -303,17 +301,6 @@ def gemini_request_content_object_member(
             break
         return Array[Int64, 2](fill=-1)^
     return result^
-
-
-def gemini_request_content_array_nonempty(
-    view: GeminiRequestContentStringView, start: Int64, end: Int64
-) -> Bool:
-    if start < 0 or end > Int64(view.len) or end <= start + 1:
-        return False
-    if gemini_request_content_byte(view, start) != 91 or gemini_request_content_byte(view, end - 1) != 93:
-        return False
-    var index = gemini_request_content_skip_ws(view, start + 1, end - 1)
-    return index < end - 1 and gemini_request_content_byte(view, index) != 93
 
 
 def gemini_request_content_hex(value: UInt8) -> Int64:
@@ -835,114 +822,6 @@ def gemini_request_content_write_system_instruction_from_request(
     return gemini_request_content_put_literal(writer, StringSlice("\"}]}"))
 
 
-def gemini_request_content_supported_type(
-    view: GeminiRequestContentStringView, start: Int64, end: Int64
-) -> Int64:
-    if gemini_request_content_string_equals(view, start, end, StringSlice("object"), True):
-        return 0
-    if gemini_request_content_string_equals(view, start, end, StringSlice("array"), True):
-        return 1
-    if gemini_request_content_string_equals(view, start, end, StringSlice("string"), True):
-        return 2
-    if gemini_request_content_string_equals(view, start, end, StringSlice("integer"), True):
-        return 3
-    if gemini_request_content_string_equals(view, start, end, StringSlice("number"), True):
-        return 4
-    if gemini_request_content_string_equals(view, start, end, StringSlice("boolean"), True):
-        return 5
-    return -1
-
-
-def gemini_request_content_put_schema_type(
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-    schema_kind: Int64,
-) -> Bool:
-    if schema_kind == 0:
-        return gemini_request_content_put_literal(writer, StringSlice("\"object\""))
-    if schema_kind == 1:
-        return gemini_request_content_put_literal(writer, StringSlice("\"array\""))
-    if schema_kind == 2:
-        return gemini_request_content_put_literal(writer, StringSlice("\"string\""))
-    if schema_kind == 3:
-        return gemini_request_content_put_literal(writer, StringSlice("\"integer\""))
-    if schema_kind == 4:
-        return gemini_request_content_put_literal(writer, StringSlice("\"number\""))
-    if schema_kind == 5:
-        return gemini_request_content_put_literal(writer, StringSlice("\"boolean\""))
-    return False
-
-
-def gemini_request_content_schema_type(
-    view: GeminiRequestContentStringView,
-    object_start: Int64,
-    object_end: Int64,
-    nullable: Pointer[mut=True, Int64, _],
-) -> Int64:
-    nullable[] = 0
-    var type_bounds = gemini_request_content_object_member(
-        view, object_start, object_end, StringSlice("type")
-    )
-    var selected: Int64 = -1
-    if type_bounds[0] >= 0:
-        if gemini_request_content_byte(view, type_bounds[0]) == 34:
-            selected = gemini_request_content_supported_type(
-                view, type_bounds[0], type_bounds[1]
-            )
-        elif gemini_request_content_byte(view, type_bounds[0]) == 91:
-            var index = gemini_request_content_skip_ws(view, type_bounds[0] + 1, type_bounds[1] - 1)
-            while index < type_bounds[1] - 1:
-                var value_end = gemini_request_content_value_end(
-                    view, index, type_bounds[1] - 1, 0
-                )
-                if value_end < 0:
-                    return -1
-                if gemini_request_content_byte(view, index) == 34:
-                    if gemini_request_content_string_equals(view, index, value_end, StringSlice("null"), False):
-                        nullable[] = 1
-                    elif selected < 0:
-                        selected = gemini_request_content_supported_type(
-                            view, index, value_end
-                        )
-                index = gemini_request_content_skip_ws(view, value_end, type_bounds[1] - 1)
-                if index < type_bounds[1] - 1 and gemini_request_content_byte(view, index) == 44:
-                    index = gemini_request_content_skip_ws(view, index + 1, type_bounds[1] - 1)
-                else:
-                    break
-    if selected >= 0:
-        return selected
-    if gemini_request_content_object_member(view, object_start, object_end, StringSlice("properties"))[0] >= 0:
-        return 0
-    if gemini_request_content_object_member(view, object_start, object_end, StringSlice("items"))[0] >= 0:
-        return 1
-    if gemini_request_content_object_member(view, object_start, object_end, StringSlice("enum"))[0] >= 0 or gemini_request_content_object_member(view, object_start, object_end, StringSlice("const"))[0] >= 0:
-        return 2
-    return -1
-
-
-def gemini_request_content_schema_alternative_is_null(
-    view: GeminiRequestContentStringView, start: Int64, end: Int64
-) -> Bool:
-    if start < 0 or end <= start or gemini_request_content_byte(view, start) != 123:
-        return False
-    var type_bounds = gemini_request_content_object_member(
-        view, start, end, StringSlice("type")
-    )
-    return type_bounds[0] >= 0 and gemini_request_content_string_equals(
-        view, type_bounds[0], type_bounds[1], StringSlice("null"), False
-    )
-
-
-def gemini_request_content_put_schema_field_prefix(
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-    first: Pointer[mut=True, Bool, _],
-    key: StringSlice,
-) -> Bool:
-    if not first[] and not gemini_request_content_put_byte(writer, 44):
-        return False
-    first[] = False
-    return gemini_request_content_put_literal(writer, key)
-
-
 def gemini_request_content_write_sanitized_schema(
     view: GeminiRequestContentStringView,
     start: Int64,
@@ -1009,278 +888,23 @@ def gemini_request_content_write_sanitized_schema(
     return gemini_request_content_put_byte(writer, 125)
 
 
-def gemini_request_content_count_string_values(
-    view: GeminiRequestContentStringView,
-    start: Int64,
-    end: Int64,
-    require_non_space: Bool,
-) -> Int64:
-    if start < 0 or end <= start + 1 or gemini_request_content_byte(view, start) != 91 or gemini_request_content_byte(view, end - 1) != 93:
-        return -1
-    var count: Int64 = 0
-    var index = gemini_request_content_skip_ws(view, start + 1, end - 1)
-    while index < end - 1 and gemini_request_content_byte(view, index) != 93:
-        var value_end = gemini_request_content_value_end(view, index, end - 1, 0)
-        if value_end < 0:
-            return -1
-        if gemini_request_content_byte(view, index) == 34 and (
-            not require_non_space or gemini_request_content_string_has_non_space(view, index, value_end)
-        ):
-            count += 1
-        index = gemini_request_content_skip_ws(view, value_end, end - 1)
-        if index < end - 1 and gemini_request_content_byte(view, index) == 44:
-            index = gemini_request_content_skip_ws(view, index + 1, end - 1)
-        else:
-            break
-    return count
-
-
-def gemini_request_content_write_string_values(
-    view: GeminiRequestContentStringView,
-    start: Int64,
-    end: Int64,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-    require_non_space: Bool,
-) -> Bool:
-    if not gemini_request_content_put_byte(writer, 91):
-        return False
-    var first = True
-    var index = gemini_request_content_skip_ws(view, start + 1, end - 1)
-    while index < end - 1 and gemini_request_content_byte(view, index) != 93:
-        var value_end = gemini_request_content_value_end(view, index, end - 1, 0)
-        if value_end < 0:
-            return False
-        if gemini_request_content_byte(view, index) == 34 and (
-            not require_non_space or gemini_request_content_string_has_non_space(view, index, value_end)
-        ):
-            if not first and not gemini_request_content_put_byte(writer, 44):
-                return False
-            first = False
-            if not gemini_request_content_put_range(writer, view, index, value_end):
-                return False
-        index = gemini_request_content_skip_ws(view, value_end, end - 1)
-        if index < end - 1 and gemini_request_content_byte(view, index) == 44:
-            index = gemini_request_content_skip_ws(view, index + 1, end - 1)
-        else:
-            break
-    return gemini_request_content_put_byte(writer, 93)
-
-
-def gemini_request_content_write_function_schema_array(
-    view: GeminiRequestContentStringView,
-    start: Int64,
-    end: Int64,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-    depth: Int64,
-) -> Bool:
-    if not gemini_request_content_put_byte(writer, 91):
-        return False
-    var first = True
-    var index = gemini_request_content_skip_ws(view, start + 1, end - 1)
-    while index < end - 1 and gemini_request_content_byte(view, index) != 93:
-        var value_end = gemini_request_content_value_end(view, index, end - 1, depth + 1)
-        if value_end < 0:
-            return False
-        if not first and not gemini_request_content_put_byte(writer, 44):
-            return False
-        first = False
-        if not gemini_request_content_write_function_schema(view, index, value_end, writer, depth + 1, False):
-            return False
-        index = gemini_request_content_skip_ws(view, value_end, end - 1)
-        if index < end - 1 and gemini_request_content_byte(view, index) == 44:
-            index = gemini_request_content_skip_ws(view, index + 1, end - 1)
-        else:
-            break
-    return gemini_request_content_put_byte(writer, 93)
-
-
-def gemini_request_content_write_function_properties(
-    view: GeminiRequestContentStringView,
-    start: Int64,
-    end: Int64,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-    depth: Int64,
-) -> Bool:
-    if not gemini_request_content_put_byte(writer, 123):
-        return False
-    var first = True
-    var index = gemini_request_content_skip_ws(view, start + 1, end - 1)
-    while index < end - 1 and gemini_request_content_byte(view, index) != 125:
-        var key_start = index
-        var key_end = gemini_request_content_string_end(view, key_start, end - 1)
-        if key_end < 0:
-            return False
-        index = gemini_request_content_skip_ws(view, key_end, end - 1)
-        if index >= end - 1 or gemini_request_content_byte(view, index) != 58:
-            return False
-        var value_start = gemini_request_content_skip_ws(view, index + 1, end - 1)
-        var value_end = gemini_request_content_value_end(view, value_start, end - 1, depth + 1)
-        if value_end < 0:
-            return False
-        if not first and not gemini_request_content_put_byte(writer, 44):
-            return False
-        first = False
-        if not gemini_request_content_put_range(writer, view, key_start, key_end) or not gemini_request_content_put_byte(writer, 58):
-            return False
-        if not gemini_request_content_write_function_schema(view, value_start, value_end, writer, depth + 1, False):
-            return False
-        index = gemini_request_content_skip_ws(view, value_end, end - 1)
-        if index < end - 1 and gemini_request_content_byte(view, index) == 44:
-            index = gemini_request_content_skip_ws(view, index + 1, end - 1)
-        else:
-            break
-    return gemini_request_content_put_byte(writer, 125)
-
-
-def gemini_request_content_write_function_schema(
-    view: GeminiRequestContentStringView,
-    start: Int64,
-    end: Int64,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-    depth: Int64,
-    force_nullable: Bool,
-) -> Bool:
-    if depth > GEMINI_REQUEST_CONTENT_MAX_DEPTH or start < 0 or end <= start:
-        return False
-    if gemini_request_content_byte(view, start) != 123:
-        return gemini_request_content_put_literal(writer, StringSlice("{\"type\":\"object\"}"))
-
-    var union_start: Int64 = -1
-    var union_end: Int64 = -1
-    var any_of = gemini_request_content_object_member(view, start, end, StringSlice("anyOf"))
-    if gemini_request_content_array_nonempty(view, any_of[0], any_of[1]):
-        union_start = any_of[0]
-        union_end = any_of[1]
-    else:
-        var one_of = gemini_request_content_object_member(view, start, end, StringSlice("oneOf"))
-        if gemini_request_content_array_nonempty(view, one_of[0], one_of[1]):
-            union_start = one_of[0]
-            union_end = one_of[1]
-    if union_start >= 0 and gemini_request_content_byte(view, union_start) == 91:
-        var alternative_count: Int64 = 0
-        var non_null_count: Int64 = 0
-        var alternative_start: Int64 = -1
-        var alternative_end: Int64 = -1
-        var index = gemini_request_content_skip_ws(view, union_start + 1, union_end - 1)
-        while index < union_end - 1 and gemini_request_content_byte(view, index) != 93:
-            var value_end = gemini_request_content_value_end(view, index, union_end - 1, depth + 1)
-            if value_end < 0:
-                return False
-            alternative_count += 1
-            if not gemini_request_content_schema_alternative_is_null(view, index, value_end):
-                non_null_count += 1
-                alternative_start = index
-                alternative_end = value_end
-            index = gemini_request_content_skip_ws(view, value_end, union_end - 1)
-            if index < union_end - 1 and gemini_request_content_byte(view, index) == 44:
-                index = gemini_request_content_skip_ws(view, index + 1, union_end - 1)
-            else:
-                break
-        if non_null_count == 1:
-            return gemini_request_content_write_function_schema(
-                view,
-                alternative_start,
-                alternative_end,
-                writer,
-                depth + 1,
-                force_nullable or alternative_count > non_null_count,
-            )
-
-    var nullable: Int64 = 0
-    var nullable_ptr = Pointer(to=nullable)
-    var schema_kind = gemini_request_content_schema_type(view, start, end, nullable_ptr)
-    var any_composition = False
-    var any_of_bounds = gemini_request_content_object_member(view, start, end, StringSlice("anyOf"))
-    var one_of_bounds = gemini_request_content_object_member(view, start, end, StringSlice("oneOf"))
-    var all_of_bounds = gemini_request_content_object_member(view, start, end, StringSlice("allOf"))
-    if gemini_request_content_array_nonempty(view, any_of_bounds[0], any_of_bounds[1]) or gemini_request_content_array_nonempty(view, one_of_bounds[0], one_of_bounds[1]) or gemini_request_content_array_nonempty(view, all_of_bounds[0], all_of_bounds[1]):
-        any_composition = True
-    if not gemini_request_content_put_byte(writer, 123):
-        return False
-    var first = True
-    var first_ptr = Pointer(to=first)
-    if schema_kind >= 0:
-        if not gemini_request_content_put_schema_field_prefix(writer, first_ptr, StringSlice("\"type\":")):
-            return False
-        if not gemini_request_content_put_schema_type(writer, schema_kind):
-            return False
-    if nullable == 1 or force_nullable:
-        if not gemini_request_content_put_schema_field_prefix(writer, first_ptr, StringSlice("\"nullable\":true")):
-            return False
-    var description_bounds = gemini_request_content_object_member(view, start, end, StringSlice("description"))
-    if description_bounds[0] >= 0 and gemini_request_content_byte(view, description_bounds[0]) == 34 and gemini_request_content_string_has_non_space(view, description_bounds[0], description_bounds[1]):
-        if not gemini_request_content_put_schema_field_prefix(writer, first_ptr, StringSlice("\"description\":")) or not gemini_request_content_put_range(writer, view, description_bounds[0], description_bounds[1]):
-            return False
-    var format_bounds = gemini_request_content_object_member(view, start, end, StringSlice("format"))
-    if format_bounds[0] >= 0 and gemini_request_content_byte(view, format_bounds[0]) == 34 and gemini_request_content_string_has_non_space(view, format_bounds[0], format_bounds[1]):
-        if not gemini_request_content_put_schema_field_prefix(writer, first_ptr, StringSlice("\"format\":")) or not gemini_request_content_put_range(writer, view, format_bounds[0], format_bounds[1]):
-            return False
-    var enum_bounds = gemini_request_content_object_member(view, start, end, StringSlice("enum"))
-    if enum_bounds[0] >= 0 and gemini_request_content_count_string_values(view, enum_bounds[0], enum_bounds[1], False) > 0:
-        if not gemini_request_content_put_schema_field_prefix(writer, first_ptr, StringSlice("\"enum\":")) or not gemini_request_content_write_string_values(view, enum_bounds[0], enum_bounds[1], writer, False):
-            return False
-    var properties_bounds = gemini_request_content_object_member(view, start, end, StringSlice("properties"))
-    if properties_bounds[0] >= 0 and gemini_request_content_byte(view, properties_bounds[0]) == 123:
-        if not gemini_request_content_put_schema_field_prefix(writer, first_ptr, StringSlice("\"properties\":")) or not gemini_request_content_write_function_properties(view, properties_bounds[0], properties_bounds[1], writer, depth + 1):
-            return False
-    var required_bounds = gemini_request_content_object_member(view, start, end, StringSlice("required"))
-    if required_bounds[0] >= 0 and gemini_request_content_count_string_values(view, required_bounds[0], required_bounds[1], True) > 0:
-        if not gemini_request_content_put_schema_field_prefix(writer, first_ptr, StringSlice("\"required\":")) or not gemini_request_content_write_string_values(view, required_bounds[0], required_bounds[1], writer, True):
-            return False
-    var items_bounds = gemini_request_content_object_member(view, start, end, StringSlice("items"))
-    if items_bounds[0] >= 0:
-        if not gemini_request_content_put_schema_field_prefix(writer, first_ptr, StringSlice("\"items\":")) or not gemini_request_content_write_function_schema(view, items_bounds[0], items_bounds[1], writer, depth + 1, False):
-            return False
-    if gemini_request_content_array_nonempty(view, any_of_bounds[0], any_of_bounds[1]):
-        if not gemini_request_content_put_schema_field_prefix(writer, first_ptr, StringSlice("\"anyOf\":")) or not gemini_request_content_write_function_schema_array(view, any_of_bounds[0], any_of_bounds[1], writer, depth + 1):
-            return False
-    if gemini_request_content_array_nonempty(view, one_of_bounds[0], one_of_bounds[1]):
-        if not gemini_request_content_put_schema_field_prefix(writer, first_ptr, StringSlice("\"oneOf\":")) or not gemini_request_content_write_function_schema_array(view, one_of_bounds[0], one_of_bounds[1], writer, depth + 1):
-            return False
-    if gemini_request_content_array_nonempty(view, all_of_bounds[0], all_of_bounds[1]):
-        if not gemini_request_content_put_schema_field_prefix(writer, first_ptr, StringSlice("\"allOf\":")) or not gemini_request_content_write_function_schema_array(view, all_of_bounds[0], all_of_bounds[1], writer, depth + 1):
-            return False
-    if schema_kind < 0 and not any_composition:
-        if not gemini_request_content_put_schema_field_prefix(writer, first_ptr, StringSlice("\"type\":\"object\"")):
-            return False
-    return gemini_request_content_put_byte(writer, 125)
-
-
 def gemini_request_content_write_operation(
     writer: Pointer[mut=True, GeminiRequestContentWriter, _],
     input: GeminiRequestContentInput,
 ) -> Bool:
     var primary = input.primary.copy()
-    var secondary = input.secondary.copy()
-    var tertiary = input.tertiary.copy()
     if input.operation == GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST:
         return gemini_request_content_write_system_instruction_from_request(primary, writer)
     if input.operation == GEMINI_REQUEST_CONTENT_SANITIZE_SCHEMA:
         var end = Int64(primary.len)
         var value_end = gemini_request_content_value_end(primary, 0, end, 0)
         return value_end == end and gemini_request_content_write_sanitized_schema(primary, 0, end, writer, 0)
-    if input.operation == GEMINI_REQUEST_CONTENT_SANITIZE_FUNCTION_SCHEMA:
-        var end = Int64(primary.len)
-        var value_end = gemini_request_content_value_end(primary, 0, end, 0)
-        if value_end != end:
-            return False
-        return gemini_request_content_write_function_schema(primary, 0, end, writer, 0, False)
-    if input.operation == GEMINI_REQUEST_CONTENT_TOOL_DECLARATION:
-        if not gemini_request_content_put_literal(writer, StringSlice("{\"name\":")) or not gemini_request_content_put_range(writer, primary, 0, Int64(primary.len)):
-            return False
-        if input.secondary_present == 1 and (
-            not gemini_request_content_put_literal(writer, StringSlice(",\"description\":")) or not gemini_request_content_put_range(writer, secondary, 0, Int64(secondary.len))
-        ):
-            return False
-        return gemini_request_content_put_literal(writer, StringSlice(",\"parameters\":")) and gemini_request_content_put_range(writer, tertiary, 0, Int64(tertiary.len)) and gemini_request_content_put_byte(writer, 125)
     return False
 
 
 def gemini_request_content_input_valid(input: GeminiRequestContentInput) -> Bool:
     if (
         input.operation != GEMINI_REQUEST_CONTENT_SANITIZE_SCHEMA
-        and input.operation != GEMINI_REQUEST_CONTENT_SANITIZE_FUNCTION_SCHEMA
-        and input.operation != GEMINI_REQUEST_CONTENT_TOOL_DECLARATION
         and input.operation != GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST
     ):
         return False

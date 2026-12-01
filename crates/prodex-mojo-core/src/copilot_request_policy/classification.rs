@@ -1,6 +1,6 @@
 use crate::MojoError;
 use crate::json_scan::{
-    consume_unicode_unit, escaped_char,
+    consume_literal_codepoint, consume_unicode_unit, escaped_char,
     raw::{array_entries, object_members, string_body},
     root_value_span,
 };
@@ -49,17 +49,7 @@ fn next_codepoint(input: &[u8]) -> Option<(u32, &[u8])> {
         };
         return Some((decoded, tail));
     }
-    let (width, mask) = match byte {
-        0..=127 => return Some((u32::from(byte), tail)),
-        128..=223 => (2, 31),
-        224..=239 => (3, 15),
-        _ => (4, 7),
-    };
-    let (bytes, tail) = tail.split_at_checked(width - 1)?;
-    let codepoint = bytes.iter().fold(u32::from(byte & mask), |value, byte| {
-        (value << 6) | u32::from(byte & 63)
-    });
-    Some((codepoint, tail))
+    consume_literal_codepoint(input)
 }
 
 fn decoded_equals(mut text: &[u8], literal: &[u8], matching: Matching) -> bool {

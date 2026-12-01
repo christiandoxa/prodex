@@ -6,6 +6,8 @@ pub(crate) mod raw;
 pub(crate) mod strict;
 
 mod escapes;
+#[cfg(feature = "mojo-provider-constraints")]
+pub(crate) use escapes::consume_literal_codepoint;
 pub(crate) use escapes::{consume_unicode_unit, escaped_char};
 
 #[cfg(feature = "mojo-provider-constraints")]

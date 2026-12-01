@@ -1,5 +1,7 @@
 use crate::MojoError;
 
+mod function_schema;
+
 const GEMINI_REQUEST_CONTENT_ABI_VERSION: i64 = 1;
 const GEMINI_REQUEST_CONTENT_STATUS_INVALID: i64 = 1;
 const GEMINI_REQUEST_CONTENT_STATUS_CAPACITY: i64 = 2;
@@ -145,11 +147,50 @@ fn output_capacity(input: &GeminiRequestContentKernelInput<'_>) -> Result<usize,
         .ok_or(MojoError::InvalidInput)
 }
 
-/// Runs one bounded, caller-owned Gemini request-content operation in Mojo.
+fn write_tool_declaration(input: GeminiRequestContentKernelInput<'_>) -> Vec<u8> {
+    let fields = [
+        Some((b"{\"name\":".as_slice(), input.primary.unwrap_or_default())),
+        input
+            .secondary
+            .map(|description| (b",\"description\":".as_slice(), description)),
+        Some((
+            b",\"parameters\":".as_slice(),
+            input.tertiary.unwrap_or_default(),
+        )),
+    ];
+    let length = fields
+        .iter()
+        .flatten()
+        .map(|(key, value)| key.len() + value.len())
+        .sum::<usize>()
+        + 1;
+    let mut output = Vec::with_capacity(length);
+    for (key, value) in fields.into_iter().flatten() {
+        output.extend_from_slice(key);
+        output.extend_from_slice(value);
+    }
+    output.push(b'}');
+    output
+}
+
+/// Runs one bounded, caller-owned Gemini request-content operation.
 pub fn gemini_request_content_kernel(
     input: GeminiRequestContentKernelInput<'_>,
 ) -> Result<Vec<u8>, MojoError> {
     let capacity = output_capacity(&input)?;
+    if input.kind != 0 {
+        return Err(MojoError::InvalidInput);
+    }
+    match input.operation {
+        GeminiRequestContentOperation::SanitizeFunctionSchema => {
+            return function_schema::sanitize(input.primary.unwrap_or_default(), capacity);
+        }
+        GeminiRequestContentOperation::ToolDeclaration => {
+            return Ok(write_tool_declaration(input));
+        }
+        GeminiRequestContentOperation::SanitizeSchema
+        | GeminiRequestContentOperation::SystemInstructionFromRequest => {}
+    }
     let mut output = vec![0_u8; capacity];
     let ffi_input = GeminiRequestContentFfiInput {
         operation: input.operation.code(),
