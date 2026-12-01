@@ -28,10 +28,11 @@ fn selection_trace(
 ) -> runtime_proxy_crate::RuntimeRouteDecisionTrace {
     runtime_proxy_flush_logs_for_path(&shared.log_path).expect("runtime log should flush");
     let log = read_runtime_proxy_test_log(&shared.log_path);
-    let trace_line = log
-        .lines()
-        .find(|line| line.contains(" route_decision "))
+    let mut traces = log.lines().filter(|line| line.contains(" route_decision "));
+    let trace_line = traces
+        .next()
         .expect("selection should emit a route decision trace");
+    assert!(traces.next().is_none(), "selection should emit one trace");
     let trace_json = runtime_proxy_crate::runtime_proxy_log_fields(trace_line)
         .remove("trace")
         .expect("route decision trace should contain typed JSON");
@@ -40,7 +41,14 @@ fn selection_trace(
 
 #[test]
 fn selection_applies_route_scoped_affinity_conflict_policy() {
-    for (route_kind, turn_state_profile, session_profile, previous_response_id, expected_selected, expected_outcome) in [
+    for (
+        route_kind,
+        turn_state_profile,
+        session_profile,
+        previous_response_id,
+        expected_selected,
+        expected_outcome,
+    ) in [
         (
             RuntimeRouteKind::Responses,
             Some("second"),
@@ -103,29 +111,260 @@ fn selection_applies_route_scoped_affinity_conflict_policy() {
 fn soft_session_affinity_rejects_route_selection_backoff_with_mojo_plan() {
     const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
 
+    for route in [RuntimeRouteKind::Responses, RuntimeRouteKind::Websocket] {
+        let temp_dir = TestDir::isolated();
+        let shared = runtime_shared_for_affinity_selection(&temp_dir, BTreeMap::new());
+        shared
+            .runtime
+            .lock()
+            .expect("runtime lock should succeed")
+            .profile_probe_cache
+            .get_mut("main")
+            .expect("main probe should exist")
+            .result = Ok(usage_with_main_windows(80, 18_000, 80, 604_800));
+        apply_local_selection_penalties(&shared, "main", route);
+
+        let selected = select_runtime_response_candidate_for_route(
+            &shared,
+            RuntimeResponseCandidateSelection {
+                session_profile: Some("main"),
+                ..RuntimeResponseCandidateSelection::fresh(&BTreeSet::new(), route)
+            },
+        )
+        .expect("selection should succeed");
+
+        assert_eq!(selected.as_deref(), Some("second"), "{route:?}");
+    }
+}
+
+#[test]
+fn hard_affinity_ignores_local_selection_penalties() {
+    for (route, strict, previous_response, turn_state, session) in [
+        (RuntimeRouteKind::Responses, Some("main"), None, None, None),
+        (
+            RuntimeRouteKind::Responses,
+            None,
+            Some("resp-bound"),
+            None,
+            None,
+        ),
+        (RuntimeRouteKind::Responses, None, None, Some("main"), None),
+        (RuntimeRouteKind::Compact, None, None, None, Some("main")),
+    ] {
+        let temp_dir = TestDir::isolated();
+        let bindings = BTreeMap::from([(
+            "resp-bound".to_string(),
+            ResponseProfileBinding {
+                binding_identity: None,
+                profile_name: "main".to_string(),
+                bound_at: Local::now().timestamp(),
+            },
+        )]);
+        let shared = runtime_shared_for_affinity_selection(&temp_dir, bindings);
+        apply_local_selection_penalties(&shared, "main", route);
+
+        let selected = select_runtime_response_candidate_for_route(
+            &shared,
+            RuntimeResponseCandidateSelection {
+                strict_affinity_profile: strict,
+                pinned_profile: previous_response.map(|_| "main"),
+                previous_response_id: previous_response,
+                turn_state_profile: turn_state,
+                session_profile: session,
+                ..RuntimeResponseCandidateSelection::fresh(&BTreeSet::new(), route)
+            },
+        )
+        .expect("selection should succeed");
+
+        assert_eq!(selected.as_deref(), Some("main"), "{route:?}");
+        let trace = selection_trace(&shared);
+        assert_eq!(
+            trace.terminal_outcome,
+            runtime_proxy_crate::RuntimeRouteDecisionTerminalOutcome::Selected
+        );
+        assert_eq!(trace.selected_candidate.as_deref(), Some("main"));
+    }
+}
+
+#[test]
+fn previous_response_owner_discovery_fails_closed_when_owner_is_unusable() {
+    for owner in ["missing", "main"] {
+        let temp_dir = TestDir::isolated();
+        let now = Local::now().timestamp();
+        let bindings = BTreeMap::from([(
+            "resp-bound".to_string(),
+            ResponseProfileBinding {
+                binding_identity: None,
+                profile_name: owner.to_string(),
+                bound_at: now,
+            },
+        )]);
+        let shared = runtime_shared_for_affinity_selection(&temp_dir, bindings);
+        {
+            let mut runtime = shared.runtime.lock().expect("runtime lock should succeed");
+            runtime.upstream_base_url = "http://127.0.0.1:1/backend-api".to_string();
+            runtime.profile_health.insert(
+                runtime_profile_auth_failure_key("main"),
+                RuntimeProfileHealth {
+                    score: 1,
+                    updated_at: now,
+                },
+            );
+        }
+
+        let selected = select_runtime_response_candidate_for_route(
+            &shared,
+            RuntimeResponseCandidateSelection {
+                discover_previous_response_owner: true,
+                previous_response_id: Some("resp-bound"),
+                ..RuntimeResponseCandidateSelection::fresh(
+                    &BTreeSet::new(),
+                    RuntimeRouteKind::Responses,
+                )
+            },
+        )
+        .expect("owner discovery should succeed");
+        assert_eq!(selected, None, "{owner}");
+    }
+}
+
+#[test]
+fn response_binding_validates_only_the_requested_continuation_identity() {
     let temp_dir = TestDir::isolated();
     let shared = runtime_shared_for_affinity_selection(&temp_dir, BTreeMap::new());
-    shared
-        .runtime
-        .lock()
-        .expect("runtime lock should succeed")
-        .profile_probe_cache
-        .get_mut("main")
-        .expect("main probe should exist")
-        .result = Ok(usage_with_main_windows(80, 18_000, 80, 604_800));
-    apply_local_selection_penalties(&shared, "main", RuntimeRouteKind::Responses);
+    let now = Local::now().timestamp();
+    {
+        let mut runtime = shared.runtime.lock().expect("runtime lock should succeed");
+        let current = runtime_profile_binding_identity(&runtime, "main").unwrap();
+        let stale = prodex_provider_core::RuntimeProviderBindingIdentity::from_profile(
+            prodex_provider_core::ProviderId::OpenAi,
+            "main",
+            "https://stale.example.com/v1",
+        )
+        .unwrap();
+        runtime.state.response_profile_bindings.extend(
+            [("resp-current", current), ("resp-stale", stale)].map(|(id, identity)| {
+                (
+                    id.to_string(),
+                    ResponseProfileBinding {
+                        binding_identity: Some(identity),
+                        profile_name: "main".to_string(),
+                        bound_at: now,
+                    },
+                )
+            }),
+        );
+    }
+
+    let route = RuntimeRouteKind::Responses;
+    for (id, owner) in [
+        ("resp-current", "main"),
+        (
+            "resp-stale",
+            prodex_runtime_state::RUNTIME_HARD_BINDING_CONFLICT_PROFILE,
+        ),
+    ] {
+        assert_eq!(
+            runtime_response_bound_profile(&shared, id, route)
+                .unwrap()
+                .as_deref(),
+            Some(owner)
+        );
+    }
+}
+
+#[test]
+fn quota_rejected_soft_affinity_leaves_the_half_open_probe_available() {
+    let temp_dir = TestDir::isolated();
+    let shared = runtime_shared_for_affinity_selection(&temp_dir, BTreeMap::new());
+    let now = Local::now().timestamp();
+    let route = RuntimeRouteKind::Responses;
+    let circuit_key = runtime_profile_route_circuit_key("main", route);
+    {
+        let mut runtime = shared.runtime.lock().expect("runtime lock should succeed");
+        runtime
+            .profile_route_circuit_open_until
+            .insert(circuit_key.clone(), now - 1);
+        runtime.profile_health.insert(
+            runtime_profile_route_circuit_health_key(&circuit_key),
+            RuntimeProfileHealth {
+                score: runtime_proxy_crate::RUNTIME_PROFILE_CIRCUIT_OPEN_THRESHOLD,
+                updated_at: now,
+            },
+        );
+    }
 
     let selected = select_runtime_response_candidate_for_route(
         &shared,
         RuntimeResponseCandidateSelection {
-            session_profile: Some("main"),
-            ..RuntimeResponseCandidateSelection::fresh(
-                &BTreeSet::new(),
-                RuntimeRouteKind::Responses,
-            )
+            pinned_profile: Some("main"),
+            previous_response_id: Some("resp-unbound"),
+            ..RuntimeResponseCandidateSelection::fresh(&BTreeSet::new(), route)
         },
     )
     .expect("selection should succeed");
 
     assert_eq!(selected.as_deref(), Some("second"));
+    assert_eq!(
+        shared
+            .runtime
+            .lock()
+            .expect("runtime lock should succeed")
+            .profile_route_circuit_open_until
+            .get(&circuit_key),
+        Some(&(now - 1))
+    );
+}
+
+#[test]
+fn selection_trace_reports_open_circuit_and_empty_pool() {
+    let route = RuntimeRouteKind::Responses;
+    for (excluded, expected) in [
+        (BTreeSet::new(), Some("second".to_string())),
+        (
+            BTreeSet::from(["main".to_string(), "second".to_string()]),
+            None,
+        ),
+    ] {
+        let temp_dir = TestDir::isolated();
+        let shared = runtime_shared_for_affinity_selection(&temp_dir, BTreeMap::new());
+        shared
+            .runtime
+            .lock()
+            .expect("runtime lock should succeed")
+            .profile_route_circuit_open_until
+            .insert(
+                runtime_profile_route_circuit_key("main", route),
+                Local::now().timestamp() + 60,
+            );
+
+        let selected = select_runtime_response_candidate_for_route(
+            &shared,
+            RuntimeResponseCandidateSelection::fresh(&excluded, route),
+        )
+        .expect("selection should succeed");
+        assert_eq!(selected, expected);
+
+        let trace = selection_trace(&shared);
+        assert_eq!(trace.selected_candidate, expected);
+        if expected.is_some() {
+            assert_eq!(
+                trace.terminal_outcome,
+                runtime_proxy_crate::RuntimeRouteDecisionTerminalOutcome::Selected
+            );
+            let log = read_runtime_proxy_test_log(&shared.log_path);
+            assert!(
+                log.lines().any(|line| {
+                    line.contains(" selection_skip_current ")
+                        && line.contains("reason=route_circuit_open")
+                }),
+                "{log}"
+            );
+        } else {
+            assert_eq!(
+                trace.terminal_outcome,
+                runtime_proxy_crate::RuntimeRouteDecisionTerminalOutcome::NoCandidate
+            );
+        }
+    }
 }

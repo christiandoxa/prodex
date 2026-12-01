@@ -90,14 +90,14 @@ fn super_anthropic_resolution_selects_oauth_profile_and_token() {
 }
 
 #[test]
-fn runtime_launch_selection_resolve_chooses_profile_when_none_is_active() {
+fn runtime_launch_selection_prefers_openai_with_no_active_or_active_copilot() {
     let root = temp_dir("resolve-no-active-profile");
     let copilot_home = root.join("copilot");
     let openai_home = root.join("openai-main");
     fs::create_dir_all(&copilot_home).unwrap();
     fs::create_dir_all(&openai_home).unwrap();
 
-    let state = AppState {
+    let mut state = AppState {
         active_profile: None,
         profiles: BTreeMap::from([
             (
@@ -128,9 +128,12 @@ fn runtime_launch_selection_resolve_chooses_profile_when_none_is_active() {
         ..AppState::default()
     };
 
-    let selected =
-        resolve_runtime_launch_profile_name(&state, None).expect("resolve runtime launch name");
-    assert_eq!(selected, "openai-main");
+    for active_profile in [None, Some("copilot".to_string())] {
+        state.active_profile = active_profile;
+        let selected =
+            resolve_runtime_launch_profile_name(&state, None).expect("resolve runtime launch name");
+        assert_eq!(selected, "openai-main");
+    }
 }
 
 #[test]

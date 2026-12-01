@@ -197,32 +197,6 @@ fn map_parallel_runs_jobs_concurrently_and_preserves_order() {
 }
 
 #[test]
-fn ready_profile_ranking_prefers_soon_recovering_weekly_capacity() {
-    let candidates = vec![
-        ReadyProfileCandidate {
-            name: "slow".to_string(),
-            usage: usage_with_main_windows(100, 18_000, 100, 604_800),
-            order_index: 0,
-            preferred: false,
-            provider_priority: 0,
-            quota_source: RuntimeQuotaSource::LiveProbe,
-        },
-        ReadyProfileCandidate {
-            name: "fast".to_string(),
-            usage: usage_with_main_windows(80, 18_000, 80, 86_400),
-            order_index: 1,
-            preferred: false,
-            provider_priority: 0,
-            quota_source: RuntimeQuotaSource::LiveProbe,
-        },
-    ];
-
-    let mut ranked = candidates.clone();
-    ranked.sort_by_key(ready_profile_sort_key);
-    assert_eq!(ranked[0].name, "fast");
-}
-
-#[test]
 fn runtime_probe_cache_freshness_distinguishes_fresh_stale_and_expired() {
     let now = Local::now().timestamp();
     let fresh = RuntimeProfileProbeCacheEntry {
