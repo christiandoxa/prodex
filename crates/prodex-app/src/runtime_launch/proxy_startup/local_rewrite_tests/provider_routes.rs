@@ -37,7 +37,7 @@ fn gemini_chat_stream_uses_only_chat_conformance() {
         vec![200],
         "text/event-stream",
         concat!(
-            "data: {\"id\":\"chatcmpl_fixture\",\"model\":\"gemini-2.5-pro\",",
+            "\u{feff}data: {\"id\":\"chatcmpl_fixture\",\"model\":\"gemini-2.5-pro\",",
             "\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"fixture reply\"}}]}\n\n",
             "data: {\"id\":\"chatcmpl_fixture\",",
             "\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",

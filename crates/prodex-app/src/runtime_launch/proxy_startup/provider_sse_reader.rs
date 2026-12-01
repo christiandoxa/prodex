@@ -21,6 +21,7 @@ pub(super) trait RuntimeProviderSseJsonState {
 
 pub(super) struct RuntimeProviderSseJsonReader<R: Read, S> {
     reader: std::io::BufReader<R>,
+    at_stream_start: bool,
     pending: Vec<u8>,
     pending_offset: usize,
     accumulated_json: String,
@@ -57,6 +58,7 @@ impl<R: Read, S: RuntimeProviderSseJsonState> RuntimeProviderSseJsonReader<R, S>
     ) -> Self {
         Self {
             reader: std::io::BufReader::new(reader),
+            at_stream_start: true,
             pending: Vec::new(),
             pending_offset: 0,
             accumulated_json: String::new(),
@@ -92,11 +94,7 @@ impl<R: Read, S: RuntimeProviderSseJsonState> RuntimeProviderSseJsonReader<R, S>
     }
 
     fn fill_pending_event(&mut self) -> io::Result<bool> {
-        let data_lines = match read_runtime_provider_sse_data_lines_with_limits(
-            &mut self.reader,
-            self.line_max_bytes,
-            self.event_max_bytes,
-        ) {
+        let data_lines = match self.read_data_lines() {
             Ok(data_lines) => data_lines,
             Err(err) => {
                 self.fail_stream(err)?;
@@ -120,6 +118,40 @@ impl<R: Read, S: RuntimeProviderSseJsonState> RuntimeProviderSseJsonReader<R, S>
         self.pending
             .extend(events.into_iter().flat_map(|event| event.into_bytes()));
         Ok(true)
+    }
+
+    fn read_data_lines(&mut self) -> io::Result<Option<Vec<String>>> {
+        let mut data_lines = Vec::new();
+        let mut event_bytes = 0;
+        loop {
+            let mut line = String::new();
+            let read = (&mut self.reader)
+                .take((self.line_max_bytes as u64).saturating_add(1))
+                .read_line(&mut line)?;
+            if read > self.line_max_bytes {
+                return Err(runtime_provider_sse_limit_error(
+                    "line",
+                    self.line_max_bytes,
+                ));
+            }
+            if read == 0 {
+                return Ok((!data_lines.is_empty()).then_some(data_lines));
+            }
+            let line = line.trim_end_matches(['\r', '\n']);
+            let line = if std::mem::take(&mut self.at_stream_start) {
+                line.strip_prefix('\u{feff}').unwrap_or(line)
+            } else {
+                line
+            };
+            if runtime_provider_sse_append_data_line(
+                line,
+                &mut data_lines,
+                &mut event_bytes,
+                self.event_max_bytes,
+            )? {
+                return Ok(Some(data_lines));
+            }
+        }
     }
 
     fn finish_at_eof(&mut self) -> bool {
@@ -262,40 +294,6 @@ impl<R: Read, S: RuntimeProviderSseJsonState> Read for RuntimeProviderSseJsonRea
     }
 }
 
-fn read_runtime_provider_sse_data_lines_with_limits<R: BufRead>(
-    reader: &mut R,
-    line_max_bytes: usize,
-    event_max_bytes: usize,
-) -> io::Result<Option<Vec<String>>> {
-    let mut data_lines = Vec::new();
-    let mut event_bytes = 0usize;
-    loop {
-        let mut line = String::new();
-        let read = (&mut *reader)
-            .take((line_max_bytes as u64).saturating_add(1))
-            .read_line(&mut line)?;
-        if read > line_max_bytes {
-            return Err(runtime_provider_sse_limit_error("line", line_max_bytes));
-        }
-        if read == 0 {
-            return if data_lines.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(data_lines))
-            };
-        }
-        let line = line.trim_end_matches(['\r', '\n']);
-        if runtime_provider_sse_append_data_line(
-            line,
-            &mut data_lines,
-            &mut event_bytes,
-            event_max_bytes,
-        )? {
-            return Ok(Some(data_lines));
-        }
-    }
-}
-
 fn runtime_provider_sse_append_data_line(
     line: &str,
     data_lines: &mut Vec<String>,
@@ -428,9 +426,31 @@ mod tests {
     }
 
     #[test]
+    fn provider_sse_strips_one_bom_only_at_stream_start() {
+        let input = concat!(
+            "\u{feff}data: {\"n\":1}\r\n\r\n",
+            "\u{feff}data: {\"n\":2}\n\n",
+            "data: [DONE]\n\n",
+        );
+        assert_eq!(read_echo(input, 64), "value:1;completed;");
+
+        let doubled = "\u{feff}\u{feff}data: {\"n\":1}\n\ndata: [DONE]\n\n";
+        assert_eq!(read_echo(doubled, 64), "completed;");
+    }
+
+    #[test]
     fn provider_sse_rejects_oversized_line() {
-        let mut reader = Cursor::new(format!("data: {}\n\n", "x".repeat(32)));
-        let err = read_runtime_provider_sse_data_lines_with_limits(&mut reader, 16, 64)
+        let input = Cursor::new(format!("data: {}\n\n", "x".repeat(32)));
+        let mut reader = RuntimeProviderSseJsonReader::new_with_limits(
+            input,
+            TestState::default(),
+            None,
+            16,
+            64,
+            64,
+        );
+        let err = reader
+            .read_data_lines()
             .expect_err("oversized SSE line should fail");
 
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
@@ -439,8 +459,17 @@ mod tests {
 
     #[test]
     fn provider_sse_rejects_oversized_event() {
-        let mut reader = Cursor::new("data: 12345678\ndata: 12345678\n\n");
-        let err = read_runtime_provider_sse_data_lines_with_limits(&mut reader, 32, 12)
+        let input = Cursor::new("data: 12345678\ndata: 12345678\n\n");
+        let mut reader = RuntimeProviderSseJsonReader::new_with_limits(
+            input,
+            TestState::default(),
+            None,
+            32,
+            12,
+            64,
+        );
+        let err = reader
+            .read_data_lines()
             .expect_err("oversized SSE event should fail");
 
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
