@@ -15,13 +15,11 @@ anyhow = { workspace = true }
 prodex_core = { workspace = true }
 prodex_mojo_core = { workspace = true, features = ["mojo-runtime", "mojo-rich"] }
 prodex_shared_codex_fs = { workspace = true }
+semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 toml = { workspace = true }
-
-[dev-dependencies]
-semver = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

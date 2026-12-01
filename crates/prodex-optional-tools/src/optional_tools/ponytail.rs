@@ -3,12 +3,13 @@ use super::{
     find_path_command, invalid_tool, optional_tool_descriptor, validate_manifest_policy,
 };
 use crate::discovery::{managed_optimizer_roots, newest_stable_managed_version};
+use crate::version_policy::{optional_tool_stable_version, optional_tool_version_at_least};
 use anyhow::{Context, Result};
 use prodex_mojo_core::optional_tools_policy::{
     OptionalToolManifestContent, OptionalToolManifestIdentity, OptionalToolPolicyId,
     OptionalToolReleaseIdentity, optional_tool_manifest_content_error,
     optional_tool_manifest_header_error, optional_tool_manifest_identity_error,
-    optional_tool_manifest_version_error, optional_tool_stable_version,
+    optional_tool_manifest_version_error,
 };
 use serde::Deserialize;
 use std::fs;
@@ -75,11 +76,10 @@ fn candidate() -> Result<Option<(PathBuf, PathBuf)>> {
             continue;
         };
         anyhow::ensure!(
-            prodex_mojo_core::optional_tools_policy::optional_tool_version_at_least(
-                &version,
-                crate::PONYTAIL_MINIMUM_SUPPORTED_VERSION
-            )
-            .map_err(|error| anyhow::anyhow!("failed to validate Ponytail version: {error:?}"))?,
+            optional_tool_version_at_least(&version, crate::PONYTAIL_MINIMUM_SUPPORTED_VERSION)
+                .map_err(|error| anyhow::anyhow!(
+                    "failed to validate Ponytail version: {error:?}"
+                ))?,
             "installed Ponytail {version} is too old; Prodex requires {} or newer. Update Ponytail to the latest stable release (release-qualified reference: {})",
             crate::PONYTAIL_MINIMUM_SUPPORTED_VERSION,
             crate::PONYTAIL_LATEST_STABLE_REFERENCE

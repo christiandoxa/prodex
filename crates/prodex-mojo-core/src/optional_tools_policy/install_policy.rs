@@ -1,5 +1,5 @@
 //! Measured diagnostics for compiled managed-plugin manifest contracts.
-use super::{ABI_VERSION, OptionalToolPolicyId, OptionalToolStableVersion, OptionalToolStringView};
+use super::{ABI_VERSION, OptionalToolPolicyId, OptionalToolStringView};
 use crate::{MojoError, text_output::render_measured_text};
 
 const MAX_TEXT_BYTES: usize = 1_048_576;
@@ -12,7 +12,15 @@ enum ManifestPhase {
     Content,
 }
 
-/// Host-acquired manifest fields after the compiled stable-version gate.
+/// Exact stable version classification before installation identity checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionalToolStableVersion {
+    Malformed,
+    Incompatible,
+    Supported,
+}
+
+/// Host-acquired manifest fields after the stable-version gate.
 #[derive(Clone, Copy)]
 pub struct OptionalToolManifestIdentity<'a> {
     pub version: &'a str,
@@ -107,7 +115,7 @@ pub fn optional_tool_manifest_header_error(
     )
 }
 
-/// Render the compiled stable-version classification without redoing its decision.
+/// Render the stable-version classification supplied by the caller.
 pub fn optional_tool_manifest_version_error(
     tool: OptionalToolPolicyId,
     version: OptionalToolStableVersion,

@@ -4,9 +4,8 @@ use crate::discovery::{
 use anyhow::{Context, Result};
 use prodex_mojo_core::optional_tools_policy::{
     CAP_BROWSER_AUTOMATION, CAP_REDACTION, CAP_SHELL_COMPRESSION, CAP_SIMPLICITY_REVIEW,
-    CAP_STRUCTURAL_NAVIGATION, OptionalToolPolicyId, OptionalToolPolicyKind,
-    OptionalToolProbeVersion, optional_tool_class, optional_tool_descriptor_policy,
-    optional_tool_hex_encode, optional_tool_probe_version,
+    CAP_STRUCTURAL_NAVIGATION, OptionalToolPolicyId, OptionalToolPolicyKind, optional_tool_class,
+    optional_tool_descriptor_policy, optional_tool_hex_encode,
 };
 use prodex_mojo_core::rich::ascii_casefold_contains;
 use sha2::{Digest, Sha256};
@@ -49,6 +48,7 @@ pub(crate) fn validate_manifest_policy(
 
 #[path = "optional_tools/probe_version.rs"]
 mod probe_version;
+use crate::version_policy::{OptionalToolProbeVersion, optional_tool_probe_version};
 use probe_version::validate_minimum_probe_version;
 
 fn probe_version_line(program: &Path, args: &[&str]) -> Result<String> {

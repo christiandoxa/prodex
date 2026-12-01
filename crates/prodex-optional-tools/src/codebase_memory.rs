@@ -1,4 +1,4 @@
-use prodex_mojo_core::optional_tools_policy::{
+use crate::version_policy::{
     codebase_memory_daemon_status_supported, codebase_memory_version_supported,
 };
 use std::path::Path;

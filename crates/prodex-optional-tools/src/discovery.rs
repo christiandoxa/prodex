@@ -2,10 +2,9 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
-use prodex_mojo_core::optional_tools_policy::optional_tool_newest_stable_version;
-
 use crate::PRODEX_OPTIMIZERS_HOME_ENV;
+use crate::version_policy::optional_tool_newest_stable_version;
+use anyhow::{Context, Result};
 
 const PRODEX_OPTIMIZERS_DIR_NAME: &str = "prodex-optimizers";
 

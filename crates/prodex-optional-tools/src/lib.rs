@@ -8,6 +8,7 @@ mod rtk;
 mod super_optimizers;
 mod toml_helpers;
 mod tree;
+mod version_policy;
 
 pub use launch_home::{
     configure_prodex_overlay_home, prepare_desktop_overlay_home,
