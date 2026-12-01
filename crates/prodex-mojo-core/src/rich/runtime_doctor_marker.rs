@@ -1,6 +1,4 @@
-use super::{
-    RichStringView, ensure_rich_abi, mojo_mut_pointer_address, mojo_pointer_address, view,
-};
+use super::{ensure_rich_abi, mojo_mut_pointer_address, mojo_pointer_address, view};
 use crate::MojoError;
 
 const RUNTIME_DOCTOR_MARKER_ABI_VERSION: i64 = 1;
@@ -15,24 +13,6 @@ const RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_ABI_VERSION: i64 = 1;
 const RUNTIME_DOCTOR_MARKER_SEMANTICS_ABI_VERSION: i64 = 2;
 const RUNTIME_DOCTOR_PROFILE_PROVIDER_KIND_ABI_VERSION: i64 = 1;
 const RUNTIME_DOCTOR_MESSAGE_PARSE_ABI_VERSION: i64 = 2;
-const RUNTIME_DOCTOR_MARKER_SUMMARY_COUNTS_ABI_VERSION: i64 = 1;
-const RUNTIME_DOCTOR_MARKER_SUMMARY_COUNTS_MAX_BATCH: usize = 256;
-const RUNTIME_DOCTOR_COMPACT_EXIT_COUNTS_ABI_VERSION: i64 = 1;
-const RUNTIME_DOCTOR_COMPACT_EXIT_COUNTS_MAX_BATCH: usize = 256;
-const RUNTIME_DOCTOR_COMPACT_EXIT_COUNT_LABELS: [&str; 11] = [
-    "candidate_exhausted",
-    "committed",
-    "committed_owner",
-    "followup_owner",
-    "lineage_released",
-    "owner_retry",
-    "precommit_budget",
-    "pressure_shed",
-    "quota_misc",
-    "retryable_failure",
-    "transport_failure",
-];
-
 unsafe extern "C" {
     fn prodex_mojo_runtime_doctor_marker_known_v1(abi_version: i64, marker: u64, known: u64)
     -> i64;
@@ -93,20 +73,6 @@ unsafe extern "C" {
         marker: u64,
         output: u64,
     ) -> i64;
-    fn prodex_mojo_runtime_doctor_marker_summary_counts_v1(
-        abi_version: i64,
-        marker_views: u64,
-        counts: u64,
-        count: i64,
-        output: u64,
-    ) -> i64;
-    fn prodex_mojo_runtime_doctor_compact_exit_counts_v1(
-        abi_version: i64,
-        marker_views: u64,
-        counts: u64,
-        count: i64,
-        output: u64,
-    ) -> i64;
     fn prodex_mojo_runtime_doctor_parse_message_v2(
         abi_version: i64,
         input_address: u64,
@@ -161,141 +127,6 @@ pub struct RuntimeDoctorMarkerSemantics {
     pub selection_bucket: i64,
     pub route_action: i64,
     pub failure_class: i64,
-}
-
-/// Fixed marker totals used by the runtime-doctor summary.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct RuntimeDoctorMarkerSummaryCounts {
-    pub selection_picked: usize,
-    pub selection_kept: usize,
-    pub selection_skipped: usize,
-    pub selection_blocked: usize,
-    pub failure_admission: usize,
-    pub failure_auth: usize,
-    pub failure_continuation: usize,
-    pub failure_persistence: usize,
-    pub failure_quota: usize,
-    pub failure_transport: usize,
-}
-
-/// Count fixed selection and failure-class marker totals through the Mojo reducer.
-pub fn runtime_doctor_marker_summary_counts<'a>(
-    marker_counts: impl IntoIterator<Item = (&'a str, usize)>,
-) -> Result<RuntimeDoctorMarkerSummaryCounts, MojoError> {
-    ensure_rich_abi()?;
-    let mut output = [0_i64; 10];
-    let mut markers = Vec::with_capacity(RUNTIME_DOCTOR_MARKER_SUMMARY_COUNTS_MAX_BATCH);
-    let mut counts = Vec::with_capacity(RUNTIME_DOCTOR_MARKER_SUMMARY_COUNTS_MAX_BATCH);
-    for (marker, count) in marker_counts {
-        markers.push(view(marker));
-        counts.push(i64::try_from(count).map_err(|_| MojoError::InvalidInput)?);
-        if markers.len() == RUNTIME_DOCTOR_MARKER_SUMMARY_COUNTS_MAX_BATCH {
-            runtime_doctor_marker_summary_counts_batch(&markers, &counts, &mut output)?;
-            markers.clear();
-            counts.clear();
-        }
-    }
-    if !markers.is_empty() {
-        runtime_doctor_marker_summary_counts_batch(&markers, &counts, &mut output)?;
-    }
-    Ok(RuntimeDoctorMarkerSummaryCounts {
-        selection_picked: usize::try_from(output[0]).map_err(|_| MojoError::InvalidOutput)?,
-        selection_kept: usize::try_from(output[1]).map_err(|_| MojoError::InvalidOutput)?,
-        selection_skipped: usize::try_from(output[2]).map_err(|_| MojoError::InvalidOutput)?,
-        selection_blocked: usize::try_from(output[3]).map_err(|_| MojoError::InvalidOutput)?,
-        failure_admission: usize::try_from(output[4]).map_err(|_| MojoError::InvalidOutput)?,
-        failure_auth: usize::try_from(output[5]).map_err(|_| MojoError::InvalidOutput)?,
-        failure_continuation: usize::try_from(output[6]).map_err(|_| MojoError::InvalidOutput)?,
-        failure_persistence: usize::try_from(output[7]).map_err(|_| MojoError::InvalidOutput)?,
-        failure_quota: usize::try_from(output[8]).map_err(|_| MojoError::InvalidOutput)?,
-        failure_transport: usize::try_from(output[9]).map_err(|_| MojoError::InvalidOutput)?,
-    })
-}
-
-fn runtime_doctor_marker_summary_counts_batch(
-    markers: &[RichStringView],
-    counts: &[i64],
-    output: &mut [i64; 10],
-) -> Result<(), MojoError> {
-    let count = i64::try_from(markers.len()).map_err(|_| MojoError::InvalidInput)?;
-    let status = unsafe {
-        prodex_mojo_runtime_doctor_marker_summary_counts_v1(
-            RUNTIME_DOCTOR_MARKER_SUMMARY_COUNTS_ABI_VERSION,
-            mojo_pointer_address(markers.as_ptr()),
-            mojo_pointer_address(counts.as_ptr()),
-            count,
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            2 | 5 => MojoError::InvalidOutput,
-            3 => MojoError::Capacity,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    Ok(())
-}
-
-/// Aggregate compact-exit marker aliases into the stable Mojo-owned label order.
-pub fn runtime_doctor_compact_exit_counts<'a>(
-    marker_counts: impl IntoIterator<Item = (&'a str, usize)>,
-) -> Result<Vec<(String, usize)>, MojoError> {
-    ensure_rich_abi()?;
-    let mut output = [0_i64; RUNTIME_DOCTOR_COMPACT_EXIT_COUNT_LABELS.len()];
-    let mut markers = Vec::with_capacity(RUNTIME_DOCTOR_COMPACT_EXIT_COUNTS_MAX_BATCH);
-    let mut counts = Vec::with_capacity(RUNTIME_DOCTOR_COMPACT_EXIT_COUNTS_MAX_BATCH);
-    for (marker, count) in marker_counts {
-        markers.push(view(marker));
-        counts.push(i64::try_from(count).map_err(|_| MojoError::InvalidInput)?);
-        if markers.len() == RUNTIME_DOCTOR_COMPACT_EXIT_COUNTS_MAX_BATCH {
-            runtime_doctor_compact_exit_counts_batch(&markers, &counts, &mut output)?;
-            markers.clear();
-            counts.clear();
-        }
-    }
-    if !markers.is_empty() {
-        runtime_doctor_compact_exit_counts_batch(&markers, &counts, &mut output)?;
-    }
-    RUNTIME_DOCTOR_COMPACT_EXIT_COUNT_LABELS
-        .into_iter()
-        .zip(output)
-        .filter(|(_, count)| *count > 0)
-        .map(|(label, count)| {
-            usize::try_from(count)
-                .map(|count| (label.to_string(), count))
-                .map_err(|_| MojoError::InvalidOutput)
-        })
-        .collect()
-}
-
-fn runtime_doctor_compact_exit_counts_batch(
-    markers: &[RichStringView],
-    counts: &[i64],
-    output: &mut [i64; RUNTIME_DOCTOR_COMPACT_EXIT_COUNT_LABELS.len()],
-) -> Result<(), MojoError> {
-    let count = i64::try_from(markers.len()).map_err(|_| MojoError::InvalidInput)?;
-    let status = unsafe {
-        prodex_mojo_runtime_doctor_compact_exit_counts_v1(
-            RUNTIME_DOCTOR_COMPACT_EXIT_COUNTS_ABI_VERSION,
-            mojo_pointer_address(markers.as_ptr()),
-            mojo_pointer_address(counts.as_ptr()),
-            count,
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            2 | 5 => MojoError::InvalidOutput,
-            3 => MojoError::Capacity,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    Ok(())
 }
 
 pub fn runtime_doctor_marker_semantics(
