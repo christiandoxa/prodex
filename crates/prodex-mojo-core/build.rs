@@ -498,7 +498,6 @@ fn selected_sources() -> Vec<&'static str> {
         || env::var_os("CARGO_FEATURE_MOJO_CORE").is_some()
     {
         sources.push("../../mojo/prodex_core/rtk_noisy.mojo");
-        sources.push("../../mojo/prodex_core/rtk_wrapper.mojo");
         sources.push("../../mojo/prodex_core/provider_constraints.mojo");
     }
     sources
