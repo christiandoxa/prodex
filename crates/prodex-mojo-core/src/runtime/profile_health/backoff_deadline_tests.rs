@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn active_backoff_selection_is_owned_by_mojo() {
+fn active_backoff_selection_uses_latest_strictly_active_deadline() {
     assert_eq!(profile_active_backoff_max(&[], 10), Ok(None));
     assert_eq!(profile_active_backoff_max(&[9, 10, 11], 10), Ok(Some(11)));
     assert_eq!(
@@ -18,34 +18,14 @@ fn active_backoff_selection_is_owned_by_mojo() {
 }
 
 #[test]
-fn active_backoff_abi_rejects_invalid_count_and_version_without_output() {
-    let mut output = [777_i64; 2];
-    let input = [12_i64];
-    unsafe {
-        assert_eq!(
-            prodex_runtime_profile_active_backoff_max_v1(
-                2,
-                input.as_ptr() as u64,
-                1,
-                10,
-                output.as_mut_ptr() as u64,
-            ),
-            4
-        );
-        assert_eq!(
-            prodex_runtime_profile_active_backoff_max_v1(
-                1,
-                input.as_ptr() as u64,
-                -1,
-                10,
-                output.as_mut_ptr() as u64,
-            ),
-            1
-        );
-        assert_eq!(
-            prodex_runtime_profile_active_backoff_max_v1(1, 0, 1, 10, output.as_mut_ptr() as u64,),
-            1
-        );
-    }
-    assert_eq!(output, [777; 2]);
+fn active_backoff_selection_keeps_batch_bound() {
+    let deadlines = vec![11_i64; 1_000_001];
+    assert_eq!(
+        profile_active_backoff_max(&deadlines[1..], 10),
+        Ok(Some(11))
+    );
+    assert_eq!(
+        profile_active_backoff_max(&deadlines, 10),
+        Err(crate::MojoError::Capacity),
+    );
 }

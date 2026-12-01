@@ -1,36 +1,5 @@
-//! Runtime usage-auth cache revalidation and HTTP failure scoring in Mojo.
+//! Runtime usage-auth cache revalidation and HTTP failure scoring.
 use crate::MojoError;
-
-const ABI_VERSION: i64 = 1;
-
-unsafe extern "C" {
-    fn prodex_runtime_profile_auth_cache_policy_v1(
-        abi_version: i64,
-        operation: i64,
-        fields_address: u64,
-        field_count: i64,
-        output_address: u64,
-    ) -> i64;
-}
-
-fn policy(operation: i64, facts: [i64; 4]) -> Result<i64, MojoError> {
-    let mut output = -1_i64;
-    let status = unsafe {
-        prodex_runtime_profile_auth_cache_policy_v1(
-            ABI_VERSION,
-            operation,
-            facts.as_ptr() as usize as u64,
-            4,
-            (&mut output as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => Ok(output),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
 
 /// Choose whether cached usage auth needs a new background inspection.
 /// The host still gets quota-auth proactive-refresh advice separately.
@@ -40,38 +9,27 @@ pub fn profile_usage_auth_revalidation_due(
     fresh_seconds: i64,
     proactive_refresh: bool,
 ) -> Result<bool, MojoError> {
-    match policy(
-        0,
-        [now, checked_at, fresh_seconds, i64::from(proactive_refresh)],
-    )? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(now < checked_at || now.saturating_sub(checked_at) >= fresh_seconds || proactive_refresh)
 }
 
 /// Compute the score to persist following an HTTP auth failure.
 /// A 401 receives the supplied unauthorized score; all other codes receive
-/// the historical alternate score, without another Rust status match.
+/// the historical alternate score.
 pub fn profile_auth_failure_next_score(
     status: u16,
     existing_score: u32,
     unauthorized_score: u32,
     alternate_score: u32,
 ) -> Result<u32, MojoError> {
-    u32::try_from(policy(
-        1,
-        [
-            i64::from(status),
-            i64::from(existing_score),
-            i64::from(unauthorized_score),
-            i64::from(alternate_score),
-        ],
-    )?)
-    .map_err(|_| MojoError::InvalidOutput)
+    let failure_score = if status == 401 {
+        unauthorized_score
+    } else {
+        alternate_score
+    };
+    Ok(existing_score.max(failure_score))
 }
 
-/// Source precedence chosen by compiled Mojo for runtime auth summaries.
+/// Authentication evidence available to a runtime profile summary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileCachedAuthSource {
     None,
@@ -83,20 +41,11 @@ pub fn profile_cached_auth_source(
     usage_auth_present: bool,
     probe_present: bool,
 ) -> Result<ProfileCachedAuthSource, MojoError> {
-    match policy(
-        2,
-        [
-            i64::from(usage_auth_present),
-            i64::from(probe_present),
-            0,
-            0,
-        ],
-    )? {
-        0 => Ok(ProfileCachedAuthSource::None),
-        1 => Ok(ProfileCachedAuthSource::UsageAuth),
-        2 => Ok(ProfileCachedAuthSource::Probe),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(match (usage_auth_present, probe_present) {
+        (true, _) => ProfileCachedAuthSource::UsageAuth,
+        (false, true) => ProfileCachedAuthSource::Probe,
+        (false, false) => ProfileCachedAuthSource::None,
+    })
 }
 
 #[cfg(test)]
@@ -104,7 +53,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compiled_auth_cache_refresh_respects_clock_jump_ttl_and_proactive_flag() {
+    fn auth_cache_refresh_respects_clock_jump_ttl_and_proactive_flag() {
         for (now, checked_at, ttl, proactive, due) in [
             (100, 100, 30, false, false),
             (129, 100, 30, false, false),
@@ -123,7 +72,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_auth_source_keeps_usage_over_probe_precedence() {
+    fn auth_source_keeps_usage_over_probe_precedence() {
         use ProfileCachedAuthSource as Source;
         assert_eq!(profile_cached_auth_source(false, false), Ok(Source::None));
         assert_eq!(
@@ -138,7 +87,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_auth_failure_status_scoring_keeps_existing_higher_score() {
+    fn auth_failure_status_scoring_keeps_existing_higher_score() {
         assert_eq!(profile_auth_failure_next_score(401, 0, 12, 2), Ok(12));
         assert_eq!(profile_auth_failure_next_score(403, 0, 12, 2), Ok(2));
         assert_eq!(profile_auth_failure_next_score(429, 0, 12, 2), Ok(2));

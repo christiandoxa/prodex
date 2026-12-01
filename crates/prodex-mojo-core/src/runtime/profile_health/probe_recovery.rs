@@ -1,5 +1,4 @@
-//! The host supplies causal authentication and quota observations; compiled
-//! Mojo decides which superseded local backoffs may be retired.
+//! Decide which local backoffs a verified probe may retire.
 use crate::MojoError;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -26,62 +25,35 @@ pub struct ProfileProbeRecoveryPlan {
     pub accept_observation: bool,
 }
 
-unsafe extern "C" {
-    fn prodex_runtime_probe_recovery_v1(
-        abi: i64,
-        fields: u64,
-        count: i64,
-        output: u64,
-        capacity: i64,
-    ) -> i64;
-}
-
 pub fn profile_probe_recovery_plan(
     input: ProfileProbeRecoveryInput,
 ) -> Result<ProfileProbeRecoveryPlan, MojoError> {
-    let fields = [
-        i64::from(input.authenticated_success),
-        i64::from(input.same_credentials),
-        input.probe_started_at,
-        input.now,
-        i64::from(input.auth_failure.is_some()),
-        i64::from(input.auth_failure.map_or(0, |v| v.0)),
-        input.auth_failure.map_or(0, |v| v.1),
-        i64::from(input.quota_ready),
-        i64::from(input.previous_checked_at.is_some()),
-        input.previous_checked_at.unwrap_or_default(),
-        i64::from(input.previous_five_hour_exhausted),
-        input.previous_five_hour_reset_at,
-        i64::from(input.previous_weekly_exhausted),
-        input.previous_weekly_reset_at,
-        i64::from(input.retry_until.is_some()),
-        input.retry_until.unwrap_or_default(),
-        i64::from(input.retry_updated_at_ms.is_some()),
-        input.retry_updated_at_ms.unwrap_or_default(),
-    ];
-    let mut output = [-1_i64; 3];
-    let status = unsafe {
-        prodex_runtime_probe_recovery_v1(
-            1,
-            fields.as_ptr() as usize as u64,
-            fields.len() as i64,
-            output.as_mut_ptr() as usize as u64,
-            3,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    if output.iter().any(|v| !matches!(v, 0 | 1)) {
-        return Err(MojoError::InvalidOutput);
-    }
+    let started_at = input.probe_started_at;
+    let started_at_ms = started_at.max(0).saturating_mul(1000);
+    let no_newer_backoff = input
+        .retry_updated_at_ms
+        .is_none_or(|updated_at_ms| updated_at_ms < started_at_ms);
+    let accept_observation = input.authenticated_success
+        && input.same_credentials
+        && started_at <= input.now
+        && input
+            .previous_checked_at
+            .is_none_or(|checked_at| checked_at <= started_at)
+        && (input.retry_until.is_none() || no_newer_backoff);
+    let matches_quota_window = input.retry_until.is_some_and(|until| {
+        input.previous_five_hour_exhausted && input.previous_five_hour_reset_at == until
+            || input.previous_weekly_exhausted && input.previous_weekly_reset_at == until
+    });
     Ok(ProfileProbeRecoveryPlan {
-        clear_auth_failure: output[0] == 1,
-        clear_quota_backoff: output[1] == 1,
-        accept_observation: output[2] == 1,
+        clear_auth_failure: accept_observation
+            && input
+                .auth_failure
+                .is_some_and(|(score, updated_at)| score > 0 && updated_at < started_at),
+        clear_quota_backoff: accept_observation
+            && input.quota_ready
+            && input.previous_checked_at.is_some()
+            && matches_quota_window,
+        accept_observation,
     })
 }
 
@@ -176,32 +148,31 @@ mod tests {
         );
     }
     #[test]
-    fn probe_recovery_abi_rejects_invalid_facts_without_partial_output() {
-        let mut facts = [0_i64; 18];
-        let mut output = [99_i64; 3];
-        unsafe {
+    fn probe_recovery_preserves_millisecond_cutoff_when_clock_saturates() {
+        for (started_at, cutoff_ms) in [(-1, 0), (i64::MAX - 1, i64::MAX)] {
+            let mut input = verified();
+            input.probe_started_at = started_at;
+            input.now = started_at;
+            input.previous_checked_at = Some(started_at);
+            input.auth_failure = Some((12, started_at - 1));
+            input.retry_updated_at_ms = Some(cutoff_ms - 1);
             assert_eq!(
-                prodex_runtime_probe_recovery_v1(
-                    2,
-                    facts.as_ptr() as usize as u64,
-                    18,
-                    output.as_mut_ptr() as usize as u64,
-                    3
-                ),
-                4
+                profile_probe_recovery_plan(input),
+                Ok(ProfileProbeRecoveryPlan {
+                    clear_auth_failure: true,
+                    clear_quota_backoff: true,
+                    accept_observation: true,
+                }),
             );
-            facts[0] = 2;
+            input.retry_updated_at_ms = Some(cutoff_ms);
             assert_eq!(
-                prodex_runtime_probe_recovery_v1(
-                    1,
-                    facts.as_ptr() as usize as u64,
-                    18,
-                    output.as_mut_ptr() as usize as u64,
-                    3
-                ),
-                1
+                profile_probe_recovery_plan(input),
+                Ok(ProfileProbeRecoveryPlan {
+                    clear_auth_failure: false,
+                    clear_quota_backoff: false,
+                    accept_observation: false,
+                }),
             );
         }
-        assert_eq!(output, [99; 3]);
     }
 }

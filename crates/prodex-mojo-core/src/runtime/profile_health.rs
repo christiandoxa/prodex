@@ -46,13 +46,6 @@ pub const RUNTIME_PROFILE_HEALTH_SCORE_FIELD_COUNT: usize = 14;
 pub const RUNTIME_PROFILE_HEALTH_SCORE_MAX_COUNT: usize = RUNTIME_PROFILE_SCHEDULE_MAX_COUNT;
 
 unsafe extern "C" {
-    fn prodex_runtime_profile_active_backoff_max_v1(
-        abi_version: i64,
-        deadlines: u64,
-        count: i64,
-        now: i64,
-        output: u64,
-    ) -> i64;
     fn prodex_runtime_health_scalar_v1(
         abi_version: i64,
         operation: i64,
