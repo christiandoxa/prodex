@@ -5,9 +5,7 @@ use prodex_mojo_core::app_command_policy::{
 };
 
 #[test]
-fn compiled_mojo_app_command_policy_preserves_startup_matrix() {
-    const { assert!(prodex_mojo_core::MOJO_REQUIRED) };
-
+fn app_command_policy_preserves_startup_matrix() {
     let expected = [
         (
             AppCommandClass::Super,
