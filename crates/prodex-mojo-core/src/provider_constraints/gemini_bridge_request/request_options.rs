@@ -10,25 +10,48 @@ fn request(input: GeminiBridgeRequestKernelInput<'_>) -> Result<&[u8]> {
     Ok(&source[root_value_span(source).ok_or(InvalidInput)?])
 }
 
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(super) enum CandidateCountError {
+    Conflict = 2,
+    Snake = 3,
+    Camel = 4,
+}
+
+impl CandidateCountError {
+    pub(super) fn reason(self) -> &'static [u8] {
+        match self {
+            Self::Conflict => {
+                br#""invalid_candidate_count: Gemini request fields `candidate_count` and `candidateCount` conflict""#
+            }
+            Self::Snake => {
+                br#""invalid_candidate_count: Gemini request field `candidate_count` must be omitted, null, or 1""#
+            }
+            Self::Camel => {
+                br#""invalid_candidate_count: Gemini request field `candidateCount` must be omitted, null, or 1""#
+            }
+        }
+    }
+}
+
+pub(super) fn candidate_count_error(source: &[u8]) -> Option<CandidateCountError> {
+    let snake = member(source, b"candidate_count").filter(|value| *value != b"null");
+    let camel = member(source, b"candidateCount").filter(|value| *value != b"null");
+    match (snake, camel) {
+        (Some(snake), Some(camel)) if snake != camel => Some(CandidateCountError::Conflict),
+        (Some(snake), _) if snake != b"1" => Some(CandidateCountError::Snake),
+        (_, Some(camel)) if camel != b"1" => Some(CandidateCountError::Camel),
+        _ => None,
+    }
+}
+
 pub(super) fn validate_candidate_count(
     input: GeminiBridgeRequestKernelInput<'_>,
 ) -> Result<Vec<u8>> {
     let source = request(input)?;
-    let snake = member(source, b"candidate_count").filter(|value| *value != b"null");
-    let camel = member(source, b"candidateCount").filter(|value| *value != b"null");
-    let result: &[u8] = match (snake, camel) {
-        (Some(snake), Some(camel)) if snake != camel => {
-            br#""invalid_candidate_count: Gemini request fields `candidate_count` and `candidateCount` conflict""#
-        }
-        (Some(snake), _) if snake != b"1" => {
-            br#""invalid_candidate_count: Gemini request field `candidate_count` must be omitted, null, or 1""#
-        }
-        (_, Some(camel)) if camel != b"1" => {
-            br#""invalid_candidate_count: Gemini request field `candidateCount` must be omitted, null, or 1""#
-        }
-        _ => b"null",
-    };
-    Ok(result.to_vec())
+    Ok(candidate_count_error(source)
+        .map_or(b"null".as_slice(), CandidateCountError::reason)
+        .to_vec())
 }
 
 pub(super) fn tool_config(

@@ -258,7 +258,19 @@ fn tool_removal_preserves_nested_scope_duplicate_members_and_retained_bytes() {
 }
 
 #[test]
-fn translator_validation_keeps_malformed_and_null_tool_precedence_in_mojo() {
+fn translator_validation_checks_local_media_before_candidate_count_and_tools() {
+    let result = validate_translator(
+        br#"{"candidateCount":7,"tools":false,"input":[{"type":"input_audio","filePath":null}]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        result,
+        br#"{"tag":1,"index":-1,"detail":null,"reason":null}"#
+    );
+}
+
+#[test]
+fn translator_validation_keeps_malformed_and_null_tool_precedence() {
     let cases = [
         (
             br#"{"tools":null}"#.as_slice(),

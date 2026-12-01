@@ -971,8 +971,6 @@ comptime GEMINI_BRIDGE_REQUEST_GENERATE_CONTENT_REQUEST: Int64 = 1
 comptime GEMINI_BRIDGE_REQUEST_GENERATION_CONFIG: Int64 = 3
 comptime GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS: Int64 = 9
 comptime GEMINI_BRIDGE_REQUEST_RAW_TRANSLATOR: Int64 = 10
-comptime GEMINI_BRIDGE_REQUEST_VALIDATE_TRANSLATOR: Int64 = 11
-comptime GEMINI_BRIDGE_REQUEST_VALIDATE_TOOL_ARRAY: Int64 = 14
 
 @fieldwise_init
 struct GeminiBridgeRequestInput(Copyable):
@@ -1004,8 +1002,8 @@ def gemini_bridge_request_input_valid(input: GeminiBridgeRequestInput) -> Bool:
     if not (
         input.operation == GEMINI_BRIDGE_REQUEST_GENERATE_CONTENT_REQUEST
         or input.operation == GEMINI_BRIDGE_REQUEST_GENERATION_CONFIG
-        or GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS <= input.operation <= GEMINI_BRIDGE_REQUEST_VALIDATE_TRANSLATOR
-        or input.operation == GEMINI_BRIDGE_REQUEST_VALIDATE_TOOL_ARRAY
+        or input.operation == GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS
+        or input.operation == GEMINI_BRIDGE_REQUEST_RAW_TRANSLATOR
     ):
         return False
     if not gemini_bridge_request_input_flag_valid(input.primary_present) or not gemini_bridge_request_input_flag_valid(input.secondary_present) or not gemini_bridge_request_input_flag_valid(input.tertiary_present) or not gemini_bridge_request_input_flag_valid(input.quaternary_present) or not gemini_bridge_request_input_flag_valid(input.quinary_present) or not gemini_bridge_request_input_flag_valid(input.senary_present) or not gemini_bridge_request_input_flag_valid(input.septenary_present) or not gemini_bridge_request_input_flag_valid(input.octonary_present):
@@ -1028,18 +1026,6 @@ def gemini_bridge_request_input_valid(input: GeminiBridgeRequestInput) -> Bool:
         input.primary_present == 0
         or input.tertiary_present == 0
         or input.senary_present == 0
-    ):
-        return False
-    if input.operation == GEMINI_BRIDGE_REQUEST_VALIDATE_TRANSLATOR and (
-        input.primary_present == 0
-        or input.kind < GEMINI_TRANSLATOR_VALIDATION_DEFAULT_PATHS
-        or input.kind > GEMINI_TRANSLATOR_VALIDATION_NESTED_FUNCTION_PATHS
-    ):
-        return False
-    if input.operation == GEMINI_BRIDGE_REQUEST_VALIDATE_TOOL_ARRAY and (
-        input.primary_present == 0
-        or input.kind < GEMINI_TRANSLATOR_VALIDATION_DEFAULT_PATHS
-        or input.kind > GEMINI_TRANSLATOR_VALIDATION_NESTED_FUNCTION_PATHS
     ):
         return False
     return True
@@ -1621,19 +1607,6 @@ def gemini_bridge_request_write_generation_config(
     return gemini_request_content_put_byte(writer, 125)
 
 
-def gemini_bridge_request_raw_values_equal(
-    source: GeminiRequestContentStringView,
-    left: Array[Int64, 2],
-    right: Array[Int64, 2],
-) -> Bool:
-    if left[0] < 0 or right[0] < 0 or left[1] - left[0] != right[1] - right[0]:
-        return False
-    for offset in range(left[1] - left[0]):
-        if gemini_request_content_byte(source, left[0] + offset) != gemini_request_content_byte(source, right[0] + offset):
-            return False
-    return True
-
-
 def gemini_bridge_request_string_starts_with(
     view: GeminiRequestContentStringView, literal: StringSlice
 ) -> Bool:
@@ -1644,21 +1617,6 @@ def gemini_bridge_request_string_starts_with(
         if gemini_request_content_byte(view, 1 + offset) != expected[unsafe_offset=offset]:
             return False
     return True
-
-
-def gemini_bridge_request_builtin_tool(
-    source: GeminiRequestContentStringView, start: Int64, end: Int64
-) -> Bool:
-    if not gemini_bridge_request_is_object(source, start, end):
-        return False
-    var type = gemini_bridge_request_object_member(
-        source, start, end, StringSlice("type")
-    )
-    if type[0] >= 0 and gemini_request_content_byte(source, type[0]) == 34:
-        var value = gemini_bridge_request_value_view(source, type)
-        if gemini_bridge_request_string_equals(value, StringSlice("web_search")) or gemini_bridge_request_string_equals(value, StringSlice("web_search_preview")) or gemini_bridge_request_string_starts_with(value, StringSlice("web_search_preview_")) or gemini_bridge_request_string_equals(value, StringSlice("code_interpreter")) or gemini_bridge_request_string_equals(value, StringSlice("code_execution")) or gemini_bridge_request_string_equals(value, StringSlice("codeExecution")) or gemini_bridge_request_string_equals(value, StringSlice("computer")) or gemini_bridge_request_string_equals(value, StringSlice("computer_use")) or gemini_bridge_request_string_equals(value, StringSlice("computerUse")) or gemini_bridge_request_string_equals(value, StringSlice("computer_use_preview")) or gemini_bridge_request_string_starts_with(value, StringSlice("computer_")) or gemini_bridge_request_string_equals(value, StringSlice("web_fetch")) or gemini_bridge_request_string_equals(value, StringSlice("url_context")) or gemini_bridge_request_string_equals(value, StringSlice("urlContext")) or gemini_bridge_request_string_equals(value, StringSlice("web_fetch_preview")) or gemini_bridge_request_string_starts_with(value, StringSlice("web_fetch_preview_")):
-            return True
-    return gemini_bridge_request_object_member(source, start, end, StringSlice("computerUse"))[0] >= 0 or gemini_bridge_request_object_member(source, start, end, StringSlice("codeExecution"))[0] >= 0 or gemini_bridge_request_object_member(source, start, end, StringSlice("urlContext"))[0] >= 0
 
 
 def gemini_bridge_request_write_decoded_byte(
@@ -3677,305 +3635,6 @@ def gemini_bridge_validation_function_tool(
         return -1
     return 0
 
-def gemini_bridge_request_validate_translator(
-    input: GeminiBridgeRequestInput,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-) -> Bool:
-    if not gemini_request_content_fragment_valid(input.primary):
-        return False
-    var root = gemini_bridge_request_value_bounds(input.primary)
-    if not gemini_bridge_request_is_object(
-        input.primary, root[0], root[1]
-    ):
-        return gemini_bridge_validation_put_plan(
-            writer, input.primary, GEMINI_TRANSLATOR_VALIDATION_OK
-        )
-
-    if gemini_bridge_validation_has_local_media(
-        input.primary, root[0], root[1], 0
-    ):
-        return gemini_bridge_validation_put_plan(
-            writer, input.primary, GEMINI_TRANSLATOR_VALIDATION_LOCAL_MEDIA
-        )
-
-    var snake = gemini_bridge_request_object_member(
-        input.primary, root[0], root[1], StringSlice("candidate_count")
-    )
-    var camel = gemini_bridge_request_object_member(
-        input.primary, root[0], root[1], StringSlice("candidateCount")
-    )
-    var snake_active = (
-        snake[0] >= 0
-        and not gemini_bridge_request_is_null(
-            input.primary, snake[0], snake[1]
-        )
-    )
-    var camel_active = (
-        camel[0] >= 0
-        and not gemini_bridge_request_is_null(
-            input.primary, camel[0], camel[1]
-        )
-    )
-    if (
-        snake_active
-        and camel_active
-        and not gemini_bridge_request_raw_values_equal(
-            input.primary, snake, camel
-        )
-    ):
-        return gemini_bridge_validation_put_plan(
-            writer,
-            input.primary,
-            GEMINI_TRANSLATOR_VALIDATION_CANDIDATE_CONFLICT,
-        )
-    if (
-        snake_active
-        and not gemini_bridge_request_literal_equals(
-            input.primary, snake[0], snake[1], StringSlice("1")
-        )
-    ):
-        return gemini_bridge_validation_put_plan(
-            writer,
-            input.primary,
-            GEMINI_TRANSLATOR_VALIDATION_CANDIDATE_SNAKE,
-        )
-    if (
-        camel_active
-        and not gemini_bridge_request_literal_equals(
-            input.primary, camel[0], camel[1], StringSlice("1")
-        )
-    ):
-        return gemini_bridge_validation_put_plan(
-            writer,
-            input.primary,
-            GEMINI_TRANSLATOR_VALIDATION_CANDIDATE_CAMEL,
-        )
-
-    var response_format = gemini_bridge_request_object_member(
-        input.primary, root[0], root[1], StringSlice("response_format")
-    )
-    if gemini_bridge_request_is_object(
-        input.primary, response_format[0], response_format[1]
-    ):
-        var format_type = gemini_bridge_request_object_member(
-            input.primary,
-            response_format[0],
-            response_format[1],
-            StringSlice("type"),
-        )
-        if (
-            format_type[0] >= 0
-            and gemini_request_content_byte(input.primary, format_type[0]) == 34
-            and not gemini_request_content_string_equals(
-                input.primary,
-                format_type[0],
-                format_type[1],
-                StringSlice("text"),
-                False,
-            )
-            and not gemini_request_content_string_equals(
-                input.primary,
-                format_type[0],
-                format_type[1],
-                StringSlice("json_object"),
-                False,
-            )
-            and not gemini_request_content_string_equals(
-                input.primary,
-                format_type[0],
-                format_type[1],
-                StringSlice("json_schema"),
-                False,
-            )
-        ):
-            return gemini_bridge_validation_put_plan(
-                writer,
-                input.primary,
-                GEMINI_TRANSLATOR_VALIDATION_RESPONSE_FORMAT,
-                -1,
-                format_type[0],
-                format_type[1],
-            )
-
-    return gemini_bridge_validate_tool_entries(input, writer, root, False)
-
-
-# Tool declaration validation shares one compiled scanner between the
-# normal translator and the isolated raw-tool-array validation operation.
-# In isolated mode, emulate the historical per-tool media exemption
-# without incorrectly exempting unrelated array elements.
-def gemini_bridge_validate_tool_entries(
-    input: GeminiBridgeRequestInput,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-    root: Array[Int64, 2],
-    isolated_tool_validation: Bool,
-) -> Bool:
-    var tools = gemini_bridge_request_object_member(
-        input.primary, root[0], root[1], StringSlice("tools")
-    )
-    if tools[0] < 0:
-        return gemini_bridge_validation_put_plan(
-            writer, input.primary, GEMINI_TRANSLATOR_VALIDATION_OK
-        )
-    if not gemini_bridge_request_is_array(
-        input.primary, tools[0], tools[1]
-    ):
-        return gemini_bridge_validation_put_plan(
-            writer,
-            input.primary,
-            GEMINI_TRANSLATOR_VALIDATION_TOOLS_ARRAY,
-        )
-
-    var skip_view = input.secondary.copy()
-    if isolated_tool_validation and input.secondary_present == 1:
-        if (
-            not gemini_request_content_fragment_valid(skip_view)
-            or skip_view.len < 2
-            or gemini_request_content_byte(skip_view, 0) != 34
-            or gemini_request_content_byte(skip_view, Int64(skip_view.len) - 1) != 34
-        ):
-            return False
-        for offset in range(Int64(1), Int64(skip_view.len) - 1):
-            var bit = gemini_request_content_byte(skip_view, offset)
-            if bit != 48 and bit != 49:
-                return False
-        # Verify every skip slot before the validator may return an early
-        # first-invalid-tool result; malformed masks never bypass later tools.
-        var scan = gemini_request_content_skip_ws(
-            input.primary, tools[0] + 1, tools[1] - 1
-        )
-        var total: Int64 = 0
-        while scan < tools[1] - 1:
-            var next = gemini_request_content_value_end(
-                input.primary, scan, tools[1] - 1, 0
-            )
-            if next < 0:
-                return False
-            total += 1
-            scan = gemini_request_content_skip_ws(
-                input.primary, next, tools[1] - 1
-            )
-            if scan < tools[1] - 1:
-                if gemini_request_content_byte(input.primary, scan) != 44:
-                    return False
-                scan = gemini_request_content_skip_ws(
-                    input.primary, scan + 1, tools[1] - 1
-                )
-        if total != Int64(skip_view.len) - 2:
-            return False
-
-    var item_index: Int64 = 0
-    var cursor = gemini_request_content_skip_ws(
-        input.primary, tools[0] + 1, tools[1] - 1
-    )
-    while cursor < tools[1] - 1:
-        var item_end = gemini_request_content_value_end(
-            input.primary, cursor, tools[1] - 1, 0
-        )
-        if item_end < 0:
-            return False
-        if not gemini_bridge_request_is_object(
-            input.primary, cursor, item_end
-        ):
-            return gemini_bridge_validation_put_plan(
-                writer,
-                input.primary,
-                GEMINI_TRANSLATOR_VALIDATION_TOOL_OBJECT,
-                item_index,
-            )
-
-        var already_validated = False
-        if isolated_tool_validation and input.secondary_present == 1:
-            if item_index >= Int64(skip_view.len) - 2:
-                return False
-            already_validated = (
-                gemini_request_content_byte(skip_view, item_index + 1) == 49
-            )
-        var local_media_exempt = (
-            isolated_tool_validation
-            and gemini_bridge_validation_has_local_media(
-                input.primary, cursor, item_end, 0
-            )
-        )
-        if not local_media_exempt and not already_validated:
-            var function = gemini_bridge_request_object_member(
-                input.primary, cursor, item_end, StringSlice("function")
-            )
-            var tool_type = gemini_bridge_request_object_member(
-                input.primary, cursor, item_end, StringSlice("type")
-            )
-            var is_function = function[0] >= 0 or (
-                tool_type[0] >= 0
-                and gemini_request_content_string_equals(
-                    input.primary,
-                    tool_type[0],
-                    tool_type[1],
-                    StringSlice("function"),
-                    False,
-                )
-            )
-            if is_function:
-                var result = gemini_bridge_validation_function_tool(
-                    input.primary,
-                    cursor,
-                    item_end,
-                    item_index,
-                    input.kind == GEMINI_TRANSLATOR_VALIDATION_NESTED_FUNCTION_PATHS,
-                    writer,
-                )
-                if result != 0:
-                    return result > 0
-            elif not gemini_bridge_request_builtin_tool(
-                input.primary, cursor, item_end
-            ):
-                return gemini_bridge_validation_put_plan(
-                    writer,
-                    input.primary,
-                    GEMINI_TRANSLATOR_VALIDATION_RUST_TOOL_BRIDGE,
-                    item_index,
-                )
-
-        item_index += 1
-        cursor = gemini_request_content_skip_ws(
-            input.primary, item_end, tools[1] - 1
-        )
-        if (
-            cursor < tools[1] - 1
-            and gemini_request_content_byte(input.primary, cursor) == 44
-        ):
-            cursor = gemini_request_content_skip_ws(
-                input.primary, cursor + 1, tools[1] - 1
-            )
-            continue
-        if cursor != tools[1] - 1:
-            return False
-        break
-
-    if (
-        isolated_tool_validation
-        and input.secondary_present == 1
-        and item_index != Int64(skip_view.len) - 2
-    ):
-        return False
-    return gemini_bridge_validation_put_plan(
-        writer, input.primary, GEMINI_TRANSLATOR_VALIDATION_OK
-    )
-
-# Validate the exact tools array in one Mojo operation. Unlike the
-# full-request translator, local-media exemptions apply per tool instead
-# of allowing a later media-bearing tool to hide an earlier invalid tool.
-def gemini_bridge_request_validate_tool_array(
-    input: GeminiBridgeRequestInput,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-) -> Bool:
-    if not gemini_request_content_fragment_valid(input.primary):
-        return False
-    var root = gemini_bridge_request_value_bounds(input.primary)
-    if not gemini_bridge_request_is_object(input.primary, root[0], root[1]):
-        return False
-    return gemini_bridge_validate_tool_entries(input, writer, root, True)
-
-
 def gemini_translator_response_format_kind(
     source: GeminiRequestContentStringView,
     root: Array[Int64, 2],
@@ -4763,10 +4422,6 @@ def prodex_gemini_bridge_request_kernel_v1(
         ok = gemini_bridge_request_write_generation_config(input, writer_ptr)
     elif input.operation == GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS:
         ok = gemini_bridge_request_write_text_contents(input, writer_ptr)
-    elif input.operation == GEMINI_BRIDGE_REQUEST_VALIDATE_TRANSLATOR:
-        ok = gemini_bridge_request_validate_translator(input, writer_ptr)
-    elif input.operation == GEMINI_BRIDGE_REQUEST_VALIDATE_TOOL_ARRAY:
-        ok = gemini_bridge_request_validate_tool_array(input, writer_ptr)
     elif input.operation == GEMINI_BRIDGE_REQUEST_RAW_TRANSLATOR:
         ok = gemini_bridge_request_write_raw_translator(input, writer_ptr)
     if not ok:

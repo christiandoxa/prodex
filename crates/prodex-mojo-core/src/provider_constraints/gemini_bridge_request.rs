@@ -5,6 +5,7 @@ mod request_options;
 mod rewrites;
 mod simple_request;
 mod thought_signatures;
+mod validation;
 pub use builtin_tools::gemini_builtin_tool_positions;
 
 const GEMINI_BRIDGE_REQUEST_ABI_VERSION: i64 = 1;
@@ -193,6 +194,10 @@ pub fn gemini_bridge_request_kernel(
         }
         GeminiBridgeRequestOperation::ToolConfig => {
             return request_options::tool_config(input, capacity);
+        }
+        GeminiBridgeRequestOperation::ValidateTranslatorRequest
+        | GeminiBridgeRequestOperation::ValidateToolArray => {
+            return validation::validate(input, capacity);
         }
         GeminiBridgeRequestOperation::HardenToolCallThoughtSignatures => {
             return thought_signatures::harden(input, capacity);
