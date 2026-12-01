@@ -2,8 +2,7 @@ from std.memory import Pointer
 from std.collections import Array
 from rich_types import ProdexRichStringView
 from rich_text import rich_view_valid
-from json_sink import JsonSink, js_byte, js_literal, js_string, js_escaped, js_u64
-from session_tui_presentation import stp_literal
+from json_sink import JsonSink, js_byte, js_literal, js_string, js_escaped, js_u64, js_literal_span
 from info_render import (
     InfoRenderWriter, info_write_human_count, info_write_token_efficiency,
     info_status_u64_saturating_add,
@@ -46,7 +45,7 @@ def sto_emit(sink: Pointer[mut=True, JsonSink, _], input_address: UInt64, scratc
     js_literal(sink, StringSlice('{"lines":['))
     if input_address == 0:
         js_byte(sink, 91)
-        stp_literal(sink, StringSlice("raw"), StringSlice("loading token history…"))
+        js_literal_span(sink, StringSlice("raw"), StringSlice("loading token history…"))
         js_literal(sink, StringSlice(']],"history_title":""}'))
         return
     var row = Pointer[mut=False, StatusTokenPanelInput, ImmUntrackedOrigin](unsafe_from_address=Int(input_address))[].copy()

@@ -415,7 +415,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/runtime_route_reason.mojo");
         sources.push("../../mojo/prodex_core/session_selector.mojo");
         sources.push("../../mojo/prodex_core/session_report.mojo");
-        sources.push("../../mojo/prodex_core/session_tui_presentation.mojo");
         sources.push("../../mojo/prodex_core/status_token_presentation.mojo");
         sources.push("../../mojo/prodex_core/status_bar_presentation.mojo");
         sources.push("../../mojo/prodex_core/runtime_broker_continuity.mojo");

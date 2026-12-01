@@ -36,9 +36,9 @@ fn session_tui_rows_preserve_original_complete_spans() {
     plain.model_provider = Some("openai".to_string());
     let reports = [missing, empty, unicode, blank, zero_width, plain];
     let snapshot = serde_json::json!({
-        "inline": reports.iter().map(|report| format!("{:?}", session_report_tui_item(report).unwrap())).collect::<Vec<_>>(),
-        "scroll": format!("{:?}", session_scroll_lines(&reports).unwrap()),
-        "empty_scroll": format!("{:?}", session_scroll_lines(&[]).unwrap()),
+        "inline": reports.iter().map(|report| format!("{:?}", session_report_tui_item(report))).collect::<Vec<_>>(),
+        "scroll": format!("{:?}", session_scroll_lines(&reports)),
+        "empty_scroll": format!("{:?}", session_scroll_lines(&[])),
     });
     let expected: serde_json::Value =
         serde_json::from_str(include_str!("presentation_baseline.json")).unwrap();

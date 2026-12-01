@@ -2,10 +2,10 @@ use anyhow::{Context, Result};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::terminal;
 use ratatui::layout::{Constraint, Direction, Layout};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::Wrap;
-use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph};
+use ratatui::widgets::{Block, Borders, List, Paragraph};
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal};
@@ -21,7 +21,6 @@ use crate::{
     print_stdout_line, print_stdout_text,
 };
 use prodex_cli::CodexRuntimeFeatureArgs;
-use prodex_mojo_core::json::SessionTuiMode;
 use prodex_mojo_core::session_cli_policy::{
     self as session_cli_mojo, SessionOutputPlan, SessionResumeRepairAction,
 };
@@ -29,7 +28,7 @@ use prodex_mojo_core::super_provider_config::runtime_ci_truth_token;
 
 #[path = "session/presentation.rs"]
 mod presentation;
-use presentation::session_tui_report_lines;
+use presentation::{session_report_tui_item, session_scroll_lines};
 pub(crate) use prodex_session_store::SessionReport;
 
 pub(crate) fn handle_session(command: SessionCommands) -> Result<()> {
@@ -167,7 +166,7 @@ fn render_session_reports_tui(reports: &[SessionReport], empty_message: &str) ->
     let items = reports
         .iter()
         .map(session_report_tui_item)
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Vec<_>>();
     terminal
         .draw(|frame| {
             let chunks = Layout::default()
@@ -230,7 +229,7 @@ fn render_session_reports_tui_scrollable(
 ) -> Result<()> {
     let mut terminal = terminal_ui::AlternateScreenTerminal::stdout("session list TUI")?;
 
-    let lines = session_scroll_lines(reports)?;
+    let lines = session_scroll_lines(reports);
     let mut scroll_offset = 0usize;
     (|| -> Result<()> {
         loop {
@@ -388,21 +387,6 @@ fn session_scroll_update(
             anyhow::anyhow!("Mojo session scroll planner rejected input: {error:?}")
         })?;
     Ok((plan.offset, plan.exit))
-}
-
-fn session_scroll_lines(reports: &[SessionReport]) -> Result<Vec<Line<'static>>> {
-    Ok(session_tui_report_lines(reports, SessionTuiMode::Scroll)?
-        .into_iter()
-        .flatten()
-        .collect())
-}
-
-fn session_report_tui_item(report: &SessionReport) -> Result<ListItem<'static>> {
-    let mut rows = session_tui_report_lines(std::slice::from_ref(report), SessionTuiMode::Inline)?;
-    let lines = rows
-        .pop()
-        .ok_or_else(|| anyhow::anyhow!("Mojo session presentation returned no report"))?;
-    Ok(ListItem::new(Text::from(lines)).style(Style::default()))
 }
 
 fn print_session_lines(lines: impl IntoIterator<Item = String>) -> io::Result<()> {

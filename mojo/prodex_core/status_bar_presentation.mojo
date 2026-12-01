@@ -1,15 +1,14 @@
 from std.memory import Pointer
 from rich_types import ProdexRichStringView
 from rich_text import rich_view_valid
-from json_sink import JsonSink, js_byte, js_literal, js_escaped
-from session_tui_presentation import stp_literal, stp_span
+from json_sink import JsonSink, js_byte, js_literal, js_escaped, js_literal_span, js_text_span
 
 
 def sb_emit(sink: Pointer[mut=True, JsonSink, _], operation: Int64, texts_address: UInt64, presence: UInt64):
     var texts = Pointer[mut=False, ProdexRichStringView, ImmUntrackedOrigin](unsafe_from_address=Int(texts_address))
     js_byte(sink, 91)
     if operation == 0:
-        stp_literal(sink, StringSlice("title"), StringSlice(" PRODEX STATUS "))
+        js_literal_span(sink, StringSlice("title"), StringSlice(" PRODEX STATUS "))
         js_literal(sink, StringSlice(',["accent"," profile '))
         if presence & 1 != 0:
             js_escaped(sink, texts[unsafe_offset=0])
@@ -24,19 +23,19 @@ def sb_emit(sink: Pointer[mut=True, JsonSink, _], operation: Int64, texts_addres
             js_literal(sink, StringSlice("waiting for first snapshot"))
         js_literal(sink, StringSlice(' "]'))
     elif presence == 1:
-        stp_literal(sink, StringSlice("error"), StringSlice(" refresh error: "))
+        js_literal_span(sink, StringSlice("error"), StringSlice(" refresh error: "))
         js_byte(sink, 44)
-        stp_span(sink, StringSlice("muted"), texts[unsafe_offset=0])
+        js_text_span(sink, StringSlice("muted"), texts[unsafe_offset=0])
     else:
-        stp_literal(sink, StringSlice("hint_bold"), StringSlice(" q/esc "))
+        js_literal_span(sink, StringSlice("hint_bold"), StringSlice(" q/esc "))
         js_byte(sink, 44)
-        stp_literal(sink, StringSlice("raw"), StringSlice("quit  "))
+        js_literal_span(sink, StringSlice("raw"), StringSlice("quit  "))
         js_byte(sink, 44)
-        stp_literal(sink, StringSlice("hint_bold"), StringSlice("r "))
+        js_literal_span(sink, StringSlice("hint_bold"), StringSlice("r "))
         js_byte(sink, 44)
-        stp_literal(sink, StringSlice("raw"), StringSlice("refresh  "))
+        js_literal_span(sink, StringSlice("raw"), StringSlice("refresh  "))
         js_byte(sink, 44)
-        stp_literal(sink, StringSlice("muted"), StringSlice("NET shows Prodex socket queues; disk rates come from /proc/<pid>/io"))
+        js_literal_span(sink, StringSlice("muted"), StringSlice("NET shows Prodex socket queues; disk rates come from /proc/<pid>/io"))
     js_byte(sink, 93)
 
 
