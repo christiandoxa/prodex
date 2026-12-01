@@ -33,19 +33,6 @@ pub struct SmartContextRolloutPlan {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SmartContextFingerprintDeltaInput {
-    pub key: u64,
-    pub content_hash: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SmartContextFingerprintDeltaPlanItem {
-    pub action: i64,
-    pub previous_index: Option<usize>,
-    pub current_index: Option<usize>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmartContextStaticItemPlanInput<'a> {
     pub id: &'a str,
     pub content_hash: &'a str,
@@ -162,18 +149,6 @@ unsafe extern "C" {
         mode: *mut i64,
         canary_percent: *mut i64,
         reason: *mut i64,
-    ) -> i64;
-    fn prodex_smart_context_fingerprint_delta_plan_v1(
-        previous_keys_address: u64,
-        previous_hashes_address: u64,
-        current_keys_address: u64,
-        current_hashes_address: u64,
-        action_address: u64,
-        previous_index_address: u64,
-        current_index_address: u64,
-        previous_count: i64,
-        current_count: i64,
-        key_count: i64,
     ) -> i64;
     fn prodex_smart_context_static_item_plan_v1(
         items_address: u64,
@@ -338,69 +313,6 @@ pub fn smart_context_rollout_plan(
         canary_percent: normalized_percent as u8,
         reason,
     })
-}
-
-pub fn smart_context_fingerprint_delta_plan(
-    previous: &[SmartContextFingerprintDeltaInput],
-    current: &[SmartContextFingerprintDeltaInput],
-    key_count: usize,
-) -> Result<Vec<SmartContextFingerprintDeltaPlanItem>, crate::MojoError> {
-    let previous_keys = previous.iter().map(|item| item.key).collect::<Vec<_>>();
-    let previous_hashes = previous
-        .iter()
-        .map(|item| item.content_hash)
-        .collect::<Vec<_>>();
-    let current_keys = current.iter().map(|item| item.key).collect::<Vec<_>>();
-    let current_hashes = current
-        .iter()
-        .map(|item| item.content_hash)
-        .collect::<Vec<_>>();
-    let mut actions = vec![-1_i64; key_count];
-    let mut previous_indices = vec![-1_i64; key_count];
-    let mut current_indices = vec![-1_i64; key_count];
-    let status = unsafe {
-        prodex_smart_context_fingerprint_delta_plan_v1(
-            previous_keys.as_ptr() as usize as u64,
-            previous_hashes.as_ptr() as usize as u64,
-            current_keys.as_ptr() as usize as u64,
-            current_hashes.as_ptr() as usize as u64,
-            actions.as_mut_ptr() as usize as u64,
-            previous_indices.as_mut_ptr() as usize as u64,
-            current_indices.as_mut_ptr() as usize as u64,
-            i64::try_from(previous.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            i64::try_from(current.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            i64::try_from(key_count).map_err(|_| crate::MojoError::InvalidInput)?,
-        )
-    };
-    if status != 0 {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    actions
-        .into_iter()
-        .zip(previous_indices)
-        .zip(current_indices)
-        .map(|((action, previous_index), current_index)| {
-            if !matches!(action, 0..=3) {
-                return Err(crate::MojoError::InvalidOutput);
-            }
-            Ok(SmartContextFingerprintDeltaPlanItem {
-                action,
-                previous_index: optional_index(previous_index, previous.len())?,
-                current_index: optional_index(current_index, current.len())?,
-            })
-        })
-        .collect()
-}
-
-fn optional_index(index: i64, count: usize) -> Result<Option<usize>, crate::MojoError> {
-    if index == -1 {
-        return Ok(None);
-    }
-    usize::try_from(index)
-        .ok()
-        .filter(|index| *index < count)
-        .map(Some)
-        .ok_or(crate::MojoError::InvalidOutput)
 }
 
 pub fn smart_context_static_item_plan(

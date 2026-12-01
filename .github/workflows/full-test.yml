@@ -96,7 +96,7 @@ jobs:
           for symbol in \
             prodex_smart_context_body_shape_plan_v1 \
             prodex_mojo_abi_version \
-            prodex_smart_context_fingerprint_delta_plan_v1 \
+            prodex_smart_context_regression_plan_v1 \
             prodex_mojo_rich_runtime_error_policy_v1; do
             nm -g "${archive}" | grep -F "${symbol}"
           done

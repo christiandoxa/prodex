@@ -96,13 +96,17 @@ fn fingerprint_delta_uses_last_duplicate_and_stable_kind_order() {
         fingerprint("same", SmartContextFingerprintKind::Artifact, "shared"),
         fingerprint("b", SmartContextFingerprintKind::Artifact, "shared"),
     ];
+    let updated_metadata = SmartContextFingerprint {
+        byte_len: 42,
+        ..fingerprint("same", SmartContextFingerprintKind::Artifact, "shared")
+    };
     let current = vec![
         fingerprint(
             "same",
             SmartContextFingerprintKind::Artifact,
             "discarded-current",
         ),
-        fingerprint("same", SmartContextFingerprintKind::Artifact, "shared"),
+        updated_metadata.clone(),
         fingerprint("tool", SmartContextFingerprintKind::ToolOutput, "after"),
         fingerprint("turn", SmartContextFingerprintKind::ConversationTurn, "new"),
         fingerprint("b", SmartContextFingerprintKind::Artifact, "shared"),
@@ -130,7 +134,7 @@ fn fingerprint_delta_uses_last_duplicate_and_stable_kind_order() {
                 fingerprint: fingerprint("b", SmartContextFingerprintKind::Artifact, "shared"),
             },
             SmartContextFingerprintChange::Unchanged {
-                fingerprint: fingerprint("same", SmartContextFingerprintKind::Artifact, "shared"),
+                fingerprint: updated_metadata,
             },
             SmartContextFingerprintChange::Removed {
                 fingerprint: fingerprint(

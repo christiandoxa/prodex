@@ -1,6 +1,5 @@
 use super::*;
 use std::collections::BTreeMap;
-use std::collections::BTreeSet;
 
 pub const SMART_CONTEXT_STATIC_CONTEXT_FINGERPRINT_MAX_ITEMS: usize = 128;
 pub const SMART_CONTEXT_STATIC_CONTEXT_FINGERPRINT_MAX_ITEM_BYTES: usize = 256 * 1024;
@@ -250,71 +249,37 @@ pub fn smart_context_fingerprint_delta(
     previous: impl IntoIterator<Item = SmartContextFingerprint>,
     current: impl IntoIterator<Item = SmartContextFingerprint>,
 ) -> Vec<SmartContextFingerprintChange> {
-    smart_context_fingerprint_delta_mojo(
-        previous.into_iter().collect(),
-        current.into_iter().collect(),
-    )
-    .expect("Mojo Smart Context fingerprint delta plan returned invalid output")
-}
-
-fn smart_context_fingerprint_delta_mojo(
-    previous: Vec<SmartContextFingerprint>,
-    current: Vec<SmartContextFingerprint>,
-) -> Result<Vec<SmartContextFingerprintChange>, prodex_mojo_core::MojoError> {
-    let keys = previous
-        .iter()
-        .chain(&current)
-        .map(|fingerprint| (fingerprint.kind, fingerprint.id.clone()))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .enumerate()
-        .map(|(rank, key)| (key, rank as u64))
-        .collect::<BTreeMap<_, _>>();
-    let hashes = previous
-        .iter()
-        .chain(&current)
-        .map(|fingerprint| fingerprint.content_hash.as_str())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .enumerate()
-        .map(|(rank, hash)| (hash, rank as u64))
-        .collect::<BTreeMap<_, _>>();
-    let encode = |fingerprints: &[SmartContextFingerprint]| {
-        fingerprints
-            .iter()
-            .map(
-                |fingerprint| prodex_mojo_core::runtime::SmartContextFingerprintDeltaInput {
-                    key: keys[&(fingerprint.kind, fingerprint.id.clone())],
-                    content_hash: hashes[fingerprint.content_hash.as_str()],
-                },
-            )
-            .collect::<Vec<_>>()
-    };
-    prodex_mojo_core::runtime::smart_context_fingerprint_delta_plan(
-        &encode(&previous),
-        &encode(&current),
-        keys.len(),
-    )?
-    .into_iter()
-    .map(
-        |item| match (item.action, item.previous_index, item.current_index) {
-            (0, None, Some(after)) => Ok(SmartContextFingerprintChange::Added {
-                fingerprint: current[after].clone(),
-            }),
-            (1, Some(before), None) => Ok(SmartContextFingerprintChange::Removed {
-                fingerprint: previous[before].clone(),
-            }),
-            (2, Some(_), Some(after)) => Ok(SmartContextFingerprintChange::Unchanged {
-                fingerprint: current[after].clone(),
-            }),
-            (3, Some(before), Some(after)) => Ok(SmartContextFingerprintChange::Changed {
-                before: previous[before].clone(),
-                after: current[after].clone(),
-            }),
-            _ => Err(prodex_mojo_core::MojoError::InvalidOutput),
-        },
-    )
-    .collect()
+    let mut fingerprints = BTreeMap::new();
+    for fingerprint in previous {
+        let (before, _) = fingerprints
+            .entry((fingerprint.kind, fingerprint.id.clone()))
+            .or_default();
+        *before = Some(fingerprint);
+    }
+    for fingerprint in current {
+        let (_, after) = fingerprints
+            .entry((fingerprint.kind, fingerprint.id.clone()))
+            .or_default();
+        *after = Some(fingerprint);
+    }
+    fingerprints
+        .into_values()
+        .filter_map(|(before, after)| match (before, after) {
+            (None, Some(fingerprint)) => Some(SmartContextFingerprintChange::Added { fingerprint }),
+            (Some(fingerprint), None) => {
+                Some(SmartContextFingerprintChange::Removed { fingerprint })
+            }
+            (Some(before), Some(fingerprint))
+                if before.content_hash == fingerprint.content_hash =>
+            {
+                Some(SmartContextFingerprintChange::Unchanged { fingerprint })
+            }
+            (Some(before), Some(after)) => {
+                Some(SmartContextFingerprintChange::Changed { before, after })
+            }
+            (None, None) => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]

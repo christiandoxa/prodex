@@ -288,57 +288,6 @@ def prodex_smart_context_rewrite_validation_reason_v1(
         return SMART_CONTEXT_FALLBACK_REASON_UNSUPPORTED_TOKENIZER
     return SMART_CONTEXT_FALLBACK_REASON_TOKEN_BUDGET
 
-@export("prodex_smart_context_fingerprint_delta_plan_v1")
-def prodex_smart_context_fingerprint_delta_plan_v1(
-    previous_keys_address: UInt,
-    previous_hashes_address: UInt,
-    current_keys_address: UInt,
-    current_hashes_address: UInt,
-    action_address: UInt,
-    previous_index_address: UInt,
-    current_index_address: UInt,
-    previous_count: Int64,
-    current_count: Int64,
-    key_count: Int64,
-) abi("C") -> Int64:
-    if previous_count < 0 or current_count < 0 or key_count < 0:
-        return 1
-    if previous_count > 0 and (previous_keys_address == 0 or previous_hashes_address == 0):
-        return 1
-    if current_count > 0 and (current_keys_address == 0 or current_hashes_address == 0):
-        return 1
-    if key_count > 0 and (action_address == 0 or previous_index_address == 0 or current_index_address == 0):
-        return 1
-    var previous_keys = Pointer[mut=False, UInt64, ImmUntrackedOrigin](unsafe_from_address=Int(previous_keys_address))
-    var previous_hashes = Pointer[mut=False, UInt64, ImmUntrackedOrigin](unsafe_from_address=Int(previous_hashes_address))
-    var current_keys = Pointer[mut=False, UInt64, ImmUntrackedOrigin](unsafe_from_address=Int(current_keys_address))
-    var current_hashes = Pointer[mut=False, UInt64, ImmUntrackedOrigin](unsafe_from_address=Int(current_hashes_address))
-    var actions = Pointer[mut=True, Int64, MutUntrackedOrigin](unsafe_from_address=Int(action_address))
-    var previous_indices = Pointer[mut=True, Int64, MutUntrackedOrigin](unsafe_from_address=Int(previous_index_address))
-    var current_indices = Pointer[mut=True, Int64, MutUntrackedOrigin](unsafe_from_address=Int(current_index_address))
-    for key in range(key_count):
-        var previous_index = Int64(-1)
-        var current_index = Int64(-1)
-        for index in range(previous_count):
-            if previous_keys[unsafe_offset=index] == UInt64(key):
-                previous_index = index
-        for index in range(current_count):
-            if current_keys[unsafe_offset=index] == UInt64(key):
-                current_index = index
-        previous_indices[unsafe_offset=key] = previous_index
-        current_indices[unsafe_offset=key] = current_index
-        if previous_index < 0:
-            if current_index < 0:
-                return 1
-            actions[unsafe_offset=key] = 0
-        elif current_index < 0:
-            actions[unsafe_offset=key] = 1
-        elif previous_hashes[unsafe_offset=previous_index] == current_hashes[unsafe_offset=current_index]:
-            actions[unsafe_offset=key] = 2
-        else:
-            actions[unsafe_offset=key] = 3
-    return 0
-
 @export("prodex_smart_context_affinity_rewrite_allowed_v1")
 def prodex_smart_context_affinity_rewrite_allowed_v1(
     exactness_required: Int64,
