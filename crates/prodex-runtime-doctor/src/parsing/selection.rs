@@ -1,21 +1,18 @@
+use prodex_mojo_core::rich::{
+    RUNTIME_DOCTOR_MARKER_SELECTION_BLOCKED, RUNTIME_DOCTOR_MARKER_SELECTION_KEPT,
+    RUNTIME_DOCTOR_MARKER_SELECTION_NONE, RUNTIME_DOCTOR_MARKER_SELECTION_PICKED,
+    RUNTIME_DOCTOR_MARKER_SELECTION_SKIPPED, runtime_doctor_marker_semantics,
+};
 use std::collections::BTreeMap;
 
 use crate::RuntimeDoctorSummary;
 
 use super::request_timeline::runtime_doctor_request_timeline_detail;
 
-#[cfg(test)]
-fn runtime_doctor_selection_bucket(marker: &str) -> Option<&'static str> {
-    let semantics = prodex_mojo_core::rich::runtime_doctor_marker_semantics(marker)
-        .expect("Mojo runtime-doctor marker semantics returned invalid output");
-    match semantics.selection_bucket {
-        prodex_mojo_core::rich::RUNTIME_DOCTOR_MARKER_SELECTION_PICKED => Some("picked"),
-        prodex_mojo_core::rich::RUNTIME_DOCTOR_MARKER_SELECTION_KEPT => Some("kept"),
-        prodex_mojo_core::rich::RUNTIME_DOCTOR_MARKER_SELECTION_SKIPPED => Some("skipped"),
-        prodex_mojo_core::rich::RUNTIME_DOCTOR_MARKER_SELECTION_BLOCKED => Some("blocked"),
-        prodex_mojo_core::rich::RUNTIME_DOCTOR_MARKER_SELECTION_NONE => None,
-        _ => unreachable!("validated Mojo selection bucket"),
-    }
+fn selection_bucket(marker: &str) -> i64 {
+    runtime_doctor_marker_semantics(marker)
+        .expect("Mojo runtime-doctor marker semantics returned invalid output")
+        .selection_bucket
 }
 
 pub(super) fn runtime_doctor_record_selection_summary(
@@ -23,27 +20,26 @@ pub(super) fn runtime_doctor_record_selection_summary(
     marker: &str,
     fields: &BTreeMap<String, String>,
 ) {
-    use prodex_mojo_core::rich::{RuntimeDoctorSelectionDestination, RuntimeDoctorSelectionReason};
-
-    // Field presence, not nonempty values, determines rejection-reason priority.
-    let reason_fields =
-        ["reason", "outcome", "event", "status"].map(|key| fields.get(key).map(String::as_str));
-    let Some(plan) =
-        prodex_mojo_core::rich::runtime_doctor_selection_record_plan(marker, reason_fields)
-            .expect("Mojo runtime-doctor selection plan returned invalid output")
-    else {
-        return;
-    };
-
-    let (profiles, routes) = match plan.destination {
-        RuntimeDoctorSelectionDestination::Selected => (
+    let (profiles, routes, rejection) = match selection_bucket(marker) {
+        RUNTIME_DOCTOR_MARKER_SELECTION_PICKED | RUNTIME_DOCTOR_MARKER_SELECTION_KEPT => (
             &mut summary.selection_summary.selected_profiles,
             &mut summary.selection_summary.selected_routes,
+            None,
         ),
-        RuntimeDoctorSelectionDestination::Rejected => (
-            &mut summary.selection_summary.rejected_profiles,
-            &mut summary.selection_summary.rejected_routes,
-        ),
+        RUNTIME_DOCTOR_MARKER_SELECTION_SKIPPED | RUNTIME_DOCTOR_MARKER_SELECTION_BLOCKED => {
+            // The first present field wins, including an empty value.
+            let reason = ["reason", "outcome", "event", "status"]
+                .into_iter()
+                .find_map(|key| fields.get(key).map(String::as_str))
+                .unwrap_or(marker);
+            (
+                &mut summary.selection_summary.rejected_profiles,
+                &mut summary.selection_summary.rejected_routes,
+                Some(reason),
+            )
+        }
+        RUNTIME_DOCTOR_MARKER_SELECTION_NONE => return,
+        _ => unreachable!("validated marker selection bucket"),
     };
     if let Some(profile) = fields.get("profile").filter(|value| !value.is_empty()) {
         *profiles.entry(profile.clone()).or_insert(0) += 1;
@@ -52,14 +48,7 @@ pub(super) fn runtime_doctor_record_selection_summary(
         *routes.entry(route.clone()).or_insert(0) += 1;
     }
 
-    if let Some(reason_source) = plan.reason {
-        let reason = match reason_source {
-            RuntimeDoctorSelectionReason::Field(index) => reason_fields
-                .get(index)
-                .and_then(|value| *value)
-                .expect("validated Mojo reason source must have a corresponding field"),
-            RuntimeDoctorSelectionReason::Marker => marker,
-        };
+    if let Some(reason) = rejection {
         *summary
             .selection_summary
             .rejection_reasons
@@ -82,14 +71,10 @@ pub(super) fn runtime_doctor_record_selection_summary(
 
 #[cfg(all(test, feature = "runtime-log-mojo"))]
 mod expected_marker_buckets {
-    use super::runtime_doctor_selection_bucket;
-
-    use super::runtime_doctor_record_selection_summary;
-    use crate::RuntimeDoctorSummary;
-    use std::collections::BTreeMap;
+    use super::*;
 
     #[test]
-    fn selection_summary_counts_and_rejection_reason_priority_are_mojo_owned() {
+    fn selection_summary_counts_and_rejection_reason_priority() {
         let mut summary = RuntimeDoctorSummary::default();
         runtime_doctor_record_selection_summary(
             &mut summary,
@@ -187,13 +172,16 @@ mod expected_marker_buckets {
     #[test]
     fn selection_bucket_matches_fixed_cases() {
         for (bucket, markers) in [
-            ("picked", &["selection_pick"][..]),
             (
-                "kept",
+                RUNTIME_DOCTOR_MARKER_SELECTION_PICKED,
+                &["selection_pick"][..],
+            ),
+            (
+                RUNTIME_DOCTOR_MARKER_SELECTION_KEPT,
                 &["selection_keep_affinity", "selection_keep_current"][..],
             ),
             (
-                "skipped",
+                RUNTIME_DOCTOR_MARKER_SELECTION_SKIPPED,
                 &[
                     "selection_skip_current",
                     "selection_skip_affinity",
@@ -201,7 +189,7 @@ mod expected_marker_buckets {
                 ][..],
             ),
             (
-                "blocked",
+                RUNTIME_DOCTOR_MARKER_SELECTION_BLOCKED,
                 &[
                     "local_selection_blocked",
                     "responses_pre_send_skip",
@@ -214,15 +202,15 @@ mod expected_marker_buckets {
             ),
         ] {
             for marker in markers {
-                assert_eq!(
-                    runtime_doctor_selection_bucket(marker),
-                    Some(bucket),
-                    "{marker}"
-                );
+                assert_eq!(selection_bucket(marker), bucket, "{marker}");
             }
         }
         for marker in ["selection_plan", "first_upstream_chunk", "unknown_marker"] {
-            assert_eq!(runtime_doctor_selection_bucket(marker), None, "{marker}");
+            assert_eq!(
+                selection_bucket(marker),
+                RUNTIME_DOCTOR_MARKER_SELECTION_NONE,
+                "{marker}"
+            );
         }
     }
 }

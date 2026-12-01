@@ -376,11 +376,12 @@ fn runtime_doctor_summarizes_marker_context_by_route_lane_and_profile() {
 }
 
 #[test]
-fn runtime_doctor_marker_context_ordering_uses_mojo_and_drops_contextless_rows() {
+fn runtime_doctor_marker_context_orders_by_count_and_name_and_drops_empty_rows() {
     let log = br#"[2026-05-12 00:00:00.000 +00:00] runtime_proxy_lane_limit_reached lane=compact
 [2026-05-12 00:00:01.000 +00:00] profile_inflight_saturated route=responses
 [2026-05-12 00:00:02.000 +00:00] selection_pick reason=ignored
 [2026-05-12 00:00:03.000 +00:00] profile_inflight_saturated profile=alpha
+[2026-05-12 00:00:04.000 +00:00] runtime_proxy_active_limit_reached lane=responses
 "#;
 
     let summary = summarize_runtime_log_tail(log);
@@ -393,6 +394,7 @@ fn runtime_doctor_marker_context_ordering_uses_mojo_and_drops_contextless_rows()
             .collect::<Vec<_>>(),
         [
             "profile_inflight_saturated",
+            "runtime_proxy_active_limit_reached",
             "runtime_proxy_lane_limit_reached"
         ],
     );
