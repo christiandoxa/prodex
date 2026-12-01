@@ -50,9 +50,7 @@ pub(crate) fn resolve_super_sub_agent_config(
         Some(Ok(_)) => ConfigUrlState::Valid,
         Some(Err(_)) => ConfigUrlState::Invalid,
     };
-    match config_validation_plan(model_input, reasoning, url, provider == ProviderId::Local)
-        .expect("Mojo sub-agent configuration policy returned invalid output")
-    {
+    match config_validation_plan(model_input, reasoning, url, provider == ProviderId::Local) {
         ConfigValidationAction::Valid => {}
         ConfigValidationAction::ModelNonempty => bail!("--sub-agent-model must be nonempty"),
         ConfigValidationAction::InvalidReasoningCatalog => {

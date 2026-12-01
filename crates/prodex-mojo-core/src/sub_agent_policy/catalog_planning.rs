@@ -2,18 +2,6 @@
 
 use super::*;
 
-/// Chooses the dynamic model-catalog status from observed entries and load state.
-pub fn catalog_status(has_models: bool, degraded: bool) -> Result<CatalogStatusPlan, MojoError> {
-    let scalar = i64::from(has_models) | (i64::from(degraded) << 1);
-    let result = call(Operation::CatalogStatus, "", scalar)?;
-    match result[0] {
-        0 => Ok(CatalogStatusPlan::NoDynamicCatalog),
-        1 => Ok(CatalogStatusPlan::Available),
-        2 => Ok(CatalogStatusPlan::Degraded),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 /// Selects and normalizes one provider catalog entry using its JSON field values.
 pub fn catalog_entry_plan(
     id_fields: [Option<&str>; 5],
@@ -82,15 +70,4 @@ pub fn catalog_entry_plan(
         set_id,
         selectable,
     })
-}
-
-/// Uses the full effort list when a model is absent from the provider catalog.
-pub fn use_all_effort_suggestions(model_catalogued: bool) -> Result<bool, MojoError> {
-    let scalar = i64::from(model_catalogued);
-    let result = call(Operation::EffortSuggestionMask, "", scalar)?;
-    match result[0] {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }

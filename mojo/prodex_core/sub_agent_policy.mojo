@@ -8,20 +8,11 @@ comptime SUB_AGENT_POLICY_OK: Int64 = 0
 comptime SUB_AGENT_POLICY_INVALID: Int64 = 1
 comptime SUB_AGENT_POLICY_ABI: Int64 = 4
 
-comptime OP_CHILD_SPEC_SCALAR_POLICY: Int64 = 5
-comptime OP_PROMPT_STEPS: Int64 = 6
-comptime OP_CATALOG_STATUS: Int64 = 7
-comptime OP_EFFORT_SUGGESTION_MASK: Int64 = 8
 comptime OP_RECURSION_DECISION: Int64 = 9
 comptime OP_SLOT_PLAN_STEP: Int64 = 10
 comptime OP_SLOT_LOCK_ERROR_ACTION: Int64 = 11
 comptime OP_CHILD_OUTCOME: Int64 = 12
-comptime OP_CONFIG_VALIDATION: Int64 = 13
-comptime OP_LAUNCH_TARGET: Int64 = 14
 
-comptime LAUNCH_TARGET_FRESH: Int64 = 0
-comptime LAUNCH_TARGET_EXEC: Int64 = 1
-comptime LAUNCH_TARGET_RESUME: Int64 = 2
 
 comptime SUB_AGENT_CATALOG_ABI_VERSION: Int64 = 1
 
@@ -43,11 +34,6 @@ comptime CHILD_ARGV_EFFORT: Int64 = 9
 comptime CHILD_ARGV_EXEC: Int64 = 10
 comptime CHILD_ARGV_TASK: Int64 = 11
 
-comptime PROMPT_STEP_PROVIDER: Int64 = 1
-comptime PROMPT_STEP_LOCAL_URL: Int64 = 2
-comptime PROMPT_STEP_MODEL: Int64 = 4
-comptime PROMPT_STEP_REASONING_EFFORT: Int64 = 8
-comptime PROMPT_STEP_MAX_CONCURRENCY: Int64 = 16
 
 comptime SUB_AGENT_RENDER_ABI_VERSION: Int64 = 1
 comptime SUB_AGENT_RENDER_OK: Int64 = 0
@@ -630,8 +616,8 @@ def prodex_sub_agent_policy_v1(
     if abi_version != SUB_AGENT_POLICY_ABI_VERSION:
         return SUB_AGENT_POLICY_ABI
     if (
-        operation < OP_CHILD_SPEC_SCALAR_POLICY
-        or operation > OP_LAUNCH_TARGET
+        operation < OP_RECURSION_DECISION
+        or operation > OP_CHILD_OUTCOME
         or length < 0
         or (length > 0 and address == 0)
         or result_address == 0
@@ -648,50 +634,7 @@ def prodex_sub_agent_policy_v1(
     result[unsafe_offset=1] = 0
     result[unsafe_offset=2] = 0
 
-    if operation == OP_CHILD_SPEC_SCALAR_POLICY:
-        if not sub_agent_range_equals["PRODEX_SUB_AGENT"](
-            view, 0, Int64(view.len), False
-        ):
-            result[unsafe_offset=0] = 1
-        elif scalar < 1 or scalar > 65536:
-            result[unsafe_offset=0] = 2
-    elif operation == OP_PROMPT_STEPS:
-        # scalar bits:
-        # 0 provider_explicit, 1 provider_is_local, 2 url_present,
-        # 3 model_explicit, 4 effort_explicit
-        if scalar < 0 or scalar > 31:
-            result[unsafe_offset=0] = 1
-            return SUB_AGENT_POLICY_OK
-        var provider_explicit = (scalar & 1) == 1
-        var provider_is_local = (scalar & 2) == 2
-        var url_present = (scalar & 4) == 4
-        var model_explicit = (scalar & 8) == 8
-        var effort_explicit = (scalar & 16) == 16
-        var mask: Int64 = PROMPT_STEP_MAX_CONCURRENCY
-        if not provider_explicit:
-            mask |= PROMPT_STEP_PROVIDER
-        if provider_is_local and not url_present:
-            mask |= PROMPT_STEP_LOCAL_URL
-        if not model_explicit:
-            mask |= PROMPT_STEP_MODEL
-        if not effort_explicit:
-            mask |= PROMPT_STEP_REASONING_EFFORT
-        result[unsafe_offset=1] = mask
-    elif operation == OP_CATALOG_STATUS:
-        if scalar < 0 or scalar > 3:
-            return SUB_AGENT_POLICY_INVALID
-        var has_models = (scalar & 1) == 1
-        var degraded = (scalar & 2) == 2
-        if degraded:
-            result[unsafe_offset=0] = 2
-        elif has_models:
-            result[unsafe_offset=0] = 1
-    elif operation == OP_EFFORT_SUGGESTION_MASK:
-        if scalar < 0 or scalar > 1:
-            return SUB_AGENT_POLICY_INVALID
-        if scalar == 0:
-            result[unsafe_offset=0] = 1
-    elif operation == OP_RECURSION_DECISION:
+    if operation == OP_RECURSION_DECISION:
         if scalar < 0 or scalar > 3:
             return SUB_AGENT_POLICY_INVALID
         var marker_present = (scalar & 1) == 1
@@ -757,40 +700,6 @@ def prodex_sub_agent_policy_v1(
             result[unsafe_offset=0] = 3
         elif not has_output:
             result[unsafe_offset=0] = 4
-    elif operation == OP_CONFIG_VALIDATION:
-        if scalar < 0 or scalar > 63:
-            return SUB_AGENT_POLICY_INVALID
-        var model_present = (scalar & 32) == 32
-        var reasoning = scalar & 3
-        var url = (scalar >> 2) & 3
-        var provider_is_local = (scalar & 16) == 16
-        if reasoning > 3 or url > 2:
-            return SUB_AGENT_POLICY_INVALID
-        if model_present:
-            var model_bounds = rich_trim_bounds(view)
-            if model_bounds[1] == model_bounds[0]:
-                result[unsafe_offset=0] = 1
-                return SUB_AGENT_POLICY_OK
-        if reasoning == 2:
-            result[unsafe_offset=0] = 2
-        elif reasoning == 3:
-            result[unsafe_offset=0] = 3
-        elif url == 1:
-            result[unsafe_offset=0] = 4
-        elif provider_is_local and url == 0:
-            result[unsafe_offset=0] = 5
-        elif not provider_is_local and url != 0:
-            result[unsafe_offset=0] = 6
-    elif operation == OP_LAUNCH_TARGET:
-        if scalar < 0 or scalar > 3:
-            return SUB_AGENT_POLICY_INVALID
-        # A normalized resume target owns the launch even when exec is also present.
-        if (scalar & 1) == 1:
-            result[unsafe_offset=0] = LAUNCH_TARGET_RESUME
-        elif (scalar & 2) == 2:
-            result[unsafe_offset=0] = LAUNCH_TARGET_EXEC
-        else:
-            result[unsafe_offset=0] = LAUNCH_TARGET_FRESH
     else:
         return SUB_AGENT_POLICY_INVALID
     return SUB_AGENT_POLICY_OK

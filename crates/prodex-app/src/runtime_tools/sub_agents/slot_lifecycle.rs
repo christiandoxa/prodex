@@ -95,16 +95,11 @@ pub(super) fn validate_child_launch_spec(spec: &ChildLaunchSpec) -> Result<()> {
     if !spec.executable.is_absolute() {
         bail!("sub-agent executable path must be absolute");
     }
-    match child_spec_scalar_violation(&spec.recursion_marker, spec.task_max_bytes)
-        .expect("Mojo sub-agent child-spec scalar policy returned invalid output")
-    {
-        Some(ChildSpecScalarViolation::InvalidRecursionMarker) => {
-            bail!("sub-agent recursion marker is invalid");
-        }
-        Some(ChildSpecScalarViolation::InvalidTaskSize) => {
-            bail!("sub-agent task size policy is invalid");
-        }
-        None => {}
+    if spec.recursion_marker != SUB_AGENT_RECURSION_MARKER {
+        bail!("sub-agent recursion marker is invalid");
+    }
+    if !(1..=SUB_AGENT_TASK_MAX_BYTES).contains(&spec.task_max_bytes) {
+        bail!("sub-agent task size policy is invalid");
     }
     match provider_url_violation(spec.provider == ProviderId::Local, spec.local_url.is_some()) {
         Some(ProviderUrlViolation::LocalRequiresUrl) => {
@@ -134,8 +129,7 @@ pub(super) fn validate_child_launch_spec(spec: &ChildLaunchSpec) -> Result<()> {
         reasoning,
         url_state,
         spec.provider == ProviderId::Local,
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo child launch configuration policy failed: {error:?}"))?;
+    );
     match validation {
         ConfigValidationAction::Valid => {}
         ConfigValidationAction::ModelNonempty => {

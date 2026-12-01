@@ -6,7 +6,7 @@ pub use config_validation::{
     provider_url_violation,
 };
 mod catalog_planning;
-pub use catalog_planning::{catalog_entry_plan, catalog_status, use_all_effort_suggestions};
+pub use catalog_planning::catalog_entry_plan;
 mod rendering;
 pub use rendering::{
     SubAgentDryRunRender, SubAgentOverlayRender, redact_session_argument,
@@ -19,35 +19,16 @@ const ABI_VERSION: i64 = 1;
 #[repr(i64)]
 #[derive(Clone, Copy)]
 enum Operation {
-    ChildSpecScalarPolicy = 5,
-    PromptSteps = 6,
-    CatalogStatus = 7,
-    EffortSuggestionMask = 8,
     RecursionDecision = 9,
     SlotPlanStep = 10,
     SlotLockErrorAction = 11,
     ChildOutcome = 12,
-    ConfigValidation = 13,
-    LaunchTarget = 14,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderUrlViolation {
     LocalRequiresUrl,
     NonLocalRejectsUrl,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChildSpecScalarViolation {
-    InvalidRecursionMarker,
-    InvalidTaskSize,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CatalogStatusPlan {
-    NoDynamicCatalog,
-    Available,
-    Degraded,
 }
 
 /// The normalized model id and visibility decision for one dynamic catalog entry.
@@ -96,13 +77,6 @@ pub enum ChildOutcomeAction {
     },
     OutputIncomplete,
     NoOutput,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LaunchTargetPlan {
-    Fresh,
-    Exec,
-    Resume,
 }
 
 unsafe extern "C" {
@@ -245,56 +219,6 @@ pub fn child_argv_plan(
         .collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SubAgentPromptStepPlan {
-    pub provider: bool,
-    pub local_url: bool,
-    pub model: bool,
-    pub reasoning_effort: bool,
-    pub max_concurrency: bool,
-}
-
-pub fn prompt_step_plan(
-    provider_explicit: bool,
-    provider_is_local: bool,
-    url_present: bool,
-    model_explicit: bool,
-    effort_explicit: bool,
-) -> Result<SubAgentPromptStepPlan, MojoError> {
-    let scalar = i64::from(provider_explicit)
-        | (i64::from(provider_is_local) << 1)
-        | (i64::from(url_present) << 2)
-        | (i64::from(model_explicit) << 3)
-        | (i64::from(effort_explicit) << 4);
-    let result = call(Operation::PromptSteps, "", scalar)?;
-    if result[0] != 0 || result[1] < 0 || result[1] > 31 {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mask = result[1];
-    Ok(SubAgentPromptStepPlan {
-        provider: mask & 1 != 0,
-        local_url: mask & 2 != 0,
-        model: mask & 4 != 0,
-        reasoning_effort: mask & 8 != 0,
-        max_concurrency: mask & 16 != 0,
-    })
-}
-
-pub fn child_spec_scalar_violation(
-    recursion_marker: &str,
-    task_max_bytes: usize,
-) -> Result<Option<ChildSpecScalarViolation>, MojoError> {
-    let scalar = i64::try_from(task_max_bytes).map_err(|_| MojoError::InvalidInput)?;
-    let result = call(Operation::ChildSpecScalarPolicy, recursion_marker, scalar)?;
-    match result[0] {
-        0 => Ok(None),
-        1 => Ok(Some(ChildSpecScalarViolation::InvalidRecursionMarker)),
-        2 => Ok(Some(ChildSpecScalarViolation::InvalidTaskSize)),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Resolves the recursion marker and the hidden launcher's exact authorization value.
 pub fn recursion_decision(
     recursion_marker_present: bool,
     launcher_marker_is_one: bool,
@@ -374,20 +298,6 @@ pub fn child_outcome(
 
 /// Chooses the child launch target after the launch-args kernel has extracted
 /// the normalized resume and exec facts.
-pub fn launch_target_plan(
-    resume_session_present: bool,
-    exec_invocation: bool,
-) -> Result<LaunchTargetPlan, MojoError> {
-    let scalar = i64::from(resume_session_present) | (i64::from(exec_invocation) << 1);
-    let result = call(Operation::LaunchTarget, "", scalar)?;
-    match result[0] {
-        0 => Ok(LaunchTargetPlan::Fresh),
-        1 => Ok(LaunchTargetPlan::Exec),
-        2 => Ok(LaunchTargetPlan::Resume),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 #[cfg(test)]
 #[path = "sub_agent_policy/tests.rs"]
 mod tests;

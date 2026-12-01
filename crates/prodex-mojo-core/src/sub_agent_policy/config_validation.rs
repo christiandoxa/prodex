@@ -1,6 +1,4 @@
-use crate::MojoError;
-
-use super::{Operation, ProviderUrlViolation, call};
+use super::ProviderUrlViolation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigReasoningState {
@@ -46,35 +44,22 @@ pub fn config_validation_plan(
     reasoning: ConfigReasoningState,
     url: ConfigUrlState,
     provider_is_local: bool,
-) -> Result<ConfigValidationAction, MojoError> {
-    let reasoning = match reasoning {
-        ConfigReasoningState::Absent => 0,
-        ConfigReasoningState::Valid => 1,
-        ConfigReasoningState::InvalidCatalog => 2,
-        ConfigReasoningState::Unsupported => 3,
-    };
-    let url = match url {
-        ConfigUrlState::Absent => 0,
-        ConfigUrlState::Invalid => 1,
-        ConfigUrlState::Valid => 2,
-    };
-    let scalar = i64::from(reasoning)
-        | (i64::from(url) << 2)
-        | (i64::from(provider_is_local) << 4)
-        | (i64::from(model.is_some()) << 5);
-    let result = call(
-        Operation::ConfigValidation,
-        model.unwrap_or_default(),
-        scalar,
-    )?;
-    match result[0] {
-        0 => Ok(ConfigValidationAction::Valid),
-        1 => Ok(ConfigValidationAction::ModelNonempty),
-        2 => Ok(ConfigValidationAction::InvalidReasoningCatalog),
-        3 => Ok(ConfigValidationAction::UnsupportedReasoning),
-        4 => Ok(ConfigValidationAction::InvalidUrl),
-        5 => Ok(ConfigValidationAction::LocalRequiresUrl),
-        6 => Ok(ConfigValidationAction::NonLocalRejectsUrl),
-        _ => Err(MojoError::InvalidOutput),
+) -> ConfigValidationAction {
+    use ConfigValidationAction as Action;
+    if model.is_some_and(|model| model.trim().is_empty()) {
+        return Action::ModelNonempty;
+    }
+    match reasoning {
+        ConfigReasoningState::InvalidCatalog => return Action::InvalidReasoningCatalog,
+        ConfigReasoningState::Unsupported => return Action::UnsupportedReasoning,
+        ConfigReasoningState::Absent | ConfigReasoningState::Valid => {}
+    }
+    if url == ConfigUrlState::Invalid {
+        return Action::InvalidUrl;
+    }
+    match provider_url_violation(provider_is_local, url == ConfigUrlState::Valid) {
+        Some(ProviderUrlViolation::LocalRequiresUrl) => Action::LocalRequiresUrl,
+        Some(ProviderUrlViolation::NonLocalRejectsUrl) => Action::NonLocalRejectsUrl,
+        None => Action::Valid,
     }
 }

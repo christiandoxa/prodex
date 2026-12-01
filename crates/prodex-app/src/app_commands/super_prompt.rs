@@ -184,26 +184,15 @@ pub(super) fn super_sub_agent_prompt_steps(
     model_explicit: bool,
     effort_explicit: bool,
 ) -> Vec<SuperSubAgentPromptStep> {
-    let plan = prodex_mojo_core::sub_agent_policy::prompt_step_plan(
-        provider_explicit,
-        config.provider == prodex_provider_core::ProviderId::Local,
-        config.url.is_some(),
-        model_explicit,
-        effort_explicit,
-    )
-    .expect("Mojo sub-agent prompt-step policy returned invalid output");
     [
-        (plan.provider, SuperSubAgentPromptStep::Provider),
-        (plan.local_url, SuperSubAgentPromptStep::LocalUrl),
-        (plan.model, SuperSubAgentPromptStep::Model),
+        (!provider_explicit, SuperSubAgentPromptStep::Provider),
         (
-            plan.reasoning_effort,
-            SuperSubAgentPromptStep::ReasoningEffort,
+            config.provider == prodex_provider_core::ProviderId::Local && config.url.is_none(),
+            SuperSubAgentPromptStep::LocalUrl,
         ),
-        (
-            plan.max_concurrency,
-            SuperSubAgentPromptStep::MaxConcurrency,
-        ),
+        (!model_explicit, SuperSubAgentPromptStep::Model),
+        (!effort_explicit, SuperSubAgentPromptStep::ReasoningEffort),
+        (true, SuperSubAgentPromptStep::MaxConcurrency),
     ]
     .into_iter()
     .filter_map(|(enabled, step)| enabled.then_some(step))

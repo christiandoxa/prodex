@@ -12,46 +12,6 @@ fn sub_agent_policy_kernel_matches_public_cli_contract() {
         Some(ProviderUrlViolation::NonLocalRejectsUrl)
     );
     assert_eq!(
-        child_spec_scalar_violation("PRODEX_SUB_AGENT", 65_536).unwrap(),
-        None
-    );
-    assert_eq!(
-        child_spec_scalar_violation("bad", 65_536).unwrap(),
-        Some(ChildSpecScalarViolation::InvalidRecursionMarker)
-    );
-    assert_eq!(
-        child_spec_scalar_violation("", 65_536).unwrap(),
-        Some(ChildSpecScalarViolation::InvalidRecursionMarker)
-    );
-    assert_eq!(
-        child_spec_scalar_violation("PRODEX_SUB_AGENT", 0).unwrap(),
-        Some(ChildSpecScalarViolation::InvalidTaskSize)
-    );
-    assert_eq!(
-        child_spec_scalar_violation("PRODEX_SUB_AGENT", 65_537).unwrap(),
-        Some(ChildSpecScalarViolation::InvalidTaskSize)
-    );
-    assert_eq!(
-        prompt_step_plan(false, true, false, false, false).unwrap(),
-        SubAgentPromptStepPlan {
-            provider: true,
-            local_url: true,
-            model: true,
-            reasoning_effort: true,
-            max_concurrency: true,
-        }
-    );
-    assert_eq!(
-        prompt_step_plan(true, false, false, true, true).unwrap(),
-        SubAgentPromptStepPlan {
-            provider: false,
-            local_url: false,
-            model: false,
-            reasoning_effort: false,
-            max_concurrency: true,
-        }
-    );
-    assert_eq!(
         child_argv_plan(false, false, true, 2, true, true).unwrap(),
         vec![
             ChildArgvAction::Super,
@@ -81,18 +41,6 @@ fn sub_agent_policy_kernel_matches_public_cli_contract() {
 
 #[test]
 fn app_policy_plans_cover_slots_catalogs_recursion_and_child_results() {
-    assert_eq!(
-        catalog_status(false, true).unwrap(),
-        CatalogStatusPlan::Degraded
-    );
-    assert_eq!(
-        catalog_status(false, false).unwrap(),
-        CatalogStatusPlan::NoDynamicCatalog
-    );
-    assert_eq!(
-        catalog_status(true, false).unwrap(),
-        CatalogStatusPlan::Available
-    );
     assert_eq!(
         catalog_entry_plan(
             [Some("  "), Some(" model "), None, None, None],
@@ -136,8 +84,6 @@ fn app_policy_plans_cover_slots_catalogs_recursion_and_child_results() {
             .unwrap()
             .selectable
     );
-    assert!(use_all_effort_suggestions(false).unwrap());
-    assert!(!use_all_effort_suggestions(true).unwrap());
 
     assert_eq!(
         recursion_decision(false, false).unwrap(),
@@ -155,15 +101,6 @@ fn app_policy_plans_cover_slots_catalogs_recursion_and_child_results() {
         recursion_decision(false, true).unwrap(),
         RecursionDecision::Allowed
     );
-
-    for (resume, exec, expected) in [
-        (false, false, LaunchTargetPlan::Fresh),
-        (false, true, LaunchTargetPlan::Exec),
-        (true, false, LaunchTargetPlan::Resume),
-        (true, true, LaunchTargetPlan::Resume),
-    ] {
-        assert_eq!(launch_target_plan(resume, exec).unwrap(), expected);
-    }
 
     assert_eq!(
         slot_plan_step(2, 0, false).unwrap(),
@@ -251,8 +188,7 @@ fn app_policy_plans_cover_slots_catalogs_recursion_and_child_results() {
             ConfigReasoningState::Unsupported,
             ConfigUrlState::Invalid,
             true,
-        )
-        .unwrap(),
+        ),
         ConfigValidationAction::ModelNonempty
     );
     assert_eq!(
@@ -261,8 +197,7 @@ fn app_policy_plans_cover_slots_catalogs_recursion_and_child_results() {
             ConfigReasoningState::Unsupported,
             ConfigUrlState::Invalid,
             true,
-        )
-        .unwrap(),
+        ),
         ConfigValidationAction::UnsupportedReasoning
     );
     assert_eq!(
@@ -271,8 +206,7 @@ fn app_policy_plans_cover_slots_catalogs_recursion_and_child_results() {
             ConfigReasoningState::Valid,
             ConfigUrlState::Invalid,
             true,
-        )
-        .unwrap(),
+        ),
         ConfigValidationAction::InvalidUrl
     );
     assert_eq!(
@@ -281,8 +215,7 @@ fn app_policy_plans_cover_slots_catalogs_recursion_and_child_results() {
             ConfigReasoningState::Absent,
             ConfigUrlState::Absent,
             true,
-        )
-        .unwrap(),
+        ),
         ConfigValidationAction::LocalRequiresUrl
     );
     assert_eq!(
@@ -291,8 +224,7 @@ fn app_policy_plans_cover_slots_catalogs_recursion_and_child_results() {
             ConfigReasoningState::Absent,
             ConfigUrlState::Absent,
             false,
-        )
-        .unwrap(),
+        ),
         ConfigValidationAction::Valid
     );
     assert_eq!(
@@ -301,8 +233,7 @@ fn app_policy_plans_cover_slots_catalogs_recursion_and_child_results() {
             ConfigReasoningState::InvalidCatalog,
             ConfigUrlState::Invalid,
             false,
-        )
-        .unwrap(),
+        ),
         ConfigValidationAction::ModelNonempty
     );
     assert_eq!(
@@ -311,8 +242,7 @@ fn app_policy_plans_cover_slots_catalogs_recursion_and_child_results() {
             ConfigReasoningState::InvalidCatalog,
             ConfigUrlState::Invalid,
             false,
-        )
-        .unwrap(),
+        ),
         ConfigValidationAction::InvalidReasoningCatalog
     );
 }

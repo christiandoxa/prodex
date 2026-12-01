@@ -4,7 +4,7 @@ use crate::{
 };
 use prodex_cli::SubAgentReasoningEffort;
 use prodex_mojo_core::rich::{CatalogModel, merge_catalog_ids};
-use prodex_mojo_core::sub_agent_policy::{CatalogEntryPlan, CatalogStatusPlan};
+use prodex_mojo_core::sub_agent_policy::CatalogEntryPlan;
 use prodex_provider_core::{
     ModelCatalogScope, PROVIDER_IMPLEMENTATION_ORDER, ProviderId, ProviderModelChoice,
     provider_implementation_registry, provider_model_is_retired_in_scope,
@@ -239,12 +239,12 @@ fn append_catalog_entries(
 }
 
 fn dynamic_catalog_status(models: &[Value], degraded: bool) -> DynamicCatalogStatus {
-    match prodex_mojo_core::sub_agent_policy::catalog_status(!models.is_empty(), degraded)
-        .expect("Mojo sub-agent catalog status policy returned invalid output")
-    {
-        CatalogStatusPlan::NoDynamicCatalog => DynamicCatalogStatus::NoDynamicCatalog,
-        CatalogStatusPlan::Available => DynamicCatalogStatus::Available,
-        CatalogStatusPlan::Degraded => DynamicCatalogStatus::Degraded,
+    if degraded {
+        DynamicCatalogStatus::Degraded
+    } else if models.is_empty() {
+        DynamicCatalogStatus::NoDynamicCatalog
+    } else {
+        DynamicCatalogStatus::Available
     }
 }
 
@@ -473,11 +473,7 @@ pub(crate) fn canonical_sub_agent_efforts(
 fn sub_agent_efforts_from_resolution(
     resolution: prodex_provider_core::ProviderModelReasoningResolution,
 ) -> Vec<SubAgentReasoningEffort> {
-    if prodex_mojo_core::sub_agent_policy::use_all_effort_suggestions(
-        resolution.model_index.is_some(),
-    )
-    .expect("Mojo sub-agent reasoning suggestion policy returned invalid output")
-    {
+    if resolution.model_index.is_none() {
         return SubAgentReasoningEffort::ALL.to_vec();
     }
 

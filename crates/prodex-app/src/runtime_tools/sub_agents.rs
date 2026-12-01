@@ -4,9 +4,8 @@ use prodex_cli::{
     SubAgentLaunchTarget, SubAgentMaxConcurrency, SubAgentReasoningEffort, SuperLaunchTarget,
 };
 use prodex_mojo_core::sub_agent_policy::{
-    ChildArgvAction, ChildOutcomeAction, ChildSpecScalarViolation, LaunchTargetPlan,
-    ProviderUrlViolation, RecursionDecision, SlotLockErrorAction, SlotPlanStep, child_argv_plan,
-    child_outcome, child_spec_scalar_violation, launch_target_plan, provider_url_violation,
+    ChildArgvAction, ChildOutcomeAction, ProviderUrlViolation, RecursionDecision,
+    SlotLockErrorAction, SlotPlanStep, child_argv_plan, child_outcome, provider_url_violation,
     recursion_decision, slot_lock_error_action, slot_plan_step,
 };
 use prodex_provider_core::ProviderId;
@@ -123,20 +122,14 @@ pub(crate) struct ResolvedSuperSubAgent {
 
 pub(crate) fn resolve_super_launch_target(codex_args: &[OsString]) -> SuperLaunchTarget {
     let normalized = prodex_runtime_launch::normalize_run_codex_args(codex_args);
-    let session_id = prodex_runtime_launch::codex_resume_session_id(&normalized);
-    let target = launch_target_plan(
-        session_id.is_some(),
-        prodex_runtime_launch::is_codex_exec_invocation(&normalized),
-    )
-    .expect("Mojo sub-agent launch target policy returned invalid output");
-    match target {
-        LaunchTargetPlan::Fresh => SuperLaunchTarget::Fresh,
-        LaunchTargetPlan::Exec => SuperLaunchTarget::Exec,
-        LaunchTargetPlan::Resume => SuperLaunchTarget::Resume {
-            session_id: session_id
-                .expect("Mojo resume launch target requires a normalized session")
-                .to_owned(),
-        },
+    if let Some(session_id) = prodex_runtime_launch::codex_resume_session_id(&normalized) {
+        SuperLaunchTarget::Resume {
+            session_id: session_id.to_owned(),
+        }
+    } else if prodex_runtime_launch::is_codex_exec_invocation(&normalized) {
+        SuperLaunchTarget::Exec
+    } else {
+        SuperLaunchTarget::Fresh
     }
 }
 
