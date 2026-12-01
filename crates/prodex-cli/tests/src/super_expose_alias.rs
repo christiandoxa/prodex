@@ -9,13 +9,19 @@ fn option_values_and_equals_syntax_keep_the_expose_position() {
     };
     assert_eq!(args.profile.as_deref(), Some("expose"));
 
-    let Commands::SuperExpose(args) =
-        parse_cli_command_from(["prodex", "s", "--profile=main", "expose"])
-            .expect("equals value should leave the following alias visible")
-    else {
+    let Commands::SuperExpose(args) = parse_cli_command_from([
+        "prodex",
+        "s",
+        "--profile=main",
+        "expose",
+        "--name",
+        "expose",
+    ])
+    .expect("equals value should leave the following alias visible") else {
         panic!("equals syntax should still find the expose command");
     };
     assert_eq!(args.super_args.profile.as_deref(), Some("main"));
+    assert_eq!(args.name.as_deref(), Some("expose"));
 }
 
 #[test]
@@ -26,6 +32,33 @@ fn literal_boundary_keeps_expose_as_codex_input() {
         panic!("literal boundary must stop alias rewriting");
     };
     assert_eq!(args.codex_args, os_args(&["--", "expose"]));
+}
+
+#[test]
+fn exec_task_named_expose_stays_a_super_launch() {
+    let Commands::Super(args) = parse_cli_command_from(["prodex", "s", "exec", "expose"])
+        .expect("Super exec task should parse")
+    else {
+        panic!("the task name must not select the expose command");
+    };
+    assert_eq!(args.codex_args, os_args(&["exec", "expose"]));
+}
+
+#[test]
+fn expose_defaults_to_loopback_and_rejects_conflicting_tunnel_flags() {
+    let Commands::SuperExpose(args) = parse_cli_command_from(["prodex", "s", "expose"])
+        .expect("default Super expose should parse")
+    else {
+        panic!("expected Super expose");
+    };
+    assert_eq!(args.listen, "127.0.0.1:0");
+    assert!(!args.tunnel);
+    assert!(!args.no_tunnel);
+    assert!(args.openai_tunnel_id.is_none());
+
+    let error = parse_cli_command_from(["prodex", "s", "expose", "--tunnel", "--no-tunnel"])
+        .expect_err("contradictory tunnel flags must fail");
+    assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
 }
 
 #[test]
