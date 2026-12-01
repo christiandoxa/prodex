@@ -131,8 +131,6 @@ pub use self::kiro_catalog::{
 pub use self::runtime_catalog::{
     local_model_uses_chat_completions, runtime_dynamic_catalog_json, runtime_model_catalog_json,
 };
-mod log_payload;
-pub use log_payload::{LogPayloadJsonPresentation, log_payload_projection};
 #[cfg(feature = "mojo-runtime")]
 mod redaction_content;
 #[cfg(feature = "mojo-runtime")]

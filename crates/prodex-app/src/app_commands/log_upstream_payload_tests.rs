@@ -90,3 +90,34 @@ fn payload_projection_preserves_plain_and_unrecognized_json_rendering_and_narrow
         ["input:", "  alpha beta gamma", "  delta epsilon"]
     );
 }
+
+#[test]
+fn payload_projection_flattens_nested_content_in_order_and_only_falls_back_when_empty() {
+    let payload = json!({
+        "input": [
+            {"role": "", "content": [
+                "\u{2003}", [{"text": {"content":"first"}}],
+                {"text": null, "output_text": "blocked"}, {"output_text":"last"}
+            ], "text":"ignored"},
+            {"type": "function_call", "name": "", "arguments": "null"},
+            {"type": "function_call_output", "output": "\"kept\""},
+            {"type": "message", "content": [[], {"text":"\u{2007}", "content":"blocked"}], "text":"fallback"}
+        ],
+    });
+    assert_eq!(
+        render_upstream_payload_lines(&payload.to_string(), 512),
+        [
+            "input_items=4",
+            "input[0] :",
+            "  first",
+            "  null",
+            "  last",
+            "input[1] tool-call::",
+            "  null",
+            "input[2] tool-output:",
+            "  \"kept\"",
+            "input[3] message:",
+            "  fallback",
+        ]
+    );
+}
