@@ -12,24 +12,10 @@ pub use output::{
 const ABI_VERSION: i64 = 1;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SessionOutputPlan {
-    Text,
-    Json,
-    IdOnly,
-    ResumeCommand,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SessionResumeRepairAction {
     InspectUnrepairable,
     Continue,
     Reject,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SessionScrollPlan {
-    pub offset: usize,
-    pub exit: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -99,27 +85,11 @@ pub enum SessionPromptWriteVerification {
 }
 
 unsafe extern "C" {
-    fn prodex_session_cli_output_mode_v1(
-        abi_version: i64,
-        json: i64,
-        id_only: i64,
-        resume_command: i64,
-        output_address: u64,
-    ) -> i64;
     fn prodex_session_resume_repair_action_v1(
         abi_version: i64,
         repaired: i64,
         inspected_unrepairable: i64,
         unrepairable_found: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_session_report_scroll_update_v1(
-        abi_version: i64,
-        key_code: i64,
-        control: i64,
-        offset: i64,
-        visible: i64,
-        max_scroll: i64,
         output_address: u64,
     ) -> i64;
     fn prodex_session_prompt_write_queue_plan_v1(
@@ -174,35 +144,6 @@ fn valid_status(status: i64) -> Result<(), MojoError> {
     }
 }
 
-pub fn output_mode(
-    json: bool,
-    id_only: bool,
-    resume_command: bool,
-) -> Result<Option<SessionOutputPlan>, MojoError> {
-    let mut result = [-1_i64; 1];
-    let status = unsafe {
-        prodex_session_cli_output_mode_v1(
-            ABI_VERSION,
-            i64::from(json),
-            i64::from(id_only),
-            i64::from(resume_command),
-            result.as_mut_ptr() as usize as u64,
-        )
-    };
-    if status == 2 {
-        return Ok(None);
-    }
-    valid_status(status)?;
-    let selected = match result[0] {
-        0 => SessionOutputPlan::Text,
-        1 => SessionOutputPlan::Json,
-        2 => SessionOutputPlan::IdOnly,
-        3 => SessionOutputPlan::ResumeCommand,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    Ok(Some(selected))
-}
-
 pub fn resume_repair_action(
     repaired: bool,
     inspected_unrepairable: bool,
@@ -224,37 +165,6 @@ pub fn resume_repair_action(
         2 => Ok(SessionResumeRepairAction::Reject),
         _ => Err(MojoError::InvalidOutput),
     }
-}
-
-pub fn scroll_update(
-    key_code: i64,
-    control: bool,
-    offset: usize,
-    visible: usize,
-    max_scroll: usize,
-) -> Result<SessionScrollPlan, MojoError> {
-    let mut result = [-1_i64; 2];
-    valid_status(unsafe {
-        prodex_session_report_scroll_update_v1(
-            ABI_VERSION,
-            key_code,
-            i64::from(control),
-            i64::try_from(offset).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(visible).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(max_scroll).map_err(|_| MojoError::InvalidInput)?,
-            result.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    let exit = match result[0] {
-        0 => false,
-        1 => true,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    let offset = usize::try_from(result[1]).map_err(|_| MojoError::InvalidOutput)?;
-    if offset > max_scroll {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(SessionScrollPlan { offset, exit })
 }
 
 pub fn prompt_write_queue_plan(

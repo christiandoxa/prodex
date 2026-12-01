@@ -12,7 +12,7 @@ fn test_session_report(id: &str) -> SessionReport {
 }
 
 #[test]
-fn session_output_mode_comes_from_mojo_and_preserves_conflict_error() {
+fn session_output_mode_preserves_formats_and_conflict_error() {
     assert_eq!(
         session_output_mode(false, false, false).unwrap(),
         SessionOutputPlan::Text
@@ -29,12 +29,19 @@ fn session_output_mode_comes_from_mojo_and_preserves_conflict_error() {
         session_output_mode(false, false, true).unwrap(),
         SessionOutputPlan::ResumeCommand
     );
-    assert_eq!(
-        session_output_mode(true, true, false)
-            .unwrap_err()
-            .to_string(),
-        "--json, --id-only, and --resume-command cannot be combined"
-    );
+    for (json, id_only, resume_command) in [
+        (true, true, false),
+        (true, false, true),
+        (false, true, true),
+        (true, true, true),
+    ] {
+        assert_eq!(
+            session_output_mode(json, id_only, resume_command)
+                .unwrap_err()
+                .to_string(),
+            "--json, --id-only, and --resume-command cannot be combined"
+        );
+    }
 }
 
 #[test]
@@ -97,10 +104,27 @@ fn session_scroll_plan_keeps_key_and_viewport_boundaries() {
         session_scroll_update(Some(&down_at_end), 10, 4, 10).unwrap(),
         (10, false)
     );
+
+    for (code, modifiers, expected) in [
+        (KeyCode::Down, KeyModifiers::NONE, (5, false)),
+        (KeyCode::Up, KeyModifiers::NONE, (3, false)),
+        (KeyCode::Home, KeyModifiers::NONE, (0, false)),
+        (KeyCode::Esc, KeyModifiers::NONE, (4, true)),
+        (KeyCode::Enter, KeyModifiers::NONE, (4, true)),
+        (KeyCode::Char('q'), KeyModifiers::NONE, (4, true)),
+        (KeyCode::Char('c'), KeyModifiers::NONE, (4, false)),
+        (KeyCode::Char('c'), KeyModifiers::CONTROL, (4, true)),
+    ] {
+        let key = KeyEvent::new(code, modifiers);
+        assert_eq!(
+            session_scroll_update(Some(&key), 4, 4, 10).unwrap(),
+            expected
+        );
+    }
 }
 
 #[test]
-fn session_mojo_adapter_rejects_invalid_scroll_bounds() {
+fn session_scroll_update_rejects_invalid_scroll_bounds() {
     let down = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
     assert!(session_scroll_update(Some(&down), 3, 0, 3).is_err());
     assert!(session_scroll_update(Some(&down), 5, 2, 4).is_err());

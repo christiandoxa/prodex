@@ -75,8 +75,7 @@ pub use self::session_prompt_write::{
 mod native_text;
 mod session_report;
 pub use self::session_report::{
-    SessionReportOrderKey, SessionReportUpdatePlan, session_report_metadata_json,
-    session_report_order, session_report_record_shape, session_report_timestamp_sort_key,
+    SessionReportUpdatePlan, session_report_metadata_json, session_report_record_shape,
     session_report_update_json,
 };
 #[cfg(feature = "mojo-runtime")]

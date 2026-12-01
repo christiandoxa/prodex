@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::terminal;
 use ratatui::layout::{Constraint, Direction, Layout};
@@ -21,15 +21,21 @@ use crate::{
     print_stdout_line, print_stdout_text,
 };
 use prodex_cli::CodexRuntimeFeatureArgs;
-use prodex_mojo_core::session_cli_policy::{
-    self as session_cli_mojo, SessionOutputPlan, SessionResumeRepairAction,
-};
+use prodex_mojo_core::session_cli_policy::{self as session_cli_mojo, SessionResumeRepairAction};
 use prodex_mojo_core::super_provider_config::runtime_ci_truth_token;
 
 #[path = "session/presentation.rs"]
 mod presentation;
 use presentation::{session_report_tui_item, session_scroll_lines};
 pub(crate) use prodex_session_store::SessionReport;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SessionOutputPlan {
+    Text,
+    Json,
+    IdOnly,
+    ResumeCommand,
+}
 
 pub(crate) fn handle_session(command: SessionCommands) -> Result<()> {
     match command {
@@ -97,11 +103,13 @@ fn session_output_mode(
     id_only: bool,
     resume_command: bool,
 ) -> Result<SessionOutputPlan> {
-    session_cli_mojo::output_mode(json, id_only, resume_command)
-        .map_err(|error| anyhow::anyhow!("Mojo session output planner rejected input: {error:?}"))?
-        .ok_or_else(|| {
-            anyhow::anyhow!("--json, --id-only, and --resume-command cannot be combined")
-        })
+    Ok(match (json, id_only, resume_command) {
+        (false, false, false) => SessionOutputPlan::Text,
+        (true, false, false) => SessionOutputPlan::Json,
+        (false, true, false) => SessionOutputPlan::IdOnly,
+        (false, false, true) => SessionOutputPlan::ResumeCommand,
+        _ => anyhow::bail!("--json, --id-only, and --resume-command cannot be combined"),
+    })
 }
 
 fn print_session_reports(
@@ -364,29 +372,27 @@ fn session_scroll_update(
     visible: usize,
     max_scroll: usize,
 ) -> Result<(usize, bool)> {
-    let (key_code, control) = match key.filter(|key| key.kind == KeyEventKind::Press) {
-        Some(key) => (
-            match key.code {
-                KeyCode::Char(value) => i64::from(value as u32),
-                KeyCode::Down => -1,
-                KeyCode::Up => -2,
-                KeyCode::PageDown => -3,
-                KeyCode::PageUp => -4,
-                KeyCode::Home => -5,
-                KeyCode::End => -6,
-                KeyCode::Esc => -7,
-                KeyCode::Enter => -8,
-                _ => 0,
-            },
-            i64::from(key.modifiers.contains(KeyModifiers::CONTROL)),
-        ),
-        None => (0, 0),
+    ensure!(
+        visible > 0 && offset <= max_scroll,
+        "invalid session scroll bounds"
+    );
+    let Some(key) = key.filter(|key| key.kind == KeyEventKind::Press) else {
+        return Ok((offset, false));
     };
-    let plan = session_cli_mojo::scroll_update(key_code, control != 0, offset, visible, max_scroll)
-        .map_err(|error| {
-            anyhow::anyhow!("Mojo session scroll planner rejected input: {error:?}")
-        })?;
-    Ok((plan.offset, plan.exit))
+    let next_offset = match key.code {
+        KeyCode::Char('q') | KeyCode::Esc | KeyCode::Enter => return Ok((offset, true)),
+        KeyCode::Char('c' | 'z') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            return Ok((offset, true));
+        }
+        KeyCode::Char('j') | KeyCode::Down => offset.saturating_add(1).min(max_scroll),
+        KeyCode::Char('k') | KeyCode::Up => offset.saturating_sub(1),
+        KeyCode::PageDown => offset.saturating_add(visible).min(max_scroll),
+        KeyCode::PageUp => offset.saturating_sub(visible),
+        KeyCode::Home => 0,
+        KeyCode::End => max_scroll,
+        _ => offset,
+    };
+    Ok((next_offset, false))
 }
 
 fn print_session_lines(lines: impl IntoIterator<Item = String>) -> io::Result<()> {

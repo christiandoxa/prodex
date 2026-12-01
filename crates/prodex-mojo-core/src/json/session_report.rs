@@ -1,4 +1,4 @@
-use super::{SessionReportMetadataPlan, StringView, signed, status, validated_optional_raw_span};
+use super::{SessionReportMetadataPlan, signed, status, validated_optional_raw_span};
 use crate::MojoError;
 
 unsafe extern "C" {
@@ -9,18 +9,6 @@ unsafe extern "C" {
         output_address: u64,
     ) -> i64;
 
-    fn prodex_session_report_sort_v1(
-        keys_address: u64,
-        keys_count: i64,
-        output_address: u64,
-    ) -> i64;
-
-    fn prodex_session_report_timestamp_sort_key_v1(
-        abi_version: i64,
-        value_address: u64,
-        value_length: i64,
-        output_address: u64,
-    ) -> i64;
     fn prodex_session_report_record_shape_v1(
         abi_version: i64,
         raw_address: u64,
@@ -28,18 +16,6 @@ unsafe extern "C" {
         output_address: u64,
     ) -> i64;
 }
-
-#[repr(C)]
-struct SessionReportOrderKeyFfi {
-    updated_sort_key: i64,
-    id: StringView,
-    path: StringView,
-}
-
-const _: () = {
-    assert!(std::mem::size_of::<SessionReportOrderKeyFfi>() == 40);
-    assert!(std::mem::align_of::<SessionReportOrderKeyFfi>() == 8);
-};
 
 /// Metadata and numeric-timestamp decisions returned for one raw session JSON value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,14 +27,6 @@ pub struct SessionReportUpdatePlan {
     pub repair_timestamp: Option<(usize, usize)>,
     pub repair_cwd: Option<(usize, usize)>,
     pub repair_model_provider: Option<(usize, usize)>,
-}
-
-/// Sort key input for deterministic session-report ordering.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SessionReportOrderKey<'a> {
-    pub updated_sort_key: i64,
-    pub id: &'a str,
-    pub path: &'a str,
 }
 
 pub fn session_report_update_json(raw: &str) -> Result<SessionReportUpdatePlan, MojoError> {
@@ -115,24 +83,6 @@ pub fn session_report_metadata_json(raw: &str) -> Result<SessionReportMetadataPl
     Ok(session_report_update_json(raw)?.metadata)
 }
 
-/// Parse the sortable key used for a session-report timestamp label.
-pub fn session_report_timestamp_sort_key(value: &str) -> Result<Option<i64>, MojoError> {
-    let mut output = [0_i64; 2];
-    status(unsafe {
-        prodex_session_report_timestamp_sort_key_v1(
-            1,
-            value.as_ptr() as u64,
-            signed(value.len())?,
-            output.as_mut_ptr() as u64,
-        )
-    })?;
-    match output[0] {
-        0 if output[1] == 0 => Ok(None),
-        1 => Ok(Some(output[1])),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 /// Validate the bounded transcript record shape used by session output reads.
 pub fn session_report_record_shape(raw: &str) -> Result<bool, MojoError> {
     let mut output = [-1_i64; 1];
@@ -149,48 +99,6 @@ pub fn session_report_record_shape(raw: &str) -> Result<bool, MojoError> {
         1 => Ok(true),
         _ => Err(MojoError::InvalidOutput),
     }
-}
-
-/// Return indices in the report order: newest first, then ID and path.
-pub fn session_report_order(keys: &[SessionReportOrderKey<'_>]) -> Result<Vec<usize>, MojoError> {
-    if keys.len() > i64::MAX as usize / std::mem::size_of::<SessionReportOrderKeyFfi>() {
-        return Err(MojoError::InvalidInput);
-    }
-    let input = keys
-        .iter()
-        .map(|key| {
-            signed(key.id.len())?;
-            signed(key.path.len())?;
-            Ok(SessionReportOrderKeyFfi {
-                updated_sort_key: key.updated_sort_key,
-                id: key.id.into(),
-                path: key.path.into(),
-            })
-        })
-        .collect::<Result<Vec<_>, MojoError>>()?;
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(keys.len())
-        .map_err(|_| MojoError::Capacity)?;
-    output.resize(keys.len(), -1_i64);
-    status(unsafe {
-        prodex_session_report_sort_v1(
-            input.as_ptr() as u64,
-            signed(input.len())?,
-            output.as_mut_ptr() as u64,
-        )
-    })?;
-
-    let mut seen = vec![false; keys.len()];
-    for index in &output {
-        let index = usize::try_from(*index).map_err(|_| MojoError::InvalidOutput)?;
-        let present = seen.get_mut(index).ok_or(MojoError::InvalidOutput)?;
-        if *present {
-            return Err(MojoError::InvalidOutput);
-        }
-        *present = true;
-    }
-    Ok(output.into_iter().map(|index| index as usize).collect())
 }
 
 #[cfg(all(test, prodex_mojo_active))]
@@ -227,85 +135,6 @@ mod tests {
             Some(r#""prodex-openai""#)
         );
         assert_eq!(plan.numeric_timestamp, None);
-    }
-
-    #[test]
-    fn timestamp_parser_stays_mojo_owned_for_rfc3339_and_integer_labels() {
-        assert_eq!(
-            session_report_timestamp_sort_key("1970-01-01T01:00:00+01:00"),
-            Ok(Some(0))
-        );
-        assert_eq!(
-            session_report_timestamp_sort_key("-9223372036854775808"),
-            Ok(Some(i64::MIN))
-        );
-        assert_eq!(
-            session_report_timestamp_sort_key("1969-12-31T23:59:59Z"),
-            Ok(Some(-1))
-        );
-        assert_eq!(
-            session_report_timestamp_sort_key("2000-02-29T00:00:00Z"),
-            Ok(Some(951_782_400))
-        );
-        assert_eq!(session_report_timestamp_sort_key("+17"), Ok(Some(17)));
-        assert_eq!(session_report_timestamp_sort_key(" 17 "), Ok(None));
-        assert_eq!(
-            session_report_timestamp_sort_key("1970-02-29T00:00:00Z"),
-            Ok(None)
-        );
-    }
-
-    #[test]
-    fn report_order_matches_real_mojo_export_and_keeps_equal_key_input_order() {
-        let keys = [
-            SessionReportOrderKey {
-                updated_sort_key: 10,
-                id: "b",
-                path: "same",
-            },
-            SessionReportOrderKey {
-                updated_sort_key: 10,
-                id: "a",
-                path: "path-b",
-            },
-            SessionReportOrderKey {
-                updated_sort_key: 10,
-                id: "a",
-                path: "path-a",
-            },
-            SessionReportOrderKey {
-                updated_sort_key: 10,
-                id: "a",
-                path: "path-a",
-            },
-            SessionReportOrderKey {
-                updated_sort_key: 11,
-                id: "z",
-                path: "newest",
-            },
-        ];
-        let expected = [4, 2, 3, 1, 0];
-        let adapted = session_report_order(&keys).unwrap();
-        let input = keys
-            .iter()
-            .map(|key| SessionReportOrderKeyFfi {
-                updated_sort_key: key.updated_sort_key,
-                id: key.id.into(),
-                path: key.path.into(),
-            })
-            .collect::<Vec<_>>();
-        let mut raw = [-1_i64; 5];
-        status(unsafe {
-            prodex_session_report_sort_v1(
-                input.as_ptr() as u64,
-                signed(input.len()).unwrap(),
-                raw.as_mut_ptr() as u64,
-            )
-        })
-        .unwrap();
-
-        assert_eq!(adapted, expected);
-        assert_eq!(raw, [4, 2, 3, 1, 0]);
     }
 
     #[test]

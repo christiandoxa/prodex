@@ -129,6 +129,35 @@ fn sorting_is_stable_for_equal_timestamps() {
 }
 
 #[test]
+fn timestamp_sort_key_preserves_numeric_and_rfc3339_labels() {
+    for (label, expected) in [
+        ("1970-01-01T01:00:00+01:00", Some(0)),
+        ("1969-12-31T23:59:59Z", Some(-1)),
+        ("2000-02-29T00:00:00Z", Some(951_782_400)),
+        ("1970-02-29T00:00:00Z", None),
+        ("-9223372036854775808", Some(i64::MIN)),
+        ("9223372036854775807", Some(i64::MAX)),
+        ("9223372036854775808", None),
+        ("+17", Some(17)),
+        (" 17 ", None),
+        ("", None),
+        ("1970-01-01t00:00:00z", Some(0)),
+        ("1970-01-01 00:00:00Z", Some(0)),
+        ("1970-01-01T00:00:00.12345678901234567890Z", Some(0)),
+        ("1970-01-01T00:00:00.Z", None),
+        ("2016-12-31T23:59:60.5Z", Some(1_483_228_799)),
+        ("1970-01-01T00:00:00−01:00", None),
+        ("1970-01-01T00:00:00+0100", None),
+        ("1970-01-01T00:00:00+24:00", None),
+        ("0000-01-01T00:00:00Z", Some(-62_167_219_200)),
+        ("0000-01-01T00:00:00+23:59", Some(-62_167_305_540)),
+        ("9999-12-31T23:59:59-23:59", Some(253_402_387_139)),
+    ] {
+        assert_eq!(timestamp_label_sort_key(label), expected, "{label}");
+    }
+}
+
+#[test]
 fn metadata_updates_and_numeric_timestamp_fallback_follow_mojo_plan() {
     let mut report = SessionReport::from_path(Path::new("/tmp/original.jsonl"), 7);
     apply_session_json_line(

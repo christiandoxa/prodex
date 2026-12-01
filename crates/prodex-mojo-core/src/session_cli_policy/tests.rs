@@ -5,21 +5,7 @@ fn mojo_session_ffi_rejects_malformed_inputs() {
     let mut output = [-1_i64; 2];
     let output_address = output.as_mut_ptr() as usize as u64;
     assert_eq!(
-        unsafe { prodex_session_cli_output_mode_v1(0, 0, 0, 0, output_address) },
-        1,
-    );
-    assert_eq!(
-        unsafe { prodex_session_cli_output_mode_v1(ABI_VERSION, 2, 0, 0, output_address) },
-        1,
-    );
-    assert_eq!(
         unsafe { prodex_session_resume_repair_action_v1(ABI_VERSION, 0, 0, 2, output_address) },
-        1,
-    );
-    assert_eq!(
-        unsafe {
-            prodex_session_report_scroll_update_v1(ABI_VERSION, 0, 0, 0, -1, 0, output_address)
-        },
         1,
     );
     assert_eq!(
@@ -33,12 +19,7 @@ fn mojo_session_ffi_rejects_malformed_inputs() {
 }
 
 #[test]
-fn direct_mojo_session_policy_distinguishes_conflict_and_repair_transition() {
-    assert_eq!(
-        output_mode(true, false, false),
-        Ok(Some(SessionOutputPlan::Json))
-    );
-    assert_eq!(output_mode(true, true, false), Ok(None));
+fn direct_mojo_resume_policy_keeps_repair_precedence() {
     assert_eq!(
         resume_repair_action(false, false, false),
         Ok(SessionResumeRepairAction::InspectUnrepairable),
@@ -50,28 +31,6 @@ fn direct_mojo_session_policy_distinguishes_conflict_and_repair_transition() {
     assert_eq!(
         resume_repair_action(true, false, true),
         Ok(SessionResumeRepairAction::Continue),
-    );
-}
-
-#[test]
-fn direct_mojo_session_scroll_has_bounded_transitions() {
-    assert_eq!(
-        scroll_update(-3, false, 4, 6, 8),
-        Ok(SessionScrollPlan {
-            offset: 8,
-            exit: false
-        }),
-    );
-    assert_eq!(
-        scroll_update(i64::from('q' as u32), false, 4, 6, 8),
-        Ok(SessionScrollPlan {
-            offset: 4,
-            exit: true
-        }),
-    );
-    assert_eq!(
-        scroll_update(-3, false, 9, 6, 8),
-        Err(MojoError::InvalidInput)
     );
 }
 

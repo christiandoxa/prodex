@@ -1,5 +1,5 @@
 use super::session_file::session_metadata_file_stem;
-use chrono::{Local, TimeZone};
+use chrono::{Datelike, Local, NaiveDate, TimeZone};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -117,29 +117,13 @@ impl SessionReport {
 }
 
 pub fn sort_session_reports(reports: &mut [SessionReport]) {
-    let keys = reports
-        .iter()
-        .map(|report| prodex_mojo_core::json::SessionReportOrderKey {
-            updated_sort_key: report.updated_sort_key,
-            id: &report.id,
-            path: &report.path,
-        })
-        .collect::<Vec<_>>();
-    let mut order = prodex_mojo_core::json::session_report_order(&keys)
-        .expect("Mojo session-report ordering returned invalid output");
-    // Mark each visited slot as fixed while applying the validated permutation.
-    for start in 0..order.len() {
-        let mut slot = start;
-        loop {
-            let source = order[slot];
-            order[slot] = slot;
-            if source == start {
-                break;
-            }
-            reports.swap(slot, source);
-            slot = source;
-        }
-    }
+    reports.sort_by(|left, right| {
+        right
+            .updated_sort_key
+            .cmp(&left.updated_sort_key)
+            .then_with(|| left.id.cmp(&right.id))
+            .then_with(|| left.path.cmp(&right.path))
+    });
 }
 
 pub fn is_session_metadata_file(path: &Path) -> bool {
@@ -247,8 +231,83 @@ pub fn session_id_from_path(path: &Path) -> String {
 }
 
 pub fn timestamp_label_sort_key(value: &str) -> Option<i64> {
-    prodex_mojo_core::json::session_report_timestamp_sort_key(value)
-        .expect("Mojo session-report timestamp parser returned invalid output")
+    value.parse().ok().or_else(|| rfc3339_label_seconds(value))
+}
+
+fn rfc3339_label_seconds(value: &str) -> Option<i64> {
+    let (date, time) = value.split_at_checked(10)?;
+    let [y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2] = date.as_bytes() else {
+        return None;
+    };
+    if ![y1, y2, y3, y4, m1, m2, d1, d2]
+        .into_iter()
+        .all(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+    let [
+        b'T' | b't' | b' ',
+        h1,
+        h2,
+        b':',
+        m1,
+        m2,
+        b':',
+        s1,
+        s2,
+        zone @ ..,
+    ] = time.as_bytes()
+    else {
+        return None;
+    };
+    let hour = two_digits(*h1, *h2)?;
+    let minute = two_digits(*m1, *m2)?;
+    let second = two_digits(*s1, *s2)?;
+    if hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+
+    let mut zone = zone;
+    if let Some(fraction) = zone.strip_prefix(b".") {
+        let end = fraction
+            .iter()
+            .position(|byte| !byte.is_ascii_digit())
+            .unwrap_or(fraction.len());
+        if end == 0 {
+            return None;
+        }
+        zone = &fraction[end..];
+    }
+    let offset = match zone {
+        [b'Z' | b'z'] => 0,
+        [sign @ (b'+' | b'-'), h1, h2, b':', m1, m2] => {
+            let hours = two_digits(*h1, *h2)?;
+            let minutes = two_digits(*m1, *m2)?;
+            if hours > 23 || minutes > 59 {
+                return None;
+            }
+            let seconds = hours * 3600 + minutes * 60;
+            if *sign == b'-' { -seconds } else { seconds }
+        }
+        _ => return None,
+    };
+
+    // A numeric sort key may cross the host timestamp type's supported date range.
+    let month = i64::from(date.month());
+    let year = i64::from(date.year()) + 4800 - i64::from(month <= 2);
+    let month = month + 12 * i64::from(month <= 2) - 3;
+    let julian_day = i64::from(date.day()) + (153 * month + 2) / 5 + 365 * year + year / 4
+        - year / 100
+        + year / 400
+        - 32_045;
+    let days_since_epoch = julian_day - 2_440_588;
+    Some(days_since_epoch * 86_400 + hour * 3600 + minute * 60 + second.min(59) - offset)
+}
+
+fn two_digits(first: u8, second: u8) -> Option<i64> {
+    (first.is_ascii_digit() && second.is_ascii_digit())
+        .then(|| i64::from((first - b'0') * 10 + (second - b'0')))
 }
 
 pub fn format_epoch(epoch: i64) -> String {
