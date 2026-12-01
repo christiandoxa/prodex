@@ -187,28 +187,20 @@ fn provider_quota_runtime_usage_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ProfileProvider, RuntimeQuotaWindowStatus};
+    use crate::{ProfileProvider, RuntimeQuotaWindowStatus, TestTempDir};
     use prodex_quota::UsageResponse;
-    use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn test_paths() -> AppPaths {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "prodex-quota-watch-cache-test-{}-{nanos}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&root);
-        AppPaths {
+    fn test_paths() -> (TestTempDir, AppPaths) {
+        let directory = TestTempDir::new("prodex-quota-watch-cache-test");
+        let root = directory.path();
+        let paths = AppPaths {
             state_file: root.join("state.json"),
             managed_profiles_root: root.join("profiles"),
             shared_codex_root: root.join("codex"),
             legacy_shared_codex_root: root.join("shared"),
-            root,
-        }
+            root: root.to_path_buf(),
+        };
+        (directory, paths)
     }
 
     fn profile(paths: &AppPaths) -> ProfileEntry {
@@ -273,7 +265,7 @@ mod tests {
 
     #[test]
     fn one_shot_openai_quota_updates_runtime_usage_snapshot() {
-        let paths = test_paths();
+        let (_directory, paths) = test_paths();
         let profiles = BTreeMap::from([("main".to_string(), profile(&paths))]);
         let checked_at = Local::now().timestamp();
         let quota = ProviderQuotaSnapshot::OpenAi(UsageResponse {
@@ -291,12 +283,11 @@ mod tests {
         let saved = snapshots.get("main").expect("snapshot should be saved");
         assert!(saved.checked_at >= checked_at);
         assert_eq!(saved.plan_type.as_deref(), Some("plus"));
-        let _ = fs::remove_dir_all(paths.root);
     }
 
     #[test]
     fn live_quota_watch_cache_uses_writer_schedule() {
-        let paths = test_paths();
+        let (_directory, paths) = test_paths();
         let mut snapshots = BTreeMap::new();
         snapshots.insert("main".to_string(), snapshot());
         snapshots.insert("other".to_string(), snapshot());
@@ -318,7 +309,7 @@ mod tests {
 
     #[test]
     fn quota_watch_can_refresh_after_another_process_writes() {
-        let paths = test_paths();
+        let (_directory, paths) = test_paths();
         let path = quota_watch_runtime_usage_cache_path(&paths);
         let backup = last_good_file_path(&path);
         save_quota_watch_runtime_usage_cache(&paths, &[], Duration::from_secs(5));
@@ -336,8 +327,6 @@ mod tests {
         let saved =
             read_versioned_json_file_with_backup::<QuotaWatchRuntimeUsageCache>(&path, &backup)
                 .unwrap();
-        let _ = fs::remove_dir_all(paths.root);
-
         assert_eq!(saved.generation, initial.generation + 2);
         let expected_alive_until = prodex_mojo_core::quota_watch_policy::cache_alive_until(
             saved.value.updated_at,

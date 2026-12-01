@@ -1,6 +1,6 @@
 use std::env;
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 // ponytail: Migrate remaining cases to injected readers if this blocks parallel tests.
@@ -33,7 +33,7 @@ pub(crate) fn acquire_test_env_lock() -> TestEnvLockGuard {
     TestEnvLockGuard { _guard: guard }
 }
 
-pub(crate) fn test_temp_root() -> std::path::PathBuf {
+pub(crate) fn test_temp_root() -> PathBuf {
     let root = env::temp_dir();
     #[cfg(target_os = "macos")]
     {
@@ -43,6 +43,28 @@ pub(crate) fn test_temp_root() -> std::path::PathBuf {
     }
     #[cfg(not(target_os = "macos"))]
     root
+}
+
+pub(crate) struct TestTempDir(PathBuf);
+
+impl TestTempDir {
+    pub(crate) fn new(prefix: &str) -> Self {
+        let name =
+            crate::runtime_random_token(prefix).expect("test directory name should generate");
+        let path = test_temp_root().join(name);
+        secret_store::ensure_private_directory(&path).expect("private test directory should exist");
+        Self(path)
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TestTempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 pub(crate) struct TestEnvVarGuard {
@@ -200,5 +222,37 @@ impl Drop for TestRuntimeLockGuard {
                 depth.set(current - 1);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TestTempDir;
+    use std::fs;
+
+    #[test]
+    fn test_temp_dir_cleans_up_at_scope_exit() {
+        let path = {
+            let directory = TestTempDir::new("prodex-temp-dir-test");
+            let path = directory.path().to_path_buf();
+            fs::write(path.join("fixture"), "fixture").unwrap();
+            path
+        };
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn test_temp_dir_cleans_up_during_unwind() {
+        let directory = TestTempDir::new("prodex-temp-dir-test");
+        let path = directory.path().to_path_buf();
+        fs::write(path.join("fixture"), "fixture").unwrap();
+
+        let result = std::panic::catch_unwind(move || {
+            let _directory = directory;
+            panic!("fixture failure");
+        });
+
+        assert!(result.is_err());
+        assert!(!path.exists());
     }
 }

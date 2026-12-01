@@ -196,35 +196,18 @@ mod tests {
         RuntimeContinuationJournalSaveJob, RuntimeContinuationJournalSavePayload,
         RuntimeContinuationJournalSnapshot, RuntimeContinuationStore, RuntimeProxyMarkerGuard,
         RuntimeScheduledSavePayload, RuntimeStateSaveJob, RuntimeStateSavePayload,
-        RuntimeStateSaveSnapshot, TestEnvVarGuard, begin_runtime_scheduled_save,
+        RuntimeStateSaveSnapshot, TestEnvVarGuard, TestTempDir, begin_runtime_scheduled_save,
         load_runtime_continuation_journal_with_recovery, register_runtime_proxy_persistence_mode,
         try_acquire_runtime_owner_lock,
     };
     use chrono::Local;
     use std::sync::atomic::AtomicU64;
 
-    struct TestDir(PathBuf);
-
-    impl TestDir {
-        fn new() -> Self {
-            let name = crate::runtime_random_token("prodex-save-test").unwrap();
-            let path = crate::test_temp_root().join(name);
-            secret_store::ensure_private_directory(&path).unwrap();
-            Self(path)
-        }
-    }
-
-    impl Drop for TestDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
     #[test]
     fn shutdown_drains_only_this_proxys_pending_state_and_journal() {
         let _env = TestEnvVarGuard::lock();
-        let temporary = TestDir::new();
-        let paths = app_paths(&temporary.0);
+        let temporary = TestTempDir::new("prodex-save-test");
+        let paths = app_paths(temporary.path());
         let mut owner = try_acquire_runtime_owner_lock(&paths).unwrap();
         assert!(owner.is_some());
         let log_path = paths.root.join("runtime.log");
@@ -325,8 +308,8 @@ mod tests {
 
     #[test]
     fn shutdown_timeout_keeps_ownership_until_accepted_work_finishes() {
-        let temporary = TestDir::new();
-        let paths = app_paths(&temporary.0);
+        let temporary = TestTempDir::new("prodex-save-test");
+        let paths = app_paths(temporary.path());
         let log_path = paths.root.join("runtime.log");
         let _marker = register_owner(&log_path);
         let mut owner = try_acquire_runtime_owner_lock(&paths).unwrap();
