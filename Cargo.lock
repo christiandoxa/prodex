@@ -2572,7 +2572,6 @@ dependencies = [
 name = "prodex-provider-spi"
 version = "0.172.2"
 dependencies = [
- "prodex-mojo-core",
  "prodex-provider-core",
 ]
 

@@ -50,28 +50,15 @@ pub fn self_test() -> bool {
             .is_ok_and(|value| value == ProviderReasoningEffortClass::XHigh)
         && provider_copilot_prompt_token_limit(" GPT-5.4 ")
             .is_ok_and(|value| value == Some(922_000))
-        && provider_retry_plan(1, 1, 0, 4, 0)
-            .is_ok_and(|plan| plan.decision == 0 && plan.remaining_precommit_retries == 1)
         && provider_precommit_openai_credential_retry(401, false, false, true)
             .is_ok_and(|retry| retry)
 }
-
-#[cfg(test)]
-#[path = "provider_constraints/attempt_cursor_tests.rs"]
-mod attempt_cursor_tests;
 
 #[cfg(test)]
 #[path = "provider_constraints/scalar_policy_tests.rs"]
 mod scalar_policy_tests;
 
 const PROVIDER_RETRY_ABI_VERSION: i64 = 1;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ProviderRetryScalarPlan {
-    /// 0 allowed, 1 committed, 2 budget exhausted, 3 not retryable.
-    pub decision: i64,
-    pub remaining_precommit_retries: u8,
-}
 
 #[repr(i64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,33 +134,6 @@ unsafe extern "C" {
         provider: i64,
         route_kind: i64,
         capability_status: i64,
-    ) -> i64;
-    fn prodex_provider_attempt_cursor_v1(
-        abi_version: i64,
-        operation: i64,
-        model_count: i64,
-        auth_count: i64,
-        model_index: i64,
-        auth_index: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_provider_retry_transition_v1(
-        abi_version: i64,
-        error_class: i64,
-        model_index: i64,
-        model_count: i64,
-        auth_index: i64,
-        auth_count: i64,
-        retry_enabled: i64,
-    ) -> i64;
-    fn prodex_provider_retry_plan_v1(
-        abi_version: i64,
-        max_precommit_attempts: i64,
-        stage: i64,
-        cause: i64,
-        error_class: i64,
-        attempted_precommit_retries: i64,
-        output_address: u64,
     ) -> i64;
     fn prodex_provider_precommit_policy_v1(
         abi_version: i64,
@@ -385,126 +345,6 @@ pub fn provider_bridge_native_passthrough(
         1 => Ok(true),
         _ => Err(crate::MojoError::InvalidOutput),
     }
-}
-
-pub const PROVIDER_ATTEMPT_CURSOR_INITIAL: i64 = 0;
-pub const PROVIDER_ATTEMPT_CURSOR_NEXT_MODEL: i64 = 1;
-pub const PROVIDER_ATTEMPT_CURSOR_NEXT_CREDENTIAL: i64 = 2;
-
-/// Compile-time enumerated retry cursor operation; Mojo is the sole owner of
-/// initialization, next-model stepping, credential rotation and exhaustion.
-pub fn provider_attempt_cursor_plan(
-    operation: i64,
-    model_count: usize,
-    auth_count: usize,
-    current: Option<(usize, usize)>,
-) -> Result<Option<(usize, usize)>, crate::MojoError> {
-    let (model_index, auth_index) = match current {
-        Some((model, auth)) => (
-            i64::try_from(model).map_err(|_| crate::MojoError::InvalidInput)?,
-            i64::try_from(auth).map_err(|_| crate::MojoError::InvalidInput)?,
-        ),
-        None => (-1, -1),
-    };
-    let model_count = i64::try_from(model_count).map_err(|_| crate::MojoError::InvalidInput)?;
-    let auth_count = i64::try_from(auth_count).map_err(|_| crate::MojoError::InvalidInput)?;
-    let mut output = [-2_i64; 2];
-    let status = unsafe {
-        prodex_provider_attempt_cursor_v1(
-            1,
-            operation,
-            model_count,
-            auth_count,
-            model_index,
-            auth_index,
-            output.as_mut_ptr() as usize as u64,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => crate::MojoError::InvalidInput,
-            4 => crate::MojoError::AbiMismatch,
-            _ => crate::MojoError::InvalidOutput,
-        });
-    }
-    match output {
-        [-1, -1] => Ok(None),
-        [model, auth] if model >= 0 && auth >= 0 && model < model_count && auth < auth_count => {
-            Ok(Some((
-                usize::try_from(model).map_err(|_| crate::MojoError::InvalidOutput)?,
-                usize::try_from(auth).map_err(|_| crate::MojoError::InvalidOutput)?,
-            )))
-        }
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
-}
-
-pub fn provider_retry_transition(
-    error_class: i64,
-    model_index: usize,
-    model_count: usize,
-    auth_index: usize,
-    auth_count: usize,
-    retry_enabled: bool,
-) -> Result<i64, crate::MojoError> {
-    if !(0..=5).contains(&error_class) {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    let result = unsafe {
-        prodex_provider_retry_transition_v1(
-            PROVIDER_RETRY_ABI_VERSION,
-            error_class,
-            i64::try_from(model_index).map_err(|_| crate::MojoError::InvalidInput)?,
-            i64::try_from(model_count).map_err(|_| crate::MojoError::InvalidInput)?,
-            i64::try_from(auth_index).map_err(|_| crate::MojoError::InvalidInput)?,
-            i64::try_from(auth_count).map_err(|_| crate::MojoError::InvalidInput)?,
-            i64::from(retry_enabled),
-        )
-    };
-    match result {
-        0..=2 => Ok(result),
-        -1 => Err(crate::MojoError::InvalidInput),
-        -4 => Err(crate::MojoError::AbiMismatch),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
-}
-
-pub fn provider_retry_plan(
-    max_precommit_attempts: u8,
-    stage: i64,
-    cause: i64,
-    error_class: i64,
-    attempted_precommit_retries: u8,
-) -> Result<ProviderRetryScalarPlan, crate::MojoError> {
-    if !(0..=3).contains(&stage) || !(0..=2).contains(&cause) || !(0..=5).contains(&error_class) {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    let mut output = [-1_i64; 2];
-    let status = unsafe {
-        prodex_provider_retry_plan_v1(
-            PROVIDER_RETRY_ABI_VERSION,
-            i64::from(max_precommit_attempts),
-            stage,
-            cause,
-            error_class,
-            i64::from(attempted_precommit_retries),
-            output.as_mut_ptr() as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(crate::MojoError::InvalidInput),
-        4 => return Err(crate::MojoError::AbiMismatch),
-        _ => return Err(crate::MojoError::InvalidOutput),
-    }
-    if !(0..=3).contains(&output[0]) || !(0..=255).contains(&output[1]) {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    Ok(ProviderRetryScalarPlan {
-        decision: output[0],
-        remaining_precommit_retries: u8::try_from(output[1])
-            .map_err(|_| crate::MojoError::InvalidOutput)?,
-    })
 }
 
 fn provider_precommit_policy(

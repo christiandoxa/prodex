@@ -46,20 +46,6 @@ fn provider_scalar_policy_preserves_reasoning_and_copilot_limits() {
     );
     assert_eq!(provider_boolean_token("maybe").unwrap(), None);
     assert_eq!(
-        provider_retry_plan(1, 1, 0, 4, 0).unwrap(),
-        ProviderRetryScalarPlan {
-            decision: 0,
-            remaining_precommit_retries: 1,
-        }
-    );
-    assert_eq!(provider_retry_plan(1, 2, 0, 4, 0).unwrap().decision, 1);
-    assert_eq!(provider_retry_plan(1, 1, 0, 0, 0).unwrap().decision, 3);
-    assert_eq!(provider_retry_plan(1, 1, 0, 4, 1).unwrap().decision, 2);
-    assert_eq!(provider_retry_transition(4, 0, 2, 0, 2, true).unwrap(), 1);
-    assert_eq!(provider_retry_transition(0, 1, 2, 0, 2, true).unwrap(), 2);
-    assert_eq!(provider_retry_transition(3, 1, 2, 1, 2, true).unwrap(), 0);
-    assert_eq!(provider_retry_transition(4, 0, 2, 0, 2, false).unwrap(), 0);
-    assert_eq!(
         provider_precommit_buffered_fallback_class(429, 2, false).unwrap(),
         None
     );

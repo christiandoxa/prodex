@@ -77,21 +77,20 @@ pub fn plan_provider_retry_transition(
     auth_count: usize,
     retry_enabled: bool,
 ) -> ProviderRetryTransition {
-    match prodex_mojo_core::provider_constraints::provider_retry_transition(
-        error_class as i64,
-        model_index,
-        model_count,
-        auth_index,
-        auth_count,
-        retry_enabled,
-    )
-    .expect("Mojo provider retry transition policy returned invalid output")
-    {
-        0 => ProviderRetryTransition::Terminal,
-        1 => ProviderRetryTransition::NextModel,
-        2 => ProviderRetryTransition::RotateCredential,
-        _ => unreachable!("validated Mojo provider retry transition"),
+    if !retry_enabled {
+        return ProviderRetryTransition::Terminal;
     }
+    if retry_budget_allows(model_index, model_count)
+        && retry_eligible(ProviderRetryCause::NextModel, error_class)
+    {
+        return ProviderRetryTransition::NextModel;
+    }
+    if retry_budget_allows(auth_index, auth_count)
+        && retry_eligible(ProviderRetryCause::RotateCredential, error_class)
+    {
+        return ProviderRetryTransition::RotateCredential;
+    }
+    ProviderRetryTransition::Terminal
 }
 
 pub fn plan_provider_retry(
@@ -101,26 +100,58 @@ pub fn plan_provider_retry(
     error_class: ProviderErrorClass,
     attempted_precommit_retries: u8,
 ) -> ProviderRetryPlan {
-    let plan = prodex_mojo_core::provider_constraints::provider_retry_plan(
-        policy.max_precommit_attempts,
-        stage as i64,
-        cause as i64,
-        error_class as i64,
-        attempted_precommit_retries,
-    )
-    .expect("Mojo provider retry policy returned invalid output");
-    let decision = match plan.decision {
-        0 => ProviderRetryDecision::Allowed,
-        1 => ProviderRetryDecision::DeniedCommitted,
-        2 => ProviderRetryDecision::DeniedBudgetExhausted,
-        3 => ProviderRetryDecision::DeniedNotRetryable,
-        _ => unreachable!("validated Mojo provider retry decision"),
+    let remaining_precommit_retries = policy
+        .max_precommit_attempts
+        .saturating_sub(attempted_precommit_retries);
+    let decision = match stage {
+        ProviderRetryStage::AfterFirstByte | ProviderRetryStage::AfterCancellation => {
+            ProviderRetryDecision::DeniedCommitted
+        }
+        ProviderRetryStage::BeforeDispatch | ProviderRetryStage::BeforeFirstByte => {
+            if !retry_eligible(cause, error_class) {
+                ProviderRetryDecision::DeniedNotRetryable
+            } else if remaining_precommit_retries == 0 {
+                ProviderRetryDecision::DeniedBudgetExhausted
+            } else {
+                ProviderRetryDecision::Allowed
+            }
+        }
     };
     ProviderRetryPlan {
         stage,
         decision,
         attempted_precommit_retries,
-        remaining_precommit_retries: plan.remaining_precommit_retries,
+        remaining_precommit_retries,
+    }
+}
+
+fn retry_budget_allows(index: usize, choice_count: usize) -> bool {
+    // A lane can retry at most 255 times after its initial attempt.
+    index < choice_count.saturating_sub(1).min(usize::from(u8::MAX))
+}
+
+fn retry_eligible(cause: ProviderRetryCause, error_class: ProviderErrorClass) -> bool {
+    match cause {
+        ProviderRetryCause::NextModel => matches!(
+            error_class,
+            ProviderErrorClass::Quota
+                | ProviderErrorClass::RateLimit
+                | ProviderErrorClass::Transient
+                | ProviderErrorClass::NotFound
+        ),
+        ProviderRetryCause::RotateCredential => matches!(
+            error_class,
+            ProviderErrorClass::Auth
+                | ProviderErrorClass::Quota
+                | ProviderErrorClass::RateLimit
+                | ProviderErrorClass::Transient
+        ),
+        ProviderRetryCause::NextProvider => matches!(
+            error_class,
+            ProviderErrorClass::Quota
+                | ProviderErrorClass::RateLimit
+                | ProviderErrorClass::Transient
+        ),
     }
 }
 
@@ -129,29 +160,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn provider_retry_matrix_is_mojo_authoritative() {
+    fn provider_retry_matrix_preserves_stage_and_error_eligibility() {
+        use ProviderErrorClass::{Auth, NotFound, Other, Quota, RateLimit, Transient};
+
         let stages = [
             ProviderRetryStage::BeforeDispatch,
             ProviderRetryStage::BeforeFirstByte,
             ProviderRetryStage::AfterFirstByte,
             ProviderRetryStage::AfterCancellation,
         ];
-        let causes = [
-            ProviderRetryCause::NextModel,
-            ProviderRetryCause::RotateCredential,
-            ProviderRetryCause::NextProvider,
-        ];
-        let errors = [
-            ProviderErrorClass::Auth,
-            ProviderErrorClass::Quota,
-            ProviderErrorClass::RateLimit,
-            ProviderErrorClass::Transient,
-            ProviderErrorClass::NotFound,
-            ProviderErrorClass::Other,
+        let eligible_classes: [(ProviderRetryCause, &[ProviderErrorClass]); 3] = [
+            (
+                ProviderRetryCause::NextModel,
+                &[Quota, RateLimit, Transient, NotFound],
+            ),
+            (
+                ProviderRetryCause::RotateCredential,
+                &[Auth, Quota, RateLimit, Transient],
+            ),
+            (
+                ProviderRetryCause::NextProvider,
+                &[Quota, RateLimit, Transient],
+            ),
         ];
         for stage in stages {
-            for cause in causes {
-                for error_class in errors {
+            for (cause, eligible) in eligible_classes {
+                for error_class in [Auth, Quota, RateLimit, Transient, NotFound, Other] {
                     let plan = plan_provider_retry(
                         ProviderRetryPolicy::bounded(2),
                         stage,
@@ -159,41 +193,63 @@ mod tests {
                         error_class,
                         1,
                     );
-                    assert_eq!(plan.stage, stage);
-                    assert_eq!(plan.attempted_precommit_retries, 1);
-                    assert_eq!(plan.remaining_precommit_retries, 1);
-                    if matches!(
+                    let decision = if matches!(
                         stage,
                         ProviderRetryStage::AfterFirstByte | ProviderRetryStage::AfterCancellation
                     ) {
-                        assert_eq!(plan.decision, ProviderRetryDecision::DeniedCommitted);
-                    }
+                        ProviderRetryDecision::DeniedCommitted
+                    } else if eligible.contains(&error_class) {
+                        ProviderRetryDecision::Allowed
+                    } else {
+                        ProviderRetryDecision::DeniedNotRetryable
+                    };
+                    assert_eq!(
+                        plan,
+                        ProviderRetryPlan {
+                            stage,
+                            decision,
+                            attempted_precommit_retries: 1,
+                            remaining_precommit_retries: 1,
+                        }
+                    );
                 }
             }
         }
+    }
 
-        assert_eq!(
-            plan_provider_retry(
-                ProviderRetryPolicy::single_retry(),
-                ProviderRetryStage::BeforeFirstByte,
-                ProviderRetryCause::NextModel,
+    #[test]
+    fn exhausted_budget_preserves_commitment_and_eligibility_precedence() {
+        for (stage, error_class, decision) in [
+            (
+                ProviderRetryStage::AfterCancellation,
                 ProviderErrorClass::Other,
-                0,
-            )
-            .decision,
-            ProviderRetryDecision::DeniedNotRetryable
-        );
-        assert_eq!(
-            plan_provider_retry(
-                ProviderRetryPolicy::single_retry(),
+                ProviderRetryDecision::DeniedCommitted,
+            ),
+            (
                 ProviderRetryStage::BeforeFirstByte,
-                ProviderRetryCause::NextModel,
+                ProviderErrorClass::Other,
+                ProviderRetryDecision::DeniedNotRetryable,
+            ),
+            (
+                ProviderRetryStage::BeforeFirstByte,
                 ProviderErrorClass::Quota,
-                1,
-            )
-            .decision,
-            ProviderRetryDecision::DeniedBudgetExhausted
-        );
+                ProviderRetryDecision::DeniedBudgetExhausted,
+            ),
+        ] {
+            let plan = plan_provider_retry(
+                ProviderRetryPolicy::single_retry(),
+                stage,
+                ProviderRetryCause::NextModel,
+                error_class,
+                2,
+            );
+            assert_eq!(plan.decision, decision);
+            assert_eq!(plan.remaining_precommit_retries, 0);
+        }
+    }
+
+    #[test]
+    fn retry_transition_preserves_priority_and_disabled_retries() {
         assert_eq!(
             plan_provider_retry_transition(ProviderErrorClass::NotFound, 0, 2, 0, 2, true),
             ProviderRetryTransition::NextModel
@@ -210,5 +266,33 @@ mod tests {
             plan_provider_retry_transition(ProviderErrorClass::NotFound, 0, 2, 0, 2, false),
             ProviderRetryTransition::Terminal
         );
+    }
+
+    #[test]
+    fn retry_transition_caps_model_and_credential_attempts() {
+        let exhausted = usize::from(u8::MAX);
+        for (model_index, auth_index, expected) in [
+            (
+                exhausted - 1,
+                exhausted - 1,
+                ProviderRetryTransition::NextModel,
+            ),
+            (
+                exhausted,
+                exhausted - 1,
+                ProviderRetryTransition::RotateCredential,
+            ),
+            (exhausted, exhausted, ProviderRetryTransition::Terminal),
+        ] {
+            let transition = plan_provider_retry_transition(
+                ProviderErrorClass::Transient,
+                model_index,
+                exhausted + 2,
+                auth_index,
+                exhausted + 2,
+                true,
+            );
+            assert_eq!(transition, expected);
+        }
     }
 }
