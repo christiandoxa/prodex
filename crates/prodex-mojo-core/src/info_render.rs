@@ -18,10 +18,6 @@ pub use status::{
 };
 
 const ABI_VERSION: i64 = 1;
-const RUNTIME_LAUNCH_SELECTION: i64 = 11;
-const RUNTIME_LAUNCH_WARNING: i64 = 12;
-const RUNTIME_PROVIDER_DIRECT: i64 = 13;
-const RUNTIME_QUOTA_HINT: i64 = 14;
 const HUMAN_BYTES: i64 = 15;
 const HUMAN_COUNT: i64 = 16;
 const TOKEN_EFFICIENCY: i64 = 17;
@@ -32,12 +28,6 @@ pub enum InfoRuntimeLaunchSelectedProfileStatus<'a> {
     Ready,
     Blocked { blocked_summary: &'a str },
     ProbeFailed { error: &'a str },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InfoRuntimeLaunchScoredCandidateOutput {
-    pub warning: Option<String>,
-    pub selection: String,
 }
 
 #[repr(C)]
@@ -171,40 +161,6 @@ pub fn format_memory_percent(resident: u64, total: u64) -> Result<String, MojoEr
 
 pub fn format_text_sparkline(values: &[u64]) -> Result<String, MojoError> {
     render(TEXT_SPARKLINE, &[], values, &[], 0)
-}
-
-pub fn format_runtime_launch_scored_candidate(
-    initial_profile_name: &str,
-    candidate_name: &str,
-    quota_summary: &str,
-    selected_profile_status: Option<InfoRuntimeLaunchSelectedProfileStatus<'_>>,
-) -> Result<InfoRuntimeLaunchScoredCandidateOutput, MojoError> {
-    let (status, detail) = match selected_profile_status {
-        None => (0_u64, ""),
-        Some(InfoRuntimeLaunchSelectedProfileStatus::Ready) => (1, ""),
-        Some(InfoRuntimeLaunchSelectedProfileStatus::Blocked { blocked_summary }) => {
-            (2, blocked_summary)
-        }
-        Some(InfoRuntimeLaunchSelectedProfileStatus::ProbeFailed { error }) => (3, error),
-    };
-    let texts = [initial_profile_name, candidate_name, quota_summary, detail];
-    let selection = render(RUNTIME_LAUNCH_SELECTION, &[], &[], &texts, status)?;
-    let warning = render(RUNTIME_LAUNCH_WARNING, &[], &[], &texts, status)?;
-    Ok(InfoRuntimeLaunchScoredCandidateOutput {
-        warning: (!warning.is_empty()).then_some(warning),
-        selection,
-    })
-}
-
-pub fn format_runtime_provider_direct_launch_message(
-    provider_id: &str,
-    source: &str,
-) -> Result<String, MojoError> {
-    render(RUNTIME_PROVIDER_DIRECT, &[], &[], &[provider_id, source], 0)
-}
-
-pub fn format_runtime_launch_quota_inspect_hint(profile_name: &str) -> Result<String, MojoError> {
-    render(RUNTIME_QUOTA_HINT, &[], &[], &[profile_name], 0)
 }
 
 #[cfg(test)]
