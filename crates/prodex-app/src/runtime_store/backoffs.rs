@@ -26,20 +26,7 @@ pub(crate) fn load_runtime_profile_backoffs(
     paths: &AppPaths,
     profiles: &BTreeMap<String, ProfileEntry>,
 ) -> Result<RuntimeProfileBackoffs> {
-    let path = runtime_backoffs_file_path(paths);
-    if !path.exists() && !runtime_backoffs_last_good_file_path(paths).exists() {
-        return Ok(RuntimeProfileBackoffs::default());
-    }
-    let loaded = read_versioned_json_file_with_backup::<RuntimeProfileBackoffs>(
-        &path,
-        &runtime_backoffs_last_good_file_path(paths),
-    )?;
-    remember_runtime_sidecar_generation(&path, loaded.generation);
-    Ok(compact_runtime_profile_backoffs(
-        loaded.value,
-        profiles,
-        Local::now().timestamp(),
-    ))
+    Ok(load_runtime_profile_backoffs_with_recovery(paths, profiles)?.value)
 }
 
 pub(crate) fn load_runtime_profile_backoffs_with_recovery(

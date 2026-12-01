@@ -32,20 +32,7 @@ pub(crate) fn load_runtime_profile_scores(
     paths: &AppPaths,
     profiles: &BTreeMap<String, ProfileEntry>,
 ) -> Result<BTreeMap<String, RuntimeProfileHealth>> {
-    let path = runtime_scores_file_path(paths);
-    if !path.exists() && !runtime_scores_last_good_file_path(paths).exists() {
-        return Ok(BTreeMap::new());
-    }
-    let loaded = read_versioned_json_file_with_backup::<BTreeMap<String, RuntimeProfileHealth>>(
-        &path,
-        &runtime_scores_last_good_file_path(paths),
-    )?;
-    remember_runtime_sidecar_generation(&path, loaded.generation);
-    Ok(compact_runtime_profile_scores(
-        loaded.value,
-        profiles,
-        Local::now().timestamp(),
-    ))
+    Ok(load_runtime_profile_scores_with_recovery(paths, profiles)?.value)
 }
 
 pub(crate) fn load_runtime_profile_scores_with_recovery(
