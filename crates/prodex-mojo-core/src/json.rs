@@ -22,12 +22,6 @@ use raw_span::validated_optional_raw_span;
 mod provider_conversation_memory;
 pub use provider_conversation_memory::{JsonMemoryLayout, conversation_estimated_bytes};
 
-#[cfg(feature = "mojo-runtime")]
-mod smart_context_artifact_projection;
-#[cfg(feature = "mojo-runtime")]
-pub use self::smart_context_artifact_projection::{
-    SmartContextArtifactProjection, smart_context_artifact_projection,
-};
 #[cfg(feature = "mojo-rich")]
 mod retry_headers;
 #[cfg(feature = "mojo-rich")]

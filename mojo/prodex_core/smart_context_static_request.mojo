@@ -14,14 +14,6 @@ from parsed_json import (
 from json_sink import JsonSink, js_byte, js_string, js_literal, js_escaped, js_u64
 
 
-def ssr_field(view: ProdexRichStringView) -> Bool:
-    return (
-        pj_equal(view, pj_literal(StringSlice("instructions")))
-        or pj_equal(view, pj_literal(StringSlice("system")))
-        or pj_equal(view, pj_literal(StringSlice("developer")))
-    )
-
-
 def ssr_static_item(tree: ParsedJson, node: Int64) -> Bool:
     return ssr_role(pj_text(tree, pj_field(tree, node, StringSlice("role"))))
 

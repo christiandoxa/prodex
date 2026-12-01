@@ -48,12 +48,25 @@ pub fn artifact_id_valid(id: &str) -> Result<bool, MojoError> {
 
 /// Detect known Smart Context artifact markers in a bounded request body.
 pub fn body_may_contain_artifact_ref(body: &[u8]) -> Result<bool, MojoError> {
-    let body = &body[..body.len().min(MAX_BODY_MARKER_SCAN_BYTES)];
-    Ok(body.split(|&byte| byte == b'p').skip(1).any(|suffix| {
+    Ok(contains_artifact_marker(
+        &body[..body.len().min(MAX_BODY_MARKER_SCAN_BYTES)],
+    ))
+}
+
+/// Checks decoded request text for artifact references and alias markers.
+pub fn text_may_contain_artifact_ref(text: &str) -> bool {
+    contains_artifact_marker(text.as_bytes())
+        || text.contains('@')
+        || text.contains("prodex smart context artifact")
+        || text.contains("prodex-sc ")
+}
+
+fn contains_artifact_marker(bytes: &[u8]) -> bool {
+    bytes.split(|&byte| byte == b'p').skip(1).any(|suffix| {
         suffix.starts_with(b"sc:")
             || suffix.starts_with(b"sc2:")
             || suffix.starts_with(b"rodex-artifact:")
-    }))
+    })
 }
 
 pub fn parse_alias_declaration(

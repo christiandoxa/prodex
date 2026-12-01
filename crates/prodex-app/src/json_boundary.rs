@@ -52,6 +52,13 @@ impl Write for JsonWireBudget {
 
 /// Check the application node and byte limits with a counting writer.
 pub(crate) fn validate_app_json_value(value: &serde_json::Value) -> Result<()> {
+    validate_app_json_value_without_wire(value)?;
+    serde_json::to_writer(JsonWireBudget(APP_JSON_MAX_BYTES), value)
+        .context("failed to validate application JSON encoding")
+}
+
+/// Check the node count and decoded key and text bytes.
+pub(crate) fn validate_app_json_value_without_wire(value: &serde_json::Value) -> Result<()> {
     fn visit(value: &serde_json::Value, key: &str, bounds: &mut JsonBounds) -> Result<()> {
         bounds.include(value, key)?;
         match value {
@@ -68,9 +75,7 @@ pub(crate) fn validate_app_json_value(value: &serde_json::Value) -> Result<()> {
         }
     }
 
-    visit(value, "", &mut JsonBounds::default())?;
-    serde_json::to_writer(JsonWireBudget(APP_JSON_MAX_BYTES), value)
-        .context("failed to validate application JSON encoding")
+    visit(value, "", &mut JsonBounds::default())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
