@@ -126,7 +126,7 @@ pub fn provider_reasoning_effort_class(
 }
 
 pub fn provider_boolean_token(value: &str) -> Result<Option<bool>, crate::MojoError> {
-    Ok(classify_boolean_token(value))
+    Ok(classify_boolean_token(value.trim()))
 }
 
 pub fn provider_copilot_prompt_token_limit(model: &str) -> Result<Option<usize>, crate::MojoError> {

@@ -65,7 +65,7 @@ fn boolean(tree: &JsonTree<'_>) -> &'static str {
     let value = match tree.nodes[0].kind {
         JsonKind::True => Some(true),
         JsonKind::False => Some(false),
-        JsonKind::String => classify_boolean_token(tree.nodes[0].text),
+        JsonKind::String => classify_boolean_token(tree.nodes[0].text.trim()),
         JsonKind::Number => Some(signed_integer(tree.raw_value(0)).is_some_and(|value| value != 0)),
         JsonKind::Null | JsonKind::Object | JsonKind::Array => None,
     };

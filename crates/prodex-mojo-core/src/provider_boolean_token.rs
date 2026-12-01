@@ -1,5 +1,4 @@
 pub(crate) fn classify_boolean_token(value: &str) -> Option<bool> {
-    let value = value.trim();
     if ["1", "true", "yes", "on"]
         .iter()
         .any(|token| value.eq_ignore_ascii_case(token))

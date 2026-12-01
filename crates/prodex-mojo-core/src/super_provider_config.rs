@@ -14,25 +14,6 @@ pub use types::{
 };
 
 unsafe extern "C" {
-    fn prodex_super_external_provider_alias_v1(abi_version: i64, address: u64, length: i64) -> i64;
-
-    fn prodex_runtime_external_provider_class_v1(
-        abi_version: i64,
-        address: u64,
-        length: i64,
-    ) -> i64;
-
-    fn prodex_profile_import_source_class_v1(abi_version: i64, address: u64, length: i64) -> i64;
-
-    fn prodex_runtime_openai_scalar_policy_v1(
-        abi_version: i64,
-        operation: i64,
-        address: u64,
-        length: i64,
-    ) -> i64;
-
-    fn prodex_runtime_model_provider_class_v1(abi_version: i64, address: u64, length: i64) -> i64;
-
     fn prodex_external_catalog_model_count_v1(abi_version: i64, provider: i64) -> i64;
 
     fn prodex_external_catalog_model_at_v1(
@@ -66,16 +47,6 @@ unsafe extern "C" {
     ) -> i64;
 
     fn prodex_deepseek_catalog_model_find_v1(abi_version: i64, address: u64, length: i64) -> i64;
-
-    fn prodex_runtime_bool_token_v1(abi_version: i64, address: u64, length: i64) -> i64;
-
-    fn prodex_runtime_ci_truth_token_v1(abi_version: i64, address: u64, length: i64) -> i64;
-
-    fn prodex_runtime_deepseek_web_search_token_v1(
-        abi_version: i64,
-        address: u64,
-        length: i64,
-    ) -> i64;
 
     fn prodex_super_toml_string_v1(
         abi_version: i64,
@@ -148,92 +119,104 @@ fn status(status: i64) -> Result<(), MojoError> {
     }
 }
 
+fn token_class<T: Copy>(value: &str, tokens: &[(&str, T)]) -> Option<T> {
+    tokens
+        .iter()
+        .find_map(|&(token, class)| value.eq_ignore_ascii_case(token).then_some(class))
+}
+
 pub fn external_provider_alias(
     value: &str,
 ) -> Result<Option<ExternalProviderAliasPlan>, MojoError> {
-    let result = unsafe {
-        prodex_super_external_provider_alias_v1(
-            ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            signed_len(value)?,
-        )
-    };
-    match result {
-        -1 => Ok(None),
-        -2 => Err(MojoError::InvalidInput),
-        0 => Ok(Some(ExternalProviderAliasPlan::Anthropic)),
-        1 => Ok(Some(ExternalProviderAliasPlan::Copilot)),
-        2 => Ok(Some(ExternalProviderAliasPlan::DeepSeek)),
-        3 => Ok(Some(ExternalProviderAliasPlan::Gemini)),
-        4 => Ok(Some(ExternalProviderAliasPlan::Kiro)),
-        5 => Ok(Some(ExternalProviderAliasPlan::OpenCode)),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    use ExternalProviderAliasPlan as Alias;
+    use RuntimeExternalProviderClass as Class;
+
+    let value = value.trim();
+    Ok(match runtime_external_provider_class(value)? {
+        Some(Class::Anthropic) => Some(Alias::Anthropic),
+        Some(Class::Copilot) => Some(Alias::Copilot),
+        Some(Class::DeepSeek) => Some(Alias::DeepSeek),
+        Some(Class::Gemini) => Some(Alias::Gemini),
+        Some(Class::Kiro) => Some(Alias::Kiro),
+        Some(Class::GeminiOauth | Class::GeminiNative | Class::Antigravity) => None,
+        None if value.eq_ignore_ascii_case("opencode")
+            || value.eq_ignore_ascii_case("opencode-go") =>
+        {
+            Some(Alias::OpenCode)
+        }
+        None => None,
+    })
 }
 
 pub fn runtime_external_provider_class(
     value: &str,
 ) -> Result<Option<RuntimeExternalProviderClass>, MojoError> {
-    let result = unsafe {
-        prodex_runtime_external_provider_class_v1(
-            ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            signed_len(value)?,
-        )
-    };
-    match result {
-        -1 => Ok(None),
-        -2 => Err(MojoError::InvalidInput),
-        0 => Ok(Some(RuntimeExternalProviderClass::Anthropic)),
-        1 => Ok(Some(RuntimeExternalProviderClass::Copilot)),
-        2 => Ok(Some(RuntimeExternalProviderClass::DeepSeek)),
-        3 => Ok(Some(RuntimeExternalProviderClass::Gemini)),
-        4 => Ok(Some(RuntimeExternalProviderClass::GeminiOauth)),
-        5 => Ok(Some(RuntimeExternalProviderClass::Kiro)),
-        6 => Ok(Some(RuntimeExternalProviderClass::GeminiNative)),
-        7 => Ok(Some(RuntimeExternalProviderClass::Antigravity)),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    use RuntimeExternalProviderClass as Class;
+    Ok(token_class(
+        value,
+        &[
+            ("anthropic", Class::Anthropic),
+            ("claude", Class::Anthropic),
+            ("copilot", Class::Copilot),
+            ("github-copilot", Class::Copilot),
+            ("github_copilot", Class::Copilot),
+            ("deepseek", Class::DeepSeek),
+            ("gemini", Class::Gemini),
+            ("gemini-oauth", Class::GeminiOauth),
+            ("kiro", Class::Kiro),
+            ("gemini-native", Class::GeminiNative),
+            ("antigravity", Class::Antigravity),
+        ],
+    ))
 }
 
 pub fn profile_import_source_class(
     value: &str,
 ) -> Result<Option<ProfileImportSourceClass>, MojoError> {
-    let result = unsafe {
-        prodex_profile_import_source_class_v1(
-            ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            signed_len(value)?,
-        )
-    };
-    match result {
-        -1 => Ok(None),
-        -2 => Err(MojoError::InvalidInput),
-        0 => Ok(Some(ProfileImportSourceClass::Claude)),
-        1 => Ok(Some(ProfileImportSourceClass::Copilot)),
-        2 => Ok(Some(ProfileImportSourceClass::Kiro)),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    use ProfileImportSourceClass as Class;
+    Ok(token_class(
+        value,
+        &[
+            ("claude", Class::Claude),
+            ("copilot", Class::Copilot),
+            ("kiro", Class::Kiro),
+        ],
+    ))
 }
 
 pub fn runtime_openai_scalar_policy(
     operation: RuntimeOpenAiScalarPolicy,
     value: &str,
 ) -> Result<bool, MojoError> {
-    let result = unsafe {
-        prodex_runtime_openai_scalar_policy_v1(
-            ABI_VERSION,
-            operation as i64,
-            value.as_ptr() as usize as u64,
-            signed_len(value)?,
-        )
+    let value = value.trim();
+    let is_gpt6_model = || {
+        [
+            "gpt-6-astra",
+            "gpt-6.1-sol",
+            "gpt-6.1-terra",
+            "gpt-6-sol",
+            "gpt-6-luna",
+        ]
+        .iter()
+        .any(|model| value.eq_ignore_ascii_case(model))
     };
-    match result {
-        -2 => Err(MojoError::InvalidInput),
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(match operation {
+        RuntimeOpenAiScalarPolicy::ProviderName => value.eq_ignore_ascii_case("openai"),
+        RuntimeOpenAiScalarPolicy::LargeContextModel => {
+            value
+                .as_bytes()
+                .get(..5)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"gpt-5"))
+                || value.eq_ignore_ascii_case("codex-auto-review")
+                || is_gpt6_model()
+        }
+        RuntimeOpenAiScalarPolicy::PreferMaxContextModel => {
+            ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]
+                .iter()
+                .any(|model| value.eq_ignore_ascii_case(model))
+                || is_gpt6_model()
+        }
+    })
 }
 
 fn external_catalog_record(output: &[u8], record: &[i64]) -> Result<String, MojoError> {
@@ -390,78 +373,47 @@ pub fn deepseek_catalog_model_metadata(
 pub fn runtime_model_provider_class(
     value: &str,
 ) -> Result<Option<RuntimeModelProviderClass>, MojoError> {
-    let result = unsafe {
-        prodex_runtime_model_provider_class_v1(
-            ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            signed_len(value)?,
-        )
-    };
-    match result {
-        -1 => Ok(None),
-        -2 => Err(MojoError::InvalidInput),
-        0 => Ok(Some(RuntimeModelProviderClass::Local)),
-        1 => Ok(Some(RuntimeModelProviderClass::DeepSeek)),
-        2 => Ok(Some(RuntimeModelProviderClass::Gemini)),
-        3 => Ok(Some(RuntimeModelProviderClass::Anthropic)),
-        4 => Ok(Some(RuntimeModelProviderClass::Copilot)),
-        5 => Ok(Some(RuntimeModelProviderClass::Kiro)),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    use RuntimeModelProviderClass as Class;
+    Ok(token_class(
+        value,
+        &[
+            ("prodex-local", Class::Local),
+            ("prodex-deepseek", Class::DeepSeek),
+            ("prodex-gemini", Class::Gemini),
+            ("prodex-anthropic", Class::Anthropic),
+            ("prodex-copilot", Class::Copilot),
+            ("prodex-kiro", Class::Kiro),
+        ],
+    ))
 }
 
 pub fn runtime_bool_token(value: &str) -> Result<Option<bool>, MojoError> {
-    let result = unsafe {
-        prodex_runtime_bool_token_v1(
-            ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            signed_len(value)?,
-        )
-    };
-    match result {
-        -1 => Ok(None),
-        -2 => Err(MojoError::InvalidInput),
-        0 => Ok(Some(false)),
-        1 => Ok(Some(true)),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(crate::provider_boolean_token::classify_boolean_token(value))
 }
 
 pub fn runtime_ci_truth_token(value: &str) -> Result<bool, MojoError> {
-    let result = unsafe {
-        prodex_runtime_ci_truth_token_v1(
-            ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            signed_len(value)?,
-        )
-    };
-    match result {
-        -2 => Err(MojoError::InvalidInput),
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(["1", "true", "yes"]
+        .iter()
+        .any(|token| value.eq_ignore_ascii_case(token)))
 }
 
 pub fn runtime_deepseek_web_search_token(
     value: &str,
 ) -> Result<Option<RuntimeDeepSeekWebSearchToken>, MojoError> {
-    let result = unsafe {
-        prodex_runtime_deepseek_web_search_token_v1(
-            ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            signed_len(value)?,
-        )
-    };
-    match result {
-        -1 => Ok(None),
-        -2 => Err(MojoError::InvalidInput),
-        0 => Ok(Some(RuntimeDeepSeekWebSearchToken::Auto)),
-        1 => Ok(Some(RuntimeDeepSeekWebSearchToken::Off)),
-        2 => Ok(Some(RuntimeDeepSeekWebSearchToken::OpenAiChat)),
-        3 => Ok(Some(RuntimeDeepSeekWebSearchToken::Anthropic)),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    use RuntimeDeepSeekWebSearchToken as Token;
+    Ok(token_class(
+        value,
+        &[
+            ("auto", Token::Auto),
+            ("off", Token::Off),
+            ("disabled", Token::Off),
+            ("disable", Token::Off),
+            ("openai_chat", Token::OpenAiChat),
+            ("openai-chat", Token::OpenAiChat),
+            ("chat", Token::OpenAiChat),
+            ("anthropic", Token::Anthropic),
+        ],
+    ))
 }
 
 pub fn toml_string_literal(value: &str) -> Result<String, MojoError> {

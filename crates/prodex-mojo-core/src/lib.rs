@@ -152,7 +152,7 @@ pub mod optional_tools_policy;
 pub mod profile_identity;
 #[cfg(feature = "mojo-runtime")]
 pub mod profile_ui_policy;
-#[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]
+#[cfg(any(feature = "mojo-runtime", feature = "mojo-provider-constraints"))]
 mod provider_boolean_token;
 #[cfg(feature = "mojo-provider-constraints")]
 pub mod provider_constraints;
