@@ -1,5 +1,5 @@
 use super::deepseek_rewrite::{
-    RuntimeDeepSeekConversationStore, RuntimeDeepSeekRewriteOptions,
+    RuntimeDeepSeekConversationStore, RuntimeDeepSeekPendingRequest, RuntimeDeepSeekRewriteOptions,
     RuntimeDeepSeekTranslatedRequest, runtime_deepseek_apply_web_search_mode,
     runtime_deepseek_dedup_and_validate_function_tools,
     runtime_deepseek_messages_from_responses_request,
@@ -49,16 +49,52 @@ pub(super) fn runtime_provider_chat_compatible_request_body(
     include_reasoning_params: bool,
     options: RuntimeDeepSeekRewriteOptions,
 ) -> Result<RuntimeDeepSeekTranslatedRequest> {
+    let value: serde_json::Value =
+        serde_json::from_slice(body).context("failed to parse Codex Responses request JSON")?;
+    let (mut request, pending) = runtime_provider_chat_compatible_request(
+        &value,
+        conversations,
+        provider_kind,
+        default_model,
+        include_reasoning_params,
+        options,
+    )?;
+    request.insert(
+        "messages".to_string(),
+        serde_json::Value::Array(pending.messages.clone()),
+    );
+    let body = serde_json::to_vec(&request).with_context(|| {
+        format!(
+            "failed to serialize {} chat request JSON",
+            provider_kind.chat_compatible_adapter_label()
+        )
+    })?;
+    Ok(RuntimeDeepSeekTranslatedRequest {
+        body,
+        messages: pending.messages,
+        response_metadata: pending.response_metadata,
+    })
+}
+
+pub(super) fn runtime_provider_chat_compatible_request(
+    value: &serde_json::Value,
+    conversations: &RuntimeDeepSeekConversationStore,
+    provider_kind: RuntimeProviderBridgeKind,
+    default_model: &str,
+    include_reasoning_params: bool,
+    options: RuntimeDeepSeekRewriteOptions,
+) -> Result<(
+    serde_json::Map<String, serde_json::Value>,
+    RuntimeDeepSeekPendingRequest,
+)> {
     let gemini_compat = provider_kind == RuntimeProviderBridgeKind::Gemini;
     let provider_label = provider_kind.chat_compatible_adapter_label();
     let provider_key = provider_kind.provider_id().label();
-    let value: serde_json::Value =
-        serde_json::from_slice(body).context("failed to parse Codex Responses request JSON")?;
-    deepseek_provider_core_reject_beta_completion_fields(&value, provider_label)
+    deepseek_provider_core_reject_beta_completion_fields(value, provider_label)
         .map_err(anyhow::Error::msg)?;
-    provider_core_chat_compatible_validate_top_level_request_shape(&value, provider_label)
+    provider_core_chat_compatible_validate_top_level_request_shape(value, provider_label)
         .map_err(anyhow::Error::msg)?;
-    deepseek_provider_core_validate_reasoning_shape(&value, provider_label)
+    deepseek_provider_core_validate_reasoning_shape(value, provider_label)
         .map_err(anyhow::Error::msg)?;
     let mut request = serde_json::Map::new();
     let model = value
@@ -78,19 +114,15 @@ pub(super) fn runtime_provider_chat_compatible_request_body(
         response_metadata,
         thinking_enabled,
     } = runtime_provider_chat_compatible_messages(
-        &value,
+        value,
         conversations,
         provider_kind,
         provider_label,
         provider_key,
     )?;
-    request.insert(
-        "messages".to_string(),
-        serde_json::Value::Array(messages.clone()),
-    );
     if include_reasoning_params {
         deepseek_provider_core_apply_reasoning_from_responses_request(
-            &value,
+            value,
             &mut request,
             provider_label,
             gemini_compat,
@@ -99,7 +131,7 @@ pub(super) fn runtime_provider_chat_compatible_request_body(
     }
     let mut tool_names = BTreeSet::new();
     runtime_provider_chat_compatible_tools(
-        &value,
+        value,
         &mut request,
         &mut tool_names,
         options,
@@ -108,7 +140,7 @@ pub(super) fn runtime_provider_chat_compatible_request_body(
         provider_label,
     )?;
     runtime_provider_chat_compatible_tool_choice(
-        &value,
+        value,
         &mut request,
         &tool_names,
         thinking_enabled,
@@ -116,24 +148,20 @@ pub(super) fn runtime_provider_chat_compatible_request_body(
         provider_label,
     )?;
     runtime_provider_chat_compatible_optional_fields(
-        &value,
+        value,
         &mut request,
         stream,
         response_format,
         gemini_compat,
         provider_label,
     )?;
-    let body = serde_json::to_vec(&serde_json::Value::Object(request)).with_context(|| {
-        format!(
-            "failed to serialize {} chat request JSON",
-            provider_kind.chat_compatible_adapter_label()
-        )
-    })?;
-    Ok(RuntimeDeepSeekTranslatedRequest {
-        body,
-        messages,
-        response_metadata,
-    })
+    Ok((
+        request,
+        RuntimeDeepSeekPendingRequest {
+            messages,
+            response_metadata,
+        },
+    ))
 }
 
 fn runtime_provider_chat_compatible_messages(

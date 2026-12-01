@@ -29,10 +29,14 @@ pub fn provider_core_lossless_body(result: Option<&ProviderTransformResult>) -> 
 }
 
 pub fn provider_core_rewritten_body(result: Option<&ProviderTransformResult>) -> Option<Vec<u8>> {
+    provider_core_rewritten_body_ref(result).map(<[u8]>::to_vec)
+}
+
+fn provider_core_rewritten_body_ref(result: Option<&ProviderTransformResult>) -> Option<&[u8]> {
     let result = result?;
     match result.loss {
         ProviderTransformLoss::Lossless | ProviderTransformLoss::DegradedButSafe { .. } => {
-            result.body.clone()
+            result.body.as_deref()
         }
         ProviderTransformLoss::Rejected { .. }
         | ProviderTransformLoss::UnsupportedUpstream { .. } => None,
@@ -42,8 +46,7 @@ pub fn provider_core_rewritten_body(result: Option<&ProviderTransformResult>) ->
 pub fn provider_core_rewritten_json_value(
     result: Option<&ProviderTransformResult>,
 ) -> Option<serde_json::Value> {
-    let body = provider_core_rewritten_body(result)?;
-    serde_json::from_slice(&body).ok()
+    serde_json::from_slice(provider_core_rewritten_body_ref(result)?).ok()
 }
 
 #[cfg(test)]

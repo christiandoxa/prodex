@@ -66,7 +66,6 @@ pub(super) fn runtime_local_rewrite_dispatch_compact(
         let parts = runtime_kiro_compact_response_parts(
             request.state.request_id,
             &request.captured.body,
-            &shared.runtime_shared.async_runtime,
             auth,
         );
         return Err(request

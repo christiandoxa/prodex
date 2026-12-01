@@ -1,5 +1,4 @@
 use super::*;
-use crate::runtime_launch::proxy_startup::chat_compatible_rewrite::runtime_provider_chat_compatible_request_body;
 use crate::runtime_launch::proxy_startup::provider_bridge::RuntimeProviderBridgeKind;
 use serde_json::{Value, json};
 use std::fs;
@@ -403,7 +402,7 @@ fn kiro_chat_legacy_function_role_maps_to_function_call_output() {
 
 #[test]
 fn kiro_translation_accepts_codex_web_search_tool() {
-    let body = serde_json::to_vec(&json!({
+    let value = json!({
         "model": "auto",
         "stream": true,
         "input": [{
@@ -412,10 +411,9 @@ fn kiro_translation_accepts_codex_web_search_tool() {
             "content": [{"type": "input_text", "text": "hello"}]
         }],
         "tools": [{"type": "web_search", "search_context_size": "medium"}]
-    }))
-    .unwrap();
-    let translated = runtime_provider_chat_compatible_request_body(
-        &body,
+    });
+    let (_, pending) = runtime_provider_chat_compatible_request(
+        &value,
         &RuntimeDeepSeekConversationStore::default(),
         RuntimeProviderBridgeKind::Kiro,
         "",
@@ -423,7 +421,7 @@ fn kiro_translation_accepts_codex_web_search_tool() {
         runtime_kiro_rewrite_options(),
     )
     .expect("Kiro should accept Codex web search metadata");
-    assert_eq!(translated.messages[0]["content"], "hello");
+    assert_eq!(pending.messages[0]["content"], "hello");
 }
 
 #[test]
@@ -639,13 +637,6 @@ fn kiro_semantic_compact_summary_uses_acp_turn() {
         })],
         command: Some(write_fake_kiro_compact_agent(&root)),
     };
-    let async_runtime = Arc::new(
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .expect("Kiro compact test runtime should build"),
-    );
     let summary = runtime_kiro_semantic_compact_summary(
         7,
         &serde_json::to_vec(&json!({
@@ -670,7 +661,6 @@ fn kiro_semantic_compact_summary_uses_acp_turn() {
             ]
         }))
         .expect("request body"),
-        &async_runtime,
         &auth,
     )
     .expect("semantic compact summary should succeed");

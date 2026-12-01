@@ -23,9 +23,19 @@ pub fn gemini_provider_core_tool_config_from_request(
 pub fn gemini_provider_core_function_tools_from_chat(
     chat: &serde_json::Value,
     model: &str,
-    mut filter_declarations: impl FnMut(&mut Vec<serde_json::Value>),
+    filter_declarations: impl FnMut(&mut Vec<serde_json::Value>),
 ) -> Result<Option<serde_json::Value>, String> {
     gemini_provider_core_validate_request_tools(chat)?;
+    gemini_function_tools_from_validated_chat(chat, model, filter_declarations)
+}
+
+pub use self::gemini_provider_core_function_tools_from_chat as gemini_provider_core_function_tools_from_chat_checked;
+
+fn gemini_function_tools_from_validated_chat(
+    chat: &serde_json::Value,
+    model: &str,
+    mut filter_declarations: impl FnMut(&mut Vec<serde_json::Value>),
+) -> Result<Option<serde_json::Value>, String> {
     let Some(tools) = chat.get("tools").and_then(serde_json::Value::as_array) else {
         return Ok(None);
     };
@@ -52,14 +62,6 @@ pub fn gemini_provider_core_function_tools_from_chat(
     }))
 }
 
-pub fn gemini_provider_core_function_tools_from_chat_checked(
-    chat: &serde_json::Value,
-    model: &str,
-    filter_declarations: impl FnMut(&mut Vec<serde_json::Value>),
-) -> Result<Option<serde_json::Value>, String> {
-    gemini_provider_core_function_tools_from_chat(chat, model, filter_declarations)
-}
-
 pub fn gemini_provider_core_tools_from_requests(
     original: &serde_json::Value,
     chat: &serde_json::Value,
@@ -74,21 +76,14 @@ pub fn gemini_provider_core_tools_from_requests(
         .map(|tools| gemini_builtin_tools_from_request(tools))
         .unwrap_or_default();
     if let Some(serde_json::Value::Array(function_tools)) =
-        gemini_provider_core_function_tools_from_chat(chat, model, filter_declarations)?
+        gemini_function_tools_from_validated_chat(chat, model, filter_declarations)?
     {
         tools.extend(function_tools);
     }
     Ok((!tools.is_empty()).then_some(serde_json::Value::Array(tools)))
 }
 
-pub fn gemini_provider_core_tools_from_requests_checked(
-    original: &serde_json::Value,
-    chat: &serde_json::Value,
-    model: &str,
-    filter_declarations: impl FnMut(&mut Vec<serde_json::Value>),
-) -> Result<Option<serde_json::Value>, String> {
-    gemini_provider_core_tools_from_requests(original, chat, model, filter_declarations)
-}
+pub use self::gemini_provider_core_tools_from_requests as gemini_provider_core_tools_from_requests_checked;
 
 pub fn gemini_provider_core_validate_request_tools(
     value: &serde_json::Value,

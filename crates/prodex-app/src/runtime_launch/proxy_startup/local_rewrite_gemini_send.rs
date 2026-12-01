@@ -73,10 +73,9 @@ use prodex_provider_core::{
     gemini_provider_core_body_has_terminal_quota as runtime_gemini_body_has_terminal_quota,
     gemini_provider_core_inline_retry_threshold_ms as runtime_gemini_inline_retry_threshold_ms,
     gemini_provider_core_invalid_stream_retry_delay_ms as runtime_gemini_invalid_stream_retry_delay_ms,
-    gemini_provider_core_request_body,
     gemini_provider_core_retry_delay_ms as runtime_gemini_retry_delay_ms,
     gemini_provider_core_should_inline_rate_limit_retry as runtime_gemini_should_inline_rate_limit_retry,
-    gemini_provider_core_simple_request, gemini_provider_core_unsupported_tool_fallback_body,
+    gemini_provider_core_unsupported_tool_fallback_body,
 };
 use prodex_provider_spi::{ProviderRetryCause, ProviderStreamMode};
 use redaction::redaction_redact_secret_like_text;
@@ -98,7 +97,7 @@ struct RuntimeGeminiAttemptContext<'a> {
     requested_model: &'a str,
     endpoint: ProviderEndpoint,
     responses_route: bool,
-    application_streaming: bool,
+    stream_mode: ProviderStreamMode,
     thinking_budget_tokens: Option<u64>,
     attempt_index: usize,
     attempt_count: usize,
@@ -154,7 +153,6 @@ pub(in super::super) fn send_runtime_gemini_upstream_request(
         });
     }
     let responses_route = endpoint == ProviderEndpoint::Responses;
-    let application_streaming = stream_mode == ProviderStreamMode::Streaming;
     if let Some(result) = runtime_gemini_responses_route_result(
         request_id,
         request,
@@ -228,7 +226,7 @@ pub(in super::super) fn send_runtime_gemini_upstream_request(
             requested_model: &requested_model,
             endpoint,
             responses_route,
-            application_streaming,
+            stream_mode,
             thinking_budget_tokens,
             attempt_index,
             attempt_count,
@@ -387,28 +385,27 @@ fn runtime_gemini_translate_attempt(
     selected: &RuntimeGeminiSelectedAuth,
     model: &str,
 ) -> Result<RuntimeGeminiTranslatedRequest> {
-    let conformance = context.responses_route.then(|| {
-        runtime_provider_request_conformance_result(
+    let mut translated = if context.responses_route {
+        let conformance = runtime_provider_request_conformance_result(
             RuntimeProviderBridgeKind::Gemini,
             context.request,
             model_body,
-        )
-    });
-    if let Some(Some(result)) = conformance.as_ref() {
-        runtime_provider_log_request_conformance(
-            &context.shared.runtime_shared,
-            context.request_id,
-            RuntimeProviderBridgeKind::Gemini,
-            result,
         );
-    }
-    let mut translated = if context.responses_route {
+        if let Some(result) = conformance.as_ref() {
+            runtime_provider_log_request_conformance(
+                &context.shared.runtime_shared,
+                context.request_id,
+                RuntimeProviderBridgeKind::Gemini,
+                result,
+            );
+        }
         runtime_gemini_generate_request_body(
             model_body,
             context.conversations,
-            matches!(selected.auth, RuntimeGeminiAuth::OAuth { .. }),
+            context.stream_mode,
             runtime_gemini_project_id(&selected.auth),
             context.thinking_budget_tokens,
+            conformance,
         )?
     } else {
         RuntimeGeminiTranslatedRequest {
@@ -418,18 +415,6 @@ fn runtime_gemini_translate_attempt(
             stream: false,
         }
     };
-    if context.responses_route {
-        translated.stream = context.application_streaming;
-    }
-    if context.responses_route
-        && gemini_provider_core_simple_request(model_body)
-        && let Some(body) = conformance
-            .as_ref()
-            .and_then(|result| result.as_ref())
-            .and_then(|result| gemini_provider_core_request_body(result, &translated.body))
-    {
-        translated.body = body;
-    }
     harden_thoughts(
         context.shared,
         context.request_id,

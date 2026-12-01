@@ -37,10 +37,9 @@ pub(super) fn gemini_transform_request(input: ProviderTransformInput) -> Provide
     };
     let obj = value.as_object().expect("validated Gemini request object");
 
-    let validation = match gemini_validate_request_mojo(&input, obj) {
-        Ok(plan) => plan,
-        Err(issue) => return gemini_issue_result(input.endpoint, issue),
-    };
+    if let Err(issue) = gemini_validate_request_mojo(&input, obj) {
+        return gemini_issue_result(input.endpoint, issue);
+    }
 
     let (system_instruction, contents) = match gemini_request_contents(&value) {
         Ok(contents) => contents,
@@ -52,13 +51,8 @@ pub(super) fn gemini_transform_request(input: ProviderTransformInput) -> Provide
         .unwrap_or("gemini-2.5-pro")
         .to_string();
 
-    let body = match gemini_build_body_mojo(
-        &value,
-        &model,
-        system_instruction.as_ref(),
-        &contents,
-        &validation,
-    ) {
+    let body = match gemini_build_body_mojo(&value, &model, system_instruction.as_ref(), &contents)
+    {
         Ok(body) => body,
         Err(issue) => return gemini_issue_result(input.endpoint, issue),
     };
@@ -134,7 +128,7 @@ fn gemini_unsupported(
 fn gemini_validate_request_mojo(
     input: &ProviderTransformInput,
     obj: &serde_json::Map<String, Value>,
-) -> Result<crate::gemini_bridge::GeminiTranslatorValidationPlan, GeminiTransformIssue> {
+) -> Result<(), GeminiTransformIssue> {
     let plan = crate::gemini_bridge::gemini_bridge_validate_translator(&input.body)
         .map_err(GeminiTransformIssue::Rejected)?;
     if plan.tag == 1 {
@@ -142,7 +136,7 @@ fn gemini_validate_request_mojo(
             "Gemini translator does not support local media path inputs".to_string(),
         ));
     }
-    if let Some(reason) = plan.reason.clone() {
+    if let Some(reason) = plan.reason {
         return Err(GeminiTransformIssue::Rejected(reason));
     }
     if plan.tag == 16
@@ -150,7 +144,7 @@ fn gemini_validate_request_mojo(
     {
         gemini_validate_openai_tools(tools).map_err(GeminiTransformIssue::Rejected)?;
     }
-    Ok(plan)
+    Ok(())
 }
 
 fn gemini_request_contents(
@@ -165,7 +159,6 @@ fn gemini_build_body_mojo(
     model: &str,
     system_instruction: Option<&Value>,
     contents: &[Value],
-    _plan: &crate::gemini_bridge::GeminiTranslatorValidationPlan,
 ) -> Result<Vec<u8>, GeminiTransformIssue> {
     let function_tools =
         crate::chat_tools_bridge::provider_core_chat_tools_from_responses_request(value)

@@ -1,19 +1,13 @@
 //! Rust-side views for the reachable Gemini request Mojo kernels.
 
-use prodex_mojo_core::MojoError;
 use serde_json::Value;
 
 use prodex_mojo_core::provider_constraints::{
-    GeminiBridgeRequestKernelInput, GeminiBridgeRequestOperation,
+    GeminiBridgeRequestKernelInput, GeminiBridgeRequestOperation, gemini_bridge_request_kernel,
 };
-fn gemini_bridge_request_bytes(
-    input: GeminiBridgeRequestKernelInput<'_>,
-) -> Result<Vec<u8>, MojoError> {
-    prodex_mojo_core::provider_constraints::gemini_bridge_request_kernel(input)
-}
 
 fn gemini_bridge_request_value(input: GeminiBridgeRequestKernelInput<'_>) -> Result<Value, String> {
-    let body = gemini_bridge_request_bytes(input)
+    let body = gemini_bridge_request_kernel(input)
         .map_err(|error| format!("Mojo Gemini bridge request kernel failed: {error:?}"))?;
     serde_json::from_slice(&body).map_err(|error| {
         format!("Mojo Gemini bridge request kernel returned invalid JSON: {error}")
@@ -113,7 +107,7 @@ pub(crate) fn gemini_bridge_raw_translator_request(
         .transpose()?;
     let model = serde_json::to_vec(model)
         .map_err(|error| format!("failed to serialize Gemini model: {error}"))?;
-    gemini_bridge_request_bytes(GeminiBridgeRequestKernelInput {
+    gemini_bridge_request_kernel(GeminiBridgeRequestKernelInput {
         operation: GeminiBridgeRequestOperation::RawTranslatorRequest,
         primary: Some(&original),
         secondary: system_instruction.as_deref(),
@@ -127,7 +121,7 @@ pub(crate) fn gemini_bridge_raw_translator_request(
 }
 
 pub(super) fn gemini_bridge_request_simple(body: &[u8]) -> bool {
-    let Ok(body) = gemini_bridge_request_bytes(GeminiBridgeRequestKernelInput {
+    let Ok(body) = gemini_bridge_request_kernel(GeminiBridgeRequestKernelInput {
         operation: GeminiBridgeRequestOperation::SimpleRequest,
         primary: Some(body),
         ..GeminiBridgeRequestKernelInput::new(GeminiBridgeRequestOperation::SimpleRequest)
@@ -143,7 +137,7 @@ pub(super) fn gemini_bridge_request_simple(body: &[u8]) -> bool {
 pub(super) fn gemini_bridge_request_candidate_count(value: &Value) -> Result<(), String> {
     let input = serde_json::to_vec(value)
         .map_err(|error| format!("failed to serialize Gemini candidate-count input: {error}"))?;
-    let body = gemini_bridge_request_bytes(GeminiBridgeRequestKernelInput {
+    let body = gemini_bridge_request_kernel(GeminiBridgeRequestKernelInput {
         operation: GeminiBridgeRequestOperation::ValidateCandidateCount,
         primary: Some(&input),
         ..GeminiBridgeRequestKernelInput::new(GeminiBridgeRequestOperation::ValidateCandidateCount)
@@ -272,7 +266,7 @@ pub(super) fn gemini_bridge_request_native_project(
 ) -> Result<Vec<u8>, String> {
     let project = serde_json::to_vec(project_id)
         .map_err(|error| format!("failed to serialize Gemini project: {error}"))?;
-    gemini_bridge_request_bytes(GeminiBridgeRequestKernelInput {
+    gemini_bridge_request_kernel(GeminiBridgeRequestKernelInput {
         operation: GeminiBridgeRequestOperation::NativeProject,
         primary: Some(body),
         secondary: Some(&project),
@@ -282,7 +276,7 @@ pub(super) fn gemini_bridge_request_native_project(
 }
 
 pub(super) fn gemini_bridge_request_without_tool(body: &[u8], tool_name: &str) -> Option<Vec<u8>> {
-    let result = gemini_bridge_request_bytes(GeminiBridgeRequestKernelInput {
+    let result = gemini_bridge_request_kernel(GeminiBridgeRequestKernelInput {
         operation: GeminiBridgeRequestOperation::RequestBodyWithoutTool,
         primary: Some(body),
         secondary: Some(tool_name.as_bytes()),

@@ -20,7 +20,7 @@ use self::stream_driver::{
 };
 
 use self::request_validation::runtime_kiro_request_body_for_endpoint;
-use super::chat_compatible_request::runtime_provider_chat_compatible_request_body;
+use super::chat_compatible_request::runtime_provider_chat_compatible_request;
 use super::deepseek_rewrite::{
     RuntimeDeepSeekConversationStore, RuntimeDeepSeekRewriteOptions, RuntimeDeepSeekWebSearchMode,
     runtime_deepseek_store_conversation,
@@ -78,7 +78,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, SyncSender};
 use std::time::Duration;
-use tokio::runtime::Runtime as TokioRuntime;
 
 fn runtime_kiro_rewrite_options() -> RuntimeDeepSeekRewriteOptions {
     RuntimeDeepSeekRewriteOptions {
@@ -178,22 +177,28 @@ pub(super) fn send_runtime_kiro_upstream_request(
         return Ok(runtime_kiro_unsupported_route_result(path));
     }
     let conversations = shared.deepseek_conversations_for_request(request);
-    let body = match runtime_kiro_request_body(endpoint, body) {
+    let body = match runtime_kiro_request_body_for_endpoint(endpoint, body) {
         Ok(body) => body,
-        Err(response) => return Ok(*response),
+        Err(parts) => {
+            return Ok(RuntimeLocalRewriteUpstreamResult {
+                response: RuntimeLocalRewriteUpstreamResponse::Buffered(parts),
+                gemini_context: None,
+                copilot_context: None,
+            });
+        }
     };
     let value: Value =
         serde_json::from_slice(&body).context("failed to parse Codex Responses request JSON")?;
-    let translated = runtime_provider_chat_compatible_request_body(
-        &body,
+    let (_, pending) = runtime_provider_chat_compatible_request(
+        &value,
         &conversations,
         RuntimeProviderBridgeKind::Kiro,
         "",
         false,
         runtime_kiro_rewrite_options(),
     )?;
-    let prompt = runtime_kiro_prompt_from_messages(&translated.messages);
-    let prompt_messages = translated.messages;
+    let prompt = runtime_kiro_prompt_from_messages(&pending.messages);
+    let prompt_messages = pending.messages;
     let (requested_model, requested_effort) = runtime_kiro_requested_options(&value);
     let context = RuntimeKiroRequestContext {
         request_id,
@@ -227,19 +232,6 @@ fn runtime_kiro_unsupported_route_result(path: &str) -> RuntimeLocalRewriteUpstr
         gemini_context: None,
         copilot_context: None,
     }
-}
-
-fn runtime_kiro_request_body(
-    endpoint: ProviderEndpoint,
-    body: Vec<u8>,
-) -> std::result::Result<Vec<u8>, Box<RuntimeLocalRewriteUpstreamResult>> {
-    runtime_kiro_request_body_for_endpoint(endpoint, body).map_err(|parts| {
-        Box::new(RuntimeLocalRewriteUpstreamResult {
-            response: RuntimeLocalRewriteUpstreamResponse::Buffered(parts),
-            gemini_context: None,
-            copilot_context: None,
-        })
-    })
 }
 
 fn runtime_kiro_requested_options(value: &Value) -> (Option<String>, Option<String>) {
@@ -417,10 +409,9 @@ fn runtime_kiro_buffered_upstream_result(
 pub(super) fn runtime_kiro_compact_response_parts(
     request_id: u64,
     body: &[u8],
-    async_runtime: &Arc<TokioRuntime>,
     auth: &RuntimeKiroProfileAuth,
 ) -> RuntimeHeapTrimmedBufferedResponseParts {
-    match runtime_kiro_semantic_compact_summary(request_id, body, async_runtime, auth) {
+    match runtime_kiro_semantic_compact_summary(request_id, body, auth) {
         Ok(summary) => runtime_compact_response_parts(&summary, "kiro", "semantic", None),
         Err(error) => runtime_local_compact_response_parts_with_reason(
             body,
@@ -433,7 +424,6 @@ pub(super) fn runtime_kiro_compact_response_parts(
 fn runtime_kiro_semantic_compact_summary(
     request_id: u64,
     body: &[u8],
-    _async_runtime: &Arc<TokioRuntime>,
     auth: &RuntimeKiroProfileAuth,
 ) -> Result<String> {
     let rewritten = prodex_provider_core::kiro_provider_core_semantic_compact_request_body(body)
@@ -441,15 +431,15 @@ fn runtime_kiro_semantic_compact_summary(
     let value: Value = serde_json::from_slice(&rewritten)
         .context("failed to parse rewritten Kiro compact request JSON")?;
 
-    let translated = runtime_provider_chat_compatible_request_body(
-        &rewritten,
+    let (_, pending) = runtime_provider_chat_compatible_request(
+        &value,
         &RuntimeDeepSeekConversationStore::default(),
         RuntimeProviderBridgeKind::Kiro,
         "",
         false,
         runtime_kiro_rewrite_options(),
     )?;
-    let prompt = runtime_kiro_prompt_from_messages(&translated.messages);
+    let prompt = runtime_kiro_prompt_from_messages(&pending.messages);
     let (data_dir, secret) = prepare_kiro_cli_data_dir(&auth.codex_home)?;
     (|| {
         let mut extra_env = crate::kiro_cli_data_dir_env(&data_dir);
@@ -494,13 +484,6 @@ fn runtime_kiro_semantic_compact_summary(
     })()
 }
 
-fn schedule_runtime_kiro_blocking_work(
-    async_runtime: &Arc<TokioRuntime>,
-    work: impl FnOnce() + Send + 'static,
-) {
-    drop(async_runtime.spawn_blocking(work));
-}
-
 fn runtime_kiro_streaming_reader(
     context: RuntimeKiroRequestContext<'_>,
 ) -> Result<RuntimeKiroStreamingReader> {
@@ -533,7 +516,6 @@ fn runtime_kiro_streaming_reader(
         .clone()
         .unwrap_or_else(|| PathBuf::from(default_command));
     let profile_name = auth.profile_name.clone();
-    let async_runtime = shared.runtime_shared.async_runtime.clone();
     let idle_timeout = Duration::from_millis(
         shared
             .runtime_shared
@@ -545,7 +527,7 @@ fn runtime_kiro_streaming_reader(
     let cancelled = Arc::new(AtomicBool::new(false));
     let error_sender = sender.clone();
     let worker_cancelled = Arc::clone(&cancelled);
-    schedule_runtime_kiro_blocking_work(&async_runtime, move || {
+    drop(shared.runtime_shared.async_runtime.spawn_blocking(move || {
         let result = runtime_kiro_streaming_worker(
             sender,
             RuntimeKiroStreamingWorkerContext {
@@ -569,7 +551,7 @@ fn runtime_kiro_streaming_reader(
                 err.to_string(),
             )));
         }
-    });
+    }));
     Ok(RuntimeKiroStreamingReader {
         receiver,
         pending: Cursor::new(Vec::new()),
