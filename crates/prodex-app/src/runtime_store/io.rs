@@ -61,7 +61,16 @@ pub(crate) fn try_acquire_runtime_owner_lock(paths: &AppPaths) -> Result<Option<
         .with_context(|| format!("failed to open {}", lock_path.display()))?;
     match file.try_lock_exclusive() {
         Ok(()) => Ok(Some(StateFileLock { file })),
-        Err(err) if err.kind() == io::ErrorKind::WouldBlock => Ok(None),
+        // fs2 exposes the native contention code, including Windows ERROR_LOCK_VIOLATION.
+        Err(err)
+            if err.kind() == io::ErrorKind::WouldBlock
+                || err
+                    .raw_os_error()
+                    .zip(fs2::lock_contended_error().raw_os_error())
+                    .is_some_and(|(actual, expected)| actual == expected) =>
+        {
+            Ok(None)
+        }
         Err(err) => Err(err).with_context(|| format!("failed to lock {}", lock_path.display())),
     }
 }
