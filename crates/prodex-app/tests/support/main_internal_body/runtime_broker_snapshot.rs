@@ -5,6 +5,8 @@ fn runtime_proxy_broker_live_log_snapshot_is_authenticated_and_bounded() {
     let _runtime_lock = acquire_test_runtime_lock();
     let backend = RuntimeProxyBackend::start();
     let temp_dir = TestDir::isolated();
+    let log_dir = temp_dir.path.join("logs");
+    let _logs = TestEnvVarGuard::set("PRODEX_RUNTIME_LOG_DIR", &log_dir.to_string_lossy());
     let main_home = temp_dir.path.join("homes/main");
     write_auth_json(&main_home.join("auth.json"), "main-account");
     let state = AppState {
@@ -31,6 +33,7 @@ fn runtime_proxy_broker_live_log_snapshot_is_authenticated_and_bounded() {
     };
     let proxy = start_runtime_rotation_proxy(&paths, &state, "main", backend.base_url(), false)
         .expect("runtime proxy should start");
+    assert_eq!(proxy.log_path.parent(), Some(log_dir.as_path()));
     register_runtime_broker_metadata(
         &proxy.log_path,
         RuntimeBrokerMetadata {

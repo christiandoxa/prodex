@@ -125,6 +125,7 @@ try {
     ALL_PROXY: proxyUrl, all_proxy: proxyUrl, NO_PROXY: "", no_proxy: "",
     SSL_CERT_FILE: join(temp, "ca.pem"), CARGO_NET_OFFLINE: "true",
     PRODEX_MOJO_REQUIRED: "1", PRODEX_MOJO_VERSION: "1.2.0",
+    PRODEX_RUNTIME_LOG_DIR: join(temp, "logs"),
   };
   const child = spawn("cargo", ["test", "--locked", "-q", "-p", "prodex-app", "--lib",
     "runtime_proxy_guardian_tls_parent_pin_end_to_end", "--", "--ignored", "--test-threads=1"],
