@@ -194,6 +194,11 @@
         ".js"
       ]
     },
+    "gatewaySdk": {
+      "prefixes": [
+        "npm/prodex-gateway-sdk/"
+      ]
+    },
     "rootRust": {
       "exact": [
         "Cargo.toml",

@@ -218,6 +218,18 @@ test("changed-tests uses canonical manifest groups for focused checks", async ()
   ]);
 });
 
+test("changed-tests runs the gateway SDK suite once for SDK changes", async () => {
+  const steps = await buildSteps([
+    "npm/prodex-gateway-sdk/index.mjs",
+    "npm/prodex-gateway-sdk/test/gateway-client.test.mjs",
+  ]);
+  assert.deepEqual(steps.filter(({ label }) => label === "gateway-sdk-tests"), [{
+    label: "gateway-sdk-tests",
+    command: "node",
+    args: ["--test", "npm/prodex-gateway-sdk/test"],
+  }]);
+});
+
 test("changed-tests runs focused prodex-app tests for CLI and runtime proxy paths", async () => {
   const cliSteps = await buildSteps(["crates/prodex-app/src/app_commands/selection.rs"]);
   assertSerialAppTestStep(

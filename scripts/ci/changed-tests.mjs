@@ -456,6 +456,14 @@ export async function buildSteps(paths) {
       await addNodeCheckStep(steps, filePath);
     }
 
+    if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.gatewaySdk)) {
+      addStep(steps, {
+        label: "gateway-sdk-tests",
+        command: "node",
+        args: ["--test", "npm/prodex-gateway-sdk/test"],
+      });
+    }
+
     if (pathMatchesGroup(filePath, PATH_GROUP_NAMES.sizeGuardRelevant)) {
       addStep(steps, {
         label: "size-guard",
