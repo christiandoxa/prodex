@@ -4,7 +4,7 @@ use super::{
     GeminiProviderCoreStreamToolCall, RuntimeGeminiSseState,
     gemini_provider_core_stream_chat_assistant_message, gemini_provider_core_stream_output_items,
     gemini_provider_core_stream_tool_call, gemini_provider_core_stream_tool_call_ids,
-    runtime_deepseek_store_conversation, runtime_gemini_blocked_tool_call_message_with_config,
+    runtime_deepseek_store_conversation,
 };
 
 impl RuntimeGeminiSseState {
@@ -57,13 +57,7 @@ impl RuntimeGeminiSseState {
             &self.media_content_items,
             self.citation_text.as_deref(),
             &tool_calls,
-            |name, args| {
-                runtime_gemini_blocked_tool_call_message_with_config(
-                    name,
-                    args,
-                    &self.gemini_config,
-                )
-            },
+            |_, _| None,
         )
     }
 

@@ -1,9 +1,6 @@
 use super::super::super::deepseek_rewrite::RuntimeDeepSeekConversationStore;
 use super::super::super::gemini_rewrite::RuntimeGeminiTranslatedRequest;
-use super::super::super::gemini_sse::{
-    RuntimeGeminiGenerateSseReader, RuntimeGeminiSseReaderConfig,
-    runtime_gemini_forced_command_output,
-};
+use super::super::super::gemini_sse::runtime_gemini_generate_sse_reader;
 use super::super::super::local_rewrite::{
     RuntimeLocalRewriteProviderOptions, RuntimeLocalRewriteProxyShared,
     RuntimeLocalRewriteUpstreamResponse, RuntimeLocalRewriteUpstreamResult,
@@ -20,6 +17,7 @@ use crate::{RuntimeHeapTrimmedBufferedResponseParts, runtime_proxy_log};
 use anyhow::{Context, Result};
 use prodex_provider_core::{
     RuntimeProviderBindingIdentity, gemini_provider_core_exact_output_sse_stream,
+    gemini_provider_core_forced_command_output,
 };
 use runtime_proxy_crate::{runtime_proxy_log_field, runtime_proxy_structured_log_message};
 use std::io::Read;
@@ -36,7 +34,7 @@ pub(super) fn runtime_gemini_exact_output_short_circuit(
     if !translated.stream {
         return Ok(None);
     }
-    let Some(output) = runtime_gemini_forced_command_output(&translated.messages) else {
+    let Some(output) = gemini_provider_core_forced_command_output(&translated.messages) else {
         return Ok(None);
     };
     let binding_recorder = shared
@@ -45,16 +43,12 @@ pub(super) fn runtime_gemini_exact_output_short_circuit(
         .map(|pool| runtime_gemini_binding_recorder(pool, selected.profile_name.clone(), None));
     let fake_stream =
         gemini_provider_core_exact_output_sse_stream(request_id, &translated.model, &output);
-    let mut reader = RuntimeGeminiGenerateSseReader::new_with_config(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(fake_stream.into_bytes()),
-        request_id,
         translated.messages.clone(),
         conversations.clone(),
         binding_recorder,
-        RuntimeGeminiSseReaderConfig {
-            observer: None,
-            gemini: shared.runtime_shared.runtime_config.gemini.clone(),
-        },
+        None,
     );
     let mut body = String::new();
     reader

@@ -2,7 +2,6 @@ use super::super::super::provider_bridge::{
     RuntimeProviderBridgeKind, runtime_provider_stream_function_call_arguments_delta_event,
 };
 use super::RuntimeGeminiSseState;
-use super::runtime_gemini_blocked_tool_call_message_with_config;
 use prodex_domain::CallId;
 use prodex_mojo_core::provider_constraints::{
     GeminiToolCallIndexBinding, GeminiToolCallIndexRecord, gemini_sse_pending_tool_positions,
@@ -19,7 +18,6 @@ use prodex_provider_core::{
     gemini_provider_core_stream_function_call_delta,
     gemini_provider_core_stream_should_emit_function_call_arguments_delta,
     gemini_provider_core_stream_tool_call, gemini_provider_core_stream_tool_call_added_item,
-    gemini_provider_core_stream_tool_call_arguments_value,
 };
 
 #[derive(Debug)]
@@ -193,44 +191,22 @@ impl RuntimeGeminiSseState {
                 );
                 let call_id = stream_tool_call.call_id;
                 let name = stream_tool_call.name;
-                let raw_arguments_value = gemini_provider_core_stream_tool_call_arguments_value(
-                    &stream_tool_call.arguments,
-                );
-                if let Some(blocked) = runtime_gemini_blocked_tool_call_message_with_config(
-                    &name,
-                    &raw_arguments_value,
-                    &self.gemini_config,
-                ) {
-                    return Some((
-                        call_id,
-                        name,
-                        blocked,
-                        stream_tool_call.thought_signature,
-                        true,
-                    ));
-                }
                 let arguments = gemini_provider_core_stream_completed_tool_call_arguments(
                     &name,
                     &stream_tool_call.arguments,
                 );
                 tool_call.arguments = arguments.clone();
-                Some((
-                    call_id,
-                    name,
-                    arguments,
-                    stream_tool_call.thought_signature,
-                    false,
-                ))
+                Some((call_id, name, arguments, stream_tool_call.thought_signature))
             })
             .collect::<Vec<_>>();
         let mut events = Vec::new();
-        for (call_id, name, arguments, thought_signature, blocked) in pending {
+        for (call_id, name, arguments, thought_signature) in pending {
             let item = gemini_provider_core_stream_completed_tool_call_item(
                 &call_id,
                 &name,
                 &arguments,
                 thought_signature.as_deref(),
-                blocked,
+                false,
             );
             let sequence_number = self.next_sequence_number();
             events.push(self.event(

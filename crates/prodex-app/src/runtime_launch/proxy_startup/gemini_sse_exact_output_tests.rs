@@ -1,4 +1,4 @@
-use super::{RuntimeDeepSeekConversationStore, RuntimeGeminiGenerateSseReader};
+use super::{RuntimeDeepSeekConversationStore, runtime_gemini_generate_sse_reader};
 use std::io::Read;
 
 fn conversation_store() -> RuntimeDeepSeekConversationStore {
@@ -21,11 +21,11 @@ fn gemini_sse_reader_forces_command_output_only_final_text() {
             "content": "Chunk ID: test\nOutput:\nforced-ok\n"
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        10,
         conversation_messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -55,11 +55,11 @@ fn gemini_sse_reader_forces_command_output_before_patch_diff_suffix() {
             "content": "Chunk ID: test\nOutput:\nmarker-ok\n\ndiff --git a/file b/file\nnew file mode 100644\n"
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        12,
         conversation_messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -92,11 +92,11 @@ fn gemini_sse_reader_only_uses_latest_user_exact_output_contract() {
             "content": "Explain what the earlier command did."
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        13,
         conversation_messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -126,11 +126,11 @@ fn gemini_sse_reader_only_uses_latest_tool_for_exact_output() {
             "content": "Exit code: 0\nOutput:\nSuccess. Updated the following files:\nA file.txt\n"
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        14,
         conversation_messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -157,11 +157,11 @@ fn gemini_sse_reader_uses_structured_latest_tool_output_for_exact_output() {
             "content": [{"type": "output_text", "text": "structured-ok"}]
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        15,
         conversation_messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -197,11 +197,11 @@ fn gemini_sse_reader_does_not_force_exploratory_output_before_required_command()
             "content": "Chunk ID: owner\nOutput:\ndemo-optimizer is owned by ./demo-optimizer/install.sh\n"
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        151,
         conversation_messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -238,11 +238,11 @@ fn gemini_sse_reader_drops_command_output_only_text_before_required_tool_call() 
             "content": "Chunk ID: owner\nOutput:\ndemo-optimizer is owned by ./demo-optimizer/install.sh\n"
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        154,
         conversation_messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -279,11 +279,11 @@ fn gemini_sse_reader_forces_required_command_output_after_matching_command() {
             "content": "Chunk ID: version\nOutput:\nPRODEX_GEMINI_LIVE_OK\n"
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        152,
         conversation_messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -319,11 +319,11 @@ fn gemini_sse_reader_forces_then_run_cat_output_after_matching_command() {
             "content": "Chunk ID: cat\nOutput:\nPRODEX_GEMINI_LIVE_OK\n"
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        153,
         conversation_messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -360,11 +360,11 @@ fn gemini_sse_reader_forces_verification_command_output_by_shared_marker() {
             "content": "Chunk ID: node\nOutput:\nPRODEX_GEMINI_LIVE_OK_123\n"
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        155,
         conversation_messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -390,11 +390,11 @@ fn gemini_sse_reader_forces_verification_output_when_command_metadata_is_compact
             "content": "Chunk ID: node\nOutput:\nPRODEX_GEMINI_LIVE_OK_456\n"
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        156,
         conversation_messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();

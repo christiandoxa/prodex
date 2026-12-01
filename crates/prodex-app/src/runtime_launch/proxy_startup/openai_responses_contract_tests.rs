@@ -1,7 +1,7 @@
 use super::chat_compatible_rewrite::{
     RuntimeChatCompatibleConversationStore, RuntimeChatCompatibleSseReader,
 };
-use super::gemini_sse::RuntimeGeminiGenerateSseReader;
+use super::gemini_sse::runtime_gemini_generate_sse_reader;
 use super::local_rewrite_copilot::{
     RuntimeCopilotBindingRecorder, RuntimeCopilotResponsesSseBindingReader,
 };
@@ -113,11 +113,11 @@ fn gemini_adapter_streams_openai_responses_events() {
         "data: {\"responseId\":\"resp_1\",\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"shell\",\"args\":{\"cmd\":\"ls\"}}}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        32,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();

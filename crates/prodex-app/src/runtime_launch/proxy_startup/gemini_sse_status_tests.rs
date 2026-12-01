@@ -1,5 +1,6 @@
 use super::{
-    RuntimeDeepSeekConversationStore, RuntimeGeminiBindingRecorder, RuntimeGeminiGenerateSseReader,
+    RuntimeDeepSeekConversationStore, RuntimeGeminiBindingRecorder,
+    runtime_gemini_generate_sse_reader,
 };
 use std::io::{self, Read};
 
@@ -10,11 +11,11 @@ fn conversation_store() -> RuntimeDeepSeekConversationStore {
 #[test]
 fn gemini_sse_reader_maps_embedded_error_to_failed_event() {
     let stream = "data: {\"error\":{\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\",\"message\":\"quota busy\"}}\n\n";
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -28,11 +29,11 @@ fn gemini_sse_reader_maps_embedded_error_to_failed_event() {
 #[test]
 fn gemini_sse_reader_maps_prompt_feedback_block_to_failed_event() {
     let stream = "data: {\"responseId\":\"resp_blocked\",\"modelVersion\":\"gemini-2.5-pro\",\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}\n\n";
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -50,11 +51,11 @@ fn gemini_sse_reader_maps_empty_stop_to_failed_event() {
         "data: {\"responseId\":\"resp_empty\",\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{\"content\":{\"parts\":[]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -73,11 +74,11 @@ fn gemini_sse_reader_maps_malformed_finish_to_failed_event() {
         "data: {\"responseId\":\"resp_malformed\",\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{\"content\":{\"parts\":[]},\"finishReason\":\"MALFORMED_FUNCTION_CALL\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -94,11 +95,11 @@ fn gemini_sse_reader_completes_reasoning_only_stop() {
         "data: {\"responseId\":\"resp_reasoning_only\",\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"internal summary\",\"thought\":true}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -115,11 +116,11 @@ fn gemini_sse_reader_maps_max_tokens_to_incomplete_event() {
         "data: {\"responseId\":\"resp_truncated\",\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}]},\"finishReason\":\"MAX_TOKENS\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -155,7 +156,7 @@ impl Read for ErrorAfterDataReader {
 
 #[test]
 fn gemini_sse_reader_maps_upstream_decode_error_to_failed_event() {
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         ErrorAfterDataReader {
             data: std::io::Cursor::new(
                 b"data: {\"responseId\":\"resp_1\",\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]}}]}\n\n"
@@ -163,10 +164,10 @@ fn gemini_sse_reader_maps_upstream_decode_error_to_failed_event() {
             ),
             errored: false,
         },
-        9,
         Vec::new(),
         conversation_store(),
         None::<RuntimeGeminiBindingRecorder>,
+        None,
     );
     let mut output = String::new();
     reader.read_to_string(&mut output).unwrap();

@@ -1,7 +1,7 @@
 use super::super::gemini_rewrite::{
     RuntimeGeminiBufferedResponseContext, runtime_gemini_generate_buffered_response_parts,
 };
-use super::super::gemini_sse::{RuntimeGeminiGenerateSseReader, RuntimeGeminiSseReaderConfig};
+use super::super::gemini_sse::runtime_gemini_generate_sse_reader;
 use super::super::local_rewrite::{RUNTIME_LOCAL_REWRITE_PROFILE, RuntimeLocalRewriteProxyShared};
 use super::super::local_rewrite_copilot::{
     RuntimeCopilotBindingRecorder, runtime_copilot_remember_bindings_from_responses_body,
@@ -94,16 +94,12 @@ pub(super) fn respond_runtime_gemini_rewrite(
                 );
             })
         };
-        let body: Box<dyn Read + Send> = Box::new(RuntimeGeminiGenerateSseReader::new_with_config(
+        let body: Box<dyn Read + Send> = Box::new(runtime_gemini_generate_sse_reader(
             response,
-            request_id,
             conversation_messages,
             conversations.clone(),
             binding_recorder,
-            RuntimeGeminiSseReaderConfig {
-                observer: Some(observer),
-                gemini: shared.runtime_shared.runtime_config.gemini.clone(),
-            },
+            Some(observer),
         ));
         let streaming = RuntimeStreamingResponse {
             status,

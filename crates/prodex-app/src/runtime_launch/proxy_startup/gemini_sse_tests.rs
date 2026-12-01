@@ -1,6 +1,6 @@
 use super::{
-    RuntimeDeepSeekConversationStore, RuntimeGeminiBindingRecorder, RuntimeGeminiGenerateSseReader,
-    RuntimeGeminiSseReaderConfig,
+    RuntimeDeepSeekConversationStore, RuntimeGeminiBindingRecorder,
+    runtime_gemini_generate_sse_reader,
 };
 use std::collections::BTreeSet;
 use std::io::Read;
@@ -28,11 +28,11 @@ fn gemini_sse_reader_maps_text_and_function_call_to_responses_events() {
         "data: {\"responseId\":\"resp_1\",\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"shell\",\"args\":{\"cmd\":\"ls\"}}}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -69,11 +69,11 @@ fn gemini_sse_reader_maps_text_and_function_call_to_responses_events() {
 #[test]
 fn gemini_sse_reader_rejects_premature_eof() {
     let stream = "data: {\"responseId\":\"resp_eof\",\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}]}}]}\n\n";
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -89,17 +89,12 @@ fn evaluated_gemini_sse_restores_native_shell_alias_in_every_tool_call_event() {
         "data: {\"responseId\":\"resp_alias\",\"modelVersion\":\"gemini-3.1-pro-preview\",\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"run_shell_command\",\"args\":{\"cmd\":\"pwd\"}}}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let config = crate::RuntimeConfig::compatibility_current();
-    let mut reader = RuntimeGeminiGenerateSseReader::new_with_config(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        10,
         Vec::new(),
         conversation_store(),
         None,
-        RuntimeGeminiSseReaderConfig {
-            observer: None,
-            gemini: config.gemini,
-        },
+        None,
     );
     let mut output = String::new();
     reader.read_to_string(&mut output).unwrap();
@@ -114,11 +109,11 @@ fn gemini_sse_missing_response_id_fallback_uses_request_id_uuidv7() {
         "data: {\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -150,11 +145,11 @@ fn gemini_sse_reader_fails_tool_intent_text_without_function_call() {
         "data: {\"responseId\":\"resp_tool_intent\",\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"I already did this.\\n\\nNow, I'll use `sqz_grep` to find the request builder.\"}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        16,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -172,11 +167,11 @@ fn gemini_sse_reader_fails_wait_poll_narration_without_wait_tool() {
         "data: {\"responseId\":\"resp_wait\",\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"`cargo install` is still running. I will poll it.\"}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        161,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -201,11 +196,11 @@ fn gemini_sse_reader_fails_unverified_success_after_tool_error() {
             "content": "verification: ok\nProcess exited with code 0"
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        162,
         messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -229,11 +224,11 @@ fn gemini_sse_reader_allows_success_after_explicit_version_verification() {
             "output": {"content": [{"text": "Chunk ID: ok\nProcess exited with code 0\nOutput:\nrtk 0.42.3\nsqz 1.2.0\n"}]}
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        163,
         messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -270,11 +265,11 @@ fn gemini_sse_reader_handles_long_text_stream_without_layout_events_drifting() {
     stream.push_str(&final_chunk.to_string());
     stream.push_str("\n\ndata: [DONE]\n\n");
 
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        10,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -315,11 +310,11 @@ fn gemini_sse_reader_does_not_force_apply_patch_output_as_command_output() {
             "content": "Exit code: 0\nOutput:\nSuccess. Updated the following files:\nA file.txt\n"
         }),
     ];
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        11,
         conversation_messages,
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -337,11 +332,11 @@ fn gemini_sse_reader_maps_apply_patch_to_custom_tool_call() {
         "data: {{\"responseId\":\"resp_patch\",\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{{\"content\":{{\"parts\":[{{\"functionCall\":{{\"id\":\"call_patch\",\"name\":\"apply_patch\",\"args\":{{\"input\":\"{patch}\"}}}}}}]}},\"finishReason\":\"STOP\"}}]}}\n\n\
 data: [DONE]\n\n"
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -399,11 +394,11 @@ fn gemini_sse_reader_merges_repeated_function_call_id_with_latest_args() {
         }]
     });
     let stream = format!("data: {first}\n\ndata: {second}\n\ndata: [DONE]\n\n");
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -446,11 +441,11 @@ fn gemini_sse_reader_merges_repeated_function_call_without_id() {
         }]
     });
     let stream = format!("data: {first}\n\ndata: {second}\n\ndata: [DONE]\n\n");
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -506,11 +501,11 @@ fn gemini_sse_reader_merges_repeated_function_call_when_part_index_changes() {
         }]
     });
     let stream = format!("data: {first}\n\ndata: {second}\n\ndata: [DONE]\n\n");
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -543,11 +538,11 @@ fn gemini_sse_reader_normalizes_unified_diff_apply_patch() {
         "data: {{\"responseId\":\"resp_patch\",\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{{\"content\":{{\"parts\":[{{\"functionCall\":{{\"id\":\"call_patch\",\"name\":\"apply_patch\",\"args\":{{\"input\":{patch_json}}}}}}}]}},\"finishReason\":\"STOP\"}}]}}\n\n\
 data: [DONE]\n\n"
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -568,11 +563,11 @@ fn gemini_sse_reader_maps_grounding_metadata_to_web_search_call() {
         "data: {\"responseId\":\"resp_grounded\",\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"grounded\"}]},\"groundingMetadata\":{\"webSearchQueries\":[\"prodex gemini\"],\"groundingChunks\":[{\"web\":{\"uri\":\"https://example.com/gemini\",\"title\":\"Gemini Source\"}}]}}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -592,11 +587,11 @@ fn gemini_sse_reader_maps_flat_mcp_call_to_namespace_function_call() {
         "data: {\"responseId\":\"resp_mcp\",\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"id\":\"call_sqz\",\"name\":\"mcp__prodex_sqz__compress\",\"args\":{\"text\":\"hello\"}}}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversations.clone(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -623,11 +618,11 @@ fn gemini_sse_reader_maps_tool_search_function_to_tool_search_call() {
         "data: {\"responseId\":\"resp_search\",\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"id\":\"call_search\",\"name\":\"tool_search\",\"args\":{\"query\":\"sqz tools\"}}}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -655,11 +650,11 @@ fn gemini_sse_compiled_completion_emits_each_pending_tool_once_in_index_order() 
         "data: {\"responseId\":\"resp_pending\",\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"id\":\"call_b\",\"name\":\"shell\",\"args\":{\"cmd\":\"ls\"}}}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -698,12 +693,12 @@ fn gemini_sse_reader_records_response_and_tool_call_bindings() {
         "data: {\"responseId\":\"resp_1\",\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"id\":\"call_1\",\"name\":\"shell\",\"args\":{\"cmd\":\"ls\"}}}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
         Some(recorder),
+        None,
     );
     let mut output = String::new();
     reader.read_to_string(&mut output).unwrap();
@@ -720,11 +715,11 @@ fn gemini_sse_reader_preserves_function_call_thought_signature_in_history() {
         "data: {\"responseId\":\"resp_sig\",\"candidates\":[{\"content\":{\"parts\":[{\"thoughtSignature\":\"sig-stream-1\",\"functionCall\":{\"id\":\"call_sig\",\"name\":\"shell\",\"args\":{\"cmd\":\"ls\"}}}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         vec![serde_json::json!({"role": "user", "content": "list files"})],
         conversations.clone(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -750,11 +745,11 @@ fn gemini_sse_reader_accumulates_multiline_json_data() {
         "data: ]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -770,11 +765,11 @@ fn gemini_sse_reader_maps_thought_parts_to_reasoning_events() {
         "data: {\"responseId\":\"resp_thought\",\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"plan step\",\"thought\":true},{\"text\":\"answer\"}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();

@@ -14,14 +14,12 @@ use prodex_provider_core::{
 mod gemini_request_chat_source;
 use gemini_request_chat_source::runtime_gemini_chat_source_request;
 
-pub(in super::super) fn runtime_gemini_generate_request_body_with_config(
+pub(in super::super) fn runtime_gemini_generate_request_body(
     body: &[u8],
     conversations: &RuntimeChatCompatibleConversationStore,
     code_assist: bool,
     project_id: Option<&str>,
     thinking_budget_tokens: Option<u64>,
-    _allow_local_file_access: bool,
-    _config: &crate::RuntimeGeminiConfig,
 ) -> Result<RuntimeGeminiTranslatedRequest> {
     let original: serde_json::Value =
         serde_json::from_slice(body).context("failed to parse Codex Responses request JSON")?;

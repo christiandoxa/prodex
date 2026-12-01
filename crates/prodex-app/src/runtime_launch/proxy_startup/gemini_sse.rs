@@ -3,72 +3,28 @@ use super::provider_sse_reader::{
     RuntimeProviderSseJsonReader, RuntimeProviderSseJsonState, RuntimeProviderSseObserver,
 };
 use prodex_provider_core::gemini_provider_core_normalized_response_value;
-use std::io::{self, Read};
+use std::io::Read;
 use std::sync::Arc;
 
 #[path = "gemini_sse_state.rs"]
 mod gemini_sse_state;
 
 use gemini_sse_state::RuntimeGeminiSseState;
-pub(super) use prodex_provider_core::gemini_provider_core_forced_command_output as runtime_gemini_forced_command_output;
 
 pub(super) type RuntimeGeminiBindingRecorder = Arc<dyn Fn(String, Vec<String>) + Send + Sync>;
 
-pub(super) struct RuntimeGeminiGenerateSseReader<R: Read> {
-    inner: RuntimeProviderSseJsonReader<R, RuntimeGeminiSseState>,
-}
-
-pub(super) struct RuntimeGeminiSseReaderConfig {
-    pub(super) observer: Option<RuntimeProviderSseObserver>,
-    pub(super) gemini: crate::RuntimeGeminiConfig,
-}
-
-impl<R: Read> RuntimeGeminiGenerateSseReader<R> {
-    #[cfg(test)]
-    pub(super) fn new(
-        reader: R,
-        request_id: u64,
-        conversation_messages: Vec<serde_json::Value>,
-        conversations: RuntimeDeepSeekConversationStore,
-        binding_recorder: Option<RuntimeGeminiBindingRecorder>,
-    ) -> Self {
-        let config = crate::RuntimeConfig::compatibility_current();
-        Self::new_with_config(
-            reader,
-            request_id,
-            conversation_messages,
-            conversations,
-            binding_recorder,
-            RuntimeGeminiSseReaderConfig {
-                observer: None,
-                gemini: config.gemini,
-            },
-        )
-    }
-
-    pub(super) fn new_with_config(
-        reader: R,
-        request_id: u64,
-        conversation_messages: Vec<serde_json::Value>,
-        conversations: RuntimeDeepSeekConversationStore,
-        binding_recorder: Option<RuntimeGeminiBindingRecorder>,
-        config: RuntimeGeminiSseReaderConfig,
-    ) -> Self {
-        let RuntimeGeminiSseReaderConfig { observer, gemini } = config;
-        Self {
-            inner: RuntimeProviderSseJsonReader::new_with_observer(
-                reader,
-                RuntimeGeminiSseState::new(
-                    request_id,
-                    conversation_messages,
-                    conversations,
-                    binding_recorder,
-                    gemini,
-                ),
-                observer,
-            ),
-        }
-    }
+pub(super) fn runtime_gemini_generate_sse_reader(
+    reader: impl Read,
+    conversation_messages: Vec<serde_json::Value>,
+    conversations: RuntimeDeepSeekConversationStore,
+    binding_recorder: Option<RuntimeGeminiBindingRecorder>,
+    observer: Option<RuntimeProviderSseObserver>,
+) -> impl Read {
+    RuntimeProviderSseJsonReader::new_with_observer(
+        reader,
+        RuntimeGeminiSseState::new(conversation_messages, conversations, binding_recorder),
+        observer,
+    )
 }
 
 impl RuntimeProviderSseJsonState for RuntimeGeminiSseState {
@@ -91,12 +47,6 @@ impl RuntimeProviderSseJsonState for RuntimeGeminiSseState {
 
     fn failed_event(&mut self, code: &str, message: &str) -> Option<String> {
         RuntimeGeminiSseState::failed_event(self, code, message)
-    }
-}
-
-impl<R: Read> Read for RuntimeGeminiGenerateSseReader<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.inner.read(buf)
     }
 }
 

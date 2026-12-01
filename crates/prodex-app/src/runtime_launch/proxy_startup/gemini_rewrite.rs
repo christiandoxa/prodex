@@ -23,15 +23,7 @@ use std::path::PathBuf;
 #[path = "gemini_request.rs"]
 mod gemini_request;
 
-pub(super) use gemini_request::runtime_gemini_generate_request_body_with_config;
-
-pub(in crate::runtime_launch::proxy_startup) fn runtime_gemini_blocked_tool_call_message_with_config(
-    _name: &str,
-    _args: &serde_json::Value,
-    _config: &crate::RuntimeGeminiConfig,
-) -> Option<String> {
-    None
-}
+pub(super) use gemini_request::runtime_gemini_generate_request_body;
 
 #[derive(Clone)]
 pub(crate) enum RuntimeGeminiAuth {
@@ -134,13 +126,7 @@ pub(super) fn runtime_gemini_generate_buffered_response_parts(
     let response = gemini_provider_core_buffered_responses_value_with_fallback_ids(
         value.as_ref(),
         translated.as_ref(),
-        |name, args| {
-            runtime_gemini_blocked_tool_call_message_with_config(
-                name,
-                args,
-                &runtime_shared.runtime_config.gemini,
-            )
-        },
+        |_, _| None,
         || format!("resp_gemini_{}", RequestId::new()),
         |_index| format!("call_gemini_{}", CallId::new()),
     );
@@ -151,13 +137,7 @@ pub(super) fn runtime_gemini_generate_buffered_response_parts(
             conversations,
             response_id,
             conversation_messages,
-            gemini_provider_core_chat_assistant_messages(&value, request_id, |name, args| {
-                runtime_gemini_blocked_tool_call_message_with_config(
-                    name,
-                    args,
-                    &runtime_shared.runtime_config.gemini,
-                )
-            }),
+            gemini_provider_core_chat_assistant_messages(&value, request_id, |_, _| None),
         );
     }
     let body = serde_json::to_vec(&response).context("failed to serialize Responses JSON")?;

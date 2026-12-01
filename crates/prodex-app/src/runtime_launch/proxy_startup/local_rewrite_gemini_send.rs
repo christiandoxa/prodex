@@ -1,7 +1,7 @@
 use super::super::deepseek_rewrite::RuntimeDeepSeekConversationStore;
 use super::super::gemini_rewrite::{
     RuntimeGeminiAuth, RuntimeGeminiProviderAuth, RuntimeGeminiTranslatedRequest,
-    runtime_gemini_generate_request_body_with_config, runtime_gemini_native_request_body,
+    runtime_gemini_generate_request_body, runtime_gemini_native_request_body,
     runtime_gemini_project_id, runtime_gemini_request_upstream_url,
 };
 use super::super::local_rewrite::{
@@ -403,14 +403,12 @@ fn runtime_gemini_translate_attempt(
         );
     }
     let mut translated = if context.responses_route {
-        runtime_gemini_generate_request_body_with_config(
+        runtime_gemini_generate_request_body(
             model_body,
             context.conversations,
             matches!(selected.auth, RuntimeGeminiAuth::OAuth { .. }),
             runtime_gemini_project_id(&selected.auth),
             context.thinking_budget_tokens,
-            context.shared.allow_local_file_access,
-            &context.shared.runtime_shared.runtime_config.gemini,
         )?
     } else {
         RuntimeGeminiTranslatedRequest {

@@ -1,4 +1,4 @@
-use super::{RuntimeDeepSeekConversationStore, RuntimeGeminiGenerateSseReader};
+use super::{RuntimeDeepSeekConversationStore, runtime_gemini_generate_sse_reader};
 use std::io::Read;
 
 fn conversation_store() -> RuntimeDeepSeekConversationStore {
@@ -11,11 +11,11 @@ fn gemini_sse_reader_preserves_media_parts_as_message_content() {
         "data: {\"responseId\":\"resp_media\",\"modelVersion\":\"gemini-2.5-pro\",\"candidates\":[{\"content\":{\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"aW1hZ2U=\"}}]},\"finishReason\":\"STOP\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -54,11 +54,11 @@ fn gemini_sse_reader_maps_native_code_image_cache_and_metadata() {
         }
     });
     let stream = format!("data: {chunk}\n\ndata: [DONE]\n\n");
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
@@ -96,11 +96,11 @@ fn gemini_sse_reader_emits_enriched_metadata_from_later_chunks() {
         }]
     });
     let stream = format!("data: {first}\n\ndata: {second}\n\ndata: [DONE]\n\n");
-    let mut reader = RuntimeGeminiGenerateSseReader::new(
+    let mut reader = runtime_gemini_generate_sse_reader(
         std::io::Cursor::new(stream.as_bytes()),
-        9,
         Vec::new(),
         conversation_store(),
+        None,
         None,
     );
     let mut output = String::new();
