@@ -1,9 +1,8 @@
 from std.memory import Pointer
-from std.math import isfinite
 
 from rich_text import rich_view_ptr, rich_view_valid
 from rich_types import ProdexRichStringView
-from runtime_math import INT64_MAX, INT64_MIN, UINT64_MAX
+from runtime_math import INT64_MAX, UINT64_MAX
 
 comptime INFO_RENDER_ABI_VERSION: Int64 = 1
 comptime INFO_RENDER_OK: Int64 = 0
@@ -11,14 +10,10 @@ comptime INFO_RENDER_INVALID: Int64 = 1
 comptime INFO_RENDER_CAPACITY: Int64 = 3
 comptime INFO_RENDER_ABI: Int64 = 4
 
-# Retired formatter operation IDs 15–19 and 24 stay reserved in ABI v1.
+# Retired operation IDs 15–19 and 23–27 stay reserved in ABI v1.
 comptime INFO_RENDER_STATUS_PROFILE_FILTER: Int64 = 20
 comptime INFO_RENDER_STATUS_TOKEN_PLAN: Int64 = 21
 comptime INFO_RENDER_STATUS_RUNTIME_PROFILE: Int64 = 22
-comptime INFO_RENDER_STATUS_RUNWAY: Int64 = 23
-comptime INFO_RENDER_STATUS_RESOURCE_METRICS: Int64 = 25
-comptime INFO_RENDER_STATUS_RESOURCE_HISTORY: Int64 = 26
-comptime INFO_RENDER_STATUS_QUOTA_GAUGE: Int64 = 27
 comptime INFO_STATUS_HISTORY_LIMIT: Int64 = 64
 
 @fieldwise_init
@@ -48,16 +43,6 @@ def info_put_literal(
     return True
 
 
-def info_put_view(
-    writer: Pointer[mut=True, InfoRenderWriter, _], value: ProdexRichStringView
-) -> Bool:
-    var source = rich_view_ptr(value)
-    for index in range(Int64(value.len)):
-        if not info_put_byte(writer, source[unsafe_offset=index]):
-            return False
-    return True
-
-
 def info_put_u64(
     writer: Pointer[mut=True, InfoRenderWriter, _], value: UInt64
 ) -> Bool:
@@ -73,21 +58,6 @@ def info_put_u64(
         remaining %= divisor
         divisor //= UInt64(10)
     return True
-
-
-def info_put_i64(
-    writer: Pointer[mut=True, InfoRenderWriter, _], value: Int64
-) -> Bool:
-    if value >= 0:
-        return info_put_u64(writer, UInt64(value))
-    if not info_put_byte(writer, UInt8(45)):
-        return False
-    var magnitude = (
-        UInt64(9_223_372_036_854_775_808)
-        if value == -9_223_372_036_854_775_808
-        else UInt64(-value)
-    )
-    return info_put_u64(writer, magnitude)
 
 
 def info_unsigned(
@@ -188,136 +158,6 @@ def info_status_event_compare(
     if left > right:
         return 1
     return 0
-
-
-def info_render_relative_duration_value(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    seconds_value: Int64,
-) -> Bool:
-    var seconds = max(seconds_value, Int64(0))
-    if seconds == 0:
-        return info_put_literal(writer, StringSlice("now"))
-    var days = seconds // 86_400
-    var hours = (seconds % 86_400) // 3_600
-    var minutes = (seconds % 3_600) // 60
-    if days > 0:
-        if not info_put_i64(writer, days) or not info_put_byte(writer, UInt8(100)):
-            return False
-        if hours > 0:
-            return (
-                info_put_byte(writer, UInt8(32))
-                and info_put_i64(writer, hours)
-                and info_put_byte(writer, UInt8(104))
-            )
-        return True
-    if hours > 0:
-        if not info_put_i64(writer, hours) or not info_put_byte(writer, UInt8(104)):
-            return False
-        if minutes > 0:
-            return (
-                info_put_byte(writer, UInt8(32))
-                and info_put_i64(writer, minutes)
-                and info_put_byte(writer, UInt8(109))
-            )
-        return True
-    if minutes > 0:
-        return info_put_i64(writer, minutes) and info_put_byte(writer, UInt8(109))
-    return info_put_literal(writer, StringSlice("<1m"))
-
-
-def info_put_one_decimal(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    tenths: UInt64,
-) -> Bool:
-    return (
-        info_put_u64(writer, tenths // UInt64(10))
-        and info_put_byte(writer, UInt8(46))
-        and info_put_byte(writer, UInt8(tenths % UInt64(10)) + UInt8(48))
-    )
-
-
-def info_round_nonnegative_tenths(value: Float64) -> UInt64:
-    if value <= 0.0:
-        return UInt64(0)
-    return UInt64(value * 10.0 + 0.5)
-
-
-def info_status_saturating_sub(left: Int64, right: Int64) -> Int64:
-    if right > 0 and left < INT64_MIN + right:
-        return INT64_MIN
-    if right < 0 and left > INT64_MAX + right:
-        return INT64_MAX
-    return left - right
-
-
-def info_render_status_runway(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    signed_address: UInt,
-    unsigned_address: UInt,
-    text_address: UInt,
-    presence: UInt64,
-) -> Bool:
-    var profiles = info_unsigned(unsigned_address, 2, 0)
-    var current_remaining = info_signed(signed_address, 5, 0)
-    var has_reset = (presence & UInt64(1)) != 0
-    var has_estimate = (presence & UInt64(2)) != 0
-    if profiles == 0:
-        return info_put_literal(writer, StringSlice("Unavailable"))
-    if current_remaining <= 0:
-        return info_put_literal(writer, StringSlice("Exhausted"))
-    if not has_estimate:
-        return info_put_literal(
-            writer,
-            StringSlice(
-                "Unavailable (no recent quota decay observed in active runtime logs)"
-            ),
-        )
-
-    var estimate_values = Pointer[
-        mut=False, Float64, ImmUntrackedOrigin
-    ](unsafe_from_address=Int(unsigned_address + UInt(16)))
-    var burn_per_hour = estimate_values[unsafe_offset=0]
-    if not isfinite(burn_per_hour) or burn_per_hour < 0.0:
-        return False
-    var exhaust_at = info_signed(signed_address, 5, 2)
-    var now = info_signed(signed_address, 5, 4)
-    var exhaust_in = info_status_saturating_sub(exhaust_at, now)
-    var observed = info_signed(signed_address, 5, 3)
-    var observed_profiles = info_unsigned(unsigned_address, 3, 1)
-    var burn_tenths = info_round_nonnegative_tenths(burn_per_hour)
-    if has_reset and info_signed(signed_address, 5, 1) <= exhaust_at:
-        return (
-            info_put_literal(writer, StringSlice("Earliest reset "))
-            and info_put_view(writer, info_text(text_address, 2, 0))
-            and info_put_literal(
-                writer,
-                StringSlice(" arrives before the no-reset runway (~"),
-            )
-            and info_render_relative_duration_value(writer, exhaust_in)
-            and info_put_literal(writer, StringSlice(" at "))
-            and info_put_one_decimal(writer, burn_tenths)
-            and info_put_literal(
-                writer,
-                StringSlice(" aggregated-%/h, "),
-            )
-            and info_put_u64(writer, observed_profiles)
-            and info_put_literal(writer, StringSlice(" profile(s), observed over "))
-            and info_render_relative_duration_value(writer, observed)
-            and info_put_byte(writer, UInt8(41))
-        )
-
-    return (
-        info_put_view(writer, info_text(text_address, 2, 1))
-        and info_put_literal(writer, StringSlice(" (~"))
-        and info_render_relative_duration_value(writer, exhaust_in)
-        and info_put_literal(writer, StringSlice(") at "))
-        and info_put_one_decimal(writer, burn_tenths)
-        and info_put_literal(writer, StringSlice(" aggregated-%/h from "))
-        and info_put_u64(writer, observed_profiles)
-        and info_put_literal(writer, StringSlice(" profile(s), observed over "))
-        and info_render_relative_duration_value(writer, observed)
-        and info_put_literal(writer, StringSlice(", no-reset estimate"))
-    )
 
 
 def info_render_status_profile_filter(
@@ -456,185 +296,6 @@ def info_render_status_runtime_profile(
     return info_put_byte(writer, UInt8(48))
 
 
-def info_status_u64_saturating_add(left: UInt64, right: UInt64) -> UInt64:
-    if left > UINT64_MAX - right:
-        return UINT64_MAX
-    return left + right
-
-
-def info_render_status_resource_metrics(
-    unsigned_address: UInt,
-    output_address: UInt,
-    output_capacity: Int64,
-) -> Int64:
-    if output_capacity < 32:
-        return INFO_RENDER_CAPACITY
-    if (output_address % UInt(8)) != 0:
-        return INFO_RENDER_INVALID
-    var input = Pointer[mut=False, UInt64, ImmUntrackedOrigin](
-        unsafe_from_address=Int(unsigned_address)
-    )
-    var output = Pointer[mut=True, UInt64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var cpu_output = Pointer[mut=True, Float64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address + UInt(8))
-    )
-    output[unsafe_offset=0] = UInt64(0)
-    cpu_output[unsafe_offset=0] = 0.0
-    output[unsafe_offset=2] = UInt64(0)
-    output[unsafe_offset=3] = UInt64(0)
-
-    var previous_present = input[unsafe_offset=0]
-    var previous_available = input[unsafe_offset=1]
-    var current_available = input[unsafe_offset=2]
-    if previous_present > 1 or previous_available > 1 or current_available > 1:
-        return INFO_RENDER_INVALID
-    if previous_present == 0 and previous_available != 0:
-        return INFO_RENDER_INVALID
-    if previous_present == 1 and previous_available == 1 and current_available == 1:
-        var elapsed_values = Pointer[mut=False, Float64, ImmUntrackedOrigin](
-            unsafe_from_address=Int(unsigned_address + UInt(11 * 8))
-        )
-        var seconds = elapsed_values[unsafe_offset=0]
-        if not isfinite(seconds) or seconds < 0.0:
-            return INFO_RENDER_INVALID
-        if seconds < 0.001:
-            seconds = 0.001
-
-        var previous_process = input[unsafe_offset=3]
-        var previous_system = input[unsafe_offset=4]
-        var previous_read = input[unsafe_offset=5]
-        var previous_write = input[unsafe_offset=6]
-        var process_delta = UInt64(0)
-        var system_delta = UInt64(0)
-        var read_delta = UInt64(0)
-        var write_delta = UInt64(0)
-        if input[unsafe_offset=7] > previous_process:
-            process_delta = input[unsafe_offset=7] - previous_process
-        if input[unsafe_offset=8] > previous_system:
-            system_delta = input[unsafe_offset=8] - previous_system
-        if input[unsafe_offset=9] > previous_read:
-            read_delta = input[unsafe_offset=9] - previous_read
-        if input[unsafe_offset=10] > previous_write:
-            write_delta = input[unsafe_offset=10] - previous_write
-
-        if system_delta > 0:
-            var cpu = Float64(process_delta) / Float64(system_delta) * 100.0
-            if cpu < 0.0:
-                cpu = 0.0
-            if cpu > 100.0:
-                cpu = 100.0
-            output[unsafe_offset=0] = UInt64(1)
-            cpu_output[unsafe_offset=0] = cpu
-
-        var read_rate = Float64(read_delta) / seconds
-        var write_rate = Float64(write_delta) / seconds
-        if not isfinite(read_rate) or not isfinite(write_rate):
-            return INFO_RENDER_INVALID
-        output[unsafe_offset=2] = (
-            UINT64_MAX if read_rate >= Float64(UINT64_MAX) else UInt64(read_rate)
-        )
-        output[unsafe_offset=3] = (
-            UINT64_MAX if write_rate >= Float64(UINT64_MAX) else UInt64(write_rate)
-        )
-    return INFO_RENDER_OK
-
-
-def info_render_status_resource_history(
-    unsigned_address: UInt,
-    output_address: UInt,
-    output_capacity: Int64,
-    presence: UInt64,
-) -> Int64:
-    if output_capacity < 32:
-        return INFO_RENDER_CAPACITY
-    if (output_address % UInt(8)) != 0:
-        return INFO_RENDER_INVALID
-    var input = Pointer[mut=False, UInt64, ImmUntrackedOrigin](
-        unsafe_from_address=Int(unsigned_address)
-    )
-    var output = Pointer[mut=True, UInt64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var cpu: UInt64 = 0
-    if presence == 1:
-        var cpu_values = Pointer[mut=False, Float64, ImmUntrackedOrigin](
-            unsafe_from_address=Int(unsigned_address)
-        )
-        var percent = cpu_values[unsafe_offset=0]
-        if not isfinite(percent) or percent < 0.0 or percent > 100.0:
-            return INFO_RENDER_INVALID
-        cpu = UInt64(percent + 0.5)
-    output[unsafe_offset=0] = cpu
-    output[unsafe_offset=1] = input[unsafe_offset=1]
-    output[unsafe_offset=2] = info_status_u64_saturating_add(
-        input[unsafe_offset=2], input[unsafe_offset=3]
-    )
-    output[unsafe_offset=3] = info_status_u64_saturating_add(
-        input[unsafe_offset=4], input[unsafe_offset=5]
-    )
-    return INFO_RENDER_OK
-
-
-def info_render_status_quota_gauge(
-    writer: Pointer[mut=True, InfoRenderWriter, _],
-    signed_address: UInt,
-    unsigned_address: UInt,
-    text_address: UInt,
-    presence: UInt64,
-) -> Bool:
-    var profiles = info_unsigned(unsigned_address, 1, 0)
-    var remaining = info_signed(signed_address, 3, 0)
-    var average = 0.0
-    if profiles > 0:
-        average = Float64(remaining) / Float64(profiles)
-        if average < 0.0:
-            average = 0.0
-        if average > 100.0:
-            average = 100.0
-    var ratio = UInt64(average + 0.5)
-    var band: UInt64 = 2
-    if average <= 10.0:
-        band = 0
-    elif average <= 25.0:
-        band = 1
-    if not (
-        info_put_u64(writer, band)
-        and info_put_byte(writer, UInt8(59))
-        and info_put_u64(writer, ratio)
-        and info_put_byte(writer, UInt8(59))
-    ):
-        return False
-    if profiles == 0:
-        return info_put_literal(writer, StringSlice("quota unavailable"))
-
-    if not (
-        info_put_u64(writer, ratio)
-        and info_put_literal(writer, StringSlice("% avg · pool "))
-        and info_put_i64(writer, remaining)
-        and info_put_literal(writer, StringSlice("% · "))
-    ):
-        return False
-    if (presence & UInt64(1)) == 0:
-        return info_put_literal(writer, StringSlice("reset unknown"))
-    if not (
-        info_put_literal(writer, StringSlice("reset in "))
-        and info_render_relative_duration_value(
-            writer,
-            info_status_saturating_sub(
-                info_signed(signed_address, 3, 1),
-                info_signed(signed_address, 3, 2),
-            ),
-        )
-        and info_put_literal(writer, StringSlice(" ("))
-        and info_put_view(writer, info_text(text_address, 1, 0))
-        and info_put_byte(writer, UInt8(41))
-    ):
-        return False
-    return True
-
-
 @export("prodex_terminal_info_render_v1")
 def prodex_terminal_info_render_v1(
     abi_version: Int64,
@@ -653,7 +314,7 @@ def prodex_terminal_info_render_v1(
     if (
         abi_version != INFO_RENDER_ABI_VERSION
         or operation < INFO_RENDER_STATUS_PROFILE_FILTER
-        or operation > INFO_RENDER_STATUS_QUOTA_GAUGE
+        or operation > INFO_RENDER_STATUS_RUNTIME_PROFILE
         or signed_count < 0
         or unsigned_count < 0
         or text_count < 0
@@ -666,9 +327,6 @@ def prodex_terminal_info_render_v1(
     ):
         return INFO_RENDER_INVALID
 
-    var required_signed: Int64 = 0
-    var required_unsigned: Int64 = 0
-    var required_text: Int64 = 0
     if operation == INFO_RENDER_STATUS_PROFILE_FILTER:
         if signed_count != 0 or text_count != 0:
             return INFO_RENDER_INVALID
@@ -694,74 +352,6 @@ def prodex_terminal_info_render_v1(
             or info_unsigned(unsigned_address, unsigned_count, 0) > 1
         ):
             return INFO_RENDER_INVALID
-    elif operation == INFO_RENDER_STATUS_RUNWAY:
-        required_signed = 5
-        required_unsigned = 3
-        required_text = 2
-        if signed_count != 5 or unsigned_count != 3 or text_count != 2 or presence > 3:
-            return INFO_RENDER_INVALID
-        if (presence & UInt64(1)) != 0 and info_text(text_address, text_count, 0).len == 0:
-            return INFO_RENDER_INVALID
-        if (presence & UInt64(2)) != 0:
-            var burn_values = Pointer[
-                mut=False, Float64, ImmUntrackedOrigin
-            ](unsafe_from_address=Int(unsigned_address + UInt(16)))
-            if not isfinite(burn_values[unsafe_offset=0]) or burn_values[unsafe_offset=0] <= 0.0:
-                return INFO_RENDER_INVALID
-            if info_text(text_address, text_count, 1).len == 0:
-                return INFO_RENDER_INVALID
-    elif operation == INFO_RENDER_STATUS_RESOURCE_METRICS:
-        required_unsigned = 12
-        if signed_count != 0 or unsigned_count != 12 or text_count != 0 or presence != 0:
-            return INFO_RENDER_INVALID
-    elif operation == INFO_RENDER_STATUS_RESOURCE_HISTORY:
-        required_unsigned = 6
-        if signed_count != 0 or unsigned_count != 6 or text_count != 0 or presence > 1:
-            return INFO_RENDER_INVALID
-        if presence == 1:
-            var cpu_values = Pointer[mut=False, Float64, ImmUntrackedOrigin](
-                unsafe_from_address=Int(unsigned_address)
-            )
-            var percent = cpu_values[unsafe_offset=0]
-            if not isfinite(percent) or percent < 0.0 or percent > 100.0:
-                return INFO_RENDER_INVALID
-    elif operation == INFO_RENDER_STATUS_QUOTA_GAUGE:
-        required_signed = 3
-        required_unsigned = 1
-        required_text = 1
-        if signed_count != 3 or unsigned_count != 1 or text_count != 1 or presence > 1:
-            return INFO_RENDER_INVALID
-        if (presence & UInt64(1)) != 0 and info_text(text_address, text_count, 0).len == 0:
-            return INFO_RENDER_INVALID
-    else:
-        return INFO_RENDER_INVALID
-    if (
-        signed_count < required_signed
-        or unsigned_count < required_unsigned
-        or text_count < required_text
-    ):
-        return INFO_RENDER_INVALID
-
-    if operation == INFO_RENDER_STATUS_RESOURCE_METRICS or operation == INFO_RENDER_STATUS_RESOURCE_HISTORY:
-        if output_capacity < 32 or (output_address % UInt(8)) != 0:
-            return INFO_RENDER_INVALID
-        var result = INFO_RENDER_INVALID
-        if operation == INFO_RENDER_STATUS_RESOURCE_METRICS:
-            result = info_render_status_resource_metrics(
-                unsigned_address, output_address, output_capacity
-            )
-        else:
-            result = info_render_status_resource_history(
-                unsigned_address, output_address, output_capacity, presence
-            )
-        if result != INFO_RENDER_OK:
-            return result
-        var written = Pointer[mut=True, Int64, MutUntrackedOrigin](
-            unsafe_from_address=Int(written_address)
-        )
-        written[] = 32
-        return INFO_RENDER_OK
-
     var writer_capacity = output_capacity
     if operation == INFO_RENDER_STATUS_TOKEN_PLAN:
         if output_capacity < INFO_STATUS_HISTORY_LIMIT * 8:
@@ -800,15 +390,6 @@ def prodex_terminal_info_render_v1(
             text_count,
             presence,
         )
-    elif operation == INFO_RENDER_STATUS_RUNWAY:
-        ok = info_render_status_runway(
-            Pointer(to=writer), signed_address, unsigned_address, text_address, presence
-        )
-    elif operation == INFO_RENDER_STATUS_QUOTA_GAUGE:
-        ok = info_render_status_quota_gauge(
-            Pointer(to=writer), signed_address, unsigned_address, text_address, presence
-        )
-
     var written = Pointer[mut=True, Int64, MutUntrackedOrigin](
         unsafe_from_address=Int(written_address)
     )

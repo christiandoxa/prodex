@@ -217,7 +217,7 @@ fn resource_snapshot_derives_cpu_and_disk_rates() {
 }
 
 #[test]
-fn status_resource_history_aggregation_uses_mojo() {
+fn status_resource_history_rounds_cpu_and_saturates_totals() {
     let mut history = StatusResourceHistory::default();
     let snapshot = StatusResourceSnapshot {
         available: true,
@@ -240,36 +240,53 @@ fn status_resource_history_aggregation_uses_mojo() {
 }
 
 #[test]
-fn status_resource_mojo_boundary_rejects_non_finite_elapsed_time() {
-    let counters = prodex_mojo_core::info_render::InfoStatusResourceCounters {
+fn status_resource_rates_clamp_short_samples_and_handle_counter_resets() {
+    let previous = StatusResourceCounters {
         available: true,
-        ..prodex_mojo_core::info_render::InfoStatusResourceCounters::default()
+        process_cpu_ticks: 10,
+        system_cpu_ticks: 100,
+        disk_read_bytes: 20,
+        ..StatusResourceCounters::default()
     };
-    assert!(matches!(
-        prodex_mojo_core::info_render::status_resource_metrics(
-            Some((counters, f64::NAN)),
-            counters,
-        ),
-        Err(prodex_mojo_core::MojoError::InvalidInput)
-    ));
+    let current = StatusResourceCounters {
+        process_cpu_ticks: 20,
+        system_cpu_ticks: 101,
+        disk_read_bytes: 2,
+        disk_write_bytes: 200,
+        ..previous
+    };
+    let snapshot = status_resource_snapshot(Some((previous, Duration::ZERO)), current);
+    assert_eq!(snapshot.cpu_percent, Some(100.0));
+    assert_eq!(snapshot.disk_read_bytes_per_second, 0);
+    assert_eq!(snapshot.disk_write_bytes_per_second, 200_000);
+
+    let current = StatusResourceCounters {
+        disk_write_bytes: u64::MAX,
+        ..current
+    };
+    let snapshot = status_resource_snapshot(Some((previous, Duration::ZERO)), current);
+    assert_eq!(snapshot.disk_write_bytes_per_second, u64::MAX);
 }
 
 #[test]
-fn status_quota_gauge_uses_mojo_threshold_and_reset_label() {
-    let gauge = prodex_mojo_core::info_render::format_status_quota_gauge(
-        25,
-        2,
-        Some(1_060),
-        1_000,
-        Some("01-01 00:17"),
-    )
-    .unwrap();
-    assert_eq!(gauge.band, 1);
+fn status_quota_gauge_rounds_the_ratio_and_uses_the_unrounded_color_threshold() {
+    use ratatui::style::Color;
+    use std::num::NonZeroUsize;
+    let two_profiles = NonZeroUsize::new(2).unwrap();
+    let gauge =
+        super::render::status_quota_gauge(25, two_profiles, Some((1_060, "01-01 00:17")), 1_000);
+    assert_eq!(gauge.color, Color::LightYellow);
     assert_eq!(gauge.ratio, 0.13);
     assert_eq!(
         gauge.label,
         "13% avg · pool 25% · reset in 1m (01-01 00:17)"
     );
+    let gauge = super::render::status_quota_gauge(51, two_profiles, None, 0);
+    assert_eq!(gauge.color, Color::LightGreen);
+    assert_eq!(gauge.label, "26% avg · pool 51% · reset unknown");
+    let gauge = super::render::status_quota_gauge(201, NonZeroUsize::new(20).unwrap(), None, 0);
+    assert_eq!(gauge.color, Color::LightYellow);
+    assert_eq!(gauge.ratio, 0.10);
 }
 
 #[test]
@@ -428,6 +445,12 @@ fn status_fields_keep_quota_token_and_resource_output_contract() {
     assert_eq!(value("Updated"), "now");
 
     overview.quota.five_hour.total_remaining = 0;
+    overview.five_hour_runway = Some(InfoRunwayEstimate {
+        burn_per_hour: 0.0,
+        observed_profiles: 0,
+        observed_span_seconds: 0,
+        exhaust_at: 0,
+    });
     let fields = status_fields(&overview, &resources).unwrap();
     assert_eq!(
         fields

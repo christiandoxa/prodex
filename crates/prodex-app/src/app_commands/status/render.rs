@@ -4,14 +4,15 @@ use super::{
 };
 use anyhow::{Result, ensure};
 use chrono::{Local, TimeZone};
-use prodex_mojo_core::info_render;
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Gauge, Paragraph, Sparkline, Wrap};
+use std::num::NonZeroUsize;
 use terminal_ui::{
-    format_human_bytes, format_memory_percent, format_percent, format_text_sparkline,
+    InfoRunwayEstimateDisplay, InfoRunwayResetDisplay, format_human_bytes, format_memory_percent,
+    format_percent, format_relative_duration, format_status_runway_display, format_text_sparkline,
     format_token_efficiency, tui_border_style, tui_secondary_style, tui_title_style,
 };
 
@@ -101,18 +102,13 @@ fn render_quota_gauge(
     } else {
         overview.quota.weekly
     };
-    if window.profiles == 0 {
-        let gauge = info_render::format_status_quota_gauge(
-            window.total_remaining,
-            window.profiles,
-            window.earliest_reset_at,
-            Local::now().timestamp(),
-            None,
-        )
-        .expect("Mojo status quota-gauge formatter returned invalid output");
-        frame.render_widget(Paragraph::new(gauge.label).block(status_block(title)), area);
+    let Some(profile_count) = NonZeroUsize::new(window.profiles) else {
+        frame.render_widget(
+            Paragraph::new("quota unavailable").block(status_block(title)),
+            area,
+        );
         return;
-    }
+    };
     let now = Local::now().timestamp();
     let absolute_reset = window.earliest_reset_at.and_then(|reset_at| {
         Local
@@ -121,22 +117,48 @@ fn render_quota_gauge(
             .map(|value| value.format("%m-%d %H:%M").to_string())
             .or_else(|| Some(reset_at.to_string()))
     });
-    let gauge = info_render::format_status_quota_gauge(
+    let gauge = status_quota_gauge(
         window.total_remaining,
-        window.profiles,
-        window.earliest_reset_at,
+        profile_count,
+        window.earliest_reset_at.zip(absolute_reset.as_deref()),
         now,
-        absolute_reset.as_deref(),
-    )
-    .expect("Mojo status quota-gauge formatter returned invalid output");
+    );
     frame.render_widget(
         Gauge::default()
             .block(status_block(title))
-            .gauge_style(Style::default().fg(quota_color(gauge.band)))
+            .gauge_style(Style::default().fg(gauge.color))
             .ratio(gauge.ratio)
             .label(gauge.label),
         area,
     );
+}
+
+pub(super) struct StatusQuotaGauge {
+    pub(super) ratio: f64,
+    pub(super) color: Color,
+    pub(super) label: String,
+}
+
+pub(super) fn status_quota_gauge(
+    total_remaining: i64,
+    profiles: NonZeroUsize,
+    reset: Option<(i64, &str)>,
+    now: i64,
+) -> StatusQuotaGauge {
+    let average = (total_remaining as f64 / profiles.get() as f64).clamp(0.0, 100.0);
+    let percent = (average + 0.5) as u64;
+    let reset_label = match reset {
+        Some((at, absolute)) => {
+            let relative = format_relative_duration(at.saturating_sub(now));
+            format!("reset in {relative} ({absolute})")
+        }
+        None => "reset unknown".to_owned(),
+    };
+    StatusQuotaGauge {
+        ratio: percent as f64 / 100.0,
+        color: remaining_color(average),
+        label: format!("{percent}% avg · pool {total_remaining}% · {reset_label}"),
+    }
 }
 
 fn render_token_panel(frame: &mut Frame<'_>, area: Rect, overview: Option<&StatusOverview>) {
@@ -190,7 +212,7 @@ fn render_resource_panel(
     frame.render_widget(
         Gauge::default()
             .block(Block::default().title(" CPU "))
-            .gauge_style(Style::default().fg(resource_color(100.0 - cpu)))
+            .gauge_style(Style::default().fg(remaining_color(100.0 - cpu)))
             .ratio((cpu / 100.0).clamp(0.0, 1.0))
             .label(format!("{cpu:.1}% host capacity")),
         rows[0],
@@ -458,38 +480,29 @@ fn status_runway(
             prodex_quota::format_precise_reset_time(Some(estimate.exhaust_at)),
         )
     });
-    info_render::format_status_runway(info_render::InfoStatusRunway {
+    format_status_runway_display(
         profiles_with_data,
         current_remaining,
-        earliest_reset: reset_text
+        reset_text
             .as_ref()
-            .map(|(timestamp, text)| info_render::InfoStatusReset {
-                timestamp: *timestamp,
-                text,
+            .map(|(timestamp, text)| InfoRunwayResetDisplay {
+                reset_at: *timestamp,
+                reset_text: text,
             }),
-        estimate: exhaust_text.as_ref().map(|(estimate, text)| {
-            info_render::InfoStatusRunwayEstimate {
+        exhaust_text
+            .as_ref()
+            .map(|(estimate, text)| InfoRunwayEstimateDisplay {
                 burn_per_hour: estimate.burn_per_hour,
                 observed_profiles: estimate.observed_profiles,
                 observed_span_seconds: estimate.observed_span_seconds,
                 exhaust_at: estimate.exhaust_at,
                 exhaust_text: text,
-            }
-        }),
+            }),
         now,
-    })
-    .expect("Mojo status runway renderer returned invalid output")
+    )
 }
 
-fn quota_color(band: u8) -> Color {
-    match band {
-        0 => Color::LightRed,
-        1 => Color::LightYellow,
-        _ => Color::LightGreen,
-    }
-}
-
-fn resource_color(remaining: f64) -> Color {
+fn remaining_color(remaining: f64) -> Color {
     if remaining <= 10.0 {
         Color::LightRed
     } else if remaining <= 25.0 {

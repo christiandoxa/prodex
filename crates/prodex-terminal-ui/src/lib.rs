@@ -17,7 +17,7 @@ pub use info::{
     format_percent, format_relative_duration, format_runtime_logs_summary_display,
     format_runtime_policy_summary_display, format_runtime_tuning_budgets_display,
     format_runtime_tuning_transport_display, format_runtime_tuning_workers_display,
-    format_token_efficiency,
+    format_status_runway_display, format_token_efficiency,
 };
 pub use panel::{
     FieldRowsBuilder, PanelBuilder, draw_status_panel_terminal, format_field_lines_with_layout,

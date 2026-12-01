@@ -116,23 +116,17 @@ struct StatusResourceHistory {
 
 impl StatusResourceHistory {
     fn push(&mut self, snapshot: &StatusResourceSnapshot) {
-        let values = prodex_mojo_core::info_render::status_resource_history_values(
-            snapshot.cpu_percent,
-            snapshot.resident_bytes,
-            (
-                snapshot.disk_read_bytes_per_second,
-                snapshot.disk_write_bytes_per_second,
-            ),
-            (
-                snapshot.network_rx_queue_bytes,
-                snapshot.network_tx_queue_bytes,
-            ),
-        )
-        .expect("Mojo status resource-history aggregation returned invalid output");
-        push_history(&mut self.cpu, values[0]);
-        push_history(&mut self.memory, values[1]);
-        push_history(&mut self.disk, values[2]);
-        push_history(&mut self.network, values[3]);
+        let cpu = (snapshot.cpu_percent.unwrap_or_default() + 0.5) as u64;
+        let disk = snapshot
+            .disk_read_bytes_per_second
+            .saturating_add(snapshot.disk_write_bytes_per_second);
+        let network = snapshot
+            .network_rx_queue_bytes
+            .saturating_add(snapshot.network_tx_queue_bytes);
+        push_history(&mut self.cpu, cpu);
+        push_history(&mut self.memory, snapshot.resident_bytes);
+        push_history(&mut self.disk, disk);
+        push_history(&mut self.network, network);
     }
 }
 

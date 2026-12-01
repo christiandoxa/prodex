@@ -350,6 +350,41 @@ pub fn format_info_runway_display(
     estimate: Option<InfoRunwayEstimateDisplay<'_>>,
     now: i64,
 ) -> String {
+    format_runway_display(
+        profiles_with_data,
+        current_remaining,
+        earliest_reset,
+        estimate,
+        now,
+        |burn| format!("{burn:.1}"),
+    )
+}
+
+pub fn format_status_runway_display(
+    profiles_with_data: usize,
+    current_remaining: i64,
+    earliest_reset: Option<InfoRunwayResetDisplay<'_>>,
+    estimate: Option<InfoRunwayEstimateDisplay<'_>>,
+    now: i64,
+) -> String {
+    format_runway_display(
+        profiles_with_data,
+        current_remaining,
+        earliest_reset,
+        estimate,
+        now,
+        format_tenths,
+    )
+}
+
+fn format_runway_display(
+    profiles_with_data: usize,
+    current_remaining: i64,
+    earliest_reset: Option<InfoRunwayResetDisplay<'_>>,
+    estimate: Option<InfoRunwayEstimateDisplay<'_>>,
+    now: i64,
+    format_burn: impl FnOnce(f64) -> String,
+) -> String {
     if profiles_with_data == 0 {
         return "Unavailable".to_string();
     }
@@ -362,7 +397,7 @@ pub fn format_info_runway_display(
 
     let observed = format_relative_duration(estimate.observed_span_seconds);
     let exhaust_in = format_relative_duration(estimate.exhaust_at.saturating_sub(now));
-    let burn = format!("{:.1}", estimate.burn_per_hour);
+    let burn = format_burn(estimate.burn_per_hour);
     let profiles = estimate.observed_profiles;
     if let Some(reset) = earliest_reset
         && reset.reset_at <= estimate.exhaust_at

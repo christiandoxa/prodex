@@ -4,11 +4,8 @@ mod runway;
 mod status;
 pub use runway::{InfoRunwayEstimate, InfoRunwayObservation, estimate_info_runway};
 pub use status::{
-    InfoStatusProfileChoice, InfoStatusQuotaGauge, InfoStatusReset, InfoStatusResourceCounters,
-    InfoStatusResourceMetrics, InfoStatusRuntimeCandidate, InfoStatusRunway,
-    InfoStatusRunwayEstimate, InfoStatusTokenEvent, InfoStatusTokenPlan, format_status_quota_gauge,
-    format_status_runway, status_profile_choice, status_profile_indices,
-    status_resource_history_values, status_resource_metrics, status_token_plan,
+    InfoStatusProfileChoice, InfoStatusRuntimeCandidate, InfoStatusTokenEvent, InfoStatusTokenPlan,
+    status_profile_choice, status_profile_indices, status_token_plan,
 };
 
 const ABI_VERSION: i64 = 1;

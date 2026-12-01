@@ -1,6 +1,21 @@
 use super::*;
 
 #[test]
+fn status_runway_formats_half_tenths_up() {
+    let estimate = Some(InfoRunwayEstimateDisplay {
+        burn_per_hour: 1.25,
+        observed_profiles: 2,
+        observed_span_seconds: 59,
+        exhaust_at: 59,
+        exhaust_text: "soon 🧭",
+    });
+    assert_eq!(
+        format_status_runway_display(3, 1, None, estimate, 0),
+        "soon 🧭 (~<1m) at 1.3 aggregated-%/h from 2 profile(s), observed over <1m, no-reset estimate"
+    );
+}
+
+#[test]
 fn info_runway_display_preserves_exact_decimal_and_reset_policy() {
     let estimate = Some(InfoRunwayEstimateDisplay {
         burn_per_hour: 1.25,
