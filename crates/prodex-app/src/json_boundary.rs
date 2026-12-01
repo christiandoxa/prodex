@@ -8,7 +8,6 @@ pub(crate) const APP_JSON_MAX_NODES: usize = 1_048_576;
 
 pub(crate) struct AppJsonTree<'a> {
     pub(crate) nodes: Vec<JsonNode<'a>>,
-    pub(crate) raw: Vec<u8>,
     bounds: JsonBounds,
 }
 
@@ -78,31 +77,13 @@ pub(crate) fn validate_app_json_value_without_wire(value: &serde_json::Value) ->
     visit(value, "", &mut JsonBounds::default())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum JsonWire {
-    Encode,
-    Omit,
-}
-
-pub(crate) fn app_json_tree(value: &serde_json::Value) -> Result<AppJsonTree<'_>> {
-    acquire_json_tree(value, JsonWire::Encode)
-}
-
 /// Acquires decoded fields for kernels that never read JSON wire spans.
 pub(crate) fn app_json_tree_without_wire(value: &serde_json::Value) -> Result<AppJsonTree<'_>> {
-    acquire_json_tree(value, JsonWire::Omit)
-}
-
-fn acquire_json_tree(value: &serde_json::Value, wire: JsonWire) -> Result<AppJsonTree<'_>> {
     let mut tree = AppJsonTree {
         nodes: Vec::new(),
-        raw: Vec::new(),
         bounds: JsonBounds::default(),
     };
-    append_json_node(value, "", None, &mut tree, wire)?;
-    if tree.raw.len() > APP_JSON_MAX_BYTES {
-        bail!("Mojo application normalized JSON exceeded its ABI bound");
-    }
+    append_json_node(value, "", None, &mut tree)?;
     Ok(tree)
 }
 
@@ -111,14 +92,12 @@ fn append_json_node<'a>(
     key: &'a str,
     parent: Option<usize>,
     tree: &mut AppJsonTree<'a>,
-    wire: JsonWire,
 ) -> Result<usize> {
     tree.bounds.include(value, key)?;
     tree.nodes
         .try_reserve(1)
         .map_err(|_| anyhow::anyhow!("failed to allocate application JSON nodes"))?;
     let index = tree.nodes.len();
-    let start = tree.raw.len();
     let kind = match value {
         serde_json::Value::Null => JsonKind::Null,
         serde_json::Value::Bool(false) => JsonKind::False,
@@ -135,51 +114,27 @@ fn append_json_node<'a>(
         parent,
         key,
         text: value.as_str().unwrap_or_default(),
-        raw_start: start,
+        raw_start: 0,
         raw_length: 0,
     });
-    append_json_contents(value, index, tree, wire)?;
-    tree.nodes[index].raw_length = tree.raw.len() - start;
-    Ok(index)
-}
-
-fn append_json_contents<'a>(
-    value: &'a serde_json::Value,
-    index: usize,
-    tree: &mut AppJsonTree<'a>,
-    wire: JsonWire,
-) -> Result<()> {
     match value {
-        serde_json::Value::Array(values) => append_json_array(values, index, tree, wire),
-        serde_json::Value::Object(values) => append_json_object(values, index, tree, wire),
-        _ if wire == JsonWire::Encode => serde_json::to_writer(&mut tree.raw, value)
-            .context("failed to encode application JSON value"),
-        _ => Ok(()),
+        serde_json::Value::Array(values) => append_json_array(values, index, tree)?,
+        serde_json::Value::Object(values) => append_json_object(values, index, tree)?,
+        _ => {}
     }
-}
-
-fn write_json_token(tree: &mut AppJsonTree<'_>, wire: JsonWire, token: u8) {
-    if wire == JsonWire::Encode {
-        tree.raw.push(token);
-    }
+    Ok(index)
 }
 
 fn append_json_array<'a>(
     values: &'a [serde_json::Value],
     index: usize,
     tree: &mut AppJsonTree<'a>,
-    wire: JsonWire,
 ) -> Result<()> {
-    write_json_token(tree, wire, b'[');
     let mut previous = None;
     for value in values {
-        if previous.is_some() {
-            write_json_token(tree, wire, b',');
-        }
-        let child = append_json_node(value, "", Some(index), tree, wire)?;
+        let child = append_json_node(value, "", Some(index), tree)?;
         link_json_node(&mut tree.nodes, index, &mut previous, child);
     }
-    write_json_token(tree, wire, b']');
     Ok(())
 }
 
@@ -187,23 +142,12 @@ fn append_json_object<'a>(
     values: &'a serde_json::Map<String, serde_json::Value>,
     index: usize,
     tree: &mut AppJsonTree<'a>,
-    wire: JsonWire,
 ) -> Result<()> {
-    write_json_token(tree, wire, b'{');
     let mut previous = None;
     for (key, value) in values {
-        if previous.is_some() {
-            write_json_token(tree, wire, b',');
-        }
-        if wire == JsonWire::Encode {
-            serde_json::to_writer(&mut tree.raw, key)
-                .context("failed to encode application JSON key")?;
-            tree.raw.push(b':');
-        }
-        let child = append_json_node(value, key, Some(index), tree, wire)?;
+        let child = append_json_node(value, key, Some(index), tree)?;
         link_json_node(&mut tree.nodes, index, &mut previous, child);
     }
-    write_json_token(tree, wire, b'}');
     Ok(())
 }
 
@@ -225,28 +169,62 @@ mod tests {
     use super::*;
 
     #[test]
-    fn acquisition_modes_preserve_topology_and_exact_wire_encoding() {
+    fn decoded_tree_preserves_topology_and_omits_wire_spans() {
         let source = serde_json::json!({
-            "opaque": [{"text": "東京\nquoted\"", "null": null}, false, 2.5],
-            "empty": [], "object": {}, "flag": true,
+            "items": [{"text": "東京\nquoted\""}, false],
+            "null": null,
         });
-        let encoded = app_json_tree(&source).unwrap();
-        let omitted = app_json_tree_without_wire(&source).unwrap();
+        let tree = app_json_tree_without_wire(&source).unwrap();
+        assert_eq!(
+            tree.nodes
+                .iter()
+                .map(|node| (
+                    node.kind as i64,
+                    node.key,
+                    node.text,
+                    node.parent,
+                    node.first_child,
+                    node.next_sibling,
+                ))
+                .collect::<Vec<_>>(),
+            [
+                (JsonKind::Object as i64, "", "", None, Some(1), None),
+                (
+                    JsonKind::Array as i64,
+                    "items",
+                    "",
+                    Some(0),
+                    Some(2),
+                    Some(5)
+                ),
+                (JsonKind::Object as i64, "", "", Some(1), Some(3), Some(4)),
+                (
+                    JsonKind::String as i64,
+                    "text",
+                    "東京\nquoted\"",
+                    Some(2),
+                    None,
+                    None
+                ),
+                (JsonKind::False as i64, "", "", Some(1), None, None),
+                (JsonKind::Null as i64, "null", "", Some(0), None, None),
+            ]
+        );
+        assert!(
+            tree.nodes
+                .iter()
+                .all(|node| node.raw_start == 0 && node.raw_length == 0)
+        );
+    }
+
+    #[test]
+    fn wire_budget_counts_exact_serialized_bytes() {
+        let source = serde_json::json!({"items": ["東京\nquoted\"", null, 2.5]});
+        let encoded = serde_json::to_vec(&source).unwrap();
         validate_app_json_value(&source).unwrap();
-        assert_eq!(encoded.raw, serde_json::to_vec(&source).unwrap());
-        assert!(omitted.raw.is_empty());
-        let mut budget = JsonWireBudget(encoded.raw.len());
+        let mut budget = JsonWireBudget(encoded.len());
         serde_json::to_writer(&mut budget, &source).unwrap();
         assert_eq!(budget.0, 0);
-        assert!(serde_json::to_writer(JsonWireBudget(encoded.raw.len() - 1), &source).is_err());
-        assert_eq!(encoded.nodes.len(), omitted.nodes.len());
-        for (a, b) in encoded.nodes.iter().zip(&omitted.nodes) {
-            assert_eq!(
-                (a.first_child, a.next_sibling, a.parent, a.key, a.text),
-                (b.first_child, b.next_sibling, b.parent, b.key, b.text)
-            );
-            assert_eq!(b.raw_length, 0);
-            assert_eq!(b.raw_start, 0);
-        }
+        assert!(serde_json::to_writer(JsonWireBudget(encoded.len() - 1), &source).is_err());
     }
 }
