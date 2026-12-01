@@ -2612,7 +2612,6 @@ dependencies = [
 name = "prodex-runtime-broker-log"
 version = "0.172.2"
 dependencies = [
- "prodex-mojo-core",
  "prodex-runtime-broker",
 ]
 

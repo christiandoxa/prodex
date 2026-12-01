@@ -1,9 +1,5 @@
-use prodex_mojo_core::runtime_broker_continuity::{
-    BrokerLogFingerprintRelation, BrokerLogFrameAction, ContinuityEvent, broker_log_frame_plan,
-    continuity_event_kind, log_fingerprint_relation, lru_evict_index,
-};
 use prodex_runtime_broker::{
-    RuntimeBrokerContinuityFailureReasonMetrics,
+    RuntimeBrokerContinuityFailureReasonMetrics, RuntimeBrokerContinuityLogEvent,
     runtime_broker_continuity_failure_reason_metrics_from_log_bytes,
     runtime_broker_merge_continuity_failure_reason_metrics,
 };
@@ -15,11 +11,30 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
 
 pub const DEFAULT_RUNTIME_BROKER_CONTINUITY_FAILURE_REASON_CACHE_LIMIT: usize = 16;
+const RUNTIME_BROKER_LOG_LINE_MAX_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RuntimeLogFingerprint {
     len: u64,
     modified_at: Duration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BrokerLogFingerprintRelation {
+    Rebuild,
+    Exact,
+    Append,
+    Rotated,
+}
+
+fn least_recent_log_path<'a>(
+    entries: impl Iterator<Item = (&'a PathBuf, u64)>,
+    keep: Option<&Path>,
+) -> Option<PathBuf> {
+    // BTreeMap order breaks ties. A kept log can be evicted only if no other log remains.
+    entries
+        .min_by_key(|(path, touched)| (keep == Some(path.as_path()), *touched))
+        .map(|(path, _)| path.clone())
 }
 
 #[derive(Debug, Clone)]
@@ -104,18 +119,14 @@ impl RuntimeBrokerContinuityFailureReasonCache {
             },
         );
         while self.entries.len() > self.limit {
-            let paths = self.entries.keys().cloned().collect::<Vec<_>>();
-            let touches = self
+            let entries = self
                 .entries
-                .values()
-                .map(|entry| entry.last_used_at)
-                .collect::<Vec<_>>();
-            let Some(index) = lru_evict_index(&touches, None)
-                .expect("Mojo runtime-broker LRU policy returned invalid output")
-            else {
+                .iter()
+                .map(|(path, entry)| (path, entry.last_used_at));
+            let Some(path) = least_recent_log_path(entries, None) else {
                 break;
             };
-            self.entries.remove(&paths[index]);
+            self.entries.remove(&path);
         }
     }
 
@@ -172,19 +183,18 @@ fn runtime_log_fingerprint_relation(
     current: &RuntimeLogFingerprint,
     previous: Option<&RuntimeLogFingerprint>,
 ) -> BrokerLogFingerprintRelation {
-    log_fingerprint_relation(
-        current.len,
-        current.modified_at.as_secs(),
-        current.modified_at.subsec_nanos(),
-        previous.map(|fingerprint| {
-            (
-                fingerprint.len,
-                fingerprint.modified_at.as_secs(),
-                fingerprint.modified_at.subsec_nanos(),
-            )
-        }),
-    )
-    .expect("Mojo runtime-broker cache relation returned invalid output")
+    let Some(previous) = previous else {
+        return BrokerLogFingerprintRelation::Rebuild;
+    };
+    if current == previous {
+        BrokerLogFingerprintRelation::Exact
+    } else if current.len < previous.len || current.modified_at < previous.modified_at {
+        BrokerLogFingerprintRelation::Rotated
+    } else if current.len > previous.len {
+        BrokerLogFingerprintRelation::Append
+    } else {
+        BrokerLogFingerprintRelation::Rebuild
+    }
 }
 
 fn runtime_broker_continuity_failure_reason_metrics_from_log_range(
@@ -211,19 +221,15 @@ fn runtime_broker_continuity_failure_reason_metrics_from_log_range(
         if available.is_empty() {
             break;
         }
-        let plan = broker_log_frame_plan(available, line.len(), line_oversized)
-            .expect("compiled Mojo broker log frame plan returned invalid output");
-        let take = plan.take;
-        match plan.action {
-            BrokerLogFrameAction::Ignore => {}
-            BrokerLogFrameAction::Append => line.extend_from_slice(&available[..take]),
-            BrokerLogFrameAction::ClearOversized => line.clear(),
+        let newline = available.iter().position(|byte| *byte == b'\n');
+        let take = newline.map_or(available.len(), |index| index + 1);
+        if !line_oversized {
+            line_oversized = append_runtime_broker_log_chunk(&mut line, &available[..take]);
         }
-        line_oversized = plan.oversized_after;
         reader.consume(take);
         consumed = consumed.checked_add(u64::try_from(take).ok()?)?;
-        if plan.complete {
-            if plan.emit_metrics {
+        if newline.is_some() {
+            if !line_oversized {
                 runtime_broker_merge_continuity_failure_reason_metrics(
                     &mut metrics,
                     runtime_broker_continuity_failure_reason_metrics_from_log_bytes(&line),
@@ -236,6 +242,15 @@ fn runtime_broker_continuity_failure_reason_metrics_from_log_range(
     }
 
     Some((metrics, parsed_len))
+}
+
+fn append_runtime_broker_log_chunk(line: &mut Vec<u8>, chunk: &[u8]) -> bool {
+    if line.len().saturating_add(chunk.len()) > RUNTIME_BROKER_LOG_LINE_MAX_BYTES {
+        line.clear();
+        return true;
+    }
+    line.extend_from_slice(chunk);
+    false
 }
 
 pub fn runtime_broker_cached_continuity_failure_reason_metrics(
@@ -359,31 +374,6 @@ fn runtime_proxy_continuity_failure_reason_metrics_store()
         .get_or_init(|| Mutex::new(RuntimeProxyContinuityFailureReasonMetricsStore::default()))
 }
 
-fn increment_runtime_proxy_reason_metric(map: &mut BTreeMap<String, usize>, reason: &str) {
-    *map.entry(reason.to_string()).or_insert(0) += 1;
-}
-
-fn record_runtime_proxy_reason_metric(
-    metrics: &mut RuntimeBrokerContinuityFailureReasonMetrics,
-    event: ContinuityEvent,
-    reason: &str,
-) {
-    match event {
-        ContinuityEvent::ChainRetriedOwner => {
-            increment_runtime_proxy_reason_metric(&mut metrics.chain_retried_owner, reason);
-        }
-        ContinuityEvent::ChainDeadUpstreamConfirmed => {
-            increment_runtime_proxy_reason_metric(
-                &mut metrics.chain_dead_upstream_confirmed,
-                reason,
-            );
-        }
-        ContinuityEvent::StaleContinuation => {
-            increment_runtime_proxy_reason_metric(&mut metrics.stale_continuation, reason);
-        }
-    }
-}
-
 impl RuntimeProxyContinuityFailureReasonMetricsStore {
     fn touch(&mut self) -> u64 {
         self.next_touch = self.next_touch.wrapping_add(1);
@@ -426,20 +416,14 @@ impl RuntimeProxyContinuityFailureReasonMetricsStore {
         while self.entries.len()
             > DEFAULT_RUNTIME_PROXY_CONTINUITY_FAILURE_REASON_METRICS_STORE_LIMIT
         {
-            let paths = self.entries.keys().cloned().collect::<Vec<_>>();
-            let touches = self
+            let entries = self
                 .entries
-                .values()
-                .map(|entry| entry.last_used_at)
-                .collect::<Vec<_>>();
-            let keep_index =
-                keep_log_path.and_then(|keep| paths.iter().position(|path| path.as_path() == keep));
-            let Some(index) = lru_evict_index(&touches, keep_index)
-                .expect("Mojo runtime-broker LRU policy returned invalid output")
-            else {
+                .iter()
+                .map(|(path, entry)| (path, entry.last_used_at));
+            let Some(path) = least_recent_log_path(entries, keep_log_path) else {
                 break;
             };
-            self.entries.remove(&paths[index]);
+            self.entries.remove(&path);
         }
     }
 
@@ -447,7 +431,7 @@ impl RuntimeProxyContinuityFailureReasonMetricsStore {
         &mut self,
         log_path: &Path,
         current_fingerprint: Option<RuntimeLogFingerprint>,
-        event: ContinuityEvent,
+        event: RuntimeBrokerContinuityLogEvent,
         reason: &str,
     ) {
         let touched_at = self.touch();
@@ -468,7 +452,9 @@ impl RuntimeProxyContinuityFailureReasonMetricsStore {
             if current_fingerprint.is_some() {
                 entry.last_observed_fingerprint = current_fingerprint;
             }
-            record_runtime_proxy_reason_metric(&mut entry.live_metrics, event, reason);
+            entry
+                .live_metrics
+                .record_log_event(event, reason.to_owned());
         }
         self.enforce_limit(Some(log_path));
     }
@@ -558,9 +544,7 @@ pub fn runtime_proxy_record_continuity_failure_reason_for_log_path(
     event: &str,
     reason: &str,
 ) {
-    let Some(event) = continuity_event_kind(event)
-        .expect("Mojo runtime-broker event policy returned invalid output")
-    else {
+    let Some(event) = RuntimeBrokerContinuityLogEvent::from_log_token(event) else {
         return;
     };
     let current_fingerprint =

@@ -3,16 +3,6 @@ use super::*;
 #[test]
 fn broker_continuity_kernel_smoke() {
     const { assert!(crate::MOJO_REQUIRED) };
-    let plan = continuity_line_plan(
-        "request=3 chain_retried_owner profile=second reason=\"quoted reason\"",
-        None,
-        None,
-        None,
-    )
-    .unwrap();
-    assert_eq!(plan.event, Some(ContinuityEvent::ChainRetriedOwner));
-    assert_eq!(plan.reason_source, Some(ContinuityReasonSource::RawLine));
-
     assert_eq!(effective_score(4, 90, 100, 5).unwrap(), 2);
     assert!(stale_verified(true, None, Some(80), None, 100, 10).unwrap());
     assert_eq!(
@@ -91,21 +81,6 @@ fn broker_continuity_kernel_smoke() {
         Some("0.7.0")
     );
     assert_eq!(parse_prodex_version("codex 0.7.0").unwrap(), None);
-    assert_eq!(
-        continuity_event_kind("chain_dead_upstream_confirmed").unwrap(),
-        Some(ContinuityEvent::ChainDeadUpstreamConfirmed)
-    );
-    assert_eq!(
-        log_fingerprint_relation(20, 2, 0, Some((10, 1, 0))).unwrap(),
-        BrokerLogFingerprintRelation::Append
-    );
-    assert_eq!(
-        log_fingerprint_relation(9, 2, 0, Some((10, 1, 0))).unwrap(),
-        BrokerLogFingerprintRelation::Rotated
-    );
-    assert_eq!(lru_evict_index(&[5, 2, 9], Some(1)).unwrap(), Some(0));
-    assert_eq!(lru_evict_index(&[5], Some(0)).unwrap(), Some(0));
-    assert_eq!(lru_evict_index(&[], None).unwrap(), None);
 }
 
 #[test]

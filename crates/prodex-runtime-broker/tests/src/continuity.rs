@@ -224,6 +224,24 @@ fn continuity_failure_reason_metrics_parse_text_and_json_logs() {
 }
 
 #[test]
+fn continuity_failure_reason_metrics_preserve_event_and_reason_precedence() {
+    let mut log = br#"{"event":"(stale_continuation)","reason":"","message":"chain_retried_owner reason=ignored"}
+{"event":"unknown","message":"chain_dead_upstream_confirmed metadata=\"reason=ignored\" reason=\"quoted \\\"text\\\"\""}
+"#
+    .to_vec();
+    log.extend_from_slice("chain_retried_owner\u{b}reason=héritage\n".as_bytes());
+
+    assert_eq!(
+        runtime_broker_continuity_failure_reason_metrics_from_log_bytes(&log),
+        RuntimeBrokerContinuityFailureReasonMetrics {
+            chain_retried_owner: BTreeMap::from([("héritage".to_owned(), 1)]),
+            chain_dead_upstream_confirmed: BTreeMap::from([("quoted \"text\"".to_owned(), 1)]),
+            stale_continuation: BTreeMap::from([(String::new(), 1)]),
+        }
+    );
+}
+
+#[test]
 fn continuity_failure_reason_metrics_merge_live_without_double_counting() {
     let parsed = RuntimeBrokerContinuityFailureReasonMetrics {
         stale_continuation: BTreeMap::from([("previous_response_not_found".to_string(), 2)]),

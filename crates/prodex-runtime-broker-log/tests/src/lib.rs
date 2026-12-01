@@ -254,28 +254,36 @@ fn continuity_failure_reason_metrics_wait_for_complete_appended_line() {
 }
 
 #[test]
-fn continuity_failure_reason_metrics_skip_oversized_line_and_continue() {
+fn continuity_failure_reason_metrics_enforce_exact_line_limit_and_continue() {
+    const LIMIT: usize = 1024 * 1024;
     let _guard = lock_continuity_cache();
     clear_runtime_broker_continuity_failure_reason_cache_for_test();
     let log_path = temp_log_path("oversized-line");
-    let mut content = vec![b'x'; 1024 * 1024 + 1];
+    let mut content = b"stale_continuation reason=exact-limit ".to_vec();
+    content.resize(LIMIT - 1, b' ');
+    content.push(b'\n');
+    content.extend_from_slice(b"stale_continuation reason=over-limit ");
+    content.resize(2 * LIMIT, b' ');
     content.extend_from_slice(b"\nstale_continuation reason=previous_response_not_found\n");
-    fs::write(&log_path, content).expect("oversized test log should write");
+    fs::write(&log_path, content).expect("boundary test log should write");
 
     let metrics = runtime_broker_cached_continuity_failure_reason_metrics(&log_path);
 
     assert_eq!(
         metrics.stale_continuation,
-        BTreeMap::from([("previous_response_not_found".to_string(), 1)])
+        BTreeMap::from([
+            ("exact-limit".to_owned(), 1),
+            ("previous_response_not_found".to_owned(), 1),
+        ])
     );
     fs::remove_file(&log_path).expect("test log should clean up");
 }
 
 #[test]
-fn compiled_broker_log_framing_retains_incomplete_tail_until_newline() {
+fn broker_log_framing_retains_incomplete_tail_until_newline() {
     let _guard = lock_continuity_cache();
     clear_runtime_broker_continuity_failure_reason_cache_for_test();
-    let log_path = temp_log_path("mojo-partial-frame");
+    let log_path = temp_log_path("partial-frame");
     let first = b"chain_retried_owner reason=first\n";
     let partial = b"stale_continuation reason=second";
     let mut contents = [first.as_slice(), partial.as_slice()].concat();
@@ -305,10 +313,10 @@ fn compiled_broker_log_framing_retains_incomplete_tail_until_newline() {
 }
 
 #[test]
-fn compiled_broker_log_framing_discards_oversize_and_recovers_on_following_lines() {
+fn broker_log_framing_discards_oversize_and_recovers_on_following_lines() {
     let _guard = lock_continuity_cache();
     clear_runtime_broker_continuity_failure_reason_cache_for_test();
-    let log_path = temp_log_path("mojo-skip-overflow");
+    let log_path = temp_log_path("skip-overflow");
     let mut contents = Vec::new();
     contents.extend_from_slice(b"chain_retried_owner reason=before\r\n");
     contents.extend(std::iter::repeat_n(b'x', 1024 * 1024));

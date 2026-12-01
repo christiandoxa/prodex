@@ -138,11 +138,43 @@ pub fn runtime_broker_merge_continuity_failure_reason_metrics(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeBrokerContinuityLogEvent {
+    ChainRetriedOwner,
+    ChainDeadUpstreamConfirmed,
+    StaleContinuation,
+}
+
+impl RuntimeBrokerContinuityLogEvent {
+    /// Classifies a whole event token, stripping surrounding log punctuation.
+    pub fn from_log_token(token: &str) -> Option<Self> {
+        match token.trim_matches(|value| {
+            matches!(value, '"' | '\'' | ',' | '[' | ']' | '{' | '}' | '(' | ')')
+        }) {
+            "chain_retried_owner" => Some(Self::ChainRetriedOwner),
+            "chain_dead_upstream_confirmed" => Some(Self::ChainDeadUpstreamConfirmed),
+            "stale_continuation" => Some(Self::StaleContinuation),
+            _ => None,
+        }
+    }
+}
+
+impl RuntimeBrokerContinuityFailureReasonMetrics {
+    pub fn record_log_event(&mut self, event: RuntimeBrokerContinuityLogEvent, reason: String) {
+        let counts = match event {
+            RuntimeBrokerContinuityLogEvent::ChainRetriedOwner => &mut self.chain_retried_owner,
+            RuntimeBrokerContinuityLogEvent::ChainDeadUpstreamConfirmed => {
+                &mut self.chain_dead_upstream_confirmed
+            }
+            RuntimeBrokerContinuityLogEvent::StaleContinuation => &mut self.stale_continuation,
+        };
+        *counts.entry(reason).or_default() += 1;
+    }
+}
+
 pub fn runtime_broker_continuity_failure_reason_metrics_from_log_bytes(
     log: &[u8],
 ) -> RuntimeBrokerContinuityFailureReasonMetrics {
-    use prodex_mojo_core::runtime_broker_continuity::{ContinuityEvent, ContinuityReasonSource};
-
     let text = String::from_utf8_lossy(log);
     let mut metrics = RuntimeBrokerContinuityFailureReasonMetrics::default();
     for line in text.lines() {
@@ -160,44 +192,21 @@ pub fn runtime_broker_continuity_failure_reason_metrics_from_log_bytes(
         let message = parsed
             .as_ref()
             .and_then(|value| runtime_broker_json_string_field(value, "message"));
-        let plan = prodex_mojo_core::runtime_broker_continuity::continuity_line_plan(
-            line, event, reason, message,
-        )
-        .expect("Mojo broker continuity parser returned invalid output");
-        let (Some(event), Some(source)) = (plan.event, plan.reason_source) else {
+        let Some(event) = event
+            .and_then(RuntimeBrokerContinuityLogEvent::from_log_token)
+            .or_else(|| message.and_then(scan_continuity_log_event))
+            .or_else(|| scan_continuity_log_event(line))
+        else {
             continue;
         };
-        let reason = match source {
-            ContinuityReasonSource::DirectReason => reason.map(str::to_string),
-            ContinuityReasonSource::Message => message.and_then(|message| {
-                runtime_broker_continuity_reason_from_span(
-                    message,
-                    plan.reason_start,
-                    plan.reason_length,
-                )
-            }),
-            ContinuityReasonSource::RawLine => runtime_broker_continuity_reason_from_span(
-                line,
-                plan.reason_start,
-                plan.reason_length,
-            ),
-        };
-        let Some(reason) = reason else {
-            continue;
-        };
-        match event {
-            ContinuityEvent::ChainRetriedOwner => {
-                *metrics.chain_retried_owner.entry(reason).or_insert(0) += 1;
-            }
-            ContinuityEvent::ChainDeadUpstreamConfirmed => {
-                *metrics
-                    .chain_dead_upstream_confirmed
-                    .entry(reason)
-                    .or_insert(0) += 1;
-            }
-            ContinuityEvent::StaleContinuation => {
-                *metrics.stale_continuation.entry(reason).or_insert(0) += 1;
-            }
+        let reason = reason.map(str::to_owned).or_else(|| {
+            message
+                .and_then(continuity_log_reason_value)
+                .or_else(|| continuity_log_reason_value(line))
+                .map(decode_continuity_log_reason)
+        });
+        if let Some(reason) = reason {
+            metrics.record_log_event(event, reason);
         }
     }
     metrics
@@ -223,20 +232,55 @@ fn runtime_broker_json_string_field<'a>(
     }
 }
 
-fn runtime_broker_continuity_reason_from_span(
-    value: &str,
-    start: usize,
-    length: usize,
-) -> Option<String> {
-    let end = start.checked_add(length)?;
-    let raw = value.get(start..end)?;
-    if raw.starts_with('"') && raw.ends_with('"') && raw.len() >= 2 {
-        serde_json::from_str::<String>(raw)
-            .ok()
-            .or_else(|| Some(raw.trim_matches('"').to_string()))
-    } else {
-        Some(raw.trim_matches('"').to_string())
+fn continuity_log_whitespace(value: char) -> bool {
+    matches!(value, '\x09'..='\x0d' | ' ')
+}
+
+fn scan_continuity_log_event(text: &str) -> Option<RuntimeBrokerContinuityLogEvent> {
+    text.split(continuity_log_whitespace)
+        .find_map(RuntimeBrokerContinuityLogEvent::from_log_token)
+}
+
+fn continuity_log_reason_value(mut text: &str) -> Option<&str> {
+    loop {
+        text = text.trim_start_matches(continuity_log_whitespace);
+        if text.is_empty() {
+            return None;
+        }
+        let key_end = text
+            .find(|character| character == '=' || continuity_log_whitespace(character))
+            .unwrap_or(text.len());
+        let (key, after_key) = text.split_at(key_end);
+        let Some(value) = after_key.strip_prefix('=') else {
+            text = after_key;
+            continue;
+        };
+        let value_end = if let Some(quoted) = value.strip_prefix('"') {
+            let mut escaped = false;
+            quoted
+                .bytes()
+                .position(|byte| {
+                    let unescaped = !escaped;
+                    escaped = unescaped && byte == b'\\';
+                    unescaped && byte == b'"'
+                })
+                .map_or(value.len(), |index| index + 2)
+        } else {
+            value.find(continuity_log_whitespace).unwrap_or(value.len())
+        };
+        let (value, remaining) = value.split_at(value_end);
+        if key == "reason" {
+            return Some(value);
+        }
+        text = remaining;
     }
+}
+
+fn decode_continuity_log_reason(raw: &str) -> String {
+    if raw.starts_with('"') && raw.ends_with('"') && raw.len() >= 2 {
+        return serde_json::from_str(raw).unwrap_or_else(|_| raw.trim_matches('"').to_owned());
+    }
+    raw.trim_matches('"').to_owned()
 }
 
 pub fn runtime_broker_continuity_failure_reason_metrics_with_live(
