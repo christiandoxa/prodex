@@ -594,6 +594,11 @@ mod affinity_selection_tests {
 
 #[test]
 fn continuation_recovery_matrix_keeps_generation_and_commit_boundaries() {
+    use crate::runtime::{
+        WebsocketChainReuseReason, WebsocketInvalidPreviousResponseAction,
+        websocket_invalid_previous_response_recovery_plan,
+    };
+
     let reconnect = websocket_invalid_previous_response_recovery_plan(
         true, true, true, true, false, true, false,
     )
