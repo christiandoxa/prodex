@@ -189,6 +189,24 @@ fn exact_external_bindings_survive_state_merge_without_a_local_profile_entry() {
     let merged = merge_profile_bindings(&BTreeMap::new(), &bindings, &profiles);
     assert_eq!(merged.get("response"), Some(&binding));
 
+    let newer_unverified = ResponseProfileBinding {
+        binding_identity: None,
+        bound_at: 15,
+        ..binding.clone()
+    };
+    let merged = merge_profile_bindings(
+        &bindings,
+        &BTreeMap::from([("response".to_string(), newer_unverified)]),
+        &profiles,
+    );
+    assert_eq!(
+        merged["response"],
+        ResponseProfileBinding {
+            bound_at: 15,
+            ..binding.clone()
+        },
+    );
+
     let compacted = compact_app_state_with_policy(
         AppState {
             response_profile_bindings: bindings,

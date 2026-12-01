@@ -1,18 +1,7 @@
 use crate::MojoError;
 
-const ABI_VERSION: i64 = 1;
 mod binding_prune;
 pub use binding_prune::binding_prune_indices;
-
-#[repr(i64)]
-#[derive(Clone, Copy)]
-enum StatePolicyMode {
-    ProviderCapabilities = 0,
-    BindingMerge = 1,
-    ActiveProfile = 2,
-    LastRunKeep = 3,
-    BindingKeep = 4,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProviderCapabilitiesPlan {
@@ -45,72 +34,26 @@ pub enum ActiveProfileChoice {
     Incoming,
 }
 
-unsafe extern "C" {
-    fn prodex_state_policy_v1(
-        abi_version: i64,
-        mode: i64,
-        input0: i64,
-        input1: i64,
-        input2: i64,
-        input3: i64,
-        input4: i64,
-        input5: i64,
-        input6: i64,
-        input7: i64,
-        output_address: u64,
-    ) -> i64;
-}
-
-fn call(mode: StatePolicyMode, input: [i64; 8]) -> Result<[i64; 8], MojoError> {
-    let mut output = [0_i64; 8];
-    let status = unsafe {
-        prodex_state_policy_v1(
-            ABI_VERSION,
-            mode as i64,
-            input[0],
-            input[1],
-            input[2],
-            input[3],
-            input[4],
-            input[5],
-            input[6],
-            input[7],
-            output.as_mut_ptr() as usize as u64,
-        )
-    };
-    match status {
-        0 => Ok(output),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-fn output_bool(value: i64) -> Result<bool, MojoError> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 pub fn provider_capabilities(provider_kind: u8) -> Result<ProviderCapabilitiesPlan, MojoError> {
-    let output = call(
-        StatePolicyMode::ProviderCapabilities,
-        [i64::from(provider_kind), 0, 0, 0, 0, 0, 0, 0],
-    )?;
-    if !(0..=2).contains(&output[0]) || !(0..=3).contains(&output[1]) {
-        return Err(MojoError::InvalidOutput);
-    }
-    let provider_priority = usize::try_from(output[4]).map_err(|_| MojoError::InvalidOutput)?;
+    // Route: native Codex = 0, Responses adapter = 1, external CLI = 2.
+    // Quota: OpenAI = 0, Gemini = 1, Copilot = 2, external = 3.
+    let (route_policy, quota_shape) = match provider_kind {
+        0 => (0, 0),
+        1 => (1, 1),
+        2 | 4 => (1, 3),
+        3 => (1, 2),
+        5 => (2, 3),
+        _ => return Err(MojoError::InvalidInput),
+    };
+    let native = route_policy == 0;
     Ok(ProviderCapabilitiesPlan {
-        route_policy: output[0],
-        quota_shape: output[1],
-        uses_openai_client_format: output_bool(output[2])?,
-        supports_runtime_rotation: output_bool(output[3])?,
-        provider_priority,
-        supports_remote_compact_affinity: output_bool(output[5])?,
-        supports_websocket_reuse: output_bool(output[6])?,
+        route_policy,
+        quota_shape,
+        uses_openai_client_format: route_policy != 2,
+        supports_runtime_rotation: native,
+        provider_priority: usize::from(!native),
+        supports_remote_compact_affinity: native,
+        supports_websocket_reuse: native,
     })
 }
 
@@ -125,28 +68,17 @@ pub fn binding_merge_plan(
     left_bound_at: i64,
     right_bound_at: i64,
 ) -> Result<BindingMergePlan, MojoError> {
-    let output = call(
-        StatePolicyMode::BindingMerge,
-        [
-            i64::from(left_conflict),
-            i64::from(right_conflict),
-            i64::from(profile_names_equal),
-            i64::from(left_identity_present),
-            i64::from(right_identity_present),
-            i64::from(identities_conflict),
-            left_bound_at,
-            right_bound_at,
-        ],
-    )?;
-    let choice = match output[0] {
-        0 => BindingMergeChoice::Conflict,
-        1 => BindingMergeChoice::Left,
-        2 => BindingMergeChoice::Right,
-        _ => return Err(MojoError::InvalidOutput),
+    let choice = if left_conflict || right_conflict || !profile_names_equal || identities_conflict {
+        BindingMergeChoice::Conflict
+    } else if (right_identity_present, right_bound_at) > (left_identity_present, left_bound_at) {
+        // Keep a known identity even when the other binding is newer.
+        BindingMergeChoice::Right
+    } else {
+        BindingMergeChoice::Left
     };
     Ok(BindingMergePlan {
         choice,
-        bound_at: output[1],
+        bound_at: left_bound_at.max(right_bound_at),
     })
 }
 
@@ -157,25 +89,14 @@ pub fn active_profile_choice(
     existing_selected_at: Option<i64>,
     incoming_selected_at: Option<i64>,
 ) -> Result<ActiveProfileChoice, MojoError> {
-    let output = call(
-        StatePolicyMode::ActiveProfile,
-        [
-            i64::from(existing_present),
-            i64::from(incoming_present),
-            i64::from(names_equal),
-            i64::from(existing_selected_at.is_some()),
-            i64::from(incoming_selected_at.is_some()),
-            existing_selected_at.unwrap_or_default(),
-            incoming_selected_at.unwrap_or_default(),
-            0,
-        ],
-    )?;
-    match output[0] {
-        0 => Ok(ActiveProfileChoice::None),
-        1 => Ok(ActiveProfileChoice::Existing),
-        2 => Ok(ActiveProfileChoice::Incoming),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(match (existing_present, incoming_present) {
+        (false, false) => ActiveProfileChoice::None,
+        (true, false) => ActiveProfileChoice::Existing,
+        (true, true) if !names_equal && existing_selected_at > incoming_selected_at => {
+            ActiveProfileChoice::Existing
+        }
+        (_, true) => ActiveProfileChoice::Incoming,
+    })
 }
 
 pub fn last_run_selection_keep(
@@ -184,20 +105,7 @@ pub fn last_run_selection_keep(
     now: i64,
     retention_seconds: i64,
 ) -> Result<bool, MojoError> {
-    let output = call(
-        StatePolicyMode::LastRunKeep,
-        [
-            i64::from(profile_exists),
-            timestamp,
-            now,
-            retention_seconds,
-            0,
-            0,
-            0,
-            0,
-        ],
-    )?;
-    output_bool(output[0])
+    Ok(profile_exists && timestamp >= now.saturating_sub(retention_seconds))
 }
 
 pub fn binding_keep(
@@ -209,20 +117,15 @@ pub fn binding_keep(
     retention_seconds: i64,
     apply_retention: bool,
 ) -> Result<bool, MojoError> {
-    let output = call(
-        StatePolicyMode::BindingKeep,
-        [
-            i64::from(conflict),
-            i64::from(identity_present),
-            i64::from(profile_exists),
-            bound_at,
-            now,
-            retention_seconds,
-            i64::from(apply_retention),
-            0,
-        ],
-    )?;
-    output_bool(output[0])
+    if conflict {
+        return Ok(true);
+    }
+    let recognized = identity_present || profile_exists;
+    if apply_retention {
+        last_run_selection_keep(recognized, bound_at, now, retention_seconds)
+    } else {
+        Ok(recognized)
+    }
 }
 
 #[cfg(test)]
@@ -230,7 +133,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn state_policy_kernel_smoke() {
+    fn state_policy_preserves_provider_capabilities_and_retention() {
         let openai = provider_capabilities(0).unwrap();
         assert_eq!(openai.route_policy, 0);
         assert_eq!(openai.quota_shape, 0);
@@ -241,6 +144,7 @@ mod tests {
         assert_eq!(gemini.route_policy, 1);
         assert_eq!(gemini.quota_shape, 1);
         assert!(!gemini.supports_runtime_rotation);
+        assert_eq!(provider_capabilities(6), Err(MojoError::InvalidInput));
 
         assert_eq!(
             binding_merge_plan(false, false, true, false, true, false, 10, 20).unwrap(),
@@ -252,6 +156,10 @@ mod tests {
         assert_eq!(
             active_profile_choice(true, true, false, Some(20), Some(10)).unwrap(),
             ActiveProfileChoice::Existing
+        );
+        assert_eq!(
+            active_profile_choice(true, true, false, Some(i64::MIN), None),
+            Ok(ActiveProfileChoice::Existing)
         );
         assert!(last_run_selection_keep(true, 10, 20, 10).unwrap());
         assert!(!last_run_selection_keep(true, 9, 20, 10).unwrap());
