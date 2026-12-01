@@ -16,6 +16,7 @@ use super::super::provider_bridge::{
     RuntimeProviderBridgeKind, runtime_provider_log_stream_conformance,
     runtime_provider_stream_event_conformance_result,
 };
+use super::super::provider_sse_reader::RuntimeProviderSseObserver;
 use super::runtime_local_rewrite_invalid_response;
 use crate::{
     RuntimeProxyRequest, RuntimeStreamingResponse, build_runtime_proxy_response_from_parts,
@@ -66,19 +67,25 @@ pub(super) fn respond_runtime_chat_compatible_rewrite(
             "text/event-stream; charset=utf-8".to_string(),
         )];
         append_text_rate_limit_headers(&mut headers, rate_limit_headers);
-        let observer = {
-            let shared = shared.runtime_shared.clone();
-            Arc::new(move |value: &serde_json::Value| {
-                let body = format!("data: {}\n\n", value).into_bytes();
-                let result = runtime_provider_stream_event_conformance_result(provider_kind, &body);
-                runtime_provider_log_stream_conformance(
-                    &shared,
-                    request_id,
-                    provider_kind,
-                    &result,
-                );
-            })
-        };
+        // Gemini's native conformance translator expects GenerateContent chunks.
+        let observer = (provider_kind != RuntimeProviderBridgeKind::Gemini).then(
+            || -> RuntimeProviderSseObserver {
+                let shared = shared.runtime_shared.clone();
+                Arc::new(move |value| {
+                    let body = format!("data: {value}\n\n");
+                    let result = runtime_provider_stream_event_conformance_result(
+                        provider_kind,
+                        body.as_bytes(),
+                    );
+                    runtime_provider_log_stream_conformance(
+                        &shared,
+                        request_id,
+                        provider_kind,
+                        &result,
+                    );
+                })
+            },
+        );
         let response: Box<dyn Read + Send> = if prefix.is_empty() {
             Box::new(response)
         } else {
@@ -91,7 +98,7 @@ pub(super) fn respond_runtime_chat_compatible_rewrite(
             conversation_messages,
             response_metadata,
             conversations.clone(),
-            Some(observer),
+            observer,
         );
         let body: Box<dyn Read + Send> = if let Some(binding_recorder) = binding_recorder {
             Box::new(RuntimeCopilotResponsesSseBindingReader::new(
