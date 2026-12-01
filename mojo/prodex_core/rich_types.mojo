@@ -235,44 +235,6 @@ struct ProdexRichPlanResult(Copyable):
     var issue_length: Int64
 
 
-
-
-
-
-
-
-@fieldwise_init
-struct NormalizedIdentifier(Copyable):
-    var raw: ProdexRichStringView
-    var normalized: ProdexRichSlice
-
-
-@fieldwise_init
-struct RouteCandidate(Copyable):
-    var provider: NormalizedIdentifier
-    var model: NormalizedIdentifier
-    var capability_mask: Int64
-    var eligible: Int64
-    var score: Int64
-    var components: Array[Int64, 7]
-    var weighted_total: Int64
-    var input_index: Int64
-
-
-@fieldwise_init
-struct RouteScore(Copyable):
-    var components: Array[Int64, 7]
-    var weighted_total: Int64
-    var score: Int64
-
-
-@fieldwise_init
-struct PolicyRule(Copyable):
-    var alias_slice: ProdexRichSlice
-    var model: ProdexRichSlice
-    var metric_match: Int64
-
-
 @fieldwise_init
 struct ContextItem(Copyable):
     var id: ProdexRichStringView

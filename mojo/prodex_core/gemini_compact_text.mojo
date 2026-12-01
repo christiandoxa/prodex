@@ -100,24 +100,6 @@ def gemini_compact_text_write_codepoint(
     )
 
 
-def gemini_compact_text_key_matches(
-    view: ProdexRichStringView,
-    start: Int64,
-    end: Int64,
-    literal: StringSlice,
-) -> Bool:
-    if start < 0 or end - start != Int64(literal.byte_length()) + 2:
-        return False
-    if deepseek_json_byte(view, start) != 34 or deepseek_json_byte(view, end - 1) != 34:
-        return False
-    var actual = rich_view_ptr(view)
-    var expected = literal.unsafe_ptr()
-    for index in range(Int64(literal.byte_length())):
-        if actual[unsafe_offset=start + 1 + index] != expected[unsafe_offset=index]:
-            return False
-    return True
-
-
 def gemini_compact_text_append_range(
     source: ProdexRichStringView,
     start: Int64,

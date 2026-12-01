@@ -141,17 +141,6 @@ def rich_copy_range(
     return ProdexRichSlice(offset, length)
 
 
-def rich_copy_trimmed(
-    view: ProdexRichStringView,
-    output: Pointer[mut=True, UInt8, _],
-    capacity: Int64,
-    written: Pointer[mut=True, Int64, _],
-    lowercase: Bool,
-) -> ProdexRichSlice:
-    var bounds = rich_trim_bounds(view)
-    return rich_copy_range(rich_view_ptr(view), bounds[0], bounds[1], output, capacity, written, lowercase)
-
-
 def rich_view_matches_literal[literal: StaticString](
     view: ProdexRichStringView, lowercase: Bool
 ) -> Bool:
@@ -294,74 +283,6 @@ def rich_hash_slice(
             byte += 32
         hash = (hash ^ UInt64(byte)) * 1099511628211
     return hash
-
-
-def rich_hash_pair(
-    output: Pointer[mut=True, UInt8, _],
-    provider: ProdexRichSlice,
-    model: ProdexRichSlice,
-) -> UInt64:
-    var value = rich_hash_slice(output, provider) ^ (rich_hash_slice(output, model) << 1)
-    return value ^ UInt64(provider.len * 17 + model.len)
-
-
-def rich_valid_identifier(view: ProdexRichStringView) -> Bool:
-    if view.len == 0 or view.ptr == 0:
-        return False
-    var ptr = rich_view_ptr(view)
-    var index: Int64 = 0
-    while index < Int64(view.len):
-        var width = rich_codepoint_width(ptr[unsafe_offset=index])
-        if rich_unicode_space(rich_codepoint(ptr, index, width)):
-            return False
-        index += width
-    return True
-
-
-def rich_capability_token[literal: StaticString](
-    ptr: Pointer[mut=False, UInt8, _], start: Int64, end: Int64
-) -> Bool:
-    if end - start != Int64(literal.byte_length()):
-        return False
-    var right = literal.unsafe_ptr()
-    for index in range(end - start):
-        var value = ptr[unsafe_offset=start + index]
-        if value >= 65 and value <= 90:
-            value += 32
-        if value != right[unsafe_offset=index]:
-            return False
-    return True
-
-
-def rich_capability_mask(view: ProdexRichStringView) -> Int64:
-    if view.len == 0 or view.ptr == 0:
-        return 0
-    var ptr = rich_view_ptr(view)
-    var length = Int64(view.len)
-    var mask: Int64 = 0
-    var start: Int64 = 0
-    while start < length:
-        while start < length and (ptr[unsafe_offset=start] == 32 or ptr[unsafe_offset=start] == 9 or ptr[unsafe_offset=start] == 44 or ptr[unsafe_offset=start] == 59 or ptr[unsafe_offset=start] == 124):
-            start += 1
-        var end = start
-        while end < length and not (ptr[unsafe_offset=end] == 32 or ptr[unsafe_offset=end] == 9 or ptr[unsafe_offset=end] == 44 or ptr[unsafe_offset=end] == 59 or ptr[unsafe_offset=end] == 124):
-            end += 1
-        if rich_capability_token["responses_api"](ptr, start, end) or rich_capability_token["responses"](ptr, start, end):
-            mask |= 1
-        elif rich_capability_token["streaming"](ptr, start, end):
-            mask |= 2
-        elif rich_capability_token["tools"](ptr, start, end):
-            mask |= 4
-        elif rich_capability_token["vision"](ptr, start, end):
-            mask |= 8
-        elif rich_capability_token["json_mode"](ptr, start, end) or rich_capability_token["json"](ptr, start, end):
-            mask |= 16
-        elif rich_capability_token["remote_compact"](ptr, start, end) or rich_capability_token["compact"](ptr, start, end):
-            mask |= 32
-        elif rich_capability_token["websocket"](ptr, start, end):
-            mask |= 64
-        start = end + 1
-    return mask
 
 
 def rich_required_hash_capacity(count: Int64) -> Int64:

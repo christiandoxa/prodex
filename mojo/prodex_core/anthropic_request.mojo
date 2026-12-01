@@ -840,15 +840,6 @@ def anthropic_request_array_first_item(
     return result^
 
 
-def anthropic_request_item_is_tool_result(
-    view: ProdexRichStringView, start: Int64, end: Int64
-) -> Bool:
-    var kind = anthropic_request_object_field(view, start, end, StringSlice('"type"'))
-    return kind[0] >= 0 and anthropic_request_range_equal(
-        view, kind[0], kind[1], ProdexRichStringView(0, 0)
-    )
-
-
 def anthropic_request_range_matches_literal(
     view: ProdexRichStringView, start: Int64, end: Int64, literal: StringSlice
 ) -> Bool:

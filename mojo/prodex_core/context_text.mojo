@@ -546,25 +546,6 @@ def context_output_count_before(
     return context_output_parse_digits(ptr, index, digits_end)
 
 
-def context_output_count_for_word[literal: StaticString](
-    ptr: Pointer[mut=False, UInt8, _], start: Int64, end: Int64
-) -> Int64:
-    var cursor = start
-    var length = Int64(literal.byte_length())
-    while cursor < end:
-        var found = context_text_ascii_find[literal](ptr, cursor, end)
-        if found < 0:
-            return -1
-        var after = context_output_count_after(ptr, found + length, end)
-        if after >= 0:
-            return after
-        var before = context_output_count_before(ptr, start, found)
-        if before >= 0:
-            return before
-        cursor = found + 1
-    return -1
-
-
 def context_output_has_nonzero_count[literal: StaticString](
     ptr: Pointer[mut=False, UInt8, _], start: Int64, end: Int64
 ) -> Bool:
@@ -2730,15 +2711,6 @@ def context_metadata_kind(view: ProdexStringView) -> Int64:
     return CONTEXT_METADATA_NO_KIND
 
 
-comptime CONTEXT_CI_RESULT_WIDTH: Int64 = 7
-comptime CONTEXT_CI_MARKER: Int64 = 1
-comptime CONTEXT_CI_ANNOTATION: Int64 = 2
-comptime CONTEXT_CI_JOB: Int64 = 4
-comptime CONTEXT_CI_STEP: Int64 = 8
-comptime CONTEXT_CI_EXIT_CODE: Int64 = 16
-comptime CONTEXT_CI_FAILURE_TEXT: Int64 = 32
-
-
 def context_text_codepoint_width(value: UInt8) -> Int64:
     if value <= 0x7F:
         return 1
@@ -2888,148 +2860,6 @@ def context_text_ascii_find[literal: StaticString](
         if matched:
             return offset
     return -1
-
-
-def context_ci_first_integer_token(
-    ptr: Pointer[mut=False, UInt8, _], start: Int64, end: Int64
-) -> Array[Int64, 2]:
-    var result = Array[Int64, 2](fill=-1)
-    var index = start
-    var token_start: Int64 = -1
-    var started = False
-    var has_digit = False
-    while index < end:
-        var value = ptr[unsafe_offset=index]
-        if value >= 48 and value <= 57 or not started and value == 45:
-            if not started:
-                token_start = index
-                started = True
-            if value >= 48 and value <= 57:
-                has_digit = True
-            index += 1
-        elif started:
-            break
-        else:
-            index += 1
-    if has_digit:
-        result[0] = token_start
-        result[1] = index
-    return result^
-
-
-def context_ci_exit_code_span(
-    ptr: Pointer[mut=False, UInt8, _], length: Int64
-) -> Array[Int64, 2]:
-    var result = Array[Int64, 2](fill=-1)
-    var marker = context_text_ascii_find["exit code"](ptr, 0, length)
-    if marker >= 0:
-        result = context_ci_first_integer_token(ptr, marker + 9, length)
-        if result[0] >= 0:
-            return result^
-    marker = context_text_ascii_find["exit status"](ptr, 0, length)
-    if marker >= 0:
-        result = context_ci_first_integer_token(ptr, marker + 11, length)
-        if result[0] >= 0:
-            return result^
-    marker = context_text_ascii_find["exited with code"](ptr, 0, length)
-    if marker >= 0:
-        result = context_ci_first_integer_token(ptr, marker + 16, length)
-        if result[0] >= 0:
-            return result^
-    marker = context_text_ascii_find["failed with code"](ptr, 0, length)
-    if marker >= 0:
-        result = context_ci_first_integer_token(ptr, marker + 16, length)
-        if result[0] >= 0:
-            return result^
-    marker = context_text_ascii_find["code"](ptr, 0, length)
-    if marker >= 0:
-        return context_ci_first_integer_token(ptr, marker + 4, length)^
-    return result^
-
-
-def context_ci_line_semantics(
-    ptr: Pointer[mut=False, UInt8, _], length: Int64, output: Pointer[mut=True, Int64, _]
-) -> None:
-    var trimmed = context_text_trim_bounds(ptr, 0, length)
-    var start = trimmed[0]
-    var end = trimmed[1]
-    if start >= end:
-        return
-
-    if (
-        context_text_ascii_starts_at["##[group]"](ptr, start, end)
-        or context_text_ascii_starts_at["##[endgroup]"](ptr, start, end)
-        or context_text_ascii_starts_at["##[error]"](ptr, start, end)
-        or context_text_ascii_starts_at["::error"](ptr, start, end)
-        or context_text_ascii_starts_at["current runner version:"](ptr, start, end)
-        or context_text_ascii_starts_at["runner name:"](ptr, start, end)
-        or context_text_ascii_starts_at["runner os:"](ptr, start, end)
-        or context_text_ascii_starts_at["prepare workflow directory"](ptr, start, end)
-        or context_text_ascii_starts_at["prepare all required actions"](ptr, start, end)
-        or context_text_ascii_starts_at["complete job"](ptr, start, end)
-        or context_text_ascii_starts_at["set up job"](ptr, start, end)
-        or context_text_ascii_contains["actions/checkout"](ptr, start, end)
-        or context_text_ascii_contains["/_actions/"](ptr, start, end)
-        or context_text_ascii_contains["github actions"](ptr, start, end)
-        or context_text_ascii_contains["process completed with exit code"](ptr, start, end)
-    ):
-        output[unsafe_offset=0] |= CONTEXT_CI_MARKER
-    if (
-        context_text_ascii_starts_at["##[error]"](ptr, start, end)
-        or context_text_ascii_starts_at["::error"](ptr, start, end)
-    ):
-        output[unsafe_offset=0] |= CONTEXT_CI_ANNOTATION
-    if (
-        context_text_ascii_contains["process completed with exit code"](ptr, start, end)
-        or context_text_ascii_contains["failed with exit code"](ptr, start, end)
-        or context_text_ascii_contains["exited with code"](ptr, start, end)
-        or context_text_ascii_contains["exit status"](ptr, start, end)
-    ):
-        output[unsafe_offset=0] |= CONTEXT_CI_FAILURE_TEXT
-
-    var job_prefix: Int64 = -1
-    if context_text_ascii_starts_at["job:"](ptr, start, end):
-        job_prefix = 4
-    elif context_text_ascii_starts_at["job name:"](ptr, start, end):
-        job_prefix = 9
-    elif context_text_ascii_starts_at["workflow job:"](ptr, start, end):
-        job_prefix = 13
-    elif context_text_ascii_starts_at["failed job:"](ptr, start, end):
-        job_prefix = 11
-    if job_prefix >= 0:
-        var job = context_text_trim_bounds(ptr, start + job_prefix, end)
-        if job[0] < job[1]:
-            output[unsafe_offset=0] |= CONTEXT_CI_JOB
-            output[unsafe_offset=1] = job[0]
-            output[unsafe_offset=2] = job[1]
-    elif context_text_ascii_starts_at["job "](ptr, start, end) and context_text_ascii_contains[" failed"](ptr, start, end):
-        output[unsafe_offset=0] |= CONTEXT_CI_JOB
-        output[unsafe_offset=1] = start
-        output[unsafe_offset=2] = end
-
-    var body_start = start
-    if context_text_ascii_starts_exact["##[group]"](ptr, body_start, end):
-        body_start += 9
-    var body = context_text_trim_bounds(ptr, body_start, end)
-    var step_prefix: Int64 = -1
-    if context_text_ascii_starts_at["run "](ptr, body[0], body[1]):
-        step_prefix = 4
-    elif context_text_ascii_starts_at["step:"](ptr, body[0], body[1]):
-        step_prefix = 5
-    elif context_text_ascii_starts_at["failed step:"](ptr, body[0], body[1]):
-        step_prefix = 12
-    if step_prefix >= 0:
-        var step = context_text_trim_bounds(ptr, body[0] + step_prefix, body[1])
-        if step[0] < step[1]:
-            output[unsafe_offset=0] |= CONTEXT_CI_STEP
-            output[unsafe_offset=3] = step[0]
-            output[unsafe_offset=4] = step[1]
-
-    var exit_code = context_ci_exit_code_span(ptr, length)
-    if exit_code[0] >= 0:
-        output[unsafe_offset=0] |= CONTEXT_CI_EXIT_CODE
-        output[unsafe_offset=5] = exit_code[0]
-        output[unsafe_offset=6] = exit_code[1]
 
 
 def context_search_ascii_starts_exact[literal: StaticString](

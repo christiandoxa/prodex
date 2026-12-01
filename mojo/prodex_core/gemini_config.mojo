@@ -87,22 +87,6 @@ def gemini_config_lower(value: UInt8) -> UInt8:
     return value
 
 
-def gemini_config_view_equals[literal: StaticString](
-    view: ProdexRichStringView, lowercase: Bool
-) -> Bool:
-    if view.len != UInt(literal.byte_length()) or not rich_view_valid(view, 4_194_304):
-        return False
-    var left = rich_view_ptr(view)
-    var right = literal.unsafe_ptr()
-    for index in range(Int64(view.len)):
-        var value = left[unsafe_offset=index]
-        if lowercase:
-            value = gemini_config_lower(value)
-        if value != right[unsafe_offset=index]:
-            return False
-    return True
-
-
 def gemini_config_view_contains[literal: StaticString](
     view: ProdexRichStringView, lowercase: Bool
 ) -> Bool:
@@ -283,23 +267,6 @@ def gemini_config_put_raw_range(
         if not gemini_config_put_byte(writer, ptr[unsafe_offset=index]):
             return False
     return True
-
-
-def gemini_config_put_json_string_literal(
-    writer: Pointer[mut=True, GeminiConfigWriter, _], value: StringSlice
-) -> Bool:
-    if not gemini_config_put_byte(writer, 34):
-        return False
-    var ptr = value.unsafe_ptr()
-    for index in range(Int64(value.byte_length())):
-        var value = ptr[unsafe_offset=index]
-        if value == 34 or value == 92:
-            if not gemini_config_put_byte(writer, 92) or not gemini_config_put_byte(writer, value):
-                return False
-        else:
-            if not gemini_config_put_byte(writer, value):
-                return False
-    return gemini_config_put_byte(writer, 34)
 
 
 def gemini_config_model_uses_thinking_level(view: ProdexRichStringView) -> Bool:

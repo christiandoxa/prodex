@@ -325,14 +325,6 @@ def kiro_put_view_range(
     return True
 
 
-def kiro_put_trimmed_view(
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    view: ProdexRichStringView,
-) -> Bool:
-    var bounds = rich_trim_bounds(view)
-    return kiro_put_view_range(writer, view, bounds[0], bounds[1])
-
-
 def kiro_put_u64(
     writer: Pointer[mut=True, KiroResponseWriter, _], value: UInt64
 ) -> Bool:
@@ -348,28 +340,6 @@ def kiro_put_u64(
         remaining %= divisor
         divisor /= 10
     return True
-
-
-def kiro_put_optional_json_string(
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    key: StringSlice,
-    present: Int64,
-    view: ProdexRichStringView,
-) -> Bool:
-    if present == 0:
-        return True
-    return kiro_put_literal(writer, key) and kiro_put_json_string(writer, view)
-
-
-def kiro_put_optional_view(
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    key: StringSlice,
-    present: Int64,
-    view: ProdexRichStringView,
-) -> Bool:
-    if present == 0:
-        return True
-    return kiro_put_literal(writer, key) and kiro_put_view(writer, view)
 
 
 def kiro_put_extra_fields(
@@ -2953,17 +2923,6 @@ def kiro_raw_string_nonblank(
             return True
     return False
 
-def kiro_raw_put_string_token(
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    view: ProdexRichStringView,
-    bounds: Array[Int64, 2],
-) -> Bool:
-    return (
-        kiro_raw_present(bounds)
-        and deepseek_json_byte(view, bounds[0]) == 34
-        and kiro_put_view_range(writer, view, bounds[0], bounds[1])
-    )
-
 def kiro_raw_put_trimmed_string_token(
     writer: Pointer[mut=True, KiroResponseWriter, _],
     view: ProdexRichStringView,
@@ -3110,20 +3069,6 @@ def kiro_raw_put_text_json_string(
         writer[].written = saved
         return -1
     return 1
-
-def kiro_raw_object_string_member(
-    view: ProdexRichStringView,
-    object_bounds: Array[Int64, 2],
-    key: StringSlice,
-) -> Array[Int64, 2]:
-    if not kiro_raw_present(object_bounds) or deepseek_json_byte(view, object_bounds[0]) != 123:
-        return Array[Int64, 2](fill=-1)^
-    var value = deepseek_json_object_member(
-        view, object_bounds[0], object_bounds[1], key
-    )
-    if kiro_raw_present(value) and deepseek_json_byte(view, value[0]) == 34:
-        return value^
-    return Array[Int64, 2](fill=-1)^
 
 def kiro_raw_role_is(
     view: ProdexRichStringView,
@@ -4166,17 +4111,6 @@ def kiro_raw_put_chat_tool_calls(
             return False
         break
     return kiro_put_byte(writer, 93)
-
-def kiro_raw_nested_member(
-    view: ProdexRichStringView,
-    root: Array[Int64, 2],
-    first_key: StringSlice,
-    second_key: StringSlice,
-) -> Array[Int64, 2]:
-    var first = kiro_raw_member(view, root, first_key)
-    if not kiro_raw_present(first) or deepseek_json_byte(view, first[0]) != 123:
-        return Array[Int64, 2](fill=-1)^
-    return kiro_raw_member(view, first, second_key)
 
 def kiro_raw_chat_response(
     writer: Pointer[mut=True, KiroResponseWriter, _],

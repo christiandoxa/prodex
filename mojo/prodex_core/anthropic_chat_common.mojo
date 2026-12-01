@@ -8,7 +8,6 @@ from parsed_json import (
     JSON_STRING,
     pj_kind,
     pj_text,
-    pj_field,
 )
 from json_sink import JsonSink, js_byte, js_view, js_literal, js_string, js_escaped
 from json_view import (
@@ -59,18 +58,6 @@ def anthropic_chat_positive_u64(tree: ParsedJson, index: Int64) -> Bool:
             return False
         value = value * 10 + digit
     return value > 0
-
-
-def anthropic_chat_field_string(
-    tree: ParsedJson,
-    object: Int64,
-    first: StringSlice,
-    second: StringSlice,
-) -> Int64:
-    var value = pj_field(tree, object, first)
-    if value < 0:
-        value = pj_field(tree, object, second)
-    return value if pj_kind(tree, value) == JSON_STRING else -1
 
 
 def anthropic_chat_arguments_view(
@@ -131,9 +118,3 @@ def anthropic_chat_tool_name(
                 ),
             )
     js_byte(sink, 34)
-
-
-def anthropic_chat_tool_name_raw(
-    namespace: ProdexRichStringView, name: ProdexRichStringView
-) -> Bool:
-    return namespace.len > 0 or name.len > 0

@@ -7,31 +7,6 @@ from rich_text import rich_trim_bounds, rich_view_ptr, rich_view_valid, rich_vie
 from rich_types import ProdexRichStringView
 from provider_boolean_tokens import provider_boolean_token_class
 
-comptime DECISION_COMPATIBLE: Int64 = 0
-comptime DECISION_ENDPOINT_UNSUPPORTED: Int64 = 1
-comptime DECISION_REQUIRED_CAPABILITY_MISSING: Int64 = 2
-comptime DECISION_CATALOG_UNAVAILABLE: Int64 = 3
-comptime DECISION_CONTEXT_UNKNOWN: Int64 = 4
-comptime DECISION_CONTEXT_EXCEEDED: Int64 = 5
-comptime DECISION_OUTPUT_UNKNOWN: Int64 = 6
-comptime DECISION_OUTPUT_EXCEEDS_LIMIT: Int64 = 7
-comptime DECISION_REASONING_UNSUPPORTED: Int64 = 8
-comptime DECISION_REASONING_EXCESSIVE: Int64 = 9
-comptime DECISION_OUTPUT_CLAMPED: Int64 = 11
-
-comptime FEATURE_REASONING: Int64 = 5
-comptime UNKNOWN_ALLOW: Int64 = 0
-comptime UNKNOWN_SAFE_WINDOW: Int64 = 1
-comptime UNKNOWN_REJECT: Int64 = 2
-comptime OVERSIZED_PASSTHROUGH: Int64 = 0
-comptime OVERSIZED_REJECT: Int64 = 1
-comptime OVERSIZED_CLAMP: Int64 = 2
-
-comptime WARNING_CONTEXT_UNKNOWN: UInt64 = 1 << 4
-comptime WARNING_OUTPUT_UNKNOWN: UInt64 = 1 << 6
-comptime WARNING_OUTPUT_EXCEEDS_LIMIT: UInt64 = 1 << 7
-comptime WARNING_CATALOG_UNAVAILABLE: UInt64 = 1 << 3
-
 comptime UINT64_MAX: UInt64 = 18446744073709551615
 
 comptime COMBO_ABI_VERSION: Int64 = 1
@@ -839,31 +814,6 @@ def provider_constraint_saturating_add(left: UInt64, right: UInt64) -> UInt64:
     return left + right
 
 
-def provider_constraint_total(
-    estimated_input_tokens: UInt64,
-    explicit_output_tokens: UInt64,
-    explicit_output_present: Int64,
-    default_output_reserve_tokens: UInt64,
-    default_output_present: Int64,
-    reasoning_reserve_tokens: UInt64,
-    reasoning_reserve_present: Int64,
-) -> UInt64:
-    var total = estimated_input_tokens
-    if explicit_output_present == 1:
-        total = provider_constraint_saturating_add(
-            total, explicit_output_tokens
-        )
-    elif default_output_present == 1:
-        total = provider_constraint_saturating_add(
-            total, default_output_reserve_tokens
-        )
-    if reasoning_reserve_present == 1:
-        total = provider_constraint_saturating_add(
-            total, reasoning_reserve_tokens
-        )
-    return total
-
-
 comptime GEMINI_REQUEST_PLAN_ABI_VERSION: Int64 = 1
 comptime GEMINI_REQUEST_PLAN_STATUS_ABI_MISMATCH: Int64 = 1
 comptime GEMINI_REQUEST_PLAN_STATUS_INVALID_INPUT: Int64 = 2
@@ -1239,59 +1189,8 @@ def prodex_provider_constraints_normalize_combo_v1(
         output_u64[unsafe_offset=output_u64_base + COMBO_OUTPUT_U64_TOTAL] = total
     return 0
 
-comptime ABI_VERSION: Int64 = 2
 comptime ABI_STATUS_MISMATCH: Int64 = 1
 comptime ABI_STATUS_INVALID_INPUT: Int64 = 2
-
-comptime INPUT_I64_FIELD_COUNT: Int64 = 17
-comptime INPUT_U64_FIELD_COUNT: Int64 = 7
-comptime OUTPUT_I64_FIELD_COUNT: Int64 = 12
-comptime OUTPUT_U64_FIELD_COUNT: Int64 = 5
-
-comptime INPUT_I64_ABI_VERSION: Int = 0
-comptime INPUT_I64_POLICY_ENABLED: Int = 1
-comptime INPUT_I64_ENDPOINT_SUPPORTED: Int = 2
-comptime INPUT_I64_CATALOG_ENTRY_PRESENT: Int = 3
-comptime INPUT_I64_EMBEDDINGS_ENDPOINT: Int = 4
-comptime INPUT_I64_MISSING_FEATURE_PRESENT: Int = 5
-comptime INPUT_I64_MISSING_FEATURE: Int = 6
-comptime INPUT_I64_REASONING_UNSUPPORTED: Int = 7
-comptime INPUT_I64_EXPLICIT_OUTPUT_PRESENT: Int = 8
-comptime INPUT_I64_DEFAULT_OUTPUT_PRESENT: Int = 9
-comptime INPUT_I64_REASONING_RESERVE_PRESENT: Int = 10
-comptime INPUT_I64_MAX_OUTPUT_PRESENT: Int = 11
-comptime INPUT_I64_CONTEXT_WINDOW_PRESENT: Int = 12
-comptime INPUT_I64_UNKNOWN_CONTEXT_POLICY: Int = 13
-comptime INPUT_I64_OVERSIZED_OUTPUT_POLICY: Int = 14
-comptime INPUT_I64_OUTPUT_LIMIT_FIELD: Int = 15
-comptime INPUT_I64_OUTPUT_LIMIT_FIELD_PRESENT: Int = 16
-
-comptime INPUT_U64_ESTIMATED_INPUT_TOKENS: Int = 0
-comptime INPUT_U64_EXPLICIT_OUTPUT_TOKENS: Int = 1
-comptime INPUT_U64_DEFAULT_OUTPUT_RESERVE_TOKENS: Int = 2
-comptime INPUT_U64_REASONING_RESERVE_TOKENS: Int = 3
-comptime INPUT_U64_MAX_OUTPUT_TOKENS: Int = 4
-comptime INPUT_U64_CONTEXT_WINDOW_TOKENS: Int = 5
-comptime INPUT_U64_SAFE_WINDOW_TOKENS: Int = 6
-
-comptime OUTPUT_I64_ABI_VERSION: Int = 0
-comptime OUTPUT_I64_DECISION: Int = 1
-comptime OUTPUT_I64_ELIGIBLE: Int = 2
-comptime OUTPUT_I64_MISSING_FEATURE_PRESENT: Int = 3
-comptime OUTPUT_I64_MISSING_FEATURE: Int = 4
-comptime OUTPUT_I64_ADJUSTED_OUTPUT_PRESENT: Int = 5
-comptime OUTPUT_I64_AVAILABLE_CONTEXT_PRESENT: Int = 6
-comptime OUTPUT_I64_MAX_OUTPUT_PRESENT: Int = 7
-comptime OUTPUT_I64_ADJUSTMENT_FIELD: Int = 8
-comptime OUTPUT_I64_ADJUSTMENT_FIELD_PRESENT: Int = 9
-comptime OUTPUT_I64_ADJUSTMENT_REASON: Int = 10
-comptime OUTPUT_I64_ADJUSTMENT_REASON_PRESENT: Int = 11
-
-comptime OUTPUT_U64_ADJUSTED_OUTPUT_TOKENS: Int = 0
-comptime OUTPUT_U64_TOTAL_REQUIRED_TOKENS: Int = 1
-comptime OUTPUT_U64_AVAILABLE_CONTEXT_TOKENS: Int = 2
-comptime OUTPUT_U64_MAX_OUTPUT_TOKENS: Int = 3
-comptime OUTPUT_U64_WARNINGS: Int = 4
 
 
 struct GeminiToolCallStringView(Copyable):
@@ -3988,29 +3887,6 @@ def gemini_bridge_request_put_source_pair(
         source, bounds[0], bounds[1]
     ):
         bounds = gemini_bridge_request_source_bounds(source, object_bounds, second_source)
-    if bounds[0] < 0 or omit_null and gemini_bridge_request_is_null(source, bounds[0], bounds[1]):
-        return True
-    return gemini_bridge_request_put_raw_field(
-        writer, first, target, gemini_bridge_request_value_view(source, bounds)
-    )
-
-
-def gemini_bridge_request_put_source_triple(
-    source: GeminiRequestContentStringView,
-    object_bounds: Array[Int64, 2],
-    first_source: Int64,
-    second_source: Int64,
-    third_source: Int64,
-    target: StringSlice,
-    omit_null: Bool,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-    first: Pointer[mut=True, Bool, _],
-) -> Bool:
-    var bounds = gemini_bridge_request_source_bounds(source, object_bounds, first_source)
-    if bounds[0] < 0:
-        bounds = gemini_bridge_request_source_bounds(source, object_bounds, second_source)
-    if bounds[0] < 0:
-        bounds = gemini_bridge_request_source_bounds(source, object_bounds, third_source)
     if bounds[0] < 0 or omit_null and gemini_bridge_request_is_null(source, bounds[0], bounds[1]):
         return True
     return gemini_bridge_request_put_raw_field(

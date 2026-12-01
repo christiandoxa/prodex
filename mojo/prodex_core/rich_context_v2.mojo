@@ -220,15 +220,6 @@ def context_range_contains(
     return False
 
 
-def context_range_extension(
-    output: Pointer[mut=True, UInt8, _], start: Int64, end: Int64
-) -> Bool:
-    var dot = end - 1
-    while dot >= start and output[unsafe_offset=dot] != 46:
-        dot -= 1
-    return dot > start and end - dot - 1 <= 12
-
-
 def context_all_digits(
     output: Pointer[mut=True, UInt8, _], start: Int64, end: Int64
 ) -> Bool:
@@ -410,17 +401,6 @@ def context_slice_suffix(
     return True
 
 
-def context_slice_equals_literal(
-    output: Pointer[mut=True, UInt8, _],
-    slice: ProdexRichSlice,
-    literal: StringSlice,
-    lowercase: Bool,
-) -> Bool:
-    return slice.len == Int64(literal.byte_length()) and rich_slice_prefix(
-        output, slice, literal, lowercase
-    )
-
-
 def context_trim_slice(
     output: Pointer[mut=True, UInt8, _], slice: ProdexRichSlice
 ) -> ProdexRichSlice:
@@ -460,146 +440,6 @@ def context_signal_line(
         output,
         ProdexRichSlice(trimmed.offset + cursor + 2, trimmed.len - cursor - 2),
     )
-
-
-def context_parse_count(
-    output: Pointer[mut=True, UInt8, _], start: Int64, end: Int64
-) -> Int64:
-    if start >= end:
-        return -1
-    var value: Int64 = 0
-    var index = start
-    while index < end and output[unsafe_offset=index] >= 48 and output[unsafe_offset=index] <= 57:
-        var digit = Int64(output[unsafe_offset=index] - 48)
-        if value > 922337203685477580 or value * 10 > 9223372036854775807 - digit:
-            return -1
-        value = value * 10 + digit
-        index += 1
-    if index > start:
-        return value
-    return -1
-
-
-def context_count_after_word(
-    output: Pointer[mut=True, UInt8, _], slice: ProdexRichSlice, word_end: Int64
-) -> Int64:
-    var index = word_end
-    var end = slice.offset + slice.len
-    while index < end:
-        var width = rich_codepoint_width(output[unsafe_offset=index])
-        if not rich_unicode_space(rich_codepoint(output, index, width)):
-            break
-        index += width
-    if index >= end:
-        return -1
-    var value = output[unsafe_offset=index]
-    if value != 58 and value != 61 and value != 40:
-        return -1
-    index += 1
-    while index < end:
-        var width = rich_codepoint_width(output[unsafe_offset=index])
-        if not rich_unicode_space(rich_codepoint(output, index, width)):
-            break
-        index += width
-    return context_parse_count(output, index, end)
-
-
-def context_count_before_word(
-    output: Pointer[mut=True, UInt8, _], slice: ProdexRichSlice, word_start: Int64
-) -> Int64:
-    var start = slice.offset
-    var end = word_start
-    while end > start:
-        var probe = end - 1
-        while probe > start and rich_utf8_continuation(output[unsafe_offset=probe]):
-            probe -= 1
-        var width = end - probe
-        var value = output[unsafe_offset=probe]
-        if not rich_unicode_space(rich_codepoint(output, probe, width)) and value != 44 and value != 58 and value != 59 and value != 40:
-            break
-        end = probe
-    var digits_end = end
-    while end > start:
-        var value = output[unsafe_offset=end - 1]
-        if value < 48 or value > 57:
-            break
-        end -= 1
-    return context_parse_count(output, end, digits_end)
-
-
-def context_summary_count(
-    output: Pointer[mut=True, UInt8, _], slice: ProdexRichSlice, word: StringSlice
-) -> Int64:
-    var cursor: Int64 = 0
-    var word_length = Int64(word.byte_length())
-    while cursor < slice.len:
-        var found = context_slice_find_literal(
-            output,
-            ProdexRichSlice(slice.offset + cursor, slice.len - cursor),
-            word,
-            True,
-        )
-        if found < 0:
-            return -1
-        var word_start = cursor + found
-        var count = context_count_after_word(output, slice, slice.offset + word_start + word_length)
-        if count < 0:
-            count = context_count_before_word(output, slice, slice.offset + word_start)
-        if count >= 0:
-            return count
-        cursor = word_start + 1
-    return -1
-
-
-def context_has_nonzero_summary_count(
-    output: Pointer[mut=True, UInt8, _], slice: ProdexRichSlice, word: StringSlice
-) -> Bool:
-    var cursor: Int64 = 0
-    var word_length = Int64(word.byte_length())
-    while cursor < slice.len:
-        var found = context_slice_find_literal(
-            output,
-            ProdexRichSlice(slice.offset + cursor, slice.len - cursor),
-            word,
-            True,
-        )
-        if found < 0:
-            return False
-        var word_start = cursor + found
-        var count = context_count_after_word(output, slice, slice.offset + word_start + word_length)
-        if count < 0:
-            count = context_count_before_word(output, slice, slice.offset + word_start)
-        if count > 0:
-            return True
-        cursor = word_start + 1
-    return False
-
-
-def context_has_zero_only_summary_count(
-    output: Pointer[mut=True, UInt8, _], slice: ProdexRichSlice, word: StringSlice
-) -> Bool:
-    var saw_count = False
-    var cursor: Int64 = 0
-    var word_length = Int64(word.byte_length())
-    while cursor < slice.len:
-        var found = context_slice_find_literal(
-            output,
-            ProdexRichSlice(slice.offset + cursor, slice.len - cursor),
-            word,
-            True,
-        )
-        if found < 0:
-            break
-        var word_start = cursor + found
-        var count = context_count_after_word(output, slice, slice.offset + word_start + word_length)
-        if count < 0:
-            count = context_count_before_word(output, slice, slice.offset + word_start)
-        if count >= 0:
-            saw_count = True
-            if count > 0:
-                return False
-        cursor = word_start + 1
-    return saw_count
 
 
 def context_python_file_location(

@@ -4184,44 +4184,6 @@ def deepseek_raw_first_of(
         return value^
     return deepseek_raw_member(view, root, third)
 
-def deepseek_raw_put_message(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    role: StringSlice,
-    view: ProdexRichStringView,
-    content: Array[Int64, 2],
-    call_id: Array[Int64, 2],
-    tool_calls: Array[Int64, 2],
-) -> Bool:
-    if (
-        not deepseek_put_literal(writer, StringSlice('{"role":"'))
-        or not deepseek_put_literal(writer, role)
-        or not deepseek_put_literal(writer, StringSlice('","content":'))
-    ):
-        return False
-    if deepseek_raw_present(content) and deepseek_json_byte(view, content[0]) == 34:
-        if not deepseek_put_view_range(writer, view, content[0], content[1]):
-            return False
-    else:
-        if not deepseek_put_literal(writer, StringSlice('""')):
-            return False
-    if deepseek_raw_present(call_id):
-        if (
-            not deepseek_put_literal(writer, StringSlice(',"tool_call_id":'))
-            or not deepseek_raw_put_default_or_string(
-                writer, view, call_id, StringSlice('"call_1"')
-            )
-        ):
-            return False
-    if deepseek_raw_present(tool_calls) and deepseek_json_byte(view, tool_calls[0]) == 91:
-        if (
-            not deepseek_put_literal(writer, StringSlice(',"tool_calls":'))
-            or not deepseek_put_view_range(
-                writer, view, tool_calls[0], tool_calls[1]
-            )
-        ):
-            return False
-    return deepseek_put_byte(writer, 125)
-
 def deepseek_raw_text_from_content(
     writer: Pointer[mut=True, DeepSeekResponseWriter, _],
     view: ProdexRichStringView,
