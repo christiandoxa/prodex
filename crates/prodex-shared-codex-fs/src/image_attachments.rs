@@ -7,6 +7,9 @@ use std::io::{Read, Write};
 mod goal_file;
 pub(crate) use goal_file::persist_codex_goal_objective_attachments;
 
+mod inline_path;
+use inline_path::InlinePath;
+
 const CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 const SESSION_IMAGE_ATTACHMENT_DIR: &str = "image_attachments";
@@ -50,10 +53,7 @@ fn persist_codex_session_image_attachments_in_dir(
 pub(super) fn is_codex_session_rollout_file(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| {
-            prodex_mojo_core::shared_attachment_policy::rollout_file_name(name)
-                .expect("Mojo shared attachment rollout-name policy returned invalid output")
-        })
+        .is_some_and(|name| name.ends_with(".jsonl") || name.ends_with(".jsonl.zst"))
 }
 
 pub(crate) fn persist_codex_session_file_image_attachments(
@@ -185,7 +185,7 @@ pub(crate) fn codex_session_image_attachments_are_stable(
     }
 
     let mut cursor = 0;
-    while let Some((path_start, path_end)) = next_codex_session_clipboard_path(contents, cursor) {
+    while let Some((path_start, path_end)) = InlinePath::Clipboard.next(contents, cursor) {
         let decoded_path = decode_codex_session_path(&contents[path_start..path_end]);
         let path = Path::new(decoded_path.as_ref());
         if path.is_absolute() && !path.starts_with(&stable_image_dir) {
@@ -195,7 +195,7 @@ pub(crate) fn codex_session_image_attachments_are_stable(
     }
 
     let mut cursor = 0;
-    while let Some((path_start, path_end)) = next_codex_session_attachment_path(contents, cursor) {
+    while let Some((path_start, path_end)) = InlinePath::Attachment.next(contents, cursor) {
         let decoded_path = decode_codex_session_path(&contents[path_start..path_end]);
         let path = Path::new(decoded_path.as_ref());
         if path.is_absolute()
@@ -234,7 +234,7 @@ pub(crate) fn codex_session_persisted_attachment_paths(contents: &str) -> Vec<Pa
     }
 
     let mut cursor = 0;
-    while let Some((path_start, path_end)) = next_codex_session_clipboard_path(contents, cursor) {
+    while let Some((path_start, path_end)) = InlinePath::Clipboard.next(contents, cursor) {
         let decoded_path = decode_codex_session_path(&contents[path_start..path_end]);
         let path = Path::new(decoded_path.as_ref());
         if path.is_absolute() {
@@ -244,7 +244,7 @@ pub(crate) fn codex_session_persisted_attachment_paths(contents: &str) -> Vec<Pa
     }
 
     let mut cursor = 0;
-    while let Some((path_start, path_end)) = next_codex_session_attachment_path(contents, cursor) {
+    while let Some((path_start, path_end)) = InlinePath::Attachment.next(contents, cursor) {
         let decoded_path = decode_codex_session_path(&contents[path_start..path_end]);
         let path = Path::new(decoded_path.as_ref());
         if path.is_absolute() && codex_attachment_path_suffix(path).is_some() {
@@ -288,8 +288,7 @@ fn rewrite_codex_session_image_paths(codex_home: &Path, contents: &str) -> Resul
 }
 
 fn codex_clipboard_file_name(file_name: &str) -> bool {
-    prodex_mojo_core::shared_attachment_policy::clipboard_file_name(file_name)
-        .expect("Mojo shared attachment clipboard-name policy returned invalid output")
+    file_name.starts_with("codex-clipboard-")
 }
 
 fn stable_codex_session_image_path(codex_home: &Path, raw_path: &str) -> Result<Option<String>> {
@@ -324,7 +323,7 @@ fn rewrite_codex_session_inline_attachment_paths(
     let mut output = String::with_capacity(contents.len());
     let mut cursor = 0;
 
-    while let Some((path_start, path_end)) = next_codex_session_attachment_path(contents, cursor) {
+    while let Some((path_start, path_end)) = InlinePath::Attachment.next(contents, cursor) {
         let raw_path = &contents[path_start..path_end];
         let replacement = stable_codex_session_attachment_path(codex_home, raw_path)?;
         output.push_str(&contents[cursor..path_start]);
@@ -343,7 +342,7 @@ fn rewrite_codex_session_inline_clipboard_paths(
     let mut output = String::with_capacity(contents.len());
     let mut cursor = 0;
 
-    while let Some((path_start, path_end)) = next_codex_session_clipboard_path(contents, cursor) {
+    while let Some((path_start, path_end)) = InlinePath::Clipboard.next(contents, cursor) {
         let raw_path = &contents[path_start..path_end];
         let replacement = stable_codex_session_image_path(codex_home, raw_path)?;
         output.push_str(&contents[cursor..path_start]);
@@ -353,16 +352,6 @@ fn rewrite_codex_session_inline_clipboard_paths(
 
     output.push_str(&contents[cursor..]);
     Ok(output)
-}
-
-fn next_codex_session_clipboard_path(contents: &str, cursor: usize) -> Option<(usize, usize)> {
-    prodex_mojo_core::shared_attachment_policy::next_clipboard_path(contents, cursor)
-        .expect("Mojo shared attachment clipboard scanner returned invalid output")
-}
-
-fn next_codex_session_attachment_path(contents: &str, cursor: usize) -> Option<(usize, usize)> {
-    prodex_mojo_core::shared_attachment_policy::next_attachment_path(contents, cursor)
-        .expect("Mojo shared attachment path scanner returned invalid output")
 }
 
 fn stable_codex_session_attachment_path(
@@ -448,8 +437,9 @@ fn codex_attachment_path_suffix(path: &Path) -> Option<PathBuf> {
 }
 
 fn codex_attachment_file_name_is_persistable(file_name: &str) -> bool {
-    prodex_mojo_core::shared_attachment_policy::persistable_attachment_file_name(file_name)
-        .expect("Mojo shared attachment filename policy returned invalid output")
+    file_name.starts_with("pasted-text-")
+        || file_name.starts_with("image-")
+        || file_name == goal_file::GOAL_OBJECTIVE_FILE_NAME
 }
 
 fn codex_clipboard_source_is_persistable(source: &Path) -> bool {

@@ -2,6 +2,8 @@
 //! The raw pasted instructions and image payloads must remain byte-exact.
 use super::*;
 
+pub(super) const GOAL_OBJECTIVE_FILE_NAME: &str = "goal-objective.md";
+
 pub(crate) fn persist_codex_goal_objective_attachments(
     codex_home: &Path,
     objective: &str,
@@ -19,11 +21,10 @@ fn generated_goal_path_is_safe(attachment_root: &Path, path: &Path) -> Result<bo
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return Ok(false);
     };
-    let generated = prodex_mojo_core::shared_attachment_policy::goal_objective_file_name(name)
-        .map_err(|error| {
-            anyhow::anyhow!("Mojo goal attachment classification failed: {error:?}")
-        })?;
-    if !generated || !path.starts_with(attachment_root) || !path_is_regular_file(path)? {
+    if name != GOAL_OBJECTIVE_FILE_NAME
+        || !path.starts_with(attachment_root)
+        || !path_is_regular_file(path)?
+    {
         return Ok(false);
     }
     // Shared storage can itself be linked, but an attachment ID must not

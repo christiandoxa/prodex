@@ -220,8 +220,7 @@ fn path_looks_like_sqlite_db(path: &Path) -> Result<bool> {
     if file.read_exact(&mut header).is_err() {
         return Ok(false);
     }
-    prodex_mojo_core::shared_attachment_policy::sqlite_header_is_sqlite(&header)
-        .map_err(|error| anyhow::anyhow!("Mojo SQLite header policy failed: {error:?}"))
+    Ok(header == *b"SQLite format 3\0")
 }
 
 #[cfg(test)]
