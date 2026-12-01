@@ -55,7 +55,7 @@ pub(crate) fn runtime_remaining_sync_probe_cold_start_profiles_for_route(
                 snapshot_blocks,
                 quota_blocked: false,
             },
-        )?;
+        );
         if eligible {
             count += 1;
         }
@@ -132,7 +132,7 @@ pub(crate) fn runtime_waitable_inflight_candidates_for_route(
                 snapshot_blocks: false,
                 quota_blocked,
             },
-        )?;
+        );
         if eligible {
             waitable_profiles.insert(name);
         }
@@ -188,7 +188,7 @@ pub(crate) fn runtime_any_waited_candidate_relieved(
                 snapshot_blocks: false,
                 quota_blocked,
             },
-        )?;
+        );
         if eligible {
             return Ok(true);
         }

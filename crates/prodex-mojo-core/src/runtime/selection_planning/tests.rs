@@ -17,38 +17,35 @@ mod waitable_candidate_tests {
             snapshot_blocks: false,
             quota_blocked: false,
         };
-        assert!(waitable_candidate_eligible(WaitableCandidateMode::ColdStart, base).unwrap());
-        assert!(
-            !waitable_candidate_eligible(
-                WaitableCandidateMode::ColdStart,
-                WaitableCandidateInput {
-                    hard_limited: true,
-                    ..base
-                },
-            )
-            .unwrap()
-        );
-        assert!(
-            waitable_candidate_eligible(
-                WaitableCandidateMode::Waitable,
-                WaitableCandidateInput {
-                    hard_limited: true,
-                    ..base
-                },
-            )
-            .unwrap()
-        );
-        assert!(waitable_candidate_eligible(WaitableCandidateMode::Relieved, base).unwrap());
-        assert!(
-            !waitable_candidate_eligible(
-                WaitableCandidateMode::Relieved,
-                WaitableCandidateInput {
-                    quota_blocked: true,
-                    ..base
-                },
-            )
-            .unwrap()
-        );
+        assert!(waitable_candidate_eligible(
+            WaitableCandidateMode::ColdStart,
+            base
+        ));
+        assert!(!waitable_candidate_eligible(
+            WaitableCandidateMode::ColdStart,
+            WaitableCandidateInput {
+                hard_limited: true,
+                ..base
+            },
+        ));
+        assert!(waitable_candidate_eligible(
+            WaitableCandidateMode::Waitable,
+            WaitableCandidateInput {
+                hard_limited: true,
+                ..base
+            },
+        ));
+        assert!(waitable_candidate_eligible(
+            WaitableCandidateMode::Relieved,
+            base
+        ));
+        assert!(!waitable_candidate_eligible(
+            WaitableCandidateMode::Relieved,
+            WaitableCandidateInput {
+                quota_blocked: true,
+                ..base
+            },
+        ));
         assert!(
             waitable_candidate_eligible(
                 WaitableCandidateMode::RetryablePool,
@@ -58,40 +55,30 @@ mod waitable_candidate_tests {
                     hard_limited: true,
                     ..base
                 },
-            )
-            .unwrap(),
+            ),
             "transient backoff, health, and local load must not make a quota-positive profile terminal"
         );
-        assert!(
-            !waitable_candidate_eligible(
-                WaitableCandidateMode::RetryablePool,
-                WaitableCandidateInput {
-                    quota_blocked: true,
-                    ..base
-                },
-            )
-            .unwrap()
-        );
-        assert!(
-            !waitable_candidate_eligible(
-                WaitableCandidateMode::RetryablePool,
-                WaitableCandidateInput {
-                    auth_failure_active: true,
-                    ..base
-                },
-            )
-            .unwrap()
-        );
-        assert!(
-            !waitable_candidate_eligible(
-                WaitableCandidateMode::RetryablePool,
-                WaitableCandidateInput {
-                    auth_compatible: false,
-                    ..base
-                },
-            )
-            .unwrap()
-        );
+        assert!(!waitable_candidate_eligible(
+            WaitableCandidateMode::RetryablePool,
+            WaitableCandidateInput {
+                quota_blocked: true,
+                ..base
+            },
+        ));
+        assert!(!waitable_candidate_eligible(
+            WaitableCandidateMode::RetryablePool,
+            WaitableCandidateInput {
+                auth_failure_active: true,
+                ..base
+            },
+        ));
+        assert!(!waitable_candidate_eligible(
+            WaitableCandidateMode::RetryablePool,
+            WaitableCandidateInput {
+                auth_compatible: false,
+                ..base
+            },
+        ));
     }
 }
 
@@ -220,8 +207,7 @@ mod noncompact_failure_plan_tests {
     #[test]
     fn noncompact_failure_plan_preserves_terminal_rotation_policy() {
         let rate_owned =
-            noncompact_failure_plan(NoncompactFailureKind::RateLimited, true, false, false)
-                .unwrap();
+            noncompact_failure_plan(NoncompactFailureKind::RateLimited, true, false, false);
         assert!(!rate_owned.terminal);
         assert!(rate_owned.mark_backoff);
         assert!(rate_owned.clear_session);
@@ -229,19 +215,19 @@ mod noncompact_failure_plan_tests {
         assert!(rate_owned.store_last_failure);
 
         let retry_no_fallback =
-            noncompact_failure_plan(NoncompactFailureKind::Retryable, false, false, false).unwrap();
+            noncompact_failure_plan(NoncompactFailureKind::Retryable, false, false, false);
         assert!(retry_no_fallback.terminal);
         assert!(retry_no_fallback.mark_backoff);
         assert!(retry_no_fallback.clear_session);
 
         let overload =
-            noncompact_failure_plan(NoncompactFailureKind::Retryable, false, true, false).unwrap();
+            noncompact_failure_plan(NoncompactFailureKind::Retryable, false, true, false);
         assert!(!overload.terminal);
         assert!(overload.exclude_profile);
         assert!(!overload.last_failure_retryable);
 
         let transport_owned =
-            noncompact_failure_plan(NoncompactFailureKind::Transport, true, false, false).unwrap();
+            noncompact_failure_plan(NoncompactFailureKind::Transport, true, false, false);
         assert!(!transport_owned.terminal);
         assert!(transport_owned.clear_session);
         assert!(transport_owned.exclude_profile);

@@ -296,38 +296,6 @@ unsafe extern "C" {
         reuse_stale_after_ms: u64,
         output: *mut i64,
     ) -> i64;
-    fn prodex_runtime_waitable_candidate_eligible_v1(
-        mode: i64,
-        context_allowed: i64,
-        auth_compatible: i64,
-        supports_runtime: i64,
-        cached_probe_present: i64,
-        soft_limited: i64,
-        in_selection_backoff: i64,
-        auth_failure_active: i64,
-        health_penalized: i64,
-        hard_limited: i64,
-        snapshot_blocks: i64,
-        quota_blocked: i64,
-    ) -> i64;
-    fn prodex_runtime_quota_last_chance_candidate_eligible_v1(
-        route_kind: i64,
-        context_allowed: i64,
-        supports_runtime: i64,
-        auth_compatible: i64,
-        cached_probe_ready: i64,
-        snapshot_blocks: i64,
-        auth_failure_active: i64,
-        backoff_kind: i64,
-        fallback_skip_present: i64,
-    ) -> i64;
-    fn prodex_runtime_noncompact_failure_plan_v1(
-        failure_kind: i64,
-        session_owned: i64,
-        overload: i64,
-        quota_fallback_available: i64,
-        output: *mut i64,
-    ) -> i64;
     fn prodex_runtime_websocket_transport_failure_plan_v1(
         committed: i64,
         reuse_existing_session: i64,
@@ -374,53 +342,37 @@ unsafe extern "C" {
 pub fn waitable_candidate_eligible(
     mode: WaitableCandidateMode,
     input: WaitableCandidateInput,
-) -> Result<bool, MojoError> {
-    let mode = match mode {
-        WaitableCandidateMode::ColdStart => 0,
-        WaitableCandidateMode::Waitable => 1,
-        WaitableCandidateMode::Relieved => 2,
-        WaitableCandidateMode::RetryablePool => 3,
-    };
-    match unsafe {
-        prodex_runtime_waitable_candidate_eligible_v1(
-            mode,
-            i64::from(input.context_allowed),
-            i64::from(input.auth_compatible),
-            i64::from(input.supports_runtime),
-            i64::from(input.cached_probe_present),
-            i64::from(input.soft_limited),
-            i64::from(input.in_selection_backoff),
-            i64::from(input.auth_failure_active),
-            i64::from(input.health_penalized),
-            i64::from(input.hard_limited),
-            i64::from(input.snapshot_blocks),
-            i64::from(input.quota_blocked),
-        )
-    } {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
+) -> bool {
+    if !input.context_allowed || !input.supports_runtime || input.auth_failure_active {
+        return false;
+    }
+    match mode {
+        WaitableCandidateMode::RetryablePool => input.auth_compatible && !input.quota_blocked,
+        _ if input.in_selection_backoff || input.health_penalized => false,
+        WaitableCandidateMode::ColdStart => {
+            input.auth_compatible
+                && !input.cached_probe_present
+                && !input.soft_limited
+                && !input.hard_limited
+                && !input.snapshot_blocks
+        }
+        WaitableCandidateMode::Waitable => !input.quota_blocked && input.hard_limited,
+        WaitableCandidateMode::Relieved => !input.quota_blocked && !input.hard_limited,
     }
 }
 
 pub fn last_chance_candidate_eligible(input: LastChanceCandidateInput) -> Result<bool, MojoError> {
-    match unsafe {
-        prodex_runtime_quota_last_chance_candidate_eligible_v1(
-            input.route_kind,
-            i64::from(input.context_allowed),
-            i64::from(input.supports_runtime),
-            i64::from(input.auth_compatible),
-            i64::from(input.cached_probe_ready),
-            i64::from(input.snapshot_blocks),
-            i64::from(input.auth_failure_active),
-            input.backoff_kind,
-            i64::from(input.fallback_skip_present),
-        )
-    } {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
+    if !(0..=3).contains(&input.route_kind) || input.backoff_kind < 0 {
+        return Err(MojoError::InvalidOutput);
     }
+    Ok(input.context_allowed
+        && input.supports_runtime
+        && input.auth_compatible
+        && !input.cached_probe_ready
+        && !input.snapshot_blocks
+        && !input.auth_failure_active
+        && !input.fallback_skip_present
+        && matches!(input.backoff_kind, 0 | 1 | 2 | 4))
 }
 
 pub fn noncompact_failure_plan(
@@ -428,37 +380,48 @@ pub fn noncompact_failure_plan(
     session_owned: bool,
     overload: bool,
     quota_fallback_available: bool,
-) -> Result<NoncompactFailurePlan, MojoError> {
-    let failure_kind = match failure_kind {
-        NoncompactFailureKind::RateLimited => 0,
-        NoncompactFailureKind::Retryable => 1,
-        NoncompactFailureKind::Unavailable => 2,
-        NoncompactFailureKind::AuthFailed => 3,
-        NoncompactFailureKind::Transport => 4,
-        NoncompactFailureKind::LocalBlocked => 5,
-    };
-    let mut output = [-1_i64; 7];
-    let status = unsafe {
-        prodex_runtime_noncompact_failure_plan_v1(
-            failure_kind,
-            i64::from(session_owned),
-            i64::from(overload),
-            i64::from(quota_fallback_available),
-            output.as_mut_ptr(),
-        )
-    };
-    if status != 0 || output.iter().any(|value| !matches!(value, 0 | 1)) {
-        return Err(MojoError::InvalidOutput);
+) -> NoncompactFailurePlan {
+    match failure_kind {
+        NoncompactFailureKind::RateLimited | NoncompactFailureKind::Unavailable => {
+            NoncompactFailurePlan {
+                mark_backoff: true,
+                clear_session: session_owned,
+                exclude_profile: true,
+                store_last_failure: true,
+                ..Default::default()
+            }
+        }
+        NoncompactFailureKind::Retryable => {
+            let terminal = !overload && !quota_fallback_available;
+            NoncompactFailurePlan {
+                terminal,
+                mark_backoff: true,
+                clear_session: true,
+                exclude_profile: !terminal,
+                store_last_failure: !terminal,
+                last_failure_retryable: !terminal && !overload,
+                ..Default::default()
+            }
+        }
+        NoncompactFailureKind::AuthFailed => NoncompactFailurePlan {
+            clear_session: true,
+            exclude_profile: true,
+            store_last_failure: true,
+            last_failure_retryable: true,
+            ..Default::default()
+        },
+        NoncompactFailureKind::Transport => NoncompactFailurePlan {
+            clear_session: session_owned,
+            exclude_profile: true,
+            record_transport_failure: true,
+            ..Default::default()
+        },
+        NoncompactFailureKind::LocalBlocked => NoncompactFailurePlan {
+            clear_session: true,
+            exclude_profile: true,
+            ..Default::default()
+        },
     }
-    Ok(NoncompactFailurePlan {
-        terminal: output[0] == 1,
-        mark_backoff: output[1] == 1,
-        clear_session: output[2] == 1,
-        exclude_profile: output[3] == 1,
-        store_last_failure: output[4] == 1,
-        last_failure_retryable: output[5] == 1,
-        record_transport_failure: output[6] == 1,
-    })
 }
 
 pub fn affinity_outcome_plan(

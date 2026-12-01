@@ -50,6 +50,7 @@ pub(crate) use self::next::runtime_quota_last_chance_profile_for_route;
 pub(crate) use self::previous_response::next_runtime_previous_response_candidate;
 use self::trace::runtime_selection_trace_log;
 pub(crate) use self::trace::runtime_selection_trace_log_direct;
+pub(crate) use prodex_mojo_core::runtime::waitable_candidate_eligible as runtime_waitable_candidate_eligible;
 
 fn runtime_selection_quota_source_label(source: Option<RuntimeQuotaSource>) -> &'static str {
     source.map(runtime_quota_source_label).unwrap_or("unknown")

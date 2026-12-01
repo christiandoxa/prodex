@@ -114,9 +114,7 @@ pub(crate) fn runtime_has_route_recoverable_quota_fallback_for_model(
                 quota_blocked: quota_quarantined || runtime_quota_has_exhausted_window(summary),
                 ..Default::default()
             },
-        )
-        .map_err(|error| anyhow::anyhow!("Mojo quota recovery eligibility failed: {error:?}"))?
-        {
+        ) {
             return Ok(true);
         }
     }

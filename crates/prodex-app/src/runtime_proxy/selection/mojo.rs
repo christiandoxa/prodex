@@ -33,19 +33,11 @@ pub(crate) fn runtime_soft_affinity_rejection_reason(
         .map_err(|error| anyhow::anyhow!("Mojo soft-affinity reason failed: {error:?}"))
 }
 
-pub(crate) fn runtime_waitable_candidate_eligible(
-    mode: prodex_mojo_core::runtime::WaitableCandidateMode,
-    input: prodex_mojo_core::runtime::WaitableCandidateInput,
-) -> Result<bool> {
-    prodex_mojo_core::runtime::waitable_candidate_eligible(mode, input)
-        .map_err(|error| anyhow::anyhow!("Mojo waitable-candidate planning failed: {error:?}"))
-}
-
 pub(crate) fn runtime_last_chance_candidate_eligible(
     input: prodex_mojo_core::runtime::LastChanceCandidateInput,
 ) -> Result<bool> {
     prodex_mojo_core::runtime::last_chance_candidate_eligible(input)
-        .map_err(|error| anyhow::anyhow!("Mojo last-chance candidate planning failed: {error:?}"))
+        .map_err(|error| anyhow::anyhow!("invalid last-chance candidate input: {error:?}"))
 }
 
 pub(crate) fn runtime_profile_selection_backoff_active(

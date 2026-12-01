@@ -13,7 +13,6 @@ pub(super) fn runtime_noncompact_failure_plan(
         overload,
         quota_fallback_available,
     )
-    .expect("Mojo noncompact failure policy returned invalid output")
 }
 
 pub(super) struct RuntimeNoncompactRateLimitedContext<'a> {

@@ -181,7 +181,7 @@ pub(super) fn select_runtime_cold_start_candidate(
                 snapshot_blocks: entry.cached_usage_snapshot.is_some(),
                 quota_blocked: false,
             },
-        )?;
+        );
         if !eligible
             || !reserve_runtime_profile_route_circuit_half_open_probe(shared, &name, route_kind)?
         {
