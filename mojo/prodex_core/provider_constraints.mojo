@@ -969,7 +969,6 @@ comptime GEMINI_BRIDGE_REQUEST_STATUS_ABI_MISMATCH: Int64 = 3
 
 comptime GEMINI_BRIDGE_REQUEST_GENERATE_CONTENT_REQUEST: Int64 = 1
 comptime GEMINI_BRIDGE_REQUEST_GENERATION_CONFIG: Int64 = 3
-comptime GEMINI_BRIDGE_REQUEST_SIMPLE: Int64 = 6
 comptime GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS: Int64 = 9
 comptime GEMINI_BRIDGE_REQUEST_RAW_TRANSLATOR: Int64 = 10
 comptime GEMINI_BRIDGE_REQUEST_VALIDATE_TRANSLATOR: Int64 = 11
@@ -1005,7 +1004,6 @@ def gemini_bridge_request_input_valid(input: GeminiBridgeRequestInput) -> Bool:
     if not (
         input.operation == GEMINI_BRIDGE_REQUEST_GENERATE_CONTENT_REQUEST
         or input.operation == GEMINI_BRIDGE_REQUEST_GENERATION_CONFIG
-        or input.operation == GEMINI_BRIDGE_REQUEST_SIMPLE
         or GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS <= input.operation <= GEMINI_BRIDGE_REQUEST_VALIDATE_TRANSLATOR
         or input.operation == GEMINI_BRIDGE_REQUEST_VALIDATE_TOOL_ARRAY
     ):
@@ -1023,8 +1021,6 @@ def gemini_bridge_request_input_valid(input: GeminiBridgeRequestInput) -> Bool:
     if input.operation == GEMINI_BRIDGE_REQUEST_GENERATION_CONFIG and (
         input.primary_present == 0 or input.secondary_present == 0 or input.tertiary_present == 0 or input.kind < 0 or input.kind > 1
     ):
-        return False
-    if input.operation == GEMINI_BRIDGE_REQUEST_SIMPLE and input.primary_present == 0:
         return False
     if input.operation == GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS and input.primary_present == 0:
         return False
@@ -1665,14 +1661,6 @@ def gemini_bridge_request_builtin_tool(
     return gemini_bridge_request_object_member(source, start, end, StringSlice("computerUse"))[0] >= 0 or gemini_bridge_request_object_member(source, start, end, StringSlice("codeExecution"))[0] >= 0 or gemini_bridge_request_object_member(source, start, end, StringSlice("urlContext"))[0] >= 0
 
 
-def gemini_bridge_request_builtin_tool_choice(
-    source: GeminiRequestContentStringView, start: Int64, end: Int64
-) -> Bool:
-    if gemini_bridge_request_is_null(source, start, end) or gemini_request_content_byte(source, start) != 34:
-        return True
-    return gemini_request_content_string_equals(source, start, end, StringSlice("auto"), False) or gemini_request_content_string_equals(source, start, end, StringSlice("none"), False)
-
-
 def gemini_bridge_request_write_decoded_byte(
     output: Pointer[mut=True, UInt8, _],
     position: Pointer[mut=True, Int64, _],
@@ -1782,212 +1770,6 @@ def gemini_bridge_request_decode_json_string(
                 return -1
             index += 1
     return position
-
-
-def gemini_bridge_request_simple_content_item(
-    source: GeminiRequestContentStringView, start: Int64, end: Int64
-) -> Bool:
-    if not gemini_bridge_request_is_object(source, start, end):
-        return False
-    var text = gemini_bridge_request_object_member(source, start, end, StringSlice("text"))
-    var content = gemini_bridge_request_object_member(source, start, end, StringSlice("content"))
-    var text_string = text[0] >= 0 and gemini_request_content_byte(source, text[0]) == 34
-    var content_string = content[0] >= 0 and gemini_request_content_byte(source, content[0]) == 34
-    if not text_string and not content_string:
-        return False
-    var type = gemini_bridge_request_object_member(source, start, end, StringSlice("type"))
-    if type[0] >= 0 and not (
-        gemini_request_content_string_equals(source, type[0], type[1], StringSlice("input_text"), False) or gemini_request_content_string_equals(source, type[0], type[1], StringSlice("output_text"), False) or gemini_request_content_string_equals(source, type[0], type[1], StringSlice("text"), False)
-    ):
-        return False
-    return True
-
-
-def gemini_bridge_request_simple_tool_call(
-    source: GeminiRequestContentStringView,
-    start: Int64,
-    end: Int64,
-    scratch_address: UInt64,
-    scratch: Pointer[mut=True, UInt8, _],
-    scratch_capacity: Int64,
-) -> Bool:
-    if not gemini_bridge_request_is_object(source, start, end):
-        return False
-    var id = gemini_bridge_request_object_member(source, start, end, StringSlice("id"))
-    if id[0] >= 0 and gemini_request_content_byte(source, id[0]) != 34:
-        return False
-    var function = gemini_bridge_request_object_member(source, start, end, StringSlice("function"))
-    if not gemini_bridge_request_is_object(source, function[0], function[1]):
-        return False
-    var name = gemini_bridge_request_object_member(source, function[0], function[1], StringSlice("name"))
-    var arguments = gemini_bridge_request_object_member(source, function[0], function[1], StringSlice("arguments"))
-    if name[0] < 0 or gemini_request_content_byte(source, name[0]) != 34 or arguments[0] < 0 or gemini_request_content_byte(source, arguments[0]) != 34:
-        return False
-    var decoded = gemini_bridge_request_decode_json_string(
-        source, arguments[0], arguments[1], scratch, scratch_capacity
-    )
-    if decoded < 0:
-        return False
-    return gemini_request_content_fragment_valid(
-        GeminiRequestContentStringView(scratch_address, UInt64(decoded))
-    )
-
-
-def gemini_bridge_request_simple_tool_calls(
-    source: GeminiRequestContentStringView,
-    start: Int64,
-    end: Int64,
-    scratch_address: UInt64,
-    scratch: Pointer[mut=True, UInt8, _],
-    scratch_capacity: Int64,
-) -> Bool:
-    if not gemini_bridge_request_is_array(source, start, end):
-        return False
-    var index = gemini_request_content_skip_ws(source, start + 1, end - 1)
-    while index < end - 1 and gemini_request_content_byte(source, index) != 93:
-        var value_end = gemini_request_content_value_end(source, index, end - 1, 0)
-        if value_end < 0 or not gemini_bridge_request_simple_tool_call(
-            source, index, value_end, scratch_address, scratch, scratch_capacity
-        ):
-            return False
-        index = gemini_request_content_skip_ws(source, value_end, end - 1)
-        if index < end - 1 and gemini_request_content_byte(source, index) == 44:
-            index = gemini_request_content_skip_ws(source, index + 1, end - 1)
-        elif index != end - 1:
-            return False
-    return True
-
-
-def gemini_bridge_request_simple_role(
-    source: GeminiRequestContentStringView, start: Int64, end: Int64
-) -> Int64:
-    var role = gemini_bridge_request_object_member(source, start, end, StringSlice("role"))
-    if role[0] < 0 or gemini_request_content_byte(source, role[0]) != 34:
-        return 1
-    if gemini_request_content_string_equals(source, role[0], role[1], StringSlice("system"), False):
-        return 0
-    if gemini_request_content_string_equals(source, role[0], role[1], StringSlice("user"), False):
-        return 1
-    if gemini_request_content_string_equals(source, role[0], role[1], StringSlice("assistant"), False):
-        return 2
-    if gemini_request_content_string_equals(source, role[0], role[1], StringSlice("tool"), False):
-        return 3
-    return -1
-
-
-def gemini_bridge_request_simple_input_item(
-    source: GeminiRequestContentStringView,
-    start: Int64,
-    end: Int64,
-    scratch_address: UInt64,
-    scratch: Pointer[mut=True, UInt8, _],
-    scratch_capacity: Int64,
-) -> Bool:
-    if not gemini_bridge_request_is_object(source, start, end):
-        return False
-    var type = gemini_bridge_request_object_member(source, start, end, StringSlice("type"))
-    if type[0] >= 0 and not gemini_request_content_string_equals(source, type[0], type[1], StringSlice("message"), False):
-        return False
-    var role = gemini_bridge_request_simple_role(source, start, end)
-    if role < 0:
-        return False
-    var content = gemini_bridge_request_object_member(source, start, end, StringSlice("content"))
-    if content[0] >= 0:
-        if gemini_request_content_byte(source, content[0]) != 34 and gemini_bridge_request_is_array(source, content[0], content[1]):
-            var index = gemini_request_content_skip_ws(source, content[0] + 1, content[1] - 1)
-            while index < content[1] - 1 and gemini_request_content_byte(source, index) != 93:
-                var value_end = gemini_request_content_value_end(source, index, content[1] - 1, 0)
-                if value_end < 0 or not gemini_bridge_request_simple_content_item(source, index, value_end):
-                    return False
-                index = gemini_request_content_skip_ws(source, value_end, content[1] - 1)
-                if index < content[1] - 1 and gemini_request_content_byte(source, index) == 44:
-                    index = gemini_request_content_skip_ws(source, index + 1, content[1] - 1)
-                elif index != content[1] - 1:
-                    return False
-        elif gemini_request_content_byte(source, content[0]) != 34:
-            return False
-    if gemini_bridge_request_object_member(source, start, end, StringSlice("gemini_native_parts"))[0] >= 0:
-        return False
-    var tool_calls = gemini_bridge_request_object_member(source, start, end, StringSlice("tool_calls"))
-    if role == 2:
-        if tool_calls[0] >= 0 and not gemini_bridge_request_simple_tool_calls(
-            source, tool_calls[0], tool_calls[1], scratch_address, scratch, scratch_capacity
-        ):
-            return False
-        return True
-    if role == 3:
-        var tool_call_id = gemini_bridge_request_object_member(source, start, end, StringSlice("tool_call_id"))
-        var name = gemini_bridge_request_object_member(source, start, end, StringSlice("name"))
-        return (tool_call_id[0] < 0 or gemini_request_content_byte(source, tool_call_id[0]) == 34) and (name[0] < 0 or gemini_request_content_byte(source, name[0]) == 34)
-    return tool_calls[0] < 0
-
-
-def gemini_bridge_request_simple_input_items(
-    source: GeminiRequestContentStringView,
-    start: Int64,
-    end: Int64,
-    scratch_address: UInt64,
-    scratch: Pointer[mut=True, UInt8, _],
-    scratch_capacity: Int64,
-) -> Bool:
-    if not gemini_bridge_request_is_array(source, start, end):
-        return False
-    var index = gemini_request_content_skip_ws(source, start + 1, end - 1)
-    while index < end - 1 and gemini_request_content_byte(source, index) != 93:
-        var value_end = gemini_request_content_value_end(source, index, end - 1, 0)
-        if value_end < 0 or not gemini_bridge_request_simple_input_item(
-            source, index, value_end, scratch_address, scratch, scratch_capacity
-        ):
-            return False
-        index = gemini_request_content_skip_ws(source, value_end, end - 1)
-        if index < end - 1 and gemini_request_content_byte(source, index) == 44:
-            index = gemini_request_content_skip_ws(source, index + 1, end - 1)
-        elif index != end - 1:
-            return False
-    return True
-
-
-def gemini_bridge_request_simple(
-    input: GeminiBridgeRequestInput,
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-    scratch_address: UInt64,
-) -> Bool:
-    if not gemini_request_content_fragment_valid(input.primary):
-        return False
-    var bounds = gemini_bridge_request_value_bounds(input.primary)
-    if not gemini_bridge_request_is_object(input.primary, bounds[0], bounds[1]):
-        return False
-    var tools = gemini_bridge_request_object_member(input.primary, bounds[0], bounds[1], StringSlice("tools"))
-    if tools[0] >= 0:
-        if not gemini_bridge_request_is_array(input.primary, tools[0], tools[1]):
-            return False
-        var index = gemini_request_content_skip_ws(input.primary, tools[0] + 1, tools[1] - 1)
-        while index < tools[1] - 1 and gemini_request_content_byte(input.primary, index) != 93:
-            var value_end = gemini_request_content_value_end(input.primary, index, tools[1] - 1, 0)
-            if value_end < 0 or not gemini_bridge_request_builtin_tool(input.primary, index, value_end):
-                return False
-            index = gemini_request_content_skip_ws(input.primary, value_end, tools[1] - 1)
-            if index < tools[1] - 1 and gemini_request_content_byte(input.primary, index) == 44:
-                index = gemini_request_content_skip_ws(input.primary, index + 1, tools[1] - 1)
-            elif index != tools[1] - 1:
-                return False
-        var choice = gemini_bridge_request_object_member(input.primary, bounds[0], bounds[1], StringSlice("tool_choice"))
-        if choice[0] >= 0 and not gemini_bridge_request_builtin_tool_choice(input.primary, choice[0], choice[1]):
-            return False
-    var request_input = gemini_bridge_request_object_member(input.primary, bounds[0], bounds[1], StringSlice("input"))
-    if request_input[0] < 0:
-        return False
-    if gemini_request_content_byte(input.primary, request_input[0]) == 34:
-        return True
-    return gemini_bridge_request_simple_input_items(
-        input.primary,
-        request_input[0],
-        request_input[1],
-        scratch_address,
-        writer[].output,
-        writer[].capacity,
-    )
-
 
 
 def gemini_bridge_text_raw_string(
@@ -4979,13 +4761,6 @@ def prodex_gemini_bridge_request_kernel_v1(
         ok = gemini_bridge_request_write_content_request(input, writer_ptr)
     elif input.operation == GEMINI_BRIDGE_REQUEST_GENERATION_CONFIG:
         ok = gemini_bridge_request_write_generation_config(input, writer_ptr)
-    elif input.operation == GEMINI_BRIDGE_REQUEST_SIMPLE:
-        var result = gemini_bridge_request_simple(input, writer_ptr, output_address)
-        writer.written = 0
-        if result:
-            ok = gemini_request_content_put_literal(writer_ptr, StringSlice("true"))
-        else:
-            ok = gemini_request_content_put_literal(writer_ptr, StringSlice("false"))
     elif input.operation == GEMINI_BRIDGE_REQUEST_TEXT_CONTENTS:
         ok = gemini_bridge_request_write_text_contents(input, writer_ptr)
     elif input.operation == GEMINI_BRIDGE_REQUEST_VALIDATE_TRANSLATOR:

@@ -3,6 +3,7 @@ use crate::MojoError;
 mod builtin_tools;
 mod request_options;
 mod rewrites;
+mod simple_request;
 mod thought_signatures;
 pub use builtin_tools::gemini_builtin_tool_positions;
 
@@ -183,6 +184,9 @@ pub fn gemini_bridge_request_kernel(
         }
         GeminiBridgeRequestOperation::RequestBodyWithoutTool => {
             return rewrites::without_tool(input, capacity);
+        }
+        GeminiBridgeRequestOperation::SimpleRequest => {
+            return simple_request::simple_request(input);
         }
         GeminiBridgeRequestOperation::ValidateCandidateCount => {
             return request_options::validate_candidate_count(input);

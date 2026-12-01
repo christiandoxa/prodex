@@ -5,7 +5,7 @@ use crate::json_scan::{
     root_value_span,
 };
 
-fn builtin_tool(tool: &[u8]) -> Result<bool, MojoError> {
+pub(super) fn builtin_tool(tool: &[u8]) -> Result<bool, MojoError> {
     if !tool.starts_with(b"{") {
         return Ok(false);
     }

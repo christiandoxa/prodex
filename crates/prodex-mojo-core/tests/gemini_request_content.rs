@@ -166,6 +166,38 @@ fn generate_content_body_preserves_raw_fragments_in_both_request_styles() {
 }
 
 #[test]
+fn simple_gemini_requests_preserve_tool_choice_and_argument_fragment_rules() {
+    let operation = GeminiBridgeRequestOperation::SimpleRequest;
+    let is_simple = |body| {
+        gemini_bridge_request_kernel(GeminiBridgeRequestKernelInput {
+            primary: Some(body),
+            ..GeminiBridgeRequestKernelInput::new(operation)
+        })
+        .unwrap()
+    };
+    assert_eq!(
+        is_simple(br#"{"input":"text","tool_choice":"required"}"#),
+        b"true"
+    );
+    assert_eq!(
+        is_simple(br#"{"input":"text","tools":[],"tool_choice":"required"}"#),
+        b"false"
+    );
+    assert_eq!(
+        is_simple(
+            br#"{"input":[{"role":"assistant","tool_calls":[{"function":{"name":"sample","arguments":"{\"argument\":\u0022value\u0022}"}}]}]}"#
+        ),
+        b"true"
+    );
+    assert_eq!(
+        is_simple(
+            br#"{"input":[{"role":"assistant","tool_calls":[{"function":{"name":"sample","arguments":"\uD800"}}]}]}"#
+        ),
+        b"false"
+    );
+}
+
+#[test]
 fn tool_declaration_keeps_the_existing_json_shape() {
     let mut input =
         GeminiRequestContentKernelInput::new(GeminiRequestContentOperation::ToolDeclaration);
