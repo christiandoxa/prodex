@@ -52,7 +52,6 @@ comptime KIRO_RESPONSE_INCOMPLETE_EVENT: Int64 = 23
 comptime KIRO_TOOL_CALL_ARGUMENTS_DELTA_CHAT_VALUE: Int64 = 24
 comptime KIRO_USAGE_UPDATE: Int64 = 25
 comptime KIRO_STREAM_TOOL_ARGUMENTS: Int64 = 26
-comptime KIRO_FINISH_REASON: Int64 = 27
 comptime KIRO_STREAM_CONTENT_TEXT: Int64 = 29
 comptime KIRO_TOOL_ACTIVITY_ITEM: Int64 = 30
 comptime KIRO_TOOL_ACTIVITY_TEXT: Int64 = 31
@@ -67,13 +66,7 @@ comptime KIRO_ACP_PLAN_ENTRY: Int64 = 39
 comptime KIRO_ACP_ERROR: Int64 = 40
 comptime KIRO_ACP_SESSION_INFO: Int64 = 41
 comptime KIRO_ACP_METADATA: Int64 = 42
-comptime KIRO_ACP_INCOMPLETE_DETAILS: Int64 = 43
-comptime KIRO_MODEL_LIST: Int64 = 44
-comptime KIRO_MODEL_NOT_FOUND: Int64 = 45
-comptime KIRO_INVALID_REQUEST_ERROR: Int64 = 46
-comptime KIRO_UNSUPPORTED_PATH_ERROR: Int64 = 47
 comptime KIRO_ANTHROPIC_REQUEST_REWRITE: Int64 = 49
-comptime KIRO_RESPONSE_HAS_TOOL_CALLS: Int64 = 50
 comptime KIRO_RAW_RESPONSES_ITEMS_FROM_CHAT_MESSAGE: Int64 = 51
 comptime KIRO_RESPONSE_FINAL_EVENT: Int64 = 52
 comptime KIRO_PROMPT_FROM_CHAT_MESSAGES: Int64 = 53
@@ -81,8 +74,6 @@ comptime KIRO_SEMANTIC_COMPACT_INSTRUCTIONS: Int64 = 54
 comptime KIRO_SEMANTIC_COMPACT_REQUEST: Int64 = 55
 comptime KIRO_SEMANTIC_COMPACT_SUMMARY: Int64 = 56
 comptime KIRO_SUPPORTED_PARAMS: Int64 = 57
-comptime KIRO_ACP_STOP_REASON: Int64 = 58
-comptime KIRO_ACP_INCOMPLETE_REASON: Int64 = 59
 
 
 
@@ -195,12 +186,11 @@ def kiro_put_hex_byte(
     return kiro_put_byte(writer, high) and kiro_put_byte(writer, low)
 
 
-def kiro_put_json_string_with_prefix(
+def kiro_put_json_string(
     writer: Pointer[mut=True, KiroResponseWriter, _],
-    prefix: StringSlice,
     view: ProdexRichStringView,
 ) -> Bool:
-    if not kiro_put_byte(writer, 34) or not kiro_put_literal(writer, prefix):
+    if not kiro_put_byte(writer, 34):
         return False
     if view.len > 0:
         var ptr = rich_view_ptr(view)
@@ -230,13 +220,6 @@ def kiro_put_json_string_with_prefix(
             elif not kiro_put_byte(writer, value):
                 return False
     return kiro_put_byte(writer, 34)
-
-
-def kiro_put_json_string(
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    view: ProdexRichStringView,
-) -> Bool:
-    return kiro_put_json_string_with_prefix(writer, StringSlice(""), view)
 
 
 def kiro_put_view(
@@ -324,32 +307,6 @@ def kiro_activity_ascii_lower(value: UInt8) -> UInt8:
     if value >= 65 and value <= 90:
         return value + 32
     return value
-
-
-def kiro_output_types_has_function_call(view: ProdexRichStringView) -> Int64:
-    var start = deepseek_json_skip_ws(view, 0, Int64(view.len))
-    if start >= Int64(view.len) or deepseek_json_byte(view, start) != 91:
-        return -1
-    var end = deepseek_json_value_end(view, start, Int64(view.len), 0)
-    if end < 0 or deepseek_json_skip_ws(view, end, Int64(view.len)) != Int64(view.len):
-        return -1
-    var cursor = deepseek_json_skip_ws(view, start + 1, end - 1)
-    while cursor < end - 1:
-        var item_end = deepseek_json_value_end(view, cursor, end - 1, 0)
-        if item_end < 0:
-            return -1
-        if deepseek_json_byte(view, cursor) == 34 and deepseek_json_raw_equals(
-            view, cursor, item_end, StringSlice("function_call")
-        ):
-            return 1
-        cursor = deepseek_json_skip_ws(view, item_end, end - 1)
-        if cursor < end - 1 and deepseek_json_byte(view, cursor) == 44:
-            cursor = deepseek_json_skip_ws(view, cursor + 1, end - 1)
-            continue
-        if cursor != end - 1:
-            return -1
-        break
-    return 0
 
 
 def kiro_activity_contains(
@@ -1006,19 +963,6 @@ def kiro_put_bounded_activity_array(
     return kiro_put_byte(writer, 93)
 
 
-def kiro_put_chat_finish_reason(
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    input: ProdexKiroKernelInput,
-) -> Bool:
-    if input.has_tool_calls == 1:
-        return kiro_put_literal(writer, StringSlice("tool_calls"))
-    if input.incomplete_reason_present == 1 and rich_view_matches_literal[
-        "max_output_tokens"
-    ](input.incomplete_reason, False):
-        return kiro_put_literal(writer, StringSlice("length"))
-    return kiro_put_literal(writer, StringSlice("stop"))
-
-
 def kiro_raw_semantic_compact_request(
     writer: Pointer[mut=True, KiroResponseWriter, _],
     view: ProdexRichStringView,
@@ -1604,56 +1548,6 @@ def kiro_write_operation(
             writer[].written = 0
             return True
         return kiro_put_literal(writer, StringSlice("}}"))
-    if operation == KIRO_ACP_INCOMPLETE_DETAILS:
-        return (
-            kiro_put_literal(writer, StringSlice('{"reason":'))
-            and kiro_put_json_string(writer, input.reason)
-            and kiro_put_literal(writer, StringSlice(',"message":'))
-            and kiro_put_json_string(writer, input.content)
-            and kiro_put_byte(writer, 125)
-        )
-    if operation == KIRO_ACP_STOP_REASON:
-        if input.input_present == 0:
-            return kiro_put_literal(writer, StringSlice("null"))
-        var start = kiro_json_skip_ws(input.input, 0, Int64(input.input.len))
-        var end = kiro_json_value_end(input.input, start, Int64(input.input.len), 0)
-        if (
-            start >= Int64(input.input.len)
-            or end < 0
-            or kiro_json_skip_ws(input.input, end, Int64(input.input.len)) != Int64(input.input.len)
-        ):
-            return False
-        if kiro_json_byte(input.input, start) != 123:
-            return kiro_put_literal(writer, StringSlice("null"))
-        var root = Array[Int64, 2](fill=-1)
-        root[0] = start
-        root[1] = end
-        for key in [StringSlice("stopReason"), StringSlice("stop_reason"), StringSlice("status")]:
-            var reason = kiro_raw_member(input.input, root, key)
-            if kiro_raw_present(reason):
-                if kiro_json_byte(input.input, reason[0]) == 34:
-                    return kiro_put_view_range(writer, input.input, reason[0], reason[1])
-                return kiro_put_literal(writer, StringSlice("null"))
-        return kiro_put_literal(writer, StringSlice("null"))
-    if operation == KIRO_ACP_INCOMPLETE_REASON:
-        if input.status_present == 0:
-            return kiro_put_literal(writer, StringSlice("0"))
-        if rich_view_matches_literal["max_tokens"](input.status, False):
-            return kiro_put_literal(writer, StringSlice("1"))
-        if rich_view_matches_literal["max_turn_requests"](input.status, False):
-            return kiro_put_literal(writer, StringSlice("2"))
-        if rich_view_matches_literal["refusal"](input.status, False):
-            return kiro_put_literal(writer, StringSlice("3"))
-        if rich_view_matches_literal["cancelled"](input.status, False):
-            return kiro_put_literal(writer, StringSlice("4"))
-        return kiro_put_literal(writer, StringSlice("0"))
-    if operation == KIRO_RESPONSE_HAS_TOOL_CALLS:
-        var result = kiro_output_types_has_function_call(input.output)
-        if result < 0:
-            return False
-        if result == 1:
-            return kiro_put_literal(writer, StringSlice("true"))
-        return kiro_put_literal(writer, StringSlice("false"))
     if operation == KIRO_RAW_RESPONSES_ITEMS_FROM_CHAT_MESSAGE:
         if input.input_present != 1:
             return False
@@ -1662,33 +1556,6 @@ def kiro_write_operation(
         if input.input_present != 1:
             return False
         return kiro_raw_prompt_from_chat_messages(writer, input.input)
-    if operation == KIRO_MODEL_LIST:
-        return (
-            kiro_put_literal(writer, StringSlice('{"object":"list","data":'))
-            and kiro_put_view(writer, input.output)
-            and kiro_put_byte(writer, 125)
-        )
-    if operation == KIRO_MODEL_NOT_FOUND:
-        if not kiro_put_literal(writer, StringSlice('{"error":{"message":')) or not kiro_put_json_string_with_prefix(writer, StringSlice("model '"), input.model):
-            return False
-        writer[].written -= 1
-        return kiro_put_literal(writer, StringSlice('\' is not available for kiro","type":"invalid_request_error","code":"model_not_found"}}'))
-    if operation == KIRO_INVALID_REQUEST_ERROR or operation == KIRO_UNSUPPORTED_PATH_ERROR:
-        if not kiro_put_literal(writer, StringSlice('{"error":{"message":')):
-            return False
-        if operation == KIRO_UNSUPPORTED_PATH_ERROR:
-            if not kiro_put_json_string_with_prefix(writer, StringSlice("Kiro provider does not support "), input.content):
-                return False
-            writer[].written -= 1
-            if not kiro_put_literal(writer, StringSlice(' yet"')):
-                return False
-        elif not kiro_put_json_string(writer, input.content):
-            return False
-        return (
-            kiro_put_literal(writer, StringSlice(',"type":"invalid_request_error","code":'))
-            and kiro_put_json_string(writer, input.status)
-            and kiro_put_literal(writer, StringSlice("}}"))
-        )
     if operation == KIRO_REQUEST_BODY:
         var has_fields = False
         if not kiro_put_byte(writer, 123):
@@ -1854,12 +1721,6 @@ def kiro_write_operation(
         if input.input_present == 1:
             return kiro_put_literal(writer, StringSlice('{"details_omitted":true}'))
         return kiro_put_literal(writer, StringSlice("{}"))
-    if operation == KIRO_FINISH_REASON:
-        if not kiro_put_byte(writer, 34):
-            return False
-        if not kiro_put_chat_finish_reason(writer, input):
-            return False
-        return kiro_put_byte(writer, 34)
     return False
 
 

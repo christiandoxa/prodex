@@ -2,7 +2,7 @@
 
 use super::stream::kiro_mojo_body;
 use prodex_mojo_core::rich::{KiroKernelInput, KiroKernelOperation};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn kiro_acp_mojo_value(input: KiroKernelInput<'_>) -> Value {
     serde_json::from_slice(&kiro_mojo_body(input)).expect("Mojo Kiro ACP shape is valid JSON")
@@ -153,42 +153,34 @@ pub fn kiro_provider_core_acp_metadata(
 }
 
 pub fn kiro_provider_core_acp_stop_reason(result: Option<&Value>) -> Option<String> {
-    let result =
-        result.map(|result| serde_json::to_string(result).expect("Kiro ACP result serializes"));
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpStopReason);
-    input.input = result.as_deref();
-    serde_json::from_slice(&kiro_mojo_body(input))
-        .expect("Mojo Kiro ACP stop reason is a JSON string or null")
+    let result = result?;
+    ["stopReason", "stop_reason", "status"]
+        .into_iter()
+        .find_map(|key| result.get(key))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
 }
 
 pub fn kiro_provider_core_acp_incomplete_details(
     stop_reason: Option<&str>,
 ) -> Option<(&'static str, &'static str)> {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpIncompleteReason);
-    input.status = stop_reason;
-    let tag: u8 = serde_json::from_slice(&kiro_mojo_body(input))
-        .expect("Mojo Kiro ACP incomplete reason is a JSON tag");
-    match tag {
-        0 => None,
-        1 => Some((
+    match stop_reason? {
+        "max_tokens" => Some((
             "max_output_tokens",
             "Kiro stopped before end_turn because the model hit its output limit.",
         )),
-        2 => Some((
+        "max_turn_requests" => Some((
             "max_turn_requests",
             "Kiro stopped before end_turn because the turn hit its request limit.",
         )),
-        3 => Some(("refusal", "Kiro refused to continue the turn.")),
-        4 => Some(("cancelled", "Kiro cancelled the turn before completion.")),
-        _ => panic!("Mojo Kiro ACP incomplete reason returned an invalid tag: {tag}"),
+        "refusal" => Some(("refusal", "Kiro refused to continue the turn.")),
+        "cancelled" => Some(("cancelled", "Kiro cancelled the turn before completion.")),
+        _ => None,
     }
 }
 
 pub fn kiro_provider_core_acp_incomplete_details_value(reason: &str, message: &str) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpIncompleteDetails);
-    input.reason = Some(reason);
-    input.content = Some(message);
-    kiro_acp_mojo_value(input)
+    json!({"reason": reason, "message": message})
 }
 
 pub fn kiro_provider_core_acp_mark_incomplete_response(

@@ -35,7 +35,6 @@ pub enum KiroKernelOperation {
     ToolCallArgumentsDeltaChatValue = 24,
     UsageUpdate = 25,
     StreamToolArguments = 26,
-    FinishReason = 27,
     StreamContentText = 29,
     ToolActivityItem = 30,
     ToolActivityText = 31,
@@ -50,13 +49,7 @@ pub enum KiroKernelOperation {
     AcpError = 40,
     AcpSessionInfo = 41,
     AcpMetadata = 42,
-    AcpIncompleteDetails = 43,
-    ModelList = 44,
-    ModelNotFound = 45,
-    InvalidRequestError = 46,
-    UnsupportedPathError = 47,
     AnthropicRequestRewrite = 49,
-    ResponseHasToolCalls = 50,
     RawResponsesItemsFromChatMessage = 51,
     ResponseFinalEvent = 52,
     PromptFromChatMessages = 53,
@@ -64,8 +57,6 @@ pub enum KiroKernelOperation {
     SemanticCompactRequest = 55,
     SemanticCompactSummary = 56,
     SupportedParams = 57,
-    AcpStopReason = 58,
-    AcpIncompleteReason = 59,
 }
 
 /// Inputs for one bounded Kiro JSON or text transformation.
@@ -321,7 +312,6 @@ fn operation_code(operation: KiroKernelOperation) -> i64 {
         KiroKernelOperation::ToolCallArgumentsDeltaChatValue => 24,
         KiroKernelOperation::UsageUpdate => 25,
         KiroKernelOperation::StreamToolArguments => 26,
-        KiroKernelOperation::FinishReason => 27,
         KiroKernelOperation::StreamContentText => 29,
         KiroKernelOperation::ToolActivityItem => 30,
         KiroKernelOperation::ToolActivityText => 31,
@@ -336,13 +326,7 @@ fn operation_code(operation: KiroKernelOperation) -> i64 {
         KiroKernelOperation::AcpError => 40,
         KiroKernelOperation::AcpSessionInfo => 41,
         KiroKernelOperation::AcpMetadata => 42,
-        KiroKernelOperation::AcpIncompleteDetails => 43,
-        KiroKernelOperation::ModelList => 44,
-        KiroKernelOperation::ModelNotFound => 45,
-        KiroKernelOperation::InvalidRequestError => 46,
-        KiroKernelOperation::UnsupportedPathError => 47,
         KiroKernelOperation::AnthropicRequestRewrite => 49,
-        KiroKernelOperation::ResponseHasToolCalls => 50,
         KiroKernelOperation::RawResponsesItemsFromChatMessage => 51,
         KiroKernelOperation::ResponseFinalEvent => 52,
         KiroKernelOperation::PromptFromChatMessages => 53,
@@ -350,8 +334,6 @@ fn operation_code(operation: KiroKernelOperation) -> i64 {
         KiroKernelOperation::SemanticCompactRequest => 55,
         KiroKernelOperation::SemanticCompactSummary => 56,
         KiroKernelOperation::SupportedParams => 57,
-        KiroKernelOperation::AcpStopReason => 58,
-        KiroKernelOperation::AcpIncompleteReason => 59,
     }
 }
 

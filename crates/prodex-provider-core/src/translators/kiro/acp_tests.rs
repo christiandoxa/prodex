@@ -252,23 +252,6 @@ fn kiro_provider_core_extracts_acp_stop_reason() {
 }
 
 #[test]
-fn kiro_provider_core_acp_stop_reason_kernel_rejects_malformed_and_oversized_input() {
-    use prodex_mojo_core::{
-        MojoError,
-        rich::{KiroKernelInput, KiroKernelOperation, kiro_kernel},
-    };
-
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpStopReason);
-    input.input = Some("{");
-    assert_eq!(kiro_kernel(input), Err(MojoError::InvalidInput));
-
-    let oversized = " ".repeat(4 * 1024 * 1024 + 1);
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpStopReason);
-    input.input = Some(&oversized);
-    assert_eq!(kiro_kernel(input), Err(MojoError::InvalidInput));
-}
-
-#[test]
 fn kiro_provider_core_acp_shapes_escape_unicode_and_controls() {
     assert_eq!(
         kiro_provider_core_acp_session_prompt_request(9, "会话\n\"1", "héllo\t界\\"),

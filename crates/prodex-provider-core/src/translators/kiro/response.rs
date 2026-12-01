@@ -2,10 +2,7 @@
 
 use prodex_mojo_core::MojoError;
 use prodex_mojo_core::rich::{CatalogModel, KIRO_RESPONSE_MAX_BYTES, resolve_catalog_model_exact};
-use serde_json::Value;
-
-use super::stream::{kiro_mojo_body, kiro_mojo_value};
-use prodex_mojo_core::rich::{KiroKernelInput, KiroKernelOperation};
+use serde_json::{Value, json};
 
 /// Legacy value-returning adapter. Use the fallible variant for untrusted responses.
 ///
@@ -49,29 +46,18 @@ pub fn kiro_provider_core_apply_response_runtime_metadata(
 }
 
 pub fn kiro_provider_core_response_has_tool_calls(response: &Value) -> bool {
-    let output_types = response
+    response
         .get("output")
         .and_then(Value::as_array)
-        .map(|items| {
+        .is_some_and(|items| {
             items
                 .iter()
-                .map(|item| item.get("type").and_then(Value::as_str))
-                .collect::<Vec<_>>()
+                .any(|item| item.get("type").and_then(Value::as_str) == Some("function_call"))
         })
-        .unwrap_or_default();
-    let output_types =
-        serde_json::to_string(&output_types).expect("Kiro response output types serialize");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ResponseHasToolCalls);
-    input.output = Some(&output_types);
-    serde_json::from_slice::<bool>(&kiro_mojo_body(input))
-        .expect("Mojo Kiro tool-call presence is a JSON boolean")
 }
 
 pub fn kiro_provider_core_model_list_value(model_catalog: &[Value]) -> Value {
-    let catalog = serde_json::to_string(model_catalog).expect("Kiro model catalog serializes");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ModelList);
-    input.output = Some(&catalog);
-    kiro_mojo_value(input)
+    json!({"object": "list", "data": model_catalog})
 }
 
 pub fn kiro_provider_core_model_value_or_not_found(
@@ -97,40 +83,40 @@ pub fn kiro_provider_core_model_value_or_not_found(
     {
         return (200, model_catalog[indexed[index].0].clone());
     }
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ModelNotFound);
-    input.model = Some(model_id);
-    (404, kiro_mojo_value(input))
+    (
+        404,
+        kiro_provider_core_invalid_request_error_value(
+            &format!("model '{model_id}' is not available for kiro"),
+            "model_not_found",
+        ),
+    )
 }
 
 pub fn kiro_provider_core_invalid_request_error_value(message: &str, code: &str) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::InvalidRequestError);
-    input.content = Some(message);
-    input.status = Some(code);
-    kiro_mojo_value(input)
+    json!({"error": {"message": message, "type": "invalid_request_error", "code": code}})
 }
 
 pub fn kiro_provider_core_unsupported_path_error_value(path: &str) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::UnsupportedPathError);
-    input.content = Some(path);
-    input.status = Some("unsupported_path");
-    kiro_mojo_value(input)
+    kiro_provider_core_invalid_request_error_value(
+        &format!("Kiro provider does not support {path} yet"),
+        "unsupported_path",
+    )
 }
 
 pub fn kiro_provider_core_chat_completion_finish_reason(
     response: &Value,
     has_tool_calls: bool,
 ) -> &'static str {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::FinishReason);
-    input.has_tool_calls = has_tool_calls;
-    input.incomplete_reason = response
+    if has_tool_calls {
+        "tool_calls"
+    } else if response
         .pointer("/incomplete_details/reason")
-        .and_then(Value::as_str);
-    let reason: String = serde_json::from_slice(&kiro_mojo_body(input))
-        .expect("Mojo Kiro finish reason is a JSON string");
-    match reason.as_str() {
-        "tool_calls" => "tool_calls",
-        "length" => "length",
-        _ => "stop",
+        .and_then(Value::as_str)
+        == Some("max_output_tokens")
+    {
+        "length"
+    } else {
+        "stop"
     }
 }
 
