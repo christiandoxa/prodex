@@ -409,20 +409,6 @@ def prodex_quota_watch_cache_eligible_v1(
     return 0
 
 
-@export("prodex_quota_watch_filter_next_v1")
-def prodex_quota_watch_filter_next_v1(
-    abi_version: Int64,
-    filter_kind: Int64,
-    result_address: UInt64,
-) abi("C") -> Int64:
-    if abi_version != QUOTA_WATCH_ABI_VERSION:
-        return 4
-    if filter_kind < WATCH_FILTER_ALL or filter_kind > WATCH_FILTER_AGY or result_address == 0:
-        return QUOTA_WATCH_INVALID
-    quota_watch_write_i64(result_address, 0, (filter_kind + 1) % (WATCH_FILTER_AGY + 1))
-    return 0
-
-
 def quota_watch_visible_for_start(
     rows_address: UInt64,
     rows_count: Int64,

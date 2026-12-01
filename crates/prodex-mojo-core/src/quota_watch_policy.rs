@@ -2,9 +2,6 @@
 
 use crate::MojoError;
 
-mod provider_filter;
-pub use provider_filter::{ProviderFilterParse, filter_matches_profile, parse_provider_filter};
-
 const ABI_VERSION: i64 = 1;
 
 pub const ACTION_UP: i64 = 0;
@@ -78,11 +75,6 @@ unsafe extern "C" {
         detail: i64,
         auth_filter: i64,
         provider_filter: i64,
-        result_address: u64,
-    ) -> i64;
-    fn prodex_quota_watch_filter_next_v1(
-        abi_version: i64,
-        filter_kind: i64,
         result_address: u64,
     ) -> i64;
     fn prodex_quota_watch_window_v1(
@@ -290,22 +282,6 @@ pub fn cache_is_eligible(
         )
     })?;
     output_bool(result)
-}
-
-pub fn filter_next(filter_kind: i64) -> Result<i64, MojoError> {
-    let mut result = -1_i64;
-    check(unsafe {
-        prodex_quota_watch_filter_next_v1(
-            ABI_VERSION,
-            filter_kind,
-            (&mut result as *mut i64) as usize as u64,
-        )
-    })?;
-    if (FILTER_ALL..=FILTER_AGY).contains(&result) {
-        Ok(result)
-    } else {
-        Err(MojoError::InvalidOutput)
-    }
 }
 
 pub fn window_plan(
@@ -695,19 +671,6 @@ mod tests {
         assert!(cache_is_eligible(true, 0, FILTER_OPENAI).unwrap());
         assert!(!cache_is_eligible(false, 0, FILTER_OPENAI).unwrap());
         assert!(!cache_is_eligible(true, 1, FILTER_OPENAI).unwrap());
-        for (filter, next) in [
-            (FILTER_ALL, FILTER_OPENAI),
-            (FILTER_OPENAI, FILTER_GEMINI),
-            (FILTER_GEMINI, FILTER_ANTHROPIC),
-            (FILTER_ANTHROPIC, FILTER_COPILOT),
-            (FILTER_COPILOT, FILTER_KIRO),
-            (FILTER_KIRO, FILTER_DEEPSEEK),
-            (FILTER_DEEPSEEK, FILTER_LOCAL),
-            (FILTER_LOCAL, FILTER_AGY),
-            (FILTER_AGY, FILTER_ALL),
-        ] {
-            assert_eq!(filter_next(filter).unwrap(), next);
-        }
         assert!(filter_matches(FILTER_OPENAI, SNAPSHOT_OPENAI, "other", None).unwrap());
         assert!(filter_matches(FILTER_OPENAI, SNAPSHOT_NONE, "CHATGPT", None).unwrap());
         assert!(!filter_matches(FILTER_OPENAI, SNAPSHOT_NONE, " chatgpt ", None).unwrap());
