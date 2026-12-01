@@ -418,6 +418,12 @@ pub fn sample_plan(
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThroughputRateDisplayPlan {
+    pub display_rate: f64,
+    pub decimal_places: u8,
+}
+
 pub fn rate_display_plan(
     rate: Option<f64>,
 ) -> Result<Option<ThroughputRateDisplayPlan>, MojoError> {
