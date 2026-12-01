@@ -133,6 +133,32 @@ pub fn websocket_precommit_budget_exhausted(input: WebsocketPrecommitBudgetInput
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoncompactPrecommitBudgetInput {
+    pub normal_budget_exhausted: bool,
+    pub continuation: bool,
+    pub saw_transient_failure: bool,
+    pub route_has_retryable_profile: bool,
+    pub recovery_sweeps: usize,
+    pub attempts: usize,
+    pub profile_count: usize,
+    pub attempt_limit: usize,
+}
+
+/// Apply standard HTTP candidate coverage and recovery precedence to its precommit budget.
+pub fn runtime_noncompact_precommit_budget_exhausted(
+    input: NoncompactPrecommitBudgetInput,
+) -> bool {
+    if !input.continuation && input.saw_transient_failure && input.route_has_retryable_profile {
+        return false;
+    }
+    if input.recovery_sweeps == 0 {
+        input.attempts >= input.profile_count.max(1) && input.normal_budget_exhausted
+    } else {
+        input.attempts >= input.attempt_limit
+    }
+}
+
 pub fn runtime_websocket_error_payload_is_previous_response_not_found(
     payload: &RuntimeWebsocketErrorPayload,
 ) -> bool {

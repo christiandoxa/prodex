@@ -218,8 +218,8 @@ fn runtime_noncompact_budget_action(
         profile_count,
     )
     .0;
-    let action = prodex_mojo_core::runtime::noncompact_precommit_action(
-        prodex_mojo_core::runtime::NoncompactPrecommitInput {
+    if !runtime_proxy_crate::runtime_noncompact_precommit_budget_exhausted(
+        runtime_proxy_crate::NoncompactPrecommitBudgetInput {
             normal_budget_exhausted,
             continuation: session_present,
             saw_transient_failure,
@@ -229,11 +229,6 @@ fn runtime_noncompact_budget_action(
             profile_count,
             attempt_limit,
         },
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo noncompact precommit policy failed: {error:?}"))?;
-    if matches!(
-        action,
-        prodex_mojo_core::runtime::NoncompactPrecommitAction::Proceed
     ) {
         return Ok(RuntimeNoncompactBudgetAction::Proceed);
     }
@@ -245,14 +240,13 @@ fn runtime_noncompact_budget_action(
             loop_state.selection_started_at.elapsed().as_millis()
         ),
     );
-    if matches!(
-        action,
-        prodex_mojo_core::runtime::NoncompactPrecommitAction::WaitTransient
-    ) && loop_state.maybe_wait_for_transient_recovery(
-        request_id,
-        shared,
-        RuntimeRouteKind::Standard,
-    )? {
+    if !session_present
+        && loop_state.maybe_wait_for_transient_recovery(
+            request_id,
+            shared,
+            RuntimeRouteKind::Standard,
+        )?
+    {
         return Ok(RuntimeNoncompactBudgetAction::Continue);
     }
     Ok(RuntimeNoncompactBudgetAction::Return(

@@ -176,6 +176,53 @@ fn websocket_recovery_uses_the_inclusive_attempt_limit() {
 }
 
 #[test]
+fn noncompact_budget_applies_initial_coverage_before_recovery_attempt_limits() {
+    let input = NoncompactPrecommitBudgetInput {
+        normal_budget_exhausted: true,
+        continuation: false,
+        saw_transient_failure: false,
+        route_has_retryable_profile: false,
+        recovery_sweeps: 0,
+        attempts: 2,
+        profile_count: 3,
+        attempt_limit: 6,
+    };
+    for (sweeps, attempts, profiles, normal_exhausted, expected) in [
+        (0, 2, 3, true, false),
+        (0, 3, 3, true, true),
+        (0, 0, 0, true, false),
+        (0, 1, 0, true, true),
+        (1, 5, 3, true, false),
+        (1, 6, 3, false, true),
+    ] {
+        assert_eq!(
+            runtime_noncompact_precommit_budget_exhausted(NoncompactPrecommitBudgetInput {
+                recovery_sweeps: sweeps,
+                attempts,
+                profile_count: profiles,
+                normal_budget_exhausted: normal_exhausted,
+                ..input
+            }),
+            expected
+        );
+    }
+
+    let recoverable = NoncompactPrecommitBudgetInput {
+        attempts: 6,
+        saw_transient_failure: true,
+        route_has_retryable_profile: true,
+        ..input
+    };
+    assert!(!runtime_noncompact_precommit_budget_exhausted(recoverable));
+    assert!(runtime_noncompact_precommit_budget_exhausted(
+        NoncompactPrecommitBudgetInput {
+            continuation: true,
+            ..recoverable
+        }
+    ));
+}
+
+#[test]
 fn precommit_budget_matches_independent_expected_values() {
     assert_eq!(
         runtime_proxy_precommit_budget_for_profile_count(false, false, 0),

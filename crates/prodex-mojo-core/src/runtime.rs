@@ -17,7 +17,6 @@ mod compatibility_surface;
 mod continuation_followup;
 mod continuation_replay;
 mod continuation_status;
-mod noncompact_loop;
 mod profile_auth;
 mod profile_health;
 // This private module has only the explicit public auth planner surface.
@@ -68,10 +67,6 @@ pub use continuation_status::{
     CONTINUATION_TERMINAL_STATUS, CONTINUATION_TOUCH_PLAN, CONTINUATION_TOUCH_SHOULD_PERSIST,
     CONTINUATION_VERIFY_PLAN, CONTINUATION_WEBSOCKET_INVALID_PREVIOUS_RESPONSE_PLAN,
     continuation_status_transition,
-};
-pub use noncompact_loop::{
-    NoncompactLoopAction, NoncompactLoopInput, NoncompactLoopStage, NoncompactPrecommitAction,
-    NoncompactPrecommitInput, noncompact_loop_action, noncompact_precommit_action,
 };
 pub use profile_health::{
     ProfileBackoffMergeAction, ProfileBackoffPlan, ProfileBackoffSoftening, ProfileHealthBumpInput,
