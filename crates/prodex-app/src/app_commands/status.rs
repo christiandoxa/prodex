@@ -6,6 +6,9 @@ use crate::reports::{
 use anyhow::{Context, Result};
 use chrono::Local;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use prodex_quota::StatusQuotaSummary;
+#[cfg(test)]
+use prodex_quota::StatusQuotaWindowAggregation as StatusQuotaWindow;
 use prodex_runtime_doctor::read_runtime_log_tail;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, IsTerminal};
@@ -35,10 +38,6 @@ use resource::{collect_status_resource_counters, status_resource_snapshot};
 const STATUS_OVERVIEW_REFRESH: Duration = Duration::from_secs(5);
 const STATUS_INPUT_POLL: Duration = Duration::from_millis(100);
 const STATUS_HISTORY_POINTS: usize = 60;
-
-type StatusQuotaSummary = prodex_mojo_core::quota_pool::StatusQuotaSummary;
-#[cfg(test)]
-type StatusQuotaWindow = prodex_mojo_core::quota_pool::StatusQuotaWindowAggregation;
 
 struct StatusOverview {
     updated_at: String,
@@ -424,7 +423,7 @@ fn status_quota_from_reports(
         now,
         RUNTIME_PROFILE_USAGE_CACHE_STALE_GRACE_SECONDS,
     )
-    .map_err(|error| anyhow::anyhow!("Mojo status quota summary failed: {error:?}"))
+    .context("Failed to summarize status quota")
 }
 
 fn status_profile_indices(eligible: &[bool]) -> Result<Vec<usize>> {

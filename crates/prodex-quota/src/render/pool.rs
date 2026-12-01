@@ -1,8 +1,111 @@
 use super::*;
 
-pub use prodex_mojo_core::quota_pool::{
-    QuotaPoolWindowInput, StatusQuotaProfileInput, status_quota_summary_batch,
-};
+/// One already-classified quota window supplied to pool aggregation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuotaPoolWindowInput {
+    pub remaining_percent: i64,
+    /// `i64::MAX` means the window has no known reset.
+    pub reset_at: i64,
+}
+
+/// Per-profile status inputs after host data has been normalized into quota windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatusQuotaProfileInput {
+    pub quota_compatible: bool,
+    pub report_succeeded: bool,
+    pub cached_snapshot_usable: bool,
+    pub report_five_hour: Option<QuotaPoolWindowInput>,
+    pub report_weekly: Option<QuotaPoolWindowInput>,
+    pub cached_five_hour: Option<QuotaPoolWindowInput>,
+    pub cached_weekly: Option<QuotaPoolWindowInput>,
+}
+
+/// Aggregated data for one status quota window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StatusQuotaWindowAggregation {
+    pub profiles: usize,
+    pub total_remaining: i64,
+    pub earliest_reset_at: Option<i64>,
+}
+
+/// Aggregated quota windows and source counts for Info and status reports.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StatusQuotaSummary {
+    pub compatible_profiles: usize,
+    pub unavailable_profiles: usize,
+    pub live_profiles: usize,
+    pub snapshot_profiles: usize,
+    pub five_hour: StatusQuotaWindowAggregation,
+    pub weekly: StatusQuotaWindowAggregation,
+}
+impl StatusQuotaWindowAggregation {
+    fn record(&mut self, window: QuotaPoolWindowInput) {
+        self.profiles += 1;
+        self.total_remaining = self
+            .total_remaining
+            .saturating_add(window.remaining_percent);
+        if window.reset_at != i64::MAX {
+            self.earliest_reset_at = Some(
+                self.earliest_reset_at
+                    .map_or(window.reset_at, |current| current.min(window.reset_at)),
+            );
+        }
+    }
+}
+
+pub fn status_quota_summary_batch(
+    inputs: &[StatusQuotaProfileInput],
+) -> anyhow::Result<StatusQuotaSummary> {
+    let mut summary = StatusQuotaSummary::default();
+    for input in inputs {
+        let windows = [
+            input.report_five_hour,
+            input.report_weekly,
+            input.cached_five_hour,
+            input.cached_weekly,
+        ];
+        anyhow::ensure!(
+            windows
+                .into_iter()
+                .flatten()
+                .all(|window| window.remaining_percent >= 0),
+            "status quota window has negative remaining capacity"
+        );
+        if !input.quota_compatible {
+            continue;
+        }
+        summary.compatible_profiles += 1;
+        let (five_hour, weekly) = if input.report_succeeded {
+            (input.report_five_hour, input.report_weekly)
+        } else if input.cached_snapshot_usable {
+            (input.cached_five_hour, input.cached_weekly)
+        } else {
+            (None, None)
+        };
+        if five_hour.is_none() && weekly.is_none() {
+            summary.unavailable_profiles += 1;
+            continue;
+        }
+        if input.report_succeeded {
+            summary.live_profiles += 1;
+        } else {
+            summary.snapshot_profiles += 1;
+        }
+        if let Some(window) = five_hour {
+            summary.five_hour.record(window);
+        }
+        if let Some(window) = weekly {
+            summary.weekly.record(window);
+        }
+    }
+    Ok(summary)
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct PoolWindow {
+    all: StatusQuotaWindowAggregation,
+    ready: StatusQuotaWindowAggregation,
+}
 
 #[derive(Debug, Default, Clone, Copy)]
 pub(super) struct QuotaPoolAggregate {
@@ -10,50 +113,32 @@ pub(super) struct QuotaPoolAggregate {
     available_profiles: usize,
     profiles_with_data: usize,
     ready_profiles_with_data: usize,
-    five_hour_profiles_with_data: usize,
-    weekly_profiles_with_data: usize,
-    ready_five_hour_profiles_with_data: usize,
-    ready_weekly_profiles_with_data: usize,
+    five_hour: PoolWindow,
+    weekly: PoolWindow,
     main_profiles_with_data: usize,
-    five_hour_pool_remaining: i64,
-    weekly_pool_remaining: i64,
-    ready_five_hour_pool_remaining: i64,
-    ready_weekly_pool_remaining: i64,
     main_pool_remaining: i64,
-    earliest_five_hour_reset_at: Option<i64>,
-    earliest_weekly_reset_at: Option<i64>,
     earliest_main_reset_at: Option<i64>,
     last_updated_at: Option<i64>,
 }
 
 pub(super) fn collect_quota_pool_aggregate(reports: &[QuotaReport]) -> QuotaPoolAggregate {
-    let observations = reports
-        .iter()
-        .map(
-            |report| prodex_mojo_core::quota_pool::QuotaReportOverviewInput {
-                fetched_at: report.fetched_at,
-                available: report
-                    .result
-                    .as_ref()
-                    .is_ok_and(provider_quota_snapshot_is_available),
-            },
-        )
-        .collect::<Vec<_>>();
-    let overview = prodex_mojo_core::quota_pool::quota_pool_report_overview(&observations)
-        .expect("compiled Mojo quota report overview returned an invalid plan");
     let mut aggregate = QuotaPoolAggregate {
-        total_profiles: overview.total_profiles,
-        available_profiles: overview.available_profiles,
-        last_updated_at: overview.last_updated_at,
+        total_profiles: reports.len(),
         ..QuotaPoolAggregate::default()
     };
-    let mut main_quota_rows = Vec::<prodex_mojo_core::quota::MainQuotaAggregationInput>::new();
-    let mut openai_quota_rows = Vec::new();
+    let mut main_quota_rows = Vec::new();
 
     for report in reports {
+        aggregate.last_updated_at = Some(
+            aggregate
+                .last_updated_at
+                .map_or(report.fetched_at, |current| current.max(report.fetched_at)),
+        );
         let Ok(snapshot) = &report.result else {
             continue;
         };
+        let available = provider_quota_snapshot_is_available(snapshot);
+        aggregate.available_profiles += usize::from(available);
         match snapshot {
             ProviderQuotaSnapshot::OpenAi(usage) => {
                 let five_hour = required_main_window_snapshot(usage, "5h");
@@ -61,22 +146,23 @@ pub(super) fn collect_quota_pool_aggregate(reports: &[QuotaReport]) -> QuotaPool
                 if five_hour.is_none() && weekly.is_none() {
                     continue;
                 }
-                let ready = openai_quota_has_ready_limit(usage);
-                openai_quota_rows.push(prodex_mojo_core::quota_pool::OpenAiQuotaPoolInput {
-                    five_hour: five_hour.map(|window| {
-                        prodex_mojo_core::quota_pool::QuotaPoolWindowInput {
+                aggregate.profiles_with_data += 1;
+                aggregate.ready_profiles_with_data += usize::from(available);
+                for (window, totals) in [
+                    (five_hour, &mut aggregate.five_hour),
+                    (weekly, &mut aggregate.weekly),
+                ] {
+                    if let Some(window) = window {
+                        let window = QuotaPoolWindowInput {
                             remaining_percent: window.remaining_percent,
                             reset_at: window.reset_at,
+                        };
+                        totals.all.record(window);
+                        if available {
+                            totals.ready.record(window);
                         }
-                    }),
-                    weekly: weekly.map(|window| {
-                        prodex_mojo_core::quota_pool::QuotaPoolWindowInput {
-                            remaining_percent: window.remaining_percent,
-                            reset_at: window.reset_at,
-                        }
-                    }),
-                    ready,
-                });
+                    }
+                }
             }
             ProviderQuotaSnapshot::Gemini(info) => {
                 main_quota_rows.push(prodex_mojo_core::quota::MainQuotaAggregationInput {
@@ -99,22 +185,6 @@ pub(super) fn collect_quota_pool_aggregate(reports: &[QuotaReport]) -> QuotaPool
     aggregate.main_profiles_with_data = main.profiles_with_data;
     aggregate.main_pool_remaining = main.pool_remaining;
     aggregate.earliest_main_reset_at = main.earliest_reset_at;
-
-    let openai = prodex_mojo_core::quota_pool::openai_quota_pool_aggregate(&openai_quota_rows)
-        .expect("Mojo OpenAI quota-pool aggregation rejected normalized rows");
-    aggregate.profiles_with_data = openai.profiles_with_data;
-    aggregate.ready_profiles_with_data = openai.ready_profiles_with_data;
-    aggregate.five_hour_profiles_with_data = openai.five_hour_profiles_with_data;
-    aggregate.weekly_profiles_with_data = openai.weekly_profiles_with_data;
-    aggregate.ready_five_hour_profiles_with_data = openai.ready_five_hour_profiles_with_data;
-    aggregate.ready_weekly_profiles_with_data = openai.ready_weekly_profiles_with_data;
-    aggregate.five_hour_pool_remaining = openai.five_hour_pool_remaining;
-    aggregate.weekly_pool_remaining = openai.weekly_pool_remaining;
-    aggregate.ready_five_hour_pool_remaining = openai.ready_five_hour_pool_remaining;
-    aggregate.ready_weekly_pool_remaining = openai.ready_weekly_pool_remaining;
-    aggregate.earliest_five_hour_reset_at = openai.earliest_five_hour_reset_at;
-    aggregate.earliest_weekly_reset_at = openai.earliest_weekly_reset_at;
-
     aggregate
 }
 
@@ -147,66 +217,40 @@ fn quota_pool_summary_fields_for_aggregate(
             format_quota_snapshot_time(aggregate.last_updated_at),
         ),
     ];
-    for section in prodex_mojo_core::quota_pool::quota_pool_summary_sections(
-        aggregate.profiles_with_data,
-        aggregate.main_profiles_with_data,
-    )
-    .expect("compiled Mojo quota-pool summary section planner failed")
-    {
-        use prodex_mojo_core::quota_pool::QuotaPoolSummarySection;
-        let (label, value) = match section {
-            QuotaPoolSummarySection::UsableNow => (
-                "Usable now",
-                format_ready_pool_remaining(
-                    aggregate.ready_five_hour_pool_remaining,
-                    aggregate.ready_weekly_pool_remaining,
-                    aggregate.ready_profiles_with_data,
-                    aggregate.ready_five_hour_profiles_with_data,
-                    aggregate.ready_weekly_profiles_with_data,
-                ),
+    if aggregate.profiles_with_data > 0 {
+        fields.push((
+            "Usable now".to_owned(),
+            format_ready_pool_remaining(
+                aggregate.five_hour.ready.total_remaining,
+                aggregate.weekly.ready.total_remaining,
+                aggregate.ready_profiles_with_data,
+                aggregate.five_hour.ready.profiles,
+                aggregate.weekly.ready.profiles,
             ),
-            QuotaPoolSummarySection::FiveHour => (
-                "5h remaining pool",
-                format_info_pool_remaining(
-                    aggregate.five_hour_pool_remaining,
-                    aggregate.five_hour_profiles_with_data,
-                    aggregate.earliest_five_hour_reset_at,
-                ),
+        ));
+    } else if aggregate.main_profiles_with_data > 0 {
+        fields.push((
+            "Remaining pool".to_owned(),
+            format_info_pool_remaining(
+                aggregate.main_pool_remaining,
+                aggregate.main_profiles_with_data,
+                aggregate.earliest_main_reset_at,
             ),
-            QuotaPoolSummarySection::Weekly => (
-                "Weekly remaining pool",
-                format_info_pool_remaining(
-                    aggregate.weekly_pool_remaining,
-                    aggregate.weekly_profiles_with_data,
-                    aggregate.earliest_weekly_reset_at,
-                ),
+        ));
+        return fields;
+    }
+    for (label, window) in [
+        ("5h remaining pool", aggregate.five_hour.all),
+        ("Weekly remaining pool", aggregate.weekly.all),
+    ] {
+        fields.push((
+            label.to_owned(),
+            format_info_pool_remaining(
+                window.total_remaining,
+                window.profiles,
+                window.earliest_reset_at,
             ),
-            QuotaPoolSummarySection::Main => (
-                "Remaining pool",
-                format_info_pool_remaining(
-                    aggregate.main_pool_remaining,
-                    aggregate.main_profiles_with_data,
-                    aggregate.earliest_main_reset_at,
-                ),
-            ),
-            QuotaPoolSummarySection::NoDataFiveHour => (
-                "5h remaining pool",
-                format_info_pool_remaining(
-                    aggregate.five_hour_pool_remaining,
-                    aggregate.profiles_with_data,
-                    aggregate.earliest_five_hour_reset_at,
-                ),
-            ),
-            QuotaPoolSummarySection::NoDataWeekly => (
-                "Weekly remaining pool",
-                format_info_pool_remaining(
-                    aggregate.weekly_pool_remaining,
-                    aggregate.profiles_with_data,
-                    aggregate.earliest_weekly_reset_at,
-                ),
-            ),
-        };
-        fields.push((label.to_owned(), value));
+        ));
     }
     fields
 }
@@ -276,7 +320,7 @@ mod overview_tests {
     }
 
     #[test]
-    fn quota_pool_report_overview_uses_mojo_for_failed_and_available_reports() {
+    fn quota_pool_report_overview_counts_available_reports_and_includes_failed_timestamps() {
         let reports = [
             report(5, Ok(external(true))),
             report(20, Ok(external(false))),

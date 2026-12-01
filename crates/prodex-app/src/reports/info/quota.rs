@@ -5,7 +5,7 @@ use super::{
     required_main_window_snapshot_at, runtime_usage_snapshot_is_usable,
     usage_from_runtime_usage_snapshot,
 };
-use prodex_mojo_core::quota_pool::{
+use prodex_quota::{
     QuotaPoolWindowInput, StatusQuotaProfileInput, StatusQuotaSummary, status_quota_summary_batch,
 };
 
@@ -17,7 +17,7 @@ pub fn build_info_quota_aggregate(
 ) -> InfoQuotaAggregate {
     let summary =
         quota_report_summary(reports, persisted_usage_snapshots, now, stale_grace_seconds)
-            .expect("Mojo Info quota summary failed");
+            .expect("Info quota summary failed");
     InfoQuotaAggregate {
         quota_compatible_profiles: summary.compatible_profiles,
         live_profiles: summary.live_profiles,
@@ -32,13 +32,12 @@ pub fn build_info_quota_aggregate(
     }
 }
 
-// Rust projects dependency-owned usage types; Mojo chooses sources and reduces windows.
 pub(crate) fn quota_report_summary(
     reports: &[RunProfileProbeReport],
     snapshots: &BTreeMap<String, RuntimeProfileUsageSnapshot>,
     now: i64,
     stale_grace_seconds: i64,
-) -> Result<StatusQuotaSummary, prodex_mojo_core::MojoError> {
+) -> anyhow::Result<StatusQuotaSummary> {
     let mut inputs = Vec::with_capacity(reports.len());
     for report in reports {
         let report_succeeded = report.result.is_ok();
