@@ -83,6 +83,7 @@ fn apply_runtime_sse_tap_effects(
 
 pub(crate) struct RuntimeSseTapReader {
     inner: Box<dyn Read + Send>,
+    replay_bytes_remaining: usize,
     shared: RuntimeRotationProxyShared,
     profile_name: String,
     prompt_cache_key: Option<String>,
@@ -94,6 +95,7 @@ pub(crate) struct RuntimeSseTapReader {
 pub(crate) struct RuntimeSseTapReaderInit<'a> {
     pub(crate) shared: RuntimeRotationProxyShared,
     pub(crate) profile_name: String,
+    /// The initial bytes of the inner reader, observed eagerly to prime the tap.
     pub(crate) prelude: &'a [u8],
     pub(crate) remembered_response_ids: &'a [String],
     pub(crate) request_previous_response_id: Option<&'a str>,
@@ -135,6 +137,7 @@ impl RuntimeSseTapReader {
         );
         Self {
             inner: Box::new(inner),
+            replay_bytes_remaining: prelude.len(),
             shared,
             profile_name,
             prompt_cache_key: prompt_cache_key.map(str::to_string),
@@ -147,6 +150,9 @@ impl RuntimeSseTapReader {
 
 impl Read for RuntimeSseTapReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
         let read = match self.inner.read(buf) {
             Ok(read) => read,
             Err(err) => {
@@ -162,19 +168,16 @@ impl Read for RuntimeSseTapReader {
                 return Err(err);
             }
         };
-        if read == 0 {
-            let effects = self.state.finish_pending();
-            apply_runtime_sse_tap_effects(
-                &self.shared,
-                &self.profile_name,
-                self.request_id,
-                self.prompt_cache_key.as_deref(),
-                self.model_name.as_deref(),
-                effects,
-            );
-            return Ok(0);
-        }
-        let effects = self.state.observe_chunk(&buf[..read]);
+        let effects = if read == 0 {
+            self.state.finish_pending()
+        } else {
+            let replayed = read.min(self.replay_bytes_remaining);
+            self.replay_bytes_remaining -= replayed;
+            if replayed == read {
+                return Ok(read);
+            }
+            self.state.observe_chunk(&buf[replayed..read])
+        };
         apply_runtime_sse_tap_effects(
             &self.shared,
             &self.profile_name,

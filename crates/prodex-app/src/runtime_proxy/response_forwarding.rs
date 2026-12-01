@@ -482,7 +482,7 @@ pub(crate) async fn prepare_runtime_proxy_responses_success(
 
 impl Read for RuntimePrefetchReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.finished {
+        if buf.is_empty() || self.finished {
             return Ok(0);
         }
 

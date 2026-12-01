@@ -317,6 +317,105 @@ fn sse_tap_logs_completion_usage_without_delta_usage() {
     let _ = std::fs::remove_file(log_path);
 }
 
+const COMPLETION_PRELUDE: &[u8] = b"data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp-replay\",\"usage\":{\"input_tokens\":3,\"output_tokens\":12}}}\r\n";
+
+fn test_prefetch_reader(runtime: &TokioRuntime, prelude: &[u8]) -> RuntimePrefetchReader {
+    let (_, receiver) = mpsc::channel();
+    RuntimePrefetchStream {
+        receiver: Some(receiver),
+        shared: Arc::new(RuntimePrefetchSharedState::default()),
+        backlog: VecDeque::from([RuntimePrefetchChunk::End]),
+        worker_abort: Some(runtime.spawn(async {}).abort_handle()),
+    }
+    .into_reader(prelude.to_vec())
+    .expect("prefetch should hand off its raw prelude")
+}
+
+fn sse_tap_with_replayed_completion_prelude(
+    shared: RuntimeRotationProxyShared,
+) -> RuntimeSseTapReader {
+    RuntimeSseTapReader::new(
+        test_prefetch_reader(&shared.async_runtime, COMPLETION_PRELUDE),
+        RuntimeSseTapReaderInit {
+            shared,
+            profile_name: "test".to_string(),
+            prelude: COMPLETION_PRELUDE,
+            remembered_response_ids: &["resp-replay".to_string()],
+            request_previous_response_id: None,
+            turn_state: None,
+            request_id: 506,
+            prompt_cache_key: None,
+            model_name: None,
+        },
+    )
+}
+
+#[test]
+fn sse_tap_replays_raw_completion_prelude_and_logs_usage_at_eof() {
+    let _guard = acquire_test_runtime_lock();
+    let temp_dir = crate::TestTempDir::new("prodex-response-forwarding-prelude-eof");
+    let log_path = temp_dir.path().join("runtime.log");
+    prepare_runtime_proxy_test_log_path(&log_path);
+    let mut reader =
+        sse_tap_with_replayed_completion_prelude(test_runtime_streaming_shared(log_path.clone()));
+    let mut body = vec![0; 13];
+    reader
+        .read_exact(&mut body)
+        .expect("first bytes of the prelude should read");
+    reader
+        .read_to_end(&mut body)
+        .expect("remaining prelude should read to EOF");
+    let log = crate::read_runtime_proxy_test_log(&log_path);
+
+    assert_eq!(body, COMPLETION_PRELUDE);
+    let mut usage_lines = log
+        .lines()
+        .filter(|line| line.contains("] token_usage request=506 "));
+    let usage = usage_lines
+        .next()
+        .expect("completion usage should be logged at EOF");
+    assert!(usage.contains("input_tokens=3"), "{usage}");
+    assert!(usage.contains("output_tokens=12"), "{usage}");
+    assert!(usage_lines.next().is_none(), "{log}");
+}
+
+#[test]
+fn sse_tap_empty_read_preserves_replayed_prelude() {
+    let _guard = acquire_test_runtime_lock();
+    let temp_dir = crate::TestTempDir::new("prodex-response-forwarding-empty-read");
+    let log_path = temp_dir.path().join("runtime.log");
+    prepare_runtime_proxy_test_log_path(&log_path);
+    let mut reader =
+        sse_tap_with_replayed_completion_prelude(test_runtime_streaming_shared(log_path.clone()));
+
+    assert_eq!(reader.read(&mut []).expect("empty read should succeed"), 0);
+    let log = crate::read_runtime_proxy_test_log(&log_path);
+    assert!(!log.contains("] token_usage request=506 "), "{log}");
+
+    let mut body = Vec::new();
+    reader
+        .read_to_end(&mut body)
+        .expect("prelude should read to EOF after an empty read");
+    assert_eq!(body, COMPLETION_PRELUDE);
+    let log = crate::read_runtime_proxy_test_log(&log_path);
+    assert!(log.contains("] token_usage request=506 "), "{log}");
+}
+
+#[test]
+fn runtime_prefetch_empty_read_preserves_replayed_prelude() {
+    let runtime = TokioRuntimeBuilder::new_current_thread()
+        .build()
+        .expect("prefetch fixture runtime should build");
+    let prelude = b": keepalive\r\n\r\n";
+    let mut reader = test_prefetch_reader(&runtime, prelude);
+    assert_eq!(reader.read(&mut []).expect("empty read should succeed"), 0);
+    let mut body = Vec::new();
+    reader
+        .read_to_end(&mut body)
+        .expect("prelude should read to EOF after an empty read");
+    assert_eq!(body, prelude);
+}
+
 #[test]
 fn sse_tap_logs_current_codex_01530_fixture_throughput() {
     let _guard = acquire_test_runtime_lock();
