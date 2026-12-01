@@ -41,6 +41,8 @@ pub use self::response_metadata::{
     RuntimeResponseMetadataJsonPlan, runtime_response_event_is_completed,
     runtime_response_metadata_json,
 };
+mod runtime_proxy_request;
+pub use self::runtime_proxy_request::{RuntimeProxyRequestShapePlan, runtime_proxy_request_shape};
 #[cfg(feature = "mojo-runtime")]
 mod external_quota;
 #[cfg(feature = "mojo-runtime")]
@@ -240,13 +242,6 @@ unsafe extern "C" {
         capacity: i64,
         metadata: u64,
     ) -> i64;
-    fn prodex_runtime_proxy_request_shape_v1(
-        abi: i64,
-        raw: u64,
-        raw_length: i64,
-        session_present: i64,
-        output: u64,
-    ) -> i64;
     fn prodex_mojo_gemini_grounding_v1(
         abi_version: i64,
         operation: i64,
@@ -376,44 +371,6 @@ pub fn gemini_grounding(
     }
     output.truncate(written);
     Ok(output)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RuntimeProxyRequestShapePlan {
-    pub requires_previous_response_affinity: bool,
-    pub fresh_fallback_shape: Option<i64>,
-    pub reconstructable_full_history: bool,
-}
-
-pub fn runtime_proxy_request_shape(
-    raw: &str,
-    session_present: bool,
-) -> Result<RuntimeProxyRequestShapePlan, MojoError> {
-    let mut output = [-1_i64; 3];
-    status(unsafe {
-        prodex_runtime_proxy_request_shape_v1(
-            1,
-            raw.as_ptr() as u64,
-            signed(raw.len())?,
-            i64::from(session_present),
-            output.as_mut_ptr() as u64,
-        )
-    })?;
-    let bool_output = |value: i64| match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    };
-    let fresh_fallback_shape = match output[1] {
-        -1 => None,
-        0..=3 => Some(output[1]),
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    Ok(RuntimeProxyRequestShapePlan {
-        requires_previous_response_affinity: bool_output(output[0])?,
-        fresh_fallback_shape,
-        reconstructable_full_history: bool_output(output[2])?,
-    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
