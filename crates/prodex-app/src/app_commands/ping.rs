@@ -188,24 +188,9 @@ fn probe_ping_targets(
     Ok(ping_results_in_profile_order(results))
 }
 
-/// Parallel probe completion order is nondeterministic. Compiled ping
-/// policy alone sorts the original result values by profile name.
-fn ping_results_in_profile_order(results: Vec<PingResult>) -> Vec<PingResult> {
-    let names = results
-        .iter()
-        .map(|result| result.profile.as_str())
-        .collect::<Vec<_>>();
-    let order = prodex_mojo_core::rich::ping_profile_order(&names)
-        .expect("compiled Mojo ping result profile order returned invalid output");
-    let mut original = results.into_iter().map(Some).collect::<Vec<_>>();
-    order
-        .into_iter()
-        .map(|index| {
-            original[index]
-                .take()
-                .expect("validated Mojo result indices are unique")
-        })
-        .collect()
+fn ping_results_in_profile_order(mut results: Vec<PingResult>) -> Vec<PingResult> {
+    results.sort_by(|left, right| left.profile.cmp(&right.profile));
+    results
 }
 
 fn probe_ping_target(target: PingTarget, options: &PingProbeOptions) -> PingResult {
@@ -416,7 +401,7 @@ fn classify_failure_text(text: &str) -> (PingStatus, String) {
 mod tests;
 
 #[cfg(test)]
-mod compiled_ping_result_profile_order_tests {
+mod ping_result_profile_order_tests {
     use super::*;
 
     fn sample(name: &str, detail: &str) -> PingResult {
@@ -433,7 +418,7 @@ mod compiled_ping_result_profile_order_tests {
     }
 
     #[test]
-    fn compiled_ping_result_order_preserves_profile_unicode_and_status_rows() {
+    fn ping_result_order_preserves_profile_unicode_and_status_rows() {
         let input = vec![
             sample("雪", "first snow"),
             sample("z", "z"),
@@ -470,7 +455,7 @@ mod compiled_ping_result_profile_order_tests {
     }
 
     #[test]
-    fn compiled_ping_result_order_handles_large_parallel_completion_permutations() {
+    fn ping_result_order_handles_large_parallel_completion_permutations() {
         let input = (0..1025)
             .rev()
             .map(|index| {
