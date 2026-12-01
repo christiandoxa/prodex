@@ -5,8 +5,6 @@ mod findings;
 pub use findings::{
     FindingLocalizationError, FindingLocalizationMode, FindingLocation, finding_localization_plan,
 };
-mod language;
-pub use language::presidio_language_plan;
 
 const REDACTION_ABI_VERSION: i64 = 1;
 const REDACTION_LOCAL_PLACEHOLDER_EXPANSION: usize = 9;

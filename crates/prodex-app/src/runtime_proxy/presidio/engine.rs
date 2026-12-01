@@ -222,13 +222,12 @@ async fn runtime_presidio_redact_text(
             all_analyzer_results = results;
         }
         PresidioLanguageMode::Auto => {
-            let detected_lang =
-                detect_presidio_language(text, languages)?.unwrap_or_else(|| languages[0].clone());
+            let detected_lang = detect_presidio_language(text, languages).unwrap_or(&languages[0]);
             let results = presidio_analyze_async(
                 client,
                 &config.analyzer_url,
                 text,
-                &detected_lang,
+                detected_lang,
                 config.max_response_bytes,
             )
             .await?;

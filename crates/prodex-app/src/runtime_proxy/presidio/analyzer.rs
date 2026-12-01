@@ -2,15 +2,40 @@
 
 use super::findings::PresidioAnalyzerResult;
 
-pub(super) fn detect_presidio_language(
+pub(super) fn detect_presidio_language<'a>(
     text: &str,
-    candidates: &[String],
-) -> anyhow::Result<Option<String>> {
-    let selected =
-        prodex_mojo_core::redaction::presidio_language_plan(text, candidates).map_err(|error| {
-            anyhow::anyhow!("compiled Mojo Presidio language selection failed: {error:?}")
-        })?;
-    Ok(selected.map(|index| candidates[index].clone()))
+    candidates: &'a [String],
+) -> Option<&'a str> {
+    let first = candidates.first()?;
+    if candidates.len() == 1 {
+        return Some(first);
+    }
+    let text = text.to_lowercase();
+    let score = |keywords: &[&str]| {
+        keywords
+            .iter()
+            .filter(|&&keyword| text.contains(keyword))
+            .count()
+    };
+    let indonesian = score(&[
+        "yang", "dan", "di", "ke", "dari", "saya", "kami", "anda", "nomor", "nama", "alamat",
+        "tanggal", "lahir", "dengan", "untuk",
+    ]);
+    let english = score(&[
+        "the", "and", "to", "from", "my", "name", "phone", "email", "address", "with", "for",
+        "birth",
+    ]);
+    let preferred = match indonesian.cmp(&english) {
+        std::cmp::Ordering::Greater => "id",
+        std::cmp::Ordering::Less => "en",
+        std::cmp::Ordering::Equal => return Some(first),
+    };
+    Some(
+        candidates
+            .iter()
+            .find(|candidate| candidate.as_str() == preferred)
+            .unwrap_or(first),
+    )
 }
 
 pub(super) fn merge_presidio_analyzer_results(

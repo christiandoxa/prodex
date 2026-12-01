@@ -123,7 +123,7 @@ fn compiled_analyzer_merge_handles_large_reverse_order_without_reordering_ties()
 }
 
 #[test]
-fn compiled_presidio_language_caller_preserves_substrings_ties_and_candidate_priority() {
+fn presidio_language_preserves_substrings_ties_and_candidate_priority() {
     for (text, candidates, expected) in [
         ("NAMA DAN ALAMAT SAYA", vec!["en", "id"], Some("id")),
         ("my name and phone address", vec!["id", "en"], Some("en")),
@@ -143,9 +143,7 @@ fn compiled_presidio_language_caller_preserves_substrings_ties_and_candidate_pri
             .map(str::to_string)
             .collect::<Vec<_>>();
         assert_eq!(
-            detect_presidio_language(text, &candidates)
-                .unwrap()
-                .as_deref(),
+            detect_presidio_language(text, &candidates),
             expected,
             "{text}"
         );
