@@ -197,6 +197,9 @@ pub mod rich;
 pub mod routing;
 #[cfg(feature = "mojo-provider-constraints")]
 pub mod rtk_noisy;
+#[cfg(any(feature = "mojo-provider-constraints", feature = "mojo-rich"))]
+#[path = "rtk_noisy/shell.rs"]
+mod rtk_shell;
 #[cfg(feature = "mojo-runtime")]
 pub mod runtime;
 #[cfg(feature = "mojo-runtime")]

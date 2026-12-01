@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn gemini_rtk_mojo_preserves_raw_word_policy_and_wrapping() {
+fn gemini_rtk_preserves_raw_word_policy_and_wrapping() {
     for (input, expected) in [
         ("git status", Some("rtk git status")),
         ("git branch", None),
@@ -39,25 +39,4 @@ fn gemini_rtk_mojo_preserves_raw_word_policy_and_wrapping() {
         gemini_rtk_shell_command(&long).unwrap(),
         Some(format!("rtk {long}"))
     );
-}
-
-#[test]
-fn gemini_rtk_mojo_validates_abi_and_capacity_before_emitting_output() {
-    let input = b"cargo test";
-    let mut output = [77_u8; 16];
-    let mut written = 99_i64;
-    let mut call = |abi, capacity| unsafe {
-        prodex_gemini_rtk_shell_command_v1(
-            abi,
-            input.as_ptr() as u64,
-            input.len() as i64,
-            output.as_mut_ptr() as u64,
-            capacity,
-            (&mut written as *mut i64) as u64,
-        )
-    };
-    assert_eq!(call(2, 16), 4);
-    assert_eq!(call(1, 13), 3);
-    assert_eq!(output, [77; 16]);
-    assert_eq!(written, 99);
 }

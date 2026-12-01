@@ -42,15 +42,6 @@ unsafe extern "C" {
         attempted_mask: i64,
         result_address: u64,
     ) -> i64;
-    fn prodex_gemini_rtk_shell_command_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-
     fn prodex_gemini_unified_diff_to_apply_patch_v1(
         abi_version: i64,
         input_address: u64,
@@ -422,40 +413,9 @@ pub fn gemini_edit_patch(
 #[path = "../tests/src/gemini_tooling_policy/tests.rs"]
 mod tests;
 
-/// Preserve Gemini-specific raw-shell selection while delegating the complete
-/// command scan and insertion to the compiled tooling policy.
+/// Inserts the RTK prefix at the first eligible Gemini shell segment.
 pub fn gemini_rtk_shell_command(command: &str) -> Result<Option<String>, MojoError> {
-    let capacity = command
-        .len()
-        .checked_add(4)
-        .ok_or(MojoError::InvalidInput)?;
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(capacity)
-        .map_err(|_| MojoError::Capacity)?;
-    output.resize(capacity, 0_u8);
-    let mut written = -1_i64;
-    status(unsafe {
-        prodex_gemini_rtk_shell_command_v1(
-            ABI_VERSION,
-            command.as_ptr() as u64,
-            signed(command.len())?,
-            output.as_mut_ptr() as u64,
-            signed(output.len())?,
-            (&mut written as *mut i64) as u64,
-        )
-    })?;
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written == 0 {
-        return Ok(None);
-    }
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output.truncate(written);
-    String::from_utf8(output)
-        .map(Some)
-        .map_err(|_| MojoError::InvalidOutput)
+    crate::rtk_shell::rewrite(command, crate::rtk_shell::ShellRewrite::Gemini)
 }
 
 #[cfg(test)]
