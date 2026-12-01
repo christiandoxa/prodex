@@ -1,4 +1,3 @@
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
 use std::error::Error as StdError;
 use std::fmt;
 use std::fs;
@@ -245,25 +244,14 @@ impl std::str::FromStr for SecretBackendKind {
     type Err = SecretError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        if value != value.trim() {
-            return Err(SecretError::invalid_location(format!(
+        if value.eq_ignore_ascii_case("file") {
+            Ok(Self::File)
+        } else if value.eq_ignore_ascii_case("keyring") {
+            Ok(Self::Keyring)
+        } else {
+            Err(SecretError::invalid_location(format!(
                 "unknown secret backend '{value}'"
-            )));
-        }
-        match () {
-            _ if ascii_casefold_equal_exact(value, "file")
-                .expect("Mojo secret-backend comparison failed") =>
-            {
-                Ok(Self::File)
-            }
-            _ if ascii_casefold_equal_exact(value, "keyring")
-                .expect("Mojo secret-backend comparison failed") =>
-            {
-                Ok(Self::Keyring)
-            }
-            _ => Err(SecretError::invalid_location(format!(
-                "unknown secret backend '{value}'"
-            ))),
+            )))
         }
     }
 }

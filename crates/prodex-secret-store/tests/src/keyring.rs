@@ -65,7 +65,7 @@ fn selectable_backend_from_kind_requires_keyring_service() {
 }
 
 #[test]
-fn secret_backend_kind_accepts_mixed_case_via_mojo() {
+fn secret_backend_kind_accepts_mixed_ascii_case() {
     assert_eq!(
         "FiLe".parse::<SecretBackendKind>().unwrap(),
         SecretBackendKind::File
@@ -77,7 +77,9 @@ fn secret_backend_kind_accepts_mixed_case_via_mojo() {
 }
 
 #[test]
-fn secret_backend_kind_rejects_padded_values() {
-    let err = " keyring ".parse::<SecretBackendKind>().unwrap_err();
-    assert!(matches!(err, SecretError::InvalidLocation { .. }));
+fn secret_backend_kind_rejects_padding_and_non_ascii_names() {
+    for value in [" keyring ", "\u{a0}file", "\u{212a}eyring"] {
+        let err = value.parse::<SecretBackendKind>().unwrap_err();
+        assert!(matches!(err, SecretError::InvalidLocation { .. }));
+    }
 }

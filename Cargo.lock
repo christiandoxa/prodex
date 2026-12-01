@@ -2520,7 +2520,6 @@ version = "0.172.2"
 dependencies = [
  "anyhow",
  "prodex-cli",
- "prodex-mojo-core",
  "prodex-redaction",
  "reqwest",
  "serde",
@@ -2754,7 +2753,6 @@ dependencies = [
  "keyring-core",
  "libc",
  "prodex-domain",
- "prodex-mojo-core",
  "sha2 0.11.3",
  "windows-native-keyring-store",
  "windows-sys 0.101.0",
