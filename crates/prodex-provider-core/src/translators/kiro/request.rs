@@ -58,25 +58,124 @@ fn kiro_validation_error(
     plan: KiroRequestValidationPlan,
     object: &serde_json::Map<String, Value>,
 ) -> Result<(), KiroProviderCoreRequestError> {
-    if plan.reason == KiroRequestValidationPlan::REASON_NONE {
-        return Ok(());
-    }
-    let effort = object
-        .get("reasoning")
-        .and_then(|reasoning| reasoning.get("effort"))
-        .or_else(|| object.get("reasoning_effort"))
-        .and_then(Value::as_str)
-        .unwrap_or("unknown");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::RequestValidationError);
-    input.request_id = u64::try_from(plan.reason).unwrap_or_default();
-    input.used = u64::try_from(plan.detail).unwrap_or(u64::MAX);
-    input.include_role = plan.detail_is_invalid;
-    input.reason = Some(effort);
-    let rendered =
-        String::from_utf8(kiro_mojo_body(input)).expect("Mojo Kiro validation error is UTF-8");
-    let (code, message) = rendered
-        .split_once('\n')
-        .expect("Mojo Kiro validation error contains code and message");
+    use KiroRequestValidationPlan as Plan;
+
+    let (code, message): (&str, std::borrow::Cow<'_, str>) = match plan.reason {
+        Plan::REASON_NONE => return Ok(()),
+        Plan::REASON_CHAT_RESPONSE_FORMAT => (
+            "unsupported_response_format",
+            "Kiro provider only supports chat response_format type 'text' right now".into(),
+        ),
+        Plan::REASON_CHAT_CHOICE_COUNT => (
+            "unsupported_choice_count",
+            "Kiro provider only supports chat completion parameter n=1 right now".into(),
+        ),
+        Plan::REASON_CHAT_STOP => (
+            "unsupported_stop",
+            "Kiro provider does not support chat stop sequences right now".into(),
+        ),
+        Plan::REASON_CHAT_TEMPERATURE => (
+            "unsupported_temperature",
+            "Kiro provider does not support non-default chat temperature right now".into(),
+        ),
+        Plan::REASON_CHAT_TOP_P => (
+            "unsupported_top_p",
+            "Kiro provider does not support non-default chat top_p right now".into(),
+        ),
+        Plan::REASON_CHAT_PRESENCE_PENALTY => (
+            "unsupported_presence_penalty",
+            "Kiro provider does not support non-default chat presence_penalty right now".into(),
+        ),
+        Plan::REASON_CHAT_FREQUENCY_PENALTY => (
+            "unsupported_frequency_penalty",
+            "Kiro provider does not support non-default chat frequency_penalty right now".into(),
+        ),
+        Plan::REASON_CHAT_SEED => (
+            "unsupported_seed",
+            "Kiro provider does not support chat seed right now".into(),
+        ),
+        Plan::REASON_CHAT_PARALLEL_TOOL_CALLS => (
+            "unsupported_parallel_tool_calls",
+            "Kiro provider does not support chat parallel_tool_calls right now".into(),
+        ),
+        Plan::REASON_RESPONSE_STOP => (
+            "unsupported_stop",
+            "Kiro ACP does not expose stop-sequence controls".into(),
+        ),
+        Plan::REASON_TOP_LOGPROBS => (
+            "unsupported_logprobs",
+            "Kiro ACP does not expose top_logprobs".into(),
+        ),
+        Plan::REASON_RESPONSE_FORMAT => (
+            "unsupported_response_format",
+            "Kiro ACP supports only text response format".into(),
+        ),
+        Plan::REASON_TOOL_CHOICE => (
+            "unsupported_tool_choice",
+            "Kiro ACP owns tool selection and cannot honor tool_choice".into(),
+        ),
+        Plan::REASON_TOOLS => (
+            "unsupported_tools",
+            "Kiro ACP owns its tool inventory and cannot execute external tools".into(),
+        ),
+        Plan::REASON_WEB_SEARCH => (
+            "unsupported_web_search_options",
+            "Kiro ACP owns web search and cannot honor web_search_options".into(),
+        ),
+        Plan::REASON_TOKEN_LIMIT => {
+            let field = match plan.detail {
+                0 => "max_output_tokens",
+                1 => "max_tokens",
+                2 => "max_completion_tokens",
+                _ => {
+                    return Err(KiroProviderCoreRequestError::new(
+                        "Kiro request capability validation returned an invalid token limit field",
+                        "invalid_request",
+                    ));
+                }
+            };
+            let message = if plan.detail_is_invalid {
+                format!("Kiro {field} must be a positive integer")
+            } else {
+                format!("Kiro {field} ACP does not expose the {field} control")
+            };
+            ("unsupported_token_limit", message.into())
+        }
+        Plan::REASON_GENERATION_CONTROL => {
+            let field = match plan.detail {
+                1 => "top_p",
+                2 => "seed",
+                _ => "temperature",
+            };
+            (
+                "unsupported_generation_control",
+                format!("Kiro ACP does not expose the {field} control").into(),
+            )
+        }
+        Plan::REASON_LOGPROBS if plan.detail_is_invalid => {
+            ("invalid_logprobs", "Kiro logprobs must be a boolean".into())
+        }
+        Plan::REASON_LOGPROBS => (
+            "unsupported_logprobs",
+            "Kiro ACP does not expose log probabilities".into(),
+        ),
+        Plan::REASON_REASONING_EFFORT => {
+            let effort = object
+                .get("reasoning")
+                .and_then(|reasoning| reasoning.get("effort"))
+                .or_else(|| object.get("reasoning_effort"))
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            (
+                "unsupported_reasoning_effort",
+                format!("Kiro ACP does not support reasoning effort `{effort}`").into(),
+            )
+        }
+        _ => (
+            "invalid_request",
+            "Kiro request capability validation returned an unknown reason".into(),
+        ),
+    };
     Err(KiroProviderCoreRequestError::new(message, code))
 }
 

@@ -33,13 +33,9 @@ comptime KIRO_KERNEL_STATUS_CAPACITY: Int64 = 3
 comptime KIRO_KERNEL_STATUS_ABI: Int64 = 4
 
 comptime KIRO_REQUEST_BODY: Int64 = 1
-comptime KIRO_PROMPT_SECTION: Int64 = 2
 comptime KIRO_RESPONSE_MESSAGE_ITEM: Int64 = 3
-comptime KIRO_RESPONSE_FUNCTION_CALL_ITEM: Int64 = 4
-comptime KIRO_RESPONSE_FUNCTION_CALL_OUTPUT_ITEM: Int64 = 5
 comptime KIRO_LEGACY_FUNCTION_TOOL: Int64 = 6
 comptime KIRO_LEGACY_TOOL_CHOICE: Int64 = 7
-comptime KIRO_CHAT_COMPLETION_RESPONSE: Int64 = 8
 comptime KIRO_CHAT_COMPLETION_CHUNK: Int64 = 11
 comptime KIRO_CHAT_ROLE_DELTA: Int64 = 12
 comptime KIRO_CHAT_EMPTY_DELTA: Int64 = 13
@@ -57,7 +53,6 @@ comptime KIRO_TOOL_CALL_ARGUMENTS_DELTA_CHAT_VALUE: Int64 = 24
 comptime KIRO_USAGE_UPDATE: Int64 = 25
 comptime KIRO_STREAM_TOOL_ARGUMENTS: Int64 = 26
 comptime KIRO_FINISH_REASON: Int64 = 27
-comptime KIRO_CHAT_TOOL_CALL_ITEM: Int64 = 28
 comptime KIRO_STREAM_CONTENT_TEXT: Int64 = 29
 comptime KIRO_TOOL_ACTIVITY_ITEM: Int64 = 30
 comptime KIRO_TOOL_ACTIVITY_TEXT: Int64 = 31
@@ -77,7 +72,6 @@ comptime KIRO_MODEL_LIST: Int64 = 44
 comptime KIRO_MODEL_NOT_FOUND: Int64 = 45
 comptime KIRO_INVALID_REQUEST_ERROR: Int64 = 46
 comptime KIRO_UNSUPPORTED_PATH_ERROR: Int64 = 47
-comptime KIRO_REQUEST_VALIDATION_ERROR: Int64 = 48
 comptime KIRO_ANTHROPIC_REQUEST_REWRITE: Int64 = 49
 comptime KIRO_RESPONSE_HAS_TOOL_CALLS: Int64 = 50
 comptime KIRO_RAW_RESPONSES_ITEMS_FROM_CHAT_MESSAGE: Int64 = 51
@@ -90,26 +84,6 @@ comptime KIRO_SUPPORTED_PARAMS: Int64 = 57
 comptime KIRO_ACP_STOP_REASON: Int64 = 58
 comptime KIRO_ACP_INCOMPLETE_REASON: Int64 = 59
 
-comptime KIRO_REQUEST_VALIDATION_NONE: Int64 = 0
-comptime KIRO_REQUEST_VALIDATION_CHAT_RESPONSE_FORMAT: Int64 = 1
-comptime KIRO_REQUEST_VALIDATION_CHAT_CHOICE_COUNT: Int64 = 2
-comptime KIRO_REQUEST_VALIDATION_CHAT_STOP: Int64 = 3
-comptime KIRO_REQUEST_VALIDATION_CHAT_TEMPERATURE: Int64 = 4
-comptime KIRO_REQUEST_VALIDATION_CHAT_TOP_P: Int64 = 5
-comptime KIRO_REQUEST_VALIDATION_CHAT_PRESENCE_PENALTY: Int64 = 6
-comptime KIRO_REQUEST_VALIDATION_CHAT_FREQUENCY_PENALTY: Int64 = 7
-comptime KIRO_REQUEST_VALIDATION_CHAT_SEED: Int64 = 8
-comptime KIRO_REQUEST_VALIDATION_CHAT_PARALLEL_TOOL_CALLS: Int64 = 9
-comptime KIRO_REQUEST_VALIDATION_TOKEN_LIMIT: Int64 = 10
-comptime KIRO_REQUEST_VALIDATION_GENERATION_CONTROL: Int64 = 11
-comptime KIRO_REQUEST_VALIDATION_RESPONSE_STOP: Int64 = 12
-comptime KIRO_REQUEST_VALIDATION_LOGPROBS: Int64 = 13
-comptime KIRO_REQUEST_VALIDATION_TOP_LOGPROBS: Int64 = 14
-comptime KIRO_REQUEST_VALIDATION_RESPONSE_FORMAT: Int64 = 15
-comptime KIRO_REQUEST_VALIDATION_TOOL_CHOICE: Int64 = 16
-comptime KIRO_REQUEST_VALIDATION_TOOLS: Int64 = 17
-comptime KIRO_REQUEST_VALIDATION_WEB_SEARCH: Int64 = 18
-comptime KIRO_REQUEST_VALIDATION_REASONING_EFFORT: Int64 = 19
 
 
 @fieldwise_init
@@ -344,19 +318,6 @@ def kiro_put_event_prefix(
         if not kiro_put_literal(writer, StringSlice(',"created_at":')) or not kiro_put_u64(writer, created_at):
             return False
     return True
-
-
-def kiro_put_prompt_role(
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    role: ProdexRichStringView,
-) -> Bool:
-    if rich_view_matches_literal["system"](role, False):
-        return kiro_put_literal(writer, StringSlice("System"))
-    if rich_view_matches_literal["assistant"](role, False):
-        return kiro_put_literal(writer, StringSlice("Assistant"))
-    if rich_view_matches_literal["tool"](role, False):
-        return kiro_put_literal(writer, StringSlice("Tool"))
-    return kiro_put_literal(writer, StringSlice("User"))
 
 
 def kiro_activity_ascii_lower(value: UInt8) -> UInt8:
@@ -1058,73 +1019,6 @@ def kiro_put_chat_finish_reason(
     return kiro_put_literal(writer, StringSlice("stop"))
 
 
-def kiro_write_request_validation_error(
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    input: ProdexKiroKernelInput,
-) -> Bool:
-    var reason = Int64(input.request_id)
-    var detail = Int64(input.used)
-    var invalid = input.include_role != 0
-    if reason == 1:
-        return kiro_put_literal(writer, StringSlice("unsupported_response_format\nKiro provider only supports chat response_format type 'text' right now"))
-    if reason == 2:
-        return kiro_put_literal(writer, StringSlice("unsupported_choice_count\nKiro provider only supports chat completion parameter n=1 right now"))
-    if reason == 3:
-        return kiro_put_literal(writer, StringSlice("unsupported_stop\nKiro provider does not support chat stop sequences right now"))
-    if reason == 4:
-        return kiro_put_literal(writer, StringSlice("unsupported_temperature\nKiro provider does not support non-default chat temperature right now"))
-    if reason == 5:
-        return kiro_put_literal(writer, StringSlice("unsupported_top_p\nKiro provider does not support non-default chat top_p right now"))
-    if reason == 6:
-        return kiro_put_literal(writer, StringSlice("unsupported_presence_penalty\nKiro provider does not support non-default chat presence_penalty right now"))
-    if reason == 7:
-        return kiro_put_literal(writer, StringSlice("unsupported_frequency_penalty\nKiro provider does not support non-default chat frequency_penalty right now"))
-    if reason == 8:
-        return kiro_put_literal(writer, StringSlice("unsupported_seed\nKiro provider does not support chat seed right now"))
-    if reason == 9:
-        return kiro_put_literal(writer, StringSlice("unsupported_parallel_tool_calls\nKiro provider does not support chat parallel_tool_calls right now"))
-    if reason == 10:
-        var field = StringSlice("max_output_tokens")
-        if detail == 1:
-            field = StringSlice("max_tokens")
-        elif detail == 2:
-            field = StringSlice("max_completion_tokens")
-        elif detail < 0 or detail > 2:
-            return kiro_put_literal(writer, StringSlice("invalid_request\nKiro request capability validation returned an invalid token limit field"))
-        if not kiro_put_literal(writer, StringSlice("unsupported_token_limit\nKiro ")):
-            return False
-        if not kiro_put_literal(writer, field):
-            return False
-        if invalid:
-            return kiro_put_literal(writer, StringSlice(" must be a positive integer"))
-        return kiro_put_literal(writer, StringSlice(" ACP does not expose the ")) and kiro_put_literal(writer, field) and kiro_put_literal(writer, StringSlice(" control"))
-    if reason == 11:
-        var field = StringSlice("temperature")
-        if detail == 1:
-            field = StringSlice("top_p")
-        elif detail == 2:
-            field = StringSlice("seed")
-        return kiro_put_literal(writer, StringSlice("unsupported_generation_control\nKiro ACP does not expose the ")) and kiro_put_literal(writer, field) and kiro_put_literal(writer, StringSlice(" control"))
-    if reason == 12:
-        return kiro_put_literal(writer, StringSlice("unsupported_stop\nKiro ACP does not expose stop-sequence controls"))
-    if reason == 13:
-        if invalid:
-            return kiro_put_literal(writer, StringSlice("invalid_logprobs\nKiro logprobs must be a boolean"))
-        return kiro_put_literal(writer, StringSlice("unsupported_logprobs\nKiro ACP does not expose log probabilities"))
-    if reason == 14:
-        return kiro_put_literal(writer, StringSlice("unsupported_logprobs\nKiro ACP does not expose top_logprobs"))
-    if reason == 15:
-        return kiro_put_literal(writer, StringSlice("unsupported_response_format\nKiro ACP supports only text response format"))
-    if reason == 16:
-        return kiro_put_literal(writer, StringSlice("unsupported_tool_choice\nKiro ACP owns tool selection and cannot honor tool_choice"))
-    if reason == 17:
-        return kiro_put_literal(writer, StringSlice("unsupported_tools\nKiro ACP owns its tool inventory and cannot execute external tools"))
-    if reason == 18:
-        return kiro_put_literal(writer, StringSlice("unsupported_web_search_options\nKiro ACP owns web search and cannot honor web_search_options"))
-    if reason == 19:
-        return kiro_put_literal(writer, StringSlice("unsupported_reasoning_effort\nKiro ACP does not support reasoning effort `")) and kiro_put_view(writer, input.reason) and kiro_put_byte(writer, 96)
-    return kiro_put_literal(writer, StringSlice("invalid_request\nKiro request capability validation returned an unknown reason"))
-
 def kiro_raw_semantic_compact_request(
     writer: Pointer[mut=True, KiroResponseWriter, _],
     view: ProdexRichStringView,
@@ -1512,8 +1406,6 @@ def kiro_write_operation(
         return kiro_raw_semantic_compact_summary(writer, input.input)
     if operation == KIRO_SUPPORTED_PARAMS:
         return kiro_write_supported_params(writer, input)
-    if operation == KIRO_REQUEST_VALIDATION_ERROR:
-        return kiro_write_request_validation_error(writer, input)
     if operation == KIRO_ANTHROPIC_REQUEST_REWRITE:
         if input.input_present != 1:
             return False
@@ -1814,23 +1706,6 @@ def kiro_write_operation(
         if not kiro_put_extra_fields(writer, input.extra_present, input.extra, has_fields):
             return False
         return kiro_put_byte(writer, 125)
-    if operation == KIRO_PROMPT_SECTION:
-        var content_bounds = rich_trim_bounds(input.content)
-        var tool_bounds = rich_trim_bounds(input.tool_calls)
-        var has_content = content_bounds[1] > content_bounds[0]
-        var has_tools = input.tool_calls_present == 1 and tool_bounds[1] > tool_bounds[0]
-        if not has_content and not has_tools:
-            return False
-        if not kiro_put_prompt_role(writer, input.role) or not kiro_put_literal(writer, StringSlice(":\n")):
-            return False
-        if has_content and not kiro_put_view_range(writer, input.content, content_bounds[0], content_bounds[1]):
-            return False
-        if has_tools:
-            if has_content and not kiro_put_byte(writer, 10):
-                return False
-            if not kiro_put_view_range(writer, input.tool_calls, tool_bounds[0], tool_bounds[1]):
-                return False
-        return True
     if operation == KIRO_RESPONSE_MESSAGE_ITEM:
         if not kiro_put_literal(writer, StringSlice('{"type":"message","role":')):
             return False
@@ -1844,47 +1719,6 @@ def kiro_write_operation(
             and kiro_put_json_string(writer, input.content)
             and kiro_put_literal(writer, StringSlice("}]}"))
         )
-    if operation == KIRO_RESPONSE_FUNCTION_CALL_ITEM:
-        if not kiro_put_literal(writer, StringSlice('{"type":"function_call","call_id":')):
-            return False
-        if input.call_id_present == 1:
-            if not kiro_put_json_string(writer, input.call_id):
-                return False
-        elif not kiro_put_literal(writer, StringSlice('"call_kiro"')):
-            return False
-        if not kiro_put_literal(writer, StringSlice(',"name":')):
-            return False
-        if input.name_present == 1:
-            if not kiro_put_json_string(writer, input.name):
-                return False
-        elif not kiro_put_literal(writer, StringSlice('"tool_call"')):
-            return False
-        if not kiro_put_literal(writer, StringSlice(',"arguments":')):
-            return False
-        if input.arguments_present == 1:
-            if not kiro_put_json_string(writer, input.arguments):
-                return False
-        else:
-            if not kiro_put_literal(writer, StringSlice('"{}"')):
-                return False
-        return kiro_put_byte(writer, 125)
-    if operation == KIRO_RESPONSE_FUNCTION_CALL_OUTPUT_ITEM:
-        if not kiro_put_literal(writer, StringSlice('{"type":"function_call_output","call_id":')):
-            return False
-        if input.call_id_present == 1:
-            if not kiro_put_json_string(writer, input.call_id):
-                return False
-        elif not kiro_put_literal(writer, StringSlice('"call_kiro"')):
-            return False
-        if not kiro_put_literal(writer, StringSlice(',"output":')):
-            return False
-        if input.output_present == 1:
-            if not kiro_put_json_string(writer, input.output):
-                return False
-        else:
-            if not kiro_put_literal(writer, StringSlice('""')):
-                return False
-        return kiro_put_byte(writer, 125)
     if operation == KIRO_LEGACY_FUNCTION_TOOL:
         if input.input_present != 1:
             return False
@@ -1893,51 +1727,6 @@ def kiro_write_operation(
         if input.input_present != 1:
             return False
         return kiro_raw_legacy_tool_choice(writer, input.input)
-    if operation == KIRO_CHAT_COMPLETION_RESPONSE:
-        if not kiro_put_literal(writer, StringSlice('{"id":')):
-            return False
-        if input.response_id_present == 1:
-            if not kiro_put_json_string_with_prefix(writer, StringSlice("chatcmpl_"), input.response_id):
-                return False
-        elif not kiro_put_literal(writer, StringSlice('"chatcmpl_kiro_')) or not kiro_put_u64(writer, input.request_id) or not kiro_put_byte(writer, 34):
-            return False
-        if not kiro_put_literal(writer, StringSlice(',"object":"chat.completion","created":')) or not kiro_put_u64(writer, input.created_at):
-            return False
-        if not kiro_put_literal(writer, StringSlice(',"model":')):
-            return False
-        if input.model_present == 1:
-            if not kiro_put_json_string(writer, input.model):
-                return False
-        elif not kiro_put_literal(writer, StringSlice('"kiro-cli"')):
-            return False
-        if not kiro_put_literal(writer, StringSlice(',"choices":[{"index":0,"message":{"role":"assistant","content":')):
-            return False
-        if input.content_present == 1:
-            if not kiro_put_view(writer, input.content):
-                return False
-        else:
-            if not kiro_put_literal(writer, StringSlice("null")):
-                return False
-        if input.tool_calls_present == 1 and input.has_tool_calls == 1:
-            if not kiro_put_literal(writer, StringSlice(',"tool_calls":')) or not kiro_put_view(writer, input.tool_calls):
-                return False
-        if input.reason_present == 1:
-            if not kiro_put_literal(writer, StringSlice(',"reasoning_content":')) or not kiro_put_json_string(writer, input.reason):
-                return False
-        if input.status_present == 1 and rich_view_matches_literal["failed"](input.status, False) and input.error_present == 1:
-            if not kiro_put_literal(writer, StringSlice(',"refusal":')) or not kiro_put_json_string(writer, input.error):
-                return False
-        if not kiro_put_literal(writer, StringSlice('},"finish_reason":"')):
-            return False
-        if not kiro_put_chat_finish_reason(writer, input) or not kiro_put_literal(writer, StringSlice('"}]')):
-            return False
-        if input.requested_model_present == 1:
-            if not kiro_put_literal(writer, StringSlice(',"requested_model":')) or not kiro_put_json_string(writer, input.requested_model):
-                return False
-        if input.metadata_present == 1:
-            if not kiro_put_literal(writer, StringSlice(',"metadata":')) or not kiro_put_view(writer, input.metadata):
-                return False
-        return kiro_put_byte(writer, 125)
     if operation == KIRO_CHAT_COMPLETION_CHUNK:
         if not kiro_put_literal(writer, StringSlice('data: {"id":')):
             return False
@@ -2071,29 +1860,6 @@ def kiro_write_operation(
         if not kiro_put_chat_finish_reason(writer, input):
             return False
         return kiro_put_byte(writer, 34)
-    if operation == KIRO_CHAT_TOOL_CALL_ITEM:
-        if not kiro_put_literal(writer, StringSlice('{"id":')):
-            return False
-        if input.call_id_present == 1:
-            if not kiro_put_json_string(writer, input.call_id):
-                return False
-        elif not kiro_put_literal(writer, StringSlice('"call_kiro"')):
-            return False
-        if not kiro_put_literal(writer, StringSlice(',"type":"function","function":{"name":')):
-            return False
-        if input.name_present == 1:
-            if not kiro_put_json_string(writer, input.name):
-                return False
-        elif not kiro_put_literal(writer, StringSlice('"tool_call"')):
-            return False
-        if not kiro_put_literal(writer, StringSlice(',"arguments":')):
-            return False
-        if input.arguments_present == 1:
-            if not kiro_put_json_string(writer, input.arguments):
-                return False
-        elif not kiro_put_literal(writer, StringSlice('"{}"')):
-            return False
-        return kiro_put_literal(writer, StringSlice("}}"))
     return False
 
 
