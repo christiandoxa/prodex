@@ -102,7 +102,8 @@ suite coverage.
 
 | Threat | Required control | Test/evidence | File(s) | Status |
 | --- | --- | --- | --- | --- |
-| Malformed rich Mojo record corrupts domain state | Versioned `repr(C)` records, bounded caller-owned arenas, UTF-8 checks, structured issues, and result validation | strict rich self-test, layout/null/capacity fixtures, and 20,000 malformed UTF-8 cases | `crates/prodex-mojo-core/src/rich.rs`; `crates/prodex-mojo-core/src/rich_tests.rs`; `mojo/prodex_core/rich_types.mojo`; `mojo/prodex_core/rich_context_v2.mojo` | pass |
+| Malformed rich Mojo record corrupts domain state | Versioned `repr(C)` records, bounded caller-owned arenas, UTF-8 checks, structured issues, and result validation | strict rich self-test and ABI layout fixtures | `crates/prodex-mojo-core/src/rich.rs`; `crates/prodex-mojo-core/src/rich_tests.rs`; `mojo/prodex_core/rich_types.mojo` | pass |
+| Oversized or malformed critical-signal input distorts context retention | Native UTF-8 text handling and bounded line and aggregate analysis | Rust tests for oversized input, exact keys, and lost-signal ranges | `crates/prodex-context/src/critical_signal.rs` | pass |
 | Heap-owning Mojo types alter release surface | Release archive must stay static and KGEN-free with the existing GLIBC floor | Archive symbol and dependency gates with the historical collection probe | `.github/workflows/ci.yml`, `.github/workflows/release-target.yml`, [collection probe evidence](https://github.com/christiandoxa/prodex/blob/44b0a4df5d8f7dc6429887ef1cfdff6e8d8588c3/scripts/ci/data/mojo-ecosystem-audit.json) | pass |
 | Rich path exposes secret or persistent content | Only bounded non-secret diagnostics, identifiers, capability labels, and opaque artifact references cross; no pointer retention | threat-model review and caller-owned lifetime tests | `docs/threat-model.md`; `docs/architecture.md`; rich consumer wrappers | pass |
 

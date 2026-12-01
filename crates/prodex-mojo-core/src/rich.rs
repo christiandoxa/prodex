@@ -32,8 +32,6 @@ pub use routing::{
 };
 mod context_plan;
 pub use context_plan::{ContextPlan, ContextPlanAction, ContextPlanItem, plan_context_items};
-mod context;
-pub use context::{ContextAnalysis, ContextGroup, analyze_context, signal_counts_batch};
 mod anthropic_messages;
 pub use anthropic_messages::{
     AnthropicResponseBlock, AnthropicResponseBlockClassificationError,
@@ -461,17 +459,6 @@ const _: () = {
 unsafe extern "C" {
     fn prodex_mojo_rich_abi_version() -> i64;
     fn prodex_mojo_rich_abi_layout(output: *mut u64, output_count: i64) -> i64;
-    fn prodex_mojo_rich_context_analyze_v2(
-        abi_version: i64,
-        input: u64,
-        output_records: u64,
-        record_capacity: i64,
-        output: u64,
-        output_capacity: i64,
-        hash_slots: u64,
-        hash_capacity: i64,
-        result: u64,
-    ) -> i64;
     fn prodex_mojo_rich_context_plan_v2(
         abi_version: i64,
         items: u64,
@@ -603,9 +590,6 @@ pub fn gemini_invalid_stream_retry_delay_ms(retry_index: usize) -> Result<u64, M
 }
 
 pub fn rich_self_test() -> bool {
-    let context = analyze_context(" error: 火\r\nnoise\nerror: 火\n").is_ok_and(|value| {
-        value.counts[0] == 2 && value.groups.len() == 1 && value.groups[0].duplicate_count == 1
-    });
     let fallback = model_fallback_chain("copilot", " codex ")
         .is_ok_and(|value| value == ["gpt-6-astra", "gpt-6.1-sol", "gpt-5.3-codex"]);
     let context_plan = plan_context_items(
@@ -663,7 +647,7 @@ pub fn rich_self_test() -> bool {
             value == br#"{"type":"message","role":"assistant","content":[{"type":"input_text","text":"hello"}]}"#
         })
     };
-    context && fallback && fallback_plan && context_plan && catalog && reasoning && deepseek && kiro
+    fallback && fallback_plan && context_plan && catalog && reasoning && deepseek && kiro
 }
 
 #[cfg(test)]

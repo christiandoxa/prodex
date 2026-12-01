@@ -1,7 +1,8 @@
-use prodex_mojo_core::MojoError;
 use serde::Serialize;
 use std::borrow::Cow;
 use std::collections::{HashMap, hash_map::Entry};
+
+mod counts;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct CriticalSignalCounts {
@@ -70,7 +71,7 @@ impl CriticalSignalSelfCheck {
     }
 }
 
-/// Reports whether Mojo critical-signal operations are available.
+/// Reports whether critical signal analysis is available.
 pub const fn critical_signal_available() -> bool {
     true
 }
@@ -99,17 +100,25 @@ impl Default for CriticalSignalLineRangeOptions {
 }
 
 pub fn count_critical_signals(input: &str) -> CriticalSignalCounts {
-    let analysis = prodex_mojo_core::rich::analyze_context(input)
-        .expect("Mojo context analysis returned invalid structured output");
-    CriticalSignalCounts {
-        errors: analysis.counts[0],
-        file_locations: analysis.counts[1],
-        diff_hunks: analysis.counts[2],
-        test_failures: analysis.counts[3],
-        exit_codes: analysis.counts[4],
-        stack_markers: analysis.counts[5],
-        rust_diagnostics: analysis.counts[6],
+    const MAX_TEXT_BYTES: usize = 1_048_576;
+    assert!(
+        input.len() <= MAX_TEXT_BYTES,
+        "critical signal input exceeds safe size limit ({MAX_TEXT_BYTES} bytes)"
+    );
+    let totals =
+        aggregate_signal_counts(input).expect("invalid UTF-8 after removing terminal controls");
+    CriticalSignalCounts::from_values(totals)
+}
+
+fn aggregate_signal_counts(input: &str) -> Result<[usize; 7], std::string::FromUtf8Error> {
+    let mut totals = [0; 7];
+    for line in input.split(['\r', '\n']) {
+        let line = strip_terminal_controls(line)?;
+        for (total, count) in totals.iter_mut().zip(counts::counts_for_line(&line)) {
+            *total += count;
+        }
     }
+    Ok(totals)
 }
 
 pub fn critical_signal_self_check(before: &str, after: &str) -> CriticalSignalSelfCheck {
@@ -171,6 +180,12 @@ const MAX_SIGNAL_KEYS: usize = 65_536;
 const MAX_SIGNAL_RANGES: usize = 1_024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SignalError {
+    InvalidInput,
+    InvalidOutput,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SignalRow {
     key: Option<usize>,
     counts: [usize; 7],
@@ -187,18 +202,18 @@ fn select_lost_line_ranges(
     after_available: &mut [usize],
     mut remaining: [usize; 7],
     options: CriticalSignalLineRangeOptions,
-) -> Result<Vec<CriticalSignalLineRange>, MojoError> {
+) -> Result<Vec<CriticalSignalLineRange>, SignalError> {
     if options.max_ranges > MAX_SIGNAL_RANGES
         || options.context_lines > MAX_SIGNAL_LINES
         || options.max_range_lines > MAX_SIGNAL_LINES
     {
-        return Err(MojoError::InvalidInput);
+        return Err(SignalError::InvalidInput);
     }
     if options.max_ranges == 0 {
         return Ok(Vec::new());
     }
     if remaining.iter().any(|count| i64::try_from(*count).is_err()) {
-        return Err(MojoError::InvalidInput);
+        return Err(SignalError::InvalidInput);
     }
 
     let line_count = before_rows.len();
@@ -212,7 +227,7 @@ fn select_lost_line_ranges(
         };
         let available = after_available
             .get_mut(key)
-            .ok_or(MojoError::InvalidOutput)?;
+            .ok_or(SignalError::InvalidOutput)?;
         if *available > 0 {
             *available -= 1;
             continue;
@@ -257,8 +272,25 @@ fn select_lost_line_ranges(
 }
 
 /// Normalize terminal output for critical signal comparisons.
-pub fn normalize_command_output(input: &str) -> Result<String, MojoError> {
-    let cleaned = if let Some(first_control) = input
+pub fn normalize_command_output(input: &str) -> Result<String, std::string::FromUtf8Error> {
+    let cleaned = strip_terminal_controls(input)?;
+
+    let mut output = String::with_capacity(cleaned.len());
+    for line in cleaned.split_terminator('\n') {
+        output.push_str(line.trim_end());
+        // A final line without a terminator keeps the original output byte budget.
+        if output.len() < input.len() {
+            output.push('\n');
+        }
+    }
+    while output.ends_with("\n\n") {
+        output.pop();
+    }
+    Ok(output)
+}
+
+fn strip_terminal_controls(input: &str) -> Result<Cow<'_, str>, std::string::FromUtf8Error> {
+    if let Some(first_control) = input
         .bytes()
         .position(|byte| matches!(byte, b'\x1b' | b'\r'))
     {
@@ -287,35 +319,21 @@ pub fn normalize_command_output(input: &str) -> Result<String, MojoError> {
                 _ => cleaned.push(byte),
             }
         }
-        Cow::Owned(String::from_utf8(cleaned).map_err(|_| MojoError::InvalidOutput)?)
+        String::from_utf8(cleaned).map(Cow::Owned)
     } else {
-        Cow::Borrowed(input)
-    };
-
-    let mut output = String::with_capacity(cleaned.len());
-    for line in cleaned.split_terminator('\n') {
-        output.push_str(line.trim_end());
-        // A final line without a terminator keeps the original output byte budget.
-        if output.len() < input.len() {
-            output.push('\n');
-        }
+        Ok(Cow::Borrowed(input))
     }
-    while output.ends_with("\n\n") {
-        output.pop();
-    }
-    Ok(output)
 }
 
-fn critical_signal_rows(before: &str, after: &str) -> Result<SignalRows, MojoError> {
-    let before = normalize_command_output(before)?;
-    let after = normalize_command_output(after)?;
+fn critical_signal_rows(before: &str, after: &str) -> Result<SignalRows, SignalError> {
+    let before = normalize_command_output(before).map_err(|_| SignalError::InvalidOutput)?;
+    let after = normalize_command_output(after).map_err(|_| SignalError::InvalidOutput)?;
     let before_text = signal_lines(&before).collect::<Vec<_>>();
     let after_text = signal_lines(&after).collect::<Vec<_>>();
-    let before_counts = prodex_mojo_core::rich::signal_counts_batch(&before_text)?;
-    let after_counts = prodex_mojo_core::rich::signal_counts_batch(&after_text)?;
+    let with_counts = |text| (text, counts::counts_for_line(text));
     prepare_signal_rows(
-        before_text.into_iter().zip(before_counts),
-        after_text.into_iter().zip(after_counts),
+        before_text.into_iter().map(with_counts),
+        after_text.into_iter().map(with_counts),
     )
 }
 
@@ -330,9 +348,9 @@ fn signal_lines(input: &str) -> impl Iterator<Item = &str> {
 fn prepare_signal_rows<'a>(
     before: impl ExactSizeIterator<Item = (&'a str, [usize; 7])>,
     after: impl ExactSizeIterator<Item = (&'a str, [usize; 7])>,
-) -> Result<SignalRows, MojoError> {
+) -> Result<SignalRows, SignalError> {
     if before.len() > MAX_SIGNAL_LINES || after.len() > MAX_SIGNAL_LINES {
-        return Err(MojoError::InvalidInput);
+        return Err(SignalError::InvalidInput);
     }
     let mut indices = HashMap::new();
     let mut after_available = Vec::new();
@@ -359,9 +377,9 @@ fn signal_key<'a>(
     counts: [usize; 7],
     indices: &mut HashMap<&'a str, usize>,
     after_available: &mut Vec<usize>,
-) -> Result<Option<usize>, MojoError> {
+) -> Result<Option<usize>, SignalError> {
     if counts.iter().any(|count| i64::try_from(*count).is_err()) {
-        return Err(MojoError::InvalidInput);
+        return Err(SignalError::InvalidInput);
     }
     if counts.iter().all(|count| *count == 0) {
         return Ok(None);
@@ -374,13 +392,45 @@ fn signal_key<'a>(
             after_available.push(0);
             Ok(Some(key))
         }
-        Entry::Vacant(_) => Err(MojoError::InvalidInput),
+        Entry::Vacant(_) => Err(SignalError::InvalidInput),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signal_counts_preserve_terminal_markers_and_location_formats() {
+        let output = concat!(
+            "L1: ERROR: (00)\r\n",
+            "L2: \x1b[31merror: missing\x1b[0m\r",
+            "File '/home/test-user/case.py', line 10\n",
+            "A.rs(1,2) B.rs(3,4)\n",
+            "@@ marker\n",
+            "test topic ... FAILED\n",
+            "Process exit_status unknown\n",
+            "Stack trace:\n",
+        );
+        assert_eq!(
+            count_critical_signals(output),
+            CriticalSignalCounts {
+                errors: 1,
+                file_locations: 3,
+                diff_hunks: 1,
+                test_failures: 1,
+                exit_codes: 1,
+                stack_markers: 1,
+                rust_diagnostics: 1,
+            }
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "critical signal input exceeds safe size limit")]
+    fn signal_counts_reject_text_above_the_byte_limit() {
+        count_critical_signals(&"a".repeat(1_048_577));
+    }
 
     #[test]
     fn command_output_normalization_preserves_unicode_and_embedded_nul() {
@@ -404,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_counts_and_diff_match_expected_fixture() {
+    fn counts_and_diff_match_expected_fixture() {
         let before = concat!(
             "error[E0308]: mismatch\n",
             "noise\n",
@@ -468,7 +518,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_lost_ranges_match_duplicate_line_fixture() {
+    fn lost_ranges_match_duplicate_line_fixture() {
         let before = "head\nerror: duplicate\na\nb\nc\nerror: duplicate\ntail\n";
         let after = "error: duplicate\n";
         let ranges = critical_signal_lost_line_ranges_with_options(
@@ -535,7 +585,7 @@ mod tests {
                 std::iter::repeat_n(noise, MAX_SIGNAL_LINES + 1),
                 std::iter::empty()
             ),
-            Err(MojoError::InvalidInput)
+            Err(SignalError::InvalidInput)
         );
 
         let counts = [1, 0, 0, 0, 0, 0, 0];
@@ -546,7 +596,7 @@ mod tests {
         assert!(prepare_signal_rows([("0", counts)].into_iter(), signal_keys()).is_ok());
         assert_eq!(
             prepare_signal_rows([("new", counts)].into_iter(), signal_keys()),
-            Err(MojoError::InvalidInput)
+            Err(SignalError::InvalidInput)
         );
     }
 

@@ -307,7 +307,7 @@ PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
 PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
   cargo test --locked -p prodex-provider-spi --features mojo -- --test-threads=1
 PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo test --locked -p prodex-context --features mojo -- --test-threads=1
+  cargo test --locked -p prodex-context -- --test-threads=1
 PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
   cargo test --locked -p prodex-mojo-core --features mojo-core -- --test-threads=1
 

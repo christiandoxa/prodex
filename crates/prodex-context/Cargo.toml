@@ -2,7 +2,7 @@
 name = "prodex-context"
 version.workspace = true
 edition.workspace = true
-description = "Mojo-backed critical-signal safety helpers for prodex"
+description = "Critical-signal safety helpers for prodex"
 license.workspace = true
 repository.workspace = true
 
@@ -10,13 +10,8 @@ repository.workspace = true
 name = "prodex_context"
 path = "src/lib.rs"
 
-[features]
-default = []
-mojo = []
-
 [dependencies]
 serde = { workspace = true }
-prodex_mojo_core = { workspace = true, features = ["mojo-runtime", "mojo-rich"] }
 
 [lints]
 workspace = true

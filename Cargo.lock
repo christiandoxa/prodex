@@ -2443,7 +2443,6 @@ dependencies = [
 name = "prodex-context"
 version = "0.172.2"
 dependencies = [
- "prodex-mojo-core",
  "serde",
 ]
 

@@ -178,7 +178,7 @@ test("slow independent CI phases fan out without dropping their gates", () => {
   assert.match(mojo, /Run remaining Mojo parity tests in parallel/);
   for (const command of [
     "run_test provider-core cargo test --locked -q -p prodex-provider-core --features mojo -- --test-threads=1",
-    "run_test context cargo test --locked -q -p prodex-context --features mojo -- --test-threads=1",
+    "run_test context cargo test --locked -q -p prodex-context -- --test-threads=1",
     "run_test provider-bridge-routing cargo test --locked -q -p prodex-app --features mojo-core --lib provider_route_kind_normalizes_bridge_surface_paths -- --test-threads=1",
     "run_test smart-context-rehydrate cargo test --locked -q -p prodex-app --features mojo-core --lib smart_context_auto_rehydrate_plan_defers_over_budget_refs -- --test-threads=1",
     "run_test mojo-core cargo test --locked -q -p prodex-mojo-core --features mojo-core -- --test-threads=1",
