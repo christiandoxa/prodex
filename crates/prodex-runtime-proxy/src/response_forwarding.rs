@@ -2,8 +2,7 @@ use std::collections::BTreeSet;
 use std::time::Instant;
 
 use crate::{
-    RuntimeHttpErrorAction, RuntimeHttpErrorClass, RuntimeTokenUsage, runtime_sse_consume_chunk,
-    runtime_sse_finish_pending,
+    RuntimeHttpErrorAction, RuntimeHttpErrorClass, RuntimeSseEventStream, RuntimeTokenUsage,
 };
 
 unsafe extern "C" {
@@ -583,8 +582,7 @@ pub struct RuntimeSseTapStateInit<'a> {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RuntimeSseTapState {
-    line: Vec<u8>,
-    data_lines: Vec<String>,
+    stream: RuntimeSseEventStream,
     remembered_response_ids: BTreeSet<String>,
     response_ids_with_turn_state: BTreeSet<String>,
     logged_token_usage: BTreeSet<RuntimeTokenUsage>,
@@ -610,25 +608,21 @@ impl RuntimeSseTapState {
 
     pub fn observe_chunk(&mut self, chunk: &[u8]) -> Vec<RuntimeSseTapEffect> {
         let mut effects = Vec::new();
-        let mut line = std::mem::take(&mut self.line);
-        let mut data_lines = std::mem::take(&mut self.data_lines);
-        runtime_sse_consume_chunk(&mut line, &mut data_lines, chunk, |event| {
+        let mut stream = std::mem::take(&mut self.stream);
+        stream.consume_chunk(chunk, |event| {
             self.observe_stream_event(event, &mut effects);
         });
-        self.line = line;
-        self.data_lines = data_lines;
+        self.stream = stream;
         effects
     }
 
     pub fn finish_pending(&mut self) -> Vec<RuntimeSseTapEffect> {
         let mut effects = Vec::new();
-        let mut line = std::mem::take(&mut self.line);
-        let mut data_lines = std::mem::take(&mut self.data_lines);
-        runtime_sse_finish_pending(&mut line, &mut data_lines, |event| {
+        let mut stream = std::mem::take(&mut self.stream);
+        stream.finish_pending(|event| {
             self.observe_stream_event(event, &mut effects);
         });
-        self.line = line;
-        self.data_lines = data_lines;
+        self.stream = stream;
         effects
     }
 

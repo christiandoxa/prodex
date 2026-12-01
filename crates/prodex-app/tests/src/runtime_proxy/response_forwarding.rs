@@ -333,13 +333,14 @@ fn test_prefetch_reader(runtime: &TokioRuntime, prelude: &[u8]) -> RuntimePrefet
 
 fn sse_tap_with_replayed_completion_prelude(
     shared: RuntimeRotationProxyShared,
+    prelude: &[u8],
 ) -> RuntimeSseTapReader {
     RuntimeSseTapReader::new(
-        test_prefetch_reader(&shared.async_runtime, COMPLETION_PRELUDE),
+        test_prefetch_reader(&shared.async_runtime, prelude),
         RuntimeSseTapReaderInit {
             shared,
             profile_name: "test".to_string(),
-            prelude: COMPLETION_PRELUDE,
+            prelude,
             remembered_response_ids: &["resp-replay".to_string()],
             request_previous_response_id: None,
             turn_state: None,
@@ -353,30 +354,35 @@ fn sse_tap_with_replayed_completion_prelude(
 #[test]
 fn sse_tap_replays_raw_completion_prelude_and_logs_usage_at_eof() {
     let _guard = acquire_test_runtime_lock();
-    let temp_dir = crate::TestTempDir::new("prodex-response-forwarding-prelude-eof");
-    let log_path = temp_dir.path().join("runtime.log");
-    prepare_runtime_proxy_test_log_path(&log_path);
-    let mut reader =
-        sse_tap_with_replayed_completion_prelude(test_runtime_streaming_shared(log_path.clone()));
-    let mut body = vec![0; 13];
-    reader
-        .read_exact(&mut body)
-        .expect("first bytes of the prelude should read");
-    reader
-        .read_to_end(&mut body)
-        .expect("remaining prelude should read to EOF");
-    let log = crate::read_runtime_proxy_test_log(&log_path);
+    let bom_prelude = [b"\xef\xbb\xbf", COMPLETION_PRELUDE].concat();
+    for prelude in [COMPLETION_PRELUDE, bom_prelude.as_slice()] {
+        let temp_dir = crate::TestTempDir::new("prodex-response-forwarding-prelude-eof");
+        let log_path = temp_dir.path().join("runtime.log");
+        prepare_runtime_proxy_test_log_path(&log_path);
+        let mut reader = sse_tap_with_replayed_completion_prelude(
+            test_runtime_streaming_shared(log_path.clone()),
+            prelude,
+        );
+        let mut body = vec![0; 13];
+        reader
+            .read_exact(&mut body)
+            .expect("first bytes of the prelude should read");
+        reader
+            .read_to_end(&mut body)
+            .expect("remaining prelude should read to EOF");
+        let log = crate::read_runtime_proxy_test_log(&log_path);
 
-    assert_eq!(body, COMPLETION_PRELUDE);
-    let mut usage_lines = log
-        .lines()
-        .filter(|line| line.contains("] token_usage request=506 "));
-    let usage = usage_lines
-        .next()
-        .expect("completion usage should be logged at EOF");
-    assert!(usage.contains("input_tokens=3"), "{usage}");
-    assert!(usage.contains("output_tokens=12"), "{usage}");
-    assert!(usage_lines.next().is_none(), "{log}");
+        assert_eq!(body, prelude);
+        let mut usage_lines = log
+            .lines()
+            .filter(|line| line.contains("] token_usage request=506 "));
+        let usage = usage_lines
+            .next()
+            .expect("completion usage should be logged at EOF");
+        assert!(usage.contains("input_tokens=3"), "{usage}");
+        assert!(usage.contains("output_tokens=12"), "{usage}");
+        assert!(usage_lines.next().is_none(), "{log}");
+    }
 }
 
 #[test]
@@ -385,8 +391,10 @@ fn sse_tap_empty_read_preserves_replayed_prelude() {
     let temp_dir = crate::TestTempDir::new("prodex-response-forwarding-empty-read");
     let log_path = temp_dir.path().join("runtime.log");
     prepare_runtime_proxy_test_log_path(&log_path);
-    let mut reader =
-        sse_tap_with_replayed_completion_prelude(test_runtime_streaming_shared(log_path.clone()));
+    let mut reader = sse_tap_with_replayed_completion_prelude(
+        test_runtime_streaming_shared(log_path.clone()),
+        COMPLETION_PRELUDE,
+    );
 
     assert_eq!(reader.read(&mut []).expect("empty read should succeed"), 0);
     let log = crate::read_runtime_proxy_test_log(&log_path);

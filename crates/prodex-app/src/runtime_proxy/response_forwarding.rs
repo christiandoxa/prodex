@@ -323,8 +323,7 @@ pub(crate) async fn prepare_runtime_proxy_responses_success(
                     .map(|(name, value)| (name.as_str(), value.as_bytes())),
             )
             .or_else(|| {
-                let mut line = Vec::new();
-                let mut data = Vec::new();
+                let mut stream = runtime_proxy_crate::RuntimeSseEventStream::default();
                 let mut advice = None;
                 let mut found_overload = false;
                 let mut observe = |event: runtime_proxy_crate::RuntimeParsedSseEvent| {
@@ -333,13 +332,8 @@ pub(crate) async fn prepare_runtime_proxy_responses_success(
                         found_overload = true;
                     }
                 };
-                runtime_proxy_crate::runtime_sse_consume_chunk(
-                    &mut line,
-                    &mut data,
-                    runtime_proxy_crate::runtime_sse_without_initial_bom(&prelude),
-                    &mut observe,
-                );
-                runtime_proxy_crate::runtime_sse_finish_pending(&mut line, &mut data, observe);
+                stream.consume_chunk(&prelude, &mut observe);
+                stream.finish_pending(observe);
                 advice
             });
             runtime_proxy_log(

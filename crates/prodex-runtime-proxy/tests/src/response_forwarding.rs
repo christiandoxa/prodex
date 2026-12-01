@@ -700,6 +700,26 @@ fn sse_tap_state_deduplicates_token_usage_logs() {
 }
 
 #[test]
+fn sse_tap_state_recognizes_a_split_bom_on_its_first_line_at_eof() {
+    let mut state = RuntimeSseTapState::default();
+    assert!(state.observe_chunk(b"\xef\xbb").is_empty());
+    assert!(state.observe_chunk(b"\xbf").is_empty());
+    let effects = state.observe_chunk(
+        br#"data: {"type":"response.completed","response":{"usage":{"input_tokens":3,"output_tokens":5}}}"#,
+    );
+    assert!(effects.is_empty());
+
+    assert_eq!(
+        state.finish_pending(),
+        vec![RuntimeSseTapEffect::LogTokenUsage(RuntimeTokenUsage {
+            input_tokens: 3,
+            output_tokens: 5,
+            ..RuntimeTokenUsage::default()
+        })]
+    );
+}
+
+#[test]
 fn sse_tap_state_marks_generation_timing_only_after_output_begins() {
     let mut state = RuntimeSseTapState::default();
     assert!(

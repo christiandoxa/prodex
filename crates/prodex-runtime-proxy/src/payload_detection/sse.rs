@@ -204,15 +204,24 @@ where
     }
 }
 
-fn runtime_sse_finish_line<F>(line: &[u8], data_lines: &mut Vec<String>, on_event: &mut F)
-where
+fn runtime_sse_finish_line<F>(
+    line: &mut Vec<u8>,
+    data_lines: &mut Vec<String>,
+    first_line_finished: &mut bool,
+    on_event: &mut F,
+) where
     F: FnMut(RuntimeParsedSseEvent),
 {
-    let plan = runtime_sse_line_plan(line);
+    let parser_line = if std::mem::replace(first_line_finished, true) {
+        line.as_slice()
+    } else {
+        runtime_sse_without_initial_bom(line)
+    };
+    let plan = runtime_sse_line_plan(parser_line);
     if plan.kind == RuntimeSseLineKind::Blank {
         runtime_sse_emit_event(data_lines, on_event);
     } else if plan.kind == RuntimeSseLineKind::Data {
-        let text = std::str::from_utf8(&line[plan.value_start..plan.value_end]);
+        let text = std::str::from_utf8(&parser_line[plan.value_start..plan.value_end]);
         match sse_event_state_action(
             data_lines,
             SseEventStateOperation::IncomingData,
@@ -234,10 +243,11 @@ where
             _ => unreachable!("validated Mojo SSE incoming-data state"),
         }
     }
+    line.clear();
 }
 
 /// Parses an SSE stream incrementally, including a BOM split across input chunks.
-#[derive(Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RuntimeSseEventStream {
     line: Vec<u8>,
     data_lines: Vec<String>,
@@ -254,6 +264,19 @@ impl RuntimeSseEventStream {
             &mut self.data_lines,
             &mut self.first_line_finished,
             chunk,
+            on_event,
+        );
+    }
+
+    /// Flushes pending data at EOF, including a final event without a blank line.
+    pub fn finish_pending<F>(&mut self, on_event: F)
+    where
+        F: FnMut(RuntimeParsedSseEvent),
+    {
+        runtime_sse_flush_pending(
+            &mut self.line,
+            &mut self.data_lines,
+            &mut self.first_line_finished,
             on_event,
         );
     }
@@ -288,13 +311,7 @@ fn runtime_sse_consume_lines<F>(
         let mut start = 0;
         for end in plan.newlines {
             line.extend_from_slice(&chunk[cursor + start..cursor + end + 1]);
-            let parser_line = if std::mem::replace(first_line_finished, true) {
-                line.as_slice()
-            } else {
-                runtime_sse_without_initial_bom(line)
-            };
-            runtime_sse_finish_line(parser_line, data_lines, &mut on_event);
-            line.clear();
+            runtime_sse_finish_line(line, data_lines, first_line_finished, &mut on_event);
             start = end + 1;
         }
         line.extend_from_slice(&chunk[cursor + start..cursor + consumed]);
@@ -302,16 +319,24 @@ fn runtime_sse_consume_lines<F>(
     }
 }
 
-pub fn runtime_sse_finish_pending<F>(
+pub fn runtime_sse_finish_pending<F>(line: &mut Vec<u8>, data_lines: &mut Vec<String>, on_event: F)
+where
+    F: FnMut(RuntimeParsedSseEvent),
+{
+    let mut first_line_finished = true;
+    runtime_sse_flush_pending(line, data_lines, &mut first_line_finished, on_event);
+}
+
+fn runtime_sse_flush_pending<F>(
     line: &mut Vec<u8>,
     data_lines: &mut Vec<String>,
+    first_line_finished: &mut bool,
     mut on_event: F,
 ) where
     F: FnMut(RuntimeParsedSseEvent),
 {
     if !line.is_empty() {
-        runtime_sse_finish_line(line, data_lines, &mut on_event);
-        line.clear();
+        runtime_sse_finish_line(line, data_lines, first_line_finished, &mut on_event);
     }
     runtime_sse_emit_event(data_lines, &mut on_event);
 }
@@ -328,18 +353,14 @@ fn inspect_runtime_sse_buffer_with_eof(
     buffered: &[u8],
     at_eof: bool,
 ) -> RuntimeSseInspectionProgress {
-    let mut line = Vec::new();
-    let mut data_lines = Vec::new();
+    let mut stream = RuntimeSseEventStream::default();
     let mut state = RuntimeSseInspectionState::default();
     let mut terminal = None;
-    runtime_sse_consume_chunk(
-        &mut line,
-        &mut data_lines,
-        runtime_sse_without_initial_bom(buffered),
-        |event| record_runtime_sse_inspection_event(&mut state, &mut terminal, event),
-    );
+    stream.consume_chunk(buffered, |event| {
+        record_runtime_sse_inspection_event(&mut state, &mut terminal, event);
+    });
     if at_eof && terminal.is_none() {
-        runtime_sse_finish_pending(&mut line, &mut data_lines, |event| {
+        stream.finish_pending(|event| {
             record_runtime_sse_inspection_event(&mut state, &mut terminal, event);
         });
     }
@@ -488,18 +509,11 @@ pub fn parse_runtime_sse_event(data_lines: &[String]) -> RuntimeParsedSseEvent {
 /// also arrive as `data:` SSE events, where treating this as the older generic
 /// `previous_response_not_found` signal would incorrectly re-enter profile rotation.
 pub fn runtime_sse_body_is_invalid_previous_response_id(body: &[u8]) -> bool {
-    let mut line = Vec::new();
-    let mut data_lines = Vec::new();
+    let mut stream = RuntimeSseEventStream::default();
     let mut invalid = false;
-    runtime_sse_consume_chunk(
-        &mut line,
-        &mut data_lines,
-        runtime_sse_without_initial_bom(body),
-        |event| invalid |= event.invalid_previous_response_id,
-    );
-    runtime_sse_finish_pending(&mut line, &mut data_lines, |event| {
-        invalid |= event.invalid_previous_response_id;
-    });
+    let mut observe = |event: RuntimeParsedSseEvent| invalid |= event.invalid_previous_response_id;
+    stream.consume_chunk(body, &mut observe);
+    stream.finish_pending(observe);
     invalid
 }
 
