@@ -8,11 +8,6 @@ mod self_checks;
 pub use self_checks::self_test;
 mod capacity;
 pub use capacity::quota_capacity_batch;
-mod reset_credits;
-pub use reset_credits::{
-    QuotaResetCreditExpiry, QuotaResetCreditInput, quota_reset_credit_expiry,
-    quota_reset_credit_text,
-};
 mod window_display;
 pub use window_display::{
     QuotaResetWindowDisplayInput, QuotaWindowDisplayInput, quota_reset_summary_display,

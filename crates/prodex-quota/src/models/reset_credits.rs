@@ -1,8 +1,13 @@
 use super::RateLimitResetCreditsSummary;
-use prodex_mojo_core::quota::{QuotaResetCreditInput, quota_reset_credit_expiry};
 use serde::Deserialize;
 
-pub use prodex_mojo_core::quota::QuotaResetCreditExpiry as RateLimitResetCreditExpiry;
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RateLimitResetCreditExpiry {
+    #[default]
+    Unavailable,
+    Never,
+    At(i64),
+}
 
 #[derive(Deserialize)]
 struct ResetCreditDetails {
@@ -16,8 +21,6 @@ struct ResetCredit {
     expires_at: RateLimitResetCreditExpiry,
 }
 
-// Chrono owns RFC3339 parsing at the Rust wire boundary; Mojo receives typed
-// instants and owns status filtering, incomplete-detail policy and selection.
 fn deserialize_expiry<'de, D>(deserializer: D) -> Result<RateLimitResetCreditExpiry, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -36,18 +39,30 @@ impl RateLimitResetCreditsSummary {
     pub fn update_next_expiry_from_details(&mut self, body: &[u8]) -> anyhow::Result<()> {
         self.next_expiry = RateLimitResetCreditExpiry::Unavailable;
         let details: ResetCreditDetails = serde_json::from_slice(body)?;
-        let credits = details
-            .credits
-            .iter()
-            .map(|credit| QuotaResetCreditInput {
-                status: &credit.status,
-                expiry: credit.expires_at,
-            })
-            .collect::<Vec<_>>();
-        self.next_expiry = quota_reset_credit_expiry(self.available_count, &credits)
-            .map_err(|error| anyhow::anyhow!("invalid reset-credit expiry output: {error:?}"))?;
+        anyhow::ensure!(
+            details.credits.len() <= 1_000_000,
+            "too many reset-credit entries"
+        );
+        if self.available_count > 0 {
+            self.next_expiry = next_expiry(&details.credits);
+        }
         Ok(())
     }
+}
+
+fn next_expiry(credits: &[ResetCredit]) -> RateLimitResetCreditExpiry {
+    use RateLimitResetCreditExpiry::{At, Never, Unavailable};
+    let mut next = Unavailable;
+    for credit in credits.iter().filter(|credit| credit.status == "available") {
+        next = match (next, credit.expires_at) {
+            (_, Unavailable) => return Unavailable,
+            (Unavailable, Never) => Never,
+            (current, Never) => current,
+            (At(current), At(candidate)) => At(current.min(candidate)),
+            (_, At(candidate)) => At(candidate),
+        };
+    }
+    next
 }
 
 #[cfg(test)]

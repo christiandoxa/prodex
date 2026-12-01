@@ -19,21 +19,22 @@ pub fn format_precise_reset_time(epoch: Option<i64>) -> String {
 }
 
 pub fn format_reset_credits(credits: &crate::RateLimitResetCreditsSummary) -> String {
-    // Local timezone conversion stays at the host/Chrono boundary.
-    let timestamp = match credits.next_expiry {
+    let available = credits.available_count;
+    if available <= 0 {
+        return format!("{available} available");
+    }
+    let expiry = match credits.next_expiry {
         crate::RateLimitResetCreditExpiry::At(epoch) => Local
             .timestamp_opt(epoch, 0)
             .single()
-            .map(|value| value.format("%Y-%m-%d %H:%M:%S %:z").to_string())
-            .unwrap_or_default(),
-        _ => String::new(),
+            .map(|value| value.format("%Y-%m-%d %H:%M:%S %:z").to_string()),
+        crate::RateLimitResetCreditExpiry::Never => {
+            return format!("{available} available | next expiry: never");
+        }
+        crate::RateLimitResetCreditExpiry::Unavailable => None,
     };
-    prodex_mojo_core::quota::quota_reset_credit_text(
-        credits.available_count,
-        credits.next_expiry,
-        &timestamp,
-    )
-    .expect("Mojo reset-credit formatter returned invalid output")
+    let expiry = expiry.as_deref().unwrap_or("unavailable");
+    format!("{available} available | next expiry: {expiry}")
 }
 
 pub fn format_quota_snapshot_time(epoch: Option<i64>) -> String {
