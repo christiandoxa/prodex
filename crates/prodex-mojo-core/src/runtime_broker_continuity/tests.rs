@@ -103,7 +103,7 @@ fn broker_previous_response_continuity_reducer_preserves_decay_and_route_filteri
 }
 
 #[test]
-fn broker_registry_reuse_plan_is_mojo_authoritative() {
+fn broker_registry_reuse_requires_matching_configuration_and_health() {
     let matching = registry_reuse_plan(BrokerRegistryReuseInput {
         registry_upstream_base_url: "https://upstream.example",
         registry_include_code_review: true,
@@ -164,6 +164,25 @@ fn broker_registry_reuse_plan_is_mojo_authoritative() {
             health_matches: true,
         })
         .is_err()
+    );
+}
+
+#[test]
+fn broker_registry_store_preserves_current_primary_and_error_precedence() {
+    use BrokerRegistryArtifactStatus::{NotLegacy, TooLarge, ValidLegacy};
+    assert_eq!(
+        registry_store_plan(true, NotLegacy, ValidLegacy, true),
+        Ok(BrokerRegistryStorePlan {
+            action: BrokerRegistryStoreAction::RemoveLegacyBackup,
+            error_source: BrokerRegistryErrorSource::None,
+        })
+    );
+    assert_eq!(
+        registry_store_plan(true, TooLarge, TooLarge, false),
+        Ok(BrokerRegistryStorePlan {
+            action: BrokerRegistryStoreAction::ReadCurrent,
+            error_source: BrokerRegistryErrorSource::Primary,
+        })
     );
 }
 

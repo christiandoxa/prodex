@@ -101,45 +101,6 @@ pub struct BrokerVersionGuardPlan {
 }
 
 unsafe extern "C" {
-    fn prodex_runtime_broker_registry_store_plan_v1(
-        abi_version: i64,
-        primary_exists: i64,
-        primary_status: i64,
-        backup_status: i64,
-        primary_current: i64,
-        output_address: u64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_registry_identity_match_v1(
-        abi_version: i64,
-        left_address: u64,
-        left_length: i64,
-        right_address: u64,
-        right_length: i64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_registry_reuse_plan_v1(
-        abi_version: i64,
-        registry_upstream_address: u64,
-        registry_upstream_length: i64,
-        registry_include_code_review: i64,
-        registry_upstream_no_proxy: i64,
-        registry_smart_context_enabled: i64,
-        launch_upstream_address: u64,
-        launch_upstream_length: i64,
-        launch_include_code_review: i64,
-        launch_upstream_no_proxy: i64,
-        launch_smart_context_enabled: i64,
-        health_present: i64,
-        health_matches: i64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_startup_grace_seconds_v1(
-        abi_version: i64,
-        ready_timeout_ms: u64,
-        idle_grace_seconds: i64,
-    ) -> i64;
-
     fn prodex_runtime_broker_identity_policy_v1(
         abi_version: i64,
         mode: i64,
@@ -236,31 +197,22 @@ pub fn registry_store_plan(
     backup_status: BrokerRegistryArtifactStatus,
     primary_current: bool,
 ) -> Result<BrokerRegistryStorePlan, MojoError> {
-    let mut output = [0_i64; 2];
-    let status = unsafe {
-        prodex_runtime_broker_registry_store_plan_v1(
-            ABI_VERSION,
-            i64::from(primary_exists),
-            primary_status as i64,
-            backup_status as i64,
-            i64::from(primary_current),
-            output.as_mut_ptr() as usize as u64,
-        )
+    use BrokerRegistryArtifactStatus::{NotLegacy, TooLarge, ValidLegacy};
+
+    let backup_is_legacy = backup_status == ValidLegacy;
+    let action = if backup_is_legacy && primary_status == NotLegacy && primary_current {
+        BrokerRegistryStoreAction::RemoveLegacyBackup
+    } else if primary_status == ValidLegacy || backup_is_legacy && !primary_exists {
+        BrokerRegistryStoreAction::RemoveLegacyArtifacts
+    } else {
+        BrokerRegistryStoreAction::ReadCurrent
     };
-    if status != 0 {
-        return Err(MojoError::InvalidOutput);
-    }
-    let action = match output[0] {
-        0 => BrokerRegistryStoreAction::ReadCurrent,
-        1 => BrokerRegistryStoreAction::RemoveLegacyArtifacts,
-        2 => BrokerRegistryStoreAction::RemoveLegacyBackup,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    let error_source = match output[1] {
-        0 => BrokerRegistryErrorSource::None,
-        1 => BrokerRegistryErrorSource::Primary,
-        2 => BrokerRegistryErrorSource::Backup,
-        _ => return Err(MojoError::InvalidOutput),
+    let error_source = if primary_status == TooLarge {
+        BrokerRegistryErrorSource::Primary
+    } else if backup_status == TooLarge {
+        BrokerRegistryErrorSource::Backup
+    } else {
+        BrokerRegistryErrorSource::None
     };
     Ok(BrokerRegistryStorePlan {
         action,
@@ -269,64 +221,37 @@ pub fn registry_store_plan(
 }
 
 pub fn registry_instance_matches(left: &str, right: &str) -> Result<bool, MojoError> {
-    let output = unsafe {
-        prodex_runtime_broker_registry_identity_match_v1(
-            ABI_VERSION,
-            ptr(left),
-            length(left)?,
-            ptr(right),
-            length(right)?,
-        )
-    };
-    match output {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(left == right)
 }
 
 pub fn registry_reuse_plan(
     input: BrokerRegistryReuseInput<'_>,
 ) -> Result<BrokerRegistryReuseDecision, MojoError> {
-    let output = unsafe {
-        prodex_runtime_broker_registry_reuse_plan_v1(
-            ABI_VERSION,
-            ptr(input.registry_upstream_base_url),
-            length(input.registry_upstream_base_url)?,
-            i64::from(input.registry_include_code_review),
-            i64::from(input.registry_upstream_no_proxy),
-            i64::from(input.registry_smart_context_enabled),
-            ptr(input.launch_upstream_base_url),
-            length(input.launch_upstream_base_url)?,
-            i64::from(input.launch_include_code_review),
-            i64::from(input.launch_upstream_no_proxy),
-            i64::from(input.launch_smart_context_enabled),
-            i64::from(input.health_present),
-            i64::from(input.health_matches),
-        )
-    };
-    match output {
-        0 => Ok(BrokerRegistryReuseDecision::Reuse),
-        1 => Ok(BrokerRegistryReuseDecision::LaunchConfigMismatch),
-        2 => Ok(BrokerRegistryReuseDecision::MissingMatchingHealth),
-        _ => Err(MojoError::InvalidOutput),
+    if input.health_matches && !input.health_present {
+        return Err(MojoError::InvalidOutput);
     }
+    Ok(
+        if input.registry_upstream_base_url != input.launch_upstream_base_url
+            || input.registry_include_code_review != input.launch_include_code_review
+            || input.registry_upstream_no_proxy != input.launch_upstream_no_proxy
+            || input.registry_smart_context_enabled != input.launch_smart_context_enabled
+        {
+            BrokerRegistryReuseDecision::LaunchConfigMismatch
+        } else if input.health_matches {
+            BrokerRegistryReuseDecision::Reuse
+        } else {
+            BrokerRegistryReuseDecision::MissingMatchingHealth
+        },
+    )
 }
 
 pub fn startup_grace_seconds(
     ready_timeout_ms: u64,
     idle_grace_seconds: i64,
 ) -> Result<i64, MojoError> {
-    let output = unsafe {
-        prodex_runtime_broker_startup_grace_seconds_v1(
-            ABI_VERSION,
-            ready_timeout_ms,
-            idle_grace_seconds,
-        )
-    };
-    (output >= 0)
-        .then_some(output)
-        .ok_or(MojoError::InvalidOutput)
+    let ready_seconds =
+        i64::try_from(ready_timeout_ms.div_ceil(1000)).map_err(|_| MojoError::InvalidOutput)?;
+    Ok((ready_seconds + 1).max(idle_grace_seconds))
 }
 
 fn identity_parts(
