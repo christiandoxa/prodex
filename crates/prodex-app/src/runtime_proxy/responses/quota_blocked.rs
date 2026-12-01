@@ -70,20 +70,7 @@ pub(super) fn runtime_responses_full_context_retry_available(
         excluded_profiles,
         request_model_name,
     )?;
-    let plan =
-        prodex_mojo_core::runtime_responses_attempt::runtime_responses_attempt_retry_signal_plan(
-            prodex_mojo_core::runtime_responses_attempt::RuntimeResponsesAttemptRetrySignalInput {
-                previous_response_present: previous_response_id.is_some(),
-                owner_matches_profile: owner_matches,
-                fallback_available,
-            },
-        )
-        .map_err(|error| {
-            anyhow::anyhow!("Mojo Responses retry signal planning failed: {error:?}")
-        })?;
-    Ok(
-        plan == prodex_mojo_core::runtime_responses_attempt::RuntimeResponsesAttemptRetrySignalPlan::RetryFullHistory,
-    )
+    Ok(previous_response_id.is_some() && owner_matches && fallback_available)
 }
 
 pub(super) struct RuntimeResponsesFullContextRetry<'a> {
@@ -259,17 +246,12 @@ pub(super) fn handle_runtime_responses_quota_blocked(
         // valid turn-state ownership when another affinity also exists.
         let turn_state_owner_matches =
             affinity_state.turn_state_profile() == Some(profile_name.as_str());
-        let turn_state_full_context_replay =
-            prodex_mojo_core::runtime_responses_quota::turn_state_full_context_replay_candidate(
-                previous_response_id.is_some(),
-                request_turn_state.is_some(),
-                turn_state_owner_matches,
-                affinity_state.compact_followup_profile_name().is_some(),
-                request_reconstructable_full_history,
-            )
-            .map_err(|error| {
-                anyhow::anyhow!("Mojo Responses quota replay planning failed: {error:?}")
-            })? && runtime_responses_full_context_fallback_available(
+        let turn_state_full_context_replay = previous_response_id.is_none()
+            && request_turn_state.is_some()
+            && turn_state_owner_matches
+            && affinity_state.compact_followup_profile_name().is_none()
+            && request_reconstructable_full_history
+            && runtime_responses_full_context_fallback_available(
                 shared,
                 &profile_name,
                 prompt_cache_key,

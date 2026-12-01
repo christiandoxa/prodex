@@ -1,6 +1,58 @@
+use self::ResponsesLoopAction::*;
 use super::*;
-use prodex_mojo_core::runtime::ResponsesLoopAction::*;
 use std::borrow::Cow;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResponsesLoopPhase {
+    BudgetExhausted,
+    CandidateExhausted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ResponsesLoopInput {
+    phase: ResponsesLoopPhase,
+    budget_exhausted: bool,
+    hard_affinity: bool,
+    compact_followup: bool,
+    transient_recovery_pending: bool,
+    inflight_relief_pending: bool,
+    cold_start_pending: bool,
+    direct_fallback_allowed: bool,
+    stream_committed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResponsesLoopAction {
+    Attempt,
+    WaitTransientRecovery,
+    WaitInflightRelief,
+    ReturnCompactFailure,
+    WaitColdStart,
+    DirectFallback,
+    ReturnFinalFailure,
+    ReturnWithoutRotation,
+}
+
+fn responses_loop_action(input: ResponsesLoopInput) -> ResponsesLoopAction {
+    if input.stream_committed {
+        return ReturnWithoutRotation;
+    }
+    let wait_transient = input.transient_recovery_pending && !input.hard_affinity;
+    match input.phase {
+        ResponsesLoopPhase::BudgetExhausted if !input.budget_exhausted => Attempt,
+        ResponsesLoopPhase::BudgetExhausted if input.compact_followup => ReturnCompactFailure,
+        _ if wait_transient => WaitTransientRecovery,
+        ResponsesLoopPhase::CandidateExhausted if input.inflight_relief_pending => {
+            WaitInflightRelief
+        }
+        ResponsesLoopPhase::CandidateExhausted if input.compact_followup => ReturnCompactFailure,
+        ResponsesLoopPhase::CandidateExhausted if input.cold_start_pending => WaitColdStart,
+        _ if input.direct_fallback_allowed && !input.hard_affinity => DirectFallback,
+        ResponsesLoopPhase::BudgetExhausted | ResponsesLoopPhase::CandidateExhausted => {
+            ReturnFinalFailure
+        }
+    }
+}
 
 pub(super) struct RuntimeResponsesRequestContext<'a> {
     pub(super) request_id: u64,
@@ -31,8 +83,8 @@ fn runtime_responses_loop_action(
     transient_recovery_pending: bool,
     inflight_relief_pending: bool,
     cold_start_pending: bool,
-) -> Result<ResponsesLoopAction> {
-    prodex_mojo_core::runtime::responses_loop_action(ResponsesLoopInput {
+) -> ResponsesLoopAction {
+    responses_loop_action(ResponsesLoopInput {
         phase: phase_facts.phase,
         budget_exhausted: phase_facts.budget_exhausted,
         hard_affinity: affinity_state.wait_affinity_owner().is_some(),
@@ -48,7 +100,6 @@ fn runtime_responses_loop_action(
         ),
         stream_committed: false,
     })
-    .map_err(|error| anyhow::anyhow!("Mojo Responses loop planning failed: {error:?}"))
 }
 fn runtime_responses_final_failure_control(
     loop_state: &mut RuntimePrecommitLoopState<RuntimeUpstreamFailureResponse>,
@@ -421,7 +472,7 @@ fn handle_runtime_responses_budget_exhausted(
             transient_recovery_pending,
             false,
             false,
-        )? {
+        ) {
             WaitTransientRecovery => {
                 if affinity_state.wait_affinity_owner().is_none()
                     && loop_state.maybe_wait_for_transient_recovery(
@@ -516,7 +567,7 @@ fn handle_runtime_responses_candidate_exhausted(
             transient_recovery_pending,
             inflight_relief_pending,
             cold_start_pending,
-        )? {
+        ) {
             WaitTransientRecovery => {
                 if affinity_state.wait_affinity_owner().is_none()
                     && loop_state.maybe_wait_for_transient_recovery(
@@ -603,3 +654,7 @@ fn handle_runtime_responses_candidate_exhausted(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "loop_control_tests.rs"]
+mod tests;

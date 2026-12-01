@@ -234,11 +234,11 @@ pub(crate) struct RuntimeResponsesAttemptOptions<'a> {
     pub(crate) selection_attempt: usize,
 }
 
+/// Builds a same-profile retry during pre-commit handling of an invalid continuation.
 fn runtime_responses_full_history_recovery_request(
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,
     request: &RuntimeProxyRequest,
-    hard_affinity: bool,
     previous_response_id: Option<&str>,
     exact_invalid_previous_response_id: bool,
     full_history_fallback_used: bool,
@@ -250,23 +250,11 @@ fn runtime_responses_full_history_recovery_request(
         runtime_response_bound_profile(shared, previous_response_id, RuntimeRouteKind::Responses)?
             .as_deref()
             == Some(profile_name);
-    let plan =
-        prodex_mojo_core::runtime_responses_attempt::runtime_responses_attempt_recovery_plan(
-            prodex_mojo_core::runtime_responses_attempt::RuntimeResponsesAttemptRecoveryInput {
-                exact_invalid_previous_response_id,
-                full_history_fallback_used,
-                previous_response_present: true,
-                owner_matches_profile,
-                session_present: runtime_request_session_id(request).is_some(),
-                reconstructable_full_history:
-                    runtime_proxy_crate::runtime_request_has_reconstructable_full_history(request),
-                stream_committed: false,
-                hard_affinity,
-            },
-        )
-        .map_err(|error| anyhow::anyhow!("Mojo Responses recovery planning failed: {error:?}"))?;
-    if plan
-        != prodex_mojo_core::runtime_responses_attempt::RuntimeResponsesAttemptRecoveryPlan::RetryFullHistory
+    if !exact_invalid_previous_response_id
+        || full_history_fallback_used
+        || !owner_matches_profile
+        || runtime_request_session_id(request).is_none()
+        || !runtime_proxy_crate::runtime_request_has_reconstructable_full_history(request)
     {
         return Ok(None);
     }
@@ -458,7 +446,6 @@ pub(crate) fn attempt_runtime_responses_request(
                     shared,
                     profile_name,
                     &request_for_attempt,
-                    hard_affinity,
                     previous_response_id_for_attempt.as_deref(),
                     status == 400 && exact_invalid_previous_response_id,
                     full_history_fallback_used,
@@ -549,7 +536,6 @@ pub(crate) fn attempt_runtime_responses_request(
                 shared,
                 profile_name,
                 &request_for_attempt,
-                hard_affinity,
                 previous_response_id_for_attempt.as_deref(),
                 exact_sse_invalid_previous_response_id,
                 full_history_fallback_used,

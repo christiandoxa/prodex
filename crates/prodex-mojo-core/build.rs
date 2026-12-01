@@ -428,9 +428,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/runtime_request_target.mojo");
         sources.push("../../mojo/prodex_core/runtime_proxy_body_limit.mojo");
         sources.push("../../mojo/prodex_core/runtime_proxy_dispatch.mojo");
-        sources.push("../../mojo/prodex_core/runtime_responses_quota.mojo");
-        sources.push("../../mojo/prodex_core/runtime_responses_attempt.mojo");
-        sources.push("../../mojo/prodex_core/runtime_responses_loop.mojo");
         sources.push("../../mojo/prodex_core/runtime_response_metadata.mojo");
         sources.push("../../mojo/prodex_core/codex_auth_headers.mojo");
         sources.push("../../mojo/prodex_core/codex_config.mojo");

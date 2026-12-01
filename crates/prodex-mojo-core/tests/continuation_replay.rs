@@ -8,11 +8,6 @@ use prodex_mojo_core::runtime::{
     runtime_continuation_binding_source_plan, runtime_previous_response_candidate_plan,
     runtime_previous_response_owner_plan,
 };
-use prodex_mojo_core::runtime_responses_attempt::{
-    RuntimeResponsesAttemptRecoveryInput, RuntimeResponsesAttemptRecoveryPlan,
-    runtime_responses_attempt_recovery_plan,
-};
-
 fn owner_input(owner_kind: RuntimeContinuationOwnerKind) -> RuntimePreviousResponseOwnerInput {
     RuntimePreviousResponseOwnerInput {
         id_present: true,
@@ -232,36 +227,5 @@ fn required_mojo_binding_plan_keeps_turn_state_ahead_of_session_conflicts() {
         })
         .unwrap(),
         RuntimeContinuationBindingSource::ConflictTurnState
-    );
-}
-
-#[test]
-fn required_mojo_replay_plan_closes_missing_history_and_committed_streams() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
-
-    let mut input = RuntimeResponsesAttemptRecoveryInput {
-        exact_invalid_previous_response_id: true,
-        full_history_fallback_used: false,
-        previous_response_present: true,
-        owner_matches_profile: true,
-        session_present: true,
-        reconstructable_full_history: true,
-        stream_committed: false,
-        hard_affinity: true,
-    };
-    assert_eq!(
-        runtime_responses_attempt_recovery_plan(input).unwrap(),
-        RuntimeResponsesAttemptRecoveryPlan::RetryFullHistory
-    );
-    input.reconstructable_full_history = false;
-    assert_eq!(
-        runtime_responses_attempt_recovery_plan(input).unwrap(),
-        RuntimeResponsesAttemptRecoveryPlan::NoRetry
-    );
-    input.reconstructable_full_history = true;
-    input.stream_committed = true;
-    assert_eq!(
-        runtime_responses_attempt_recovery_plan(input).unwrap(),
-        RuntimeResponsesAttemptRecoveryPlan::NoRetry
     );
 }

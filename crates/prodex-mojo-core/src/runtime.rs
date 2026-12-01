@@ -17,11 +17,6 @@ mod candidate_plan;
 pub use candidate_plan::runtime_candidate_plan_batch;
 mod compatibility_surface;
 mod continuation_followup;
-mod previous_response_orchestration;
-pub use previous_response_orchestration::{
-    PreviousResponseRecoveryAction, PreviousResponseRecoveryInput,
-    PreviousResponseRecoveryTransition, previous_response_recovery_transition,
-};
 mod continuation_replay;
 mod continuation_status;
 mod noncompact_loop;
@@ -44,7 +39,6 @@ pub use quota_route_score::{
     QuotaProbeOrderInput, QuotaProbeOrderPlan, QuotaSummarySortKey, QuotaSummarySortKeyInput,
     quota_probe_order, quota_summary_sort_key,
 };
-mod responses_loop_control;
 mod selection_planning;
 mod smart_context_pressure;
 pub mod thread_index;
@@ -120,9 +114,6 @@ pub use quota_decisions::{
     recovery_epoch_pending, recovery_watchdog_budget_ms,
 };
 pub use quota_route_score::quota_route_score_batch;
-pub use responses_loop_control::{
-    ResponsesLoopAction, ResponsesLoopInput, ResponsesLoopPhase, responses_loop_action,
-};
 pub use selection_planning::{
     ADAPTIVE_PLAN_REASON_ADAPTIVE_ENABLED, ADAPTIVE_PLAN_REASON_ADAPTIVE_EXPLORATION,
     ADAPTIVE_PLAN_REASON_INSUFFICIENT_SAMPLES, ADAPTIVE_PLAN_REASON_SHADOW_EXPLORATION,
