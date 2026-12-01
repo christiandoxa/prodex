@@ -1,5 +1,6 @@
 //! JSON argument syntax shared by the DeepSeek stream and OpenAI RTK adapters.
 
+pub(crate) use super::consume_unicode_unit;
 use super::skip_whitespace;
 
 #[derive(Clone, Copy)]
@@ -140,15 +141,6 @@ fn validate_surrogates(unit: u16, tail: &[u8]) -> Option<&[u8]> {
         0xdc00..=0xdfff => None,
         _ => Some(tail),
     }
-}
-
-pub(crate) fn consume_unicode_unit(input: &[u8]) -> Option<(u16, &[u8])> {
-    let (digits, tail) = input.split_first_chunk::<4>()?;
-    let mut unit = 0_u16;
-    for &digit in digits {
-        unit = unit * 16 + char::from(digit).to_digit(16)? as u16;
-    }
-    Some((unit, tail))
 }
 
 fn split_digits(input: &[u8]) -> (&[u8], &[u8]) {

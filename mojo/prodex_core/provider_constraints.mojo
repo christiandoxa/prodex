@@ -6641,9 +6641,6 @@ def prodex_gemini_bridge_request_kernel_v1(
 # Copilot raw request policy. Rust retains only byte ownership and public error/default mapping.
 comptime COPILOT_REQUEST_POLICY_ABI_VERSION: Int64 = 1
 comptime COPILOT_REQUEST_POLICY_STRIP_ENCRYPTED: Int64 = 1
-comptime COPILOT_REQUEST_POLICY_AGENT_INPUT: Int64 = 2
-comptime COPILOT_REQUEST_POLICY_VISION_INPUT: Int64 = 3
-comptime COPILOT_REQUEST_POLICY_RESPONSE_ID: Int64 = 4
 comptime COPILOT_REQUEST_POLICY_STATUS_INVALID: Int64 = 1
 comptime COPILOT_REQUEST_POLICY_STATUS_CAPACITY: Int64 = 3
 comptime COPILOT_REQUEST_POLICY_STATUS_ABI: Int64 = 4
@@ -6739,61 +6736,6 @@ def copilot_request_root(
     return result^
 
 
-def copilot_request_nonblank_string(
-    source: GeminiRequestContentStringView,
-    token: Array[Int64, 2],
-) -> Bool:
-    if not gemini_bridge_text_raw_string(source, token):
-        return False
-    return gemini_bridge_full_trimmed_inner(source, token)[0] >= 0
-
-
-def copilot_request_write_response_id(
-    source: GeminiRequestContentStringView,
-    root: Array[Int64, 2],
-    output_address: UInt64,
-    output_capacity: Int64,
-    written: Pointer[mut=True, Int64, _],
-    result: Pointer[mut=True, Int64, _],
-) -> Int64:
-    var token = copilot_request_object_member(
-        source, root[0], root[1], StringSlice("response")
-    )
-    token = copilot_request_object_member(
-        source, token[0], token[1], StringSlice("id")
-    )
-    if not gemini_bridge_text_raw_string(source, token):
-        token = copilot_request_object_member(
-            source, root[0], root[1], StringSlice("id")
-        )
-    if not gemini_bridge_text_raw_string(source, token):
-        token = copilot_request_object_member(
-            source, root[0], root[1], StringSlice("response_id")
-        )
-    if not gemini_bridge_text_raw_string(source, token):
-        return 0
-
-    var output = Pointer[mut=True, UInt8, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var decoded = gemini_bridge_request_decode_json_string(
-        source, token[0], token[1], output, output_capacity
-    )
-    if decoded < 0:
-        return COPILOT_REQUEST_POLICY_STATUS_INVALID
-    var bounds = rich_trim_bounds(
-        ProdexRichStringView(UInt(output_address), UInt(decoded))
-    )
-    var length = bounds[1] - bounds[0]
-    if length <= 0:
-        return 0
-    for index in range(length):
-        output[unsafe_offset=index] = output[unsafe_offset=bounds[0] + index]
-    written[] = length
-    result[] = 1
-    return 0
-
-
 def copilot_request_write_stripped_value(
     source: GeminiRequestContentStringView,
     start: Int64,
@@ -6885,246 +6827,6 @@ def copilot_request_write_stripped_value(
     return gemini_request_content_put_byte(writer, 125)
 
 
-def copilot_request_array_has_message_agent(
-    source: GeminiRequestContentStringView,
-    array: Array[Int64, 2],
-) -> Bool:
-    if array[0] < 0 or gemini_request_content_byte(source, array[0]) != 91:
-        return False
-    var index = gemini_request_content_skip_ws(source, array[0] + 1, array[1] - 1)
-    while index < array[1] - 1:
-        var item_end = gemini_request_content_value_end(source, index, array[1] - 1, 0)
-        if item_end < 0:
-            return False
-        if gemini_request_content_byte(source, index) == 123:
-            var role = copilot_request_object_member(
-                source, index, item_end, StringSlice("role")
-            )
-            if copilot_request_string_token_equals(
-                source, role[0], role[1], StringSlice("assistant"), True
-            ) or copilot_request_string_token_equals(
-                source, role[0], role[1], StringSlice("tool"), True
-            ):
-                return True
-        index = gemini_request_content_skip_ws(source, item_end, array[1] - 1)
-        if index < array[1] - 1 and gemini_request_content_byte(source, index) == 44:
-            index = gemini_request_content_skip_ws(source, index + 1, array[1] - 1)
-        else:
-            break
-    return False
-
-
-def copilot_request_array_has_responses_agent(
-    source: GeminiRequestContentStringView,
-    array: Array[Int64, 2],
-) -> Bool:
-    if array[0] < 0 or gemini_request_content_byte(source, array[0]) != 91:
-        return False
-    var index = gemini_request_content_skip_ws(source, array[0] + 1, array[1] - 1)
-    while index < array[1] - 1:
-        var item_end = gemini_request_content_value_end(source, index, array[1] - 1, 0)
-        if item_end < 0:
-            return False
-        if gemini_request_content_byte(source, index) == 123:
-            var role = copilot_request_object_member(
-                source, index, item_end, StringSlice("role")
-            )
-            if not gemini_bridge_text_raw_string(source, role):
-                return True
-            var trimmed = gemini_bridge_full_trimmed_inner(source, role)
-            if trimmed[0] < 0 or gemini_bridge_full_region_ascii_folded_equals(
-                source, trimmed[0], trimmed[1], StringSlice("assistant")
-            ):
-                return True
-        index = gemini_request_content_skip_ws(source, item_end, array[1] - 1)
-        if index < array[1] - 1 and gemini_request_content_byte(source, index) == 44:
-            index = gemini_request_content_skip_ws(source, index + 1, array[1] - 1)
-        else:
-            break
-    return False
-
-
-def copilot_request_has_agent(
-    source: GeminiRequestContentStringView,
-    root: Array[Int64, 2],
-) -> Bool:
-    if root[0] < 0 or gemini_request_content_byte(source, root[0]) != 123:
-        return False
-    var messages = copilot_request_object_member(
-        source, root[0], root[1], StringSlice("messages")
-    )
-    if copilot_request_array_has_message_agent(source, messages):
-        return True
-    var input = copilot_request_object_member(
-        source, root[0], root[1], StringSlice("input")
-    )
-    return copilot_request_array_has_responses_agent(source, input)
-
-
-def copilot_request_image_payload_present(
-    source: GeminiRequestContentStringView,
-    start: Int64,
-    end: Int64,
-) -> Bool:
-    for key in [StringSlice("image_url"), StringSlice("file_id")]:
-        var token = copilot_request_object_member(source, start, end, key)
-        if copilot_request_nonblank_string(source, token):
-            return True
-    return False
-
-
-def copilot_request_responses_image_item(
-    source: GeminiRequestContentStringView,
-    start: Int64,
-    end: Int64,
-) -> Bool:
-    if start < 0 or gemini_request_content_byte(source, start) != 123:
-        return False
-    var kind = copilot_request_object_member(
-        source, start, end, StringSlice("type")
-    )
-    return copilot_request_string_token_equals(
-        source, kind[0], kind[1], StringSlice("input_image"), False
-    ) and copilot_request_image_payload_present(source, start, end)
-
-
-def copilot_request_content_has_responses_image(
-    source: GeminiRequestContentStringView,
-    content: Array[Int64, 2],
-) -> Bool:
-    if content[0] < 0 or gemini_request_content_byte(source, content[0]) != 91:
-        return False
-    var index = gemini_request_content_skip_ws(source, content[0] + 1, content[1] - 1)
-    while index < content[1] - 1:
-        var item_end = gemini_request_content_value_end(source, index, content[1] - 1, 0)
-        if item_end < 0:
-            return False
-        if copilot_request_responses_image_item(source, index, item_end):
-            return True
-        index = gemini_request_content_skip_ws(source, item_end, content[1] - 1)
-        if index < content[1] - 1 and gemini_request_content_byte(source, index) == 44:
-            index = gemini_request_content_skip_ws(source, index + 1, content[1] - 1)
-        else:
-            break
-    return False
-
-
-def copilot_request_responses_input_has_image(
-    source: GeminiRequestContentStringView,
-    array: Array[Int64, 2],
-) -> Bool:
-    if array[0] < 0 or gemini_request_content_byte(source, array[0]) != 91:
-        return False
-    var index = gemini_request_content_skip_ws(source, array[0] + 1, array[1] - 1)
-    while index < array[1] - 1:
-        var item_end = gemini_request_content_value_end(source, index, array[1] - 1, 0)
-        if item_end < 0:
-            return False
-        if copilot_request_responses_image_item(source, index, item_end):
-            return True
-        if gemini_request_content_byte(source, index) == 123:
-            var kind = copilot_request_object_member(
-                source, index, item_end, StringSlice("type")
-            )
-            if copilot_request_string_token_equals(
-                source, kind[0], kind[1], StringSlice("message"), False
-            ):
-                var content = copilot_request_object_member(
-                    source, index, item_end, StringSlice("content")
-                )
-                if copilot_request_content_has_responses_image(source, content):
-                    return True
-        index = gemini_request_content_skip_ws(source, item_end, array[1] - 1)
-        if index < array[1] - 1 and gemini_request_content_byte(source, index) == 44:
-            index = gemini_request_content_skip_ws(source, index + 1, array[1] - 1)
-        else:
-            break
-    return False
-
-
-def copilot_request_chat_content_has_image(
-    source: GeminiRequestContentStringView,
-    content: Array[Int64, 2],
-) -> Bool:
-    if content[0] < 0 or gemini_request_content_byte(source, content[0]) != 91:
-        return False
-    var index = gemini_request_content_skip_ws(source, content[0] + 1, content[1] - 1)
-    while index < content[1] - 1:
-        var item_end = gemini_request_content_value_end(source, index, content[1] - 1, 0)
-        if item_end < 0:
-            return False
-        if gemini_request_content_byte(source, index) == 123:
-            var kind = copilot_request_object_member(
-                source, index, item_end, StringSlice("type")
-            )
-            if copilot_request_string_token_equals(
-                source, kind[0], kind[1], StringSlice("image_url"), False
-            ):
-                var image = copilot_request_object_member(
-                    source, index, item_end, StringSlice("image_url")
-                )
-                if image[0] >= 0 and gemini_request_content_byte(source, image[0]) == 123:
-                    var url = copilot_request_object_member(
-                        source, image[0], image[1], StringSlice("url")
-                    )
-                    if copilot_request_nonblank_string(source, url):
-                        return True
-        index = gemini_request_content_skip_ws(source, item_end, content[1] - 1)
-        if index < content[1] - 1 and gemini_request_content_byte(source, index) == 44:
-            index = gemini_request_content_skip_ws(source, index + 1, content[1] - 1)
-        else:
-            break
-    return False
-
-
-def copilot_request_chat_messages_have_image(
-    source: GeminiRequestContentStringView,
-    array: Array[Int64, 2],
-) -> Bool:
-    if array[0] < 0 or gemini_request_content_byte(source, array[0]) != 91:
-        return False
-    var index = gemini_request_content_skip_ws(source, array[0] + 1, array[1] - 1)
-    while index < array[1] - 1:
-        var item_end = gemini_request_content_value_end(source, index, array[1] - 1, 0)
-        if item_end < 0:
-            return False
-        if gemini_request_content_byte(source, index) == 123:
-            var role = copilot_request_object_member(
-                source, index, item_end, StringSlice("role")
-            )
-            if copilot_request_string_token_equals(
-                source, role[0], role[1], StringSlice("user"), False
-            ):
-                var content = copilot_request_object_member(
-                    source, index, item_end, StringSlice("content")
-                )
-                if copilot_request_chat_content_has_image(source, content):
-                    return True
-        index = gemini_request_content_skip_ws(source, item_end, array[1] - 1)
-        if index < array[1] - 1 and gemini_request_content_byte(source, index) == 44:
-            index = gemini_request_content_skip_ws(source, index + 1, array[1] - 1)
-        else:
-            break
-    return False
-
-
-def copilot_request_has_vision(
-    source: GeminiRequestContentStringView,
-    root: Array[Int64, 2],
-) -> Bool:
-    if root[0] < 0 or gemini_request_content_byte(source, root[0]) != 123:
-        return False
-    var input = copilot_request_object_member(
-        source, root[0], root[1], StringSlice("input")
-    )
-    if copilot_request_responses_input_has_image(source, input):
-        return True
-    var messages = copilot_request_object_member(
-        source, root[0], root[1], StringSlice("messages")
-    )
-    return copilot_request_chat_messages_have_image(source, messages)
-
-
 @export("prodex_copilot_request_policy_v1")
 def prodex_copilot_request_policy_v1(
     abi_version: Int64,
@@ -7139,15 +6841,13 @@ def prodex_copilot_request_policy_v1(
     if abi_version != COPILOT_REQUEST_POLICY_ABI_VERSION:
         return COPILOT_REQUEST_POLICY_STATUS_ABI
     if (
-        operation < COPILOT_REQUEST_POLICY_STRIP_ENCRYPTED
-        or operation > COPILOT_REQUEST_POLICY_RESPONSE_ID
+        operation != COPILOT_REQUEST_POLICY_STRIP_ENCRYPTED
         or input_length < 0
         or input_address == 0
         or written_address == 0
         or result_address == 0
-        or ((operation == COPILOT_REQUEST_POLICY_STRIP_ENCRYPTED or operation == COPILOT_REQUEST_POLICY_RESPONSE_ID) and (
-            output_capacity <= 0 or output_address == 0
-        ))
+        or output_capacity <= 0
+        or output_address == 0
     ):
         return COPILOT_REQUEST_POLICY_STATUS_INVALID
     var utf8_view = ProdexRichStringView(UInt(input_address), UInt(input_length))
@@ -7167,16 +6867,6 @@ def prodex_copilot_request_policy_v1(
     var root = copilot_request_root(source)
     if root[0] < 0:
         return COPILOT_REQUEST_POLICY_STATUS_INVALID
-    if operation == COPILOT_REQUEST_POLICY_AGENT_INPUT:
-        result[] = 1 if copilot_request_has_agent(source, root) else 0
-        return 0
-    if operation == COPILOT_REQUEST_POLICY_VISION_INPUT:
-        result[] = 1 if copilot_request_has_vision(source, root) else 0
-        return 0
-    if operation == COPILOT_REQUEST_POLICY_RESPONSE_ID:
-        return copilot_request_write_response_id(
-            source, root, output_address, output_capacity, written, result
-        )
     var output = Pointer[mut=True, UInt8, MutUntrackedOrigin](
         unsafe_from_address=Int(output_address)
     )

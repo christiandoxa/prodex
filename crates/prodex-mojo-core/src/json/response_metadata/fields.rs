@@ -1,42 +1,10 @@
 use crate::MojoError;
 use crate::json_scan::MAX_DEPTH;
+use crate::json_scan::escaped_char;
 use crate::json_scan::raw::{array_entries, last_member, object_members, string_body};
-use crate::json_scan::strict::consume_unicode_unit;
 
 const TURN_STATE_HEADER: &str = "x-codex-turn-state";
 const USAGE_SCAN_LIMIT: usize = 2_048;
-
-fn unicode_escape(tail: &[u8]) -> Option<(char, &[u8])> {
-    let (unit, tail) = consume_unicode_unit(tail)?;
-    let (codepoint, tail) = if (0xd800..=0xdbff).contains(&unit) {
-        let (low, tail) = consume_unicode_unit(tail.strip_prefix(b"\\u")?)?;
-        if !(0xdc00..=0xdfff).contains(&low) {
-            return None;
-        }
-        (
-            0x1_0000 + (u32::from(unit - 0xd800) << 10) + u32::from(low - 0xdc00),
-            tail,
-        )
-    } else {
-        (u32::from(unit), tail)
-    };
-    Some((char::from_u32(codepoint)?, tail))
-}
-
-fn escaped_char(text: &str) -> Option<(char, &str)> {
-    let (&escape, tail) = text.as_bytes().split_first()?;
-    let (ch, tail) = match escape {
-        b'u' => unicode_escape(tail)?,
-        b'b' => ('\x08', tail),
-        b'f' => ('\x0c', tail),
-        b'n' => ('\n', tail),
-        b'r' => ('\r', tail),
-        b't' => ('\t', tail),
-        b'"' | b'\\' | b'/' => (char::from(escape), tail),
-        _ => return None,
-    };
-    Some((ch, &text[text.len() - tail.len()..]))
-}
 
 pub(super) fn nonblank(token: &&str) -> bool {
     let Some(mut text) = string_body(token) else {
@@ -45,10 +13,10 @@ pub(super) fn nonblank(token: &&str) -> bool {
     while let Some(ch) = text.chars().next() {
         let tail = &text[ch.len_utf8()..];
         let (decoded, tail) = if ch == '\\' {
-            let Some(decoded) = escaped_char(tail) else {
+            let Some((decoded, rest)) = escaped_char(tail.as_bytes()) else {
                 return false;
             };
-            decoded
+            (decoded, &tail[tail.len() - rest.len()..])
         } else {
             (ch, tail)
         };

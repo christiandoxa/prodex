@@ -1,5 +1,5 @@
 use crate::MojoError;
-use crate::json_scan::{scan_string, scan_value, skip_whitespace, strict::consume_unicode_unit};
+use crate::json_scan::{escaped_char, scan_string, scan_value, skip_whitespace};
 
 const OBJECT_KEYS: [&str; 6] = [
     r#""text""#,
@@ -37,34 +37,6 @@ fn items(container: &str, depth: usize) -> impl Iterator<Item = (Option<&str>, &
             .map_or("", skip_space);
         Some((key, value))
     })
-}
-
-fn unicode_escape(tail: &[u8]) -> Option<(char, &[u8])> {
-    let (unit, tail) = consume_unicode_unit(tail)?;
-    if !(0xd800..=0xdbff).contains(&unit) {
-        return Some((char::from_u32(u32::from(unit))?, tail));
-    }
-    let (low, tail) = consume_unicode_unit(tail.strip_prefix(b"\\u")?)?;
-    if !(0xdc00..=0xdfff).contains(&low) {
-        return None;
-    }
-    let codepoint = 0x10000 + (u32::from(unit - 0xd800) << 10) + u32::from(low - 0xdc00);
-    Some((char::from_u32(codepoint)?, tail))
-}
-
-fn escaped_char(tail: &[u8]) -> Option<(char, &[u8])> {
-    let (&escape, rest) = tail.split_first()?;
-    let decoded = match escape {
-        b'"' | b'\\' | b'/' => char::from(escape),
-        b'b' => '\x08',
-        b'f' => '\x0c',
-        b'n' => '\n',
-        b'r' => '\r',
-        b't' => '\t',
-        b'u' => return unicode_escape(rest),
-        _ => return None,
-    };
-    Some((decoded, rest))
 }
 
 fn append_string(value: &str, output: &mut String) -> Result<bool, MojoError> {

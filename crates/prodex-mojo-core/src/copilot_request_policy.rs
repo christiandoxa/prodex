@@ -1,10 +1,10 @@
 use crate::MojoError;
 
+mod classification;
+pub use classification::{has_agent_input, has_vision_input, response_id};
+
 const ABI_VERSION: i64 = 1;
 const OP_STRIP_ENCRYPTED: i64 = 1;
-const OP_AGENT_INPUT: i64 = 2;
-const OP_VISION_INPUT: i64 = 3;
-const OP_RESPONSE_ID: i64 = 4;
 
 unsafe extern "C" {
     fn prodex_copilot_request_policy_v1(
@@ -23,25 +23,17 @@ fn signed(value: usize) -> Result<i64, MojoError> {
     i64::try_from(value).map_err(|_| MojoError::InvalidInput)
 }
 
-fn run(body: &[u8], operation: i64) -> Result<(Vec<u8>, bool), MojoError> {
-    let mut output = if matches!(operation, OP_STRIP_ENCRYPTED | OP_RESPONSE_ID) {
-        vec![0_u8; body.len().max(1)]
-    } else {
-        Vec::new()
-    };
+pub fn strip_encrypted_content(body: &[u8]) -> Result<Option<Vec<u8>>, MojoError> {
+    let mut output = vec![0_u8; body.len().max(1)];
     let mut written = 0_i64;
     let mut result = 0_i64;
     let status = unsafe {
         prodex_copilot_request_policy_v1(
             ABI_VERSION,
-            operation,
+            OP_STRIP_ENCRYPTED,
             body.as_ptr() as usize as u64,
             signed(body.len())?,
-            if output.is_empty() {
-                0
-            } else {
-                output.as_mut_ptr() as usize as u64
-            },
+            output.as_mut_ptr() as usize as u64,
             signed(output.len())?,
             (&mut written as *mut i64) as usize as u64,
             (&mut result as *mut i64) as usize as u64,
@@ -62,38 +54,7 @@ fn run(body: &[u8], operation: i64) -> Result<(Vec<u8>, bool), MojoError> {
         return Err(MojoError::InvalidOutput);
     }
     output.truncate(written);
-    Ok((output, result == 1))
-}
-
-pub fn strip_encrypted_content(body: &[u8]) -> Result<Option<Vec<u8>>, MojoError> {
-    let (body, changed) = run(body, OP_STRIP_ENCRYPTED)?;
-    Ok(changed.then_some(body))
-}
-
-pub fn has_agent_input(body: &[u8]) -> Result<bool, MojoError> {
-    let (output, result) = run(body, OP_AGENT_INPUT)?;
-    if !output.is_empty() {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(result)
-}
-
-pub fn has_vision_input(body: &[u8]) -> Result<bool, MojoError> {
-    let (output, result) = run(body, OP_VISION_INPUT)?;
-    if !output.is_empty() {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(result)
-}
-
-pub fn response_id(body: &[u8]) -> Result<Option<String>, MojoError> {
-    let (output, present) = run(body, OP_RESPONSE_ID)?;
-    if !present {
-        return Ok(None);
-    }
-    String::from_utf8(output)
-        .map(Some)
-        .map_err(|_| MojoError::InvalidOutput)
+    Ok((result == 1).then_some(output))
 }
 
 #[cfg(test)]

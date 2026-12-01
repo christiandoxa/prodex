@@ -77,7 +77,6 @@ pub(crate) fn array_spans(
     }))
 }
 
-#[cfg(feature = "mojo-runtime")]
 pub(crate) fn object_members(
     raw: &str,
     depth: usize,
@@ -86,12 +85,10 @@ pub(crate) fn object_members(
         .map(move |spans| spans.map(|(key, member)| (&raw[key], &raw[member]))))
 }
 
-#[cfg(feature = "mojo-runtime")]
 pub(crate) fn array_entries(raw: &str, depth: usize) -> Result<impl Iterator<Item = Result<&str>>> {
     Ok(array_spans(raw.as_bytes(), depth)?.map(move |span| span.map(|span| &raw[span])))
 }
 
-#[cfg(feature = "mojo-runtime")]
 pub(crate) fn string_body(token: &str) -> Option<&str> {
     token.strip_prefix('"')?.strip_suffix('"')
 }

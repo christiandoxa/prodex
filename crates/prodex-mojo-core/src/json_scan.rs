@@ -5,6 +5,18 @@ pub(crate) mod raw;
 #[cfg(feature = "mojo-runtime")]
 pub(crate) mod strict;
 
+mod escapes;
+pub(crate) use escapes::{consume_unicode_unit, escaped_char};
+
+#[cfg(feature = "mojo-provider-constraints")]
+pub(crate) fn root_value_span(raw: &[u8]) -> Option<std::ops::Range<usize>> {
+    let input = skip_whitespace(raw);
+    let tail = scan_value(input, 0)?;
+    skip_whitespace(tail)
+        .is_empty()
+        .then_some(raw.len() - input.len()..raw.len() - tail.len())
+}
+
 pub(crate) const MAX_DEPTH: usize = 256;
 
 fn is_json_whitespace(byte: u8) -> bool {

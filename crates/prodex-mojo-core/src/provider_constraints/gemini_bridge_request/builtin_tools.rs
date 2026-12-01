@@ -2,7 +2,7 @@ use super::GEMINI_BRIDGE_REQUEST_MAX_BYTES;
 use crate::MojoError;
 use crate::json_scan::{
     raw::{array_spans, last_member_span, object_spans},
-    scan_value, skip_whitespace,
+    root_value_span,
 };
 
 fn builtin_tool(tool: &[u8]) -> Result<bool, MojoError> {
@@ -52,12 +52,7 @@ pub fn gemini_builtin_tool_positions(
     if request.len() > GEMINI_BRIDGE_REQUEST_MAX_BYTES {
         return Err(MojoError::InvalidInput);
     }
-    let request = skip_whitespace(request);
-    let tail = scan_value(request, 0).ok_or(MojoError::InvalidInput)?;
-    if !skip_whitespace(tail).is_empty() {
-        return Err(MojoError::InvalidInput);
-    }
-    let root = &request[..request.len() - tail.len()];
+    let root = &request[root_value_span(request).ok_or(MojoError::InvalidInput)?];
     let tools = &root[last_member_span(root, b"tools").ok_or(MojoError::InvalidInput)?];
     let mut count = 0;
     let mut positions = Vec::new();
