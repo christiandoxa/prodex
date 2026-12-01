@@ -180,6 +180,20 @@ fn smart_context_regression_fallback_exact_on_quality_risk() {
         runtime_smart_context_fallback_exact_reason(&regression, critical, &stats),
         Some("critical_signal_loss")
     );
+
+    let rehydration = RuntimeSmartContextTransformStats {
+        rehydrated_refs: 1,
+        ..RuntimeSmartContextTransformStats::default()
+    };
+    assert_eq!(
+        runtime_smart_context_fallback_exact_reason(&regression, critical, &rehydration),
+        Some("critical_signal_loss")
+    );
+    let unchanged = runtime_smart_context_critical_signal_self_check(before, before);
+    assert_eq!(
+        runtime_smart_context_fallback_exact_reason(&regression, unchanged, &rehydration),
+        None
+    );
 }
 
 #[test]

@@ -50,60 +50,58 @@ pub struct SmartContextRegressionSelfCheck {
 pub fn smart_context_regression_self_check(
     input: SmartContextRegressionSelfCheckInput,
 ) -> SmartContextRegressionSelfCheck {
+    let mut reasons = Vec::new();
     let payload_changed = input.before_hash != input.after_hash;
-    let missing_rehydrate_refs = input
+    let gross_saved_tokens = input.before_tokens.saturating_sub(input.after_tokens);
+    let overhead_tokens = input
+        .future_retrieval_overhead_tokens
+        .saturating_add(input.injected_protocol_overhead_tokens)
+        .saturating_add(input.expected_recovery_overhead_tokens);
+    let net_saved_tokens = gross_saved_tokens.saturating_sub(overhead_tokens);
+    let required_saved_tokens =
+        128.max(input.before_tokens.saturating_mul(3).saturating_add(99) / 100);
+
+    if input.exactness_guard.decision == SmartContextExactnessDecision::RequireExact
+        && payload_changed
+    {
+        reasons.push(SmartContextRegressionSelfCheckReason::ExactnessRequiredButPayloadChanged);
+    }
+    if payload_changed && input.token_count_source != SmartContextTokenCountSource::TokenizerCounted
+    {
+        reasons.push(SmartContextRegressionSelfCheckReason::TokenizerEstimateNotEligible);
+    }
+    if payload_changed && input.after_tokens >= input.before_tokens {
+        reasons.push(SmartContextRegressionSelfCheckReason::TokenBudgetDidNotImprove);
+    } else if payload_changed && net_saved_tokens < required_saved_tokens {
+        reasons.push(SmartContextRegressionSelfCheckReason::TokenSavingsBelowSafetyMargin);
+    }
+    if input.after_critical_signal_count < input.before_critical_signal_count {
+        reasons.push(SmartContextRegressionSelfCheckReason::CriticalSignalDropped);
+    }
+    if input
         .missing_rehydrate_refs
         .iter()
-        .any(|value| non_empty(value));
-    let plan = prodex_mojo_core::runtime::smart_context_regression_plan(
-        prodex_mojo_core::runtime::SmartContextRegressionPlanInput {
-            exactness_required: input.exactness_guard.decision
-                == SmartContextExactnessDecision::RequireExact,
-            payload_changed,
-            before_tokens: input.before_tokens,
-            after_tokens: input.after_tokens,
-            tokenizer_counted: input.token_count_source
-                == SmartContextTokenCountSource::TokenizerCounted,
-            future_retrieval_overhead_tokens: input.future_retrieval_overhead_tokens,
-            injected_protocol_overhead_tokens: input.injected_protocol_overhead_tokens,
-            expected_recovery_overhead_tokens: input.expected_recovery_overhead_tokens,
-            before_critical_signal_count: input.before_critical_signal_count as u64,
-            after_critical_signal_count: input.after_critical_signal_count as u64,
-            missing_rehydrate_refs,
-            unresolved_refs_segment_local: input.unresolved_rehydrate_refs_are_segment_local,
-        },
-    )
-    .expect("Mojo Smart Context regression plan returned invalid output");
+        .any(|value| non_empty(value))
+        && !input.unresolved_rehydrate_refs_are_segment_local
+    {
+        reasons.push(SmartContextRegressionSelfCheckReason::MissingRehydrateRefs);
+    }
+    if input.before_tokens > 0 && input.after_tokens == 0 {
+        reasons.push(SmartContextRegressionSelfCheckReason::EmptyAfterPayload);
+    }
+
     SmartContextRegressionSelfCheck {
-        decision: if plan.fallback_exact {
-            SmartContextRegressionSelfCheckDecision::FallbackExact
-        } else {
+        decision: if reasons.is_empty() {
             SmartContextRegressionSelfCheckDecision::Pass
+        } else {
+            SmartContextRegressionSelfCheckDecision::FallbackExact
         },
-        reasons: smart_context_regression_reasons_from_bits(plan.reason_bits),
-        saved_tokens: plan.saved_tokens,
+        reasons,
+        saved_tokens: net_saved_tokens,
         before_tokens: input.before_tokens,
         after_tokens: input.after_tokens,
         token_count_source: input.token_count_source,
         before_hash: input.before_hash,
         after_hash: input.after_hash,
     }
-}
-
-fn smart_context_regression_reasons_from_bits(
-    bits: u64,
-) -> Vec<SmartContextRegressionSelfCheckReason> {
-    [
-        SmartContextRegressionSelfCheckReason::ExactnessRequiredButPayloadChanged,
-        SmartContextRegressionSelfCheckReason::TokenizerEstimateNotEligible,
-        SmartContextRegressionSelfCheckReason::TokenBudgetDidNotImprove,
-        SmartContextRegressionSelfCheckReason::TokenSavingsBelowSafetyMargin,
-        SmartContextRegressionSelfCheckReason::CriticalSignalDropped,
-        SmartContextRegressionSelfCheckReason::MissingRehydrateRefs,
-        SmartContextRegressionSelfCheckReason::EmptyAfterPayload,
-    ]
-    .into_iter()
-    .enumerate()
-    .filter_map(|(index, reason)| (bits & (1 << index) != 0).then_some(reason))
-    .collect()
 }
