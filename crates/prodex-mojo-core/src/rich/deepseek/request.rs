@@ -195,13 +195,16 @@ pub(super) fn write_chat_role(
     output: &mut JsonOutput,
     input: DeepSeekKernelInput<'_>,
 ) -> Result<(), MojoError> {
-    let role = match input.role.ok_or(MojoError::InvalidInput)? {
+    output.quoted(chat_role(input.role.ok_or(MojoError::InvalidInput)?))
+}
+
+pub(super) fn chat_role(role: &str) -> &'static str {
+    match role {
         "assistant" => "assistant",
         "system" | "developer" => "system",
         "tool" => "tool",
         _ => "user",
-    };
-    output.quoted(role)
+    }
 }
 
 #[cfg(test)]

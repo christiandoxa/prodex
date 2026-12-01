@@ -311,6 +311,7 @@ fn validate_native_view_limits(mut input: DeepSeekKernelInput<'_>) -> Result<(),
         DeepSeekKernelOperation::ResponseToolCallItem => input.arguments = None,
         DeepSeekKernelOperation::ResponseMetadata => input.response = None,
         DeepSeekKernelOperation::ResponsesHistoryCallId => input.input = None,
+        DeepSeekKernelOperation::ResponsesHistorySummary => input.call_id = None,
         DeepSeekKernelOperation::ResponsesHistoryContainsCallId => {
             input.messages = None;
             input.call_id = None;
@@ -468,6 +469,7 @@ pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoEr
         ResponsesHistoryCallId => Some(history::write_history_call_id),
         ResponsesHistoryContainsCallId => Some(history::write_history_contains_call_id),
         StandaloneContextOutput => Some(history::write_standalone_context),
+        ResponsesHistorySummary => Some(history::write_history_summary),
         ResponseMetadata => Some(response::write_response_metadata),
         ResponseUsage => Some(response::write_response_usage),
         _ => None,

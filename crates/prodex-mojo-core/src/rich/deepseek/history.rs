@@ -8,7 +8,7 @@ use crate::{
     },
 };
 
-use super::DeepSeekKernelInput;
+use super::{DeepSeekKernelInput, request::chat_role};
 
 fn nonblank_string(token: &str) -> bool {
     let Some(mut bytes) = string_body(token).map(str::as_bytes) else {
@@ -152,6 +152,76 @@ pub(super) fn write_standalone_context(
     output.append(if is_context { b"true" } else { b"false" })
 }
 
+fn write_string_array(output: &mut JsonOutput, tokens: &[&str]) -> Result<(), MojoError> {
+    output.append(b"[")?;
+    let start = output.position();
+    for token in tokens {
+        output.separator(start)?;
+        output.append(token.as_bytes())?;
+    }
+    output.append(b"]")
+}
+
+pub(super) fn write_history_summary(
+    output: &mut JsonOutput,
+    input: DeepSeekKernelInput<'_>,
+) -> Result<(), MojoError> {
+    let source = input.messages.ok_or(MojoError::InvalidInput)?;
+    let span = root_value_span(source.as_bytes()).ok_or(MojoError::InvalidInput)?;
+    if span.end != source.len() {
+        return Err(MojoError::InvalidInput);
+    }
+
+    let mut tool_call_ids = Vec::new();
+    let mut tool_output_call_ids = Vec::new();
+    let mut signatures = Vec::new();
+    let mut system_messages = Vec::new();
+    for message in array_entries(&source[span], 0)? {
+        let [calls, role, output_id, content] =
+            last_members(message?, ["tool_calls", "role", "tool_call_id", "content"]);
+        if let Some(calls) = calls.filter(|calls| calls.starts_with('[')) {
+            for call in array_entries(calls, 0)? {
+                if let Some(id) = last_member(call?, "id").filter(|id| nonblank_string(id)) {
+                    tool_call_ids.push(id);
+                }
+            }
+        }
+
+        let Some(role) = role.and_then(string_body) else {
+            continue;
+        };
+        if role == "tool"
+            && let Some(id) = output_id.filter(|id| nonblank_string(id))
+        {
+            tool_output_call_ids.push(id);
+        }
+        if let Some(content) = content.filter(|content| nonblank_string(content)) {
+            signatures.push((chat_role(role), content));
+            if role == "system" {
+                system_messages.push(content);
+            }
+        }
+    }
+
+    output.append(br#"{"tool_call_ids":"#)?;
+    write_string_array(output, &tool_call_ids)?;
+    output.append(br#","tool_output_call_ids":"#)?;
+    write_string_array(output, &tool_output_call_ids)?;
+    output.append(br#","signatures":["#)?;
+    let start = output.position();
+    for (role, content) in signatures {
+        output.separator(start)?;
+        output.append(br#"{"role":"#)?;
+        output.quoted(role)?;
+        output.append(br#","content":"#)?;
+        output.append(content.as_bytes())?;
+        output.append(b"}")?;
+    }
+    output.append(br#"],"system_messages":"#)?;
+    write_string_array(output, &system_messages)?;
+    output.append(b"}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{DeepSeekKernelOperation, deepseek_kernel};
@@ -185,5 +255,53 @@ mod tests {
             {"type":"function_call_output","call_id":"later"}]"#,
         );
         assert_eq!(deepseek_kernel(input).unwrap(), b"null");
+    }
+
+    #[test]
+    fn history_summary_preserves_order_duplicate_ids_and_exact_system_roles() {
+        let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::ResponsesHistorySummary);
+        input.messages = Some(
+            r#" [
+            {"role":"assistant","tool_calls":[{"id":"first"},{"id":"\u3000"},{"id":"first"}]},
+            {"role":"developer","content":"dev"},
+            {"role":"tool","tool_call_id":"output","content":"done"},
+            {"role":"system","content":"\u0041"},
+            {"role":"sy\u0073tem","content":"unknown role"}
+        ]"#,
+        );
+        assert_eq!(
+            deepseek_kernel(input).unwrap(),
+            br#"{"tool_call_ids":["first","first"],"tool_output_call_ids":["output"],"signatures":[{"role":"system","content":"dev"},{"role":"tool","content":"done"},{"role":"system","content":"\u0041"},{"role":"user","content":"unknown role"}],"system_messages":["\u0041"]}"#,
+        );
+
+        input.messages = Some("[] ");
+        assert_eq!(deepseek_kernel(input), Err(MojoError::InvalidInput));
+    }
+
+    #[test]
+    fn history_summary_keeps_distinct_aggregate_and_per_view_limits() {
+        let padding = "x".repeat(super::super::DEEPSEEK_KERNEL_MAX_BYTES + 1);
+        let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::ResponsesHistorySummary);
+        input.messages = Some("[]");
+        input.call_id = Some(&padding);
+        assert_eq!(
+            deepseek_kernel(input).unwrap(),
+            br#"{"tool_call_ids":[],"tool_output_call_ids":[],"signatures":[],"system_messages":[]}"#,
+        );
+
+        input.call_id = None;
+        input.messages = Some(&padding);
+        assert_eq!(
+            deepseek_kernel(input),
+            Err(MojoError::Structured(crate::MojoIssue {
+                domain: 8,
+                kind: 1,
+                field: 0,
+                object_index: -1,
+                byte_offset: 0,
+                byte_length: 1,
+                expected: 0,
+            })),
+        );
     }
 }
