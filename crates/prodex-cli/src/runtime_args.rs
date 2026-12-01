@@ -171,34 +171,10 @@ impl SuperExternalProvider {
             .expect("external provider runtime metadata should exist")
     }
 
-    fn codex_provider_name(self) -> &'static str {
-        self.metadata().codex_provider_name
-    }
-
-    fn default_model(self) -> &'static str {
-        self.metadata().default_model
-    }
-
     pub fn default_base_url(self) -> &'static str {
         self.metadata()
             .default_base_url
             .expect("external provider default base URL should exist")
-    }
-
-    fn default_context_window(self) -> usize {
-        self.metadata().default_context_window
-    }
-
-    fn default_auto_compact_token_limit(self) -> usize {
-        self.metadata().default_auto_compact_token_limit
-    }
-
-    fn web_search_mode(self) -> &'static str {
-        self.metadata().web_search_mode
-    }
-
-    fn image_generation_enabled(self) -> bool {
-        self.metadata().image_generation_enabled
     }
 }
 
@@ -273,30 +249,30 @@ pub fn super_external_provider_codex_args(
     context_window: Option<usize>,
     auto_compact_token_limit: Option<usize>,
 ) -> Vec<OsString> {
-    let provider_id = provider.model_provider_id();
+    let metadata = provider.metadata();
     let base_url = super_external_provider_base_url(base_url);
     let model = model
         .filter(|model| !model.trim().is_empty())
-        .unwrap_or_else(|| provider.default_model());
+        .unwrap_or(metadata.default_model);
     let (context_window, auto_compact_token_limit) =
         crate::super_provider_limits::provider_token_limits(
             model,
             provider == SuperExternalProvider::Copilot,
-            provider.default_context_window(),
-            provider.default_auto_compact_token_limit(),
+            metadata.default_context_window,
+            metadata.default_auto_compact_token_limit,
             context_window,
             auto_compact_token_limit,
         );
     super_provider_config_codex_args(
         prodex_mojo_core::super_provider_config::ProviderConfigInput {
-            provider_id,
-            provider_name: provider.codex_provider_name(),
+            provider_id: metadata.model_provider_id,
+            provider_name: metadata.codex_provider_name,
             base_url: &base_url,
             model,
-            web_search: provider.web_search_mode(),
+            web_search: metadata.web_search_mode,
             context_window,
             auto_compact_token_limit,
-            image_generation: provider.image_generation_enabled(),
+            image_generation: metadata.image_generation_enabled,
         },
     )
 }
