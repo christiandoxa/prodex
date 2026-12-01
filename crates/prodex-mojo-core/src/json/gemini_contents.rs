@@ -1,8 +1,18 @@
-//! Gemini content normalization through the shared measured JSON ABI.
-use super::{JsonNode, transform_json_with_scratch};
+//! Gemini conversation normalization over a borrowed JSON tree.
+
+use std::fmt::{self, Write};
+
+use super::tree::{JsonOutput, JsonTree};
+use super::{JsonKind, JsonNode};
 use crate::MojoError;
 
-/// A semantic pass over Gemini contents; Serde retains wire ownership.
+mod coalesce;
+mod tool_results;
+
+use coalesce::RoleShape;
+use tool_results::Repair;
+
+/// A semantic pass over Gemini contents; the caller retains wire ownership.
 #[derive(Clone, Copy, Debug)]
 #[repr(i64)]
 pub enum GeminiContentOperation {
@@ -13,22 +23,35 @@ pub enum GeminiContentOperation {
     OrderResponses = 4,
 }
 
-unsafe extern "C" {
-    fn prodex_mojo_gemini_content_hardening_v1(
-        abi: i64,
-        operation: i64,
-        flag: i64,
-        nodes: u64,
-        count: i64,
-        raw: u64,
-        raw_length: i64,
-        scratch: u64,
-        scratch_count: i64,
-        measuring: i64,
-        output: u64,
-        capacity: i64,
-        metadata: u64,
-    ) -> i64;
+fn string_field<'a>(tree: &JsonTree<'a>, content: usize, key: &str) -> Option<&'a str> {
+    let node = &tree.nodes[tree.field(content, &[key])?];
+    matches!(node.kind, JsonKind::String).then_some(node.text)
+}
+
+fn role<'a>(tree: &JsonTree<'a>, content: usize) -> Option<&'a str> {
+    string_field(tree, content, "role")
+}
+
+fn parts(tree: &JsonTree<'_>, content: usize) -> Option<usize> {
+    tree.field(content, &["parts"])
+        .filter(|&index| matches!(tree.nodes[index].kind, JsonKind::Array))
+}
+
+fn write_field_prefix(output: &mut JsonOutput, key: &str) -> fmt::Result {
+    output.quoted(key)?;
+    output.write_char(':')
+}
+
+fn write_element(output: &mut JsonOutput, emitted: &mut bool, raw: &str) -> fmt::Result {
+    separate(output, emitted)?;
+    output.write_str(raw)
+}
+
+fn separate(output: &mut JsonOutput, emitted: &mut bool) -> fmt::Result {
+    if std::mem::replace(emitted, true) {
+        output.write_char(',')?;
+    }
+    Ok(())
 }
 
 pub fn gemini_content_hardening(
@@ -36,29 +59,37 @@ pub fn gemini_content_hardening(
     raw: &str,
     operation: GeminiContentOperation,
 ) -> Result<Vec<u8>, MojoError> {
-    transform_json_with_scratch(
-        nodes,
-        raw,
-        operation as i64,
-        false,
-        prodex_mojo_gemini_content_hardening_v1,
-        if matches!(operation, GeminiContentOperation::OrderResponses) {
-            4
-        } else {
-            1
-        },
-    )?
-    .ok_or(MojoError::InvalidOutput)
+    use GeminiContentOperation as Operation;
+
+    let tree = JsonTree::new(nodes, raw)?;
+    if !matches!(nodes[0].kind, JsonKind::Array) {
+        return Err(MojoError::InvalidInput);
+    }
+    let mut output = JsonOutput::default();
+    match operation {
+        Operation::Coalesce => coalesce::write(&tree, &mut output, RoleShape::Preserve),
+        Operation::PairMissingResults => {
+            tool_results::repair(&tree, &mut output, Repair::MissingResults)
+        }
+        Operation::RepairOrphanResponses => {
+            tool_results::repair(&tree, &mut output, Repair::OrphanResponses)
+        }
+        Operation::EnforceRoleShape => {
+            coalesce::write(&tree, &mut output, RoleShape::ApplyBoundaries)
+        }
+        Operation::OrderResponses => tool_results::order_responses(&tree, &mut output),
+    }
+    .map_err(|_| MojoError::Capacity)?;
+    Ok(output.into_bytes())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::json::JsonKind;
 
     #[test]
-    fn gemini_content_abi_empty_and_invalid_tree() {
-        let mut root = JsonNode {
+    fn gemini_contents_validate_root_and_links_for_every_operation() {
+        let root = JsonNode {
             kind: JsonKind::Array,
             first_child: None,
             next_sibling: None,
@@ -67,6 +98,14 @@ mod tests {
             text: "",
             raw_start: 0,
             raw_length: 2,
+        };
+        let bad_link = JsonNode {
+            first_child: Some(0),
+            ..root
+        };
+        let non_array = JsonNode {
+            kind: JsonKind::Object,
+            ..root
         };
         for operation in [
             GeminiContentOperation::Coalesce,
@@ -79,57 +118,12 @@ mod tests {
                 gemini_content_hardening(&[root], "[]", operation).unwrap(),
                 b"[]"
             );
+            for invalid in [bad_link, non_array] {
+                assert_eq!(
+                    gemini_content_hardening(&[invalid], "[]", operation),
+                    Err(MojoError::InvalidInput)
+                );
+            }
         }
-        root.first_child = Some(0);
-        assert_eq!(
-            gemini_content_hardening(&[root], "[]", GeminiContentOperation::Coalesce),
-            Err(MojoError::InvalidInput)
-        );
-    }
-
-    #[test]
-    fn gemini_order_abi_validates_scratch_and_output_capacity() {
-        let root = JsonNode {
-            kind: JsonKind::Array,
-            first_child: None,
-            next_sibling: None,
-            parent: None,
-            key: "",
-            text: "",
-            raw_start: 0,
-            raw_length: 2,
-        };
-        let input = crate::json::ffi_nodes(&[root], "[]").unwrap();
-        let mut scratch = [0_u64; 8];
-        let mut output = [99_u8; 2];
-        let mut metadata = [77_i64; 2];
-        let mut call = |scratch_count, capacity| unsafe {
-            prodex_mojo_gemini_content_hardening_v1(
-                1,
-                4,
-                0,
-                input.as_ptr() as u64,
-                1,
-                b"[]".as_ptr() as u64,
-                2,
-                scratch.as_mut_ptr() as u64,
-                scratch_count,
-                0,
-                output.as_mut_ptr() as u64,
-                capacity,
-                metadata.as_mut_ptr() as u64,
-            )
-        };
-        assert_eq!(call(3, 2), 1);
-        assert_eq!(call(4, 1), 3);
-        assert_eq!(metadata, [77; 2], "invalid output is never published");
-    }
-
-    #[test]
-    fn gemini_content_abi_rejects_bad_version_without_output_access() {
-        let status = unsafe {
-            prodex_mojo_gemini_content_hardening_v1(2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0)
-        };
-        assert_eq!(status, 4);
     }
 }

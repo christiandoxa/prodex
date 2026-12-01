@@ -1,3 +1,5 @@
+pub use crate::gemini_tool_response_order::gemini_tool_response_part_order;
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 struct GeminiStringView {
@@ -22,13 +24,6 @@ struct GeminiToolCallIndexBindingAbi {
     index: u64,
 }
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-struct GeminiToolResponseOrderRecordAbi {
-    response_present: i64,
-    id: GeminiStringView,
-}
-
 const _: () = {
     assert!(std::mem::size_of::<GeminiStringView>() == 16);
     assert!(std::mem::align_of::<GeminiStringView>() == 8);
@@ -37,12 +32,9 @@ const _: () = {
     assert!(std::mem::size_of::<GeminiToolCallIndexRecordAbi>() == 48);
     assert!(std::mem::offset_of!(GeminiToolCallIndexRecordAbi, name) == 32);
     assert!(std::mem::size_of::<GeminiToolCallIndexBindingAbi>() == 24);
-    assert!(std::mem::size_of::<GeminiToolResponseOrderRecordAbi>() == 24);
-    assert!(std::mem::offset_of!(GeminiToolResponseOrderRecordAbi, id) == 8);
 };
 
 const GEMINI_TOOL_CALL_INDEX_ABI_VERSION: i64 = 1;
-const GEMINI_TOOL_RESPONSE_ORDER_ABI_VERSION: i64 = 1;
 
 /// Existing Gemini SSE tool-call state projected into the index-selection ABI.
 #[derive(Debug, Clone, Copy)]
@@ -72,15 +64,6 @@ unsafe extern "C" {
         bindings: *const GeminiToolCallIndexBindingAbi,
         binding_count: i64,
         output_index: *mut u64,
-    ) -> i64;
-    fn prodex_provider_constraints_gemini_tool_response_order_v1(
-        abi_version: i64,
-        call_ids: *const GeminiStringView,
-        call_count: i64,
-        parts: *const GeminiToolResponseOrderRecordAbi,
-        part_count: i64,
-        output_order: *mut u64,
-        output_ranks: *mut u64,
     ) -> i64;
 }
 
@@ -152,65 +135,6 @@ pub fn gemini_tool_call_index(
     }
 }
 
-/// Returns a stable permutation for Gemini function-response parts.
-///
-/// `None` marks a non-response part. `Some("")` represents a response with no
-/// string ID, matching the request-history compatibility behavior.
-pub fn gemini_tool_response_part_order(
-    call_ids: &[&str],
-    response_ids: &[Option<&str>],
-) -> Result<Vec<usize>, crate::MojoError> {
-    let call_ids = call_ids
-        .iter()
-        .map(|id| string_view(id))
-        .collect::<Vec<_>>();
-    let parts = response_ids
-        .iter()
-        .map(|id| GeminiToolResponseOrderRecordAbi {
-            response_present: i64::from(id.is_some()),
-            id: id
-                .map(string_view)
-                .unwrap_or(GeminiStringView { ptr: 0, len: 0 }),
-        })
-        .collect::<Vec<_>>();
-    let part_count = i64::try_from(parts.len()).map_err(|_| crate::MojoError::InvalidInput)?;
-    let mut output_order = vec![0_u64; parts.len()];
-    let mut output_ranks = vec![0_u64; parts.len()];
-    let status = unsafe {
-        prodex_provider_constraints_gemini_tool_response_order_v1(
-            GEMINI_TOOL_RESPONSE_ORDER_ABI_VERSION,
-            call_ids.as_ptr(),
-            i64::try_from(call_ids.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            parts.as_ptr(),
-            part_count,
-            output_order.as_mut_ptr(),
-            output_ranks.as_mut_ptr(),
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(crate::MojoError::AbiMismatch),
-        2 => return Err(crate::MojoError::InvalidInput),
-        _ => return Err(crate::MojoError::InvalidOutput),
-    }
-
-    let mut seen = vec![false; parts.len()];
-    output_order
-        .into_iter()
-        .map(|index| {
-            let index = usize::try_from(index).map_err(|_| crate::MojoError::InvalidOutput)?;
-            let Some(seen) = seen.get_mut(index) else {
-                return Err(crate::MojoError::InvalidOutput);
-            };
-            if *seen {
-                return Err(crate::MojoError::InvalidOutput);
-            }
-            *seen = true;
-            Ok(index)
-        })
-        .collect()
-}
-
 /// Return unfinished tool-call positions in their original order.
 pub fn gemini_sse_pending_tool_positions(done: &[bool]) -> Result<Vec<usize>, crate::MojoError> {
     Ok(done
@@ -240,7 +164,7 @@ mod tests {
     }
 
     #[test]
-    fn real_mojo_orders_duplicate_and_unmatched_ids_stably() {
+    fn tool_response_order_preserves_duplicate_and_unmatched_ids() {
         assert_eq!(
             gemini_tool_response_part_order(
                 &["call-a", "call-b", "call-a"],
