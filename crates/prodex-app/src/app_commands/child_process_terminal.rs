@@ -115,8 +115,11 @@ mod tests {
         // Exercise the complete handoff, not only the append-only formatter.
         reset_child_terminal_protocols(&mut output).unwrap();
         reset_child_terminal_protocols(&mut output).unwrap();
-        let footer = prodex_mojo_core::launch::saved_session_guidance(Some(id)).unwrap();
-        output.extend_from_slice(footer.as_bytes());
+        super::super::saved_session::write_saved_session_guidance(
+            &mut output,
+            Some(id.parse().unwrap()),
+        )
+        .unwrap();
         assert_eq!(&output[..native.len()], native.as_bytes());
         let appended = std::str::from_utf8(&output[native.len()..]).unwrap();
         assert!(appended.contains(&format!("Session ID: {id}\r\n")));

@@ -48,15 +48,27 @@ fn resumable_root_id(home: &std::path::Path, id: Uuid) -> Option<Uuid> {
     }
 }
 
-fn write_saved_session_guidance(
+pub(super) fn write_saved_session_guidance(
     writer: &mut impl Write,
     session_id: Option<Uuid>,
 ) -> io::Result<()> {
-    let canonical = session_id.map(|id| id.to_string());
-    let text = prodex_mojo_core::launch::saved_session_guidance(canonical.as_deref()).map_err(
-        |error| io::Error::other(format!("Mojo saved-session guidance failed: {error:?}")),
+    writer.write_all(b"\r\nProdex saved session\r\n")?;
+    if let Some(id) = session_id {
+        write!(writer, "Session ID: {id}\r\nResume: prodex s {id}\r\n")?;
+    } else {
+        writer.write_all(
+            b"Session ID was not reported by this launch.\r\nResume: prodex s resume\r\n",
+        )?;
+    }
+    writer.write_all(
+        concat!(
+            "The temporary app-server has stopped; its socket is closed.\r\n",
+            "Saved conversation and attachments remain available.\r\n",
+            "Do not reuse the temporary codex --remote socket.\r\n",
+            "Paused goals stay paused until /goal resume.\r\n",
+        )
+        .as_bytes(),
     )?;
-    writer.write_all(text.as_bytes())?;
     writer.flush()
 }
 

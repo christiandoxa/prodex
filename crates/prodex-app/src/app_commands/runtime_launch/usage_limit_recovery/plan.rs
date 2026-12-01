@@ -2,9 +2,6 @@ use super::{GoalUsageLimitMonitor, RuntimeWorkflowEvidence};
 use crate::AppState;
 use crate::app_state::{AppStateIoExt, ProfileProviderExt};
 use anyhow::Result;
-use prodex_mojo_core::launch::{
-    UsageLimitRecoveryCandidateInput, UsageLimitRecoverySelection, usage_limit_recovery_candidate,
-};
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +53,9 @@ pub(crate) fn next_runtime_usage_limit_plan(
             options.requested_model,
         )
     };
+    if candidates.len() > 256 {
+        return None;
+    }
     let eligible = |candidate: &str| {
         state.profiles.get(candidate).is_some_and(|profile| {
             profile.provider.supports_codex_runtime()
@@ -65,14 +65,15 @@ pub(crate) fn next_runtime_usage_limit_plan(
                     .quota_compatible
         })
     };
-    let candidate_eligible = candidates
-        .iter()
-        .map(|candidate| eligible(candidate))
-        .collect::<Vec<_>>();
-    let candidate_attempted = candidates
-        .iter()
-        .map(|candidate| options.attempted_profiles.contains(candidate))
-        .collect::<Vec<_>>();
+    let mut selected = None;
+    for candidate in candidates {
+        if eligible(&candidate)
+            && selected.is_none()
+            && !options.attempted_profiles.contains(&candidate)
+        {
+            selected = Some(candidate);
+        }
+    }
     let failed_profile_eligible = eligible(&failed_profile);
     let failed_profile_attempted = options.attempted_profiles.contains(&failed_profile);
     let failed_profile_ready = options.skip_quota_check
@@ -87,21 +88,13 @@ pub(crate) fn next_runtime_usage_limit_plan(
                 options.requested_model,
             )
             .is_empty());
-    let selection = usage_limit_recovery_candidate(UsageLimitRecoveryCandidateInput {
-        allow_failed_profile: options.allow_failed_profile,
-        skip_quota_check: options.skip_quota_check,
-        failed_profile_eligible,
-        failed_profile_attempted,
-        failed_profile_ready,
-        candidate_eligible: &candidate_eligible,
-        candidate_attempted: &candidate_attempted,
-    })
-    .expect("Mojo usage-limit recovery candidate policy failed");
-    let profile_name = match selection {
-        UsageLimitRecoverySelection::None => return None,
-        UsageLimitRecoverySelection::Candidate(index) => candidates.get(index)?.clone(),
-        UsageLimitRecoverySelection::FailedProfile => failed_profile.clone(),
-    };
+    let profile_name = selected.or_else(|| {
+        (options.allow_failed_profile
+            && failed_profile_eligible
+            && !failed_profile_attempted
+            && failed_profile_ready)
+            .then(|| failed_profile.clone())
+    })?;
     Some(GoalResumeRelaunchPlan {
         session_id: session_id.to_string(),
         failed_profile_name: failed_profile,

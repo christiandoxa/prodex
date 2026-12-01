@@ -33,16 +33,6 @@ pub use recovery::{
     runtime_exit_status_cancelled, session_marker_should_update,
 };
 
-#[path = "launch/usage_limit.rs"]
-mod usage_limit;
-pub use usage_limit::{
-    UsageLimitRecoveryCandidateInput, UsageLimitRecoverySelection, usage_limit_recovery_candidate,
-};
-
-#[path = "launch/saved_session.rs"]
-mod saved_session;
-pub use saved_session::saved_session_guidance;
-
 use crate::MojoError;
 
 const ABI_VERSION: i64 = 1;
