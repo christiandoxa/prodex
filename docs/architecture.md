@@ -136,6 +136,9 @@ Persistence rules:
 
 - Cross-process saves must remain merge-safe for active profile, last-run timestamps, response bindings, and session bindings.
 - Runtime state saves must not block request/stream commit paths.
+- Graceful proxy shutdown closes save admission and advances the proxy's queued state and continuation
+  journal writes. The proxy waits up to 500 ms for accepted saves. A save still in flight can retain the
+  runtime owner lock until it finishes or the process exits.
 - Add merge/persistence regression tests when changing state shape or save behavior.
 
 ## Quota, Doctor, Observability
