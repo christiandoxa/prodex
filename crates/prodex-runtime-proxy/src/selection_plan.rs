@@ -158,67 +158,61 @@ impl RuntimeOptimisticCurrentCandidateSkip {
     }
 
     pub fn include_quota_fields(self) -> bool {
-        prodex_mojo_core::runtime::optimistic_candidate_reason_include_quota(self.reason as u8)
-            .expect("Mojo optimistic candidate quota-field policy returned invalid output")
+        self.reason != RuntimeRouteDecisionReasonKind::AuthNotQuotaCompatible
     }
 }
 
 pub fn runtime_optimistic_current_candidate_decision(
     input: RuntimeOptimisticCurrentCandidateInput<'_>,
 ) -> RuntimeOptimisticCurrentCandidateDecision {
-    runtime_optimistic_current_candidate_decision_checked(input)
-        .expect("Mojo optimistic candidate decision returned an invalid tag")
-}
+    use RuntimeRouteDecisionReasonKind as Reason;
 
-pub fn runtime_optimistic_current_candidate_decision_checked(
-    input: RuntimeOptimisticCurrentCandidateInput<'_>,
-) -> Result<RuntimeOptimisticCurrentCandidateDecision, prodex_mojo_core::MojoError> {
-    optimistic_current_candidate_decision_mojo(input)
-}
-
-fn optimistic_current_candidate_decision_mojo(
-    input: RuntimeOptimisticCurrentCandidateInput<'_>,
-) -> Result<RuntimeOptimisticCurrentCandidateDecision, prodex_mojo_core::MojoError> {
-    let prompt_cache_present = prompt_cache_key_present(input.prompt_cache_key);
-    let prompt_cache_owner_matches = input
-        .prompt_cache_owner_profile
-        .map(str::trim)
-        .filter(|owner| !owner.is_empty())
-        == Some(input.current_profile);
-    let quota_source = input.quota_source.map(|source| source as i64);
-    let result = prodex_mojo_core::runtime::optimistic_current_candidate_decision(
-        prodex_mojo_core::runtime::OptimisticCandidateInput {
-            route_kind: input.route_kind as i64,
-            auth_failure_active: input.auth_failure_active,
-            in_selection_backoff: input.in_selection_backoff,
-            circuit_open: input.circuit_open,
-            health_score: input.health_score,
-            performance_score: input.performance_score,
-            current_profile_quota_compatible: input.current_profile_quota_compatible,
-            has_alternative_quota_compatible_profile: input
-                .has_alternative_quota_compatible_profile,
-            quota_band: match input.quota_summary.route_band {
-                RuntimeSelectionQuotaPressureBand::Healthy => 0,
-                RuntimeSelectionQuotaPressureBand::Thin => 1,
-                RuntimeSelectionQuotaPressureBand::Critical => 2,
-                RuntimeSelectionQuotaPressureBand::Exhausted => 3,
-                RuntimeSelectionQuotaPressureBand::Unknown => 4,
-            },
-            quota_source,
-            inflight_count: input.inflight_count,
-            inflight_soft_limit: input.inflight_soft_limit,
-            prompt_cache_present,
-            prompt_cache_owner_matches,
-        },
-    )?;
-    if result.keep {
-        return Ok(RuntimeOptimisticCurrentCandidateDecision::Keep);
-    }
-    let reason = result
-        .reason_kind
-        .and_then(runtime_route_reason_kind_from_tag)
-        .ok_or(prodex_mojo_core::MojoError::InvalidOutput)?;
-    Ok(optimistic_skip(reason))
+    let prefers_live_quota_and_cache = matches!(
+        input.route_kind,
+        RuntimeRouteKind::Responses | RuntimeRouteKind::Websocket
+    );
+    let has_alternative = input.has_alternative_quota_compatible_profile;
+    let reason = if input.auth_failure_active {
+        Reason::AuthFailureBackoff
+    } else if input.in_selection_backoff {
+        Reason::SelectionBackoff
+    } else if input.circuit_open {
+        Reason::RouteCircuitOpen
+    } else if input.health_score > 0 {
+        Reason::ProfileHealth
+    } else if input.performance_score > 0 {
+        Reason::ProfilePerformance
+    } else if has_alternative && input.quota_source.is_none() {
+        Reason::QuotaProbeUnavailable
+    } else if has_alternative
+        && prefers_live_quota_and_cache
+        && input.quota_source == Some(RuntimeSelectionQuotaSource::PersistedSnapshot)
+    {
+        Reason::StalePersistedQuota
+    } else if input.quota_summary.route_band == RuntimeSelectionQuotaPressureBand::Exhausted {
+        Reason::QuotaExhausted
+    } else if has_alternative
+        && input.quota_summary.route_band == RuntimeSelectionQuotaPressureBand::Unknown
+    {
+        Reason::QuotaUnknown
+    } else if input.inflight_count >= input.inflight_soft_limit {
+        Reason::ProfileInflightSoftLimit
+    } else if !input.current_profile_quota_compatible {
+        Reason::AuthNotQuotaCompatible
+    } else if has_alternative
+        && prefers_live_quota_and_cache
+        && prompt_cache_key_present(input.prompt_cache_key)
+        && input
+            .prompt_cache_owner_profile
+            .map(str::trim)
+            .filter(|owner| !owner.is_empty())
+            != Some(input.current_profile)
+    {
+        Reason::PromptCacheAffinity
+    } else {
+        return RuntimeOptimisticCurrentCandidateDecision::Keep;
+    };
+    optimistic_skip(reason)
 }
 
 fn optimistic_skip(

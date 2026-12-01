@@ -1,4 +1,8 @@
 use super::*;
+use runtime_proxy_crate::{
+    RuntimeOptimisticCurrentCandidateDecision, RuntimeOptimisticCurrentCandidateInput,
+    RuntimeOptimisticCurrentCandidateSkipReason, runtime_optimistic_current_candidate_decision,
+};
 
 #[cfg(test)]
 pub(crate) fn runtime_proxy_optimistic_current_candidate_for_route(
@@ -147,25 +151,25 @@ pub(super) fn runtime_proxy_optimistic_current_candidate_for_route_with_selectio
         return Ok(None);
     }
     if let RuntimeOptimisticCurrentCandidateDecision::Skip(skip) =
-        runtime_optimistic_current_candidate_decision_checked(
-            RuntimeOptimisticCurrentCandidateSelectionInput {
-                current_profile: current_profile.as_str(),
-                route_kind,
-                auth_failure_active,
-                in_selection_backoff,
-                circuit_open: circuit_open_until.is_some(),
-                health_score,
-                performance_score,
-                current_profile_quota_compatible,
-                has_alternative_quota_compatible_profile,
+        runtime_optimistic_current_candidate_decision(RuntimeOptimisticCurrentCandidateInput {
+            current_profile: current_profile.as_str(),
+            route_kind,
+            auth_failure_active,
+            in_selection_backoff,
+            circuit_open: circuit_open_until.is_some(),
+            health_score,
+            performance_score,
+            current_profile_quota_compatible,
+            has_alternative_quota_compatible_profile,
+            quota_summary: prodex_runtime_quota::runtime_selection_quota_summary_to_proxy(
                 quota_summary,
-                quota_source,
-                inflight_count,
-                inflight_soft_limit,
-                prompt_cache_key,
-                prompt_cache_owner_profile: prompt_cache_owner_profile.as_deref(),
-            },
-        )?
+            ),
+            quota_source: quota_source.map(prodex_runtime_quota::runtime_quota_source_to_proxy),
+            inflight_count,
+            inflight_soft_limit,
+            prompt_cache_key,
+            prompt_cache_owner_profile: prompt_cache_owner_profile.as_deref(),
+        })
     {
         let reason = skip.reason_label();
         if skip.reason == RuntimeOptimisticCurrentCandidateSkipReason::PromptCacheAffinity {

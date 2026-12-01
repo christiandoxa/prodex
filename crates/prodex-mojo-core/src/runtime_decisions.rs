@@ -1,9 +1,3 @@
-#[path = "runtime_decisions/optimistic_candidate.rs"]
-mod optimistic_candidate;
-pub use optimistic_candidate::{
-    optimistic_candidate_reason_include_quota, optimistic_current_candidate_decision,
-};
-
 #[path = "runtime_decisions/rewrite_safety.rs"]
 mod rewrite_safety;
 pub use rewrite_safety::{
@@ -165,30 +159,6 @@ pub const SMART_CONTEXT_REHYDRATE_ACTION_BUDGET: i64 = 2;
 pub const SMART_CONTEXT_REHYDRATE_ACTION_MINIMAL: i64 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OptimisticCandidateDecisionPlan {
-    pub keep: bool,
-    pub reason_kind: Option<u8>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OptimisticCandidateInput {
-    pub route_kind: i64,
-    pub auth_failure_active: bool,
-    pub in_selection_backoff: bool,
-    pub circuit_open: bool,
-    pub health_score: u32,
-    pub performance_score: u32,
-    pub current_profile_quota_compatible: bool,
-    pub has_alternative_quota_compatible_profile: bool,
-    pub quota_band: i64,
-    pub quota_source: Option<i64>,
-    pub inflight_count: usize,
-    pub inflight_soft_limit: usize,
-    pub prompt_cache_present: bool,
-    pub prompt_cache_owner_matches: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmartContextRehydrateInput {
     pub token_cost: u64,
     pub required: bool,
@@ -202,26 +172,6 @@ pub struct SmartContextRehydratePlan {
 }
 
 unsafe extern "C" {
-    fn prodex_runtime_optimistic_current_candidate_plan_v2(
-        route_kind: i64,
-        auth_failure_active: i64,
-        in_selection_backoff: i64,
-        circuit_open: i64,
-        health_score: i64,
-        performance_score: i64,
-        current_profile_quota_compatible: i64,
-        has_alternative_quota_compatible_profile: i64,
-        quota_band: i64,
-        quota_source_present: i64,
-        quota_source: i64,
-        inflight_count: i64,
-        inflight_soft_limit: i64,
-        prompt_cache_present: i64,
-        prompt_cache_owner_matches: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_runtime_optimistic_candidate_reason_include_quota_v1(reason_kind: i64) -> i64;
-
     fn prodex_smart_context_token_usage_summary_batch(
         input_tokens_address: u64,
         cached_input_tokens_address: u64,
