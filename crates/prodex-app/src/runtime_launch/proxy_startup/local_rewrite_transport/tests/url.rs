@@ -2,11 +2,11 @@
 
 use super::super::provider_bridge::{RuntimeProviderErrorClass, runtime_provider_error_class};
 use super::{
-    RuntimeProviderBridgeKind, runtime_anthropic_messages_upstream_url,
-    runtime_deepseek_anthropic_messages_upstream_url,
+    RuntimeLocalRewriteHeaderMode, RuntimeProviderBridgeKind,
+    runtime_anthropic_messages_upstream_url, runtime_deepseek_anthropic_messages_upstream_url,
     runtime_gemini_openai_compatible_upstream_url,
     runtime_local_rewrite_api_key_attempts_from_start,
-    runtime_local_rewrite_apply_direct_api_key_auth, runtime_local_rewrite_copy_openai_headers,
+    runtime_local_rewrite_apply_direct_api_key_auth, runtime_local_rewrite_forward_headers,
     runtime_local_rewrite_log_url, runtime_local_rewrite_upstream_url,
     runtime_openai_standard_provider_upstream_url,
 };
@@ -150,10 +150,12 @@ fn local_rewrite_header_consumer_preserves_metadata_and_filters_hops() {
         ],
         body: Vec::new(),
     };
-    let upstream = runtime_local_rewrite_copy_openai_headers(
+    let upstream = runtime_local_rewrite_forward_headers(
         &request,
         reqwest::Client::new().post("https://upstream.example/v1/responses"),
-        true,
+        RuntimeLocalRewriteHeaderMode::OpenAi {
+            replacing_auth: true,
+        },
     )
     .unwrap()
     .build()

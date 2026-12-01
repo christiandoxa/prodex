@@ -102,8 +102,11 @@ pub(super) fn send_runtime_local_rewrite_prepared_request(
     upstream_request =
         runtime_local_rewrite_apply_prepared_auth(upstream_request, request, shared, &body, auth)?;
     if !matches!(provider_kind, RuntimeProviderBridgeKind::OpenAiResponses) {
-        upstream_request =
-            runtime_local_rewrite_copy_openai_headers(request, upstream_request, true)?;
+        upstream_request = runtime_local_rewrite_forward_headers(
+            request,
+            upstream_request,
+            RuntimeLocalRewriteHeaderMode::ProviderJson,
+        )?;
     }
     runtime_proxy_log(
         &shared.runtime_shared,
@@ -199,13 +202,7 @@ fn runtime_local_rewrite_apply_prepared_auth(
             native_messages,
         )),
         RuntimeLocalRewritePreparedAuth::Copilot { api_key } => {
-            runtime_local_rewrite_apply_copilot_auth(
-                upstream_request,
-                request,
-                shared,
-                body,
-                api_key,
-            )
+            runtime_local_rewrite_apply_copilot_auth(upstream_request, request, body, api_key)
         }
         RuntimeLocalRewritePreparedAuth::OpenAiResponses { api_key } => {
             if matches!(
@@ -239,10 +236,10 @@ fn runtime_local_rewrite_apply_local_auth(
     request: &RuntimeProxyRequest,
     api_key: Option<&str>,
 ) -> Result<reqwest::RequestBuilder> {
-    let upstream = runtime_local_rewrite_copy_openai_headers(
+    let upstream = runtime_local_rewrite_forward_headers(
         request,
         runtime_local_rewrite_provider_headers(upstream),
-        true,
+        RuntimeLocalRewriteHeaderMode::ProviderJson,
     )?;
     Ok(match api_key {
         Some(key) => upstream.bearer_auth(key),
@@ -254,7 +251,6 @@ fn runtime_local_rewrite_provider_headers(
     request: reqwest::RequestBuilder,
 ) -> reqwest::RequestBuilder {
     request
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
         .header(reqwest::header::ACCEPT_ENCODING, "identity")
         .header(
             reqwest::header::ACCEPT,
@@ -277,7 +273,6 @@ fn runtime_local_rewrite_apply_anthropic_auth(
 fn runtime_local_rewrite_apply_copilot_auth(
     upstream_request: reqwest::RequestBuilder,
     request: &RuntimeProxyRequest,
-    _shared: &RuntimeLocalRewriteProxyShared,
     body: &[u8],
     api_key: Option<&str>,
 ) -> Result<reqwest::RequestBuilder> {
@@ -325,10 +320,12 @@ fn runtime_local_rewrite_apply_openai_auth(
         auth_shape,
         prodex_mojo_core::provider_upstream::ProviderAuthShape::Preserve
     );
-    let mut upstream_request = runtime_local_rewrite_copy_openai_headers(
+    let mut upstream_request = runtime_local_rewrite_forward_headers(
         request,
         upstream_request,
-        replacing_openai_auth,
+        RuntimeLocalRewriteHeaderMode::OpenAi {
+            replacing_auth: replacing_openai_auth,
+        },
     )?;
     if let Some(api_key) = api_key {
         upstream_request = match auth_shape {
@@ -546,11 +543,25 @@ mod anthropic_native_transport_tests {
     }
 }
 
-fn runtime_local_rewrite_copy_openai_headers(
+#[derive(Clone, Copy)]
+enum RuntimeLocalRewriteHeaderMode {
+    ProviderJson,
+    OpenAi { replacing_auth: bool },
+}
+
+fn runtime_local_rewrite_forward_headers(
     request: &RuntimeProxyRequest,
     mut upstream_request: reqwest::RequestBuilder,
-    replacing_openai_auth: bool,
+    mode: RuntimeLocalRewriteHeaderMode,
 ) -> Result<reqwest::RequestBuilder> {
+    let replacing_openai_auth = match mode {
+        RuntimeLocalRewriteHeaderMode::ProviderJson => {
+            upstream_request =
+                upstream_request.header(reqwest::header::CONTENT_TYPE, "application/json");
+            true
+        }
+        RuntimeLocalRewriteHeaderMode::OpenAi { replacing_auth } => replacing_auth,
+    };
     let connection_headers = runtime_proxy_crate::runtime_connection_header_tokens(
         request
             .headers
@@ -569,6 +580,8 @@ fn runtime_local_rewrite_copy_openai_headers(
             anyhow::anyhow!("Mojo local rewrite request-header policy failed: {error:?}")
         })?
         .should_skip()
+            || (matches!(mode, RuntimeLocalRewriteHeaderMode::ProviderJson)
+                && name.eq_ignore_ascii_case(reqwest::header::CONTENT_TYPE.as_str()))
         {
             continue;
         }

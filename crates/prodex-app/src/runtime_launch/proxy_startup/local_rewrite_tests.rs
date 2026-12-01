@@ -2094,6 +2094,12 @@ fn copilot_transport_uses_copilot_api_headers_for_chat_completions() {
         .headers_rx
         .recv_timeout(Duration::from_secs(2))
         .expect("upstream should receive Copilot headers");
+    let content_types: Vec<_> = headers
+        .iter()
+        .filter(|(name, _)| name == "content-type")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(content_types, ["application/json"]);
     let header = |name: &str| {
         headers
             .iter()
@@ -2119,14 +2125,8 @@ fn copilot_transport_uses_copilot_api_headers_for_chat_completions() {
     let request_id = header("x-request-id")
         .and_then(|id| id.strip_prefix("prodex-"))
         .expect("Copilot request ID should keep prodex prefix");
-    assert_eq!(
-        request_id
-            .parse::<prodex_domain::RequestId>()
-            .unwrap()
-            .as_uuid()
-            .get_version_num(),
-        7
-    );
+    let request_id: prodex_domain::RequestId = request_id.parse().unwrap();
+    assert_eq!(request_id.as_uuid().get_version_num(), 7);
     assert_eq!(
         header("traceparent"),
         Some("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")

@@ -235,6 +235,10 @@ fn openai_compatible_transport_preserves_trace_context_for_chat_completions() {
     let response = reqwest::blocking::Client::new()
         .post(format!("http://{}/v1/chat/completions", proxy.listen_addr))
         .header(reqwest::header::USER_AGENT, "codex-cli/0.1-test")
+        .header(
+            reqwest::header::CONTENT_TYPE,
+            "application/json; charset=utf-8",
+        )
         .header("authorization", "Bearer caller-token")
         .header(
             "traceparent",
@@ -255,6 +259,12 @@ fn openai_compatible_transport_preserves_trace_context_for_chat_completions() {
         .headers_rx
         .recv_timeout(Duration::from_secs(2))
         .expect("upstream should receive OpenAI-compatible headers");
+    let content_types: Vec<_> = headers
+        .iter()
+        .filter(|(name, _)| name == "content-type")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(content_types, ["application/json; charset=utf-8"]);
     let header = |name: &str| {
         headers
             .iter()
