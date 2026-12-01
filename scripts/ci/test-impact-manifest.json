@@ -203,6 +203,14 @@
         "src/"
       ]
     },
+    "rootIntegrationTests": {
+      "prefixes": [
+        "tests/"
+      ],
+      "suffixes": [
+        ".rs"
+      ]
+    },
     "smartContext": {
       "exact": [
         "crates/prodex-app/src/runtime_proxy/smart_context.rs",

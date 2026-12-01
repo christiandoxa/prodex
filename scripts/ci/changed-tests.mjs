@@ -14,7 +14,7 @@ import {
   WATCH_UPSTREAM_FIXTURE_TESTS_PATH,
   pathMatchesGroup,
 } from "./test-impact-manifest.mjs";
-import { workspacePackageNameForCrateDir } from "./workspace-metadata.mjs";
+import { workspacePackageNameForCrateDir, workspacePackages } from "./workspace-metadata.mjs";
 import { repoRoot } from "../npm/common.mjs";
 
 const ENTERPRISE_ID_BOUNDARY_CRATES = new Set([
@@ -365,6 +365,42 @@ function rootRustTouched(filePath) {
   return pathMatchesGroup(filePath, PATH_GROUP_NAMES.rootRust);
 }
 
+async function addRootIntegrationStep(steps, paths) {
+  const changedTests = paths.filter((filePath) =>
+    pathMatchesGroup(filePath, PATH_GROUP_NAMES.rootIntegrationTests),
+  );
+  if (changedTests.length === 0) {
+    return;
+  }
+
+  const root = (await workspacePackages()).find(({ crateDir }) => crateDir === ".");
+  if (!root) {
+    throw new Error("root package missing from Cargo workspace metadata");
+  }
+  const targets = root.targets.filter(({ kind }) => kind.includes("test"));
+  const suites = new Set();
+  for (const filePath of changedTests) {
+    const owner = targets.find(({ path: entry }) => {
+      const moduleDir = entry.replace(/(?:\/main)?\.rs$/u, "");
+      return filePath === entry || (moduleDir !== "tests" && filePath.startsWith(`${moduleDir}/`));
+    });
+    if (!owner) {
+      suites.clear();
+      break;
+    }
+    suites.add(owner.name ?? path.posix.basename(owner.path, ".rs"));
+  }
+
+  // Shared fixtures and removed targets can affect any integration suite.
+  const suiteArgs = suites.size ? [...suites].sort().flatMap((name) => ["--test", name]) : ["--tests"];
+  const label = `cargo:${root.name}:integration-tests`;
+  addStep(steps, label, {
+    label,
+    command: "cargo",
+    args: ["test", "--locked", "-p", root.name, ...suiteArgs, "--", "--test-threads=1"],
+  });
+}
+
 function addAppCargoSteps(steps, paths) {
   const modules = new Set(paths.map((filePath) =>
     filePath.match(/^crates\/prodex-app\/src\/([\w]+)(?:\/|\.rs$)/u)?.[1],
@@ -388,6 +424,8 @@ function addAppCargoSteps(steps, paths) {
 async function addCargoSteps(steps, paths) {
   const crateDirs = new Set();
   let contextTouched = false;
+
+  await addRootIntegrationStep(steps, paths);
 
   for (const filePath of paths) {
     if (isSmartContextPath(filePath)) {

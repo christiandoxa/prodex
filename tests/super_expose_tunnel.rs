@@ -20,7 +20,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
-#[path = "auto_rotate/support/temp_dir.rs"]
+#[path = "support/temp_dir.rs"]
 mod temp_dir;
 #[cfg(unix)]
 use temp_dir::TestDir;

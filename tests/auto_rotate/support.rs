@@ -11,7 +11,7 @@ mod process;
 mod pty;
 #[path = "support/state.rs"]
 mod state;
-#[path = "support/temp_dir.rs"]
+#[path = "../support/temp_dir.rs"]
 mod temp_dir;
 #[path = "support/token.rs"]
 mod token;

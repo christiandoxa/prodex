@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 #[cfg(unix)]
 use std::{fs, os::unix::fs::PermissionsExt};
 
-#[path = "auto_rotate/support/temp_dir.rs"]
+#[path = "support/temp_dir.rs"]
 mod temp_dir;
 use temp_dir::TestDir;
 #[path = "internal_commands/gateway.rs"]

@@ -240,6 +240,36 @@ test("changed-tests runs focused prodex-app tests for CLI and runtime proxy path
   assert.ok(runtimeSteps.some(({ label }) => label === "runtime-hotpath-guard"));
 });
 
+test("changed-tests runs the owning root integration targets once", async () => {
+  const paths = [
+    "tests/internal_commands/gateway.rs",
+    "tests/internal_commands.rs",
+    "tests/auto_rotate/login/concurrency.rs",
+  ];
+  const cargoSteps = (await buildSteps(paths)).filter(({ command }) => command === "cargo");
+  assert.deepEqual(cargoSteps, [{
+    label: "cargo:prodex:integration-tests",
+    command: "cargo",
+    args: [
+      "test", "--locked", "-p", "prodex",
+      "--test", "auto_rotate", "--test", "internal_commands",
+      "--", "--test-threads=1",
+    ],
+  }]);
+});
+
+test("changed-tests covers every root integration target for a shared fixture", async () => {
+  const paths = ["tests/support/temp_dir.rs", "tests/internal_commands/gateway.rs"];
+  const cargoSteps = (await buildSteps(paths)).filter(({ command }) => command === "cargo");
+  assert.deepEqual(cargoSteps, [{
+    label: "cargo:prodex:integration-tests",
+    command: "cargo",
+    args: ["test", "--locked", "-p", "prodex", "--tests", "--", "--test-threads=1"],
+  }]);
+  assert.ok((await buildSteps(["tests/load/runtime-proxy-load.mjs"]))
+    .every(({ command }) => command !== "cargo"));
+});
+
 test("changed-tests follows active app test modules and covers unmapped shared code", async () => {
   for (const [module, file] of [
     ["profile_commands", "remove.rs"],
