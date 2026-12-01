@@ -4,7 +4,7 @@ from std.memory import Pointer
 from rich_types import ProdexRichStringView
 from rich_text import (
     rich_view_ptr, rich_view_prefix, rich_codepoint_width, rich_codepoint,
-    rich_unicode_space, rich_view_order_sort, rich_view_valid,
+    rich_unicode_space, rich_view_order_sort,
 )
 from parsed_json import (
     ParsedJson, ParsedJsonNode, JSON_ARRAY, JSON_OBJECT, JSON_STRING,
@@ -28,23 +28,6 @@ def ssr_static_item(tree: ParsedJson, node: Int64) -> Bool:
 
 def ssr_role(view: ProdexRichStringView) -> Bool:
     return pj_equal(view, pj_literal(StringSlice("system"))) or pj_equal(view, pj_literal(StringSlice("developer")))
-
-
-@export("prodex_smart_context_static_boundary_v1")
-def prodex_smart_context_static_boundary_v1(
-    abi: Int64, operation: Int64, address: UInt64, length: Int64, result_address: UInt64,
-) abi("C") -> Int64:
-    if abi != 1:
-        return 4
-    if operation < 0 or operation > 1 or length < 0 or result_address == 0:
-        return 1
-    var view = ProdexRichStringView(UInt(address), UInt(length))
-    if not rich_view_valid(view, 67108864):
-        return 1
-    Pointer[mut=True, Int64, MutUntrackedOrigin](unsafe_from_address=Int(result_address))[] = Int64(
-        ssr_field(view) if operation == 0 else ssr_role(view),
-    )
-    return 0
 
 
 def ssr_collect_parts(

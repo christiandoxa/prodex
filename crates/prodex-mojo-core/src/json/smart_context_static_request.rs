@@ -1,5 +1,5 @@
 //! Complete static-prompt request projection and allocation-free classifiers.
-use super::{JsonNode, status, transform_json_with_scratch};
+use super::{JsonNode, transform_json_with_scratch};
 use crate::MojoError;
 
 unsafe extern "C" {
@@ -18,13 +18,6 @@ unsafe extern "C" {
         capacity: i64,
         metadata: u64,
     ) -> i64;
-    fn prodex_smart_context_static_boundary_v1(
-        abi: i64,
-        operation: i64,
-        address: u64,
-        length: i64,
-        result: u64,
-    ) -> i64;
 }
 
 pub fn smart_context_static_request(
@@ -42,37 +35,21 @@ pub fn smart_context_static_request(
     .ok_or(MojoError::InvalidOutput)
 }
 
-#[derive(Clone, Copy)]
-#[repr(i64)]
-enum StaticBoundary {
-    FieldKey,
-    Role,
-}
-
-fn static_boundary(text: &str, operation: StaticBoundary) -> Result<bool, MojoError> {
-    let mut result = -1_i64;
-    status(unsafe {
-        prodex_smart_context_static_boundary_v1(
-            1,
-            operation as i64,
-            text.as_ptr() as usize as u64,
-            i64::try_from(text.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut result as *mut i64) as usize as u64,
-        )
-    })?;
-    match result {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
+fn validate_static_boundary(text: &str) -> Result<(), MojoError> {
+    if text.len() > 64 * 1024 * 1024 {
+        return Err(MojoError::InvalidInput);
     }
+    Ok(())
 }
 
 pub fn smart_context_static_prompt_key(key: &str) -> Result<bool, MojoError> {
-    static_boundary(key, StaticBoundary::FieldKey)
+    validate_static_boundary(key)?;
+    Ok(matches!(key, "instructions" | "system" | "developer"))
 }
 
 pub fn smart_context_static_prompt_role(role: &str) -> Result<bool, MojoError> {
-    static_boundary(role, StaticBoundary::Role)
+    validate_static_boundary(role)?;
+    Ok(matches!(role, "system" | "developer"))
 }
 
 #[cfg(test)]
@@ -161,23 +138,5 @@ mod tests {
             smart_context_static_request(&[bad], "{}"),
             Err(MojoError::InvalidInput)
         );
-    }
-
-    #[test]
-    fn mojo_static_boundary_abi_rejects_invalid_utf8_and_flags_without_writes() {
-        let bytes = [0xff_u8];
-        let input = bytes.as_ptr() as usize as u64;
-        let mut output = 71_i64;
-        let dest = (&mut output as *mut i64) as usize as u64;
-        let call = |abi, op, address, length, out| unsafe {
-            prodex_smart_context_static_boundary_v1(abi, op, address, length, out)
-        };
-        assert_eq!(call(2, 0, input, 1, dest), 4);
-        assert_eq!(call(1, 2, input, 1, dest), 1);
-        assert_eq!(call(1, 0, input, -1, dest), 1);
-        assert_eq!(call(1, 0, 0, 1, dest), 1);
-        assert_eq!(call(1, 0, input, 1, 0), 1);
-        assert_eq!(call(1, 0, input, 1, dest), 1);
-        assert_eq!(output, 71);
     }
 }
