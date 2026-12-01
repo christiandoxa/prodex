@@ -129,7 +129,8 @@ pub fn provider_plan(provider: i64) -> Result<ProviderRegistryPlan, MojoError> {
     })
 }
 
-const ALIASES: [&[&str]; PROVIDER_REGISTRY_PROVIDER_COUNT] = [
+// The first alias is the canonical provider ID used at the wire boundary.
+pub(crate) const ALIASES: [&[&str]; PROVIDER_REGISTRY_PROVIDER_COUNT] = [
     &[
         "openai",
         "openai-responses",
