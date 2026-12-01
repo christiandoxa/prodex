@@ -228,12 +228,6 @@ pub(super) fn runtime_local_rewrite_dispatch_provider(
                 .runtime_config
                 .tuning
                 .sse_lookahead_timeout_ms,
-            shared
-                .runtime_shared
-                .runtime_config
-                .tuning
-                .stream_idle_timeout_ms,
-            &shared.runtime_shared.async_runtime,
             &shared.provider_sse_prefetch_slots,
         )
     {

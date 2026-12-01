@@ -163,8 +163,6 @@ fn runtime_local_rewrite_buffered_fallback_class(
     let explicit_rate_limit_marker = std::str::from_utf8(&parts.body).is_ok_and(|body| {
         ascii_casefold_contains(body, "rate_limit_exceeded")
             .expect("Mojo provider rate-limit body comparison failed")
-            || ascii_casefold_contains(body, "rate_limit_exceeded_error")
-                .expect("Mojo provider rate-limit body comparison failed")
     });
     provider_precommit_buffered_fallback_class(
         parts.status,
@@ -213,8 +211,6 @@ pub(super) fn runtime_local_rewrite_precommit_live_provider_response(
     provider: RuntimeProviderBridgeKind,
     responses_route: bool,
     sse_lookahead_timeout_ms: u64,
-    _stream_idle_timeout_ms: u64,
-    _async_runtime: &Arc<tokio::runtime::Runtime>,
     prefetch_slots: &Arc<tokio::sync::Semaphore>,
 ) -> anyhow::Result<()> {
     let RuntimeLocalRewriteUpstreamResponse::Live(live) = &mut response.response else {
@@ -415,6 +411,10 @@ fn runtime_local_rewrite_sse_chunk_progress(
     }
     None
 }
+
+#[cfg(test)]
+#[path = "provider_precommit_tests.rs"]
+mod transport_tests;
 
 #[cfg(test)]
 mod tests {

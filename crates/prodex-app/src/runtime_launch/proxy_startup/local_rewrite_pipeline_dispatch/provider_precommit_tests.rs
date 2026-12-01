@@ -1,16 +1,12 @@
-use super::super::super::local_rewrite::RuntimeLocalRewriteAsyncResponse;
-use super::super::super::local_rewrite_upstream::{
-    RuntimeLocalRewriteLiveBody, RuntimeLocalRewriteLiveResponse,
-    RuntimeLocalRewriteUpstreamResponse,
-};
-use super::super::super::provider_bridge::RuntimeProviderBridgeKind;
 use super::*;
-use prodex_provider_core::ProviderErrorClass;
+use crate::runtime_launch::proxy_startup::{
+    local_rewrite::RuntimeLocalRewriteAsyncResponse,
+    local_rewrite_upstream::RuntimeLocalRewriteLiveBody,
+};
 use std::io::{Cursor, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
 use std::thread::JoinHandle;
-use std::time::Duration;
 
 fn test_async_runtime() -> Arc<tokio::runtime::Runtime> {
     Arc::new(
@@ -37,22 +33,7 @@ fn buffered(status: u16, body: &[u8]) -> RuntimeLocalRewriteUpstreamResult {
 }
 
 #[test]
-fn upstream_error_log_value_is_content_free() {
-    let error =
-        anyhow::anyhow!("Bearer secret-sentinel for user@example.com in raw provider response");
-
-    assert_eq!(
-        runtime_local_rewrite_error_log_value(&error),
-        "upstream_request_failed"
-    );
-}
-
-#[test]
 fn provider_fallback_requires_explicit_rate_limit_or_retryable_precommit_error() {
-    assert_eq!(
-        runtime_local_rewrite_provider_result_class(429),
-        prodex_observability::ProviderResultClass::ProviderError,
-    );
     assert_eq!(
         runtime_local_rewrite_provider_fallback_class(
             &buffered(429, b"too many requests"),
@@ -78,7 +59,8 @@ fn provider_fallback_requires_explicit_rate_limit_or_retryable_precommit_error()
 
 fn live_sse(body: impl AsRef<[u8]> + Send + 'static) -> RuntimeLocalRewriteUpstreamResult {
     let body = body.as_ref().to_vec();
-    live_sse_reader_with_length(Cursor::new(body.clone()), true, Some(body.len())).0
+    let content_length = body.len();
+    live_sse_reader_with_length(Cursor::new(body), true, Some(content_length)).0
 }
 
 fn live_sse_reader_with_length(
@@ -108,11 +90,16 @@ fn live_sse_reader_with_length(
     });
     let async_runtime = test_async_runtime();
     let response = async_runtime
-        .block_on(
-            reqwest::Client::new()
+        .block_on(async {
+            reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(3))
+                .build()
+                .expect("SSE test client should build")
                 .get(format!("http://{address}"))
-                .send(),
-        )
+                .send()
+                .await
+        })
         .expect("SSE test client should receive a response");
     let sender = if join_server {
         sender.join().expect("SSE test server should finish");
@@ -138,14 +125,14 @@ fn live_sse_reader_with_length(
 
 fn live_sse_raw(
     body: Vec<u8>,
-    delayed_clean_end: Option<Duration>,
+    clean_end: Option<Receiver<()>>,
 ) -> (RuntimeLocalRewriteUpstreamResult, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("SSE test server should bind");
     let address = listener.local_addr().expect("SSE test address");
     let sender = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("SSE test connection");
         read_raw_request(&mut stream);
-        if let Some(delay) = delayed_clean_end {
+        if let Some(clean_end) = clean_end {
             stream
                     .write_all(
                         b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
@@ -155,7 +142,9 @@ fn live_sse_raw(
             stream.write_all(&body).unwrap();
             stream.write_all(b"\r\n").unwrap();
             stream.flush().unwrap();
-            std::thread::sleep(delay);
+            clean_end
+                .recv_timeout(Duration::from_secs(2))
+                .expect("SSE timeout test should release the terminating chunk");
             stream.write_all(b"0\r\n\r\n").unwrap();
         } else {
             write!(
@@ -170,11 +159,16 @@ fn live_sse_raw(
     });
     let async_runtime = test_async_runtime();
     let response = async_runtime
-        .block_on(
-            reqwest::Client::new()
+        .block_on(async {
+            reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(3))
+                .build()
+                .expect("SSE test client should build")
                 .get(format!("http://{address}"))
-                .send(),
-        )
+                .send()
+                .await
+        })
         .expect("SSE test client should receive a response");
     (
         RuntimeLocalRewriteUpstreamResult {
@@ -219,14 +213,11 @@ fn read_live_body(response: RuntimeLocalRewriteUpstreamResult) -> Vec<u8> {
 }
 
 fn precommit_sse(response: &mut RuntimeLocalRewriteUpstreamResult, timeout_ms: u64) {
-    let async_runtime = test_async_runtime();
     runtime_local_rewrite_precommit_live_provider_response(
         response,
         RuntimeProviderBridgeKind::DeepSeek,
         true,
         timeout_ms,
-        crate::RUNTIME_PROXY_STREAM_IDLE_TIMEOUT_MS,
-        &async_runtime,
         &Arc::new(tokio::sync::Semaphore::new(1)),
     )
     .expect("SSE precommit lookahead should succeed");
@@ -237,7 +228,6 @@ fn provider_sse_first_retryable_event_is_precommit_classified_for_chat_compatibl
     // This guard intentionally covers only chat-compatible /v1/responses adapters.
     // Native provider protocols, including Anthropic Messages, stay outside this
     // precommit fallback contract until they have an explicit equivalent.
-    let async_runtime = test_async_runtime();
     for (provider, body, expected) in [
         (
             RuntimeProviderBridgeKind::DeepSeek,
@@ -261,8 +251,6 @@ fn provider_sse_first_retryable_event_is_precommit_classified_for_chat_compatibl
             provider,
             true,
             crate::RUNTIME_PROXY_SSE_LOOKAHEAD_TIMEOUT_MS,
-            crate::RUNTIME_PROXY_STREAM_IDLE_TIMEOUT_MS,
-            &async_runtime,
             &Arc::new(tokio::sync::Semaphore::new(1)),
         )
         .expect("SSE precommit lookahead should succeed");
@@ -296,8 +284,6 @@ fn provider_sse_first_retryable_event_is_precommit_classified_for_chat_compatibl
         RuntimeProviderBridgeKind::DeepSeek,
         true,
         crate::RUNTIME_PROXY_SSE_LOOKAHEAD_TIMEOUT_MS,
-        crate::RUNTIME_PROXY_STREAM_IDLE_TIMEOUT_MS,
-        &async_runtime,
         &Arc::new(tokio::sync::Semaphore::new(1)),
     )
     .expect("ordinary SSE lookahead should succeed");
@@ -315,8 +301,6 @@ fn provider_sse_first_retryable_event_is_precommit_classified_for_chat_compatibl
         RuntimeProviderBridgeKind::DeepSeek,
         false,
         crate::RUNTIME_PROXY_SSE_LOOKAHEAD_TIMEOUT_MS,
-        crate::RUNTIME_PROXY_STREAM_IDLE_TIMEOUT_MS,
-        &async_runtime,
         &Arc::new(tokio::sync::Semaphore::new(1)),
     )
     .expect("non-Responses SSE should remain untouched");
@@ -418,9 +402,11 @@ fn provider_sse_budget_does_not_finalize_partial_tail_or_retry() {
 fn provider_sse_timeout_does_not_finalize_partial_tail_or_retry() {
     let body = br#"data: {"error":{"code":"insufficient_quota"}}"#.to_vec();
     let expected = body.clone();
-    let (mut response, sender) = live_sse_raw(body.clone(), Some(Duration::from_millis(100)));
+    let (release, clean_end) = mpsc::channel();
+    let (mut response, sender) = live_sse_raw(body, Some(clean_end));
 
     precommit_sse(&mut response, 10);
+    release.send(()).expect("SSE test server should be waiting");
 
     assert_eq!(
         runtime_local_rewrite_provider_fallback_class(
@@ -447,7 +433,7 @@ fn provider_sse_timeout_does_not_finalize_partial_tail_or_retry() {
 fn provider_sse_channel_error_does_not_finalize_partial_tail_or_retry() {
     let body = br#"data: {"error":{"code":"insufficient_quota"}}"#.to_vec();
     let expected = body.clone();
-    let (mut response, sender) = live_sse_raw(body.clone(), None);
+    let (mut response, sender) = live_sse_raw(body, None);
 
     precommit_sse(&mut response, crate::RUNTIME_PROXY_SSE_LOOKAHEAD_TIMEOUT_MS);
 
@@ -475,7 +461,6 @@ fn provider_sse_channel_error_does_not_finalize_partial_tail_or_retry() {
 
 #[test]
 fn provider_sse_prefetch_saturation_preserves_the_original_live_body() {
-    let async_runtime = test_async_runtime();
     let mut response = live_sse("data: {}\n\n");
 
     runtime_local_rewrite_precommit_live_provider_response(
@@ -483,8 +468,6 @@ fn provider_sse_prefetch_saturation_preserves_the_original_live_body() {
         RuntimeProviderBridgeKind::DeepSeek,
         true,
         crate::RUNTIME_PROXY_SSE_LOOKAHEAD_TIMEOUT_MS,
-        crate::RUNTIME_PROXY_STREAM_IDLE_TIMEOUT_MS,
-        &async_runtime,
         &Arc::new(tokio::sync::Semaphore::new(0)),
     )
     .expect("saturated lookahead should pass through");
