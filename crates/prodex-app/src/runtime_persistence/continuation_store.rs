@@ -255,24 +255,16 @@ pub(crate) fn load_runtime_continuation_journal_with_recovery(
     paths: &AppPaths,
     profiles: &BTreeMap<String, ProfileEntry>,
 ) -> Result<RecoveredLoad<RuntimeContinuationJournal>> {
-    let loaded = load_versioned_runtime_continuation_journal(paths, profiles)?;
-    Ok(RecoveredLoad {
-        value: loaded.value,
-        recovered_from_backup: loaded.recovered_from_backup,
-    })
-}
-
-fn load_versioned_runtime_continuation_journal(
-    paths: &AppPaths,
-    profiles: &BTreeMap<String, ProfileEntry>,
-) -> Result<RecoveredVersionedLoad<RuntimeContinuationJournal>> {
     let mut loaded = read_versioned_json_file_with_backup_or_default::<RuntimeContinuationJournal>(
         &runtime_continuation_journal_file_path(paths),
         &runtime_continuation_journal_last_good_file_path(paths),
     )?;
     loaded.value.continuations =
         compact_runtime_continuation_store(loaded.value.continuations, profiles);
-    Ok(loaded)
+    Ok(RecoveredLoad {
+        value: loaded.value,
+        recovered_from_backup: loaded.recovered_from_backup,
+    })
 }
 
 #[cfg(test)]

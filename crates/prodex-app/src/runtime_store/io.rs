@@ -29,20 +29,10 @@ const TEST_RUNTIME_STORE_PRIMARY_RENAME_FAULT_ENV: &str =
 const TEST_RUNTIME_STORE_SIDECAR_RENAME_FAULT_ENV: &str =
     "PRODEX_RUNTIME_FAULT_RUNTIME_STORE_SIDECAR_RENAME_ERROR_ONCE";
 
-pub(crate) fn acquire_state_file_lock(paths: &AppPaths) -> Result<StateFileLock> {
+pub(crate) fn acquire_state_file_lock(paths: &AppPaths) -> Result<JsonFileLock> {
     fs::create_dir_all(&paths.root)
         .with_context(|| format!("failed to create {}", paths.root.display()))?;
-    let lock_path = state_lock_file_path(&paths.state_file);
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(&lock_path)
-        .with_context(|| format!("failed to open {}", lock_path.display()))?;
-    file.lock_exclusive()
-        .with_context(|| format!("failed to lock {}", lock_path.display()))?;
-    Ok(StateFileLock { file })
+    acquire_json_file_lock(&paths.state_file)
 }
 
 pub(crate) fn try_acquire_runtime_owner_lock(paths: &AppPaths) -> Result<Option<StateFileLock>> {
@@ -70,10 +60,6 @@ pub(crate) fn try_acquire_runtime_owner_lock(paths: &AppPaths) -> Result<Option<
         }
         Err(err) => Err(err).with_context(|| format!("failed to lock {}", lock_path.display())),
     }
-}
-
-pub(crate) fn state_lock_file_path(state_file: &Path) -> PathBuf {
-    json_lock_file_path(state_file)
 }
 
 pub(crate) fn runtime_owner_lock_file_path(paths: &AppPaths) -> PathBuf {
@@ -128,10 +114,6 @@ pub(crate) fn last_good_file_path(path: &Path) -> PathBuf {
     path.with_file_name(format!("{file_name}{LAST_GOOD_FILE_SUFFIX}"))
 }
 
-pub(crate) fn runtime_sidecar_generation_from_content(content: &str) -> Result<u64> {
-    parse_versioned_json_or_raw::<serde_json::Value>(content).map(|(_, generation)| generation)
-}
-
 pub(crate) fn runtime_sidecar_generation_from_disk(path: &Path, backup_path: &Path) -> Result<u64> {
     let primary_exists = path
         .try_exists()
@@ -143,7 +125,7 @@ pub(crate) fn runtime_sidecar_generation_from_disk(path: &Path, backup_path: &Pa
         return Ok(0);
     }
     let loaded = read_json_file_with_backup_unlocked(path, backup_path, |content| {
-        runtime_sidecar_generation_from_content(content)
+        parse_versioned_json_or_raw::<serde_json::Value>(content).map(|(_, generation)| generation)
     })?;
     Ok(loaded.value)
 }
@@ -465,17 +447,13 @@ pub(crate) fn write_json_file_with_backup(
             RUNTIME_STORE_JSON_MAX_BYTES
         );
     }
-    write_json_file_atomic_private(path, json)?;
+    write_private_file_atomic(path, json.as_bytes())?;
     let written = read_json_file_to_string(path)
         .with_context(|| format!("failed to re-read {}", path.display()))?;
     validate(&written).with_context(|| format!("failed to validate {}", path.display()))?;
-    write_json_file_atomic_private(backup_path, &written)
+    write_private_file_atomic(backup_path, written.as_bytes())
         .with_context(|| format!("failed to refresh {}", backup_path.display()))?;
     Ok(())
-}
-
-fn write_json_file_atomic_private(path: &Path, json: &str) -> Result<()> {
-    write_private_file_atomic(path, json.as_bytes())
 }
 
 pub(crate) fn write_private_file_atomic(path: &Path, bytes: &[u8]) -> Result<()> {

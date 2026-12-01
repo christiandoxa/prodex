@@ -182,28 +182,20 @@ fn prepare_runtime_state_selected_snapshot_save(
         registry.as_ref(),
         observed_profile_registrations,
     );
-    let profiles_for_continuation_load =
-        prodex_runtime_store::runtime_state_selected_snapshot_profiles_for_merge(
+    let existing_continuations = if prepare_plan.load.needs_existing_continuations {
+        let profiles = prodex_runtime_store::runtime_state_selected_snapshot_profiles_for_merge(
             &snapshot,
             existing_state,
             now,
             state_policy,
         )
         .context("invalid runtime state selected snapshot merge plan")?;
-    let mut existing_continuations = if prepare_plan.load.needs_existing_continuations {
-        Some(load_versioned_runtime_continuations(
-            &snapshot.paths,
-            &profiles_for_continuation_load,
-        )?)
+        let mut loaded = load_versioned_runtime_continuations(&snapshot.paths, &profiles)?;
+        rewrite_unavailable_profile_bindings(&mut loaded.value, &profiles);
+        Some(loaded)
     } else {
         None
     };
-    if let Some(existing_continuations) = existing_continuations.as_mut() {
-        rewrite_unavailable_profile_bindings(
-            &mut existing_continuations.value,
-            &profiles_for_continuation_load,
-        );
-    }
     let merged = prodex_runtime_store::merge_runtime_state_selected_snapshot_sections(
         &snapshot,
         existing_state,
