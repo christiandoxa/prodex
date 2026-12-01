@@ -20,10 +20,7 @@ from rich_types import (
     ProdexRichSlice,
     ProdexRichStringView,
 )
-from gemini_response import (
-    gemini_grounding_v1,
-    gemini_response_kernel_v1,
-)
+from gemini_response import gemini_grounding_v1
 # DeepSeek shares the rich ABI while keeping its provider wire semantics isolated.
 from deepseek import (
     deepseek_kernel_v2,
@@ -122,19 +119,6 @@ def prodex_mojo_gemini_grounding_v1(
         output_address,
         output_capacity,
         written_address,
-    )
-
-
-@export("prodex_mojo_gemini_response_kernel_v1")
-def prodex_mojo_gemini_response_kernel_v1(
-    abi_version: Int64,
-    input_address: UInt,
-    output_address: UInt,
-    output_capacity: Int64,
-    written_address: UInt,
-) abi("C") -> Int64:
-    return gemini_response_kernel_v1(
-        abi_version, input_address, output_address, output_capacity, written_address
     )
 
 

@@ -1,7 +1,4 @@
-use super::{
-    MojoError, MojoIssue, RICH_ABI_VERSION, RichStringView, ensure_rich_abi,
-    mojo_mut_pointer_address, mojo_pointer_address, view,
-};
+use crate::MojoError;
 use crate::json_scan::output::JsonOutput;
 
 #[path = "gemini_chat_assistant.rs"]
@@ -157,71 +154,11 @@ impl<'a> GeminiResponseKernelInput<'a> {
     }
 }
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-struct GeminiResponseKernelFfiInput {
-    operation: i64,
-    sequence_number: u64,
-    created_at: u64,
-    summary_index: u64,
-    prompt_token_count: u64,
-    candidate_token_count: u64,
-    total_token_count: u64,
-    total_token_count_present: i64,
-    cached_content_token_count: u64,
-    thoughts_token_count: u64,
-    tool_use_prompt_token_count: u64,
-    response_id_present: i64,
-    call_id_present: i64,
-    model_present: i64,
-    usage_present: i64,
-    metadata_present: i64,
-    signature_present: i64,
-    namespace_present: i64,
-    response_id: RichStringView,
-    call_id: RichStringView,
-    name: RichStringView,
-    delta: RichStringView,
-    reason: RichStringView,
-    message: RichStringView,
-    item: RichStringView,
-    metadata: RichStringView,
-    response: RichStringView,
-    content: RichStringView,
-    output: RichStringView,
-    model: RichStringView,
-    usage: RichStringView,
-    signature: RichStringView,
-    namespace: RichStringView,
-    arguments: RichStringView,
-    created_at_present: i64,
-    include_empty_usage: i64,
-    include_empty_metadata: i64,
-    citations: RichStringView,
-    reason_present: i64,
-}
-
-const _: () = assert!(std::mem::size_of::<GeminiResponseKernelFfiInput>() == 448);
-
 /// Input limit for the buffered-response writer.
 pub const GEMINI_BUFFERED_RESPONSE_MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 const GEMINI_RAW_RESPONSE_MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
 
-unsafe extern "C" {
-    fn prodex_mojo_gemini_response_kernel_v1(
-        abi_version: i64,
-        input: u64,
-        output: u64,
-        output_capacity: i64,
-        written: u64,
-    ) -> i64;
-}
-
 const GEMINI_KERNEL_MAX_BYTES: usize = 4 * 1024 * 1024;
-
-fn gemini_kernel_view(value: Option<&str>) -> RichStringView {
-    value.map(view).unwrap_or_default()
-}
 
 fn gemini_kernel_input_bytes(input: &GeminiResponseKernelInput<'_>) -> Result<usize, MojoError> {
     let views = [
@@ -297,69 +234,59 @@ fn run_native_response(
 pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
     use GeminiResponseKernelOperation::*;
 
-    let native: Option<NativeResponseWriter> = match input.operation {
-        FinishReasonFailure => Some(status::write_failure),
-        FinishReasonIncomplete => Some(status::write_incomplete),
-        PromptFeedbackFailure => Some(status::write_prompt_feedback),
-        RawFinishReason => Some(status::write_raw_finish_reason),
-        RawResponseUsage => Some(payload::write_raw_usage),
-        RawResponseMetadata => Some(payload::write_raw_metadata),
-        StreamResponseId => Some(payload::write_stream_response_id),
-        StreamModel => Some(payload::write_stream_model),
-        StreamToolCallIds => Some(payload::write_tool_call_ids),
-        StreamChunkMetadata => Some(payload::write_chunk_metadata),
-        ConformancePreservesResponseIds => Some(envelope::write_conformance),
-        NormalizeResponseEnvelope => Some(envelope::write_normalized),
+    let write: NativeResponseWriter = match input.operation {
+        FinishReasonFailure => status::write_failure,
+        FinishReasonIncomplete => status::write_incomplete,
+        PromptFeedbackFailure => status::write_prompt_feedback,
+        RawFinishReason => status::write_raw_finish_reason,
+        RawResponseUsage => payload::write_raw_usage,
+        RawResponseMetadata => payload::write_raw_metadata,
+        StreamResponseId => payload::write_stream_response_id,
+        StreamModel => payload::write_stream_model,
+        StreamToolCallIds => payload::write_tool_call_ids,
+        StreamChunkMetadata => payload::write_chunk_metadata,
+        ConformancePreservesResponseIds => envelope::write_conformance,
+        NormalizeResponseEnvelope => envelope::write_normalized,
         ResponseCreated | ResponseCompleted | ResponseIncomplete | ResponseMetadata => {
-            Some(events::write_lifecycle)
+            events::write_lifecycle
         }
-        OutputItemAdded | OutputItemDone => Some(events::write_item),
-        FunctionCallArgumentsDelta => Some(events::write_call_arguments_delta),
-        OutputTextDelta => Some(events::write_text_delta),
-        ReasoningSummaryPartAdded | ReasoningSummaryTextDelta => Some(events::write_reasoning),
-        StreamOutputTextItemId | StreamMediaItemId | StreamCitationItemId => {
-            Some(stream_ids::write_uuid)
-        }
-        StreamFallbackResponseId | StreamFallbackToolCallId => Some(stream_ids::write_fallback_id),
-        StreamShouldEmitArgumentsDelta => Some(stream_ids::write_arguments_delta_policy),
-        TextSource | ReasoningSource => Some(shapes::write_text_source),
-        FunctionCallSource => Some(shapes::write_function_source),
-        OutputTextContent => Some(shapes::write_output_text),
-        MessageItem | OutputMessageItem => Some(shapes::write_message_item),
-        ResponseValue => Some(shapes::write_response_value),
-        BufferedResponse => Some(containers::write_buffered),
-        StreamAssistantMessage => Some(containers::write_stream_assistant),
-        StreamOutputItems => Some(containers::write_stream_output_items),
-        StreamAddedToolCallItem => Some(tool_calls::write_added),
-        StreamCompletedToolCallItem => Some(tool_calls::write_completed),
-        ChatFunctionCallItem => Some(tool_calls::write_chat_call),
-        StreamToolCall => Some(tool_calls::write_stream_call),
-        StreamFunctionCallDelta => Some(tool_calls::write_function_delta),
-        StreamEventTransform => Some(raw_stream::write_transform),
-        FunctionCallArgumentsDeltaWithThoughtSignature => None,
+        OutputItemAdded | OutputItemDone => events::write_item,
+        FunctionCallArgumentsDelta => events::write_call_arguments_delta,
+        OutputTextDelta => events::write_text_delta,
+        ReasoningSummaryPartAdded | ReasoningSummaryTextDelta => events::write_reasoning,
+        StreamOutputTextItemId | StreamMediaItemId | StreamCitationItemId => stream_ids::write_uuid,
+        StreamFallbackResponseId | StreamFallbackToolCallId => stream_ids::write_fallback_id,
+        StreamShouldEmitArgumentsDelta => stream_ids::write_arguments_delta_policy,
+        TextSource | ReasoningSource => shapes::write_text_source,
+        FunctionCallSource => shapes::write_function_source,
+        OutputTextContent => shapes::write_output_text,
+        MessageItem | OutputMessageItem => shapes::write_message_item,
+        ResponseValue => shapes::write_response_value,
+        BufferedResponse => containers::write_buffered,
+        StreamAssistantMessage => containers::write_stream_assistant,
+        StreamOutputItems => containers::write_stream_output_items,
+        StreamAddedToolCallItem => tool_calls::write_added,
+        StreamCompletedToolCallItem => tool_calls::write_completed,
+        ChatFunctionCallItem => tool_calls::write_chat_call,
+        StreamToolCall => tool_calls::write_stream_call,
+        StreamFunctionCallDelta => tool_calls::write_function_delta,
+        StreamEventTransform => raw_stream::write_transform,
+        FunctionCallArgumentsDeltaWithThoughtSignature => raw_stream::write_signature,
     };
-    if let Some(write) = native {
-        let input_bytes = gemini_kernel_input_bytes(&input)?;
-        let capacity = if input_bytes <= GEMINI_KERNEL_MAX_BYTES {
-            input_bytes * 6 + 512
-        } else if input_bytes <= GEMINI_RAW_RESPONSE_MAX_INPUT_BYTES {
-            match input.operation {
-                RawFinishReason | RawResponseUsage => 4 * 1024,
-                RawResponseMetadata => input_bytes + 512,
-                NormalizeResponseEnvelope => input_bytes + 64,
-                _ => return Err(MojoError::InvalidInput),
-            }
-        } else {
-            return Err(MojoError::InvalidInput);
-        };
-        return run_native_response(input, capacity, write);
-    }
-    ensure_rich_abi()?;
     let input_bytes = gemini_kernel_input_bytes(&input)?;
-    if input_bytes > GEMINI_KERNEL_MAX_BYTES {
+    let capacity = if input_bytes <= GEMINI_KERNEL_MAX_BYTES {
+        input_bytes * 6 + 512
+    } else if input_bytes <= GEMINI_RAW_RESPONSE_MAX_INPUT_BYTES {
+        match input.operation {
+            RawFinishReason | RawResponseUsage => 4 * 1024,
+            RawResponseMetadata => input_bytes + 512,
+            NormalizeResponseEnvelope => input_bytes + 64,
+            _ => return Err(MojoError::InvalidInput),
+        }
+    } else {
         return Err(MojoError::InvalidInput);
-    }
-    gemini_kernel_run(input, input_bytes * 6 + 512)
+    };
+    run_native_response(input, capacity, write)
 }
 
 /// Checks whether a normalized Gemini response keeps the response and tool-call IDs needed by
@@ -387,84 +314,3 @@ pub fn gemini_response_normalize_response_envelope(raw: &str) -> Result<Vec<u8>,
 #[cfg(all(test, feature = "mojo-rich"))]
 #[path = "gemini_response_tests.rs"]
 mod tests;
-
-fn gemini_kernel_run(
-    input: GeminiResponseKernelInput<'_>,
-    capacity: usize,
-) -> Result<Vec<u8>, MojoError> {
-    let mut output = vec![0_u8; capacity];
-    let ffi_input = GeminiResponseKernelFfiInput {
-        operation: input.operation as i64,
-        sequence_number: input.sequence_number,
-        created_at: input.created_at,
-        summary_index: input.summary_index,
-        prompt_token_count: input.prompt_token_count,
-        candidate_token_count: input.candidate_token_count,
-        total_token_count: input.total_token_count,
-        total_token_count_present: input.total_token_count_present,
-        cached_content_token_count: input.cached_content_token_count,
-        thoughts_token_count: input.thoughts_token_count,
-        tool_use_prompt_token_count: input.tool_use_prompt_token_count,
-        response_id_present: i64::from(input.response_id.is_some()),
-        call_id_present: i64::from(input.call_id.is_some()),
-        model_present: i64::from(input.model.is_some()),
-        usage_present: i64::from(input.usage.is_some()),
-        metadata_present: i64::from(input.metadata.is_some()),
-        signature_present: i64::from(input.signature.is_some()),
-        namespace_present: i64::from(input.namespace.is_some()),
-        response_id: gemini_kernel_view(input.response_id),
-        call_id: gemini_kernel_view(input.call_id),
-        name: gemini_kernel_view(input.name),
-        delta: gemini_kernel_view(input.delta),
-        reason: gemini_kernel_view(input.reason),
-        message: gemini_kernel_view(input.message),
-        item: gemini_kernel_view(input.item),
-        metadata: gemini_kernel_view(input.metadata),
-        response: gemini_kernel_view(input.response),
-        content: gemini_kernel_view(input.content),
-        output: gemini_kernel_view(input.output),
-        model: gemini_kernel_view(input.model),
-        usage: gemini_kernel_view(input.usage),
-        signature: gemini_kernel_view(input.signature),
-        namespace: gemini_kernel_view(input.namespace),
-        arguments: gemini_kernel_view(input.arguments),
-        created_at_present: i64::from(input.created_at_present),
-        include_empty_usage: i64::from(input.include_empty_usage),
-        include_empty_metadata: i64::from(input.include_empty_metadata),
-        citations: gemini_kernel_view(input.citations),
-        reason_present: i64::from(input.reason_present),
-    };
-    let mut written = 0_i64;
-    let status = unsafe {
-        prodex_mojo_gemini_response_kernel_v1(
-            RICH_ABI_VERSION,
-            mojo_pointer_address(&ffi_input),
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut written),
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            2 => MojoError::Structured(MojoIssue {
-                domain: 7,
-                kind: 1,
-                field: 0,
-                object_index: -1,
-                byte_offset: 0,
-                byte_length: 1,
-                expected: 0,
-            }),
-            3 => MojoError::Capacity,
-            4 => MojoError::AbiMismatch,
-            1 => MojoError::InvalidInput,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output.truncate(written);
-    Ok(output)
-}

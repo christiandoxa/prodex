@@ -1,15 +1,5 @@
-from std.collections import Array
-
 from std.memory import Pointer
 
-from json_view import (
-    deepseek_json_byte,
-    deepseek_json_object_member,
-    deepseek_json_raw_equals,
-    deepseek_json_string_end,
-    deepseek_json_skip_ws,
-    deepseek_json_value_end,
-)
 from parsed_json import (
     JSON_ARRAY,
     JSON_NULL,
@@ -29,59 +19,9 @@ from parsed_json import (
 from rich_text import rich_view_valid
 from rich_types import ProdexRichStringView, rich_view_ptr
 
-comptime PRODEX_RICH_ABI_VERSION: Int64 = 6
-
-comptime GEMINI_KERNEL_MAX_BYTES: Int64 = 4_194_304
 comptime GEMINI_KERNEL_STATUS_OK: Int64 = 0
 comptime GEMINI_KERNEL_STATUS_INVALID: Int64 = 1
-comptime GEMINI_KERNEL_STATUS_UTF8: Int64 = 2
 comptime GEMINI_KERNEL_STATUS_CAPACITY: Int64 = 3
-comptime GEMINI_KERNEL_STATUS_ABI: Int64 = 4
-
-comptime GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE: Int64 = 48
-
-@fieldwise_init
-struct ProdexGeminiResponseKernelInput(Copyable):
-    var operation: Int64
-    var sequence_number: UInt64
-    var created_at: UInt64
-    var summary_index: UInt64
-    var prompt_token_count: UInt64
-    var candidate_token_count: UInt64
-    var total_token_count: UInt64
-    var total_token_count_present: Int64
-    var cached_content_token_count: UInt64
-    var thoughts_token_count: UInt64
-    var tool_use_prompt_token_count: UInt64
-    var response_id_present: Int64
-    var call_id_present: Int64
-    var model_present: Int64
-    var usage_present: Int64
-    var metadata_present: Int64
-    var signature_present: Int64
-    var namespace_present: Int64
-    var response_id: ProdexRichStringView
-    var call_id: ProdexRichStringView
-    var name: ProdexRichStringView
-    var delta: ProdexRichStringView
-    var reason: ProdexRichStringView
-    var message: ProdexRichStringView
-    var item: ProdexRichStringView
-    var metadata: ProdexRichStringView
-    var response: ProdexRichStringView
-    var content: ProdexRichStringView
-    var output: ProdexRichStringView
-    var model: ProdexRichStringView
-    var usage: ProdexRichStringView
-    var signature: ProdexRichStringView
-    var namespace: ProdexRichStringView
-    var arguments: ProdexRichStringView
-    var created_at_present: Int64
-    var include_empty_usage: Int64
-    var include_empty_metadata: Int64
-    var citations: ProdexRichStringView
-    var reason_present: Int64
-
 
 @fieldwise_init
 struct GeminiResponseWriter(Copyable):
@@ -186,19 +126,6 @@ def gemini_put_json_string_prefix(
     return gemini_put_byte(writer, 34) and gemini_put_literal(writer, prefix) and gemini_put_json_escaped(writer, view) and gemini_put_byte(writer, 34)
 
 
-def gemini_put_view(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    view: ProdexRichStringView,
-) -> Bool:
-    if view.len == 0:
-        return True
-    var ptr = rich_view_ptr(view)
-    for index in range(Int64(view.len)):
-        if not gemini_put_byte(writer, ptr[unsafe_offset=index]):
-            return False
-    return True
-
-
 def gemini_put_view_range(
     writer: Pointer[mut=True, GeminiResponseWriter, _],
     view: ProdexRichStringView,
@@ -214,55 +141,6 @@ def gemini_put_view_range(
         if not gemini_put_byte(writer, ptr[unsafe_offset=index]):
             return False
     return True
-
-
-def gemini_views_valid(
-    input: ProdexGeminiResponseKernelInput, maximum_bytes: Int64
-) -> Bool:
-    return (
-        input.operation == GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE
-        and input.response_id_present >= 0
-        and input.response_id_present <= 1
-        and input.call_id_present >= 0
-        and input.call_id_present <= 1
-        and input.model_present >= 0
-        and input.model_present <= 1
-        and input.usage_present >= 0
-        and input.usage_present <= 1
-        and input.metadata_present >= 0
-        and input.metadata_present <= 1
-        and input.signature_present >= 0
-        and input.signature_present <= 1
-        and input.namespace_present >= 0
-        and input.namespace_present <= 1
-        and input.total_token_count_present >= 0
-        and input.total_token_count_present <= 1
-        and input.created_at_present >= 0
-        and input.created_at_present <= 1
-        and input.include_empty_usage >= 0
-        and input.include_empty_usage <= 1
-        and input.include_empty_metadata >= 0
-        and input.include_empty_metadata <= 1
-        and input.reason_present >= 0
-        and input.reason_present <= 1
-        and rich_view_valid(input.response_id, maximum_bytes)
-        and rich_view_valid(input.call_id, maximum_bytes)
-        and rich_view_valid(input.name, maximum_bytes)
-        and rich_view_valid(input.delta, maximum_bytes)
-        and rich_view_valid(input.reason, maximum_bytes)
-        and rich_view_valid(input.message, maximum_bytes)
-        and rich_view_valid(input.item, maximum_bytes)
-        and rich_view_valid(input.metadata, maximum_bytes)
-        and rich_view_valid(input.response, maximum_bytes)
-        and rich_view_valid(input.content, maximum_bytes)
-        and rich_view_valid(input.output, maximum_bytes)
-        and rich_view_valid(input.model, maximum_bytes)
-        and rich_view_valid(input.usage, maximum_bytes)
-        and rich_view_valid(input.signature, maximum_bytes)
-        and rich_view_valid(input.namespace, maximum_bytes)
-        and rich_view_valid(input.arguments, maximum_bytes)
-        and rich_view_valid(input.citations, maximum_bytes)
-    )
 
 
 def gemini_grounding_first_candidate(tree: ParsedJson) -> Int64:
@@ -714,211 +592,6 @@ def gemini_put_grounding_web_search_call(
     return True
 
 
-def gemini_raw_bounds_present(bounds: Array[Int64, 2]) -> Bool:
-    return bounds[0] >= 0 and bounds[1] > bounds[0]
-
-
-def gemini_raw_root(view: ProdexRichStringView) -> Array[Int64, 2]:
-    var missing = Array[Int64, 2](fill=-1)
-    var start = deepseek_json_skip_ws(view, 0, Int64(view.len))
-    if start >= Int64(view.len) or deepseek_json_byte(view, start) != 123:
-        return missing^
-    var end = deepseek_json_value_end(view, start, Int64(view.len), 0)
-    if end < 0 or deepseek_json_skip_ws(view, end, Int64(view.len)) != Int64(view.len):
-        return missing^
-    var root = Array[Int64, 2](fill=-1)
-    root[0] = start
-    root[1] = end
-    return root^
-
-
-def gemini_raw_member(
-    view: ProdexRichStringView,
-    object: Array[Int64, 2],
-    key: StringSlice,
-) -> Array[Int64, 2]:
-    if not gemini_raw_bounds_present(object) or deepseek_json_byte(view, object[0]) != 123:
-        return Array[Int64, 2](fill=-1)^
-    return deepseek_json_object_member(view, object[0], object[1], key)
-
-
-def gemini_raw_string_present(
-    view: ProdexRichStringView,
-    bounds: Array[Int64, 2],
-) -> Bool:
-    return (
-        gemini_raw_bounds_present(bounds)
-        and bounds[1] - bounds[0] >= 2
-        and deepseek_json_byte(view, bounds[0]) == 34
-        and deepseek_json_byte(view, bounds[1] - 1) == 34
-    )
-
-
-def gemini_raw_is_u64(
-    source: ProdexRichStringView,
-    bounds: Array[Int64, 2],
-) -> Bool:
-    if not gemini_raw_bounds_present(bounds):
-        return False
-    var value: UInt64 = 0
-    var index = bounds[0]
-    if index >= bounds[1]:
-        return False
-    while index < bounds[1]:
-        var byte = deepseek_json_byte(source, index)
-        if byte < 48 or byte > 57:
-            return False
-        var digit = UInt64(byte - 48)
-        if value > 1844674407370955161 or (
-            value == 1844674407370955161 and digit > 5
-        ):
-            return False
-        value = value * 10 + digit
-        index += 1
-    return True
-
-
-def gemini_put_event_with_thought_signature(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    source: ProdexRichStringView,
-    signature: ProdexRichStringView,
-) -> Bool:
-    var root = gemini_raw_root(source)
-    if (
-        not gemini_raw_bounds_present(root)
-        or deepseek_json_byte(source, root[0]) != 123
-        or deepseek_json_byte(source, root[1] - 1) != 125
-    ):
-        return gemini_put_view(writer, source)
-    if not gemini_put_byte(writer, 123):
-        return False
-    var wrote_member = False
-    var index = deepseek_json_skip_ws(source, root[0] + 1, root[1] - 1)
-    while index < root[1] - 1:
-        var key_start = index
-        var key_end = deepseek_json_string_end(source, key_start, root[1] - 1)
-        if key_end < 0:
-            return False
-        index = deepseek_json_skip_ws(source, key_end, root[1] - 1)
-        if index >= root[1] - 1 or deepseek_json_byte(source, index) != 58:
-            return False
-        var value_start = deepseek_json_skip_ws(source, index + 1, root[1] - 1)
-        var value_end = deepseek_json_value_end(source, value_start, root[1] - 1, 0)
-        if value_end < 0:
-            return False
-        if not deepseek_json_raw_equals(
-            source, key_start, key_end, StringSlice("thought_signature")
-        ):
-            if wrote_member and not gemini_put_byte(writer, 44):
-                return False
-            if (
-                not gemini_put_view_range(writer, source, key_start, key_end)
-                or not gemini_put_byte(writer, 58)
-                or not gemini_put_view_range(writer, source, value_start, value_end)
-            ):
-                return False
-            wrote_member = True
-        index = deepseek_json_skip_ws(source, value_end, root[1] - 1)
-        if index < root[1] - 1:
-            if deepseek_json_byte(source, index) != 44:
-                return False
-            index = deepseek_json_skip_ws(source, index + 1, root[1] - 1)
-    if wrote_member and not gemini_put_byte(writer, 44):
-        return False
-    return (
-        gemini_put_literal(writer, StringSlice('"thought_signature":'))
-        and gemini_put_json_string(writer, signature)
-        and gemini_put_byte(writer, 125)
-    )
-
-
-def gemini_put_function_call_delta_signature(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    if input.response.len == 0 or input.signature_present == 0:
-        return gemini_put_view(writer, input.response)
-    var source = input.response.copy()
-    var root = gemini_raw_root(source)
-    if not gemini_raw_bounds_present(root):
-        return gemini_put_view(writer, source)
-    var kind = gemini_raw_member(source, root, StringSlice("type"))
-    var delta = gemini_raw_member(source, root, StringSlice("delta"))
-    var sequence = gemini_raw_member(source, root, StringSlice("sequence_number"))
-    var call_id = gemini_raw_member(source, root, StringSlice("call_id"))
-    var exact_shape = True
-    var index = deepseek_json_skip_ws(source, root[0] + 1, root[1] - 1)
-    while index < root[1] - 1:
-        var key_start = index
-        var key_end = deepseek_json_string_end(source, key_start, root[1] - 1)
-        if key_end < 0:
-            exact_shape = False
-            break
-        var allowed = (
-            deepseek_json_raw_equals(source, key_start, key_end, StringSlice("type"))
-            or deepseek_json_raw_equals(source, key_start, key_end, StringSlice("sequence_number"))
-            or deepseek_json_raw_equals(source, key_start, key_end, StringSlice("call_id"))
-            or deepseek_json_raw_equals(source, key_start, key_end, StringSlice("delta"))
-        )
-        if not allowed:
-            exact_shape = False
-            break
-        index = deepseek_json_skip_ws(source, key_end, root[1] - 1)
-        if index >= root[1] - 1 or deepseek_json_byte(source, index) != 58:
-            exact_shape = False
-            break
-        var value_end = deepseek_json_value_end(
-            source,
-            deepseek_json_skip_ws(source, index + 1, root[1] - 1),
-            root[1] - 1,
-            0,
-        )
-        if value_end < 0:
-            exact_shape = False
-            break
-        index = deepseek_json_skip_ws(source, value_end, root[1] - 1)
-        if index < root[1] - 1:
-            if deepseek_json_byte(source, index) != 44:
-                exact_shape = False
-                break
-            index = deepseek_json_skip_ws(source, index + 1, root[1] - 1)
-    if (
-        exact_shape
-        and gemini_raw_string_present(source, kind)
-        and gemini_raw_string_present(source, delta)
-        and deepseek_json_raw_equals(
-            source,
-            kind[0],
-            kind[1],
-            StringSlice("response.function_call_arguments.delta"),
-        )
-        and (sequence[0] < 0 or gemini_raw_is_u64(source, sequence))
-    ):
-        if not gemini_put_literal(
-            writer, StringSlice('{"type":"response.function_call_arguments.delta"')
-        ):
-            return False
-        if sequence[0] >= 0:
-            if (
-                not gemini_put_literal(writer, StringSlice(',"sequence_number":'))
-                or not gemini_put_view_range(writer, source, sequence[0], sequence[1])
-            ):
-                return False
-        if call_id[0] >= 0:
-            if (
-                not gemini_put_literal(writer, StringSlice(',"call_id":'))
-                or not gemini_put_view_range(writer, source, call_id[0], call_id[1])
-            ):
-                return False
-        return (
-            gemini_put_literal(writer, StringSlice(',"delta":'))
-            and gemini_put_view_range(writer, source, delta[0], delta[1])
-            and gemini_put_literal(writer, StringSlice(',"thought_signature":'))
-            and gemini_put_json_string(writer, input.signature)
-            and gemini_put_byte(writer, 125)
-        )
-    return gemini_put_event_with_thought_signature(writer, source, input.signature)
-
 def gemini_grounding_v1(
     abi_version: Int64,
     operation: Int64,
@@ -984,38 +657,4 @@ def gemini_grounding_v1(
             if writer.written >= output_capacity
             else GEMINI_KERNEL_STATUS_INVALID
         )
-    return GEMINI_KERNEL_STATUS_OK
-
-
-def gemini_response_kernel_v1(
-    abi_version: Int64,
-    input_address: UInt,
-    output_address: UInt,
-    output_capacity: Int64,
-    written_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != PRODEX_RICH_ABI_VERSION:
-        return GEMINI_KERNEL_STATUS_ABI
-    if input_address == 0 or output_address == 0 or written_address == 0 or output_capacity <= 0:
-        return GEMINI_KERNEL_STATUS_INVALID
-    var input = Pointer[
-        mut=False, ProdexGeminiResponseKernelInput, ImmUntrackedOrigin
-    ](unsafe_from_address=Int(input_address))
-    var written = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(written_address)
-    )
-    written[] = 0
-    if not gemini_views_valid(input[].copy(), GEMINI_KERNEL_MAX_BYTES):
-        return GEMINI_KERNEL_STATUS_UTF8
-    var output = Pointer[mut=True, UInt8, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var writer = GeminiResponseWriter(output, output_capacity, 0)
-    var writer_ptr = Pointer(to=writer)
-    if not gemini_put_function_call_delta_signature(writer_ptr, input[].copy()):
-        if writer.written >= output_capacity:
-            written[] = writer.written
-            return GEMINI_KERNEL_STATUS_CAPACITY
-        return GEMINI_KERNEL_STATUS_INVALID
-    written[] = writer.written
     return GEMINI_KERNEL_STATUS_OK

@@ -1,4 +1,5 @@
 use super::*;
+use crate::MojoIssue;
 
 fn completed_tool_call_input<'a>(
     call_id: &'a str,
@@ -462,4 +463,35 @@ fn raw_stream_transform_keeps_first_part_and_function_call_presence() {
         gemini_response_kernel(input).unwrap(),
         br#"{"status":"invalid"}"#
     );
+}
+
+#[test]
+fn thought_signature_keeps_canonical_field_order_and_unknown_raw_keys() {
+    let mut input = GeminiResponseKernelInput::new(
+        GeminiResponseKernelOperation::FunctionCallArgumentsDeltaWithThoughtSignature,
+    );
+    input.response = Some(
+        r#" { "delta":"\u0041", "call_id":null,"type":"response.function_call_arguments.delta","sequence_number":0,"sequence_number":0007 } "#,
+    );
+    input.signature = Some("");
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#"{"type":"response.function_call_arguments.delta","sequence_number":0007,"call_id":null,"delta":"\u0041","thought_signature":""}"#,
+    );
+    input.response = Some(
+        r#" { "thought_signature":"old","extra": { "kept": true },"thought_\u0073ignature":false,"thought_signature":"older" } "#,
+    );
+    input.signature = Some("雪\n");
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        "{\"extra\":{ \"kept\": true },\"thought_\\u0073ignature\":false,\"thought_signature\":\"雪\\n\"}".as_bytes(),
+    );
+    input.signature = None;
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        input.response.unwrap().as_bytes(),
+    );
+    input.response = Some(" [1] ");
+    input.signature = Some("ignored");
+    assert_eq!(gemini_response_kernel(input).unwrap(), b" [1] ");
 }
