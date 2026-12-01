@@ -1,150 +1,60 @@
 use crate::MojoError;
 
-const ABI_VERSION: i64 = 1;
-const OWNED_ROOT_TEMP: i64 = 0;
-const ROOT_TEMP_PID: i64 = 1;
-const STALE_ROOT_TEMP: i64 = 2;
-const RUNTIME_LOG_NAME: i64 = 3;
-const LOGIN_TEMP_NAME: i64 = 4;
-const BROKER_ARTIFACT_KEY: i64 = 5;
-const BROKER_LEASE_PID: i64 = 6;
-const STALE_LOGIN_TEMP: i64 = 7;
+const MAX_ENTRIES: usize = 1_048_576;
+const MAX_TEXT_BYTES: usize = 1_048_576;
 
-unsafe extern "C" {
-    fn prodex_core_file_lexical_order_v1(
-        abi_version: i64,
-        views_address: u64,
-        count: i64,
-        unique: i64,
-        indices_address: u64,
-        indices_capacity: i64,
-        selected_count_address: u64,
-    ) -> i64;
-    fn prodex_core_file_policy_v1(
-        abi_version: i64,
-        operation: i64,
-        name_address: u64,
-        name_length: i64,
-        prefix_address: u64,
-        prefix_length: i64,
-        flag: i64,
-        signed0: i64,
-        signed1: i64,
-        output_address: u64,
-    ) -> i64;
-}
-
-fn status(value: i64) -> Result<(), MojoError> {
-    match value {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Stable original source indices for raw lexical filename/key order.
-/// The compiled file-policy owner optionally collapses identical views.
-/// The host performs no comparison or duplicate-suppression fallback.
+/// Ascending lexical order of raw filename or key bytes, preserving ties by source index.
+/// Exact duplicates can be collapsed to their first source index.
 pub fn lexical_file_key_order(keys: &[&[u8]], unique: bool) -> Result<Vec<usize>, MojoError> {
-    if keys.len() > 1_048_576 {
+    if keys.len() > MAX_ENTRIES {
         return Err(MojoError::InvalidInput);
     }
-    let mut views = Vec::<u64>::new();
-    views
-        .try_reserve_exact(keys.len().checked_mul(2).ok_or(MojoError::Capacity)?)
-        .map_err(|_| MojoError::Capacity)?;
-    for key in keys {
-        views.extend([
-            key.as_ptr() as usize as u64,
-            u64::try_from(key.len()).map_err(|_| MojoError::InvalidInput)?,
-        ]);
-    }
-    let mut indices = Vec::<i64>::new();
+    let mut indices = Vec::new();
     indices
         .try_reserve_exact(keys.len())
         .map_err(|_| MojoError::Capacity)?;
-    indices.resize(keys.len(), -1);
-    let mut written = -1_i64;
-    status(unsafe {
-        prodex_core_file_lexical_order_v1(
-            ABI_VERSION,
-            views.as_ptr() as usize as u64,
-            i64::try_from(keys.len()).map_err(|_| MojoError::InvalidInput)?,
-            i64::from(unique),
-            indices.as_mut_ptr() as usize as u64,
-            i64::try_from(indices.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    })?;
-    let count = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if count > keys.len() || (!unique && count != keys.len()) {
-        return Err(MojoError::InvalidOutput);
+    indices.extend(0..keys.len());
+    indices.sort_unstable_by(|left, right| {
+        keys[*left].cmp(keys[*right]).then_with(|| left.cmp(right))
+    });
+    if unique {
+        indices.dedup_by(|right, left| keys[*right] == keys[*left]);
     }
-    let mut seen = vec![false; keys.len()];
-    let mut selected = Vec::with_capacity(count);
-    for raw in indices.into_iter().take(count) {
-        let index = usize::try_from(raw).map_err(|_| MojoError::InvalidOutput)?;
-        let used = seen.get_mut(index).ok_or(MojoError::InvalidOutput)?;
-        if *used {
-            return Err(MojoError::InvalidOutput);
-        }
-        *used = true;
-        selected.push(index);
-    }
-    Ok(selected)
+    Ok(indices)
 }
 
-fn call(
-    operation: i64,
-    name: &str,
-    prefix: &str,
-    flag: bool,
-    signed0: i64,
-    signed1: i64,
-) -> Result<[u64; 4], MojoError> {
-    let mut output = [0_u64; 4];
-    status(unsafe {
-        prodex_core_file_policy_v1(
-            ABI_VERSION,
-            operation,
-            name.as_ptr() as usize as u64,
-            i64::try_from(name.len()).map_err(|_| MojoError::InvalidInput)?,
-            prefix.as_ptr() as usize as u64,
-            i64::try_from(prefix.len()).map_err(|_| MojoError::InvalidInput)?,
-            i64::from(flag),
-            signed0,
-            signed1,
-            output.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    Ok(output)
+fn check_text_bound(text: &str) -> Result<(), MojoError> {
+    if text.len() > MAX_TEXT_BYTES {
+        return Err(MojoError::InvalidInput);
+    }
+    Ok(())
 }
 
-fn bool_output(value: u64) -> Result<bool, MojoError> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
+fn decimal_pid(text: &str) -> Option<u32> {
+    if text.as_bytes().iter().all(u8::is_ascii_digit) {
+        text.parse().ok()
+    } else {
+        None
     }
 }
 
-fn optional_u32(output: [u64; 4]) -> Result<Option<u32>, MojoError> {
-    match output[0] {
-        0 => Ok(None),
-        1 => Ok(Some(
-            u32::try_from(output[1]).map_err(|_| MojoError::InvalidOutput)?,
-        )),
-        _ => Err(MojoError::InvalidOutput),
-    }
+fn temp_file_pid(name: &str) -> Option<u32> {
+    let mut parts = name.strip_suffix(".tmp")?.rsplitn(4, '.');
+    let pid = parts.nth(2)?;
+    parts.next()?;
+    decimal_pid(pid)
 }
 
 pub fn owned_root_temp_file_name(name: &str) -> Result<bool, MojoError> {
-    bool_output(call(OWNED_ROOT_TEMP, name, "", false, 0, 0)?[0])
+    check_text_bound(name)?;
+    Ok(["state.json.", "runtime-", "update-check.json."]
+        .iter()
+        .any(|prefix| name.starts_with(prefix)))
 }
 
 pub fn root_temp_file_pid(name: &str) -> Result<Option<u32>, MojoError> {
-    optional_u32(call(ROOT_TEMP_PID, name, "", false, 0, 0)?)
+    check_text_bound(name)?;
+    Ok(temp_file_pid(name))
 }
 
 pub fn stale_root_temp_file_should_remove(
@@ -153,64 +63,61 @@ pub fn stale_root_temp_file_should_remove(
     oldest_allowed_epoch_seconds: i64,
     pid_alive: bool,
 ) -> Result<bool, MojoError> {
-    bool_output(
-        call(
-            STALE_ROOT_TEMP,
-            name,
-            "",
-            pid_alive,
-            modified_epoch_seconds,
-            oldest_allowed_epoch_seconds,
-        )?[0],
-    )
+    check_text_bound(name)?;
+    Ok(!pid_alive
+        && (modified_epoch_seconds < oldest_allowed_epoch_seconds || temp_file_pid(name).is_some()))
 }
 
 pub fn runtime_proxy_log_file_name_is_owned(name: &str, prefix: &str) -> Result<bool, MojoError> {
-    bool_output(call(RUNTIME_LOG_NAME, name, prefix, false, 0, 0)?[0])
+    check_text_bound(name)?;
+    check_text_bound(prefix)?;
+    Ok(name.starts_with(prefix) && name.ends_with(".log"))
 }
 
 pub fn login_temp_dir_name_is_owned(name: &str) -> Result<bool, MojoError> {
-    bool_output(call(LOGIN_TEMP_NAME, name, "", false, 0, 0)?[0])
+    check_text_bound(name)?;
+    Ok(name.starts_with(".login-"))
 }
 
 pub fn stale_login_dir_should_remove(
     modified_epoch_seconds: i64,
     oldest_allowed_epoch_seconds: i64,
 ) -> Result<bool, MojoError> {
-    bool_output(
-        call(
-            STALE_LOGIN_TEMP,
-            "",
-            "",
-            false,
-            modified_epoch_seconds,
-            oldest_allowed_epoch_seconds,
-        )?[0],
-    )
+    Ok(modified_epoch_seconds < oldest_allowed_epoch_seconds)
 }
 
 pub fn runtime_broker_artifact_key_range(
     name: &str,
     is_dir: bool,
 ) -> Result<Option<(usize, usize)>, MojoError> {
-    let output = call(BROKER_ARTIFACT_KEY, name, "", is_dir, 0, 0)?;
-    match output[0] {
-        0 => Ok(None),
-        1 => {
-            let start = usize::try_from(output[1]).map_err(|_| MojoError::InvalidOutput)?;
-            let length = usize::try_from(output[2]).map_err(|_| MojoError::InvalidOutput)?;
-            let end = start.checked_add(length).ok_or(MojoError::InvalidOutput)?;
-            if end > name.len() || !name.is_char_boundary(start) || !name.is_char_boundary(end) {
-                return Err(MojoError::InvalidOutput);
-            }
-            Ok(Some((start, end)))
-        }
-        _ => Err(MojoError::InvalidOutput),
+    const PREFIX: &str = "runtime-broker-";
+    check_text_bound(name)?;
+    if !name.starts_with(PREFIX) {
+        return Ok(None);
     }
+    let stem = [".json", ".json.last-good", ".capability"]
+        .into_iter()
+        .find_map(|suffix| name.strip_suffix(suffix))
+        .or_else(|| {
+            if is_dir {
+                name.strip_suffix("-leases")
+            } else {
+                None
+            }
+        });
+    let Some(stem) = stem else {
+        return Ok(None);
+    };
+    if stem.len() < PREFIX.len() {
+        return Err(MojoError::InvalidOutput);
+    }
+    Ok(Some((PREFIX.len(), stem.len())))
 }
 
 pub fn runtime_broker_lease_pid(file_name: &str) -> Result<Option<u32>, MojoError> {
-    optional_u32(call(BROKER_LEASE_PID, file_name, "", false, 0, 0)?)
+    check_text_bound(file_name)?;
+    let pid = file_name.split_once('-').map_or(file_name, |(pid, _)| pid);
+    Ok(decimal_pid(pid))
 }
 
 #[cfg(test)]
@@ -271,7 +178,7 @@ mod lexical_file_key_order_tests {
     use super::*;
 
     #[test]
-    fn compiled_lexical_file_key_order_sorts_raw_names_and_stable_duplicates() {
+    fn lexical_file_key_order_sorts_raw_names_and_stable_duplicates() {
         let keys = [
             "雪".as_bytes(),
             "z".as_bytes(),
@@ -307,56 +214,11 @@ mod lexical_file_key_order_tests {
     }
 
     #[test]
-    fn compiled_lexical_file_key_order_abi_rejects_bad_late_view_without_output_writes() {
-        let mut views = [0_u64; 4];
-        let mut selected = [73_i64; 2];
-        let mut count = 91_i64;
-        let source = views.as_ptr() as usize as u64;
-        let output = selected.as_mut_ptr() as usize as u64;
-        let result = (&mut count as *mut i64) as usize as u64;
-        for (version, address, size, mode, capacity, selected_addr, count_addr, expected) in [
-            (2, source, 2, 1, 2, output, result, 4),
-            (1, 0, 2, 1, 2, output, result, 1),
-            (1, source, -1, 1, 2, output, result, 1),
-            (1, source, 1_048_577, 1, 2, output, result, 1),
-            (1, source, 2, 2, 2, output, result, 1),
-            (1, source, 2, 1, 1, output, result, 1),
-            (1, source, 2, 1, 2, 0, result, 1),
-            (1, source, 2, 1, 2, output, 0, 1),
-        ] {
-            assert_eq!(
-                unsafe {
-                    prodex_core_file_lexical_order_v1(
-                        version,
-                        address,
-                        size,
-                        mode,
-                        selected_addr,
-                        capacity,
-                        count_addr,
-                    )
-                },
-                expected,
-            );
-            assert_eq!(selected, [73; 2]);
-            assert_eq!(count, 91);
-        }
-        views[3] = u64::MAX;
+    fn lexical_file_key_order_rejects_a_batch_above_the_supported_limit() {
+        let keys = vec![b"".as_slice(); MAX_ENTRIES + 1];
         assert_eq!(
-            unsafe {
-                prodex_core_file_lexical_order_v1(
-                    1,
-                    views.as_ptr() as usize as u64,
-                    2,
-                    1,
-                    output,
-                    2,
-                    result,
-                )
-            },
-            1,
+            lexical_file_key_order(&keys, false),
+            Err(MojoError::InvalidInput)
         );
-        assert_eq!(selected, [73; 2]);
-        assert_eq!(count, 91);
     }
 }

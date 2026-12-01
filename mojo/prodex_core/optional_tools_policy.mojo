@@ -1,5 +1,4 @@
 from std.memory import Pointer
-from core_file_policy import core_file_view_suffix
 
 from rich_text import (
     rich_view_prefix,
@@ -29,6 +28,21 @@ comptime OPTIONAL_TOOL_CAP_REDACTION: Int64 = 64
 comptime OPTIONAL_TOOL_CAP_SHIFT: Int64 = 8
 comptime OPTIONAL_TOOL_DEFAULT_SHIFT: Int64 = 16
 comptime OPTIONAL_TOOL_HEX_MAX_INPUT: Int64 = 4_611_686_018_427_387_903
+
+
+def optional_tool_view_suffix[literal: StaticString](view: ProdexRichStringView) -> Bool:
+    var suffix_length = Int64(literal.byte_length())
+    if Int64(view.len) < suffix_length:
+        return False
+    if suffix_length == 0:
+        return True
+    var source = rich_view_ptr(view)
+    var suffix = literal.unsafe_ptr()
+    var start = Int64(view.len) - suffix_length
+    for index in range(suffix_length):
+        if source[unsafe_offset=start + index] != suffix[unsafe_offset=index]:
+            return False
+    return True
 
 
 def optional_tool_view(address: UInt, length: Int64) -> ProdexRichStringView:
@@ -504,9 +518,9 @@ def prodex_optional_tool_overlay_rollout_name_v1(
         return 1
     var name = ProdexRichStringView(name_address, UInt(name_length))
     var matched = rich_view_prefix["state_"](name, False) and (
-        core_file_view_suffix[".sqlite"](name)
-        or core_file_view_suffix[".sqlite-shm"](name)
-        or core_file_view_suffix[".sqlite-wal"](name)
+        optional_tool_view_suffix[".sqlite"](name)
+        or optional_tool_view_suffix[".sqlite-shm"](name)
+        or optional_tool_view_suffix[".sqlite-wal"](name)
     )
     Pointer[mut=True, Int64, MutUntrackedOrigin](
         unsafe_from_address=Int(output_address)

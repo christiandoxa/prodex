@@ -1,15 +1,39 @@
 from std.memory import Pointer
 from rich_types import ProdexRichStringView
-from rich_text import rich_view_valid, rich_view_ptr
-from core_file_policy import core_file_dynamic_prefix, core_file_parse_u32_range
+from rich_text import rich_view_valid, rich_view_ptr, rich_views_equal
 from index_order import index_order_sort
 
 comptime ACTIVE_LOG_ABI: Int64 = 1
 comptime ACTIVE_LOG_MAX: Int64 = 9_223_372_036_854_775_807
 
 
+comptime ACTIVE_LOG_U32_MAX: UInt64 = 4_294_967_295
+
+
+def active_log_parse_u32_range(
+    view: ProdexRichStringView, start: Int64, end: Int64
+) -> Tuple[Bool, UInt64]:
+    if start < 0 or end <= start or end > Int64(view.len):
+        return (False, UInt64(0))
+    var source = rich_view_ptr(view)
+    var value: UInt64 = 0
+    for index in range(start, end):
+        var byte = source[unsafe_offset=index]
+        if byte < 48 or byte > 57:
+            return (False, UInt64(0))
+        var digit = UInt64(byte - 48)
+        if value > ACTIVE_LOG_U32_MAX // UInt64(10):
+            return (False, UInt64(0))
+        value = value * UInt64(10) + digit
+        if value > ACTIVE_LOG_U32_MAX:
+            return (False, UInt64(0))
+    return (True, value)
+
+
 def active_log_pid(name: ProdexRichStringView, prefix: ProdexRichStringView) -> Tuple[Bool, UInt64]:
-    if name.len <= prefix.len + 1 or not core_file_dynamic_prefix(name, prefix):
+    if name.len <= prefix.len + 1 or not rich_views_equal(
+        ProdexRichStringView(name.ptr, prefix.len), prefix
+    ):
         return (False, UInt64(0))
     var bytes = rich_view_ptr(name)
     if bytes[unsafe_offset=Int64(prefix.len)] != 45:
@@ -22,7 +46,7 @@ def active_log_pid(name: ProdexRichStringView, prefix: ProdexRichStringView) -> 
         return (False, UInt64(0))
     if bytes[unsafe_offset=start] == 43:
         start += 1
-    return core_file_parse_u32_range(name, start, end)
+    return active_log_parse_u32_range(name, start, end)
 
 
 @export("prodex_runtime_log_pid_v1")
