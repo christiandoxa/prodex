@@ -41,16 +41,6 @@ comptime GEMINI_KERNEL_STATUS_UTF8: Int64 = 2
 comptime GEMINI_KERNEL_STATUS_CAPACITY: Int64 = 3
 comptime GEMINI_KERNEL_STATUS_ABI: Int64 = 4
 
-comptime GEMINI_RESPONSE_CREATED: Int64 = 1
-comptime GEMINI_RESPONSE_COMPLETED: Int64 = 2
-comptime GEMINI_RESPONSE_INCOMPLETE: Int64 = 3
-comptime GEMINI_RESPONSE_METADATA: Int64 = 4
-comptime GEMINI_OUTPUT_ITEM_ADDED: Int64 = 5
-comptime GEMINI_OUTPUT_ITEM_DONE: Int64 = 6
-comptime GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA: Int64 = 7
-comptime GEMINI_OUTPUT_TEXT_DELTA: Int64 = 8
-comptime GEMINI_REASONING_SUMMARY_PART_ADDED: Int64 = 9
-comptime GEMINI_REASONING_SUMMARY_TEXT_DELTA: Int64 = 10
 comptime GEMINI_TEXT_SOURCE: Int64 = 11
 comptime GEMINI_REASONING_SOURCE: Int64 = 12
 comptime GEMINI_FUNCTION_CALL_SOURCE: Int64 = 13
@@ -73,12 +63,6 @@ comptime GEMINI_TOOL_SEARCH_CALL_ITEM: Int64 = 31
 comptime GEMINI_CUSTOM_TOOL_CALL_ITEM: Int64 = 32
 comptime GEMINI_STREAM_FUNCTION_CALL_DELTA: Int64 = 36
 comptime GEMINI_STREAM_TOOL_CALL: Int64 = 37
-comptime GEMINI_STREAM_OUTPUT_TEXT_ITEM_ID: Int64 = 38
-comptime GEMINI_STREAM_MEDIA_ITEM_ID: Int64 = 39
-comptime GEMINI_STREAM_CITATION_ITEM_ID: Int64 = 40
-comptime GEMINI_STREAM_FALLBACK_RESPONSE_ID: Int64 = 41
-comptime GEMINI_STREAM_FALLBACK_TOOL_CALL_ID: Int64 = 42
-comptime GEMINI_STREAM_SHOULD_EMIT_ARGUMENTS_DELTA: Int64 = 43
 comptime GEMINI_STREAM_EVENT_TRANSFORM: Int64 = 46
 comptime GEMINI_STREAM_COMPLETED_TOOL_CALL_ITEM: Int64 = 47
 comptime GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE: Int64 = 48
@@ -310,34 +294,11 @@ def gemini_saturating_add(left: UInt64, right: UInt64) -> UInt64:
     return left + right
 
 
-def gemini_put_event_prefix(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    event_type: StringSlice,
-    sequence_number: UInt64,
-    created_at: UInt64,
-    include_created_at: Bool,
-) -> Bool:
-    if not gemini_put_literal(writer, StringSlice('{"type":"')):
-        return False
-    if not gemini_put_literal(writer, event_type):
-        return False
-    if not gemini_put_literal(writer, StringSlice('","sequence_number":')):
-        return False
-    if not gemini_put_u64(writer, sequence_number):
-        return False
-    if include_created_at:
-        if not gemini_put_literal(writer, StringSlice(',"created_at":')):
-            return False
-        if not gemini_put_u64(writer, created_at):
-            return False
-    return True
-
-
 def gemini_views_valid(
     input: ProdexGeminiResponseKernelInput, maximum_bytes: Int64
 ) -> Bool:
     return (
-        input.operation >= GEMINI_RESPONSE_CREATED
+        input.operation >= GEMINI_TEXT_SOURCE
         and input.operation <= GEMINI_STREAM_ADDED_TOOL_CALL_ITEM
         and input.response_id_present >= 0
         and input.response_id_present <= 1
@@ -1298,41 +1259,6 @@ def gemini_put_stream_identifier(
     return gemini_put_byte(writer, 34)
 
 
-def gemini_put_stream_uuid_identifier(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    prefix: StringSlice,
-    request_id: UInt64,
-    salt: UInt64,
-) -> Bool:
-    if not gemini_put_byte(writer, 34) or not gemini_put_literal(writer, prefix):
-        return False
-    var rotated = (request_id << 23) | (request_id >> 41)
-    var low = ((rotated ^ salt) & UInt64(0x3fffffffffffffff)) | UInt64(0x8000000000000000)
-    return (
-        gemini_put_hex_byte(writer, UInt8((request_id >> 56) & 255))
-        and gemini_put_hex_byte(writer, UInt8((request_id >> 48) & 255))
-        and gemini_put_hex_byte(writer, UInt8((request_id >> 40) & 255))
-        and gemini_put_hex_byte(writer, UInt8((request_id >> 32) & 255))
-        and gemini_put_byte(writer, 45)
-        and gemini_put_hex_byte(writer, UInt8((request_id >> 24) & 255))
-        and gemini_put_hex_byte(writer, UInt8((request_id >> 16) & 255))
-        and gemini_put_byte(writer, 45)
-        and gemini_put_hex_byte(writer, UInt8((request_id >> 8) & 255))
-        and gemini_put_hex_byte(writer, UInt8(request_id & 255))
-        and gemini_put_byte(writer, 45)
-        and gemini_put_hex_byte(writer, UInt8((low >> 56) & 255))
-        and gemini_put_hex_byte(writer, UInt8((low >> 48) & 255))
-        and gemini_put_byte(writer, 45)
-        and gemini_put_hex_byte(writer, UInt8((low >> 40) & 255))
-        and gemini_put_hex_byte(writer, UInt8((low >> 32) & 255))
-        and gemini_put_hex_byte(writer, UInt8((low >> 24) & 255))
-        and gemini_put_hex_byte(writer, UInt8((low >> 16) & 255))
-        and gemini_put_hex_byte(writer, UInt8((low >> 8) & 255))
-        and gemini_put_hex_byte(writer, UInt8(low & 255))
-        and gemini_put_byte(writer, 34)
-    )
-
-
 def gemini_put_stream_name(
     writer: Pointer[mut=True, GeminiResponseWriter, _],
     name: ProdexRichStringView,
@@ -1732,71 +1658,6 @@ def gemini_write_operation(
     input: ProdexGeminiResponseKernelInput,
 ) -> Bool:
     var operation = input.operation
-    if operation == GEMINI_RESPONSE_CREATED:
-        return (
-            gemini_put_event_prefix(writer, StringSlice("response.created"), input.sequence_number, input.created_at, True)
-            and gemini_put_literal(writer, StringSlice(',"response":{"id":'))
-            and gemini_put_json_string(writer, input.response_id)
-            and gemini_put_literal(writer, StringSlice("}}"))
-        )
-    if operation == GEMINI_RESPONSE_COMPLETED:
-        return (
-            gemini_put_event_prefix(writer, StringSlice("response.completed"), input.sequence_number, input.created_at, True)
-            and gemini_put_literal(writer, StringSlice(',"response":'))
-            and gemini_put_view(writer, input.response)
-            and gemini_put_byte(writer, 125)
-        )
-    if operation == GEMINI_RESPONSE_INCOMPLETE:
-        return (
-            gemini_put_event_prefix(writer, StringSlice("response.incomplete"), input.sequence_number, input.created_at, True)
-            and gemini_put_literal(writer, StringSlice(',"response":{"id":'))
-            and gemini_put_json_string(writer, input.response_id)
-            and gemini_put_literal(writer, StringSlice(',"status":"incomplete","incomplete_details":{"reason":'))
-            and gemini_put_json_string(writer, input.reason)
-            and gemini_put_literal(writer, StringSlice(',"message":'))
-            and gemini_put_json_string(writer, input.message)
-            and gemini_put_literal(writer, StringSlice("}}}"))
-        )
-    if operation == GEMINI_RESPONSE_METADATA:
-        return (
-            gemini_put_event_prefix(writer, StringSlice("response.metadata"), input.sequence_number, input.created_at, True)
-            and gemini_put_literal(writer, StringSlice(',"response_id":'))
-            and gemini_put_json_string(writer, input.response_id)
-            and gemini_put_literal(writer, StringSlice(',"metadata":'))
-            and gemini_put_view(writer, input.metadata)
-            and gemini_put_byte(writer, 125)
-        )
-    if operation == GEMINI_OUTPUT_ITEM_ADDED:
-        return (
-            gemini_put_event_prefix(writer, StringSlice("response.output_item.added"), input.sequence_number, input.created_at, False)
-            and gemini_put_literal(writer, StringSlice(',"item":'))
-            and gemini_put_view(writer, input.item)
-            and gemini_put_byte(writer, 125)
-        )
-    if operation == GEMINI_OUTPUT_ITEM_DONE:
-        if not gemini_put_event_prefix(writer, StringSlice("response.output_item.done"), input.sequence_number, input.created_at, False):
-            return False
-        if not gemini_put_literal(writer, StringSlice(',"item":')) or not gemini_put_view(writer, input.item):
-            return False
-        if input.response_id_present == 1:
-            if not gemini_put_literal(writer, StringSlice(',"response_id":')) or not gemini_put_json_string(writer, input.response_id):
-                return False
-        return gemini_put_byte(writer, 125)
-    if operation == GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA:
-        if not gemini_put_event_prefix(writer, StringSlice("response.function_call_arguments.delta"), input.sequence_number, input.created_at, False):
-            return False
-        if input.call_id_present == 1:
-            if not gemini_put_literal(writer, StringSlice(',"call_id":')) or not gemini_put_json_string(writer, input.call_id):
-                return False
-        return (
-            gemini_put_literal(writer, StringSlice(',"delta":'))
-            and gemini_put_json_string(writer, input.delta)
-            and (input.signature_present == 0 or (
-                gemini_put_literal(writer, StringSlice(',"thought_signature":'))
-                and gemini_put_json_string(writer, input.signature)
-            ))
-            and gemini_put_byte(writer, 125)
-        )
     if operation == GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITHOUT_SEQUENCE:
         if not gemini_put_literal(
             writer, StringSlice('{"type":"response.function_call_arguments.delta"')
@@ -1812,35 +1673,6 @@ def gemini_write_operation(
                 gemini_put_literal(writer, StringSlice(',"thought_signature":'))
                 and gemini_put_json_string(writer, input.signature)
             ))
-            and gemini_put_byte(writer, 125)
-        )
-    if operation == GEMINI_OUTPUT_TEXT_DELTA:
-        return (
-            gemini_put_event_prefix(writer, StringSlice("response.output_text.delta"), input.sequence_number, input.created_at, True)
-            and gemini_put_literal(writer, StringSlice(',"response_id":'))
-            and gemini_put_json_string(writer, input.response_id)
-            and gemini_put_literal(writer, StringSlice(',"delta":'))
-            and gemini_put_json_string(writer, input.delta)
-            and gemini_put_byte(writer, 125)
-        )
-    if operation == GEMINI_REASONING_SUMMARY_PART_ADDED:
-        return (
-            gemini_put_event_prefix(writer, StringSlice("response.reasoning_summary_part.added"), input.sequence_number, input.created_at, False)
-            and gemini_put_literal(writer, StringSlice(',"response_id":'))
-            and gemini_put_json_string(writer, input.response_id)
-            and gemini_put_literal(writer, StringSlice(',"summary_index":'))
-            and gemini_put_u64(writer, input.summary_index)
-            and gemini_put_byte(writer, 125)
-        )
-    if operation == GEMINI_REASONING_SUMMARY_TEXT_DELTA:
-        return (
-            gemini_put_event_prefix(writer, StringSlice("response.reasoning_summary_text.delta"), input.sequence_number, input.created_at, False)
-            and gemini_put_literal(writer, StringSlice(',"response_id":'))
-            and gemini_put_json_string(writer, input.response_id)
-            and gemini_put_literal(writer, StringSlice(',"summary_index":'))
-            and gemini_put_u64(writer, input.summary_index)
-            and gemini_put_literal(writer, StringSlice(',"delta":'))
-            and gemini_put_json_string(writer, input.delta)
             and gemini_put_byte(writer, 125)
         )
     if operation == GEMINI_TEXT_SOURCE or operation == GEMINI_REASONING_SOURCE:
@@ -1971,20 +1803,6 @@ def gemini_write_operation(
         return gemini_put_stream_function_call_delta(writer, input)
     if operation == GEMINI_STREAM_TOOL_CALL:
         return gemini_put_stream_tool_call(writer, input)
-    if operation == GEMINI_STREAM_OUTPUT_TEXT_ITEM_ID:
-        return gemini_put_stream_uuid_identifier(writer, StringSlice("msg_gemini_"), input.sequence_number, 1)
-    if operation == GEMINI_STREAM_MEDIA_ITEM_ID:
-        return gemini_put_stream_uuid_identifier(writer, StringSlice("msg_gemini_media_"), input.sequence_number, 2)
-    if operation == GEMINI_STREAM_CITATION_ITEM_ID:
-        return gemini_put_stream_uuid_identifier(writer, StringSlice("msg_gemini_citations_"), input.sequence_number, 3)
-    if operation == GEMINI_STREAM_FALLBACK_RESPONSE_ID:
-        return gemini_put_stream_identifier(writer, StringSlice("resp_gemini_"), input.sequence_number, 0, False)
-    if operation == GEMINI_STREAM_FALLBACK_TOOL_CALL_ID:
-        return gemini_put_stream_identifier(writer, StringSlice("call_gemini_"), input.sequence_number, input.summary_index, True)
-    if operation == GEMINI_STREAM_SHOULD_EMIT_ARGUMENTS_DELTA:
-        if gemini_view_equals(input.name, StringSlice("tool_search")) or gemini_view_equals(input.name, StringSlice("apply_patch")):
-            return gemini_put_literal(writer, StringSlice("false"))
-        return gemini_put_literal(writer, StringSlice("true"))
     if operation == GEMINI_STREAM_EVENT_TRANSFORM:
         return gemini_put_raw_stream_event_transform(writer, input)
     if operation == GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE:

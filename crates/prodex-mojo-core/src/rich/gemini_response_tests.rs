@@ -240,3 +240,71 @@ fn conformance_checks_function_call_ids_in_the_first_candidate() {
         Ok(false),
     );
 }
+
+#[test]
+fn stream_events_retain_sequence_timestamp_raw_item_and_optional_fields() {
+    use GeminiResponseKernelOperation::*;
+
+    let mut input = GeminiResponseKernelInput::new(ResponseCreated);
+    input.sequence_number = 9;
+    input.created_at = 27;
+    input.response_id = Some("resp\n\"雪");
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        r#"{"type":"response.created","sequence_number":9,"created_at":27,"response":{"id":"resp\n\"雪"}}"#.as_bytes(),
+    );
+
+    input.operation = OutputItemDone;
+    input.response_id = Some("");
+    input.item = Some(r#"{ "type": "message" }"#);
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#"{"type":"response.output_item.done","sequence_number":9,"item":{ "type": "message" },"response_id":""}"#,
+    );
+
+    input.operation = FunctionCallArgumentsDelta;
+    input.signature = Some("");
+    input.delta = Some("\t\u{1c}");
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#"{"type":"response.function_call_arguments.delta","sequence_number":9,"delta":"\t\u001c","thought_signature":""}"#,
+    );
+}
+
+#[test]
+fn stream_identifiers_keep_full_width_and_distinct_item_salts() {
+    use GeminiResponseKernelOperation::*;
+
+    for (operation, expected) in [
+        (
+            StreamOutputTextItemId,
+            r#""msg_gemini_00000000-0000-0000-8000-000000000001""#,
+        ),
+        (
+            StreamMediaItemId,
+            r#""msg_gemini_media_00000000-0000-0000-8000-000000000002""#,
+        ),
+        (
+            StreamCitationItemId,
+            r#""msg_gemini_citations_00000000-0000-0000-8000-000000000003""#,
+        ),
+    ] {
+        assert_eq!(
+            gemini_response_kernel(GeminiResponseKernelInput::new(operation)).unwrap(),
+            expected.as_bytes(),
+        );
+    }
+
+    let mut input = GeminiResponseKernelInput::new(StreamOutputTextItemId);
+    input.sequence_number = u64::MAX;
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#""msg_gemini_ffffffff-ffff-ffff-bfff-fffffffffffe""#,
+    );
+    input.operation = StreamFallbackToolCallId;
+    input.summary_index = u64::MAX;
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#""call_gemini_18446744073709551615_18446744073709551615""#,
+    );
+}

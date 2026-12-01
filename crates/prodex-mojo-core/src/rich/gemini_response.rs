@@ -8,10 +8,14 @@ use crate::json_scan::output::JsonOutput;
 mod chat_assistant;
 #[path = "gemini_response/envelope.rs"]
 mod envelope;
+#[path = "gemini_response/events.rs"]
+mod events;
 #[path = "gemini_response/payload.rs"]
 mod payload;
 #[path = "gemini_response/status.rs"]
 mod status;
+#[path = "gemini_response/stream_ids.rs"]
+mod stream_ids;
 pub use chat_assistant::{
     GEMINI_CHAT_ASSISTANT_MAX_INPUT_BYTES, GeminiChatAssistantResponseOperation,
     gemini_chat_assistant_response_kernel,
@@ -367,6 +371,18 @@ pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Ve
         StreamChunkMetadata => Some(payload::write_chunk_metadata),
         ConformancePreservesResponseIds => Some(envelope::write_conformance),
         NormalizeResponseEnvelope => Some(envelope::write_normalized),
+        ResponseCreated | ResponseCompleted | ResponseIncomplete | ResponseMetadata => {
+            Some(events::write_lifecycle)
+        }
+        OutputItemAdded | OutputItemDone => Some(events::write_item),
+        FunctionCallArgumentsDelta => Some(events::write_call_arguments_delta),
+        OutputTextDelta => Some(events::write_text_delta),
+        ReasoningSummaryPartAdded | ReasoningSummaryTextDelta => Some(events::write_reasoning),
+        StreamOutputTextItemId | StreamMediaItemId | StreamCitationItemId => {
+            Some(stream_ids::write_uuid)
+        }
+        StreamFallbackResponseId | StreamFallbackToolCallId => Some(stream_ids::write_fallback_id),
+        StreamShouldEmitArgumentsDelta => Some(stream_ids::write_arguments_delta_policy),
         _ => None,
     };
     if let Some(write) = native {

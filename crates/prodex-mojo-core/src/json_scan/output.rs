@@ -42,6 +42,13 @@ impl JsonOutput {
     }
 
     #[cfg(feature = "mojo-rich")]
+    pub(crate) fn quoted(&mut self, value: &str) -> Result<(), MojoError> {
+        self.append(b"\"")?;
+        self.escaped(value)?;
+        self.append(b"\"")
+    }
+
+    #[cfg(feature = "mojo-rich")]
     pub(crate) fn unsigned(&mut self, mut value: u64) -> Result<(), MojoError> {
         let mut decimal = [0; 20];
         let mut start = decimal.len();
