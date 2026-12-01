@@ -414,6 +414,18 @@ test("requests have a defaultable deadline", async () => {
   );
 });
 
+test("failed serialization does not schedule a request deadline", async (t) => {
+  const scheduleDeadline = t.mock.method(globalThis, "setTimeout", () => 0);
+  const fetch = t.mock.fn();
+  const client = new ProdexGatewayClient({ fetch });
+  const body = { input: "hello" };
+  body.circular = body;
+
+  await assert.rejects(() => client.createResponse(body), TypeError);
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(scheduleDeadline.mock.callCount(), 0);
+});
+
 test("non-stream responses are size bounded", async () => {
   const client = new ProdexGatewayClient({
     maxResponseBytes: 4,

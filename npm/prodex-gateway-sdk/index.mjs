@@ -169,9 +169,6 @@ export class ProdexGatewayClient {
       "maxResponseBytes",
     );
     const deadline = options.signal ? null : new AbortController();
-    const timeout = deadline
-      ? setTimeout(() => deadline.abort(), timeoutMs)
-      : null;
     const init = {
       method: options.method ?? "GET",
       headers,
@@ -188,6 +185,9 @@ export class ProdexGatewayClient {
           : JSON.stringify(options.body);
     }
 
+    const timeout = deadline
+      ? setTimeout(() => deadline.abort(), timeoutMs)
+      : null;
     try {
       const response = await this.fetch(url, init);
       if (options.parse === "stream" && response.ok) {
@@ -196,7 +196,6 @@ export class ProdexGatewayClient {
             status: response.status,
           });
         }
-        if (timeout !== null) clearTimeout(timeout);
         return response.body;
       }
       const responseBody = await readResponseBody(response, options.parse, maxResponseBytes);
