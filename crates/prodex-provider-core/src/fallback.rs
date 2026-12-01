@@ -65,5 +65,10 @@ mod tests {
         assert!(provider_model_allows_session_memory(" default "));
         assert!(provider_model_allows_session_memory(""));
         assert!(!provider_model_allows_session_memory("claude-sonnet-4-6"));
+        assert!(provider_model_allows_session_memory(
+            "\u{3000}DEFAULT\u{2003}"
+        ));
+        assert!(!provider_model_allows_session_memory("automatic"));
+        assert!(!provider_model_allows_session_memory(&"x".repeat(4_097)));
     }
 }

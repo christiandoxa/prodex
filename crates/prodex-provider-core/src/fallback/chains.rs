@@ -1,8 +1,5 @@
 //! Provider model fallback chains and canonical model helpers.
 
-#[path = "chains/gemini.rs"]
-mod gemini;
-
 use crate::ProviderId;
 
 pub fn provider_model_fallback_chain(provider: ProviderId, model: &str) -> Vec<String> {
@@ -29,7 +26,10 @@ fn provider_wire_model(provider: ProviderId, model: &str) -> &str {
 }
 
 pub fn provider_gemini_retain_code_assist_models(model_chain: &mut Vec<String>) {
-    model_chain.retain(|model| self::gemini::provider_gemini_code_assist_model_allowed(model));
+    model_chain.retain(|model| {
+        let model = model.trim();
+        !matches!(model, "gemini-3.5-flash" | "gemini-3-flash") && !model.contains("customtools")
+    });
 }
 
 pub fn provider_canonical_model(provider: ProviderId, model: &str) -> String {
@@ -41,8 +41,8 @@ pub fn provider_canonical_model(provider: ProviderId, model: &str) -> String {
 }
 
 pub fn provider_model_allows_session_memory(model: &str) -> bool {
-    prodex_mojo_core::rich::model_session_memory_allowed(model)
-        .expect("Mojo session-memory model policy failed")
+    let model = model.trim();
+    model.is_empty() || model.eq_ignore_ascii_case("auto") || model.eq_ignore_ascii_case("default")
 }
 
 #[test]
@@ -253,7 +253,7 @@ fn rich_model_fallback_batch_matches_expected_values() {
 }
 
 #[test]
-fn provider_fallback_head_and_code_assist_filter_are_mojo_owned_at_caller_boundary() {
+fn provider_fallback_head_and_code_assist_filter_reach_callers() {
     assert_eq!(
         provider_canonical_model(ProviderId::Gemini, "flash"),
         "gemini-3.8-flash"
@@ -263,7 +263,7 @@ fn provider_fallback_head_and_code_assist_filter_are_mojo_owned_at_caller_bounda
     let mut chain = [
         "gemini-3-pro-preview",
         "gemini-3.1-pro-preview-customtools",
-        "gemini-3.5-flash",
+        "\u{3000}gemini-3.5-flash\u{2003}",
         "gemini-3-flash",
         "gemini-2.5-flash",
         "gemini-3.1-CustomTools",
@@ -289,6 +289,9 @@ fn provider_fallback_head_and_code_assist_filter_are_mojo_owned_at_caller_bounda
         .map(str::to_string)
         .to_vec()
     );
+    let mut long_chain = vec!["x".repeat(4_097)];
+    provider_gemini_retain_code_assist_models(&mut long_chain);
+    assert_eq!(long_chain, ["x".repeat(4_097)]);
 }
 
 #[test]

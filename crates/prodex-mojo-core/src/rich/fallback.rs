@@ -1,8 +1,5 @@
 mod models;
-pub use models::{
-    gemini_code_assist_model_allowed, model_fallback_chain, model_fallback_head,
-    model_fallback_plan, model_session_memory_allowed,
-};
+pub use models::{model_fallback_chain, model_fallback_head, model_fallback_plan};
 
 use super::*;
 
@@ -129,16 +126,6 @@ unsafe extern "C" {
         hash_slots: u64,
         hash_capacity: i64,
         result: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_gemini_code_assist_model_allowed_v1(
-        abi_version: i64,
-        model: u64,
-        allowed: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_model_session_memory_allowed_v1(
-        abi_version: i64,
-        model: u64,
-        allowed: u64,
     ) -> i64;
     fn prodex_mojo_rich_model_fallback_plan_v1(
         abi_version: i64,
@@ -693,14 +680,6 @@ pub fn runtime_session_usage_limit_marker(
     )
     .map(|(class, _, _)| class == RUNTIME_ERROR_CLASS_QUOTA)
 }
-
-#[cfg(test)]
-#[path = "fallback/gemini_code_assist_tests.rs"]
-mod gemini_code_assist_tests;
-
-#[cfg(test)]
-#[path = "fallback/session_memory_tests.rs"]
-mod session_memory_tests;
 
 #[cfg(test)]
 #[path = "fallback/session_usage_limit_tests.rs"]

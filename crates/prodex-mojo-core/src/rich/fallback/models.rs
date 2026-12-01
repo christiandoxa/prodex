@@ -1,9 +1,8 @@
 use super::{
     MojoError, RICH_ABI_VERSION, RICH_STATUS_CAPACITY, RichFallbackRecord, RichFallbackResult,
     ensure_rich_abi, hash_capacity, mojo_mut_pointer_address, mojo_pointer_address,
-    prodex_mojo_rich_gemini_code_assist_model_allowed_v1, prodex_mojo_rich_model_fallback_head_v1,
-    prodex_mojo_rich_model_fallback_plan_v1, prodex_mojo_rich_model_fallback_v2,
-    prodex_mojo_rich_model_session_memory_allowed_v1, slice, status_error, view,
+    prodex_mojo_rich_model_fallback_head_v1, prodex_mojo_rich_model_fallback_plan_v1,
+    prodex_mojo_rich_model_fallback_v2, slice, status_error, view,
 };
 
 pub fn model_fallback_chain(provider: &str, model: &str) -> Result<Vec<String>, MojoError> {
@@ -159,49 +158,6 @@ pub fn model_fallback_head(provider: &str, model: &str) -> Result<String, MojoEr
     std::str::from_utf8(output)
         .map(str::to_string)
         .map_err(|_| MojoError::InvalidOutput)
-}
-
-pub fn gemini_code_assist_model_allowed(model: &str) -> Result<bool, MojoError> {
-    ensure_rich_abi()?;
-    i64::try_from(model.len()).map_err(|_| MojoError::InvalidInput)?;
-    let model_view = view(model);
-    let mut allowed = -1_i64;
-    let status = unsafe {
-        prodex_mojo_rich_gemini_code_assist_model_allowed_v1(
-            RICH_ABI_VERSION,
-            mojo_pointer_address(&model_view),
-            mojo_mut_pointer_address(&mut allowed),
-        )
-    };
-    if status != 0 {
-        return Err(status_error(status, 4, 0, -1, 0));
-    }
-    match allowed {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn model_session_memory_allowed(model: &str) -> Result<bool, MojoError> {
-    ensure_rich_abi()?;
-    let model_view = view(model);
-    let mut allowed = -1_i64;
-    let status = unsafe {
-        prodex_mojo_rich_model_session_memory_allowed_v1(
-            RICH_ABI_VERSION,
-            mojo_pointer_address(&model_view),
-            mojo_mut_pointer_address(&mut allowed),
-        )
-    };
-    if status != 0 {
-        return Err(status_error(status, 4, 0, -1, 0));
-    }
-    match allowed {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 pub fn model_fallback_plan(provider: &str, models: &[&str]) -> Result<Vec<String>, MojoError> {
