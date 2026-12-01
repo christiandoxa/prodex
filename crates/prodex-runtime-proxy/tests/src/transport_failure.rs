@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn classifies_transport_failure_messages() {
     assert_eq!(
-        runtime_transport_failure_kind_from_message("failed to lookup address information"),
+        runtime_transport_failure_kind_from_message("FAILED TO LOOKUP ADDRESS INFORMATION"),
         Some(RuntimeTransportFailureKind::Dns)
     );
     assert_eq!(
@@ -22,6 +22,27 @@ fn classifies_transport_failure_messages() {
         runtime_transport_failure_kind_from_message("connection closed before message completed"),
         Some(RuntimeTransportFailureKind::UpstreamClosedBeforeCommit)
     );
+    assert_eq!(
+        runtime_transport_failure_kind_from_message("TLS connection refused after DNS lookup"),
+        Some(RuntimeTransportFailureKind::Dns)
+    );
+    assert_eq!(
+        runtime_transport_failure_kind_from_message("unrelated failure"),
+        None
+    );
+}
+
+#[test]
+fn rejects_oversized_transport_failure_messages() {
+    const MESSAGE_LIMIT: usize = 262_144;
+    let mut message = "DNS".to_owned();
+    message.extend(std::iter::repeat_n('x', MESSAGE_LIMIT - message.len()));
+    assert_eq!(
+        runtime_transport_failure_kind_from_message(&message),
+        Some(RuntimeTransportFailureKind::Dns)
+    );
+    message.push('x');
+    assert_eq!(runtime_transport_failure_kind_from_message(&message), None);
 }
 
 #[test]
@@ -46,5 +67,19 @@ fn maps_failure_kind_to_log_marker_and_penalty() {
     assert_eq!(
         runtime_profile_transport_health_penalty(RuntimeTransportFailureKind::BrokenPipe),
         RUNTIME_PROFILE_TRANSPORT_FAILURE_HEALTH_PENALTY
+    );
+    assert_eq!(
+        runtime_transport_failure_kind_label(
+            RuntimeTransportFailureKind::UpstreamClosedBeforeCommit
+        ),
+        "upstream_closed_before_commit"
+    );
+    assert_eq!(
+        runtime_upstream_connect_failure_marker(Some(RuntimeTransportFailureKind::ReadTimeout)),
+        "upstream_connect_timeout"
+    );
+    assert_eq!(
+        runtime_upstream_connect_failure_marker(None),
+        "upstream_connect_error"
     );
 }

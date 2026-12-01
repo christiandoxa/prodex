@@ -276,8 +276,6 @@ pub mod super_provider_config;
 #[cfg(feature = "mojo-runtime")]
 pub mod terminal_layout;
 #[cfg(feature = "mojo-runtime")]
-pub mod transport_failure_policy;
-#[cfg(feature = "mojo-runtime")]
 pub mod update_notice_policy;
 #[cfg(feature = "mojo-runtime")]
 pub mod websocket_proxy_policy;
