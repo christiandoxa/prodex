@@ -3,7 +3,7 @@ use super::{
 };
 
 pub const RUNTIME_DOCTOR_RENDER_ABI_VERSION: i64 = 1;
-const RUNTIME_DOCTOR_RENDER_MAX_OPERATION: i64 = 14;
+const RUNTIME_DOCTOR_RENDER_DIAGNOSIS_OPERATION: i64 = 14;
 const RUNTIME_DOCTOR_RENDER_VALUE_COUNT: usize = 16;
 
 pub struct RuntimeDoctorRenderInput<'a> {
@@ -34,7 +34,7 @@ unsafe extern "C" {
 
 pub fn runtime_doctor_render(input: RuntimeDoctorRenderInput<'_>) -> Result<String, MojoError> {
     ensure_rich_abi()?;
-    if !(0..=RUNTIME_DOCTOR_RENDER_MAX_OPERATION).contains(&input.operation)
+    if input.operation != RUNTIME_DOCTOR_RENDER_DIAGNOSIS_OPERATION
         || !(0..=799).contains(&input.detail)
         || input.values.len() > RUNTIME_DOCTOR_RENDER_VALUE_COUNT
         || input
@@ -95,19 +95,6 @@ mod tests {
     use crate::rich::RichStringView;
 
     #[test]
-    fn renderer_preserves_unicode_and_repeated_values() {
-        assert_eq!(
-            runtime_doctor_render(RuntimeDoctorRenderInput {
-                operation: 7,
-                detail: 12,
-                values: &[Some("配置"), Some("responses"), Some("expired")],
-            })
-            .unwrap(),
-            "Refresh credentials for profile 配置 with `prodex login --profile 配置` and retry route responses; latest recovery error: expired."
-        );
-    }
-
-    #[test]
     fn renderer_rejects_invalid_abi_pointer_utf8_and_capacity() {
         let invalid = [0xff_u8];
         let mut values = [view(""); RUNTIME_DOCTOR_RENDER_VALUE_COUNT];
@@ -116,7 +103,7 @@ mod tests {
             len: 1,
         };
         let input = RuntimeDoctorRenderFfiInput {
-            operation: 0,
+            operation: RUNTIME_DOCTOR_RENDER_DIAGNOSIS_OPERATION,
             detail: 0,
             presence: 1,
             values: mojo_pointer_address(values.as_ptr()),
@@ -152,7 +139,7 @@ mod tests {
 
         values[0] = view("");
         let input = RuntimeDoctorRenderFfiInput {
-            operation: 0,
+            operation: RUNTIME_DOCTOR_RENDER_DIAGNOSIS_OPERATION,
             detail: 0,
             presence: 1,
             values: mojo_pointer_address(values.as_ptr()),

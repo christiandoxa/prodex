@@ -85,5 +85,6 @@ fn next_steps_preserve_long_unicode_fields() {
     summary
         .marker_counts
         .insert("profile_auth_recovery_failed".to_string(), 1);
-    assert!(runtime_doctor_profile_auth_recovery_next_step(&summary).contains(&long_profile));
+    let guidance = runtime_doctor_profile_auth_recovery_next_step(&summary);
+    assert_eq!(guidance.matches(&long_profile).count(), 2);
 }
