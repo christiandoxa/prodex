@@ -57,10 +57,7 @@ Generated documents are scoped evidence, not substitutes for runtime verificatio
 - [Provider capabilities](provider-capabilities.md) via
   `node scripts/catalog/provider-capability-matrix.mjs --write`.
 
-Broken local links and duplicate canonical numeric prefixes are CI failures. Smart Context
-correctness is verified by its production guard and focused Mojo/runtime tests rather than the
-retired offline replay-report CLI. The checked-in OpenAPI document describes the gateway's
-documented routes, not complete upstream route or semantic coverage. Enterprise audit,
-break-glass evidence, immutability, backup/DR, and OpenAPI documents describe their own deployment
-or gateway boundaries; they are not automatically inherited by local audit logs, Super, or
-sub-agent processes.
+Broken local links and duplicate canonical numeric prefixes are CI failures.
+The Smart Context production guard and focused Mojo and runtime tests verify
+Smart Context behavior. The retained enterprise audit, break-glass, immutability,
+and backup documents apply to the former service and its deployment.

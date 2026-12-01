@@ -1,9 +1,9 @@
 # Prodex host time boundary
 
-This crate replaces the unmaintained registry `chrono` dependency with pinned
-Jiff 1.0.0. The workspace retains `chrono` as a dependency alias solely for the
-small existing host API surface; no Chrono implementation is copied, vendored,
-or linked. New calendar/timezone behavior belongs to Jiff, not this adapter.
+This crate replaces the unmaintained registry `chrono` dependency with the
+Jiff version pinned in `Cargo.toml`. The workspace retains `chrono` as a
+dependency alias for the existing host API surface. Jiff owns calendar and
+timezone behavior.
 
 The boundary preserves persisted offset/fraction formats, negative Unix epochs,
 RFC 3339/2822 parsing, and DST rules: gaps return no value; overlaps are ambiguous

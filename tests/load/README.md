@@ -9,7 +9,6 @@ Common commands:
 ```bash
 node tests/load/runtime-proxy-load.mjs --scenario baseline --start-mock
 node tests/load/runtime-proxy-load.mjs --scenario baseline --start-mock --start-proxy --prodex ./target/debug/prodex
-node tests/load/runtime-proxy-load.mjs --scenario baseline --start-mock --gateway-binary ./target/debug/prodex-gateway
 node tests/load/runtime-proxy-load.mjs --scenario slow-client --start-mock --start-proxy --prodex ./target/debug/prodex
 node tests/load/runtime-proxy-load.mjs --scenario slow-upstream --start-mock --start-proxy --prodex ./target/debug/prodex
 node tests/load/runtime-proxy-load.mjs --scenario long-stream --start-mock --start-proxy --prodex ./target/debug/prodex
@@ -32,15 +31,9 @@ proof that a specific request owned every allocation in the interval. The
 harness accepts only non-negative JavaScript safe-integer counters. Normal builds
 and direct-target runs report allocation evidence as unsupported.
 
-`--gateway-binary PATH` is an opt-in dedicated-gateway mode and is mutually
-exclusive with `--start-proxy`. It starts the binary with a loopback ephemeral
-listener and a temporary development policy that disables gateway auth and
-points at the mock (or the upstream base URL passed with `--target`). The child
-receives a filtered environment, readiness is bounded through `/readyz`, load
-uses the canonical `/v1/responses` and `/v1/responses/compact` routes, and
-shutdown escalates from SIGTERM to SIGKILL before removing the temporary files.
-Dedicated-gateway runs report broker-only allocation and wait evidence as
-unsupported; runtime pressure logs are still scanned.
+`--gateway-binary PATH` supports previously built enterprise gateway binaries
+that expose `serve` and `/readyz`. Use `--start-proxy --prodex PATH` for the
+current CLI and its broker metrics.
 
 Build and run an allocation-instrumented proxy with:
 
