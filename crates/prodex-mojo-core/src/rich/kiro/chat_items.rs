@@ -113,7 +113,7 @@ fn write_text(
     if let Some(body) = string_body(value) {
         if nonblank_string(value) {
             if separator {
-                output.append(b"\n")?;
+                output.append(br"\n")?;
             }
             output.append(body.as_bytes())?;
         }

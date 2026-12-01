@@ -294,3 +294,42 @@ fn kiro_provider_core_maps_chat_messages_and_legacy_functions() {
         );
     }
 }
+
+#[test]
+fn kiro_chat_request_joins_multiple_text_parts_as_valid_json() {
+    let translated = kiro_provider_core_chat_completions_request_body(
+        br#"{"model":"auto","messages":[{"role":"user","content":[
+            {"type":"text","text":"first"},
+            {"type":"text","text":" \u3000 "},
+            {"type":"text","text":"second \"quote\""}]}]}"#,
+    )
+    .unwrap();
+    let translated: Value = serde_json::from_slice(&translated).unwrap();
+    assert_eq!(
+        translated["input"],
+        json!([{"type":"message","role":"user","content":[
+            {"type":"input_text","text":"first\nsecond \"quote\""}
+        ]}])
+    );
+}
+
+#[test]
+fn kiro_anthropic_request_joins_system_and_tool_result_text_as_valid_json() {
+    let translated = kiro_provider_core_responses_request_body(
+        br#"{"model":"auto","max_tokens":32,"system":[{"type":"text","text":"first"},
+            {"type":"text","text":"second"}],"messages":[{"role":"user","content":[
+            {"type":"tool_result","tool_use_id":"call_fixture","content":[
+                {"type":"text","text":"one"},{"type":"text","text":"two \\path"}]}]}]}"#,
+        true,
+    )
+    .unwrap();
+    let translated: Value = serde_json::from_slice(&translated).unwrap();
+    assert_eq!(
+        translated["input"],
+        json!([
+            {"type":"message","role":"system","content":[
+                {"type":"input_text","text":"first\nsecond"}]},
+            {"type":"function_call_output","call_id":"call_fixture","output":"one\ntwo \\path"}
+        ])
+    );
+}
