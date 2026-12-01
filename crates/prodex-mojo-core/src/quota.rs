@@ -1,11 +1,9 @@
 mod model_capacity;
 pub use model_capacity::{
     OpenAiModelCapacityInput, OpenAiModelCapacityObservation, OpenAiModelCapacityObservedInput,
-    OpenAiModelCapacityPlan, openai_model_capacity_plan,
-    openai_model_capacity_plan_with_observations,
+    OpenAiModelCapacityPlan, luna_reserve_identifier, openai_model_capacity_plan,
+    openai_model_capacity_plan_with_observations, openai_model_kind,
 };
-mod self_checks;
-pub use self_checks::self_test;
 mod capacity;
 pub use capacity::quota_capacity_batch;
 pub const QUOTA_CAPACITY_BATCH_MAX_COUNT: usize = 256;
@@ -23,7 +21,6 @@ pub const QUOTA_MODEL_PAIR_NONE: i64 = 0;
 pub const QUOTA_MODEL_PAIR_REGULAR: i64 = 1;
 pub const QUOTA_MODEL_PAIR_RESERVE: i64 = 2;
 pub const QUOTA_MODEL_PAIR_DEFAULT: i64 = 3;
-pub const QUOTA_MODEL_CAPACITY_OBSERVATION_ABI_VERSION: i64 = 1;
 
 /// Shape of an admission field preserved from the upstream quota payload.
 #[repr(i64)]
@@ -79,89 +76,6 @@ pub struct QuotaCapacityOutput {
     pub five_hour_pressure: i64,
     pub weekly_pressure: i64,
     pub total_pressure: i64,
-}
-
-unsafe extern "C" {
-    fn prodex_quota_openai_model_kind(address: u64, length: i64, present: i64) -> i64;
-    fn prodex_quota_luna_reserve_identifier(
-        model_slug_address: u64,
-        model_slug_length: i64,
-        limit_id_address: u64,
-        limit_id_length: i64,
-        limit_name_address: u64,
-        limit_name_length: i64,
-        metered_feature_address: u64,
-        metered_feature_length: i64,
-    ) -> i64;
-}
-
-fn quota_text_address(value: Option<&str>) -> (u64, i64) {
-    match value {
-        Some(value) => (
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).unwrap_or(i64::MAX),
-        ),
-        None => (0, 0),
-    }
-}
-
-pub fn openai_model_kind(model: Option<&str>) -> Result<i64, crate::MojoError> {
-    let (address, length) = quota_text_address(model);
-    if length == i64::MAX {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    let kind =
-        unsafe { prodex_quota_openai_model_kind(address, length, i64::from(model.is_some())) };
-    if matches!(
-        kind,
-        QUOTA_MODEL_KIND_NONE
-            | QUOTA_MODEL_KIND_LUNA
-            | QUOTA_MODEL_KIND_RETIRED_SPARK
-            | QUOTA_MODEL_KIND_OTHER
-    ) {
-        Ok(kind)
-    } else {
-        Err(crate::MojoError::InvalidOutput)
-    }
-}
-
-pub fn luna_reserve_identifier(
-    model_slug: Option<&str>,
-    limit_id: Option<&str>,
-    limit_name: Option<&str>,
-    metered_feature: Option<&str>,
-) -> Result<bool, crate::MojoError> {
-    let (model_slug_address, model_slug_length) = quota_text_address(model_slug);
-    let (limit_id_address, limit_id_length) = quota_text_address(limit_id);
-    let (limit_name_address, limit_name_length) = quota_text_address(limit_name);
-    let (metered_feature_address, metered_feature_length) = quota_text_address(metered_feature);
-    if [
-        model_slug_length,
-        limit_id_length,
-        limit_name_length,
-        metered_feature_length,
-    ]
-    .contains(&i64::MAX)
-    {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    let result = unsafe {
-        prodex_quota_luna_reserve_identifier(
-            model_slug_address,
-            model_slug_length,
-            limit_id_address,
-            limit_id_length,
-            limit_name_address,
-            limit_name_length,
-            metered_feature_address,
-            metered_feature_length,
-        )
-    };
-    match result {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
 }
 
 pub fn quota_window_pressure(

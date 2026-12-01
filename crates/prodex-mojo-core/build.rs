@@ -360,11 +360,6 @@ fn archive_file_name(target: &str) -> &'static str {
 
 fn selected_sources() -> Vec<&'static str> {
     let mut sources = Vec::new();
-    if env::var_os("CARGO_FEATURE_MOJO_QUOTA").is_some()
-        || env::var_os("CARGO_FEATURE_MOJO_CORE").is_some()
-    {
-        sources.push("../../mojo/prodex_core/quota.mojo");
-    }
     if env::var_os("CARGO_FEATURE_MOJO_RUNTIME").is_some()
         || env::var_os("CARGO_FEATURE_MOJO_CORE").is_some()
     {

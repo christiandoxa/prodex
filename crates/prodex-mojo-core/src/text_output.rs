@@ -1,7 +1,6 @@
 use crate::MojoError;
 
 /// Allocate native text at its measured size without the legacy text ABI's 64 MiB cap.
-#[cfg(any(feature = "mojo-runtime", feature = "mojo-quota"))]
 pub(crate) fn render_measured_string(
     mut invoke: impl FnMut(Option<&mut [u8]>) -> Result<usize, MojoError>,
 ) -> Result<String, MojoError> {
@@ -18,7 +17,6 @@ pub(crate) fn render_measured_string(
 }
 
 /// Shared caller-owned allocation and status validation for measured text ABIs.
-#[cfg(any(feature = "mojo-runtime", test))]
 pub(crate) fn render_measured_text(
     mut invoke: impl FnMut(i64, u64, i64, u64) -> i64,
 ) -> Result<String, MojoError> {
@@ -46,7 +44,6 @@ pub(crate) fn render_measured_text(
 mod tests {
     use super::*;
 
-    #[cfg(any(feature = "mojo-runtime", feature = "mojo-quota"))]
     #[test]
     fn native_text_retains_sizes_above_legacy_cap_and_rejects_changed_lengths() {
         let length = 67_108_865;

@@ -10,11 +10,7 @@ pub const MOJO_ACTIVE: bool = cfg!(prodex_mojo_active);
 pub const MOJO_REQUIRED: bool = cfg!(prodex_mojo_required);
 pub const MOJO_VERSION: Option<&str> = option_env!("PRODEX_MOJO_VERSION");
 
-#[cfg(any(
-    feature = "mojo-quota",
-    feature = "mojo-runtime",
-    all(feature = "mojo-rich", feature = "mojo-routing")
-))]
+#[cfg(feature = "mojo-runtime")]
 mod text_output;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +23,7 @@ pub enum MojoError {
 }
 
 /// Decode status codes for ABIs where code 2 reports capacity exhaustion.
-#[cfg(any(feature = "mojo-quota", feature = "mojo-runtime"))]
+#[cfg(feature = "mojo-runtime")]
 fn abi_status(code: i64) -> Result<(), MojoError> {
     match code {
         0 => Ok(()),
@@ -53,10 +49,6 @@ pub struct MojoIssue {
 
 #[cfg(feature = "mojo-core")]
 pub fn self_test() -> bool {
-    let quota = quota::remaining_percent(Some(42)) == 58
-        && quota::window_status(5, true) == 2
-        && quota::pressure_band(1, 2) == 2
-        && quota::self_test();
     let routing_ok = routing::self_test();
     let profile_schedule_ok = runtime::profile_schedule_self_test();
     let quota_score_ok = runtime::quota_score_self_test();
@@ -89,7 +81,6 @@ pub fn self_test() -> bool {
         runtime_doctor_plan_ok,
         log_semantics_ok,
         routing::abi_version().is_ok(),
-        quota,
         runtime::pressure_band_for_route(Some((4, 1)), None, 0).is_ok_and(|band| band == 2),
         runtime::smart_context_estimate_tokens_from_body_bytes(7) == 2,
     ];

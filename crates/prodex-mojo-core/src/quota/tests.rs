@@ -1,9 +1,7 @@
 use super::*;
 
-#[cfg(all(test, feature = "mojo-quota"))]
 #[test]
 fn model_capacity_observations_classify_unknown_exhausted_and_code_review_windows() {
-    const { assert!(crate::MOJO_ACTIVE) };
     let input = OpenAiModelCapacityObservedInput {
         model_kind: QUOTA_MODEL_KIND_LUNA,
         regular_present: true,
