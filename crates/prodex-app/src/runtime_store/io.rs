@@ -355,19 +355,43 @@ pub(crate) fn save_versioned_json_file_with_fence<T>(
 where
     T: Serialize + for<'de> Deserialize<'de>,
 {
+    save_versioned_json_file(path, backup_path, value, None)
+}
+
+pub(crate) fn save_versioned_json_file_at_generation<T>(
+    path: &Path,
+    backup_path: &Path,
+    value: &T,
+    observed_generation: u64,
+) -> Result<()>
+where
+    T: Serialize + for<'de> Deserialize<'de>,
+{
+    save_versioned_json_file(path, backup_path, value, Some(observed_generation))
+}
+
+fn save_versioned_json_file<T>(
+    path: &Path,
+    backup_path: &Path,
+    value: &T,
+    observed_generation: Option<u64>,
+) -> Result<()>
+where
+    T: Serialize + for<'de> Deserialize<'de>,
+{
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create {}", parent.display()))?;
     }
     let _lock = acquire_json_file_lock(path)?;
-    let cached_generation = runtime_sidecar_cached_generation(path);
-    let expected_generation = cached_generation
-        .unwrap_or_else(|| runtime_sidecar_generation_from_disk(path, backup_path).unwrap_or(0));
+    let expected_generation =
+        observed_generation.or_else(|| runtime_sidecar_cached_generation(path));
     let current_generation = runtime_sidecar_generation_from_disk(path, backup_path)?;
-    if current_generation != expected_generation {
+    if let Some(expected_generation) = expected_generation
+        && current_generation != expected_generation
+    {
         if current_generation == 0
-            && expected_generation > 0
-            && cached_generation.is_some()
+            && observed_generation.is_none()
             && !path.exists()
             && !backup_path.exists()
         {
@@ -383,7 +407,9 @@ where
     }
     let next_generation = current_generation.saturating_add(1);
     write_versioned_json_file_with_backup(path, backup_path, next_generation, value)?;
-    remember_runtime_sidecar_generation(path, next_generation);
+    if observed_generation.is_none() {
+        remember_runtime_sidecar_generation(path, next_generation);
+    }
     Ok(())
 }
 

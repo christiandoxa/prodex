@@ -1,13 +1,14 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use chrono::Local;
 use std::collections::BTreeMap;
 
 use super::io::{
-    read_versioned_json_file_with_backup, remember_runtime_sidecar_generation,
-    runtime_usage_snapshots_file_path, runtime_usage_snapshots_last_good_file_path,
-    save_versioned_json_file_with_fence,
+    read_versioned_json_file_with_backup, runtime_usage_snapshots_file_path,
+    runtime_usage_snapshots_last_good_file_path, save_versioned_json_file_at_generation,
 };
-use crate::{AppPaths, ProfileEntry, RecoveredLoad, RuntimeProfileUsageSnapshot};
+use crate::{
+    AppPaths, ProfileEntry, RecoveredLoad, RecoveredVersionedLoad, RuntimeProfileUsageSnapshot,
+};
 #[cfg(test)]
 use crate::{AppState, AppStateIoExt};
 
@@ -37,21 +38,32 @@ pub(crate) fn load_runtime_usage_snapshots_with_recovery(
     paths: &AppPaths,
     profiles: &BTreeMap<String, ProfileEntry>,
 ) -> Result<RecoveredLoad<BTreeMap<String, RuntimeProfileUsageSnapshot>>> {
-    let path = runtime_usage_snapshots_file_path(paths);
-    if !path.exists() && !runtime_usage_snapshots_last_good_file_path(paths).exists() {
-        return Ok(RecoveredLoad {
-            value: BTreeMap::new(),
-            recovered_from_backup: false,
-        });
-    }
-    let loaded = read_versioned_json_file_with_backup::<
-        BTreeMap<String, RuntimeProfileUsageSnapshot>,
-    >(&path, &runtime_usage_snapshots_last_good_file_path(paths))?;
-    remember_runtime_sidecar_generation(&path, loaded.generation);
+    let loaded = load_versioned_runtime_usage_snapshots(paths)?;
     Ok(RecoveredLoad {
         value: compact_runtime_usage_snapshots(loaded.value, profiles, Local::now().timestamp()),
         recovered_from_backup: loaded.recovered_from_backup,
     })
+}
+
+fn load_versioned_runtime_usage_snapshots(
+    paths: &AppPaths,
+) -> Result<RecoveredVersionedLoad<BTreeMap<String, RuntimeProfileUsageSnapshot>>> {
+    let path = runtime_usage_snapshots_file_path(paths);
+    let backup_path = runtime_usage_snapshots_last_good_file_path(paths);
+    if !path
+        .try_exists()
+        .with_context(|| format!("failed to inspect {}", path.display()))?
+        && !backup_path
+            .try_exists()
+            .with_context(|| format!("failed to inspect {}", backup_path.display()))?
+    {
+        return Ok(RecoveredVersionedLoad {
+            value: BTreeMap::new(),
+            generation: 0,
+            recovered_from_backup: false,
+        });
+    }
+    read_versioned_json_file_with_backup(&path, &backup_path)
 }
 
 #[cfg(test)]
@@ -62,21 +74,35 @@ pub(crate) fn save_runtime_usage_snapshots(
     let profiles = AppState::load(paths)
         .map(|state| state.profiles)
         .unwrap_or_default();
-    save_runtime_usage_snapshots_for_profiles(paths, snapshots, &profiles)
+    let prepared = prepare_runtime_usage_snapshot_save(paths, snapshots, &profiles)?;
+    persist_runtime_usage_snapshot_save(paths, &prepared)
 }
 
-pub(crate) fn save_runtime_usage_snapshots_for_profiles(
+pub(crate) struct PreparedRuntimeUsageSnapshotSave {
+    snapshots: BTreeMap<String, RuntimeProfileUsageSnapshot>,
+    generation: u64,
+}
+
+pub(crate) fn prepare_runtime_usage_snapshot_save(
     paths: &AppPaths,
     snapshots: &BTreeMap<String, RuntimeProfileUsageSnapshot>,
     profiles: &BTreeMap<String, ProfileEntry>,
+) -> Result<PreparedRuntimeUsageSnapshotSave> {
+    let loaded = load_versioned_runtime_usage_snapshots(paths)?;
+    Ok(PreparedRuntimeUsageSnapshotSave {
+        snapshots: merge_runtime_usage_snapshots(&loaded.value, snapshots, profiles),
+        generation: loaded.generation,
+    })
+}
+
+pub(crate) fn persist_runtime_usage_snapshot_save(
+    paths: &AppPaths,
+    prepared: &PreparedRuntimeUsageSnapshotSave,
 ) -> Result<()> {
-    let path = runtime_usage_snapshots_file_path(paths);
-    let compacted =
-        compact_runtime_usage_snapshots(snapshots.clone(), profiles, Local::now().timestamp());
-    save_versioned_json_file_with_fence(
-        &path,
+    save_versioned_json_file_at_generation(
+        &runtime_usage_snapshots_file_path(paths),
         &runtime_usage_snapshots_last_good_file_path(paths),
-        &compacted,
-    )?;
-    Ok(())
+        &prepared.snapshots,
+        prepared.generation,
+    )
 }

@@ -5,7 +5,7 @@ struct PreparedRuntimeStateSnapshotSave {
     continuations: RuntimeContinuationStore,
     json: String,
     profile_scores: BTreeMap<String, RuntimeProfileHealth>,
-    usage_snapshots: BTreeMap<String, RuntimeProfileUsageSnapshot>,
+    usage_snapshots: PreparedRuntimeUsageSnapshotSave,
     backoffs: RuntimeProfileBackoffs,
 }
 
@@ -14,7 +14,7 @@ struct PreparedRuntimeStateSelectedSnapshotSave {
     continuations: Option<RuntimeContinuationStore>,
     json: Option<String>,
     profile_scores: Option<BTreeMap<String, RuntimeProfileHealth>>,
-    usage_snapshots: Option<BTreeMap<String, RuntimeProfileUsageSnapshot>>,
+    usage_snapshots: Option<PreparedRuntimeUsageSnapshotSave>,
     backoffs: Option<RuntimeProfileBackoffs>,
 }
 
@@ -197,7 +197,7 @@ fn prepare_runtime_state_snapshot_save(
     let profile_scores =
         merge_runtime_profile_scores_for_save(paths, &state.profiles, profile_scores)?;
     let usage_snapshots =
-        merge_runtime_usage_snapshots_for_save(paths, &state.profiles, usage_snapshots)?;
+        prepare_runtime_usage_snapshot_save(paths, usage_snapshots, &state.profiles)?;
     let backoffs = merge_runtime_backoffs_for_save(paths, &state.profiles, backoffs)?;
 
     Ok(PreparedRuntimeStateSnapshotSave {
@@ -283,13 +283,13 @@ fn prepare_runtime_state_selected_snapshot_save(
         None
     };
     let usage_snapshots = if prepare_plan.writes_usage_snapshots {
-        Some(merge_runtime_usage_snapshots_for_save(
+        Some(prepare_runtime_usage_snapshot_save(
             &snapshot.paths,
-            &merged.profiles,
             snapshot
                 .usage_snapshots
                 .as_ref()
                 .context("selected snapshot usage snapshots section missing")?,
+            &merged.profiles,
         )?)
     } else {
         None
@@ -371,19 +371,6 @@ fn merge_runtime_profile_scores_for_save(
     ))
 }
 
-fn merge_runtime_usage_snapshots_for_save(
-    paths: &AppPaths,
-    profiles: &BTreeMap<String, ProfileEntry>,
-    desired_snapshots: &BTreeMap<String, RuntimeProfileUsageSnapshot>,
-) -> Result<BTreeMap<String, RuntimeProfileUsageSnapshot>> {
-    let existing_usage_snapshots = load_runtime_usage_snapshots(paths, profiles)?;
-    Ok(merge_runtime_usage_snapshots(
-        &existing_usage_snapshots,
-        desired_snapshots,
-        profiles,
-    ))
-}
-
 fn merge_runtime_backoffs_for_save(
     paths: &AppPaths,
     profiles: &BTreeMap<String, ProfileEntry>,
@@ -416,11 +403,7 @@ fn persist_runtime_state_snapshot_save(
         &prepared.profile_scores,
         &prepared.state.profiles,
     )?;
-    save_runtime_usage_snapshots_for_profiles(
-        paths,
-        &prepared.usage_snapshots,
-        &prepared.state.profiles,
-    )?;
+    persist_runtime_usage_snapshot_save(paths, &prepared.usage_snapshots)?;
     save_runtime_profile_backoffs_for_profiles(paths, &prepared.backoffs, &prepared.state.profiles)
 }
 
@@ -438,7 +421,7 @@ fn persist_runtime_state_selected_snapshot_save(
         save_runtime_profile_scores_for_profiles(paths, profile_scores, &prepared.profiles)?;
     }
     if let Some(usage_snapshots) = prepared.usage_snapshots.as_ref() {
-        save_runtime_usage_snapshots_for_profiles(paths, usage_snapshots, &prepared.profiles)?;
+        persist_runtime_usage_snapshot_save(paths, usage_snapshots)?;
     }
     if let Some(backoffs) = prepared.backoffs.as_ref() {
         save_runtime_profile_backoffs_for_profiles(paths, backoffs, &prepared.profiles)?;

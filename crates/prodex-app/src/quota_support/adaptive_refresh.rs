@@ -1,9 +1,11 @@
 use super::{ProviderQuotaSnapshot, QuotaReport};
+#[cfg(test)]
+use crate::load_runtime_usage_snapshots;
 use crate::{
     AppPaths, AppState, AppStateIoExt, ProfileEntry, RuntimeProfileUsageSnapshot,
-    last_good_file_path, load_runtime_usage_snapshots, merge_runtime_usage_snapshots,
+    last_good_file_path, persist_runtime_usage_snapshot_save, prepare_runtime_usage_snapshot_save,
     read_versioned_json_file_with_backup, runtime_sidecar_generation_error_is_stale,
-    save_runtime_usage_snapshots_for_profiles, save_versioned_json_file_with_fence,
+    save_versioned_json_file_with_fence,
 };
 use chrono::Local;
 use serde::{Deserialize, Serialize};
@@ -98,11 +100,10 @@ fn persist_openai_runtime_usage_snapshots(
         return;
     }
     for _ in 0..2 {
-        let Ok(existing) = load_runtime_usage_snapshots(paths, profiles) else {
+        let Ok(prepared) = prepare_runtime_usage_snapshot_save(paths, incoming, profiles) else {
             return;
         };
-        let merged = merge_runtime_usage_snapshots(&existing, incoming, profiles);
-        match save_runtime_usage_snapshots_for_profiles(paths, &merged, profiles) {
+        match persist_runtime_usage_snapshot_save(paths, &prepared) {
             Ok(()) => return,
             Err(error) if runtime_sidecar_generation_error_is_stale(&error) => continue,
             Err(_) => return,

@@ -188,7 +188,7 @@ fn prepare_runtime_launch_rechecks_persisted_exhausted_quota_snapshot() {
     write_state(&root, state.clone());
     let paths = AppPaths::discover().unwrap();
     let now = Local::now().timestamp();
-    save_runtime_usage_snapshots_for_profiles(
+    save_runtime_usage_snapshots(
         &paths,
         &BTreeMap::from([(
             "main".to_string(),
@@ -203,7 +203,6 @@ fn prepare_runtime_launch_rechecks_persisted_exhausted_quota_snapshot() {
                 weekly_reset_at: now + 432_000,
             },
         )]),
-        &state.profiles,
     )
     .unwrap();
 
@@ -408,7 +407,7 @@ fn prepare_runtime_launch_auto_selects_ready_snapshot_before_current_network_pre
     write_state(&root, state.clone());
     let paths = AppPaths::discover().unwrap();
     let now = Local::now().timestamp();
-    save_runtime_usage_snapshots_for_profiles(
+    save_runtime_usage_snapshots(
         &paths,
         &BTreeMap::from([(
             "ready".to_string(),
@@ -423,7 +422,6 @@ fn prepare_runtime_launch_auto_selects_ready_snapshot_before_current_network_pre
                 weekly_reset_at: now + 604_800,
             },
         )]),
-        &state.profiles,
     )
     .unwrap();
 

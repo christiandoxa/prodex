@@ -24,8 +24,8 @@ fn runtime_usage_snapshot_persistence_preserves_plan_type_and_reads_legacy_state
     snapshot.plan_type = Some("plus".to_string());
     let snapshots = BTreeMap::from([("main".to_string(), snapshot)]);
 
-    save_runtime_usage_snapshots_for_profiles(&paths, &snapshots, &profiles)
-        .expect("usage snapshot should save");
+    let prepared = prepare_runtime_usage_snapshot_save(&paths, &snapshots, &profiles).unwrap();
+    persist_runtime_usage_snapshot_save(&paths, &prepared).expect("usage snapshot should save");
     let loaded =
         load_runtime_usage_snapshots(&paths, &profiles).expect("usage snapshot should reload");
     assert_eq!(loaded["main"].plan_type.as_deref(), Some("plus"));
@@ -55,6 +55,53 @@ fn runtime_usage_snapshot_persistence_preserves_plan_type_and_reads_legacy_state
     let loaded_legacy = load_runtime_usage_snapshots(&paths, &profiles)
         .expect("legacy snapshot should deserialize");
     assert_eq!(loaded_legacy["main"].plan_type, None);
+}
+
+#[test]
+fn runtime_usage_snapshot_save_rejects_a_concurrent_first_write() {
+    let temp_dir = TestDir::isolated();
+    let paths = AppPaths {
+        root: temp_dir.path.join("prodex"),
+        state_file: temp_dir.path.join("prodex/state.json"),
+        managed_profiles_root: temp_dir.path.join("prodex/profiles"),
+        shared_codex_root: temp_dir.path.join("shared"),
+        legacy_shared_codex_root: temp_dir.path.join("prodex/shared"),
+    };
+    let profiles = ["first", "second"]
+        .into_iter()
+        .map(|name| {
+            (
+                name.to_owned(),
+                ProfileEntry {
+                    codex_home: temp_dir.path.join("homes").join(name),
+                    managed: true,
+                    email: None,
+                    provider: ProfileProvider::Openai,
+                },
+            )
+        })
+        .collect();
+    let now = Local::now().timestamp();
+    let incoming = BTreeMap::from([("first".to_owned(), ready_runtime_usage_snapshot(now, 80))]);
+    let external = BTreeMap::from([("second".to_owned(), ready_runtime_usage_snapshot(now, 60))]);
+
+    let prepared = prepare_runtime_usage_snapshot_save(&paths, &incoming, &profiles).unwrap();
+    write_versioned_runtime_sidecar(
+        &runtime_usage_snapshots_file_path(&paths),
+        &runtime_usage_snapshots_last_good_file_path(&paths),
+        1,
+        &external,
+    );
+
+    assert_eq!(load_runtime_usage_snapshots(&paths, &profiles).unwrap(), external);
+    let error = persist_runtime_usage_snapshot_save(&paths, &prepared)
+        .expect_err("first writer must reload the newer snapshots before saving");
+    assert!(runtime_sidecar_generation_error_is_stale(&error), "{error:#}");
+    assert_eq!(load_runtime_usage_snapshots(&paths, &profiles).unwrap(), external);
+    let prepared = prepare_runtime_usage_snapshot_save(&paths, &incoming, &profiles).unwrap();
+    persist_runtime_usage_snapshot_save(&paths, &prepared).unwrap();
+    let merged: BTreeMap<_, _> = incoming.into_iter().chain(external).collect();
+    assert_eq!(load_runtime_usage_snapshots(&paths, &profiles).unwrap(), merged);
 }
 
 #[test]
@@ -480,7 +527,8 @@ fn runtime_state_selected_snapshot_preserves_unselected_sections() {
         "main".to_string(),
         ready_runtime_usage_snapshot(now - 20, 80),
     )]);
-    save_runtime_usage_snapshots_for_profiles(&paths, &initial_usage, &profiles)
+    let prepared = prepare_runtime_usage_snapshot_save(&paths, &initial_usage, &profiles).unwrap();
+    persist_runtime_usage_snapshot_save(&paths, &prepared)
         .expect("initial usage snapshots should save");
     let initial_backoffs = RuntimeProfileBackoffs {
         updated_at: BTreeMap::new(),
