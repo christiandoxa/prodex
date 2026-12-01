@@ -53,3 +53,46 @@ pub(crate) fn escaped_char(tail: &[u8]) -> Option<(char, &[u8])> {
     };
     Some((decoded, rest))
 }
+
+#[cfg(feature = "mojo-provider-constraints")]
+fn unicode_codepoint(tail: &[u8]) -> Option<(u32, &[u8])> {
+    let (unit, tail) = consume_unicode_unit(tail)?;
+    if (0xd800..=0xdbff).contains(&unit)
+        && tail.len() >= 6
+        && let Some(remainder) = tail.strip_prefix(b"\\u")
+    {
+        let (low, rest) = consume_unicode_unit(remainder)?;
+        if (0xdc00..=0xdfff).contains(&low) {
+            return Some((
+                0x10000 + (u32::from(unit - 0xd800) << 10) + u32::from(low - 0xdc00),
+                rest,
+            ));
+        }
+    }
+    Some((u32::from(unit), tail))
+}
+
+#[cfg(feature = "mojo-provider-constraints")]
+pub(crate) fn consume_legacy_codepoint(input: &[u8]) -> Option<(u32, &[u8])> {
+    let (&byte, tail) = input.split_first()?;
+    if byte == b'\\' {
+        let (&escape, tail) = tail.split_first()?;
+        let decoded = match escape {
+            b'u' => return unicode_codepoint(tail),
+            b'b' => 8,
+            b'f' => 12,
+            b'n' => 10,
+            b'r' => 13,
+            b't' => 9,
+            // Classifiers use the provider's structural escape rules.
+            _ => u32::from(escape),
+        };
+        return Some((decoded, tail));
+    }
+    consume_literal_codepoint(input)
+}
+
+#[cfg(feature = "mojo-provider-constraints")]
+pub(crate) fn legacy_unicode_space(value: u32) -> bool {
+    matches!(value, 28..=31) || char::from_u32(value).is_some_and(char::is_whitespace)
+}

@@ -26,6 +26,7 @@ mod gemini_request_json;
 mod gemini_retry_policy;
 mod gemini_signature_choice;
 mod gemini_sse_tool_call_index;
+mod system_instruction;
 
 pub use crate::gemini_failure_policy::{GeminiFailureOperation, gemini_failure_policy};
 pub use gemini_bridge_request::{

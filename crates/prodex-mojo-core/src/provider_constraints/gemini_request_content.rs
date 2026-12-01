@@ -1,12 +1,9 @@
 use super::gemini_request_json::{JsonOutput, write_sanitized_schema};
+use super::system_instruction;
 use crate::{MojoError, json_scan::scan_value};
 
 mod function_schema;
 
-const GEMINI_REQUEST_CONTENT_ABI_VERSION: i64 = 1;
-const GEMINI_REQUEST_CONTENT_STATUS_INVALID: i64 = 1;
-const GEMINI_REQUEST_CONTENT_STATUS_CAPACITY: i64 = 2;
-const GEMINI_REQUEST_CONTENT_STATUS_ABI_MISMATCH: i64 = 3;
 const GEMINI_REQUEST_CONTENT_MAX_BYTES: usize = 4 * 1024 * 1024;
 
 /// Deterministic JSON-shaping operations for Gemini request translation.
@@ -17,12 +14,6 @@ pub enum GeminiRequestContentOperation {
     SanitizeFunctionSchema = 2,
     ToolDeclaration = 8,
     SystemInstructionFromRequest = 11,
-}
-
-impl GeminiRequestContentOperation {
-    const fn code(self) -> i64 {
-        self as i64
-    }
 }
 
 /// Borrowed JSON or JSON-string inputs for one bounded Gemini request operation.
@@ -49,46 +40,11 @@ impl<'a> GeminiRequestContentKernelInput<'a> {
     }
 }
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-struct GeminiRequestContentStringView {
-    ptr: u64,
-    len: u64,
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-struct GeminiRequestContentFfiInput {
-    operation: i64,
-    primary: GeminiRequestContentStringView,
-    secondary: GeminiRequestContentStringView,
-    tertiary: GeminiRequestContentStringView,
-    quaternary: GeminiRequestContentStringView,
-    primary_present: i64,
-    secondary_present: i64,
-    tertiary_present: i64,
-    quaternary_present: i64,
-    kind: i64,
-}
-
-const _: () = assert!(std::mem::size_of::<GeminiRequestContentStringView>() == 16);
-const _: () = assert!(std::mem::size_of::<GeminiRequestContentFfiInput>() == 112);
-
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum GeminiFunctionToolSource {
     None,
     Nested,
     Flat,
-}
-
-unsafe extern "C" {
-    fn prodex_gemini_request_content_kernel_v1(
-        abi_version: i64,
-        input: u64,
-        output: u64,
-        output_capacity: i64,
-        written: u64,
-    ) -> i64;
 }
 
 /// A present nested declaration is authoritative, including when it is malformed.
@@ -101,23 +57,6 @@ pub fn gemini_function_tool_source(
         (false, Some("function")) => GeminiFunctionToolSource::Flat,
         (false, _) => GeminiFunctionToolSource::None,
     })
-}
-
-fn pointer_address<T>(pointer: *const T) -> u64 {
-    pointer as usize as u64
-}
-
-fn mutable_pointer_address<T>(pointer: *mut T) -> u64 {
-    pointer as usize as u64
-}
-
-fn view(value: Option<&[u8]>) -> GeminiRequestContentStringView {
-    value
-        .map(|value| GeminiRequestContentStringView {
-            ptr: pointer_address(value.as_ptr()),
-            len: value.len() as u64,
-        })
-        .unwrap_or_default()
 }
 
 fn output_capacity(input: &GeminiRequestContentKernelInput<'_>) -> Result<usize, MojoError> {
@@ -190,52 +129,22 @@ pub fn gemini_request_content_kernel(
             }
             let mut output = JsonOutput::new(capacity);
             let write = write_sanitized_schema(&mut output, raw, 0);
-            return output.finish(write);
+            output.finish(write)
         }
         GeminiRequestContentOperation::SanitizeFunctionSchema => {
-            return function_schema::sanitize(input.primary.unwrap_or_default(), capacity);
+            function_schema::sanitize(input.primary.unwrap_or_default(), capacity)
         }
-        GeminiRequestContentOperation::ToolDeclaration => {
-            return Ok(write_tool_declaration(input));
+        GeminiRequestContentOperation::ToolDeclaration => Ok(write_tool_declaration(input)),
+        GeminiRequestContentOperation::SystemInstructionFromRequest => {
+            if input.secondary.is_some() || input.tertiary.is_some() || input.quaternary.is_some() {
+                return Err(MojoError::InvalidInput);
+            }
+            let source = input.primary.ok_or(MojoError::InvalidInput)?;
+            let mut output = JsonOutput::new(capacity);
+            let write = system_instruction::write_from_request(&mut output, source);
+            output.finish(write)
         }
-        GeminiRequestContentOperation::SystemInstructionFromRequest => {}
     }
-    let mut output = vec![0_u8; capacity];
-    let ffi_input = GeminiRequestContentFfiInput {
-        operation: input.operation.code(),
-        primary: view(input.primary),
-        secondary: view(input.secondary),
-        tertiary: view(input.tertiary),
-        quaternary: view(input.quaternary),
-        primary_present: i64::from(input.primary.is_some()),
-        secondary_present: i64::from(input.secondary.is_some()),
-        tertiary_present: i64::from(input.tertiary.is_some()),
-        quaternary_present: i64::from(input.quaternary.is_some()),
-        kind: input.kind,
-    };
-    let mut written = 0_i64;
-    let status = unsafe {
-        prodex_gemini_request_content_kernel_v1(
-            GEMINI_REQUEST_CONTENT_ABI_VERSION,
-            pointer_address(&ffi_input),
-            mutable_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mutable_pointer_address(&mut written),
-        )
-    };
-    match status {
-        0 => {}
-        GEMINI_REQUEST_CONTENT_STATUS_INVALID => return Err(MojoError::InvalidInput),
-        GEMINI_REQUEST_CONTENT_STATUS_CAPACITY => return Err(MojoError::Capacity),
-        GEMINI_REQUEST_CONTENT_STATUS_ABI_MISMATCH => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output.truncate(written);
-    Ok(output)
 }
 
 #[cfg(test)]

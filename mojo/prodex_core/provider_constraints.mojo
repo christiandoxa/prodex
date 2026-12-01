@@ -9,34 +9,15 @@ from rich_types import ProdexRichStringView
 # canonical JSON fragments to this bounded writer. Mojo owns the recursive
 # schema normalization and the wire-shape decisions; Rust still owns media,
 # validation, provider adapters, and every host-side effect.
-comptime GEMINI_REQUEST_CONTENT_ABI_VERSION: Int64 = 1
-comptime GEMINI_REQUEST_CONTENT_STATUS_INVALID: Int64 = 1
-comptime GEMINI_REQUEST_CONTENT_STATUS_CAPACITY: Int64 = 2
-comptime GEMINI_REQUEST_CONTENT_STATUS_ABI_MISMATCH: Int64 = 3
 comptime GEMINI_REQUEST_CONTENT_MAX_BYTES: Int64 = 4_194_304
 comptime GEMINI_REQUEST_CONTENT_MAX_DEPTH: Int64 = 256
 
-comptime GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST: Int64 = 11
 
 
 @fieldwise_init
 struct GeminiRequestContentStringView(Copyable):
     var ptr: UInt64
     var len: UInt64
-
-
-@fieldwise_init
-struct GeminiRequestContentInput(Copyable):
-    var operation: Int64
-    var primary: GeminiRequestContentStringView
-    var secondary: GeminiRequestContentStringView
-    var tertiary: GeminiRequestContentStringView
-    var quaternary: GeminiRequestContentStringView
-    var primary_present: Int64
-    var secondary_present: Int64
-    var tertiary_present: Int64
-    var quaternary_present: Int64
-    var kind: Int64
 
 
 @fieldwise_init
@@ -885,66 +866,6 @@ def gemini_request_content_write_sanitized_schema(
         else:
             break
     return gemini_request_content_put_byte(writer, 125)
-
-
-def gemini_request_content_write_operation(
-    writer: Pointer[mut=True, GeminiRequestContentWriter, _],
-    input: GeminiRequestContentInput,
-) -> Bool:
-    return gemini_request_content_write_system_instruction_from_request(input.primary, writer)
-
-
-def gemini_request_content_input_valid(input: GeminiRequestContentInput) -> Bool:
-    if input.operation != GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST:
-        return False
-    if input.primary_present < 0 or input.primary_present > 1 or input.secondary_present < 0 or input.secondary_present > 1 or input.tertiary_present < 0 or input.tertiary_present > 1 or input.quaternary_present < 0 or input.quaternary_present > 1:
-        return False
-    if not gemini_request_content_view_valid(input.primary) or not gemini_request_content_view_valid(input.secondary) or not gemini_request_content_view_valid(input.tertiary) or not gemini_request_content_view_valid(input.quaternary):
-        return False
-    if input.primary_present == 0 and input.primary.len != 0 or input.secondary_present == 0 and input.secondary.len != 0 or input.tertiary_present == 0 and input.tertiary.len != 0 or input.quaternary_present == 0 and input.quaternary.len != 0:
-        return False
-    if input.kind != 0:
-        return False
-    if input.operation == GEMINI_REQUEST_CONTENT_SYSTEM_INSTRUCTION_FROM_REQUEST and (
-        input.primary_present != 1 or input.secondary_present != 0
-        or input.tertiary_present != 0 or input.quaternary_present != 0
-    ):
-        return False
-    return True
-
-
-@export("prodex_gemini_request_content_kernel_v1")
-def prodex_gemini_request_content_kernel_v1(
-    abi_version: Int64,
-    input_address: UInt64,
-    output_address: UInt64,
-    output_capacity: Int64,
-    written_address: UInt64,
-) abi("C") -> Int64:
-    if abi_version != GEMINI_REQUEST_CONTENT_ABI_VERSION:
-        return GEMINI_REQUEST_CONTENT_STATUS_ABI_MISMATCH
-    if input_address == 0 or output_address == 0 or written_address == 0 or output_capacity <= 0:
-        return GEMINI_REQUEST_CONTENT_STATUS_INVALID
-    var input = Pointer[
-        mut=False, GeminiRequestContentInput, ImmUntrackedOrigin
-    ](unsafe_from_address=Int(input_address))[].copy()
-    if not gemini_request_content_input_valid(input):
-        return GEMINI_REQUEST_CONTENT_STATUS_INVALID
-    var output = Pointer[mut=True, UInt8, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var written = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(written_address)
-    )
-    var writer = GeminiRequestContentWriter(output, output_capacity, 0)
-    var writer_ptr = Pointer(to=writer)
-    if not gemini_request_content_write_operation(writer_ptr, input):
-        written[] = writer.written
-        if writer.written >= output_capacity:
-            return GEMINI_REQUEST_CONTENT_STATUS_CAPACITY
-        return GEMINI_REQUEST_CONTENT_STATUS_INVALID
-    written[] = writer.written
-    return 0
 
 
 # The bridge request adapter owns only deterministic JSON decisions that are

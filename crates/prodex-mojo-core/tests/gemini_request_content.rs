@@ -545,6 +545,24 @@ fn system_instruction_from_request_joins_system_and_contextual_user_text() {
 }
 
 #[test]
+fn system_instruction_retains_empty_parts_and_contextual_escape_spelling() {
+    let operation = GeminiRequestContentOperation::SystemInstructionFromRequest;
+    let input = GeminiRequestContentKernelInput {
+        primary: Some(br#"{"input":[
+            {"role":"user","content":"ordinary\n\n<skills_instructions>ignored"},
+            {"role":"system","content":[{"text":""},{"text":null,"content":"blocked"},{"content":"system text"}]},
+            {"role":"user","content":[{"text":"\u001c\u003cenvironment_context>sample"},{"text":"<skills_instructions>sample"}]},
+            {"role":null,"content":false,"text":"<model_switch>sample"}
+        ]}"#),
+        ..GeminiRequestContentKernelInput::new(operation)
+    };
+    assert_eq!(
+        gemini_request_content_kernel(input).unwrap(),
+        br#"{"parts":[{"text":"\nsystem text\n\n\u001c\u003cenvironment_context>sample\n<skills_instructions>sample\n\n<model_switch>sample"}]}"#
+    );
+}
+
+#[test]
 fn system_instruction_from_request_handles_empty_wrong_shapes_and_invalid_json() {
     for request in [
         br#"{"input":[{"role":"system","content":" \t"},{"role":"user","content":" \n\n "}]}"#

@@ -1,6 +1,6 @@
 use crate::MojoError::{self, Capacity, InvalidInput};
 use crate::json_scan::{
-    MAX_DEPTH, consume_literal_codepoint, consume_unicode_unit,
+    MAX_DEPTH, consume_literal_codepoint, consume_unicode_unit, legacy_unicode_space,
     raw::{array_spans, last_member_span, object_spans},
 };
 
@@ -24,6 +24,10 @@ impl JsonOutput {
 
     pub(super) fn truncate(&mut self, position: usize) {
         self.bytes.truncate(position);
+    }
+
+    pub(super) fn written_from(&self, position: usize) -> &[u8] {
+        &self.bytes[position..]
     }
 
     pub(super) fn append(&mut self, value: &[u8]) -> Result<(), MojoError> {
@@ -98,9 +102,7 @@ pub(super) fn string_has_non_space(token: &[u8]) -> bool {
             };
             decoded
         };
-        if !matches!(codepoint, 28..=31)
-            && !char::from_u32(codepoint).is_some_and(char::is_whitespace)
-        {
+        if !legacy_unicode_space(codepoint) {
             return true;
         }
         raw = rest;
