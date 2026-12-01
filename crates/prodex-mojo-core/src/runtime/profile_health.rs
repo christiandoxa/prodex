@@ -22,8 +22,7 @@ pub use recovery_batch::{
 
 /// Normalized health observations for one profile and one route.
 ///
-/// Rust resolves profile names, route keys, and persisted state before building
-/// this fixed-width record. Mojo owns only decay and saturating score arithmetic.
+/// The caller resolves profile names, route keys, and persisted state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProfileHealthScoreInput {
     pub global_score: u32,
@@ -62,16 +61,6 @@ unsafe extern "C" {
         output: u64,
         output_count: i64,
     ) -> i64;
-    fn prodex_runtime_profile_health_sort_key_batch_v1(
-        abi_version: i64,
-        fields: u64,
-        output: u64,
-        count: i64,
-        now: i64,
-        health_decay_seconds: i64,
-        bad_pairing_decay_seconds: i64,
-        performance_decay_seconds: i64,
-    ) -> i64;
 }
 
 /// Computes route health sort keys for a bounded batch of normalized profiles.
@@ -85,58 +74,44 @@ pub fn profile_health_sort_key_batch(
     if inputs.len() > RUNTIME_PROFILE_HEALTH_SCORE_MAX_COUNT {
         return Err(crate::MojoError::InvalidInput);
     }
-    if inputs.is_empty() {
-        return Ok(Vec::new());
-    }
 
-    let mut fields = Vec::with_capacity(inputs.len() * RUNTIME_PROFILE_HEALTH_SCORE_FIELD_COUNT);
-    for input in inputs {
-        fields.extend([
-            i64::from(input.global_score),
-            input.global_updated_at,
-            i64::from(input.route_health_score),
-            input.route_health_updated_at,
-            i64::from(input.route_bad_pairing_score),
-            input.route_bad_pairing_updated_at,
-            i64::from(input.coupled_health_score),
-            input.coupled_health_updated_at,
-            i64::from(input.coupled_bad_pairing_score),
-            input.coupled_bad_pairing_updated_at,
-            i64::from(input.route_performance_score),
-            input.route_performance_updated_at,
-            i64::from(input.coupled_performance_score),
-            input.coupled_performance_updated_at,
-        ]);
-    }
-    let mut output = vec![0_i64; inputs.len()];
-    let status = unsafe {
-        prodex_runtime_profile_health_sort_key_batch_v1(
-            1,
-            fields.as_ptr() as u64,
-            output.as_mut_ptr() as u64,
-            i64::try_from(inputs.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            now,
-            health_decay_seconds,
-            bad_pairing_decay_seconds,
-            performance_decay_seconds,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 | 2 => crate::MojoError::InvalidInput,
-            4 => crate::MojoError::AbiMismatch,
-            _ => crate::MojoError::InvalidOutput,
-        });
-    }
-    output
-        .into_iter()
-        .map(|value| u32::try_from(value).map_err(|_| crate::MojoError::InvalidOutput))
-        .collect()
+    let health_score = |score, at| decayed_score(score, at, now, health_decay_seconds);
+    let bad_pairing_score = |score, at| decayed_score(score, at, now, bad_pairing_decay_seconds);
+    let performance_score = |score, at| decayed_score(score, at, now, performance_decay_seconds);
+    Ok(inputs
+        .iter()
+        .map(|input| {
+            let coupling = weighted_coupling(
+                health_score(input.coupled_health_score, input.coupled_health_updated_at),
+                bad_pairing_score(
+                    input.coupled_bad_pairing_score,
+                    input.coupled_bad_pairing_updated_at,
+                ),
+            );
+            health_score(input.global_score, input.global_updated_at)
+                .saturating_add(health_score(
+                    input.route_health_score,
+                    input.route_health_updated_at,
+                ))
+                .saturating_add(bad_pairing_score(
+                    input.route_bad_pairing_score,
+                    input.route_bad_pairing_updated_at,
+                ))
+                .saturating_add(coupling)
+                .saturating_add(performance_score(
+                    input.route_performance_score,
+                    input.route_performance_updated_at,
+                ))
+                .saturating_add(
+                    performance_score(
+                        input.coupled_performance_score,
+                        input.coupled_performance_updated_at,
+                    ) / 2,
+                )
+        })
+        .collect())
 }
 
-const RUNTIME_HEALTH_SCALAR_EFFECTIVE_SCORE: i64 = 1;
-const RUNTIME_HEALTH_SCALAR_COUPLING_SCORE: i64 = 2;
-const RUNTIME_HEALTH_SCALAR_PERFORMANCE_SCORE: i64 = 3;
 const RUNTIME_HEALTH_SCALAR_BACKOFF_SORT_KEY: i64 = 4;
 const RUNTIME_HEALTH_SCALAR_HALF_OPEN_SECONDS: i64 = 5;
 const RUNTIME_HEALTH_SCALAR_OPEN_SECONDS: i64 = 6;
@@ -144,7 +119,6 @@ const RUNTIME_HEALTH_SCALAR_SOFTEN_UNTIL: i64 = 7;
 const RUNTIME_HEALTH_SCALAR_SCORE_RETAIN: i64 = 8;
 const RUNTIME_HEALTH_SCALAR_SCORE_REPLACE: i64 = 9;
 const RUNTIME_HEALTH_SCALAR_SCORE_CLEAR: i64 = 10;
-const RUNTIME_HEALTH_SCALAR_HEALTH_SCORE: i64 = 11;
 const RUNTIME_HEALTH_SCALAR_BACKOFF_RETAIN: i64 = 12;
 const RUNTIME_HEALTH_SCALAR_BACKOFF_UPDATE_RETAIN: i64 = 13;
 const RUNTIME_HEALTH_SCALAR_BACKOFF_MERGE: i64 = 14;
@@ -180,17 +154,23 @@ fn runtime_health_scalar<const N: usize, const M: usize>(
     Ok(output)
 }
 
+fn decayed_score(score: u32, updated_at: i64, now: i64, decay_seconds: i64) -> u32 {
+    let decay = now.saturating_sub(updated_at).max(0) / decay_seconds.max(1);
+    score.saturating_sub(u32::try_from(decay).unwrap_or(u32::MAX))
+}
+
+fn weighted_coupling(health: u32, bad_pairing: u32) -> u32 {
+    // The coupled sum saturates before its weight is applied.
+    health.saturating_add(bad_pairing) / 2
+}
+
 pub fn profile_health_effective_score(
     score: u32,
     updated_at: i64,
     now: i64,
     decay_seconds: i64,
 ) -> Result<u32, crate::MojoError> {
-    let [score] = runtime_health_scalar::<4, 1>(
-        RUNTIME_HEALTH_SCALAR_EFFECTIVE_SCORE,
-        [i64::from(score), updated_at, now, decay_seconds],
-    )?;
-    u32::try_from(score).map_err(|_| crate::MojoError::InvalidOutput)
+    Ok(decayed_score(score, updated_at, now, decay_seconds))
 }
 
 pub fn profile_health_coupling_score(
@@ -202,19 +182,15 @@ pub fn profile_health_coupling_score(
     health_decay_seconds: i64,
     bad_pairing_decay_seconds: i64,
 ) -> Result<u32, crate::MojoError> {
-    let [score] = runtime_health_scalar::<7, 1>(
-        RUNTIME_HEALTH_SCALAR_COUPLING_SCORE,
-        [
-            i64::from(route_score),
-            route_updated_at,
-            i64::from(bad_pairing_score),
+    Ok(weighted_coupling(
+        decayed_score(route_score, route_updated_at, now, health_decay_seconds),
+        decayed_score(
+            bad_pairing_score,
             bad_pairing_updated_at,
             now,
-            health_decay_seconds,
             bad_pairing_decay_seconds,
-        ],
-    )?;
-    u32::try_from(score).map_err(|_| crate::MojoError::InvalidOutput)
+        ),
+    ))
 }
 
 pub fn profile_health_performance_score(
@@ -225,18 +201,11 @@ pub fn profile_health_performance_score(
     now: i64,
     decay_seconds: i64,
 ) -> Result<u32, crate::MojoError> {
-    let [score] = runtime_health_scalar::<6, 1>(
-        RUNTIME_HEALTH_SCALAR_PERFORMANCE_SCORE,
-        [
-            i64::from(route_score),
-            route_updated_at,
-            i64::from(coupled_score),
-            coupled_updated_at,
-            now,
-            decay_seconds,
-        ],
-    )?;
-    u32::try_from(score).map_err(|_| crate::MojoError::InvalidOutput)
+    Ok(
+        decayed_score(route_score, route_updated_at, now, decay_seconds).saturating_add(
+            decayed_score(coupled_score, coupled_updated_at, now, decay_seconds) / 2,
+        ),
+    )
 }
 
 pub fn profile_score_should_retain(
@@ -311,23 +280,19 @@ pub fn profile_health_score(
     health_decay_seconds: i64,
     bad_pairing_decay_seconds: i64,
 ) -> Result<u32, crate::MojoError> {
-    let [value] = runtime_health_scalar::<11, 1>(
-        RUNTIME_HEALTH_SCALAR_HEALTH_SCORE,
-        [
-            i64::from(global_score),
-            global_updated_at,
-            i64::from(route_score),
-            route_updated_at,
-            i64::from(coupled_score),
-            coupled_updated_at,
-            i64::from(coupled_bad_pairing_score),
+    let health_score = |score, at| decayed_score(score, at, now, health_decay_seconds);
+    let coupling = weighted_coupling(
+        health_score(coupled_score, coupled_updated_at),
+        decayed_score(
+            coupled_bad_pairing_score,
             coupled_bad_pairing_updated_at,
             now,
-            health_decay_seconds,
             bad_pairing_decay_seconds,
-        ],
-    )?;
-    u32::try_from(value).map_err(|_| crate::MojoError::InvalidOutput)
+        ),
+    );
+    Ok(health_score(global_score, global_updated_at)
+        .saturating_add(health_score(route_score, route_updated_at))
+        .saturating_add(coupling))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

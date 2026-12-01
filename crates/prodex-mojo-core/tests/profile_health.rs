@@ -4,7 +4,8 @@ use prodex_mojo_core::runtime::{
     ProfileBackoffMergeAction, ProfileHealthScoreInput, ProfileRecoveryCandidate,
     RUNTIME_PROFILE_SCHEDULE_MAX_COUNT, profile_backoff_merge_action,
     profile_backoff_update_should_retain, profile_circuit_half_open_seconds,
-    profile_health_sort_key_batch, profile_recovery_plan_batch, profile_score_should_retain,
+    profile_health_coupling_score, profile_health_sort_key_batch, profile_recovery_plan_batch,
+    profile_score_should_retain,
 };
 
 #[test]
@@ -80,7 +81,7 @@ fn profile_health_batch_matches_boundary_expectations() {
 }
 
 #[test]
-fn profile_health_batch_rejects_more_than_abi_capacity() {
+fn profile_health_batch_rejects_more_than_its_capacity() {
     let input = ProfileHealthScoreInput {
         global_score: 1,
         global_updated_at: 0,
@@ -99,6 +100,14 @@ fn profile_health_batch_rejects_more_than_abi_capacity() {
     };
     let inputs = vec![input; 257];
     assert!(profile_health_sort_key_batch(&inputs, 0, 2, 4, 8).is_err());
+}
+
+#[test]
+fn profile_health_coupling_saturates_before_halving() {
+    assert_eq!(
+        profile_health_coupling_score(u32::MAX, 100, u32::MAX, 100, 100, 2, 4),
+        Ok(u32::MAX / 2),
+    );
 }
 
 #[test]

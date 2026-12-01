@@ -1,38 +1,7 @@
 from std.memory import Pointer
 from runtime_math import INT64_MAX, INT64_MIN
 
-comptime RUNTIME_PROFILE_HEALTH_SCORE_ABI_VERSION: Int64 = 1
-comptime RUNTIME_PROFILE_HEALTH_SCORE_FIELD_COUNT: Int64 = 14
-comptime RUNTIME_PROFILE_HEALTH_SCORE_MAX_COUNT: Int64 = 256
 comptime UINT32_MAX: Int64 = 4_294_967_295
-
-
-def runtime_profile_health_saturating_elapsed(now: Int64, updated_at: Int64) -> Int64:
-    if now <= updated_at:
-        return 0
-    if updated_at < 0 and now > INT64_MAX + updated_at:
-        return INT64_MAX
-    return now - updated_at
-
-
-def runtime_profile_health_effective_score(
-    score: Int64, updated_at: Int64, now: Int64, decay_seconds: Int64
-) -> Int64:
-    var divisor = decay_seconds
-    if divisor < 1:
-        divisor = 1
-    var decay = runtime_profile_health_saturating_elapsed(now, updated_at) / divisor
-    if decay > UINT32_MAX:
-        decay = UINT32_MAX
-    if score <= decay:
-        return 0
-    return score - decay
-
-
-def runtime_profile_health_saturating_add(left: Int64, right: Int64) -> Int64:
-    if left >= UINT32_MAX - right:
-        return UINT32_MAX
-    return left + right
 
 
 def runtime_health_saturating_sub(left: Int64, right: Int64) -> Int64:
@@ -51,96 +20,7 @@ def runtime_health_saturating_mul_nonnegative(left: Int64, right: Int64) -> Int6
     return left * right
 
 
-@export("prodex_runtime_profile_health_sort_key_batch_v1")
-def prodex_runtime_profile_health_sort_key_batch_v1(
-    abi_version: Int64,
-    fields_address: UInt,
-    output_address: UInt,
-    count: Int64,
-    now: Int64,
-    health_decay_seconds: Int64,
-    bad_pairing_decay_seconds: Int64,
-    performance_decay_seconds: Int64,
-) abi("C") -> Int64:
-    if abi_version != RUNTIME_PROFILE_HEALTH_SCORE_ABI_VERSION:
-        return 4
-    if count < 0 or count > RUNTIME_PROFILE_HEALTH_SCORE_MAX_COUNT:
-        return 1
-    if count == 0:
-        return 0
-    if fields_address == 0 or output_address == 0:
-        return 1
-
-    var fields = Pointer[mut=False, Int64, ImmUntrackedOrigin](
-        unsafe_from_address=Int(fields_address)
-    )
-    var output = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    for index in range(count):
-        var base = index * RUNTIME_PROFILE_HEALTH_SCORE_FIELD_COUNT
-        for field in range(RUNTIME_PROFILE_HEALTH_SCORE_FIELD_COUNT):
-            var value = fields[unsafe_offset=base + field]
-            if field % 2 == 0 and (value < 0 or value > UINT32_MAX):
-                return 2
-
-        var global_score = runtime_profile_health_effective_score(
-            fields[unsafe_offset=base],
-            fields[unsafe_offset=base + 1],
-            now,
-            health_decay_seconds,
-        )
-        var route = runtime_profile_health_effective_score(
-            fields[unsafe_offset=base + 2],
-            fields[unsafe_offset=base + 3],
-            now,
-            health_decay_seconds,
-        )
-        var route_bad_pairing = runtime_profile_health_effective_score(
-            fields[unsafe_offset=base + 4],
-            fields[unsafe_offset=base + 5],
-            now,
-            bad_pairing_decay_seconds,
-        )
-        var coupled_health = runtime_profile_health_effective_score(
-            fields[unsafe_offset=base + 6],
-            fields[unsafe_offset=base + 7],
-            now,
-            health_decay_seconds,
-        )
-        var coupled_bad_pairing = runtime_profile_health_effective_score(
-            fields[unsafe_offset=base + 8],
-            fields[unsafe_offset=base + 9],
-            now,
-            bad_pairing_decay_seconds,
-        )
-        var route_performance = runtime_profile_health_effective_score(
-            fields[unsafe_offset=base + 10],
-            fields[unsafe_offset=base + 11],
-            now,
-            performance_decay_seconds,
-        )
-        var coupled_performance = runtime_profile_health_effective_score(
-            fields[unsafe_offset=base + 12],
-            fields[unsafe_offset=base + 13],
-            now,
-            performance_decay_seconds,
-        ) / 2
-        var coupling = runtime_profile_health_saturating_add(
-            coupled_health, coupled_bad_pairing
-        ) / 2
-        var value = runtime_profile_health_saturating_add(global_score, route)
-        value = runtime_profile_health_saturating_add(value, route_bad_pairing)
-        value = runtime_profile_health_saturating_add(value, coupling)
-        value = runtime_profile_health_saturating_add(value, route_performance)
-        value = runtime_profile_health_saturating_add(value, coupled_performance)
-        output[unsafe_offset=index] = value
-    return 0
-
 comptime RUNTIME_HEALTH_SCALAR_ABI_VERSION: Int64 = 1
-comptime RUNTIME_HEALTH_SCALAR_EFFECTIVE_SCORE: Int64 = 1
-comptime RUNTIME_HEALTH_SCALAR_COUPLING_SCORE: Int64 = 2
-comptime RUNTIME_HEALTH_SCALAR_PERFORMANCE_SCORE: Int64 = 3
 comptime RUNTIME_HEALTH_SCALAR_BACKOFF_SORT_KEY: Int64 = 4
 comptime RUNTIME_HEALTH_SCALAR_HALF_OPEN_SECONDS: Int64 = 5
 comptime RUNTIME_HEALTH_SCALAR_OPEN_SECONDS: Int64 = 6
@@ -148,7 +28,6 @@ comptime RUNTIME_HEALTH_SCALAR_SOFTEN_UNTIL: Int64 = 7
 comptime RUNTIME_HEALTH_SCALAR_SCORE_RETAIN: Int64 = 8
 comptime RUNTIME_HEALTH_SCALAR_SCORE_REPLACE: Int64 = 9
 comptime RUNTIME_HEALTH_SCALAR_SCORE_CLEAR: Int64 = 10
-comptime RUNTIME_HEALTH_SCALAR_HEALTH_SCORE: Int64 = 11
 comptime RUNTIME_HEALTH_SCALAR_BACKOFF_RETAIN: Int64 = 12
 comptime RUNTIME_HEALTH_SCALAR_BACKOFF_UPDATE_RETAIN: Int64 = 13
 comptime RUNTIME_HEALTH_SCALAR_BACKOFF_MERGE: Int64 = 14
@@ -217,64 +96,6 @@ def prodex_runtime_health_scalar_v1(
     for index in range(output_count):
         output[unsafe_offset=index] = 0
 
-    if operation == RUNTIME_HEALTH_SCALAR_EFFECTIVE_SCORE:
-        if field_count != 4:
-            return 1
-        var score = fields[unsafe_offset=0]
-        if score < 0 or score > UINT32_MAX:
-            return 2
-        output[unsafe_offset=0] = runtime_profile_health_effective_score(
-            score,
-            fields[unsafe_offset=1],
-            fields[unsafe_offset=2],
-            fields[unsafe_offset=3],
-        )
-        return 0
-
-    if operation == RUNTIME_HEALTH_SCALAR_COUPLING_SCORE:
-        if field_count != 7:
-            return 1
-        var route_score = fields[unsafe_offset=0]
-        var bad_score = fields[unsafe_offset=2]
-        if route_score < 0 or route_score > UINT32_MAX or bad_score < 0 or bad_score > UINT32_MAX:
-            return 2
-        var route = runtime_profile_health_effective_score(
-            route_score,
-            fields[unsafe_offset=1],
-            fields[unsafe_offset=4],
-            fields[unsafe_offset=5],
-        )
-        var bad = runtime_profile_health_effective_score(
-            bad_score,
-            fields[unsafe_offset=3],
-            fields[unsafe_offset=4],
-            fields[unsafe_offset=6],
-        )
-        output[unsafe_offset=0] = runtime_profile_health_saturating_add(route, bad) / 2
-        return 0
-
-    if operation == RUNTIME_HEALTH_SCALAR_PERFORMANCE_SCORE:
-        if field_count != 6:
-            return 1
-        var route_score = fields[unsafe_offset=0]
-        var coupled_score = fields[unsafe_offset=2]
-        if route_score < 0 or route_score > UINT32_MAX or coupled_score < 0 or coupled_score > UINT32_MAX:
-            return 2
-        var route = runtime_profile_health_effective_score(
-            route_score,
-            fields[unsafe_offset=1],
-            fields[unsafe_offset=4],
-            fields[unsafe_offset=5],
-        )
-        var coupled = runtime_profile_health_effective_score(
-            coupled_score,
-            fields[unsafe_offset=3],
-            fields[unsafe_offset=4],
-            fields[unsafe_offset=5],
-        ) / 2
-        output[unsafe_offset=0] = runtime_profile_health_saturating_add(route, coupled)
-        return 0
-
     if operation == RUNTIME_HEALTH_SCALAR_SCORE_RETAIN:
         if field_count != 4:
             return 1
@@ -339,51 +160,6 @@ def prodex_runtime_health_scalar_v1(
             return 2
         output[unsafe_offset=0] = Int64(
             fields[unsafe_offset=0] == 1 and fields[unsafe_offset=1] != 0
-        )
-        return 0
-
-    if operation == RUNTIME_HEALTH_SCALAR_HEALTH_SCORE:
-        if field_count != 11:
-            return 1
-        for index in range(0, 8, 2):
-            var score = fields[unsafe_offset=index]
-            if score < 0 or score > UINT32_MAX:
-                return 2
-        var now = fields[unsafe_offset=8]
-        var health_decay = fields[unsafe_offset=9]
-        var bad_decay = fields[unsafe_offset=10]
-        var global_score = runtime_profile_health_effective_score(
-            fields[unsafe_offset=0],
-            fields[unsafe_offset=1],
-            now,
-            health_decay,
-        )
-        var route_score = runtime_profile_health_effective_score(
-            fields[unsafe_offset=2],
-            fields[unsafe_offset=3],
-            now,
-            health_decay,
-        )
-        var coupled_health = runtime_profile_health_effective_score(
-            fields[unsafe_offset=4],
-            fields[unsafe_offset=5],
-            now,
-            health_decay,
-        )
-        var coupled_bad = runtime_profile_health_effective_score(
-            fields[unsafe_offset=6],
-            fields[unsafe_offset=7],
-            now,
-            bad_decay,
-        )
-        var coupling = runtime_profile_health_saturating_add(
-            coupled_health, coupled_bad
-        ) / 2
-        var total = runtime_profile_health_saturating_add(
-            global_score, route_score
-        )
-        output[unsafe_offset=0] = runtime_profile_health_saturating_add(
-            total, coupling
         )
         return 0
 
