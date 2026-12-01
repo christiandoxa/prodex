@@ -9,8 +9,6 @@ comptime STATE_SUSPECT: Int64 = 2
 comptime STATE_DEAD: Int64 = 3
 comptime UINT32_MAX: Int64 = 4_294_967_295
 
-comptime OP_TOUCH_SHOULD_PERSIST: Int64 = 2
-comptime OP_TERMINAL_STATUS: Int64 = 3
 comptime OP_TOUCH_PLAN: Int64 = 5
 comptime OP_SHOULD_REFRESH_VERIFIED: Int64 = 6
 comptime OP_SHOULD_PERSIST_TOUCH: Int64 = 7
@@ -18,14 +16,6 @@ comptime OP_VERIFY_PLAN: Int64 = 8
 comptime OP_SUSPECT_PLAN: Int64 = 9
 comptime OP_DEAD_PLAN: Int64 = 10
 comptime OP_RECENTLY_SUSPECT: Int64 = 11
-comptime OP_STALE_VERIFIED: Int64 = 12
-comptime OP_RETAIN_WITH_BINDING: Int64 = 13
-comptime OP_RETAIN_WITHOUT_BINDING: Int64 = 14
-comptime OP_DEAD_SHADOWED: Int64 = 16
-comptime OP_SHOULD_REPLACE: Int64 = 18
-comptime OP_RETENTION_KEY: Int64 = 21
-comptime OP_BINDING_SHOULD_RETAIN: Int64 = 22
-comptime OP_BINDING_RETENTION_KEY: Int64 = 23
 comptime OP_WEBSOCKET_INVALID_PREVIOUS_RESPONSE_PLAN: Int64 = 28
 
 def sat_sub_i64(left: Int64, right: Int64) -> Int64:
@@ -145,77 +135,6 @@ def terminal(
     return terminal_at(fields, 0, suspect_limit)
 
 
-def lifecycle_rank(state: Int64) -> Int64:
-    if state == STATE_DEAD:
-        return 0
-    if state == STATE_SUSPECT:
-        return 1
-    if state == STATE_WARM:
-        return 2
-    return 3
-
-
-def evidence_field(
-    fields: Pointer[mut=False, Int64, ImmUntrackedOrigin],
-    base: Int64,
-    confidence_max: Int64,
-    index: Int64,
-) -> Int64:
-    if index == 0:
-        return lifecycle_rank(fields[unsafe_offset=base])
-    if index == 1:
-        return min(fields[unsafe_offset=base + 1], confidence_max)
-    if index == 2:
-        return fields[unsafe_offset=base + 10]
-    if index == 3:
-        return UINT32_MAX - fields[unsafe_offset=base + 9]
-    if index == 4:
-        return fields[unsafe_offset=base + 6]
-    if index == 5:
-        return fields[unsafe_offset=base + 5] if fields[unsafe_offset=base + 4] == 1 else INT64_MIN
-    if index == 6:
-        return fields[unsafe_offset=base + 3] if fields[unsafe_offset=base + 2] == 1 else INT64_MIN
-    return fields[unsafe_offset=base + 8] if fields[unsafe_offset=base + 7] == 1 else INT64_MIN
-
-
-def evidence_greater(
-    fields: Pointer[mut=False, Int64, ImmUntrackedOrigin],
-    left_base: Int64,
-    right_base: Int64,
-    confidence_max: Int64,
-) -> Bool:
-    for index in range(8):
-        var field_index = Int64(index)
-        var left = evidence_field(fields, left_base, confidence_max, field_index)
-        var right = evidence_field(fields, right_base, confidence_max, field_index)
-        if left != right:
-            return left > right
-    return False
-
-
-def retain_with_binding(
-    fields: Pointer[mut=False, Int64, ImmUntrackedOrigin],
-    now: Int64,
-    suspect_grace: Int64,
-    suspect_limit: Int64,
-) -> Bool:
-    var state = fields[unsafe_offset=0]
-    if state == STATE_DEAD:
-        return False
-    if state == STATE_WARM or state == STATE_VERIFIED:
-        return (
-            fields[unsafe_offset=1] > 0
-            or fields[unsafe_offset=10] > 0
-            or fields[unsafe_offset=4] == 1
-            or fields[unsafe_offset=2] == 1
-        )
-    return (
-        fields[unsafe_offset=9] < suspect_limit
-        and fields[unsafe_offset=1] > 0
-        and fields[unsafe_offset=7] == 1
-        and sat_sub_i64(now, fields[unsafe_offset=8]) < suspect_grace
-    )
-
 def copy_status(
     fields: Pointer[mut=False, Int64, ImmUntrackedOrigin],
     output: Pointer[mut=True, Int64, MutUntrackedOrigin],
@@ -276,60 +195,8 @@ def prodex_runtime_continuation_status_transition_v1(
         output[unsafe_offset=4] = Int64(not recovery_signal)
         return 0
 
-    if operation == OP_TOUCH_SHOULD_PERSIST:
-        if field_count != 3 or output_count != 1:
-            return 1
-        output[unsafe_offset=0] = Int64(
-            sat_sub_i64(fields[unsafe_offset=1], fields[unsafe_offset=0])
-            > fields[unsafe_offset=2]
-        )
-        return 0
-
-    if operation == OP_SHOULD_REPLACE:
-        if field_count != 26 or output_count != 1:
-            return 1
-        if not status_valid_at(fields, 0) or not status_valid_at(fields, 12):
-            return 2
-        var suspect_limit = fields[unsafe_offset=24]
-        var confidence_max = fields[unsafe_offset=25]
-        if (
-            suspect_limit < 0
-            or suspect_limit > UINT32_MAX
-            or confidence_max < 0
-            or confidence_max > UINT32_MAX
-        ):
-            return 2
-        var candidate_at = last_event_at(fields, 0)
-        var current_at = last_event_at(fields, 12)
-        if candidate_at[0] == 1 and current_at[0] == 1 and candidate_at[1] != current_at[1]:
-            output[unsafe_offset=0] = Int64(candidate_at[1] > current_at[1])
-            return 0
-        if candidate_at[0] == 1 and current_at[0] == 0:
-            output[unsafe_offset=0] = 1
-            return 0
-        if candidate_at[0] == 0 and current_at[0] == 1:
-            return 0
-        var candidate_terminal = terminal_at(fields, 0, suspect_limit)
-        var current_terminal = terminal_at(fields, 12, suspect_limit)
-        if candidate_terminal != current_terminal:
-            output[unsafe_offset=0] = Int64(candidate_terminal)
-            return 0
-        output[unsafe_offset=0] = Int64(
-            evidence_greater(fields, 0, 12, confidence_max)
-        )
-        return 0
-
     if field_count < STATUS_FIELDS or not status_valid(fields):
         return 2
-
-    if operation == OP_TERMINAL_STATUS:
-        if field_count != 13 or output_count != 1:
-            return 1
-        var limit = fields[unsafe_offset=12]
-        if limit < 0 or limit > UINT32_MAX:
-            return 2
-        output[unsafe_offset=0] = Int64(terminal(fields, limit))
-        return 0
 
     if operation == OP_TOUCH_PLAN:
         if field_count != 16 or output_count != 12:
@@ -497,148 +364,6 @@ def prodex_runtime_continuation_status_transition_v1(
             and sat_sub_i64(fields[unsafe_offset=13], fields[unsafe_offset=8])
             < fields[unsafe_offset=14]
         )
-        return 0
-
-    if operation == OP_STALE_VERIFIED:
-        if field_count != 14 or output_count != 1:
-            return 1
-        var last = last_event(fields)
-        output[unsafe_offset=0] = Int64(
-            fields[unsafe_offset=0] == STATE_VERIFIED
-            and last[0] == 1
-            and sat_sub_i64(fields[unsafe_offset=12], last[1]) >= fields[unsafe_offset=13]
-        )
-        return 0
-
-    if operation == OP_RETAIN_WITH_BINDING:
-        if field_count != 15 or output_count != 1:
-            return 1
-        var limit = fields[unsafe_offset=14]
-        if limit < 0 or limit > UINT32_MAX:
-            return 2
-        output[unsafe_offset=0] = Int64(
-            retain_with_binding(
-                fields, fields[unsafe_offset=12], fields[unsafe_offset=13], limit
-            )
-        )
-        return 0
-
-    if operation == OP_RETAIN_WITHOUT_BINDING:
-        if field_count != 16 or output_count != 1:
-            return 1
-        var limit = fields[unsafe_offset=14]
-        if limit < 0 or limit > UINT32_MAX:
-            return 2
-        if fields[unsafe_offset=0] == STATE_DEAD:
-            var present = fields[unsafe_offset=7]
-            var last = fields[unsafe_offset=8]
-            if present == 0:
-                present = fields[unsafe_offset=2]
-                last = fields[unsafe_offset=3]
-            output[unsafe_offset=0] = Int64(
-                present == 1
-                and sat_sub_i64(fields[unsafe_offset=12], last) < fields[unsafe_offset=15]
-            )
-        else:
-            output[unsafe_offset=0] = Int64(
-                retain_with_binding(
-                    fields, fields[unsafe_offset=12], fields[unsafe_offset=13], limit
-                )
-            )
-        return 0
-
-    if operation == OP_DEAD_SHADOWED:
-        if field_count != 13 or output_count != 1:
-            return 1
-        if fields[unsafe_offset=0] == STATE_DEAD:
-            if fields[unsafe_offset=7] == 1:
-                output[unsafe_offset=0] = Int64(fields[unsafe_offset=12] > fields[unsafe_offset=8])
-            elif fields[unsafe_offset=2] == 1:
-                output[unsafe_offset=0] = Int64(fields[unsafe_offset=12] > fields[unsafe_offset=3])
-        return 0
-
-    if operation == OP_BINDING_SHOULD_RETAIN:
-        if field_count != 18 or output_count != 1:
-            return 1
-        var present = fields[unsafe_offset=12]
-        var conflict = fields[unsafe_offset=13]
-        var suspect_limit = fields[unsafe_offset=17]
-        if not bool_field(present) or not bool_field(conflict) or suspect_limit < 0 or suspect_limit > UINT32_MAX:
-            return 2
-        if conflict == 1:
-            output[unsafe_offset=0] = 1
-            return 0
-        var bound_at = fields[unsafe_offset=14]
-        var now = fields[unsafe_offset=15]
-        if present == 0:
-            output[unsafe_offset=0] = Int64(bound_at <= now)
-            return 0
-        if fields[unsafe_offset=0] == STATE_DEAD:
-            var dead_present = fields[unsafe_offset=7]
-            var dead_at = fields[unsafe_offset=8]
-            if dead_present == 0:
-                dead_present = fields[unsafe_offset=2]
-                dead_at = fields[unsafe_offset=3]
-            if dead_present == 1 and bound_at > dead_at:
-                output[unsafe_offset=0] = 1
-                return 0
-        if terminal(fields, suspect_limit):
-            return 0
-        output[unsafe_offset=0] = Int64(retain_with_binding(fields, now, fields[unsafe_offset=16], suspect_limit))
-        return 0
-
-    if operation == OP_BINDING_RETENTION_KEY:
-        if field_count != 16 or output_count != 9:
-            return 1
-        var present = fields[unsafe_offset=12]
-        var conflict = fields[unsafe_offset=13]
-        var confidence_max = fields[unsafe_offset=15]
-        if not bool_field(present) or not bool_field(conflict) or confidence_max < 0 or confidence_max > UINT32_MAX:
-            return 2
-        var bound_at = fields[unsafe_offset=14]
-        if conflict == 1:
-            output[unsafe_offset=0] = 255
-            output[unsafe_offset=1] = UINT32_MAX
-            output[unsafe_offset=2] = UINT32_MAX
-            output[unsafe_offset=3] = UINT32_MAX
-            output[unsafe_offset=4] = 255
-            output[unsafe_offset=5] = INT64_MAX
-            output[unsafe_offset=6] = INT64_MAX
-            output[unsafe_offset=7] = INT64_MAX
-            output[unsafe_offset=8] = bound_at
-            return 0
-        if present == 1:
-            for index in range(8):
-                output[unsafe_offset=index] = evidence_field(fields, 0, confidence_max, Int64(index))
-        else:
-            output[unsafe_offset=0] = 0
-            output[unsafe_offset=1] = 0
-            output[unsafe_offset=2] = 0
-            output[unsafe_offset=3] = 0
-            output[unsafe_offset=4] = 0
-            output[unsafe_offset=5] = INT64_MIN
-            output[unsafe_offset=6] = INT64_MIN
-            output[unsafe_offset=7] = INT64_MIN
-        output[unsafe_offset=8] = bound_at
-        return 0
-
-    if operation == OP_RETENTION_KEY:
-        if field_count != 15 or output_count != 10:
-            return 1
-        var confidence_max = fields[unsafe_offset=12]
-        var binding_present = fields[unsafe_offset=13]
-        if (
-            confidence_max < 0
-            or confidence_max > UINT32_MAX
-            or not bool_field(binding_present)
-        ):
-            return 2
-        output[unsafe_offset=0] = binding_present
-        for index in range(8):
-            output[unsafe_offset=index + 1] = evidence_field(
-                fields, 0, confidence_max, Int64(index)
-            )
-        output[unsafe_offset=9] = fields[unsafe_offset=14] if binding_present == 1 else INT64_MIN
         return 0
 
     return 1

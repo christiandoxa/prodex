@@ -3,19 +3,215 @@ use super::*;
 mod mojo;
 
 pub use mojo::{
-    runtime_binding_touch_should_persist, runtime_continuation_binding_retention_sort_key,
-    runtime_continuation_binding_should_retain,
-    runtime_continuation_dead_status_shadowed_by_binding,
-    runtime_continuation_status_is_stale_verified, runtime_continuation_status_is_terminal,
-    runtime_continuation_status_recently_suspect, runtime_continuation_status_retention_sort_key,
-    runtime_continuation_status_should_persist_touch,
-    runtime_continuation_status_should_refresh_verified,
-    runtime_continuation_status_should_replace,
-    runtime_continuation_status_should_retain_with_binding,
-    runtime_continuation_status_should_retain_without_binding,
-    runtime_mark_continuation_status_dead, runtime_mark_continuation_status_suspect,
-    runtime_mark_continuation_status_touched, runtime_mark_continuation_status_verified,
+    runtime_continuation_status_recently_suspect, runtime_continuation_status_should_persist_touch,
+    runtime_continuation_status_should_refresh_verified, runtime_mark_continuation_status_dead,
+    runtime_mark_continuation_status_suspect, runtime_mark_continuation_status_touched,
+    runtime_mark_continuation_status_verified,
 };
+
+pub fn runtime_binding_touch_should_persist(bound_at: i64, now: i64, interval: i64) -> bool {
+    now.saturating_sub(bound_at) > interval
+}
+
+fn last_event(status: &RuntimeContinuationBindingStatus) -> Option<i64> {
+    status
+        .last_touched_at
+        .max(status.last_verified_at)
+        .max(status.last_not_found_at)
+}
+
+fn is_terminal(status: &RuntimeContinuationBindingStatus, suspect_limit: u32) -> bool {
+    use RuntimeContinuationBindingLifecycle::{Dead, Suspect};
+
+    status.state == Dead
+        || status.not_found_streak >= suspect_limit
+        || (status.state == Suspect && status.confidence == 0 && status.failure_count > 0)
+}
+
+pub fn runtime_continuation_status_is_terminal(
+    status: &RuntimeContinuationBindingStatus,
+    policy: RuntimeContinuationCompactionPolicy,
+) -> bool {
+    is_terminal(status, policy.suspect_not_found_streak_limit)
+}
+
+pub fn runtime_continuation_status_is_stale_verified(
+    status: &RuntimeContinuationBindingStatus,
+    now: i64,
+    policy: RuntimeContinuationCompactionPolicy,
+) -> bool {
+    status.state == RuntimeContinuationBindingLifecycle::Verified
+        && last_event(status)
+            .is_some_and(|last| now.saturating_sub(last) >= policy.verified_stale_seconds)
+}
+
+pub fn runtime_continuation_status_should_retain_with_binding(
+    status: &RuntimeContinuationBindingStatus,
+    now: i64,
+    policy: RuntimeContinuationCompactionPolicy,
+) -> bool {
+    use RuntimeContinuationBindingLifecycle::*;
+
+    match status.state {
+        Dead => false,
+        Warm | Verified => {
+            status.confidence > 0
+                || status.success_count > 0
+                || status.last_verified_at.is_some()
+                || status.last_touched_at.is_some()
+        }
+        Suspect => {
+            status.not_found_streak < policy.suspect_not_found_streak_limit
+                && status.confidence > 0
+                && status.last_not_found_at.is_some_and(|event_at| {
+                    now.saturating_sub(event_at) < policy.suspect_grace_seconds
+                })
+        }
+    }
+}
+
+pub fn runtime_continuation_status_should_retain_without_binding(
+    status: &RuntimeContinuationBindingStatus,
+    now: i64,
+    policy: RuntimeContinuationCompactionPolicy,
+) -> bool {
+    if status.state == RuntimeContinuationBindingLifecycle::Dead {
+        status
+            .last_not_found_at
+            .or(status.last_touched_at)
+            .is_some_and(|event_at| now.saturating_sub(event_at) < policy.dead_grace_seconds)
+    } else {
+        runtime_continuation_status_should_retain_with_binding(status, now, policy)
+    }
+}
+
+pub fn runtime_continuation_dead_status_shadowed_by_binding(
+    binding: &ResponseProfileBinding,
+    status: &RuntimeContinuationBindingStatus,
+) -> bool {
+    status.state == RuntimeContinuationBindingLifecycle::Dead
+        && status
+            .last_not_found_at
+            .or(status.last_touched_at)
+            .is_some_and(|event_at| binding.bound_at > event_at)
+}
+
+pub fn runtime_continuation_binding_should_retain(
+    binding: &ResponseProfileBinding,
+    status: Option<&RuntimeContinuationBindingStatus>,
+    now: i64,
+    policy: RuntimeContinuationCompactionPolicy,
+) -> bool {
+    if is_hard_binding_conflict_profile(&binding.profile_name) {
+        return true;
+    }
+    let Some(status) = status else {
+        return binding.bound_at <= now;
+    };
+    runtime_continuation_dead_status_shadowed_by_binding(binding, status)
+        || (!runtime_continuation_status_is_terminal(status, policy)
+            && runtime_continuation_status_should_retain_with_binding(status, now, policy))
+}
+
+type StatusEvidence = (u8, u32, u32, u32, u8, i64, i64, i64);
+
+fn evidence(status: &RuntimeContinuationBindingStatus, confidence_max: u32) -> StatusEvidence {
+    use RuntimeContinuationBindingLifecycle::*;
+
+    let rank = match status.state {
+        Dead => 0,
+        Suspect => 1,
+        Warm => 2,
+        Verified => 3,
+    };
+    (
+        rank,
+        status.confidence.min(confidence_max),
+        status.success_count,
+        u32::MAX - status.not_found_streak,
+        u8::from(status.last_verified_route.is_some()),
+        status.last_verified_at.unwrap_or(i64::MIN),
+        status.last_touched_at.unwrap_or(i64::MIN),
+        status.last_not_found_at.unwrap_or(i64::MIN),
+    )
+}
+
+pub fn runtime_continuation_status_should_replace(
+    candidate: &RuntimeContinuationBindingStatus,
+    current: &RuntimeContinuationBindingStatus,
+    policy: RuntimeContinuationCompactionPolicy,
+) -> bool {
+    let candidate_event = last_event(candidate);
+    let current_event = last_event(current);
+    if candidate_event != current_event {
+        return candidate_event > current_event;
+    }
+    let candidate_terminal = runtime_continuation_status_is_terminal(candidate, policy);
+    let current_terminal = runtime_continuation_status_is_terminal(current, policy);
+    if candidate_terminal != current_terminal {
+        return candidate_terminal;
+    }
+    evidence(candidate, policy.confidence_max) > evidence(current, policy.confidence_max)
+}
+
+pub fn runtime_continuation_binding_retention_sort_key(
+    binding: &ResponseProfileBinding,
+    status: Option<&RuntimeContinuationBindingStatus>,
+    policy: RuntimeContinuationCompactionPolicy,
+) -> (u8, u32, u32, u32, u8, i64, i64, i64, i64) {
+    let (rank, confidence, successes, streak, route, verified, touched, not_found) =
+        if is_hard_binding_conflict_profile(&binding.profile_name) {
+            (
+                u8::MAX,
+                u32::MAX,
+                u32::MAX,
+                u32::MAX,
+                u8::MAX,
+                i64::MAX,
+                i64::MAX,
+                i64::MAX,
+            )
+        } else {
+            status.map_or((0, 0, 0, 0, 0, i64::MIN, i64::MIN, i64::MIN), |status| {
+                evidence(status, policy.confidence_max)
+            })
+        };
+    (
+        rank,
+        confidence,
+        successes,
+        streak,
+        route,
+        verified,
+        touched,
+        not_found,
+        binding.bound_at,
+    )
+}
+
+pub fn runtime_continuation_status_retention_sort_key(
+    key: &str,
+    status: &RuntimeContinuationBindingStatus,
+    bindings: &BTreeMap<String, ResponseProfileBinding>,
+    policy: RuntimeContinuationCompactionPolicy,
+) -> (u8, u8, u32, u32, u32, u8, i64, i64, i64, i64) {
+    let (rank, confidence, successes, streak, route, verified, touched, not_found) =
+        evidence(status, policy.confidence_max);
+    let binding = bindings.get(key);
+    (
+        u8::from(binding.is_some()),
+        rank,
+        confidence,
+        successes,
+        streak,
+        route,
+        verified,
+        touched,
+        not_found,
+        binding.map_or(i64::MIN, |binding| binding.bound_at),
+    )
+}
+
 pub fn runtime_continuation_status_map(
     statuses: &RuntimeContinuationStatuses,
     kind: RuntimeContinuationBindingKind,
