@@ -84,8 +84,6 @@ pub struct CompactRetryDecisionInput<'a> {
     pub session_profile: Option<&'a str>,
 }
 
-const COMPACT_RETRY_DECISION_ABI_VERSION: i64 = 3;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompactRetryAction {
     TryAutoRedeem,
@@ -130,22 +128,6 @@ pub struct CompactRetryDecision {
 }
 
 unsafe extern "C" {
-    fn prodex_runtime_compact_retry_decision_v3(
-        abi_version: i64,
-        profile_views: *const super::RuntimeStringView,
-        candidate_profile_present: i64,
-        current_profile_present: i64,
-        compact_followup_profile_present: i64,
-        previous_response_profile_present: i64,
-        session_profile_present: i64,
-        stage: i64,
-        overload: i64,
-        auto_redeemed: i64,
-        owner_retry_used: i64,
-        quota_fallback_available: i64,
-        committed: i64,
-        output: *mut i64,
-    ) -> i64;
     fn prodex_runtime_quota_snapshot_plan_v1(
         five_hour_status: i64,
         five_hour_remaining: i64,
@@ -175,66 +157,55 @@ unsafe extern "C" {
 pub fn compact_retry_decision(
     input: CompactRetryDecisionInput<'_>,
 ) -> Result<CompactRetryDecision, MojoError> {
-    let bool_tag = i64::from;
-    let quota_fallback_available = input.quota_fallback_available.map(bool_tag).unwrap_or(-1);
-    let profiles = [
-        Some(input.candidate_profile),
-        Some(input.current_profile),
-        input.compact_followup_profile,
-        input.previous_response_profile,
-        input.session_profile,
-    ];
-    let profile_views = profiles.map(|profile| {
-        profile.map_or(super::RuntimeStringView { ptr: 0, len: 0 }, |profile| {
-            super::RuntimeStringView {
-                ptr: profile.as_ptr() as usize as u64,
-                len: profile.len() as u64,
-            }
-        })
-    });
-    let mut output = [i64::MIN; 2];
-    let status = unsafe {
-        prodex_runtime_compact_retry_decision_v3(
-            COMPACT_RETRY_DECISION_ABI_VERSION,
-            profile_views.as_ptr(),
-            bool_tag(profiles[0].is_some()),
-            bool_tag(profiles[1].is_some()),
-            bool_tag(profiles[2].is_some()),
-            bool_tag(profiles[3].is_some()),
-            bool_tag(profiles[4].is_some()),
-            input.stage as i64,
-            bool_tag(input.overload),
-            bool_tag(input.auto_redeemed),
-            bool_tag(input.owner_retry_used),
-            quota_fallback_available,
-            bool_tag(input.committed),
-            output.as_mut_ptr(),
-        )
+    use CompactRetryAction::*;
+    use CompactRetryStage::*;
+
+    let valid_stage = match input.stage {
+        AfterQuotaFallback => !input.overload && input.quota_fallback_available.is_some(),
+        _ => input.quota_fallback_available.is_none(),
     };
-    match status {
-        0 => {}
-        -4 => return Err(MojoError::AbiMismatch),
-        1 => return Err(MojoError::InvalidInput),
-        _ => return Err(MojoError::InvalidOutput),
+    if !valid_stage {
+        return Err(MojoError::InvalidInput);
     }
-    let action = match output[0] {
-        1 => CompactRetryAction::TryAutoRedeem,
-        2 => CompactRetryAction::RetryOwnerOverload,
-        3 => CompactRetryAction::MarkRetryBackoff,
-        4 => CompactRetryAction::CheckQuotaFallback,
-        5 => CompactRetryAction::ReturnQuotaExhausted,
-        6 => CompactRetryAction::RecoverHardAffinity,
-        7 => CompactRetryAction::ReleaseQuotaState,
-        8 => CompactRetryAction::ReturnAffinityFailure,
-        9 => CompactRetryAction::RotateQuota,
-        10 => CompactRetryAction::RotateOverload,
-        11 => CompactRetryAction::ReturnCommitted,
-        _ => return Err(MojoError::InvalidOutput),
+
+    let candidate = Some(input.candidate_profile);
+    let previous_response_match = input.previous_response_profile == candidate;
+    let hard_affinity = input.compact_followup_profile == candidate
+        || previous_response_match
+        || input.session_profile == candidate;
+    let owner_match = hard_affinity || input.current_profile == input.candidate_profile;
+    let action = if input.committed {
+        ReturnCommitted
+    } else {
+        match input.stage {
+            Start if !input.overload && !input.auto_redeemed => TryAutoRedeem,
+            Start | AfterAutoRedeem if input.overload && owner_match && !input.owner_retry_used => {
+                RetryOwnerOverload
+            }
+            Start | AfterAutoRedeem => MarkRetryBackoff,
+            AfterBackoff if input.overload && hard_affinity => RecoverHardAffinity,
+            AfterBackoff if input.overload => RotateOverload,
+            AfterBackoff => CheckQuotaFallback,
+            AfterQuotaFallback if input.quota_fallback_available == Some(false) => {
+                ReturnQuotaExhausted
+            }
+            AfterQuotaFallback if hard_affinity => RecoverHardAffinity,
+            AfterQuotaFallback => ReleaseQuotaState,
+            AfterAffinityRecovery
+                if hard_affinity && (input.overload || previous_response_match) =>
+            {
+                ReturnAffinityFailure
+            }
+            AfterAffinityRecovery if input.overload => RotateOverload,
+            AfterAffinityRecovery => ReleaseQuotaState,
+            AfterAffinityRelease if hard_affinity => ReturnAffinityFailure,
+            AfterAffinityRelease => RotateQuota,
+        }
     };
-    let reason = match output[1] {
-        0 => CompactRetryReason::Quota,
-        1 => CompactRetryReason::Overload,
-        _ => return Err(MojoError::InvalidOutput),
+    let reason = if input.overload {
+        CompactRetryReason::Overload
+    } else {
+        CompactRetryReason::Quota
     };
     Ok(CompactRetryDecision { action, reason })
 }
@@ -610,11 +581,15 @@ mod tests {
     }
 
     #[test]
-    fn compact_retry_abi_rejects_missing_fallback_observation() {
+    fn compact_retry_validates_fallback_observations_at_the_correct_stage() {
         let mut input = compact_retry_input(CompactRetryStage::AfterQuotaFallback);
         assert_eq!(compact_retry_decision(input), Err(MojoError::InvalidInput));
         input.quota_fallback_available = Some(true);
         input.overload = true;
+        assert_eq!(compact_retry_decision(input), Err(MojoError::InvalidInput));
+        input.stage = CompactRetryStage::Start;
+        input.overload = false;
+        input.committed = true;
         assert_eq!(compact_retry_decision(input), Err(MojoError::InvalidInput));
     }
 }
