@@ -15,6 +15,9 @@ pub(super) fn kiro_mojo_value(input: KiroKernelInput<'_>) -> Value {
         .unwrap_or_else(|error| panic!("Mojo Kiro kernel returned invalid JSON: {error}"))
 }
 
+const KIRO_STREAM_MAX_BYTES: usize = 4 * 1024 * 1024;
+const KIRO_STREAM_CONTENT_DEPTH: usize = 128;
+
 pub const KIRO_PROVIDER_CORE_MAX_TOOL_ACTIVITY_EVENTS: usize = 128;
 pub const KIRO_PROVIDER_CORE_MAX_TOOL_ACTIVITY_ID_BYTES: usize = 256;
 
@@ -24,13 +27,34 @@ pub fn kiro_provider_core_chat_completion_chunk(
     delta: Value,
     finish_reason: Option<&str>,
 ) -> Result<Vec<u8>, serde_json::Error> {
-    let delta = serde_json::to_string(&delta)?;
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ChatCompletionChunk);
-    input.response_id = Some(chat_completion_id);
-    input.model = model;
-    input.content = Some(&delta);
-    input.finish_reason = finish_reason;
-    Ok(kiro_mojo_body(input))
+    let mut body = br#"data: {"id":"#.to_vec();
+    serde_json::to_writer(&mut body, chat_completion_id)?;
+    body.extend_from_slice(br#","object":"chat.completion.chunk","choices":[{"index":0,"delta":"#);
+    let delta_start = body.len();
+    serde_json::to_writer(&mut body, &delta)?;
+    let input_bytes = body.len() - delta_start;
+    if input_bytes
+        .saturating_add(chat_completion_id.len())
+        .saturating_add(model.map_or(0, str::len))
+        .saturating_add(finish_reason.map_or(0, str::len))
+        > KIRO_STREAM_MAX_BYTES
+    {
+        return Err(serde_json::Error::io(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Kiro chat completion chunk exceeds the input limit",
+        )));
+    }
+    if let Some(finish_reason) = finish_reason {
+        body.extend_from_slice(br#","finish_reason":"#);
+        serde_json::to_writer(&mut body, finish_reason)?;
+    }
+    body.extend_from_slice(b"}]");
+    if let Some(model) = model.filter(|model| !model.is_empty()) {
+        body.extend_from_slice(br#","model":"#);
+        serde_json::to_writer(&mut body, model)?;
+    }
+    body.extend_from_slice(b"}\n\n");
+    Ok(body)
 }
 
 pub fn kiro_provider_core_chat_completion_role_delta() -> Value {
@@ -190,10 +214,36 @@ pub fn kiro_provider_core_tool_call_arguments_delta_chat_value(
 }
 
 pub fn kiro_provider_core_stream_content_text(value: &Value) -> Option<String> {
-    let serialized = serde_json::to_string(value).expect("Kiro stream content serializes");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::StreamContentText);
-    input.input = Some(&serialized);
-    let text = String::from_utf8(kiro_mojo_body(input)).expect("Mojo Kiro stream content is UTF-8");
+    fn append(value: &Value, depth: usize, text: &mut String) -> Option<()> {
+        if depth > KIRO_STREAM_CONTENT_DEPTH {
+            return None;
+        }
+        match value {
+            Value::String(value) => {
+                if value.len() > KIRO_STREAM_MAX_BYTES.saturating_sub(text.len()) {
+                    return None;
+                }
+                text.push_str(value);
+            }
+            Value::Array(items) => {
+                for item in items {
+                    append(item, depth + 1, text)?;
+                }
+            }
+            Value::Object(object) => {
+                if let Some(value) = object.get("text").filter(|value| value.is_string()) {
+                    append(value, depth + 1, text)?;
+                } else if let Some(value) = object.get("content") {
+                    append(value, depth + 1, text)?;
+                }
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        }
+        Some(())
+    }
+
+    let mut text = String::new();
+    append(value, 0, &mut text)?;
     (!text.is_empty()).then_some(text)
 }
 

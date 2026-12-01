@@ -542,6 +542,15 @@ fn kiro_provider_core_extracts_stream_content_text() {
         kiro_provider_core_stream_content_text(&json!({"content": []})),
         None
     );
+    assert_eq!(
+        kiro_provider_core_stream_content_text(&json!({"text": "", "content": "ignored"})),
+        None
+    );
+    assert_eq!(
+        kiro_provider_core_stream_content_text(&json!({"text": 1, "content": ["seen", " text"]}))
+            .as_deref(),
+        Some("seen text")
+    );
 }
 
 #[test]

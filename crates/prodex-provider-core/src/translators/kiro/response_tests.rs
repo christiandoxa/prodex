@@ -172,15 +172,6 @@ fn kiro_response_mojo_wrappers_reject_over_limit_inputs() {
         Err(prodex_mojo_core::MojoError::InvalidInput)
     );
 
-    let mut input = prodex_mojo_core::rich::KiroKernelInput::new(
-        prodex_mojo_core::rich::KiroKernelOperation::StreamContentText,
-    );
-    input.input = Some(&oversized);
-    assert_eq!(
-        prodex_mojo_core::rich::kiro_kernel(input),
-        Err(prodex_mojo_core::MojoError::InvalidInput)
-    );
-
     let mut request = prodex_mojo_core::rich::KiroKernelInput::new(
         prodex_mojo_core::rich::KiroKernelOperation::RequestBody,
     );

@@ -36,8 +36,6 @@ comptime KIRO_REQUEST_BODY: Int64 = 1
 comptime KIRO_RESPONSE_MESSAGE_ITEM: Int64 = 3
 comptime KIRO_LEGACY_FUNCTION_TOOL: Int64 = 6
 comptime KIRO_LEGACY_TOOL_CHOICE: Int64 = 7
-comptime KIRO_CHAT_COMPLETION_CHUNK: Int64 = 11
-comptime KIRO_STREAM_CONTENT_TEXT: Int64 = 29
 comptime KIRO_TOOL_ACTIVITY_ITEM: Int64 = 30
 comptime KIRO_TOOL_ACTIVITY_TEXT: Int64 = 31
 comptime KIRO_ACP_INITIALIZE_REQUEST: Int64 = 32
@@ -799,80 +797,6 @@ def kiro_json_key_matches(
     return True
 
 
-def kiro_json_write_content_value(
-    view: ProdexRichStringView,
-    start: Int64,
-    end: Int64,
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    depth: Int64,
-) -> Int64:
-    if depth > 128:
-        return -1
-    var index = kiro_json_skip_ws(view, start, end)
-    if index >= end:
-        return -1
-    var opening = kiro_json_byte(view, index)
-    if opening == 34:
-        var string_end = kiro_json_string_end(view, index, end)
-        if string_end < 0:
-            return -1
-        return kiro_json_put_string(writer, view, index, string_end)
-    if opening == 91:
-        var found = False
-        index = kiro_json_skip_ws(view, index + 1, end)
-        if index < end and kiro_json_byte(view, index) == 93:
-            return 0
-        while index < end:
-            var value_end = kiro_json_value_end(view, index, end, depth + 1)
-            if value_end < 0:
-                return -1
-            var result = kiro_json_write_content_value(view, index, value_end, writer, depth + 1)
-            if result < 0:
-                return -1
-            if result == 1:
-                found = True
-            index = kiro_json_skip_ws(view, value_end, end)
-            if index < end and kiro_json_byte(view, index) == 93:
-                return 1 if found else 0
-            if index >= end or kiro_json_byte(view, index) != 44:
-                return -1
-            index = kiro_json_skip_ws(view, index + 1, end)
-        return -1
-    if opening == 123:
-        var content_start: Int64 = -1
-        var content_end: Int64 = -1
-        index = kiro_json_skip_ws(view, index + 1, end)
-        if index < end and kiro_json_byte(view, index) == 125:
-            return 0
-        while index < end:
-            var key_start = index
-            var key_end = kiro_json_string_end(view, key_start, end)
-            if key_end < 0:
-                return -1
-            index = kiro_json_skip_ws(view, key_end, end)
-            if index >= end or kiro_json_byte(view, index) != 58:
-                return -1
-            var value_start = kiro_json_skip_ws(view, index + 1, end)
-            var value_end = kiro_json_value_end(view, value_start, end, depth + 1)
-            if value_end < 0:
-                return -1
-            if kiro_json_key_matches(view, key_start, key_end, StringSlice("text")) and kiro_json_byte(view, value_start) == 34:
-                return kiro_json_put_string(writer, view, value_start, value_end)
-            if kiro_json_key_matches(view, key_start, key_end, StringSlice("content")):
-                content_start = value_start
-                content_end = value_end
-            index = kiro_json_skip_ws(view, value_end, end)
-            if index < end and kiro_json_byte(view, index) == 125:
-                if content_start >= 0:
-                    return kiro_json_write_content_value(view, content_start, content_end, writer, depth + 1)
-                return 0
-            if index >= end or kiro_json_byte(view, index) != 44:
-                return -1
-            index = kiro_json_skip_ws(view, index + 1, end)
-        return -1
-    return 0
-
-
 def kiro_json_array_length(view: ProdexRichStringView) -> Int64:
     var end = Int64(view.len)
     var index = kiro_json_skip_ws(view, 0, end)
@@ -1319,15 +1243,6 @@ def kiro_write_operation(
         if input.input_present != 1:
             return False
         return kiro_raw_rewrite_anthropic_request(writer, input.input)
-    if operation == KIRO_STREAM_CONTENT_TEXT:
-        if input.input_present == 0:
-            return False
-        var end = Int64(input.input.len)
-        var start = kiro_json_skip_ws(input.input, 0, end)
-        var value_end = kiro_json_value_end(input.input, start, end, 0)
-        if value_end < 0 or kiro_json_skip_ws(input.input, value_end, end) != end:
-            return False
-        return kiro_json_write_content_value(input.input, start, value_end, writer, 0) >= 0
     if operation == KIRO_TOOL_ACTIVITY_ITEM:
         return kiro_write_activity_item(writer, input)
     if operation == KIRO_TOOL_ACTIVITY_TEXT:
@@ -1559,32 +1474,6 @@ def kiro_write_operation(
         if input.input_present != 1:
             return False
         return kiro_raw_legacy_tool_choice(writer, input.input)
-    if operation == KIRO_CHAT_COMPLETION_CHUNK:
-        if not kiro_put_literal(writer, StringSlice('data: {"id":')):
-            return False
-        if input.response_id_present == 1:
-            if not kiro_put_json_string(writer, input.response_id):
-                return False
-        elif not kiro_put_literal(writer, StringSlice('"chatcmpl_kiro"')):
-            return False
-        if not kiro_put_literal(writer, StringSlice(',"object":"chat.completion.chunk","choices":[{"index":0,"delta":')):
-            return False
-        if input.content_present == 1:
-            if not kiro_put_view(writer, input.content):
-                return False
-        else:
-            if not kiro_put_literal(writer, StringSlice("{}")):
-                return False
-        if input.finish_reason_present == 1:
-            if not kiro_put_literal(writer, StringSlice(',"finish_reason":')) or not kiro_put_json_string(writer, input.finish_reason):
-                return False
-        if not kiro_put_literal(writer, StringSlice("}]}")):
-            return False
-        if input.model_present == 1 and input.model.len > 0:
-            if not kiro_put_literal(writer, StringSlice(',"model":')) or not kiro_put_json_string(writer, input.model):
-                return False
-        return kiro_put_literal(writer, StringSlice("}\n\n"))
-
     return False
 
 
