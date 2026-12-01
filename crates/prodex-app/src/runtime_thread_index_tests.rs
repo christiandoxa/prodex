@@ -1,7 +1,6 @@
 use super::{
     AppPaths, ChildProcessPlan, LatestThreadIndexState, ThreadIndexScope,
-    latest_thread_index_state, reconcile_codex_thread_index_protocol,
-    reconcile_codex_thread_index_protocol_with_scope,
+    latest_thread_index_state, reconcile_protocol,
 };
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -19,7 +18,7 @@ fn reconciliation_scans_all_active_and_archived_pages() {
     let mut reader = std::io::Cursor::new(responses.as_bytes());
     let mut written = Vec::new();
 
-    reconcile_codex_thread_index_protocol(&mut reader, &mut written).unwrap();
+    reconcile_protocol(&mut reader, &mut written, ThreadIndexScope::Full).unwrap();
 
     let requests = String::from_utf8(written)
         .unwrap()
@@ -60,7 +59,7 @@ fn reconciliation_accepts_large_unrelated_thread_page() {
     );
     let mut reader = std::io::Cursor::new(responses.as_bytes());
     let mut written = Vec::new();
-    reconcile_codex_thread_index_protocol(&mut reader, &mut written).unwrap();
+    reconcile_protocol(&mut reader, &mut written, ThreadIndexScope::Full).unwrap();
     let requests = String::from_utf8(written).unwrap();
     assert_eq!(requests.lines().count(), 4);
     assert!(requests.contains("\"archived\":true"));
@@ -76,7 +75,7 @@ fn reconciliation_rejects_repeated_cursor() {
     let mut reader = std::io::Cursor::new(responses.as_bytes());
     let mut written = Vec::new();
 
-    let error = reconcile_codex_thread_index_protocol(&mut reader, &mut written).unwrap_err();
+    let error = reconcile_protocol(&mut reader, &mut written, ThreadIndexScope::Full).unwrap_err();
 
     assert!(error.to_string().contains("repeated"));
 }
@@ -90,22 +89,26 @@ fn targeted_reconciliation_requests_only_the_newest_active_page() {
     let mut reader = std::io::Cursor::new(responses.as_bytes());
     let mut written = Vec::new();
 
-    reconcile_codex_thread_index_protocol_with_scope(
-        &mut reader,
-        &mut written,
-        ThreadIndexScope::Latest,
-    )
-    .unwrap();
+    reconcile_protocol(&mut reader, &mut written, ThreadIndexScope::Latest).unwrap();
 
-    let requests = String::from_utf8(written)
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-        .collect::<Vec<_>>();
-    assert_eq!(requests.len(), 3);
-    assert_eq!(requests[2]["params"]["archived"], false);
-    assert_eq!(requests[2]["params"]["limit"], 1);
-    assert_eq!(requests[2]["params"]["sortKey"], "updated_at");
+    let requests = String::from_utf8(written).unwrap();
+    let mut lines = requests.lines();
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(
+        lines.next().unwrap(),
+        format!(
+            r#"{{"id":1,"method":"initialize","params":{{"clientInfo":{{"name":"prodex-thread-index-reconciliation","version":"{version}"}}}}}}"#,
+        )
+    );
+    assert_eq!(lines.next(), Some(r#"{"method":"initialized"}"#));
+    assert_eq!(
+        lines.next(),
+        Some(concat!(
+            r#"{"id":2,"method":"thread/list","params":{"archived":false,"cursor":null,"limit":1,"#,
+            r#""modelProviders":[],"sortKey":"updated_at","sourceKinds":[],"useStateDbOnly":false}}"#,
+        )),
+    );
+    assert_eq!(lines.next(), None);
 }
 
 #[test]
@@ -433,6 +436,10 @@ fn thread_state_lookup_remembers_latest_model_per_provider() {
 fn reconciliation_maps_matching_errors_missing_results_and_malformed_json() {
     for (response, expected) in [
         (
+            "",
+            "Codex app-server stopped during thread index reconciliation",
+        ),
+        (
             "{\"id\":1,\"error\":{\"message\":\"denied\"}}\n",
             "Codex thread index reconciliation failed: denied",
         ),
@@ -455,7 +462,7 @@ fn reconciliation_maps_matching_errors_missing_results_and_malformed_json() {
     ] {
         let mut reader = std::io::Cursor::new(response.as_bytes());
         let error =
-            reconcile_codex_thread_index_protocol(&mut reader, &mut Vec::new()).unwrap_err();
+            reconcile_protocol(&mut reader, &mut Vec::new(), ThreadIndexScope::Full).unwrap_err();
         assert_eq!(error.to_string(), expected);
         if expected.contains("invalid JSON") {
             assert!(format!("{error:#}").len() > error.to_string().len());

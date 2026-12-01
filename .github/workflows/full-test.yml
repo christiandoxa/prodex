@@ -94,7 +94,7 @@ jobs:
           archive="target/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a"
           test -s "${archive}"
           for symbol in \
-            prodex_runtime_thread_index_protocol_v1 \
+            prodex_runtime_repo_nearest_path_v1 \
             prodex_mojo_abi_version \
             prodex_runtime_repo_duplicate_groups_v1 \
             prodex_mojo_rich_runtime_error_policy_v1; do

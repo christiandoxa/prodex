@@ -1,12 +1,9 @@
 use crate::{AppPaths, ChildProcessPlan};
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::runtime::thread_index::{
-    ThreadIndexProtocol, ThreadIndexProtocolStep, ThreadIndexScope,
-};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufReader, BufWriter};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -15,10 +12,11 @@ use std::time::Duration;
 
 #[path = "runtime_thread_index_json.rs"]
 mod thread_index_json;
-use crate::json_boundary::{
-    APP_JSON_MAX_BYTES as THREAD_INDEX_MAX_JSON_BYTES, app_json_tree as thread_index_json_tree,
-};
+#[path = "runtime_thread_index_protocol.rs"]
+mod thread_index_protocol;
+use crate::json_boundary::APP_JSON_MAX_BYTES as THREAD_INDEX_MAX_JSON_BYTES;
 use thread_index_json::{dirty_marker_contents, dirty_marker_rollout_path};
+use thread_index_protocol::{ThreadIndexScope, reconcile_protocol};
 
 const THREAD_INDEX_TIMEOUT: Duration = Duration::from_secs(60);
 const TARGETED_THREAD_INDEX_TIMEOUT: Duration = Duration::from_secs(3);
@@ -93,7 +91,7 @@ fn reconcile_codex_thread_index_with_scope(
     let worker = thread::Builder::new()
         .name("prodex-thread-index-reconciliation".to_string())
         .spawn(move || {
-            let result = reconcile_codex_thread_index_protocol_with_scope(
+            let result = reconcile_protocol(
                 &mut BufReader::new(stdout),
                 &mut BufWriter::new(stdin),
                 scope,
@@ -122,98 +120,6 @@ fn reconcile_codex_thread_index_with_scope(
         "thread index reconciliation worker",
     )?;
     result
-}
-
-#[cfg(test)]
-pub(crate) fn reconcile_codex_thread_index_protocol(
-    reader: &mut impl BufRead,
-    writer: &mut impl Write,
-) -> Result<()> {
-    reconcile_codex_thread_index_protocol_with_scope(reader, writer, ThreadIndexScope::Full)
-}
-
-fn reconcile_codex_thread_index_protocol_with_scope(
-    reader: &mut impl BufRead,
-    writer: &mut impl Write,
-    scope: ThreadIndexScope,
-) -> Result<()> {
-    let (mut protocol, step) =
-        mojo_result(ThreadIndexProtocol::start(scope, env!("CARGO_PKG_VERSION")))?;
-    if write_protocol_step(writer, step)? {
-        return Ok(());
-    }
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 {
-            if write_protocol_step(writer, mojo_result(protocol.eof())?)? {
-                return Ok(());
-            }
-            continue;
-        }
-        if write_thread_index_response(&mut protocol, writer, &line)? {
-            return Ok(());
-        }
-    }
-}
-
-fn write_thread_index_response(
-    protocol: &mut ThreadIndexProtocol,
-    writer: &mut impl Write,
-    line: &str,
-) -> Result<bool> {
-    if line.len() > THREAD_INDEX_MAX_JSON_BYTES {
-        return Err(anyhow::anyhow!(
-            "Mojo thread-index JSON input exceeded its ABI bound"
-        ));
-    }
-    match serde_json::from_str::<serde_json::Value>(line) {
-        Ok(value) => {
-            let tree = thread_index_json_tree(&value)?;
-            let step = mojo_result(protocol.response(&tree.nodes, &tree.raw, line.len()))?;
-            write_protocol_step(writer, step)
-        }
-        Err(error) => {
-            let step = mojo_result(protocol.invalid_json(line.len()))?;
-            write_invalid_json_step(writer, step, error)
-        }
-    }
-}
-
-fn mojo_result<T>(result: std::result::Result<T, prodex_mojo_core::MojoError>) -> Result<T> {
-    result.map_err(|error| anyhow::anyhow!("Mojo thread-index ABI failed: {error:?}"))
-}
-
-fn write_protocol_step(writer: &mut impl Write, step: ThreadIndexProtocolStep) -> Result<bool> {
-    match step {
-        ThreadIndexProtocolStep::Ignore => Ok(false),
-        ThreadIndexProtocolStep::Send(messages) => {
-            for message in messages {
-                write_app_server_message(writer, &message)?;
-            }
-            Ok(false)
-        }
-        ThreadIndexProtocolStep::Done => Ok(true),
-        ThreadIndexProtocolStep::Error(message) => bail!("{message}"),
-    }
-}
-
-fn write_invalid_json_step(
-    writer: &mut impl Write,
-    step: ThreadIndexProtocolStep,
-    parse_error: serde_json::Error,
-) -> Result<bool> {
-    match step {
-        ThreadIndexProtocolStep::Error(message) => {
-            Err(anyhow::Error::new(parse_error).context(message))
-        }
-        step => write_protocol_step(writer, step),
-    }
-}
-
-fn write_app_server_message(writer: &mut impl Write, message: &[u8]) -> Result<()> {
-    writer.write_all(message)?;
-    writer.write_all(b"\n")?;
-    writer.flush().context("failed to send app-server request")
 }
 
 /// SQLite observations in order of precedence across databases.

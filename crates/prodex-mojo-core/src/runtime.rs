@@ -29,7 +29,6 @@ mod quota_route_score;
 pub use quota_route_score::{pressure_band_for_route, quota_route_score_batch, quota_score_batch};
 mod selection_planning;
 mod smart_context_pressure;
-pub mod thread_index;
 pub use compatibility_surface::{
     compatibility_continuation_surface, compatibility_log_safe_value, compatibility_surface_plan,
     compatibility_tool_surface, compatibility_user_agent_display,
