@@ -117,7 +117,7 @@ fn nearest_manual_redeem_reset(
         now,
         near_reset_seconds,
     })
-    .map_err(|error| anyhow::anyhow!("compiled manual redeem reset selection failed: {error:?}"))?;
+    .map_err(|error| anyhow::anyhow!("manual redeem reset selection failed: {error:?}"))?;
     Ok(selected.map(|window| match window {
         ManualRedeemResetWindow::Primary { reset_at } => ManualRedeemNearReset {
             label: "5h",
@@ -308,7 +308,7 @@ fn prompt_manual_redeem_confirmation_tui(
 
 fn parse_manual_redeem_confirmation(input: &str) -> Option<bool> {
     confirmation_value(ConfirmationPolicy::Redeem, input, false)
-        .expect("Mojo redeem confirmation policy should accept Rust strings")
+        .expect("redeem confirmation policy should accept Rust strings")
 }
 
 fn manual_redeem_request_id() -> String {

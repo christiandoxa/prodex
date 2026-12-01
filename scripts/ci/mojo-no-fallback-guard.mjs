@@ -633,8 +633,8 @@ const PROMOTED_FILES = [
   "crates/prodex-mojo-core/src/json/session_prompt_write.rs",
   "mojo/prodex_core/session_prompt_write_json.mojo",
   "crates/prodex-app/src/app_commands/redeem.rs",
+  "crates/prodex-app/src/profile_commands/import_export/passwords.rs",
   "crates/prodex-mojo-core/src/confirmation_policy.rs",
-  "mojo/prodex_core/confirmation_policy.mojo",
   "crates/prodex-optional-tools/src/tree.rs",
   "mojo/prodex_core/rich_text.mojo",
   "crates/prodex-app/src/super_expose/run/helpers.rs",
@@ -8409,22 +8409,26 @@ export function findViolations(files) {
     }
     return [];
   });
-  const manualRedeemResetViolations = files.flatMap(([filePath, contents]) => {
+  const confirmationPolicyViolations = files.flatMap(([filePath, contents]) => {
+    const production = contents.split("\n#[cfg(test)]", 1)[0];
     if (filePath === "crates/prodex-app/src/app_commands/redeem.rs") {
-      const body = contents.match(/fn nearest_manual_redeem_reset\([^]*?(?=\n#\[derive)/u)?.[0] ?? "";
-      return body.includes("manual_redeem_reset_window(")
+      const body = production.match(/fn nearest_manual_redeem_reset\([^]*?(?=\n#\[derive)/u)?.[0] ?? "";
+      return production.includes("use prodex_mojo_core::confirmation_policy::")
+        && production.includes("confirmation_value(ConfirmationPolicy::Redeem,")
+        && body.includes("manual_redeem_reset_window(")
         && !/\.min_by_key\(|\.filter_map\(|\.saturating_sub\(|fn manual_redeem_window_near_reset/u.test(body)
-        ? [] : [filePath + ": manual redeem reset selection must remain compiled Mojo-owned"];
+        ? [] : [filePath + ": manual redeem confirmation and reset selection must use the shared Rust policy"];
+    }
+    if (filePath === "crates/prodex-app/src/profile_commands/import_export/passwords.rs") {
+      return production.includes("use prodex_mojo_core::confirmation_policy::")
+        && production.includes("confirmation_value(ConfirmationPolicy::YesNo,")
+        ? [] : [filePath + ": profile export confirmation must use the shared Rust policy"];
     }
     if (filePath === "crates/prodex-mojo-core/src/confirmation_policy.rs") {
-      return contents.includes("prodex_manual_redeem_reset_v1(")
-        && !contents.includes(".saturating_sub(")
-        ? [] : [filePath + ": manual redeem bridge must retain compiled reset authority"];
-    }
-    if (filePath === "mojo/prodex_core/confirmation_policy.mojo") {
-      return contents.includes('@export("prodex_manual_redeem_reset_v1")')
-        && contents.includes("runtime_i64_saturating_sub(")
-        ? [] : [filePath + ": manual redeem reset policy must share compiled saturated arithmetic"];
+      return production.includes("pub fn confirmation_value(")
+        && production.includes("pub fn manual_redeem_reset_window(")
+        && !/\b(?:prodex_confirmation_policy_v1|prodex_manual_redeem_reset_v1)\b/u.test(production)
+        ? [] : [filePath + ": confirmation and manual redeem reset selection must be implemented in Rust"];
     }
     return [];
   });
@@ -14739,7 +14743,7 @@ export function findViolations(files) {
     ...superExposeProtocolViolations, ...superExposeExecViolations, ...superExposeViolations,
     ...superRunRetentionViolations, ...superRunEventViolations, ...superTextClipViolations,
     ...superOverrideStringViolations, ...superRunOutputViolations, ...optionalTreeOrderViolations,
-    ...manualRedeemResetViolations, ...sessionPromptJsonViolations, ...infoPanelViolations,
+    ...confirmationPolicyViolations, ...sessionPromptJsonViolations, ...infoPanelViolations,
     ...geminiFallbackViolations, ...geminiGenerationViolations, ...geminiTranslatorHardReplacementViolations, ...geminiBridgeFallbackViolations, ...geminiSignatureViolations, ...geminiResponseConformanceViolations,
     ...geminiToolResponseOrderViolations, ...geminiApplyPatchViolations,
     ...hardReplacementViolations, ...precommitBudgetOracleViolations,
@@ -19140,10 +19144,25 @@ function selfTest() {
   assert.match(findViolations([["crates/prodex-mojo-core/src/info_render/panel.rs", ""]]).join("\n"), /checked compiled decisions/u);
 
   const redeemResetFile = "crates/prodex-app/src/app_commands/redeem.rs";
-  const redeemResetCaller = "fn nearest_manual_redeem_reset() { manual_redeem_reset_window( }\n#[derive";
+  const confirmationImport = "use prodex_mojo_core::confirmation_policy::{ConfirmationPolicy, confirmation_value};";
+  const redeemResetCaller = confirmationImport + "\nconfirmation_value(ConfirmationPolicy::Redeem, input, false)\n"
+    + "fn nearest_manual_redeem_reset() { manual_redeem_reset_window( }\n#[derive";
   assert.deepEqual(findViolations([[redeemResetFile, redeemResetCaller]]), []);
+  assert.match(findViolations([[redeemResetFile, redeemResetCaller.replace(confirmationImport, "")]]).join("\n"),
+    /manual redeem confirmation and reset selection/u);
   for (const restored of [".min_by_key(", ".filter_map(", ".saturating_sub(", "fn manual_redeem_window_near_reset"]) {
-    assert.match(findViolations([[redeemResetFile, redeemResetCaller.replace("manual_redeem_reset_window(", restored + " manual_redeem_reset_window(")]]).join("\n"), /manual redeem reset selection/u);
+    assert.match(findViolations([[redeemResetFile, redeemResetCaller.replace("manual_redeem_reset_window(", restored + " manual_redeem_reset_window(")]]).join("\n"), /manual redeem confirmation and reset selection/u);
+  }
+  const exportPasswordFile = "crates/prodex-app/src/profile_commands/import_export/passwords.rs";
+  assert.deepEqual(findViolations([[exportPasswordFile,
+    confirmationImport + "\nconfirmation_value(ConfirmationPolicy::YesNo, input, default)"]]), []);
+  assert.match(findViolations([[exportPasswordFile, confirmationImport]]).join("\n"), /profile export confirmation/u);
+  const rustConfirmationFile = "crates/prodex-mojo-core/src/confirmation_policy.rs";
+  const rustConfirmationPolicy = "pub fn confirmation_value() {}\npub fn manual_redeem_reset_window() {}";
+  assert.deepEqual(findViolations([[rustConfirmationFile, rustConfirmationPolicy]]), []);
+  for (const symbol of ["prodex_confirmation_policy_v1", "prodex_manual_redeem_reset_v1"]) {
+    assert.match(findViolations([[rustConfirmationFile, rustConfirmationPolicy + `\nfn ${symbol}();`]]).join("\n"),
+      /reset selection must be implemented in Rust/u);
   }
 
 }

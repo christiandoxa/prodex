@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn compiled_manual_reset_selection_preserves_absence_thresholds_and_first_ties() {
+fn manual_reset_selection_preserves_absence_thresholds_and_first_ties() {
     for (primary, weekly, expected) in [
         (None, None, None),
         (Some(4601), Some(604800), None),
@@ -39,7 +39,7 @@ fn compiled_manual_reset_selection_preserves_absence_thresholds_and_first_ties()
 }
 
 #[test]
-fn compiled_manual_reset_selection_preserves_full_signed_saturation_and_past_resets() {
+fn manual_reset_selection_preserves_full_signed_saturation_and_past_resets() {
     for (primary, now, near, expected) in [
         (
             800,
@@ -74,27 +74,14 @@ fn compiled_manual_reset_selection_preserves_full_signed_saturation_and_past_res
 }
 
 #[test]
-fn compiled_manual_reset_abi_rejects_versions_tags_and_noncanonical_absence() {
-    for (version, primary_present, primary, weekly_present, weekly, expected) in [
-        (2, 0, 0, 0, 0, -2),
-        (1, 2, 0, 0, 0, -1),
-        (1, 0, 1, 0, 0, -1),
-        (1, 0, 0, -1, 0, -1),
-        (1, 0, 0, 0, 1, -1),
-    ] {
-        assert_eq!(
-            unsafe {
-                prodex_manual_redeem_reset_v1(
-                    version,
-                    primary_present,
-                    primary,
-                    weekly_present,
-                    weekly,
-                    0,
-                    0,
-                )
-            },
-            expected
-        );
-    }
+fn manual_reset_selects_the_first_reset_when_both_are_already_due() {
+    assert_eq!(
+        manual_redeem_reset_window(ManualRedeemResetInput {
+            primary_reset_at: Some(800),
+            weekly_reset_at: Some(900),
+            now: 1000,
+            near_reset_seconds: -100,
+        }),
+        Ok(Some(ManualRedeemResetWindow::Primary { reset_at: 800 }))
+    );
 }

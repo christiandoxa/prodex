@@ -234,7 +234,7 @@ fn prompt_yes_no(prompt: &str, default: bool) -> Result<bool> {
 
 fn parse_yes_no_confirmation(input: &str, default: bool) -> Option<bool> {
     confirmation_value(ConfirmationPolicy::YesNo, input, default)
-        .expect("Mojo yes/no confirmation policy should accept Rust strings")
+        .expect("yes/no confirmation policy should accept Rust strings")
 }
 
 type ExportPromptTui = terminal_ui::AlternateScreenTerminal<io::Stderr>;
