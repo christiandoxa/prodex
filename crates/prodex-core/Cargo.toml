@@ -14,7 +14,6 @@ path = "src/lib.rs"
 anyhow = { workspace = true }
 dirs = { workspace = true }
 libc = { workspace = true }
-prodex_mojo_core = { workspace = true, features = ["mojo-runtime", "mojo-routing", "mojo-rich"] }
 
 [target.'cfg(windows)'.dependencies]
 same-file = { workspace = true }

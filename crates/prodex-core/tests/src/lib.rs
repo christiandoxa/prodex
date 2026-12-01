@@ -235,7 +235,7 @@ fn runtime_broker_artifact_key_parses_registry_and_lease_names() {
 }
 
 #[test]
-fn compiled_newest_runtime_log_path_uses_unsigned_timestamp_and_largest_path_with_last_ties() {
+fn newest_runtime_log_path_uses_unsigned_timestamp_and_encoded_path() {
     let huge = (u64::MAX as u128) + 123;
     assert_eq!(select_newest_modified_path(Vec::new()), None);
     assert_eq!(
@@ -265,10 +265,14 @@ fn compiled_newest_runtime_log_path_uses_unsigned_timestamp_and_largest_path_wit
         ]),
         Some(PathBuf::from("high")),
     );
+    assert_eq!(
+        select_newest_modified_path(vec![(1, PathBuf::from("a/b")), (1, PathBuf::from("a/./z")),]),
+        Some(PathBuf::from("a/b")),
+    );
 }
 
 #[test]
-fn compiled_newest_runtime_log_path_reduces_over_65536_candidates_without_rust_comparator() {
+fn newest_runtime_log_path_accepts_more_than_65536_candidates() {
     let mut paths = (0..65_537)
         .map(|index| (index as u128, PathBuf::from(format!("run-{index:05}.log"))))
         .collect::<Vec<_>>();
@@ -277,7 +281,7 @@ fn compiled_newest_runtime_log_path_reduces_over_65536_candidates_without_rust_c
     assert_eq!(
         select_newest_modified_path(paths),
         Some(PathBuf::from("same-top.log")),
-        "compiled second pass must preserve the final input on a complete timestamp/path tie",
+        "the final input wins a complete timestamp and path tie",
     );
     let mut paths = (0..65_537)
         .map(|index| (1_u128, PathBuf::from(format!("run-{index:05}.log"))))
@@ -288,4 +292,11 @@ fn compiled_newest_runtime_log_path_reduces_over_65536_candidates_without_rust_c
         select_newest_modified_path(paths),
         Some(PathBuf::from("z.log"))
     );
+}
+
+#[test]
+fn lexical_file_key_order_preserves_raw_names_and_first_duplicates() {
+    let keys = [b"z".as_slice(), b"a", b"a", b"", &[255, 254]];
+    assert_eq!(lexical_file_key_order(&keys, false), [3, 1, 2, 0, 4]);
+    assert_eq!(lexical_file_key_order(&keys, true), [3, 1, 0, 4]);
 }

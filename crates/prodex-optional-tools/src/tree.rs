@@ -12,13 +12,7 @@ const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 pub(crate) fn tree_sha256(root: &Path, digest_domain: &[u8]) -> Result<String> {
     let mut files = Vec::new();
     collect_tree_files(root, root, &mut files)?;
-    let keys = files
-        .iter()
-        .map(|(relative, _, _)| relative.as_bytes())
-        .collect::<Vec<_>>();
-    let order = prodex_mojo_core::core_file_policy::lexical_file_key_order(&keys, false).map_err(
-        |error| anyhow::anyhow!("compiled optional-tool tree ordering failed: {error:?}"),
-    )?;
+    files.sort_by(|(left, _, _), (right, _, _)| left.cmp(right));
     let total_bytes = files
         .iter()
         .try_fold(0_u64, |total, (_, _, len)| total.checked_add(*len))
@@ -30,8 +24,7 @@ pub(crate) fn tree_sha256(root: &Path, digest_domain: &[u8]) -> Result<String> {
 
     let mut hasher = Sha256::new();
     hasher.update(digest_domain);
-    for index in order {
-        let (relative, path, expected_len) = &files[index];
+    for (relative, path, expected_len) in &files {
         hasher.update(relative.as_bytes());
         hasher.update([0]);
         hasher.update(expected_len.to_be_bytes());

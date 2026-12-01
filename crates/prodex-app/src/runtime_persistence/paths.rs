@@ -67,7 +67,7 @@ fn runtime_registry_keys(paths: &AppPaths, include: impl Fn(&str) -> bool) -> Ve
         return Vec::new();
     };
 
-    let keys = entries
+    let mut keys = entries
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name();
@@ -78,18 +78,9 @@ fn runtime_registry_keys(paths: &AppPaths, include: impl Fn(&str) -> bool) -> Ve
                 .map(str::to_string)
         })
         .collect::<Vec<_>>();
-    let views = keys.iter().map(String::as_bytes).collect::<Vec<_>>();
-    let selected = prodex_mojo_core::core_file_policy::lexical_file_key_order(&views, true)
-        .expect("compiled Mojo runtime broker key sort/dedup returned invalid output");
-    let mut originals = keys.into_iter().map(Some).collect::<Vec<_>>();
-    selected
-        .into_iter()
-        .map(|index| {
-            originals[index]
-                .take()
-                .expect("validated Mojo broker key indices are unique")
-        })
-        .collect()
+    keys.sort_unstable();
+    keys.dedup();
+    keys
 }
 
 #[cfg(test)]

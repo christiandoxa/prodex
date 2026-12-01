@@ -310,21 +310,34 @@ pub fn unique_root_temp_file_path(
     target.with_file_name(file_name)
 }
 
-/// Original source indices ordered lexically by compiled Mojo. Rust callers
-/// retain all filenames, registry keys and filesystem side effects.
+/// Sort original indices by raw filename bytes, using the first index for equal keys.
 pub fn lexical_file_key_order(keys: &[&[u8]], unique: bool) -> Vec<usize> {
-    prodex_mojo_core::core_file_policy::lexical_file_key_order(keys, unique)
-        .expect("compiled Mojo lexical file/key ordering returned invalid output")
+    let mut indices: Vec<_> = (0..keys.len()).collect();
+    indices.sort_unstable_by_key(|&index| (keys[index], index));
+    if unique {
+        indices.dedup_by_key(|index| keys[*index]);
+    }
+    indices
 }
 
 pub fn owned_root_temp_file_name(name: &str) -> bool {
-    prodex_mojo_core::core_file_policy::owned_root_temp_file_name(name)
-        .expect("Mojo root-temp ownership policy returned invalid output")
+    ["state.json.", "runtime-", "update-check.json."]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+}
+
+fn decimal_pid(text: &str) -> Option<u32> {
+    if text.starts_with('+') {
+        return None;
+    }
+    text.parse().ok()
 }
 
 pub fn root_temp_file_pid(name: &str) -> Option<u32> {
-    prodex_mojo_core::core_file_policy::root_temp_file_pid(name)
-        .expect("Mojo root-temp pid policy returned invalid output")
+    let mut parts = name.strip_suffix(".tmp")?.rsplitn(4, '.');
+    let pid = parts.nth(2)?;
+    parts.next()?;
+    decimal_pid(pid)
 }
 
 pub fn should_remove_stale_root_temp_file(
@@ -333,18 +346,13 @@ pub fn should_remove_stale_root_temp_file(
     oldest_allowed_epoch_seconds: i64,
     pid_alive: bool,
 ) -> bool {
-    prodex_mojo_core::core_file_policy::stale_root_temp_file_should_remove(
-        name,
-        modified_epoch_seconds,
-        oldest_allowed_epoch_seconds,
-        pid_alive,
-    )
-    .expect("Mojo stale root-temp policy returned invalid output")
+    !pid_alive
+        && (modified_epoch_seconds < oldest_allowed_epoch_seconds
+            || root_temp_file_pid(name).is_some())
 }
 
 pub fn runtime_proxy_log_file_name_is_owned(name: &str, prefix: &str) -> bool {
-    prodex_mojo_core::core_file_policy::runtime_proxy_log_file_name_is_owned(name, prefix)
-        .expect("Mojo runtime-log filename policy returned invalid output")
+    name.starts_with(prefix) && name.ends_with(".log")
 }
 
 #[cfg(test)]
@@ -364,82 +372,48 @@ fn select_runtime_log_paths_to_remove(
         .collect()
 }
 
-/// Select the newest runtime log using the compiled shared log-ordering
-/// kernel. Rust retains original PathBufs and applies the selected index.
-/// Two-stage batch reduction preserves last-input ties even when the input
-/// exceeds the compiled sorter's bounded 65,536 rows.
+/// Select the latest timestamp, then the largest encoded path, taking the last exact tie.
 pub fn select_newest_modified_path(paths: Vec<(u128, PathBuf)>) -> Option<PathBuf> {
-    use prodex_mojo_core::log::{
-        RecentLogPathInput, RecentLogPathOrderMode, recent_log_path_order,
-    };
-    const MOJO_LOG_SORT_BATCH: usize = 65_536;
-    let mode = RecentLogPathOrderMode::NewestModifiedPath;
-    let mut winners = Vec::new();
-    for (batch, chunk) in paths.chunks(MOJO_LOG_SORT_BATCH).enumerate() {
-        let facts = chunk
-            .iter()
-            .map(|(modified, path)| RecentLogPathInput {
-                path: path.as_os_str().as_encoded_bytes(),
-                modified_before_unix_epoch: false,
-                modified_high: (*modified >> 64) as u64,
-                modified_low: *modified as u64,
-                modified_nanos: 0,
-            })
-            .collect::<Vec<_>>();
-        let selected = recent_log_path_order(mode, &facts, 1)
-            .expect("compiled Mojo runtime log newest-path batch failed")
-            .into_iter()
-            .next()
-            .expect("a nonempty chunk has one compiled Mojo winner");
-        winners.push(batch * MOJO_LOG_SORT_BATCH + selected);
-    }
-    let finalists = winners
-        .iter()
-        .map(|index| {
-            let (modified, path) = &paths[*index];
-            RecentLogPathInput {
-                path: path.as_os_str().as_encoded_bytes(),
-                modified_before_unix_epoch: false,
-                modified_high: (*modified >> 64) as u64,
-                modified_low: *modified as u64,
-                modified_nanos: 0,
-            }
-        })
-        .collect::<Vec<_>>();
-    let selected = recent_log_path_order(mode, &finalists, 1)
-        .expect("compiled Mojo newest runtime log final selection failed")
+    paths
         .into_iter()
-        .next()?;
-    let original_index = winners[selected];
-    paths.into_iter().nth(original_index).map(|(_, path)| path)
+        .max_by(|(left_time, left_path), (right_time, right_path)| {
+            left_time.cmp(right_time).then_with(|| {
+                left_path
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .cmp(right_path.as_os_str().as_encoded_bytes())
+            })
+        })
+        .map(|(_, path)| path)
 }
 
 pub fn login_temp_dir_name_is_owned(name: &str) -> bool {
-    prodex_mojo_core::core_file_policy::login_temp_dir_name_is_owned(name)
-        .expect("Mojo login-temp ownership policy returned invalid output")
+    name.starts_with(".login-")
 }
 
 pub fn should_remove_stale_login_dir(
     modified_epoch_seconds: i64,
     oldest_allowed_epoch_seconds: i64,
 ) -> bool {
-    prodex_mojo_core::core_file_policy::stale_login_dir_should_remove(
-        modified_epoch_seconds,
-        oldest_allowed_epoch_seconds,
-    )
-    .expect("Mojo stale login-dir retention policy returned invalid output")
+    modified_epoch_seconds < oldest_allowed_epoch_seconds
 }
 
 pub fn runtime_broker_artifact_key(name: &str, is_dir: bool) -> Option<&str> {
-    let (start, end) =
-        prodex_mojo_core::core_file_policy::runtime_broker_artifact_key_range(name, is_dir)
-            .expect("Mojo runtime-broker artifact policy returned invalid output")?;
-    name.get(start..end)
+    let name = name.strip_prefix("runtime-broker-")?;
+    [".json", ".json.last-good", ".capability"]
+        .into_iter()
+        .find_map(|suffix| name.strip_suffix(suffix))
+        .or_else(|| {
+            if is_dir {
+                name.strip_suffix("-leases")
+            } else {
+                None
+            }
+        })
 }
 
 pub fn runtime_broker_lease_pid(file_name: &str) -> Option<u32> {
-    prodex_mojo_core::core_file_policy::runtime_broker_lease_pid(file_name)
-        .expect("Mojo runtime-broker lease pid policy returned invalid output")
+    decimal_pid(file_name.split_once('-').map_or(file_name, |(pid, _)| pid))
 }
 
 pub fn format_binary_resolution(binary: &OsString) -> String {

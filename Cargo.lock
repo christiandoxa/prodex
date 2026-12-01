@@ -2454,7 +2454,6 @@ dependencies = [
  "anyhow",
  "dirs",
  "libc",
- "prodex-mojo-core",
  "same-file",
 ]
 

@@ -133,8 +133,6 @@ pub mod confirmation_policy;
 pub mod context;
 #[cfg(feature = "mojo-provider-constraints")]
 pub mod copilot_request_policy;
-#[cfg(feature = "mojo-runtime")]
-pub mod core_file_policy;
 #[cfg(feature = "mojo-provider-constraints")]
 pub mod deepseek_attempt_policy;
 #[cfg(feature = "mojo-rich")]
