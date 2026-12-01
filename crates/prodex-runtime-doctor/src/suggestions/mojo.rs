@@ -272,14 +272,6 @@ pub(crate) fn runtime_doctor_plan_input(
     }
 }
 
-fn field<'a>(summary: &'a RuntimeDoctorSummary, marker: &str, name: &str) -> Option<&'a str> {
-    summary
-        .marker_last_fields
-        .get(marker)
-        .and_then(|fields| fields.get(name))
-        .map(String::as_str)
-}
-
 fn tuning(snapshot: RuntimeDoctorTuningSnapshot) -> RuntimeDoctorPlanTuning {
     let bounded = |value: u64| value.min(RUNTIME_DOCTOR_PLAN_MAX_SCALAR as u64) as i64;
     let bounded_usize = |value: usize| value.min(RUNTIME_DOCTOR_PLAN_MAX_SCALAR as usize) as i64;
@@ -304,23 +296,208 @@ fn tuning(snapshot: RuntimeDoctorTuningSnapshot) -> RuntimeDoctorPlanTuning {
     }
 }
 
-const RENDER_POLICY_SUGGESTION_ID: i64 = 15;
-const RENDER_POLICY_SUGGESTION_TITLE: i64 = 16;
-const RENDER_POLICY_SUGGESTION_MARKERS: i64 = 17;
-const RENDER_POLICY_SETTING_KEY: i64 = 18;
-const RENDER_POLICY_SETTING_RATIONALE: i64 = 19;
-const RENDER_POLICY_SUGGESTION_REASON: i64 = 20;
-const RENDER_POLICY_MARKER_NAME: i64 = 21;
+const CONNECT_OVERFLOW_MARKERS: &[&str] = &[
+    "websocket_connect_overflow_rejected",
+    "websocket_connect_overflow_reject",
+    "websocket_connect_overflow_enqueue",
+    "websocket_connect_overflow_dispatch",
+];
+const DNS_OVERFLOW_MARKERS: &[&str] = &[
+    "websocket_dns_overflow_reject",
+    "websocket_dns_overflow_enqueue",
+    "websocket_dns_overflow_dispatch",
+];
 
-fn render_policy_text(operation: i64, detail: i64, values: &[Option<&str>]) -> String {
-    prodex_mojo_core::rich::runtime_doctor_render(
-        prodex_mojo_core::rich::RuntimeDoctorRenderInput {
-            operation,
-            detail,
-            values,
+fn policy_suggestion_labels(id: i64) -> (&'static str, &'static str, &'static [&'static str]) {
+    match id {
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_LANE => (
+            "lane_pressure",
+            "Lane pressure",
+            &["runtime_proxy_lane_limit_reached"],
+        ),
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_ACTIVE => (
+            "active_request_pressure",
+            "Active request pressure",
+            &["runtime_proxy_active_limit_reached"],
+        ),
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_PROFILE_INFLIGHT => (
+            "profile_inflight_saturation",
+            "Profile in-flight saturation",
+            &["profile_inflight_saturated"],
+        ),
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_WEBSOCKET_CONNECT => (
+            "websocket_connect_overflow",
+            "Websocket connect overflow",
+            CONNECT_OVERFLOW_MARKERS,
+        ),
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_WEBSOCKET_DNS => (
+            "websocket_dns_overflow",
+            "Websocket DNS overflow",
+            DNS_OVERFLOW_MARKERS,
+        ),
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_PERSISTENCE => (
+            "persistence_backpressure",
+            "Persistence backpressure",
+            &[
+                "state_save_queue_backpressure",
+                "continuation_journal_queue_backpressure",
+            ],
+        ),
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_ROUTE_HEALTH => (
+            "route_scoped_profile_health",
+            "Route-scoped profile health",
+            &["profile_health"],
+        ),
+        _ => unreachable!("validated runtime-doctor suggestion ID"),
+    }
+}
+
+fn policy_setting_key(key: i64) -> &'static str {
+    match key {
+        RUNTIME_DOCTOR_PLAN_SETTING_RESPONSES_ACTIVE => "responses_active_limit",
+        RUNTIME_DOCTOR_PLAN_SETTING_COMPACT_ACTIVE => "compact_active_limit",
+        RUNTIME_DOCTOR_PLAN_SETTING_WEBSOCKET_ACTIVE => "websocket_active_limit",
+        RUNTIME_DOCTOR_PLAN_SETTING_STANDARD_ACTIVE => "standard_active_limit",
+        RUNTIME_DOCTOR_PLAN_SETTING_ACTIVE_REQUEST => "active_request_limit",
+        RUNTIME_DOCTOR_PLAN_SETTING_PROFILE_SOFT => "profile_inflight_soft_limit",
+        RUNTIME_DOCTOR_PLAN_SETTING_PROFILE_HARD => "profile_inflight_hard_limit",
+        RUNTIME_DOCTOR_PLAN_SETTING_CONNECT_WORKERS => "websocket_connect_worker_count",
+        RUNTIME_DOCTOR_PLAN_SETTING_CONNECT_QUEUE => "websocket_connect_queue_capacity",
+        RUNTIME_DOCTOR_PLAN_SETTING_CONNECT_OVERFLOW => "websocket_connect_overflow_capacity",
+        RUNTIME_DOCTOR_PLAN_SETTING_DNS_WORKERS => "websocket_dns_worker_count",
+        RUNTIME_DOCTOR_PLAN_SETTING_DNS_QUEUE => "websocket_dns_queue_capacity",
+        RUNTIME_DOCTOR_PLAN_SETTING_DNS_OVERFLOW => "websocket_dns_overflow_capacity",
+        RUNTIME_DOCTOR_PLAN_SETTING_PRESSURE_WAIT => "pressure_admission_wait_budget_ms",
+        _ => unreachable!("validated runtime-doctor setting key"),
+    }
+}
+
+fn policy_setting_rationale(id: i64, key: i64, lane: &str) -> String {
+    let rationale = match (id, key) {
+        (RUNTIME_DOCTOR_PLAN_SUGGESTION_LANE, RUNTIME_DOCTOR_PLAN_SETTING_ACTIVE_REQUEST) => {
+            "keep the global admission cap above the suggested lane cap"
+        }
+        (RUNTIME_DOCTOR_PLAN_SUGGESTION_LANE, _) => {
+            return format!("raise the {lane} lane cap after repeated lane-limit markers");
+        }
+        (RUNTIME_DOCTOR_PLAN_SUGGESTION_ACTIVE, _) => {
+            "allow more pre-commit requests through local admission"
+        }
+        (
+            RUNTIME_DOCTOR_PLAN_SUGGESTION_PROFILE_INFLIGHT,
+            RUNTIME_DOCTOR_PLAN_SETTING_PROFILE_SOFT,
+        ) => "delay soft load penalty until a profile has more concurrent work",
+        (RUNTIME_DOCTOR_PLAN_SUGGESTION_PROFILE_INFLIGHT, _) => {
+            "raise the fresh-selection hard cap for a busy profile"
+        }
+        (
+            RUNTIME_DOCTOR_PLAN_SUGGESTION_WEBSOCKET_CONNECT
+            | RUNTIME_DOCTOR_PLAN_SUGGESTION_WEBSOCKET_DNS,
+            key,
+        ) => match key {
+            RUNTIME_DOCTOR_PLAN_SETTING_CONNECT_WORKERS
+            | RUNTIME_DOCTOR_PLAN_SETTING_DNS_WORKERS => "increase bounded executor parallelism",
+            RUNTIME_DOCTOR_PLAN_SETTING_CONNECT_QUEUE | RUNTIME_DOCTOR_PLAN_SETTING_DNS_QUEUE => {
+                "increase bounded executor queue capacity"
+            }
+            _ => "increase burst overflow buffering after the bounded queue fills",
         },
-    )
-    .expect("Mojo runtime-doctor policy renderer returned invalid output")
+        (
+            RUNTIME_DOCTOR_PLAN_SUGGESTION_PERSISTENCE,
+            RUNTIME_DOCTOR_PLAN_SETTING_COMPACT_ACTIVE,
+        ) => "reduce fresh compact churn that creates continuation state writes",
+        (
+            RUNTIME_DOCTOR_PLAN_SUGGESTION_PERSISTENCE,
+            RUNTIME_DOCTOR_PLAN_SETTING_STANDARD_ACTIVE,
+        ) => "reduce side-lane churn while persistence is behind",
+        (RUNTIME_DOCTOR_PLAN_SUGGESTION_PERSISTENCE, _) => {
+            "let pressure-mode admission wait briefly for queues to drain"
+        }
+        (RUNTIME_DOCTOR_PLAN_SUGGESTION_ROUTE_HEALTH, RUNTIME_DOCTOR_PLAN_SETTING_PROFILE_SOFT) => {
+            "spread fresh work away from accounts accumulating route-specific health penalties"
+        }
+        (RUNTIME_DOCTOR_PLAN_SUGGESTION_ROUTE_HEALTH, _) => {
+            "cap fresh work per profile more tightly while route health recovers"
+        }
+        _ => unreachable!("validated runtime-doctor suggestion ID"),
+    };
+    rationale.to_owned()
+}
+
+fn policy_suggestion_reason(
+    summary: &RuntimeDoctorSummary,
+    id: i64,
+    count: i64,
+    latest_marker: i64,
+    lane: &str,
+) -> String {
+    match id {
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_LANE => {
+            format!(
+                "{count} lane-limit marker(s) on lane={lane}; apply only if host/network headroom exists"
+            )
+        }
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_ACTIVE => {
+            format!(
+                "{count} global active-limit marker(s); raise only if local CPU/network is not saturated"
+            )
+        }
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_PROFILE_INFLIGHT => {
+            let profile = runtime_doctor_plan_marker_last_field(
+                summary,
+                "profile_inflight_saturated",
+                "profile",
+            )
+            .unwrap_or("unknown");
+            format!(
+                "{count} per-profile in-flight saturation marker(s), latest profile={profile}; raise only if account fan-out is intentional"
+            )
+        }
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_WEBSOCKET_CONNECT
+        | RUNTIME_DOCTOR_PLAN_SUGGESTION_WEBSOCKET_DNS => {
+            let (markers, first_marker) = if id == RUNTIME_DOCTOR_PLAN_SUGGESTION_WEBSOCKET_CONNECT
+            {
+                (
+                    CONNECT_OVERFLOW_MARKERS,
+                    RUNTIME_DOCTOR_PLAN_MARKER_WEBSOCKET_REJECTED,
+                )
+            } else {
+                (
+                    DNS_OVERFLOW_MARKERS,
+                    RUNTIME_DOCTOR_PLAN_MARKER_WEBSOCKET_REJECT,
+                )
+            };
+            let marker = usize::try_from(latest_marker - first_marker)
+                .ok()
+                .and_then(|index| markers.get(index))
+                .copied()
+                .unwrap_or("-");
+            format!(
+                "{count} websocket executor overflow marker(s), latest={marker}; raise only for bursty session starts"
+            )
+        }
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_PERSISTENCE => {
+            let state = runtime_doctor_plan_count(summary, "state_save_queue_backpressure");
+            let journal =
+                runtime_doctor_plan_count(summary, "continuation_journal_queue_backpressure");
+            format!(
+                "state-save backpressure={state}, continuation-journal backpressure={journal}; throttle churn while queues drain"
+            )
+        }
+        RUNTIME_DOCTOR_PLAN_SUGGESTION_ROUTE_HEALTH => {
+            let field = |name| {
+                runtime_doctor_plan_marker_last_field(summary, "profile_health", name)
+                    .unwrap_or("unknown")
+            };
+            let profile = field("profile");
+            let route = field("route");
+            let reason = field("reason");
+            format!(
+                "{count} route-scoped health marker(s), latest={profile}/{route} reason={reason}; lower per-profile fresh pressure if this repeats"
+            )
+        }
+        _ => unreachable!("validated runtime-doctor suggestion ID"),
+    }
 }
 
 fn from_plan(
@@ -333,39 +510,17 @@ fn from_plan(
         RUNTIME_DOCTOR_PLAN_SEVERITY_LOW => "low",
         _ => "medium",
     };
-    let lane = field(summary, "runtime_proxy_lane_limit_reached", "lane").unwrap_or("responses");
-    let count_text = plan.suggestion_counts[index].to_string();
-    let profile = field(summary, "profile_inflight_saturated", "profile").unwrap_or("unknown");
-    let latest_marker_detail = plan.suggestion_markers[index]
-        + if id == RUNTIME_DOCTOR_PLAN_SUGGESTION_WEBSOCKET_DNS {
-            100
-        } else {
-            0
-        };
-    let latest_marker = render_policy_text(RENDER_POLICY_MARKER_NAME, latest_marker_detail, &[]);
-    let state_backpressure =
-        runtime_doctor_plan_count(summary, "state_save_queue_backpressure").to_string();
-    let journal_backpressure =
-        runtime_doctor_plan_count(summary, "continuation_journal_queue_backpressure").to_string();
-    let route_profile = field(summary, "profile_health", "profile").unwrap_or("unknown");
-    let route = field(summary, "profile_health", "route").unwrap_or("unknown");
-    let route_reason = field(summary, "profile_health", "reason").unwrap_or("unknown");
-    let reason_values = [
-        Some(count_text.as_str()),
-        Some(lane),
-        Some(profile),
-        Some(latest_marker.as_str()),
-        Some(state_backpressure.as_str()),
-        Some(journal_backpressure.as_str()),
-        Some(route_profile),
-        Some(route),
-        Some(route_reason),
-    ];
-    let reason = render_policy_text(RENDER_POLICY_SUGGESTION_REASON, id, &reason_values);
-    let markers = render_policy_text(RENDER_POLICY_SUGGESTION_MARKERS, id, &[])
-        .lines()
-        .map(str::to_string)
-        .collect::<Vec<_>>();
+    let lane =
+        runtime_doctor_plan_marker_last_field(summary, "runtime_proxy_lane_limit_reached", "lane")
+            .unwrap_or("responses");
+    let (name, title, markers) = policy_suggestion_labels(id);
+    let reason = policy_suggestion_reason(
+        summary,
+        id,
+        plan.suggestion_counts[index],
+        plan.suggestion_markers[index],
+        lane,
+    );
 
     let setting_count = plan.suggestion_setting_counts[index] as usize;
     let settings = (0..setting_count)
@@ -374,14 +529,10 @@ fn from_plan(
             let key = plan.setting_keys[flat];
             RuntimeDoctorPolicySettingSuggestion {
                 section: "runtime_proxy".to_string(),
-                key: render_policy_text(RENDER_POLICY_SETTING_KEY, key, &[]),
+                key: policy_setting_key(key).to_owned(),
                 current_value: plan.setting_current_values[flat] as u64,
                 suggested_value: plan.setting_suggested_values[flat] as u64,
-                rationale: render_policy_text(
-                    RENDER_POLICY_SETTING_RATIONALE,
-                    id * 100 + key,
-                    &[Some(lane)],
-                ),
+                rationale: policy_setting_rationale(id, key, lane),
             }
         })
         .collect::<Vec<_>>();
@@ -392,11 +543,11 @@ fn from_plan(
     }
 
     RuntimeDoctorPolicySuggestion {
-        id: render_policy_text(RENDER_POLICY_SUGGESTION_ID, id, &[]),
-        title: render_policy_text(RENDER_POLICY_SUGGESTION_TITLE, id, &[]),
+        id: name.to_owned(),
+        title: title.to_owned(),
         severity: severity.to_string(),
         reason,
-        markers,
+        markers: markers.iter().copied().map(str::to_owned).collect(),
         settings,
         snippet: snippet.join("\n"),
     }

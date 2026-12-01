@@ -3,7 +3,7 @@ use super::{
 };
 
 pub const RUNTIME_DOCTOR_RENDER_ABI_VERSION: i64 = 1;
-const RUNTIME_DOCTOR_RENDER_MAX_OPERATION: i64 = 21;
+const RUNTIME_DOCTOR_RENDER_MAX_OPERATION: i64 = 14;
 const RUNTIME_DOCTOR_RENDER_VALUE_COUNT: usize = 16;
 
 pub struct RuntimeDoctorRenderInput<'a> {

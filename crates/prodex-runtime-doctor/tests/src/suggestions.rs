@@ -107,6 +107,10 @@ fn runtime_doctor_policy_suggestions_cover_pressure_fixture_logs() {
 fn runtime_doctor_policy_suggestions_cover_websocket_and_persistence_fixture_logs() {
     let suggestions = runtime_doctor_fixture_suggestions(WEBSOCKET_CONNECT_OVERFLOW_LOG);
     let connect = runtime_doctor_suggestion(&suggestions, "websocket_connect_overflow");
+    assert_eq!(
+        connect.reason,
+        "4 websocket executor overflow marker(s), latest=websocket_connect_overflow_rejected; raise only for bursty session starts",
+    );
     assert!(
         connect
             .snippet
@@ -125,6 +129,10 @@ fn runtime_doctor_policy_suggestions_cover_websocket_and_persistence_fixture_log
 
     let suggestions = runtime_doctor_fixture_suggestions(WEBSOCKET_DNS_OVERFLOW_LOG);
     let dns = runtime_doctor_suggestion(&suggestions, "websocket_dns_overflow");
+    assert_eq!(
+        dns.reason,
+        "3 websocket executor overflow marker(s), latest=websocket_dns_overflow_reject; raise only for bursty session starts",
+    );
     assert!(dns.snippet.contains("websocket_dns_worker_count = "));
     assert!(dns.snippet.contains("websocket_dns_queue_capacity = "));
     assert!(dns.snippet.contains("websocket_dns_overflow_capacity = "));
