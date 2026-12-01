@@ -124,13 +124,21 @@ pub fn sort_session_reports(reports: &mut [SessionReport]) {
             path: &report.path,
         })
         .collect::<Vec<_>>();
-    let order = prodex_mojo_core::json::session_report_order(&keys)
+    let mut order = prodex_mojo_core::json::session_report_order(&keys)
         .expect("Mojo session-report ordering returned invalid output");
-    let sorted = order
-        .into_iter()
-        .map(|index| reports[index].clone())
-        .collect::<Vec<_>>();
-    reports.clone_from_slice(&sorted);
+    // Mark each visited slot as fixed while applying the validated permutation.
+    for start in 0..order.len() {
+        let mut slot = start;
+        loop {
+            let source = order[slot];
+            order[slot] = slot;
+            if source == start {
+                break;
+            }
+            reports.swap(slot, source);
+            slot = source;
+        }
+    }
 }
 
 pub fn is_session_metadata_file(path: &Path) -> bool {

@@ -34,36 +34,48 @@ impl RuntimeScheduledSaveJob for TestJob {
     }
 }
 
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct TestJobKey(&'static str);
+
 #[test]
 fn due_jobs_are_removed_without_disturbing_future_jobs() {
     let now = Instant::now();
     let mut pending = BTreeMap::from([
-        ("due-a", TestJob { ready_at: now }),
+        (TestJobKey("a-due"), TestJob { ready_at: now }),
         (
-            "future",
+            TestJobKey("b-future"),
             TestJob {
                 ready_at: now + Duration::from_secs(5),
             },
         ),
         (
-            "due-b",
+            TestJobKey("c-due"),
             TestJob {
                 ready_at: now - Duration::from_secs(1),
+            },
+        ),
+        (
+            TestJobKey("d-future"),
+            TestJob {
+                ready_at: now + Duration::from_secs(1),
             },
         ),
     ]);
 
     match runtime_take_due_scheduled_jobs(&mut pending, now) {
         RuntimeDueJobs::Due(due) => {
-            assert_eq!(due.len(), 2);
-            assert!(due.contains_key("due-a"));
-            assert!(due.contains_key("due-b"));
+            assert_eq!(
+                due.into_keys().collect::<Vec<_>>(),
+                [TestJobKey("a-due"), TestJobKey("c-due")]
+            );
         }
         RuntimeDueJobs::Wait(_) => panic!("expected due jobs"),
     }
 
-    assert_eq!(pending.len(), 1);
-    assert!(pending.contains_key("future"));
+    assert_eq!(
+        pending.into_keys().collect::<Vec<_>>(),
+        [TestJobKey("b-future"), TestJobKey("d-future")]
+    );
 }
 
 #[test]

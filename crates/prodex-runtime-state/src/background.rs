@@ -482,14 +482,13 @@ pub fn runtime_take_due_scheduled_jobs<K, J>(
     now: Instant,
 ) -> RuntimeDueJobs<K, J>
 where
-    K: Ord + Clone,
+    K: Ord,
     J: RuntimeScheduledSaveJob,
 {
     if pending.is_empty() {
         return RuntimeDueJobs::Due(BTreeMap::new());
     }
 
-    let keys = pending.keys().cloned().collect::<Vec<_>>();
     let ready_offsets = pending
         .values()
         .map(|job| scheduled_job_ready_offset(now, job.ready_at()))
@@ -503,16 +502,18 @@ where
         return RuntimeDueJobs::Wait(Duration::from_nanos(wait_nanos));
     }
 
-    let mut due = BTreeMap::new();
-    for index in plan.due_indices {
-        let key = keys
-            .get(index)
-            .expect("Mojo scheduled-job planner returned an invalid index")
-            .clone();
-        if let Some(job) = pending.remove(&key) {
-            due.insert(key, job);
-        }
-    }
+    // The bridge decodes the selection bitmap into indices in map iteration order.
+    let due_count = plan.due_indices.len();
+    let mut due_indices = plan.due_indices.into_iter().peekable();
+    let mut index = 0;
+    let due = pending
+        .extract_if(.., |_, _| {
+            let selected = due_indices.next_if_eq(&index).is_some();
+            index += 1;
+            selected
+        })
+        .take(due_count)
+        .collect();
     RuntimeDueJobs::Due(due)
 }
 
@@ -521,7 +522,7 @@ pub fn runtime_wait_for_due_scheduled_jobs<K, J>(
     wake: &Condvar,
 ) -> BTreeMap<K, J>
 where
-    K: Ord + Clone,
+    K: Ord,
     J: RuntimeScheduledSaveJob,
 {
     let mut pending = pending
@@ -552,7 +553,7 @@ pub fn runtime_run_scheduled_save_worker_loop<K, J, F>(
     mut run_job: F,
 ) -> !
 where
-    K: Ord + Clone,
+    K: Ord,
     J: RuntimeScheduledSaveJob,
     F: FnMut(J),
 {
