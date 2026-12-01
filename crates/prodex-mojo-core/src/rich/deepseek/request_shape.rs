@@ -1,3 +1,4 @@
+use crate::json_scan::root_value_span;
 use crate::{
     MojoError,
     json_scan::raw::{
@@ -262,6 +263,33 @@ fn web_search_context(root: &str) -> Result<ShapeIssue<'_>, MojoError> {
     Ok(tag_only(0))
 }
 
+pub(super) fn has_json_guidance(input: &str) -> Result<bool, MojoError> {
+    let span = root_value_span(input.as_bytes()).ok_or(MojoError::InvalidInput)?;
+    let root = &input[span];
+    let messages = if root.starts_with('{') {
+        last_member(root, "messages")
+    } else {
+        Some(root)
+    };
+    let Some(messages) = messages.filter(|messages| messages.starts_with('[')) else {
+        return Ok(false);
+    };
+    for message in array_entries(messages, 0)? {
+        let [role, content] = last_members(message?, ["role", "content"]);
+        if matches!(role.and_then(string_body), Some("system" | "user"))
+            && content.and_then(string_body).is_some_and(|content| {
+                content
+                    .as_bytes()
+                    .windows(4)
+                    .any(|word| word.eq_ignore_ascii_case(b"json"))
+            })
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(super) fn plan(
     operation: DeepSeekRequestPolicyOperation,
     input: &str,
@@ -402,5 +430,30 @@ mod tests {
                 .tag,
             0
         );
+    }
+
+    #[test]
+    fn json_guidance_keeps_literal_case_and_supported_roles() {
+        use DeepSeekRequestPolicyOperation::JsonGuidance;
+        for (raw, tag) in [
+            (
+                r#" {"messages":[{"role":"user","content":"A JsOn object"}]} "#,
+                1,
+            ),
+            (r#"[{"role":"system","content":"J\u0053ON"}]"#, 0),
+            (
+                r#"[{"role":"assistant","content":"JSON"},{"role":"developer","content":"JSON"}]"#,
+                0,
+            ),
+            (r#"[{"role":"system","content":["JSON"]}]"#, 0),
+            (r#" {"messages":null} "#, 0),
+        ] {
+            assert_eq!(
+                deepseek_request_policy(JsonGuidance, raw, false, 0)
+                    .unwrap()
+                    .tag,
+                tag
+            );
+        }
     }
 }

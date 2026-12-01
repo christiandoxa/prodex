@@ -71,7 +71,7 @@ pub fn deepseek_request_policy(
     if input.len() > max_input_bytes || scalar < 0 {
         return Err(MojoError::InvalidInput);
     }
-    let routing = match operation {
+    let boolean_plan = match operation {
         DeepSeekRequestPolicyOperation::RequestFields
         | DeepSeekRequestPolicyOperation::BetaFields
         | DeepSeekRequestPolicyOperation::ResponseFormatShape
@@ -91,9 +91,12 @@ pub fn deepseek_request_policy(
             Some(auto_chat_fallback_allowed(scalar)?)
         }
         DeepSeekRequestPolicyOperation::StrictBindingRoute => Some(flag && scalar == 0),
+        DeepSeekRequestPolicyOperation::JsonGuidance => {
+            Some(request_shape::has_json_guidance(input)?)
+        }
         _ => None,
     };
-    if let Some(enabled) = routing {
+    if let Some(enabled) = boolean_plan {
         return Ok(DeepSeekRequestPolicyPlan {
             tag: i64::from(enabled),
             detail_start: None,

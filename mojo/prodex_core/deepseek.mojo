@@ -360,7 +360,6 @@ comptime DEEPSEEK_POLICY_PRIMITIVE_CORE: Int64 = 5
 comptime DEEPSEEK_POLICY_TOP_LOGPROBS: Int64 = 6
 comptime DEEPSEEK_POLICY_STOP: Int64 = 7
 comptime DEEPSEEK_POLICY_RESPONSES_REQUEST_PARAMS: Int64 = 12
-comptime DEEPSEEK_POLICY_JSON_GUIDANCE: Int64 = 15
 
 
 def deepseek_policy_set(
@@ -669,103 +668,6 @@ def deepseek_stop_plan(
 
 
 
-def deepseek_policy_root_bounds(view: ProdexRichStringView) -> Array[Int64, 2]:
-    var result = Array[Int64, 2](fill=-1)
-    var start = deepseek_json_skip_ws(view, 0, Int64(view.len))
-    var end = deepseek_json_value_end(view, start, Int64(view.len), 0)
-    if end < 0 or deepseek_json_skip_ws(view, end, Int64(view.len)) != Int64(view.len):
-        return result.copy()
-    result[0] = start
-    result[1] = end
-    return result.copy()
-
-
-def deepseek_policy_string_contains_json(
-    view: ProdexRichStringView, bounds: Array[Int64, 2]
-) -> Bool:
-    if not deepseek_json_bounds_is_kind(view, bounds, 34):
-        return False
-    var source = rich_view_ptr(view)
-    var start = bounds[0] + 1
-    var end = bounds[1] - 1
-    var index = start
-    while index + 3 < end:
-        var j = source[unsafe_offset=index]
-        var s = source[unsafe_offset=index + 1]
-        var o = source[unsafe_offset=index + 2]
-        var n = source[unsafe_offset=index + 3]
-        if (
-            (j == 106 or j == 74)
-            and (s == 115 or s == 83)
-            and (o == 111 or o == 79)
-            and (n == 110 or n == 78)
-        ):
-            return True
-        index += 1
-    return False
-
-
-def deepseek_messages_have_json_guidance(
-    view: ProdexRichStringView, messages: Array[Int64, 2]
-) -> Bool:
-    if not deepseek_json_bounds_is_kind(view, messages, 91):
-        return False
-    var index = deepseek_json_skip_ws(view, messages[0] + 1, messages[1] - 1)
-    while index < messages[1] - 1:
-        var item_end = deepseek_json_value_end(
-            view, index, messages[1] - 1, 0
-        )
-        if item_end < 0:
-            return False
-        if deepseek_json_byte(view, index) == 123:
-            var role = deepseek_json_object_member(
-                view, index, item_end, StringSlice("role")
-            )
-            var allowed_role = (
-                deepseek_json_raw_equals(
-                    view, role[0], role[1], StringSlice("system")
-                )
-                or deepseek_json_raw_equals(
-                    view, role[0], role[1], StringSlice("user")
-                )
-            )
-            if allowed_role:
-                var content = deepseek_json_object_member(
-                    view, index, item_end, StringSlice("content")
-                )
-                if deepseek_policy_string_contains_json(view, content):
-                    return True
-        index = deepseek_json_skip_ws(view, item_end, messages[1] - 1)
-        if (
-            index < messages[1] - 1
-            and deepseek_json_byte(view, index) == 44
-        ):
-            index = deepseek_json_skip_ws(
-                view, index + 1, messages[1] - 1
-            )
-            continue
-        if index != messages[1] - 1:
-            return False
-        break
-    return False
-
-
-def deepseek_json_guidance_plan(
-    view: ProdexRichStringView, output: Pointer[mut=True, Int64, _]
-) -> Bool:
-    var root = deepseek_policy_root_bounds(view)
-    if root[0] < 0:
-        return False
-    var messages = root.copy()
-    if deepseek_json_byte(view, root[0]) == 123:
-        messages = deepseek_json_object_member(
-            view, root[0], root[1], StringSlice("messages")
-        )
-    deepseek_policy_set(
-        output, Int64(deepseek_messages_have_json_guidance(view, messages))
-    )
-    return True
-
 def deepseek_responses_request_params_plan(
     view: ProdexRichStringView, output: Pointer[mut=True, Int64, _]
 ) -> Bool:
@@ -818,8 +720,6 @@ def deepseek_request_policy_v1(
         ok = deepseek_stop_plan(view, output)
     elif operation == DEEPSEEK_POLICY_RESPONSES_REQUEST_PARAMS:
         ok = deepseek_responses_request_params_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_JSON_GUIDANCE:
-        ok = deepseek_json_guidance_plan(view, output)
     else:
         return DEEPSEEK_KERNEL_STATUS_INVALID
     return DEEPSEEK_KERNEL_STATUS_OK if ok else DEEPSEEK_KERNEL_STATUS_INVALID
