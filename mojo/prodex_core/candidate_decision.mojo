@@ -1,7 +1,7 @@
 from std.memory import Pointer
 from rich_text import rich_trim_bounds, rich_view_valid, rich_views_equal
 from rich_types import ProdexRichStringView, rich_view_ptr
-from runtime_math import INT64_MAX, INT64_MIN, runtime_quota_saturating_add
+from runtime_math import INT64_MAX, INT64_MIN
 
 comptime RUNTIME_CANDIDATE_PLAN_FIELD_COUNT: Int64 = 24
 comptime RUNTIME_CANDIDATE_PLAN_MAX_COUNT: Int64 = 256
