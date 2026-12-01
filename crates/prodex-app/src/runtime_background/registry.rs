@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::Instant;
 
 use crate::{
-    RUNTIME_BROKER_METADATA_BY_LOG_PATH, RUNTIME_PERSISTENCE_MODE_BY_LOG_PATH,
-    RuntimeBrokerMetadata, RuntimeRotationProxyShared,
-    clear_runtime_proxy_continuity_failure_reason_metrics,
+    RUNTIME_BROKER_METADATA_BY_LOG_PATH, RuntimeBrokerMetadata, RuntimeRotationProxyShared,
+    StateFileLock, clear_runtime_proxy_continuity_failure_reason_metrics,
     unregister_runtime_presidio_redaction_proxy_state,
 };
 
@@ -30,15 +30,102 @@ impl Drop for RuntimeProxyMarkerGuard {
     }
 }
 
-pub(crate) fn runtime_persistence_mode_by_log_path() -> &'static Mutex<BTreeMap<PathBuf, bool>> {
-    RUNTIME_PERSISTENCE_MODE_BY_LOG_PATH.get_or_init(|| Mutex::new(BTreeMap::new()))
+#[derive(Debug, Default)]
+pub(crate) struct RuntimeScheduledSaveScope {
+    state: Mutex<RuntimeScheduledSaveScopeState>,
+    idle: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct RuntimeScheduledSaveScopeState {
+    enabled: bool,
+    outstanding: usize,
+    owner_lock: Option<StateFileLock>,
+}
+
+impl RuntimeScheduledSaveScope {
+    fn state(&self) -> MutexGuard<'_, RuntimeScheduledSaveScopeState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn close(&self) -> bool {
+        let mut state = self.state();
+        state.enabled = false;
+        state.outstanding != 0
+    }
+
+    pub(crate) fn wait_until_idle(&self, deadline: Instant) -> bool {
+        let mut state = self.state();
+        while state.outstanding != 0 {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return false;
+            }
+            let (next, _) = self
+                .idle
+                .wait_timeout(state, remaining)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state = next;
+        }
+        true
+    }
+
+    pub(crate) fn retain_owner_until_idle(&self, owner_lock: Option<StateFileLock>) {
+        let mut state = self.state();
+        if state.outstanding != 0 {
+            state.owner_lock = owner_lock;
+        }
+    }
+}
+
+/// Counts queued and in-flight saves until the worker or queue drops the job.
+#[derive(Debug)]
+pub(crate) struct RuntimeScheduledSaveTicket(Arc<RuntimeScheduledSaveScope>);
+
+impl RuntimeScheduledSaveTicket {
+    pub(crate) fn ready_at(&self, ready_at: Instant) -> Instant {
+        if self.0.state().enabled {
+            ready_at
+        } else {
+            ready_at.min(Instant::now())
+        }
+    }
+}
+
+impl Drop for RuntimeScheduledSaveTicket {
+    fn drop(&mut self) {
+        let owner_lock = {
+            let mut state = self.0.state();
+            state.outstanding -= 1;
+            if state.outstanding == 0 {
+                self.0.idle.notify_all();
+                state.owner_lock.take()
+            } else {
+                None
+            }
+        };
+        drop(owner_lock);
+    }
+}
+
+fn runtime_persistence_mode_by_log_path()
+-> &'static Mutex<BTreeMap<PathBuf, Arc<RuntimeScheduledSaveScope>>> {
+    static MODES: OnceLock<Mutex<BTreeMap<PathBuf, Arc<RuntimeScheduledSaveScope>>>> =
+        OnceLock::new();
+    MODES.get_or_init(|| Mutex::new(BTreeMap::new()))
 }
 
 pub(crate) fn register_runtime_proxy_persistence_mode(log_path: &Path, enabled: bool) {
     let mut modes = runtime_persistence_mode_by_log_path()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    modes.insert(log_path.to_path_buf(), enabled);
+    modes
+        .entry(log_path.to_path_buf())
+        .or_default()
+        .state()
+        .enabled = enabled;
 }
 
 pub(crate) fn unregister_runtime_proxy_persistence_mode(log_path: &Path) {
@@ -49,12 +136,30 @@ pub(crate) fn unregister_runtime_proxy_persistence_mode(log_path: &Path) {
 }
 
 pub(crate) fn runtime_proxy_persistence_enabled_for_log_path(log_path: &Path) -> bool {
+    runtime_scheduled_save_scope(log_path)
+        .map(|scope| scope.state().enabled)
+        .unwrap_or(cfg!(test))
+}
+
+pub(crate) fn runtime_scheduled_save_scope(
+    log_path: &Path,
+) -> Option<Arc<RuntimeScheduledSaveScope>> {
     runtime_persistence_mode_by_log_path()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .get(log_path)
-        .copied()
-        .unwrap_or(true)
+        .cloned()
+}
+
+pub(crate) fn begin_runtime_scheduled_save(log_path: &Path) -> Option<RuntimeScheduledSaveTicket> {
+    let scope = runtime_scheduled_save_scope(log_path)?;
+    let mut state = scope.state();
+    if !state.enabled {
+        return None;
+    }
+    state.outstanding += 1;
+    drop(state);
+    Some(RuntimeScheduledSaveTicket(scope))
 }
 
 pub(crate) fn runtime_proxy_persistence_enabled(shared: &RuntimeRotationProxyShared) -> bool {

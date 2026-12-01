@@ -54,13 +54,18 @@ impl Drop for RuntimeRotationProxy {
                     self.active_request_count.load(Ordering::SeqCst)
                 ),
             );
-            let _ = runtime_proxy_flush_logs_for_path(&self.log_path);
             self.worker_threads.clear();
-            let _ = self.owner_lock.take();
-            return;
+        } else {
+            while let Some(worker) = self.worker_threads.pop() {
+                let _ = worker.join();
+            }
         }
-        while let Some(worker) = self.worker_threads.pop() {
-            let _ = worker.join();
+        if !drain_runtime_scheduled_saves(
+            &self.log_path,
+            &mut self.owner_lock,
+            Duration::from_millis(500),
+        ) {
+            runtime_proxy_log_to_path(&self.log_path, "state_save_shutdown_timeout");
         }
         let _ = runtime_proxy_flush_logs_for_path(&self.log_path);
         let _ = self.owner_lock.take();

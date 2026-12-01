@@ -57,7 +57,6 @@ pub(crate) fn schedule_runtime_state_save_request(
         );
         return;
     }
-    let revision = shared.state_save_revision.fetch_add(1, Ordering::SeqCst) + 1;
     let enqueue_plan = runtime_state_save_enqueue_plan(&request.mutation, Instant::now());
     let plan = enqueue_plan.schedule;
     let queued_at = enqueue_plan.queue.queued_at;
@@ -67,6 +66,7 @@ pub(crate) fn schedule_runtime_state_save_request(
         .requires_continuation_journal
         .then(|| request.continuations.clone());
     if cfg!(test) {
+        let revision = shared.state_save_revision.fetch_add(1, Ordering::SeqCst) + 1;
         runtime_proxy_log(
             shared,
             runtime_proxy_structured_log_message(
@@ -138,7 +138,7 @@ pub(crate) fn schedule_runtime_state_save_request(
         }
         return;
     }
-    let queue_plan = enqueue_runtime_state_save_job(
+    let Some((revision, queue_plan)) = enqueue_runtime_state_save_job(
         shared,
         request.paths.state_file.clone(),
         RuntimeStateSavePayload::Snapshot(RuntimeStateSaveSnapshot {
@@ -149,11 +149,12 @@ pub(crate) fn schedule_runtime_state_save_request(
             usage_snapshots: request.usage_snapshots,
             backoffs: request.backoffs,
         }),
-        revision,
         reason,
         queued_at,
         ready_at,
-    );
+    ) else {
+        return;
+    };
     let backlog = queue_plan.backlog;
     runtime_proxy_log(
         shared,
@@ -267,24 +268,24 @@ pub(crate) fn schedule_runtime_state_save_from_runtime(
         );
         return;
     }
-    let revision = shared.state_save_revision.fetch_add(1, Ordering::SeqCst) + 1;
     let reason = mutation.reason();
     let enqueue_plan = runtime_state_save_enqueue_plan(&mutation, Instant::now());
     let plan = enqueue_plan.schedule;
     let queued_at = enqueue_plan.queue.queued_at;
     let ready_at = enqueue_plan.queue.ready_at;
-    let queue_plan = enqueue_runtime_state_save_job(
+    let Some((revision, queue_plan)) = enqueue_runtime_state_save_job(
         shared,
         runtime.paths.state_file.clone(),
         RuntimeStateSavePayload::Live {
             shared: shared.clone(),
             sections: plan.sections,
         },
-        revision,
         &reason,
         queued_at,
         ready_at,
-    );
+    ) else {
+        return;
+    };
     let backlog = queue_plan.backlog;
     runtime_proxy_log(
         shared,
@@ -323,20 +324,24 @@ fn enqueue_runtime_state_save_job(
     shared: &RuntimeRotationProxyShared,
     state_file: PathBuf,
     mut payload: RuntimeStateSavePayload,
-    revision: u64,
     reason: &str,
     mut queued_at: Instant,
     mut ready_at: Instant,
-) -> prodex_runtime_state::RuntimeBackgroundQueueEnqueuePlan {
+) -> Option<(u64, prodex_runtime_state::RuntimeBackgroundQueueEnqueuePlan)> {
+    let ticket = begin_runtime_scheduled_save(&shared.log_path)?;
     let queue = runtime_state_save_queue();
     let mut pending = queue
         .pending
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let revision = shared.state_save_revision.fetch_add(1, Ordering::SeqCst) + 1;
     if let Some(previous) = pending.remove(&state_file) {
         queued_at = queued_at.min(previous.queued_at);
         ready_at = ready_at.min(previous.ready_at);
-        payload = match (previous.payload, payload) {
+        let RuntimeScheduledSavePayload {
+            payload: previous, ..
+        } = previous.payload;
+        payload = match (previous, payload) {
             (
                 RuntimeStateSavePayload::Live {
                     sections: previous, ..
@@ -356,10 +361,11 @@ fn enqueue_runtime_state_save_job(
             (_, latest) => latest,
         };
     }
+    let ready_at = ticket.ready_at(ready_at);
     pending.insert(
         state_file,
         RuntimeStateSaveJob {
-            payload,
+            payload: RuntimeScheduledSavePayload { payload, ticket },
             revision,
             latest_revision: Arc::clone(&shared.state_save_revision),
             log_path: shared.log_path.clone(),
@@ -374,7 +380,7 @@ fn enqueue_runtime_state_save_job(
     );
     drop(pending);
     queue.wake.notify_one();
-    plan
+    Some((revision, plan))
 }
 
 fn runtime_state_save_enqueue_plan(

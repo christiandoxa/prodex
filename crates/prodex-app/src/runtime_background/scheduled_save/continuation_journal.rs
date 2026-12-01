@@ -119,12 +119,15 @@ fn schedule_runtime_continuation_journal_save_payload(
     mutation: &RuntimeStateMutation,
     reason: &str,
 ) {
+    let Some(ticket) = begin_runtime_scheduled_save(&shared.log_path) else {
+        return;
+    };
     let enqueue_plan = runtime_continuation_journal_save_enqueue_plan(mutation, Instant::now());
     let queue_plan = enqueue_runtime_continuation_journal_save_job(
         &runtime_continuation_journal_save_queue(),
         journal_path,
         RuntimeContinuationJournalSaveJob {
-            payload,
+            payload: RuntimeScheduledSavePayload { payload, ticket },
             log_path: shared.log_path.clone(),
             reason: reason.to_owned(),
             saved_at: Local::now().timestamp(),
@@ -172,6 +175,7 @@ fn enqueue_runtime_continuation_journal_save_job(
         job.queued_at = job.queued_at.min(previous.queued_at);
         job.ready_at = job.ready_at.min(previous.ready_at);
     }
+    job.ready_at = job.payload.ticket.ready_at(job.ready_at);
     pending.insert(journal_path, job);
     let plan = runtime_background_queue_enqueue_plan(
         prodex_runtime_state::RuntimeBackgroundQueueKind::ContinuationJournal,
@@ -223,6 +227,9 @@ mod tests {
             root,
         };
         let journal_path = runtime_continuation_journal_file_path(&paths);
+        let log_path = paths.root.join("runtime.log");
+        let _marker = RuntimeProxyMarkerGuard::new(&log_path);
+        register_runtime_proxy_persistence_mode(&log_path, true);
         let start = Instant::now();
         let enqueue = |offset_ms, debounce_ms, saved_at| {
             let queued_at = start + Duration::from_millis(offset_ms);
@@ -235,14 +242,17 @@ mod tests {
                 &queue,
                 journal_path.clone(),
                 RuntimeContinuationJournalSaveJob {
-                    payload: RuntimeContinuationJournalSavePayload::Snapshot(
-                        RuntimeContinuationJournalSnapshot {
-                            paths: paths.clone(),
-                            continuations,
-                            profiles: BTreeMap::new(),
-                        },
-                    ),
-                    log_path: paths.root.join("runtime.log"),
+                    payload: RuntimeScheduledSavePayload {
+                        payload: RuntimeContinuationJournalSavePayload::Snapshot(
+                            RuntimeContinuationJournalSnapshot {
+                                paths: paths.clone(),
+                                continuations,
+                                profiles: BTreeMap::new(),
+                            },
+                        ),
+                        ticket: begin_runtime_scheduled_save(&log_path).unwrap(),
+                    },
+                    log_path: log_path.clone(),
                     reason: "test".to_owned(),
                     saved_at,
                     queued_at,
@@ -271,7 +281,11 @@ mod tests {
         assert_eq!(job.queued_at, start);
         assert_eq!(job.ready_at, start + Duration::from_millis(20));
         assert_eq!(job.saved_at, 4);
-        let RuntimeContinuationJournalSavePayload::Snapshot(snapshot) = &job.payload else {
+        let RuntimeScheduledSavePayload {
+            payload: RuntimeContinuationJournalSavePayload::Snapshot(snapshot),
+            ..
+        } = &job.payload
+        else {
             panic!("the latest snapshot must be queued");
         };
         assert_eq!(

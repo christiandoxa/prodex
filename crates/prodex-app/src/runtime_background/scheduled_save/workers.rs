@@ -7,7 +7,11 @@ pub(crate) fn runtime_state_save_worker_loop(queue: Arc<RuntimeStateSaveQueue>) 
         queue.active.as_ref(),
         |job| {
             let RuntimeStateSaveJob {
-                payload,
+                payload:
+                    RuntimeScheduledSavePayload {
+                        payload,
+                        ticket: _ticket,
+                    },
                 revision,
                 latest_revision,
                 log_path,
@@ -99,7 +103,11 @@ pub(crate) fn runtime_continuation_journal_save_worker_loop(
         queue.active.as_ref(),
         |job| {
             let RuntimeContinuationJournalSaveJob {
-                payload,
+                payload:
+                    RuntimeScheduledSavePayload {
+                        payload,
+                        ticket: _ticket,
+                    },
                 log_path,
                 reason,
                 saved_at,

@@ -1,6 +1,7 @@
 use crate::{
     AppPaths, AppState, ProfileEntry, RuntimeContinuationStore, RuntimeProfileBackoffs,
     RuntimeProfileHealth, RuntimeProfileUsageSnapshot, RuntimeRotationProxyShared,
+    RuntimeScheduledSaveTicket,
 };
 
 #[cfg(test)]
@@ -41,8 +42,15 @@ pub(crate) type RuntimeStateSavePayload = prodex_runtime_state::RuntimeStateSave
     RuntimeStateSaveSnapshot,
     RuntimeRotationProxyShared,
 >;
+
+#[derive(Debug)]
+pub(crate) struct RuntimeScheduledSavePayload<P> {
+    pub(crate) payload: P,
+    pub(crate) ticket: RuntimeScheduledSaveTicket,
+}
+
 pub(crate) type RuntimeStateSaveJob =
-    prodex_runtime_state::RuntimeStateSaveJob<RuntimeStateSavePayload>;
+    prodex_runtime_state::RuntimeStateSaveJob<RuntimeScheduledSavePayload<RuntimeStateSavePayload>>;
 
 pub(crate) type RuntimeContinuationJournalSnapshot =
     prodex_runtime_state::RuntimeContinuationJournalSnapshot<
@@ -56,7 +64,9 @@ pub(crate) type RuntimeContinuationJournalSavePayload =
         RuntimeRotationProxyShared,
     >;
 pub(crate) type RuntimeContinuationJournalSaveJob =
-    prodex_runtime_state::RuntimeContinuationJournalSaveJob<RuntimeContinuationJournalSavePayload>;
+    prodex_runtime_state::RuntimeContinuationJournalSaveJob<
+        RuntimeScheduledSavePayload<RuntimeContinuationJournalSavePayload>,
+    >;
 
 pub(crate) type RuntimeProbeRefreshQueue =
     prodex_runtime_state::RuntimeProbeRefreshQueue<RuntimeProbeRefreshJob>;

@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -22,6 +23,62 @@ fn gemini_gateway_uses_bridge_with_unrelated_openai_profile() {
     let home = TestDir::new();
     seed_openai_profile(&home);
     assert_gemini_bridge(&home);
+}
+
+#[test]
+fn gateway_processes_merge_affinity() {
+    let home = TestDir::new();
+    let (first, first_upstream, first_listen) = start_gemini_gateway(&home);
+    let (second, second_upstream, second_listen) = start_gemini_gateway(&home);
+    assert_ne!(first.0.id(), second.0.id());
+
+    let journal = home.path.join("prodex/runtime-continuation-journal.json");
+    let first_bindings = [
+        ("response_profile_bindings", "chatcmpl-first"),
+        ("session_profile_bindings", "fixture-session-first"),
+        ("turn_state_bindings", "fixture-turn-first"),
+    ];
+    let second_bindings = [
+        ("response_profile_bindings", "chatcmpl-second"),
+        ("session_profile_bindings", "fixture-session-second"),
+        ("turn_state_bindings", "fixture-turn-second"),
+    ];
+
+    thread::scope(|scope| {
+        let (second_arrived, wait_for_second) = mpsc::sync_channel(1);
+        let (release_second, wait_for_release) = mpsc::sync_channel(1);
+        scope.spawn(move || {
+            answer_gemini_request(second_upstream, "chatcmpl-second", || {
+                second_arrived.send(()).unwrap();
+                wait_for_release.recv_timeout(IO_TIMEOUT).unwrap();
+            });
+        });
+        let second_request = scope.spawn(|| {
+            post_gemini_response(
+                second_listen,
+                &[
+                    ("session_id", "fixture-session-second"),
+                    ("x-codex-turn-state", "fixture-turn-second"),
+                ],
+            )
+        });
+        wait_for_second.recv_timeout(IO_TIMEOUT).unwrap();
+
+        scope.spawn(move || answer_gemini_request(first_upstream, "chatcmpl-first", || {}));
+        let first_response = post_gemini_response(
+            first_listen,
+            &[
+                ("session_id", "fixture-session-first"),
+                ("x-codex-turn-state", "fixture-turn-first"),
+            ],
+        );
+        assert_eq!(first_response["id"], "chatcmpl-first");
+        wait_for_journal_bindings(&journal, &first_bindings);
+
+        release_second.send(()).unwrap();
+        assert_eq!(second_request.join().unwrap()["id"], "chatcmpl-second");
+        wait_for_journal_bindings(&journal, &[first_bindings, second_bindings].concat());
+    });
 }
 
 #[test]
@@ -76,14 +133,32 @@ fn gateway_rejects_non_loopback_listen_address() {
 }
 
 fn assert_gemini_bridge(home: &TestDir) {
+    let (_child, upstream, listen) = start_gemini_gateway(home);
+    let response = thread::scope(|scope| {
+        scope.spawn(move || answer_gemini_request(upstream, "chatcmpl-fixture", || {}));
+        post_gemini_response(listen, &[])
+    });
+    assert_eq!(response["object"], "response");
+    assert!(response["error"].is_null(), "{response}");
+    assert_eq!(response["output"][0]["content"][0]["text"], "fixture reply");
+}
+
+fn start_gemini_gateway(home: &TestDir) -> (GatewayChild, TcpListener, SocketAddr) {
     let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
     upstream.set_nonblocking(true).unwrap();
-    let base_url = format!("http://{}/v1beta", upstream.local_addr().unwrap());
-    let stderr_path = home.path.join("gateway.stderr");
+    let upstream_addr = upstream.local_addr().unwrap();
+    let base_url = format!("http://{upstream_addr}/v1beta");
+    let stderr_path = home
+        .path
+        .join(format!("gateway-{}.stderr", upstream_addr.port()));
     let mut child = GatewayChild(
         gateway_command(home)
             .args(["--provider", "gemini", "--base-url", &base_url])
             .env("GEMINI_API_KEY", "fixture-gemini-key")
+            .env(
+                "PRODEX_RUNTIME_LOG_DIR",
+                home.path.join(format!("logs-{}", upstream_addr.port())),
+            )
             .stdout(Stdio::piped())
             .stderr(File::create(&stderr_path).unwrap())
             .spawn()
@@ -108,30 +183,48 @@ fn assert_gemini_bridge(home: &TestDir) {
     });
     stdout_reader.join().unwrap();
     assert!(listen.ip().is_loopback());
+    (child, upstream, listen)
+}
 
+fn post_gemini_response(listen: SocketAddr, extra_headers: &[(&str, &str)]) -> Value {
     let body =
-        json!({"model": "gemini-2.5-pro", "input": "hello from the gateway", "stream": false});
+        json!({"model": "gemini-2.5-pro", "input": "hello from the gateway", "stream": false})
+            .to_string();
     let mut connection = TcpStream::connect_timeout(&listen, IO_TIMEOUT).unwrap();
     connection.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
     connection.set_write_timeout(Some(IO_TIMEOUT)).unwrap();
+    write!(
+        connection,
+        "POST /v1/responses HTTP/1.1\r\nHost: {listen}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+        body.len()
+    )
+    .unwrap();
+    for (name, value) in extra_headers {
+        write!(connection, "{name}: {value}\r\n").unwrap();
+    }
+    write!(connection, "\r\n{body}").unwrap();
     let mut response = String::new();
-    thread::scope(|scope| {
-        scope.spawn(move || answer_gemini_request(upstream));
-        let body = body.to_string();
-        write!(
-            connection,
-            "POST /v1/responses HTTP/1.1\r\nHost: {listen}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        )
-        .unwrap();
-        connection.read_to_string(&mut response).unwrap();
-    });
+    connection.read_to_string(&mut response).unwrap();
     let (headers, body) = response.split_once("\r\n\r\n").unwrap();
     assert!(headers.starts_with("HTTP/1.1 200 "), "{response}");
-    let response: Value = serde_json::from_str(body).unwrap();
-    assert_eq!(response["object"], "response");
-    assert!(response["error"].is_null(), "{response}");
-    assert_eq!(response["output"][0]["content"][0]["text"], "fixture reply");
+    serde_json::from_str(body).unwrap()
+}
+
+fn wait_for_journal_bindings(journal: &Path, expected: &[(&str, &str)]) {
+    crate::test_wait::wait_for_poll(
+        "gateway bindings in the continuation journal",
+        IO_TIMEOUT,
+        Duration::from_millis(10),
+        || {
+            let file = File::open(journal).ok()?;
+            let journal: Value = serde_json::from_reader(file).ok()?;
+            let continuations = &journal["value"]["continuations"];
+            expected
+                .iter()
+                .all(|&(field, key)| continuations[field][key].is_object())
+                .then_some(())
+        },
+    )
 }
 
 fn gateway_command(home: &TestDir) -> Command {
@@ -186,7 +279,7 @@ impl Drop for GatewayChild {
     }
 }
 
-fn answer_gemini_request(listener: TcpListener) {
+fn answer_gemini_request(listener: TcpListener, response_id: &str, before_reply: impl FnOnce()) {
     let deadline = Instant::now() + IO_TIMEOUT;
     let (mut stream, _) = loop {
         match listener.accept() {
@@ -234,8 +327,9 @@ fn answer_gemini_request(listener: TcpListener) {
         json!([{"role": "user", "content": "hello from the gateway"}])
     );
 
+    before_reply();
     let body = json!({
-        "id": "chatcmpl-fixture",
+        "id": response_id,
         "object": "chat.completion",
         "model": "gemini-2.5-pro",
         "choices": [{
