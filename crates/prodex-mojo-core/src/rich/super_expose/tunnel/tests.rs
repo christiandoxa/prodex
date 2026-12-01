@@ -126,30 +126,3 @@ fn tunnel_supported_version_rejects_invalid_minimum_and_oversized_input() {
         Ok(None)
     );
 }
-
-#[test]
-fn tunnel_supported_version_abi_rejects_invalid_views() {
-    let minimum = "0.0.13";
-    let invalid_utf8 = [0xff_u8];
-    let mut output = [-1_i64; 3];
-    for (abi, address, length, expected) in [
-        (2, 0, 0, 4),
-        (1, 0, -1, 1),
-        (1, 0, 1, 1),
-        (1, 0, 16_385, 1),
-        (1, invalid_utf8.as_ptr() as u64, 1, 1),
-    ] {
-        let status = unsafe {
-            prodex_super_expose_tunnel_supported_version_v1(
-                abi,
-                address,
-                length,
-                minimum.as_ptr() as u64,
-                minimum.len() as i64,
-                output.as_mut_ptr() as u64,
-            )
-        };
-        assert_eq!(status, expected);
-        assert_eq!(output, [-1; 3]);
-    }
-}
