@@ -2575,7 +2575,6 @@ version = "0.172.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
- "prodex-mojo-core",
  "prodex-profile-identity",
  "prodex-runtime-state",
  "prodex-terminal-ui",

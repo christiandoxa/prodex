@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(feature = "mojo")]
 #[test]
 fn quota_pool_summary_selects_explicit_no_data_sections() {
     let fields = quota_pool_summary_fields(&[]);
@@ -21,7 +20,6 @@ fn quota_pool_summary_selects_explicit_no_data_sections() {
     assert!(!fields.iter().any(|(label, _)| label == "Remaining pool"));
 }
 
-#[cfg(feature = "mojo")]
 #[test]
 fn quota_pool_available_count_excludes_blocked_profiles() {
     let reports = vec![
@@ -37,7 +35,6 @@ fn quota_pool_available_count_excludes_blocked_profiles() {
     assert!(output.contains("5h 80% | weekly 95% across 1 ready profile(s)"));
 }
 
-#[cfg(feature = "mojo")]
 #[test]
 fn openai_quota_pool_summary_handles_more_than_1024_profiles() {
     let reports = (0..1_025)

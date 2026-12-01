@@ -1,5 +1,9 @@
 use super::*;
 
+pub fn remaining_percent(used_percent: Option<i64>) -> i64 {
+    used_percent.map_or(0, |used| 100 - used.clamp(0, 100))
+}
+
 pub fn required_main_window_snapshot(
     usage: &UsageResponse,
     label: &str,

@@ -149,8 +149,8 @@ pub fn runtime_proxy_quota_window_summary(
             reset_at: i64::MAX,
         };
     };
-    let status = mojo::window_status(window.remaining_percent)
-        .expect("Mojo quota window status returned an invalid tag");
+    let status =
+        RuntimeSelectionQuotaWindowStatus::from_remaining_percent(Some(window.remaining_percent));
     RuntimeProxyQuotaWindowSummary {
         status,
         remaining_percent: window.remaining_percent,

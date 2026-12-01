@@ -113,7 +113,6 @@ fn quota_remaining_and_rounding_match_expected_boundaries() {
     }
 }
 
-#[cfg(feature = "mojo")]
 #[test]
 fn quota_window_pair_readiness_matches_expected_values() {
     for (first, second, expected) in [
@@ -143,7 +142,6 @@ fn quota_window_pair_readiness_matches_expected_values() {
     }
 }
 
-#[cfg(feature = "mojo")]
 #[test]
 fn quota_admission_uses_expected_upstream_flags() {
     let pair = |allowed, limit_reached, fields: &[(&str, serde_json::Value)]| {

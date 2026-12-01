@@ -9,8 +9,7 @@ use crate::snapshot::{
 use crate::source::runtime_quota_source_option_to_proxy;
 use crate::window::{
     runtime_quota_window_observation, runtime_quota_window_observation_for_model_at,
-    runtime_quota_window_status_from_proxy, runtime_quota_window_status_reason,
-    runtime_quota_window_status_to_proxy, runtime_quota_window_summary_from_proxy,
+    runtime_quota_window_status_reason, runtime_quota_window_summary_from_proxy,
     runtime_quota_window_summary_to_proxy,
 };
 use prodex_quota::{
@@ -46,11 +45,11 @@ pub fn runtime_selection_quota_summary_to_proxy(
 ) -> runtime_proxy::RuntimeSelectionQuotaSummary {
     runtime_proxy::RuntimeSelectionQuotaSummary {
         five_hour: runtime_proxy::RuntimeSelectionQuotaWindowSummary {
-            status: runtime_quota_window_status_to_proxy(summary.five_hour.status),
+            status: summary.five_hour.status,
             remaining_percent: summary.five_hour.remaining_percent,
         },
         weekly: runtime_proxy::RuntimeSelectionQuotaWindowSummary {
-            status: runtime_quota_window_status_to_proxy(summary.weekly.status),
+            status: summary.weekly.status,
             remaining_percent: summary.weekly.remaining_percent,
         },
         route_band: runtime_quota_pressure_band_to_proxy(summary.route_band),
@@ -62,12 +61,12 @@ pub fn runtime_selection_quota_summary_from_proxy(
 ) -> RuntimeQuotaSummary {
     RuntimeQuotaSummary {
         five_hour: RuntimeQuotaWindowSummary {
-            status: runtime_quota_window_status_from_proxy(summary.five_hour.status),
+            status: summary.five_hour.status,
             remaining_percent: summary.five_hour.remaining_percent,
             reset_at: i64::MAX,
         },
         weekly: RuntimeQuotaWindowSummary {
-            status: runtime_quota_window_status_from_proxy(summary.weekly.status),
+            status: summary.weekly.status,
             remaining_percent: summary.weekly.remaining_percent,
             reset_at: i64::MAX,
         },

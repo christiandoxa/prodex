@@ -92,16 +92,6 @@ pub(crate) fn quota_gate_plan(
     })
 }
 
-pub(crate) fn window_status(
-    remaining_percent: i64,
-) -> Result<RuntimeSelectionQuotaWindowStatus, prodex_mojo_core::MojoError> {
-    let status = prodex_mojo_core::quota::window_status(remaining_percent, true);
-    if status == 4 {
-        return Err(prodex_mojo_core::MojoError::InvalidOutput);
-    }
-    quota_status_from_tag(status)
-}
-
 pub(crate) fn smart_context_token_usage_summary(
     usages: &[RuntimeTokenUsage],
 ) -> Result<prodex_mojo_core::runtime::SmartContextTokenUsageSummary, prodex_mojo_core::MojoError> {

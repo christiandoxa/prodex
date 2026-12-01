@@ -10,13 +10,26 @@ where
     Ok(value.unwrap_or_default())
 }
 
+#[repr(i64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum RuntimeQuotaWindowStatus {
-    Ready,
-    Thin,
-    Critical,
-    Exhausted,
-    Unknown,
+    Ready = 0,
+    Thin = 1,
+    Critical = 2,
+    Exhausted = 3,
+    Unknown = 4,
+}
+
+impl RuntimeQuotaWindowStatus {
+    pub const fn from_remaining_percent(remaining: Option<i64>) -> Self {
+        match remaining {
+            None => Self::Unknown,
+            Some(0) => Self::Exhausted,
+            Some(..=5) => Self::Critical,
+            Some(..=15) => Self::Thin,
+            Some(_) => Self::Ready,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

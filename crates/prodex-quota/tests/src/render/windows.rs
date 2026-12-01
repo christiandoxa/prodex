@@ -123,7 +123,6 @@ fn quota_window_selection_keeps_unknown_additional_lane_non_routable() {
     ));
 }
 
-#[cfg(feature = "mojo")]
 #[test]
 fn blocked_window_planner_preserves_provider_order_and_rendered_messages() {
     let main = pair(

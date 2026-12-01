@@ -33,7 +33,6 @@ fn main_windows(
     }
 }
 
-#[cfg(feature = "mojo")]
 fn additional_limit(
     five_hour_remaining: i64,
     five_hour_reset_at: i64,
@@ -117,7 +116,6 @@ fn sorted_names_by(reports: &[QuotaReport], sort: QuotaReportSort) -> Vec<String
 
 #[path = "render/additional.rs"]
 mod additional;
-#[cfg(feature = "mojo")]
 #[path = "render/model_capacity.rs"]
 mod model_capacity;
 #[path = "render/quota_pool.rs"]
@@ -132,7 +130,6 @@ fn labels_standard_windows() {
     assert_eq!(window_label(Some(i64::MAX)), "9223372036854775807s");
 }
 
-#[cfg(feature = "mojo")]
 #[test]
 fn missing_main_window_does_not_block_available_window() {
     let usage = UsageResponse {
@@ -158,7 +155,6 @@ fn missing_main_window_does_not_block_available_window() {
     assert_eq!(format_openai_quota_status(&usage), "Ready");
 }
 
-#[cfg(feature = "mojo")]
 #[test]
 fn missing_five_hour_window_does_not_block_available_weekly_window() {
     let usage = UsageResponse {
@@ -207,7 +203,6 @@ fn missing_five_hour_window_does_not_block_available_weekly_window() {
     assert!(fields.contains(&("5h remaining pool".to_string(), "Unavailable".to_string(),)));
 }
 
-#[cfg(feature = "mojo")]
 #[test]
 fn unknown_five_hour_usage_does_not_block_available_weekly_runtime() {
     let usage = UsageResponse {
@@ -448,7 +443,6 @@ fn quota_report_sort_modes_order_by_selected_columns() {
     );
 }
 
-#[cfg(feature = "mojo")]
 #[test]
 fn quota_report_sort_projects_provider_status_and_reset_facts() {
     let external = |name: &str, available: Option<bool>| QuotaReport {
@@ -495,7 +489,6 @@ fn quota_report_sort_projects_provider_status_and_reset_facts() {
     );
 }
 
-#[cfg(feature = "mojo")]
 #[test]
 fn current_sort_places_blocked_weekly_below_blocked_five_hour() {
     let reports = vec![
@@ -695,7 +688,6 @@ fn quota_report_pagination_mojo_clamps_extreme_scroll_and_respects_tight_height(
     assert!(empty.output.contains("No quota profiles."));
 }
 
-#[cfg(feature = "mojo")]
 #[test]
 fn quota_report_sort_keeps_large_duplicate_sets_stable() {
     let report = |name: String, fetched_at: i64| QuotaReport {

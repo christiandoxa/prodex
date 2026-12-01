@@ -5,47 +5,11 @@ use prodex_quota::{
 };
 use runtime_proxy_crate as runtime_proxy;
 
-pub fn runtime_quota_window_status_to_proxy(
-    status: RuntimeQuotaWindowStatus,
-) -> runtime_proxy::RuntimeSelectionQuotaWindowStatus {
-    match status {
-        RuntimeQuotaWindowStatus::Ready => runtime_proxy::RuntimeSelectionQuotaWindowStatus::Ready,
-        RuntimeQuotaWindowStatus::Thin => runtime_proxy::RuntimeSelectionQuotaWindowStatus::Thin,
-        RuntimeQuotaWindowStatus::Critical => {
-            runtime_proxy::RuntimeSelectionQuotaWindowStatus::Critical
-        }
-        RuntimeQuotaWindowStatus::Exhausted => {
-            runtime_proxy::RuntimeSelectionQuotaWindowStatus::Exhausted
-        }
-        RuntimeQuotaWindowStatus::Unknown => {
-            runtime_proxy::RuntimeSelectionQuotaWindowStatus::Unknown
-        }
-    }
-}
-
-pub fn runtime_quota_window_status_from_proxy(
-    status: runtime_proxy::RuntimeSelectionQuotaWindowStatus,
-) -> RuntimeQuotaWindowStatus {
-    match status {
-        runtime_proxy::RuntimeSelectionQuotaWindowStatus::Ready => RuntimeQuotaWindowStatus::Ready,
-        runtime_proxy::RuntimeSelectionQuotaWindowStatus::Thin => RuntimeQuotaWindowStatus::Thin,
-        runtime_proxy::RuntimeSelectionQuotaWindowStatus::Critical => {
-            RuntimeQuotaWindowStatus::Critical
-        }
-        runtime_proxy::RuntimeSelectionQuotaWindowStatus::Exhausted => {
-            RuntimeQuotaWindowStatus::Exhausted
-        }
-        runtime_proxy::RuntimeSelectionQuotaWindowStatus::Unknown => {
-            RuntimeQuotaWindowStatus::Unknown
-        }
-    }
-}
-
 pub fn runtime_quota_window_summary_to_proxy(
     window: RuntimeQuotaWindowSummary,
 ) -> runtime_proxy::RuntimeProxyQuotaWindowSummary {
     runtime_proxy::RuntimeProxyQuotaWindowSummary {
-        status: runtime_quota_window_status_to_proxy(window.status),
+        status: window.status,
         remaining_percent: window.remaining_percent,
         reset_at: window.reset_at,
     }
@@ -55,7 +19,7 @@ pub fn runtime_quota_window_summary_from_proxy(
     window: runtime_proxy::RuntimeProxyQuotaWindowSummary,
 ) -> RuntimeQuotaWindowSummary {
     RuntimeQuotaWindowSummary {
-        status: runtime_quota_window_status_from_proxy(window.status),
+        status: window.status,
         remaining_percent: window.remaining_percent,
         reset_at: window.reset_at,
     }
@@ -108,9 +72,7 @@ pub fn runtime_quota_window_observation_for_model_at(
 }
 
 pub fn runtime_quota_window_status_reason(status: RuntimeQuotaWindowStatus) -> &'static str {
-    runtime_proxy::runtime_proxy_quota_window_status_reason(runtime_quota_window_status_to_proxy(
-        status,
-    ))
+    runtime_proxy::runtime_proxy_quota_window_status_reason(status)
 }
 
 pub fn runtime_quota_window_summary(
@@ -129,7 +91,7 @@ pub fn runtime_quota_window_summary_from_usage_snapshot_at(
 ) -> RuntimeQuotaWindowSummary {
     runtime_quota_window_summary_from_proxy(
         runtime_proxy::runtime_proxy_quota_window_summary_from_usage_snapshot_at(
-            runtime_quota_window_status_to_proxy(status),
+            status,
             remaining_percent,
             reset_at,
             now,
@@ -138,7 +100,5 @@ pub fn runtime_quota_window_summary_from_usage_snapshot_at(
 }
 
 pub fn runtime_quota_window_usable_for_auto_rotate(status: RuntimeQuotaWindowStatus) -> bool {
-    runtime_proxy::runtime_quota_window_usable_for_auto_rotate(
-        runtime_quota_window_status_to_proxy(status),
-    )
+    runtime_proxy::runtime_quota_window_usable_for_auto_rotate(status)
 }

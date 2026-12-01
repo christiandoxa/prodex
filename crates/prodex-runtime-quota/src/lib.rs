@@ -51,8 +51,7 @@ pub use summary::{
 pub use window::{
     runtime_quota_window_observation, runtime_quota_window_observation_at,
     runtime_quota_window_observation_for_model, runtime_quota_window_observation_for_model_at,
-    runtime_quota_window_status_from_proxy, runtime_quota_window_status_reason,
-    runtime_quota_window_status_to_proxy, runtime_quota_window_summary,
+    runtime_quota_window_status_reason, runtime_quota_window_summary,
     runtime_quota_window_summary_from_proxy, runtime_quota_window_summary_from_usage_snapshot_at,
     runtime_quota_window_summary_to_proxy, runtime_quota_window_usable_for_auto_rotate,
 };

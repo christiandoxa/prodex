@@ -8,6 +8,7 @@ use crate::{
 mod mojo;
 mod websocket_failure;
 
+pub use prodex_runtime_state::RuntimeQuotaWindowStatus as RuntimeSelectionQuotaWindowStatus;
 pub use websocket_failure::*;
 
 pub use prodex_mojo_core::runtime::{
@@ -298,16 +299,6 @@ pub fn runtime_proxy_allows_direct_current_profile_fallback(
         saw_inflight_saturation,
         saw_upstream_failure,
     )
-}
-
-#[repr(i64)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RuntimeSelectionQuotaWindowStatus {
-    Ready = 0,
-    Thin = 1,
-    Critical = 2,
-    Exhausted = 3,
-    Unknown = 4,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

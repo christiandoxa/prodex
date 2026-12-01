@@ -1,7 +1,6 @@
 use crate::summary::{
     runtime_quota_summary_for_route_with_model_at, runtime_quota_summary_from_proxy,
 };
-use crate::window::{runtime_quota_window_status_from_proxy, runtime_quota_window_status_to_proxy};
 use chrono::Local;
 use prodex_quota::{
     RuntimeQuotaSummary, RuntimeQuotaWindowStatus, UsageResponse, UsageWindow, WindowPair,
@@ -18,10 +17,10 @@ pub fn runtime_usage_snapshot_to_proxy(
 ) -> runtime_proxy::RuntimeProxyUsageSnapshot {
     runtime_proxy::RuntimeProxyUsageSnapshot {
         checked_at: snapshot.checked_at,
-        five_hour_status: runtime_quota_window_status_to_proxy(snapshot.five_hour_status),
+        five_hour_status: snapshot.five_hour_status,
         five_hour_remaining_percent: snapshot.five_hour_remaining_percent,
         five_hour_reset_at: snapshot.five_hour_reset_at,
-        weekly_status: runtime_quota_window_status_to_proxy(snapshot.weekly_status),
+        weekly_status: snapshot.weekly_status,
         weekly_remaining_percent: snapshot.weekly_remaining_percent,
         weekly_reset_at: snapshot.weekly_reset_at,
     }
@@ -33,10 +32,10 @@ pub fn runtime_usage_snapshot_from_proxy(
     RuntimeProfileUsageSnapshot {
         checked_at: snapshot.checked_at,
         plan_type: None,
-        five_hour_status: runtime_quota_window_status_from_proxy(snapshot.five_hour_status),
+        five_hour_status: snapshot.five_hour_status,
         five_hour_remaining_percent: snapshot.five_hour_remaining_percent,
         five_hour_reset_at: snapshot.five_hour_reset_at,
-        weekly_status: runtime_quota_window_status_from_proxy(snapshot.weekly_status),
+        weekly_status: snapshot.weekly_status,
         weekly_remaining_percent: snapshot.weekly_remaining_percent,
         weekly_reset_at: snapshot.weekly_reset_at,
     }
