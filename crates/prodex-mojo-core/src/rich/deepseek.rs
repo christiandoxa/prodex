@@ -340,6 +340,7 @@ fn validate_native_view_limits(mut input: DeepSeekKernelInput<'_>) -> Result<(),
         DeepSeekKernelOperation::BufferedResponse => input.output = None,
         DeepSeekKernelOperation::BufferedOutputTextItem => input.delta = None,
         DeepSeekKernelOperation::ResponseToolCallItem => input.arguments = None,
+        DeepSeekKernelOperation::ResponseMetadata => input.response = None,
         _ => {}
     }
     if input_views(&input)
@@ -536,6 +537,8 @@ pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoEr
         }
         ResponseToolCallItem => Some(tool_items::write_response_item),
         SystemMessage | UserMessage => Some(request::write_prompt_message),
+        ResponseMetadata => Some(response::write_response_metadata),
+        ResponseUsage => Some(response::write_response_usage),
         _ => None,
     };
     let strict_schema = input.operation == StrictFunctionSchema;

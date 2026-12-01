@@ -1,7 +1,7 @@
 //! JSON string escapes shared by provider scans and writers.
 
 /// Decode literal bytes using the provider's structural UTF-8 width and masks.
-#[cfg(feature = "mojo-provider-constraints")]
+#[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]
 pub(crate) fn consume_literal_codepoint(input: &[u8]) -> Option<(u32, &[u8])> {
     let (&byte, tail) = input.split_first()?;
     let (width, mask) = match byte {

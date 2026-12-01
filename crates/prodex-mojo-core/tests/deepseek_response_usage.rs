@@ -1,5 +1,6 @@
 #![cfg(feature = "mojo-rich")]
 
+use prodex_mojo_core::MojoError;
 use prodex_mojo_core::rich::{DeepSeekKernelInput, DeepSeekKernelOperation, deepseek_kernel};
 
 fn map_usage(raw: &str, provider: &str) -> Vec<u8> {
@@ -10,7 +11,7 @@ fn map_usage(raw: &str, provider: &str) -> Vec<u8> {
 }
 
 #[test]
-fn response_usage_maps_cache_and_reasoning_details_in_mojo() {
+fn response_usage_maps_cache_and_reasoning_details() {
     assert_eq!(
         map_usage(
             r#"{
@@ -66,4 +67,21 @@ fn response_usage_preserves_empty_and_named_metadata_keys() {
             "provider={provider:?}",
         );
     }
+}
+
+#[test]
+fn response_usage_keeps_exact_root_framing_and_role_presence() {
+    assert_eq!(
+        map_usage(r#"{"prompt_tokens":1} "#, "deepseek"),
+        br#"{"input_tokens":0,"output_tokens":0,"total_tokens":0}"#,
+    );
+
+    let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::ResponseUsage);
+    input.usage = Some(r#"{"prompt_cache_hit_tokens":0000,"prompt_tokens":9223372036854775808}"#);
+    assert_eq!(deepseek_kernel(input), Err(MojoError::InvalidInput));
+    input.role = Some("");
+    assert_eq!(
+        deepseek_kernel(input).unwrap(),
+        br#"{"input_tokens":9223372036854775808,"output_tokens":0,"total_tokens":9223372036854775808,"input_tokens_details":{"cached_tokens":0},"metadata":{"":{"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":0}}}"#,
+    );
 }

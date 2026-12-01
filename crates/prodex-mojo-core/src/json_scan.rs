@@ -8,13 +8,12 @@ pub(crate) mod raw;
 pub(crate) mod strict;
 
 mod escapes;
+#[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]
+pub(crate) use escapes::consume_literal_codepoint;
 #[cfg(feature = "mojo-runtime")]
 pub(crate) use escapes::write_escaped_json_string;
 #[cfg(feature = "mojo-provider-constraints")]
-pub(crate) use escapes::{
-    consume_legacy_codepoint, consume_literal_codepoint, legacy_unicode_space,
-    trim_legacy_whitespace,
-};
+pub(crate) use escapes::{consume_legacy_codepoint, legacy_unicode_space, trim_legacy_whitespace};
 pub(crate) use escapes::{consume_unicode_unit, escaped_char};
 
 #[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]

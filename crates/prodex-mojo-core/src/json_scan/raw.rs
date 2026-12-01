@@ -93,6 +93,16 @@ pub(crate) fn string_body(token: &str) -> Option<&str> {
     token.strip_prefix('"')?.strip_suffix('"')
 }
 
+/// Parse a digit-only integer from its original JSON token.
+#[cfg(feature = "mojo-runtime")]
+pub(crate) fn unsigned_integer(token: &str) -> Option<u64> {
+    if token.bytes().all(|byte| byte.is_ascii_digit()) {
+        token.parse().ok()
+    } else {
+        None
+    }
+}
+
 /// Match original key spellings and keep the last value for each requested field.
 #[cfg(feature = "mojo-rich")]
 pub(crate) fn last_members<'a, const N: usize>(

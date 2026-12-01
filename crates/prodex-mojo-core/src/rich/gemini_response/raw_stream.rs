@@ -1,7 +1,7 @@
 use crate::MojoError;
 use crate::json_scan::{
     output::JsonOutput,
-    raw::{last_member, last_members, object_members, string_body},
+    raw::{last_member, last_members, object_members, string_body, unsigned_integer},
 };
 
 use super::{GeminiResponseKernelInput, payload};
@@ -105,9 +105,7 @@ pub(super) fn write_signature(
     }
     if let Some(delta) = delta.filter(|delta| string_body(delta).is_some())
         && kind.and_then(string_body) == Some(FUNCTION_DELTA)
-        && sequence.is_none_or(|number| {
-            number.bytes().all(|byte| byte.is_ascii_digit()) && number.parse::<u64>().is_ok()
-        })
+        && sequence.is_none_or(|number| unsigned_integer(number).is_some())
     {
         output.append(br#"{"type":"#)?;
         output.quoted(FUNCTION_DELTA)?;

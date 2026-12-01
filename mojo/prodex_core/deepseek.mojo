@@ -61,7 +61,6 @@ comptime DEEPSEEK_TRANSLATION_DEGRADED: Int64 = 1
 comptime DEEPSEEK_TRANSLATION_REJECTED: Int64 = 2
 comptime DEEPSEEK_TRANSLATION_UNSUPPORTED: Int64 = 3
 
-comptime DEEPSEEK_RESPONSE_METADATA: Int64 = 26
 comptime DEEPSEEK_PRIMITIVE_REQUEST_FIELDS: Int64 = 28
 comptime DEEPSEEK_REASONING_PARAMETERS: Int64 = 29
 comptime DEEPSEEK_RESPONSE_FORMAT: Int64 = 30
@@ -71,14 +70,12 @@ comptime DEEPSEEK_REQUEST_METADATA: Int64 = 38
 comptime DEEPSEEK_RAW_BRIDGE_INPUT_ITEM: Int64 = 39
 comptime DEEPSEEK_RESPONSES_HISTORY_CALL_ID: Int64 = 42
 comptime DEEPSEEK_RESPONSES_HISTORY_CONTAINS_CALL_ID: Int64 = 43
-comptime DEEPSEEK_RESPONSE_USAGE: Int64 = 44
 comptime DEEPSEEK_RESPONSES_HISTORY_SUMMARY: Int64 = 45
 comptime DEEPSEEK_RESPONSES_CONTENT_TEXT: Int64 = 46
 comptime DEEPSEEK_CHAT_ROLE: Int64 = 47
 comptime DEEPSEEK_INPUT_ITEM_VALIDATION: Int64 = 48
 comptime DEEPSEEK_CHAT_ASSISTANT_MESSAGES: Int64 = 49
 comptime DEEPSEEK_STANDALONE_CONTEXT_OUTPUT: Int64 = 52
-comptime DEEPSEEK_UINT64_MAX: UInt64 = 18_446_744_073_709_551_615
 
 
 @fieldwise_init
@@ -2314,185 +2311,6 @@ def deepseek_request_policy_v1(
     return DEEPSEEK_KERNEL_STATUS_OK if ok else DEEPSEEK_KERNEL_STATUS_INVALID
 
 
-def deepseek_put_response_metadata(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.response_present != 1 or not deepseek_json_fragment_valid(input.response):
-        return False
-    var view = input.response.copy()
-    var root = deepseek_raw_root(view)
-    if root[0] < 0:
-        return False
-    var choices = deepseek_raw_member(view, root, StringSlice("choices"))
-    var choice = Array[Int64, 2](fill=-1)
-    if deepseek_raw_present(choices) and deepseek_json_byte(view, choices[0]) == 91:
-        var start = deepseek_json_skip_ws(view, choices[0] + 1, choices[1] - 1)
-        var end = deepseek_json_value_end(view, start, choices[1] - 1, 0)
-        if start >= 0 and end > start and deepseek_json_byte(view, start) == 123:
-            choice[0] = start
-            choice[1] = end
-    var message = deepseek_raw_member(view, choice, StringSlice("message"))
-    # serde_json::Map serializes these keys lexicographically in the Rust path.
-    var sources = Array[Array[Int64, 2], 6](fill=Array[Int64, 2](fill=-1))
-    sources[0] = deepseek_raw_member(view, message, StringSlice("annotations"))
-    sources[1] = deepseek_raw_member(view, choice, StringSlice("finish_reason"))
-    sources[2] = deepseek_raw_member(view, choice, StringSlice("logprobs"))
-    sources[3] = deepseek_raw_member(view, message, StringSlice("reasoning_content"))
-    sources[4] = deepseek_raw_member(view, message, StringSlice("refusal"))
-    sources[5] = deepseek_raw_member(view, root, StringSlice("system_fingerprint"))
-    var present = Array[Bool, 6](fill=False)
-    for index in range(6):
-        present[index] = deepseek_raw_present(sources[index]) and not deepseek_json_is_null(view, sources[index])
-        if index == 0:
-            present[index] = present[index] and deepseek_json_bounds_is_kind(view, sources[index], 91) and sources[index][1] - sources[index][0] > 2
-        elif index == 1:
-            present[index] = present[index] and deepseek_json_bounds_is_kind(view, sources[index], 34)
-        elif index == 3 or index == 4 or index == 5:
-            present[index] = present[index] and deepseek_json_string_nonempty(view, sources[index])
-    var count: Int64 = 0
-    for index in range(6):
-        if present[index]: count += 1
-    if count == 0:
-        return deepseek_put_literal(writer, StringSlice("null"))
-    if not deepseek_put_literal(writer, StringSlice('{"deepseek":{')): return False
-    var emitted: Int64 = 0
-    for index in range(6):
-        if present[index]:
-            if emitted > 0 and not deepseek_put_byte(writer, 44): return False
-            var key = StringSlice('"system_fingerprint":')
-            if index == 0: key = StringSlice('"annotations":')
-            elif index == 1: key = StringSlice('"finish_reason":')
-            elif index == 2: key = StringSlice('"logprobs":')
-            elif index == 3: key = StringSlice('"reasoning_content":')
-            elif index == 4: key = StringSlice('"refusal":')
-            if not deepseek_put_literal(writer, key) or not deepseek_put_view_range(writer, view, sources[index][0], sources[index][1]): return False
-            emitted += 1
-    return deepseek_put_literal(writer, StringSlice("}}"))
-
-
-def deepseek_raw_u64(
-    view: ProdexRichStringView, bounds: Array[Int64, 2]
-) -> Array[UInt64, 2]:
-    var result = Array[UInt64, 2](fill=0)
-    if not deepseek_raw_present(bounds):
-        return result^
-    var value: UInt64 = 0
-    for index in range(bounds[0], bounds[1]):
-        var byte = deepseek_json_byte(view, index)
-        if byte < 48 or byte > 57:
-            return result^
-        var digit = UInt64(byte - 48)
-        if (
-            value > UInt64(1_844_674_407_370_955_161)
-            or (
-                value == UInt64(1_844_674_407_370_955_161)
-                and digit > UInt64(5)
-            )
-        ):
-            return result^
-        value = value * UInt64(10) + digit
-    result[0] = UInt64(1)
-    result[1] = value
-    return result^
-
-
-def deepseek_put_response_usage(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.usage_present != 1 or not deepseek_json_fragment_valid(input.usage):
-        return False
-    var view = input.usage.copy()
-    var root = deepseek_raw_root(view)
-    var prompt = Array[UInt64, 2](fill=0)
-    var completion = Array[UInt64, 2](fill=0)
-    var total = Array[UInt64, 2](fill=0)
-    var cache_hit = Array[UInt64, 2](fill=0)
-    var cache_miss = Array[UInt64, 2](fill=0)
-    var reasoning = Array[UInt64, 2](fill=0)
-    if root[0] >= 0:
-        prompt = deepseek_raw_u64(
-            view, deepseek_raw_member(view, root, StringSlice("prompt_tokens"))
-        )
-        completion = deepseek_raw_u64(
-            view, deepseek_raw_member(view, root, StringSlice("completion_tokens"))
-        )
-        total = deepseek_raw_u64(
-            view, deepseek_raw_member(view, root, StringSlice("total_tokens"))
-        )
-        cache_hit = deepseek_raw_u64(
-            view,
-            deepseek_raw_member(view, root, StringSlice("prompt_cache_hit_tokens")),
-        )
-        cache_miss = deepseek_raw_u64(
-            view,
-            deepseek_raw_member(view, root, StringSlice("prompt_cache_miss_tokens")),
-        )
-        var details = deepseek_raw_member(
-            view, root, StringSlice("completion_tokens_details")
-        )
-        if deepseek_raw_present(details) and deepseek_json_byte(view, details[0]) == 123:
-            reasoning = deepseek_raw_u64(
-                view,
-                deepseek_raw_member(view, details, StringSlice("reasoning_tokens")),
-            )
-    var total_value = total[1]
-    if total[0] == 0:
-        if completion[1] > DEEPSEEK_UINT64_MAX - prompt[1]:
-            total_value = DEEPSEEK_UINT64_MAX
-        else:
-            total_value = prompt[1] + completion[1]
-    if not deepseek_put_literal(writer, StringSlice("{\"input_tokens\":")):
-        return False
-    if not deepseek_put_u64(writer, prompt[1]):
-        return False
-    if (
-        not deepseek_put_literal(writer, StringSlice(",\"output_tokens\":"))
-        or not deepseek_put_u64(writer, completion[1])
-        or not deepseek_put_literal(writer, StringSlice(",\"total_tokens\":"))
-        or not deepseek_put_u64(writer, total_value)
-    ):
-        return False
-    if cache_hit[0] == 1:
-        if (
-            not deepseek_put_literal(
-                writer, StringSlice(',"input_tokens_details":{"cached_tokens":')
-            )
-            or not deepseek_put_u64(writer, cache_hit[1])
-            or not deepseek_put_byte(writer, 125)
-        ):
-            return False
-    if reasoning[0] == 1:
-        if (
-            not deepseek_put_literal(
-                writer, StringSlice(',"output_tokens_details":{"reasoning_tokens":')
-            )
-            or not deepseek_put_u64(writer, reasoning[1])
-            or not deepseek_put_byte(writer, 125)
-        ):
-            return False
-    if cache_hit[0] == 1 or cache_miss[0] == 1:
-        if (
-            not deepseek_put_literal(
-                writer, StringSlice(',"metadata":{')
-            )
-            or input.role_present != 1
-            or not deepseek_put_json_string(writer, input.role)
-            or not deepseek_put_literal(
-                writer, StringSlice(':{"prompt_cache_hit_tokens":')
-            )
-            or not deepseek_put_u64(writer, cache_hit[1])
-            or not deepseek_put_literal(
-                writer, StringSlice(',"prompt_cache_miss_tokens":')
-            )
-            or not deepseek_put_u64(writer, cache_miss[1])
-            or not deepseek_put_literal(writer, StringSlice("}}"))
-        ):
-            return False
-    return deepseek_put_byte(writer, 125)
-
-
 def deepseek_write_operation(
     writer: Pointer[mut=True, DeepSeekResponseWriter, _],
     input: ProdexDeepSeekKernelInput,
@@ -2532,10 +2350,6 @@ def deepseek_write_operation(
         return deepseek_put_response_format(writer, input)
     if operation == DEEPSEEK_USER_ID:
         return deepseek_put_user_id(writer, input)
-    if operation == DEEPSEEK_RESPONSE_METADATA:
-        return deepseek_put_response_metadata(writer, input)
-    if operation == DEEPSEEK_RESPONSE_USAGE:
-        return deepseek_put_response_usage(writer, input)
     return False
 
 
@@ -2545,7 +2359,7 @@ def deepseek_flag_valid(value: Int64) -> Bool:
 
 def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
     return (
-        input.operation >= DEEPSEEK_RESPONSE_METADATA
+        input.operation >= DEEPSEEK_PRIMITIVE_REQUEST_FIELDS
         and input.operation <= DEEPSEEK_STANDALONE_CONTEXT_OUTPUT
         and
         deepseek_flag_valid(input.stream)
@@ -2608,8 +2422,7 @@ def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
         and (
             rich_view_valid(input.response, DEEPSEEK_KERNEL_MAX_BYTES)
             or (
-                (input.operation == DEEPSEEK_RESPONSE_METADATA
-                    or input.operation == DEEPSEEK_CHAT_ASSISTANT_MESSAGES)
+                input.operation == DEEPSEEK_CHAT_ASSISTANT_MESSAGES
                 and rich_view_valid(
                     input.response, DEEPSEEK_RESPONSE_METADATA_MAX_BYTES
                 )
