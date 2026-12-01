@@ -6,7 +6,9 @@ use crate::{
 };
 
 use super::super::history::validated_nonblank_string;
-use super::{DeepSeekRequestPolicyOperation, DeepSeekRequestPolicyPlan, request_tools};
+use super::{
+    DeepSeekRequestPolicyOperation, DeepSeekRequestPolicyPlan, request_tools, simple_request,
+};
 
 pub(super) type ShapeIssue<'a> = (i64, Option<&'a str>);
 
@@ -280,6 +282,7 @@ pub(super) fn plan(
             WebSearchContext => web_search_context(root)?,
             ToolChoice => request_tools::tool_choice(root),
             ToolsShape => request_tools::tools_shape(root, flag)?,
+            SimpleRequest => tag_only(i64::from(!simple_request::eligible(root, flag))),
             _ => return Err(MojoError::InvalidInput),
         }
     };

@@ -2,6 +2,8 @@
 mod request_shape;
 #[path = "request_tools.rs"]
 mod request_tools;
+#[path = "simple_request.rs"]
+mod simple_request;
 
 use super::{
     DEEPSEEK_KERNEL_MAX_BYTES, DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES, MojoError,
@@ -62,6 +64,7 @@ pub fn deepseek_request_policy(
     scalar: i64,
 ) -> Result<DeepSeekRequestPolicyPlan, MojoError> {
     let max_input_bytes = match operation {
+        // The simple path accepts up to 16 MiB of normalized replay history.
         DeepSeekRequestPolicyOperation::SimpleRequest => DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES,
         _ => DEEPSEEK_KERNEL_MAX_BYTES,
     };
@@ -76,7 +79,8 @@ pub fn deepseek_request_policy(
         | DeepSeekRequestPolicyOperation::WebSearchOptions
         | DeepSeekRequestPolicyOperation::WebSearchContext
         | DeepSeekRequestPolicyOperation::ToolChoice
-        | DeepSeekRequestPolicyOperation::ToolsShape => {
+        | DeepSeekRequestPolicyOperation::ToolsShape
+        | DeepSeekRequestPolicyOperation::SimpleRequest => {
             return request_shape::plan(operation, input, flag);
         }
         DeepSeekRequestPolicyOperation::NativeWebSearch => {

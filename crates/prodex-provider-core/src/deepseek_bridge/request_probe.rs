@@ -1,4 +1,4 @@
-//! DeepSeek simple-request ABI adapter.
+//! Determines whether a normalized DeepSeek request can use the simple path.
 
 pub fn deepseek_provider_core_simple_request(
     body: &[u8],
@@ -13,7 +13,7 @@ pub fn deepseek_provider_core_simple_request(
         .and_then(serde_json::Value::as_str)
         .filter(|id| !id.trim().is_empty())
         .is_some_and(&mut has_stored_previous_response_id);
-    // Normalize escaped keys and duplicate members using Serde before the Mojo JSON scan.
+    // Normalize escaped keys and duplicate members with Serde before scanning the request.
     let Ok(source) = serde_json::to_string(&value) else {
         return false;
     };
