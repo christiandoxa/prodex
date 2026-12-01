@@ -184,9 +184,6 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    // Host environment reads and OsString reconstruction stay in Rust.
-    // The compiled Mojo owner splits, trims, and deduplicates the candidate
-    // texts once while retaining first-seen casing and source order.
     let mut candidates = Vec::<String>::new();
     for key in LOCAL_PROXY_BYPASS_ENV_KEYS {
         if let Some(value) = environment
@@ -204,8 +201,8 @@ where
             .map(|host| host.as_ref().to_string()),
     );
     let borrowed = candidates.iter().map(String::as_str).collect::<Vec<_>>();
-    let parts = normalize_proxy_bypass_candidates(&borrowed)
-        .expect("compiled Mojo proxy bypass normalization failed");
+    let parts =
+        normalize_proxy_bypass_candidates(&borrowed).expect("proxy bypass normalization failed");
     let merged = OsString::from(parts.join(","));
     LOCAL_PROXY_BYPASS_ENV_KEYS
         .into_iter()
@@ -266,8 +263,8 @@ pub fn codex_sandbox_removed_env_from(environment: &[(OsString, OsString)]) -> V
         .iter()
         .map(|(key, _)| key.to_str())
         .collect::<Vec<_>>();
-    let plan = child_environment_removal_plan(&names)
-        .expect("compiled Mojo sandbox environment key classifier failed");
+    let plan =
+        child_environment_removal_plan(&names).expect("sandbox environment key classifier failed");
     let mut removed = BTreeSet::from([
         OsString::from("CODEX_SANDBOX"),
         OsString::from("CODEX_SANDBOX_NETWORK_DISABLED"),
@@ -292,8 +289,7 @@ pub fn child_process_hardening_removed_env_from(
         .iter()
         .map(|(key, _)| key.to_str())
         .collect::<Vec<_>>();
-    let plan = child_environment_removal_plan(&names)
-        .expect("compiled Mojo child hardening classifier failed");
+    let plan = child_environment_removal_plan(&names).expect("child hardening classifier failed");
     if plan.allow_unsafe_child_env {
         return Vec::new();
     }

@@ -1,20 +1,8 @@
-//! Checked Mojo classification of inherited child-process environment names.
+//! Classification of inherited child-process environment names.
 use crate::MojoError;
 
-const ABI_VERSION: i64 = 1;
 const MAX_KEYS: usize = 8192;
 const MAX_KEY_BYTES: usize = 65_536;
-
-unsafe extern "C" {
-    fn prodex_launch_child_env_flags_v1(
-        abi_version: i64,
-        keys_address: u64,
-        count: i64,
-        flags_address: u64,
-        flags_capacity: i64,
-        hardening_bypass_address: u64,
-    ) -> i64;
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChildEnvironmentRemovalPlan {
@@ -23,78 +11,42 @@ pub struct ChildEnvironmentRemovalPlan {
     pub allow_unsafe_child_env: bool,
 }
 
-/// Compiled Mojo decides prefix matches and the exact opt-out key. Invalid
-/// ABI input or output returns an error; callers do not retry in Rust.
+/// Classify UTF-8 names using case-sensitive prefixes and an exact opt-out key.
+/// Opaque non-UTF-8 names are passed as `None` and remain outside these matches.
 pub fn child_environment_removal_plan(
     keys: &[Option<&str>],
 ) -> Result<ChildEnvironmentRemovalPlan, MojoError> {
-    if keys.len() > MAX_KEYS || keys.iter().flatten().any(|key| key.len() > MAX_KEY_BYTES) {
+    if keys.len() > MAX_KEYS {
         return Err(MojoError::InvalidInput);
     }
-    let views = keys
-        .iter()
-        .map(|key| match key {
-            Some(value) => [
-                value.as_ptr() as usize as u64,
-                u64::try_from(value.len()).expect("child env key length is bounded"),
-                1_u64,
-            ],
-            None => [0_u64, 0_u64, 0_u64],
-        })
-        .collect::<Vec<_>>();
-    let mut tags = vec![-1_i64; keys.len()];
-    let mut allow_unsafe = -1_i64;
-    let status = unsafe {
-        prodex_launch_child_env_flags_v1(
-            ABI_VERSION,
-            views.as_ptr() as usize as u64,
-            i64::try_from(keys.len()).map_err(|_| MojoError::InvalidInput)?,
-            tags.as_mut_ptr() as usize as u64,
-            i64::try_from(tags.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut allow_unsafe as *mut i64) as usize as u64,
-        )
+    let mut plan = ChildEnvironmentRemovalPlan {
+        sandbox_key_indices: Vec::new(),
+        dyld_key_indices: Vec::new(),
+        allow_unsafe_child_env: false,
     };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let allow_unsafe_child_env = match allow_unsafe {
-        0 => false,
-        1 => true,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    let mut sandbox_key_indices = Vec::new();
-    let mut dyld_key_indices = Vec::new();
-    let mut actual_bypass = false;
-    for (index, tag) in tags.into_iter().enumerate() {
-        if !(0..=7).contains(&tag) {
-            return Err(MojoError::InvalidOutput);
+    for (index, key) in keys.iter().copied().enumerate() {
+        let Some(key) = key else {
+            continue;
+        };
+        if key.len() > MAX_KEY_BYTES {
+            return Err(MojoError::InvalidInput);
         }
-        if tag & 1 != 0 {
-            sandbox_key_indices.push(index);
+        if key.starts_with("CODEX_SANDBOX") {
+            plan.sandbox_key_indices.push(index);
         }
-        if tag & 2 != 0 {
-            dyld_key_indices.push(index);
+        if key.starts_with("DYLD_") {
+            plan.dyld_key_indices.push(index);
         }
-        actual_bypass |= tag & 4 != 0;
+        plan.allow_unsafe_child_env |= key == "PRODEX_ALLOW_UNSAFE_CHILD_ENV";
     }
-    if actual_bypass != allow_unsafe_child_env {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(ChildEnvironmentRemovalPlan {
-        sandbox_key_indices,
-        dyld_key_indices,
-        allow_unsafe_child_env,
-    })
+    Ok(plan)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn compiled_child_env_policy_recognizes_exact_names_and_opaque_keys() {
+    fn child_env_policy_recognizes_exact_names_and_opaque_keys() {
         assert_eq!(
             child_environment_removal_plan(&[
                 Some("CODEX_SANDBOX"),
@@ -122,10 +74,15 @@ mod tests {
     }
 
     #[test]
-    fn compiled_child_env_policy_rejects_unbounded_names() {
+    fn child_env_policy_preserves_key_count_and_byte_limits() {
         let invalid = "X".repeat(MAX_KEY_BYTES + 1);
         assert_eq!(
             child_environment_removal_plan(&[Some(&invalid)]),
+            Err(MojoError::InvalidInput)
+        );
+        assert!(child_environment_removal_plan(&vec![None; MAX_KEYS]).is_ok());
+        assert_eq!(
+            child_environment_removal_plan(&vec![None; MAX_KEYS + 1]),
             Err(MojoError::InvalidInput)
         );
     }

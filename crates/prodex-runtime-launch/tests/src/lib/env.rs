@@ -206,7 +206,7 @@ fn child_process_hardening_can_be_explicitly_disabled() {
 }
 
 #[test]
-fn mojo_child_env_policy_is_case_sensitive_and_opt_out_has_exact_key() {
+fn child_env_policy_is_case_sensitive_and_opt_out_has_exact_key() {
     let mixed = environment(&[
         ("CODEX_SANDBOX_OVERRIDDEN", "any"),
         ("CODEX_SANDBOXING", "any"),
@@ -234,7 +234,7 @@ fn mojo_child_env_policy_is_case_sensitive_and_opt_out_has_exact_key() {
 
 #[cfg(unix)]
 #[test]
-fn mojo_child_env_policy_keeps_non_utf8_environment_keys_opaque() {
+fn child_env_policy_keeps_non_utf8_environment_keys_opaque() {
     use std::os::unix::ffi::OsStringExt;
     let hidden_sandbox = OsString::from_vec(b"CODEX_SANDBOX\xff".to_vec());
     let hidden_dyld = OsString::from_vec(b"DYLD_\xfe".to_vec());
@@ -320,7 +320,7 @@ fn local_proxy_bypass_env_deduplicates_existing_values() {
 }
 
 #[test]
-fn proxy_bypass_mojo_preserves_source_order_case_and_unicode_trim() {
+fn proxy_bypass_preserves_source_order_case_and_unicode_trim() {
     let parts = local_proxy_bypass_env_for_hosts_and_env(
         ["EXAMPLE.com", "::1", "internal.local", "LOCALHOST"],
         &environment(&[
@@ -340,7 +340,7 @@ fn proxy_bypass_mojo_preserves_source_order_case_and_unicode_trim() {
 }
 
 #[test]
-fn proxy_bypass_mojo_preserves_empty_inputs_and_lowers_only_ascii() {
+fn proxy_bypass_preserves_empty_inputs_and_lowers_only_ascii() {
     let parts = local_proxy_bypass_env_for_hosts_and_env(
         ["雪.example", "雪.EXAMPLE", "snow.example"],
         &environment(&[("NO_PROXY", ",\u{2002}  ,"), ("no_proxy", "    ")]),
