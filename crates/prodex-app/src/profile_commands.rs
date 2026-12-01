@@ -41,6 +41,7 @@ use prodex_profile_export::{
     PROFILE_EXPORT_CIPHER, PROFILE_EXPORT_VERSION_V2, ProfileExportKdfParameters,
     serialize_profile_export_payload, validate_profile_export_header,
 };
+pub(super) use prodex_shared_codex_fs::ensure_managed_profiles_root;
 
 pub(super) type ProfileExportPayload = prodex_profile_export::ProfileExportPayload<ProfileProvider>;
 pub(super) type ExportedProfile = prodex_profile_export::ExportedProfile<ProfileProvider>;
@@ -81,10 +82,6 @@ pub(super) fn required_auth_json_text(codex_home: &Path) -> Result<String> {
     read_auth_json_text(codex_home)
         .with_context(|| format!("failed to read {}", auth_path.display()))?
         .with_context(|| format!("failed to read {}", auth_path.display()))
-}
-
-pub(super) fn ensure_managed_profiles_root(paths: &AppPaths) -> Result<()> {
-    prodex_shared_codex_fs::ensure_managed_profiles_root(paths)
 }
 
 pub(super) fn managed_profile_home_path(paths: &AppPaths, profile_name: &str) -> Result<PathBuf> {

@@ -20,7 +20,9 @@ pub(super) fn anthropic_web_search_call(block: &Value) -> Result<Value, String> 
     anthropic_mojo_value(input)
 }
 
-pub(super) fn anthropic_web_search_result_sources(block: &Value) -> Result<Vec<Value>, String> {
+pub(in crate::translators::anthropic) fn anthropic_web_search_result_sources(
+    block: &Value,
+) -> Result<Vec<Value>, String> {
     let content = json_fragment(block)?;
     let mut input =
         AnthropicRequestKernelInput::new(AnthropicRequestKernelOperation::WebSearchResult);
@@ -32,7 +34,7 @@ pub(super) fn anthropic_web_search_result_sources(block: &Value) -> Result<Vec<V
         .ok_or_else(|| "Anthropic web-search source kernel returned a non-array".to_string())
 }
 
-pub(super) fn anthropic_web_search_stream_item(
+pub(in crate::translators::anthropic) fn anthropic_web_search_stream_item(
     id: &str,
     input_json: &str,
     sources: &[Value],

@@ -11,6 +11,7 @@ pub(crate) use common_quota::{
     runtime_response_candidate_plan_batch,
 };
 use common_quota::{quota_source_tag, quota_status_tag};
+pub(crate) use prodex_mojo_core::runtime::smart_context_pressure_snapshot;
 
 pub(crate) struct RuntimeQuotaSnapshotDecision {
     pub summary: RuntimeProxyQuotaSummary,
@@ -99,26 +100,6 @@ pub(crate) fn window_status(
         return Err(prodex_mojo_core::MojoError::InvalidOutput);
     }
     quota_status_from_tag(status)
-}
-
-pub(crate) fn smart_context_pressure_snapshot(
-    model_context_window_tokens: Option<u64>,
-    reserved_output_tokens: u64,
-    effective_input_tokens: u64,
-    effective_input_source: i64,
-    unknown_token_window: bool,
-    zero_context_window: bool,
-    reserved_output_consumes_window: bool,
-) -> Result<prodex_mojo_core::runtime::SmartContextPressureSnapshot, prodex_mojo_core::MojoError> {
-    prodex_mojo_core::runtime::smart_context_pressure_snapshot(
-        model_context_window_tokens,
-        reserved_output_tokens,
-        effective_input_tokens,
-        effective_input_source,
-        unknown_token_window,
-        zero_context_window,
-        reserved_output_consumes_window,
-    )
 }
 
 pub(crate) fn smart_context_token_usage_summary(

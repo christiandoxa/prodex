@@ -9,12 +9,9 @@ mod metric_label;
 pub use metric_label::{TelemetryAttribute, TelemetryAttributeError};
 
 mod mojo;
+use mojo::metric_name;
 
 pub use prodex_mojo_core::operational_metrics::histogram_bucket_bounds;
-
-fn metric_name(plan: usize, slot: usize) -> &'static str {
-    mojo::metric_name(plan, slot)
-}
 
 fn planned_metric_label(
     plan: usize,

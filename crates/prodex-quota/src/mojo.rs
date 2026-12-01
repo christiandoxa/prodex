@@ -1,14 +1,6 @@
-pub(super) fn remaining_percent(used_percent: Option<i64>) -> i64 {
-    prodex_mojo_core::quota::remaining_percent(used_percent)
-}
-
-pub(super) fn window_status(remaining_percent: i64, has_window: bool) -> i64 {
-    prodex_mojo_core::quota::window_status(remaining_percent, has_window)
-}
-
-pub(super) fn pressure_band(five_hour_status: i64, weekly_status: i64) -> i64 {
-    prodex_mojo_core::quota::pressure_band(five_hour_status, weekly_status)
-}
+pub(super) use prodex_mojo_core::quota::{
+    pressure_band, quota_window_pressure, remaining_percent, window_status,
+};
 
 pub(crate) fn gemini_bucket_numeric_batch(
     buckets: &[crate::GeminiQuotaBucket],
@@ -36,13 +28,6 @@ pub(crate) fn quota_capacity_batch(
     Ok(outputs)
 }
 
-pub(super) fn quota_window_pressure(
-    remaining_percent: i64,
-    reset_at: i64,
-    now: i64,
-) -> Result<i64, prodex_mojo_core::MojoError> {
-    prodex_mojo_core::quota::quota_window_pressure(remaining_percent, reset_at, now)
-}
 pub(super) fn openai_model_kind(model: Option<&str>) -> i64 {
     prodex_mojo_core::quota::openai_model_kind(model)
         .expect("Mojo OpenAI model classification failed")
