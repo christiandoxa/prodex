@@ -67,10 +67,6 @@ comptime DEEPSEEK_USER_MESSAGE: Int64 = 3
 comptime DEEPSEEK_MESSAGE: Int64 = 4
 comptime DEEPSEEK_TOOL_CALL_MESSAGE: Int64 = 5
 comptime DEEPSEEK_TOOL_MESSAGE: Int64 = 6
-comptime DEEPSEEK_FUNCTION_CALL_ITEM: Int64 = 18
-comptime DEEPSEEK_ADDED_FUNCTION_CALL_ITEM: Int64 = 19
-comptime DEEPSEEK_TOOL_SEARCH_ITEM: Int64 = 20
-comptime DEEPSEEK_CUSTOM_TOOL_CALL_ITEM: Int64 = 21
 comptime DEEPSEEK_RESPONSE_METADATA: Int64 = 26
 comptime DEEPSEEK_PRIMITIVE_REQUEST_FIELDS: Int64 = 28
 comptime DEEPSEEK_REASONING_PARAMETERS: Int64 = 29
@@ -79,7 +75,6 @@ comptime DEEPSEEK_USER_ID: Int64 = 31
 comptime DEEPSEEK_RAW_COMMON_REQUEST: Int64 = 37
 comptime DEEPSEEK_REQUEST_METADATA: Int64 = 38
 comptime DEEPSEEK_RAW_BRIDGE_INPUT_ITEM: Int64 = 39
-comptime DEEPSEEK_RESPONSE_TOOL_CALL_ITEM: Int64 = 40
 comptime DEEPSEEK_RESPONSES_HISTORY_CALL_ID: Int64 = 42
 comptime DEEPSEEK_RESPONSES_HISTORY_CONTAINS_CALL_ID: Int64 = 43
 comptime DEEPSEEK_RESPONSE_USAGE: Int64 = 44
@@ -550,173 +545,6 @@ def deepseek_put_user_id(
     if bounds[0] != 1:
         return deepseek_put_literal(writer, StringSlice("null"))
     return deepseek_put_json_string_range(writer, input.input, bounds[1], bounds[2])
-
-
-def deepseek_put_function_call(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-    include_arguments: Bool,
-) -> Bool:
-    if not deepseek_put_literal(writer, StringSlice('{"type":"function_call","call_id":')):
-        return False
-    if not deepseek_put_json_string(writer, input.call_id):
-        return False
-    if not deepseek_put_literal(writer, StringSlice(',"name":')) or not deepseek_put_json_string(writer, input.name):
-        return False
-    if include_arguments:
-        if not deepseek_put_literal(writer, StringSlice(',"arguments":')) or not deepseek_put_json_string(writer, input.arguments):
-            return False
-    if input.namespace_present == 1:
-        if not deepseek_put_literal(writer, StringSlice(',"namespace":')) or not deepseek_put_json_string(writer, input.namespace):
-            return False
-    if input.signature_present == 1:
-        if not deepseek_put_literal(writer, StringSlice(',"gemini_thought_signature":')) or not deepseek_put_json_string(writer, input.signature):
-            return False
-    return deepseek_put_byte(writer, 125)
-
-
-def deepseek_response_find_separator(
-    name: ProdexRichStringView,
-    start: Int64,
-    end: Int64,
-    separator: StringSlice,
-) -> Int64:
-    var length = Int64(separator.byte_length())
-    if length == 0 or end - start < length:
-        return -1
-    var actual = rich_view_ptr(name)
-    var expected = separator.unsafe_ptr()
-    for index in range(start, end - length + 1):
-        var matches = True
-        for offset in range(length):
-            if actual[unsafe_offset=index + offset] != expected[unsafe_offset=offset]:
-                matches = False
-                break
-        if matches:
-            return index
-    return -1
-
-
-def deepseek_response_tool_name_parts(
-    name: ProdexRichStringView,
-) -> Array[Int64, 6]:
-    var result = Array[Int64, 6](fill=-1)
-    var bounds = rich_trim_bounds(name)
-    result[4] = bounds[0]
-    result[5] = bounds[1]
-    for separator in [StringSlice("__"), StringSlice("."), StringSlice("/")]:
-        var split = deepseek_response_find_separator(
-            name, bounds[0], bounds[1], separator
-        )
-        if split < 0:
-            continue
-        var separator_end = split + Int64(separator.byte_length())
-        var namespace = ProdexRichStringView(name.ptr, UInt(split))
-        var namespace_bounds = rich_trim_bounds(namespace)
-        var local = ProdexRichStringView(
-            name.ptr + UInt(separator_end), name.len - UInt(separator_end)
-        )
-        var local_bounds = rich_trim_bounds(local)
-        if (
-            namespace_bounds[0] == namespace_bounds[1]
-            or local_bounds[0] == local_bounds[1]
-        ):
-            continue
-        result[0] = namespace_bounds[0]
-        result[1] = namespace_bounds[1]
-        result[2] = separator_end + local_bounds[0]
-        result[3] = separator_end + local_bounds[1]
-        return result^
-    result[2] = bounds[0]
-    result[3] = bounds[1]
-    return result^
-
-
-def deepseek_put_response_call_id(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.call_id_present == 1:
-        return deepseek_put_json_string(writer, input.call_id)
-    return deepseek_put_literal(writer, StringSlice('"call_0"'))
-
-
-def deepseek_put_response_tool_call_item(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.name_present != 1 or input.arguments_present != 1:
-        return False
-    var argument_bounds = rich_trim_bounds(input.arguments)
-    var is_tool_search = rich_view_matches_literal["tool_search"](
-        input.name, False
-    )
-    if argument_bounds[0] == argument_bounds[1]:
-        if is_tool_search:
-            return False
-    elif not deepseek_json_fragment_valid(input.arguments):
-        return False
-    if is_tool_search:
-        if not deepseek_put_literal(
-            writer, StringSlice('{"type":"tool_search_call","call_id":')
-        ):
-            return False
-        if not deepseek_put_response_call_id(writer, input):
-            return False
-        return (
-            deepseek_put_literal(
-                writer, StringSlice(',"execution":"client","arguments":')
-            )
-            and deepseek_put_view(writer, input.arguments)
-            and deepseek_put_byte(writer, 125)
-        )
-    if rich_view_matches_literal["apply_patch"](input.name, False):
-        if not deepseek_put_literal(
-            writer, StringSlice('{"type":"custom_tool_call","call_id":')
-        ):
-            return False
-        if not deepseek_put_response_call_id(writer, input):
-            return False
-        return (
-            deepseek_put_literal(writer, StringSlice(',"name":'))
-            and deepseek_put_json_string(writer, input.name)
-            and deepseek_put_literal(writer, StringSlice(',"input":'))
-            and deepseek_put_json_string(writer, input.arguments)
-            and deepseek_put_byte(writer, 125)
-        )
-    var parts = deepseek_response_tool_name_parts(input.name)
-    if not deepseek_put_literal(
-        writer, StringSlice('{"type":"function_call","call_id":')
-    ):
-        return False
-    if not deepseek_put_response_call_id(writer, input):
-        return False
-    if (
-        not deepseek_put_literal(writer, StringSlice(',"name":'))
-        or not deepseek_put_json_string_range(
-            writer, input.name, parts[2], parts[3]
-        )
-        or not deepseek_put_literal(writer, StringSlice(',"arguments":'))
-        or not deepseek_put_json_string(writer, input.arguments)
-    ):
-        return False
-    if parts[0] >= 0:
-        if not deepseek_put_literal(
-            writer, StringSlice(',"namespace":')
-        ) or not deepseek_put_json_string_range(
-            writer, input.name, parts[0], parts[1]
-        ):
-            return False
-    var signature_bounds = rich_trim_bounds(input.signature)
-    if (
-        input.signature_present == 1
-        and signature_bounds[0] < signature_bounds[1]
-    ):
-        if not deepseek_put_literal(
-            writer, StringSlice(',"gemini_thought_signature":')
-        ) or not deepseek_put_json_string(writer, input.signature):
-            return False
-    return deepseek_put_byte(writer, 125)
 
 
 # Request-policy operation ids are intentionally separate from JSON-shaping ids.
@@ -2814,30 +2642,6 @@ def deepseek_write_operation(
         elif not deepseek_put_json_string(writer, input.content):
             return False
         return deepseek_put_byte(writer, 125)
-    if operation == DEEPSEEK_FUNCTION_CALL_ITEM:
-        return deepseek_put_function_call(writer, input, True)
-    if operation == DEEPSEEK_RESPONSE_TOOL_CALL_ITEM:
-        return deepseek_put_response_tool_call_item(writer, input)
-    if operation == DEEPSEEK_ADDED_FUNCTION_CALL_ITEM:
-        return deepseek_put_function_call(writer, input, False)
-    if operation == DEEPSEEK_TOOL_SEARCH_ITEM:
-        return (
-            deepseek_put_literal(writer, StringSlice('{"type":"tool_search_call","call_id":'))
-            and deepseek_put_json_string(writer, input.call_id)
-            and deepseek_put_literal(writer, StringSlice(',"execution":"client","arguments":'))
-            and deepseek_put_view(writer, input.arguments)
-            and deepseek_put_byte(writer, 125)
-        )
-    if operation == DEEPSEEK_CUSTOM_TOOL_CALL_ITEM:
-        return (
-            deepseek_put_literal(writer, StringSlice('{"type":"custom_tool_call","call_id":'))
-            and deepseek_put_json_string(writer, input.call_id)
-            and deepseek_put_literal(writer, StringSlice(',"name":'))
-            and deepseek_put_json_string(writer, input.name)
-            and deepseek_put_literal(writer, StringSlice(',"input":'))
-            and deepseek_put_json_string(writer, input.input)
-            and deepseek_put_byte(writer, 125)
-        )
     if operation == DEEPSEEK_RESPONSE_METADATA:
         return deepseek_put_response_metadata(writer, input)
     if operation == DEEPSEEK_RESPONSE_USAGE:
@@ -2894,15 +2698,7 @@ def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
         and rich_view_valid(input.reasoning_content, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.name, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.namespace, DEEPSEEK_KERNEL_MAX_BYTES)
-        and (
-            rich_view_valid(input.arguments, DEEPSEEK_KERNEL_MAX_BYTES)
-            or (
-                input.operation == DEEPSEEK_RESPONSE_TOOL_CALL_ITEM
-                and rich_view_valid(
-                    input.arguments, DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES
-                )
-            )
-        )
+        and rich_view_valid(input.arguments, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.signature, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.delta, DEEPSEEK_KERNEL_MAX_BYTES)
         and (

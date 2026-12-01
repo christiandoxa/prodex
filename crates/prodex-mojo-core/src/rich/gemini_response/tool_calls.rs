@@ -4,7 +4,9 @@ use crate::json_scan::{
     output::JsonOutput,
     raw::{last_members, nonblank_string, string_body},
 };
-use crate::rich::response_message::write_message;
+use crate::rich::response_items::{
+    FunctionCallItem, write_custom_tool_call, write_message, write_tool_search_call,
+};
 
 use super::{GeminiResponseKernelInput, GeminiResponseKernelOperation, payload, stream_ids};
 
@@ -29,21 +31,17 @@ pub(super) fn write_completed(
     if input.reason_present {
         return write_message(output, Some(input.message.unwrap_or_default()), "");
     }
+    let call_id = input.call_id.unwrap_or_default();
     match input.name.filter(|_| input.created_at_present) {
         Some("tool_search") => {
-            output.append(br#"{"type":"tool_search_call","call_id":"#)?;
-            output.quoted(input.call_id.unwrap_or_default())?;
-            output.append(br#","execution":"client","arguments":"#)?;
-            output.append(input.arguments.unwrap_or_default().as_bytes())?;
-            output.append(b"}")
+            write_tool_search_call(output, call_id, input.arguments.unwrap_or_default())
         }
-        Some("apply_patch") => {
-            output.append(br#"{"type":"custom_tool_call","call_id":"#)?;
-            output.quoted(input.call_id.unwrap_or_default())?;
-            output.append(br#","name":"apply_patch","input":"#)?;
-            output.quoted(input.response.unwrap_or_default())?;
-            output.append(b"}")
-        }
+        Some("apply_patch") => write_custom_tool_call(
+            output,
+            call_id,
+            "apply_patch",
+            input.response.unwrap_or_default(),
+        ),
         _ => write_response_function(output, input),
     }
 }
@@ -61,23 +59,15 @@ fn write_response_function(
         (None, name)
     };
 
-    output.append(br#"{"type":"function_call","call_id":"#)?;
-    output.quoted(input.call_id.unwrap_or_default())?;
-    output.append(br#","name":"#)?;
-    output.quoted(local)?;
-    if input.operation == GeminiResponseKernelOperation::StreamCompletedToolCallItem {
-        output.append(br#","arguments":"#)?;
-        output.quoted(input.arguments.unwrap_or_default())?;
+    FunctionCallItem {
+        call_id: input.call_id.unwrap_or_default(),
+        name: local,
+        arguments: (input.operation == GeminiResponseKernelOperation::StreamCompletedToolCallItem)
+            .then_some(input.arguments.unwrap_or_default()),
+        namespace,
+        signature: input.signature,
     }
-    if let Some(namespace) = namespace {
-        output.append(br#","namespace":"#)?;
-        output.quoted(namespace)?;
-    }
-    if let Some(signature) = input.signature {
-        output.append(br#","gemini_thought_signature":"#)?;
-        output.quoted(signature)?;
-    }
-    output.append(b"}")
+    .write(output)
 }
 
 pub(super) fn write_chat_call(

@@ -1,6 +1,6 @@
 use crate::MojoError;
 use crate::json_scan::output::JsonOutput;
-use crate::rich::response_message::{append_array_items, write_message};
+use crate::rich::response_items::{append_array_items, write_message};
 
 use super::{GeminiResponseKernelInput, status};
 

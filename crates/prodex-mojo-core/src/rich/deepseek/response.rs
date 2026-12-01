@@ -1,6 +1,6 @@
 use crate::{MojoError, json_scan::output::JsonOutput};
 
-use super::{super::response_message, DeepSeekKernelInput};
+use super::{super::response_items, DeepSeekKernelInput};
 
 fn write_usage_metadata(
     output: &mut JsonOutput,
@@ -84,7 +84,7 @@ pub(super) fn write_output_text(
     output: &mut JsonOutput,
     input: DeepSeekKernelInput<'_>,
 ) -> Result<(), MojoError> {
-    response_message::write_message(output, Some(input.delta.unwrap_or_default()), "")
+    response_items::write_message(output, Some(input.delta.unwrap_or_default()), "")
 }
 
 #[cfg(test)]

@@ -7,6 +7,8 @@ pub use input_item_issue::deepseek_input_item_issue_message;
 mod response;
 #[path = "deepseek/stream_projection.rs"]
 mod stream_projection;
+#[path = "deepseek/tool_items.rs"]
+mod tool_items;
 #[path = "deepseek/tool_shape_issue.rs"]
 mod tool_shape_issue;
 pub use tool_shape_issue::deepseek_tool_shape_issue_message;
@@ -339,6 +341,7 @@ fn validate_native_view_limits(mut input: DeepSeekKernelInput<'_>) -> Result<(),
     match input.operation {
         DeepSeekKernelOperation::BufferedResponse => input.output = None,
         DeepSeekKernelOperation::BufferedOutputTextItem => input.delta = None,
+        DeepSeekKernelOperation::ResponseToolCallItem => input.arguments = None,
         _ => {}
     }
     if input_views(&input)
@@ -530,6 +533,10 @@ pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoEr
         StreamResponseValue => Some(response::write_stream_response),
         StreamAssistantMessage => Some(response::write_chat_assistant),
         BufferedOutputTextItem | OutputTextItem => Some(response::write_output_text),
+        FunctionCallItem | AddedFunctionCallItem | ToolSearchItem | CustomToolCallItem => {
+            Some(tool_items::write_stream_item)
+        }
+        ResponseToolCallItem => Some(tool_items::write_response_item),
         _ => None,
     };
     let strict_schema = input.operation == StrictFunctionSchema;
