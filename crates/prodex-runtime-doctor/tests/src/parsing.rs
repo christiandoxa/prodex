@@ -18,7 +18,7 @@ fn compatibility_warning_log_fields_survive_into_doctor_json() {
     );
 }
 
-// Fixed expected IDs keep this caller test independent of the Mojo classifier.
+// Fixed expected IDs keep this caller test independent of the marker catalog.
 const EXPECTED_RUNTIME_DOCTOR_MARKERS: &[&str] = &[
     "chain_retried_owner",
     "chain_dead_upstream_confirmed",
@@ -268,6 +268,59 @@ fn runtime_doctor_finds_known_marker_after_unclassified_message_prefix() {
         std::collections::BTreeMap::from([
             ("profile".to_string(), "alpha".to_string()),
             ("request_id".to_string(), "req-1".to_string()),
+        ])
+    );
+}
+
+#[test]
+fn runtime_doctor_prefers_the_first_known_standalone_marker_to_field_text() {
+    let line = RuntimeDoctorParsedLogLine::new(
+        "detail=stream_read_error\u{b}selection_pick profile=alpha",
+    );
+    assert_eq!(line.marker_name().as_deref(), Some("selection_pick"));
+    assert_eq!(line.fields()["detail"], "stream_read_error");
+
+    let line = RuntimeDoctorParsedLogLine::new(
+        "detail=stream_read_error notice (selection_pick) profile=alpha",
+    );
+    assert_eq!(line.marker_name().as_deref(), Some("stream_read_error"));
+}
+
+#[test]
+fn runtime_doctor_preserves_known_events_and_later_records_with_oversized_messages() {
+    const MAX_BYTES: usize = 4 * 1024 * 1024;
+    let prefix = "runtime_proxy_lane_limit_reached lane=responses ";
+    let boundary = format!("{prefix}{}", "x".repeat(MAX_BYTES - prefix.len()));
+    let oversized = format!("profile_inflight_saturated {}", "x".repeat(MAX_BYTES));
+    let json = serde_json::json!({
+        "event": "selection_pick",
+        "message": format!("profile=from_message lane=from_message {}", "x".repeat(MAX_BYTES)),
+        "fields": {
+            "profile": "from_json",
+            "authorization": "Bearer fixture-secret-sentinel",
+        },
+    });
+    let log = format!("{boundary}\n{oversized}\n{json}\nstream_read_error lane=compact");
+    let summary = summarize_runtime_log_tail(log.as_bytes());
+
+    assert_eq!(summary.line_count, 4);
+    assert_eq!(
+        summary.marker_counts,
+        BTreeMap::from([
+            ("runtime_proxy_lane_limit_reached".into(), 1),
+            ("selection_pick".into(), 1),
+            ("stream_read_error".into(), 1),
+        ])
+    );
+    assert_eq!(
+        summary.marker_last_fields["runtime_proxy_lane_limit_reached"]["lane"],
+        "responses"
+    );
+    assert_eq!(
+        summary.marker_last_fields["selection_pick"],
+        BTreeMap::from([
+            ("authorization".into(), "<redacted>".into()),
+            ("profile".into(), "from_json".into()),
         ])
     );
 }

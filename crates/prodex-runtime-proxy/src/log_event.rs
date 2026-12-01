@@ -187,10 +187,28 @@ fn runtime_proxy_redact_log_field_value_with_policy(
 }
 
 pub fn runtime_proxy_log_event(message: &str) -> Option<&str> {
-    LogTokens::new(message).find_map(|token| match token {
-        LogToken::Word(word) => Some(word),
-        LogToken::Field { .. } => None,
-    })
+    LogTokens::new(message).first_word()
+}
+
+/// Returns the first standalone diagnostic token, accepting vertical-tab separators.
+pub fn runtime_proxy_diagnostic_log_event(message: &str) -> Option<&str> {
+    LogTokens::diagnostic(message).first_word()
+}
+
+/// Decodes and redacts diagnostic fields, accepting vertical-tab separators.
+pub fn runtime_proxy_diagnostic_log_fields(message: &str) -> BTreeMap<String, String> {
+    LogTokens::diagnostic(message)
+        .filter_map(|token| match token {
+            LogToken::Field { key, value } => Some((
+                key.to_owned(),
+                runtime_proxy_redact_log_field_value(
+                    key,
+                    &runtime_proxy_parse_log_field_value(value),
+                ),
+            )),
+            LogToken::Word(_) => None,
+        })
+        .collect()
 }
 
 fn runtime_proxy_log_fields_to_map(

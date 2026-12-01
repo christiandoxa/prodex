@@ -34,29 +34,77 @@ pub(super) enum LogToken<'a> {
     Field { key: &'a str, value: &'a str },
 }
 
-pub(super) struct LogTokens<'a> {
+pub(super) struct LogTokens<'a, const VERTICAL_TAB_IS_SPACE: bool> {
     remaining: &'a str,
 }
 
-impl<'a> LogTokens<'a> {
+impl<'a> LogTokens<'a, false> {
     pub(super) fn new(message: &'a str) -> Self {
         Self { remaining: message }
     }
 }
 
-impl<'a> Iterator for LogTokens<'a> {
+impl<'a> LogTokens<'a, true> {
+    pub(super) fn diagnostic(message: &'a str) -> Self {
+        Self { remaining: message }
+    }
+}
+
+impl<'a, const VERTICAL_TAB_IS_SPACE: bool> LogTokens<'a, VERTICAL_TAB_IS_SPACE> {
+    pub(super) fn first_word(mut self) -> Option<&'a str> {
+        self.find_map(|token| match token {
+            LogToken::Word(word) => Some(word),
+            LogToken::Field { .. } => None,
+        })
+    }
+
+    fn is_whitespace(byte: u8) -> bool {
+        byte.is_ascii_whitespace() || (VERTICAL_TAB_IS_SPACE && byte == b'\x0b')
+    }
+
+    fn field_value_end(value: &str) -> usize {
+        if !value.starts_with('"') {
+            return value
+                .bytes()
+                .position(Self::is_whitespace)
+                .unwrap_or(value.len());
+        }
+
+        let mut escaped = false;
+        for (index, byte) in value.bytes().enumerate().skip(1) {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                return index + 1;
+            }
+        }
+        value.len()
+    }
+}
+
+impl<'a, const VERTICAL_TAB_IS_SPACE: bool> Iterator for LogTokens<'a, VERTICAL_TAB_IS_SPACE> {
     type Item = LogToken<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            let input = self.remaining.trim_ascii_start();
+            let input = if VERTICAL_TAB_IS_SPACE {
+                let start = self
+                    .remaining
+                    .bytes()
+                    .position(|byte| !Self::is_whitespace(byte))?;
+                &self.remaining[start..]
+            } else {
+                self.remaining.trim_ascii_start()
+            };
             if input.is_empty() {
                 return None;
             }
             // ASCII delimiters are also UTF-8 codepoint boundaries.
             let token_end = input
                 .bytes()
-                .position(|byte| byte.is_ascii_whitespace() || byte == b'=')
+                .position(|byte| Self::is_whitespace(byte) || byte == b'=')
                 .unwrap_or(input.len());
             let (token, suffix) = input.split_at(token_end);
             let Some(value) = suffix.strip_prefix('=') else {
@@ -64,34 +112,13 @@ impl<'a> Iterator for LogTokens<'a> {
                 return Some(LogToken::Word(token));
             };
 
-            let (value, rest) = value.split_at(field_value_end(value));
+            let (value, rest) = value.split_at(Self::field_value_end(value));
             self.remaining = rest;
             if !token.is_empty() && !value.is_empty() {
                 return Some(LogToken::Field { key: token, value });
             }
         }
     }
-}
-
-fn field_value_end(value: &str) -> usize {
-    if !value.starts_with('"') {
-        return value
-            .bytes()
-            .position(|byte| byte.is_ascii_whitespace())
-            .unwrap_or(value.len());
-    }
-
-    let mut escaped = false;
-    for (index, byte) in value.bytes().enumerate().skip(1) {
-        if escaped {
-            escaped = false;
-        } else if byte == b'\\' {
-            escaped = true;
-        } else if byte == b'"' {
-            return index + 1;
-        }
-    }
-    value.len()
 }
 
 #[cfg(test)]

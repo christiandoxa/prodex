@@ -1,8 +1,5 @@
 pub mod diagnosis;
 mod log_fields;
-#[cfg(test)]
-#[path = "../tests/src/marker_guard.rs"]
-mod marker_guard;
 mod markers;
 pub mod parsing;
 pub mod render;

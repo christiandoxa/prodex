@@ -5,9 +5,13 @@ use std::collections::BTreeMap;
 #[cfg(feature = "runtime-log-mojo")]
 use crate::markers::runtime_doctor_marker_is_known;
 #[cfg(feature = "runtime-log-mojo")]
-use runtime_proxy_crate::runtime_proxy_redact_log_field_value;
+use runtime_proxy_crate::{
+    runtime_proxy_diagnostic_log_event, runtime_proxy_diagnostic_log_fields,
+    runtime_proxy_redact_log_field_value, runtime_proxy_redact_log_text,
+};
+
 #[cfg(feature = "runtime-log-mojo")]
-use runtime_proxy_crate::runtime_proxy_redact_log_text;
+const MAX_LOG_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 
 pub(crate) struct RuntimeDoctorParsedLogLine<'a> {
     line: &'a str,
@@ -82,33 +86,28 @@ impl<'a> RuntimeDoctorParsedLogLine<'a> {
         }
 
         let message = self.message();
-        prodex_mojo_core::rich::runtime_doctor_parse_message_offsets(&message)
-            .expect("Mojo runtime-doctor message parser returned invalid output")
-            .marker
-            .map(|(start, end)| message[start..end].to_string())
+        if message.len() > MAX_LOG_MESSAGE_BYTES {
+            return None;
+        }
+        runtime_proxy_diagnostic_log_event(&message)
+            .filter(|event| runtime_doctor_marker_is_known(event))
+            .or_else(|| {
+                message
+                    .split(|character: char| {
+                        !(character.is_ascii_alphanumeric() || character == '_')
+                    })
+                    .find(|token| runtime_doctor_marker_is_known(token))
+            })
+            .map(str::to_owned)
     }
 }
 
 #[cfg(feature = "runtime-log-mojo")]
 pub(super) fn runtime_doctor_parse_message_fields(message: &str) -> BTreeMap<String, String> {
-    let plan = prodex_mojo_core::rich::runtime_doctor_parse_message_offsets(message)
-        .expect("Mojo runtime-doctor message parser returned invalid output");
-    plan.fields
-        .into_iter()
-        .filter_map(|field| {
-            let key = &message[field.key_start..field.key_end];
-            let raw_value = &message[field.value_start..field.value_end];
-            (!key.is_empty() && !raw_value.is_empty()).then(|| {
-                (
-                    key.to_string(),
-                    runtime_proxy_redact_log_field_value(
-                        key,
-                        &runtime_doctor_parse_log_field_value(raw_value),
-                    ),
-                )
-            })
-        })
-        .collect()
+    if message.len() > MAX_LOG_MESSAGE_BYTES {
+        return BTreeMap::new();
+    }
+    runtime_proxy_diagnostic_log_fields(message)
 }
 
 #[cfg(feature = "runtime-log-mojo")]
@@ -130,16 +129,6 @@ fn runtime_doctor_json_fields_map(
             ))
         })
         .collect()
-}
-
-#[cfg(feature = "runtime-log-mojo")]
-fn runtime_doctor_parse_log_field_value(raw_value: &str) -> String {
-    if raw_value.starts_with('"') {
-        serde_json::from_str::<String>(raw_value)
-            .unwrap_or_else(|_| raw_value.trim_matches('"').to_string())
-    } else {
-        raw_value.trim_matches('"').to_string()
-    }
 }
 
 #[cfg(feature = "runtime-log-mojo")]
@@ -189,27 +178,6 @@ pub(super) fn runtime_doctor_truncate_text<'a>(
         return Cow::Borrowed(text);
     }
     Cow::Owned(format!("{}{suffix}", &text[..prefix_end]))
-}
-
-#[cfg(all(test, feature = "runtime-log-mojo"))]
-mod expected_message_parser_output {
-    use super::*;
-
-    #[test]
-    fn message_parser_matches_fixed_cases() {
-        let fields = runtime_doctor_parse_message_fields(
-            r#"selection_pick profile="alpha beta" note="say \"yes\"" count=42"#,
-        );
-
-        assert_eq!(
-            fields,
-            BTreeMap::from([
-                ("count".to_string(), "42".to_string()),
-                ("note".to_string(), "say \"yes\"".to_string()),
-                ("profile".to_string(), "alpha beta".to_string()),
-            ])
-        );
-    }
 }
 
 #[cfg(all(test, feature = "runtime-log-mojo"))]
