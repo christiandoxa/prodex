@@ -298,7 +298,7 @@ fn quota_capacity_adapter_batches_past_256_rows() {
 }
 
 #[test]
-fn compiled_quota_capacity_choice_reaches_live_window_pair_and_ready_callers() {
+fn quota_windows_prefer_the_first_routing_eligible_pair_and_fall_back_to_main() {
     let no_windows = usage(None, vec![]);
     assert!(openai_quota_runtime_window_pair(&no_windows).is_none());
     assert!(!openai_quota_has_ready_limit(&no_windows));

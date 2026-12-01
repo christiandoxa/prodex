@@ -8,8 +8,6 @@ mod self_checks;
 pub use self_checks::self_test;
 mod capacity;
 pub use capacity::quota_capacity_batch;
-mod capacity_choice;
-pub use capacity_choice::{QuotaCapacityChoice, QuotaCapacityChoiceInput, quota_capacity_choice};
 mod reset_credits;
 pub use reset_credits::{
     QuotaResetCreditExpiry, QuotaResetCreditInput, quota_reset_credit_expiry,
