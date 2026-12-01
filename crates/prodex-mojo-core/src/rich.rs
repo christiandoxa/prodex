@@ -5,15 +5,6 @@
 //! and only validated offset-based records cross back. No Mojo or Rust heap
 //! object is shared across this boundary.
 
-#[path = "rich/runtime_doctor_route_health.rs"]
-mod runtime_doctor_route_health;
-pub use runtime_doctor_route_health::{
-    RUNTIME_DOCTOR_ROUTE_HEALTH_GROUPS_MAX_ROWS, RUNTIME_DOCTOR_ROUTE_MARKER_I64,
-    RUNTIME_DOCTOR_ROUTE_MARKER_U32, RuntimeDoctorRouteHealthGroup, RuntimeDoctorRouteReasonEvent,
-    runtime_doctor_route_health_groups, runtime_doctor_route_latest_reason,
-    runtime_doctor_route_marker_matches, runtime_doctor_route_marker_number,
-};
-
 use crate::{MojoError, MojoIssue};
 
 mod provider_sse_data;
