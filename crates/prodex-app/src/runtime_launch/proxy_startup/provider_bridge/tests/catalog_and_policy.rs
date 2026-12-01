@@ -162,20 +162,22 @@ fn dynamic_models_endpoint_fails_explicitly_at_the_catalog_hard_limit() {
 
 #[test]
 fn provider_models_response_policy_preserves_method_and_missing_model_status() {
-    assert!(
-        runtime_provider_models_buffered_response(
-            RuntimeProviderBridgeKind::Copilot,
-            None,
-            "POST",
-            "/v1/models",
-        )
-        .is_none()
-    );
+    for method in ["POST", " GET", "GET ", ""] {
+        assert!(
+            runtime_provider_models_buffered_response(
+                RuntimeProviderBridgeKind::Copilot,
+                None,
+                method,
+                "/v1/models",
+            )
+            .is_none()
+        );
+    }
 
     let missing = runtime_provider_models_buffered_response(
         RuntimeProviderBridgeKind::Copilot,
         None,
-        "GET",
+        "gEt",
         "/v1/models/no-such-model",
     )
     .expect("model lookup should return an explicit not-found response");

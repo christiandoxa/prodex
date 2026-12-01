@@ -1,3 +1,4 @@
+use crate::websocket_message::runtime_responses_websocket_terminal_event_kind;
 use crate::{
     RuntimeInspectedWebsocketTextFrame, RuntimeWebsocketRetryInspectionKind,
     runtime_committed_previous_response_not_found, runtime_response_event_is_generation_start,
@@ -203,10 +204,9 @@ pub fn websocket_response_frame_plan(
     plan.commit = !input.committed;
     plan.forward = true;
     plan.terminal = input.terminal_hint
-        || matches!(
-            input.event_type,
-            Some("response.completed" | "response.failed" | "response.incomplete")
-        );
+        || input
+            .event_type
+            .is_some_and(runtime_responses_websocket_terminal_event_kind);
     plan.reset_upstream_socket = plan.terminal
         && runtime_websocket_terminal_should_reset(input.event_type, input.realtime_websocket);
     plan.record_response_ids = runtime_response_ids_should_record(input.precommit_hold);

@@ -36,10 +36,8 @@ const _: () = assert!(std::mem::size_of::<usize>() == std::mem::size_of::<u64>()
 
 mod routing;
 pub use routing::{
-    RuntimeProviderModelsResponsePlan, RuntimeProviderRoutePlan, RuntimeProxyPathPlan,
-    WebsocketEventKind, runtime_provider_models_response_plan, runtime_provider_route_plan,
+    RuntimeProviderRoutePlan, RuntimeProxyPathPlan, runtime_provider_route_plan,
     runtime_proxy_escape_dot_segments, runtime_proxy_mount_path, runtime_proxy_path_plan,
-    websocket_event_kind,
 };
 #[path = "rich/log_parser.rs"]
 mod log_parser;
@@ -515,8 +513,6 @@ unsafe extern "C" {
         hash_capacity: i64,
         result: u64,
     ) -> i64;
-    fn prodex_runtime_websocket_event_kind_v1(abi_version: i64, kind: u64, output: *mut i64)
-    -> i64;
     fn prodex_runtime_proxy_path_plan_v2(
         abi_version: i64,
         path_address: u64,
@@ -546,14 +542,6 @@ unsafe extern "C" {
         path_address: u64,
         path_length: i64,
         output: *mut i64,
-    ) -> i64;
-    fn prodex_runtime_provider_models_response_plan_v1(
-        abi_version: i64,
-        method_address: u64,
-        route_kind: i64,
-        catalog_state: i64,
-        model_present: i64,
-        output_address: u64,
     ) -> i64;
     fn prodex_provider_error_classify_v1(
         status: i64,

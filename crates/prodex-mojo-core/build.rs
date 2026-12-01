@@ -447,7 +447,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/deepseek_function_tools.mojo");
         sources.push("../../mojo/prodex_core/deepseek_request_diagnostics.mojo");
         sources.push("../../mojo/prodex_core/rich_context_v2.mojo");
-        sources.push("../../mojo/prodex_core/rich_route.mojo");
         sources.push("../../mojo/prodex_core/rich_fallback.mojo");
         sources.push("../../mojo/prodex_core/provider_error.mojo");
         sources.push("../../mojo/prodex_core/rich_plan.mojo");

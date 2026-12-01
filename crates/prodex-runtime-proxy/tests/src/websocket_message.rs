@@ -651,6 +651,8 @@ fn websocket_event_kind_helpers_match_expected_values() {
         ("response.incomplete", false, false, true),
         ("", false, false, false),
         ("response.unknown", false, false, false),
+        ("Keepalive", false, false, false),
+        ("response.completed ", false, false, false),
         ("réponse.created", false, false, false),
         ("回應.completed", false, false, false),
         ("🚀", false, false, false),
@@ -658,8 +660,6 @@ fn websocket_event_kind_helpers_match_expected_values() {
 
     for (kind, precommit_hold, realtime_terminal, responses_terminal) in cases {
         let expected = (precommit_hold, realtime_terminal, responses_terminal);
-        let mojo = prodex_mojo_core::rich::websocket_event_kind(kind)
-            .expect("Mojo websocket event classification");
         assert_eq!(
             (
                 runtime_proxy_precommit_hold_event_kind(kind),
@@ -669,33 +669,14 @@ fn websocket_event_kind_helpers_match_expected_values() {
             expected,
             "runtime event helpers for {kind}"
         );
-        assert_eq!(
-            (
-                mojo.precommit_hold,
-                mojo.realtime_terminal,
-                mojo.responses_terminal,
-            ),
-            expected,
-            "Mojo adapter for {kind}"
-        );
     }
 
     let over_limit_kind = "x".repeat(4_097);
-    let mojo = prodex_mojo_core::rich::websocket_event_kind(&over_limit_kind)
-        .expect("Mojo websocket event classification");
     assert_eq!(
         (
             runtime_proxy_precommit_hold_event_kind(&over_limit_kind),
             runtime_realtime_websocket_terminal_event_kind(&over_limit_kind),
             runtime_responses_websocket_terminal_event_kind(&over_limit_kind),
-        ),
-        (false, false, false)
-    );
-    assert_eq!(
-        (
-            mojo.precommit_hold,
-            mojo.realtime_terminal,
-            mojo.responses_terminal,
         ),
         (false, false, false)
     );

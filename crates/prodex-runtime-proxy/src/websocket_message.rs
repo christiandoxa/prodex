@@ -315,21 +315,43 @@ fn runtime_websocket_terminal_frame_plan(
     })
 }
 
+/// Events that can arrive before model output commits the response.
 pub fn runtime_proxy_precommit_hold_event_kind(kind: &str) -> bool {
-    runtime_websocket_event_kind_mojo(kind).precommit_hold
+    matches!(
+        kind,
+        "keepalive"
+            | "codex.rate_limits"
+            | "codex.response.metadata"
+            | "response.metadata"
+            | "response.created"
+            | "response.in_progress"
+            | "response.queued"
+            | "response.output_item.added"
+            | "response.content_part.added"
+            | "response.reasoning_summary_part.added"
+    )
 }
 
 pub fn runtime_realtime_websocket_terminal_event_kind(kind: &str) -> bool {
-    runtime_websocket_event_kind_mojo(kind).realtime_terminal
+    matches!(
+        kind,
+        "session.started"
+            | "session.updated"
+            | "conversation.item.added"
+            | "conversation.item.done"
+            | "delegation.created"
+            | "response.cancelled"
+            | "response.done"
+            | "turn.done"
+            | "error"
+    )
 }
 
-fn runtime_responses_websocket_terminal_event_kind(kind: &str) -> bool {
-    runtime_websocket_event_kind_mojo(kind).responses_terminal
-}
-
-fn runtime_websocket_event_kind_mojo(kind: &str) -> prodex_mojo_core::rich::WebsocketEventKind {
-    prodex_mojo_core::rich::websocket_event_kind(kind)
-        .expect("Mojo websocket event classification returned an invalid result")
+pub(crate) fn runtime_responses_websocket_terminal_event_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "response.completed" | "response.failed" | "response.incomplete"
+    )
 }
 
 #[cfg(test)]
