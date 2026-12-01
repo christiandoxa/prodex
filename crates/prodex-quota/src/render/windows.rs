@@ -394,23 +394,54 @@ pub fn format_openai_quota_status(usage: &UsageResponse) -> String {
 }
 
 pub fn format_blocked_quota_status(blocked: &[BlockedLimit]) -> String {
+    #[derive(PartialEq, Eq, PartialOrd, Ord)]
+    enum Status {
+        Unavailable,
+        Blocked,
+        Weekly,
+        FiveHour,
+    }
+
     let kind = blocked
         .iter()
         .map(|limit| {
-            prodex_mojo_core::quota::blocked_limit_kind(&limit.message)
-                .expect("Mojo blocked quota status classification failed")
+            if !contains_ascii_case_insensitive(&limit.message, "exhausted") {
+                Status::Unavailable
+            } else if contains_ascii_case_insensitive(&limit.message, "5h") {
+                Status::FiveHour
+            } else if contains_ascii_case_insensitive(&limit.message, "weekly") {
+                Status::Weekly
+            } else {
+                Status::Blocked
+            }
         })
         .max()
-        .unwrap_or(prodex_mojo_core::quota::QUOTA_BLOCKED_KIND_NONE);
-    prodex_mojo_core::quota::quota_blocked_status_label(kind)
-        .expect("Mojo blocked quota status label returned invalid output")
-        .to_string()
+        .unwrap_or(Status::Unavailable);
+    match kind {
+        Status::Unavailable => "Unavailable",
+        Status::Blocked => "Blocked",
+        Status::Weekly => "Blocked weekly",
+        Status::FiveHour => "Blocked 5h",
+    }
+    .to_owned()
+}
+
+fn contains_ascii_case_insensitive(value: &str, needle: &str) -> bool {
+    value
+        .as_bytes()
+        .windows(needle.len())
+        .any(|part| part.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
+pub fn quota_error_auth_failure(error: &str, include_token_invalidated: bool) -> bool {
+    error.contains("401")
+        || contains_ascii_case_insensitive(error, "unauthorized")
+        || (include_token_invalidated
+            && contains_ascii_case_insensitive(error, "token invalidated"))
 }
 
 pub fn format_quota_error_status(error: &str) -> String {
-    let unauthorized = prodex_mojo_core::quota::quota_error_auth_failure(error, false)
-        .expect("Mojo quota error authentication classification failed");
-    if unauthorized {
+    if quota_error_auth_failure(error, false) {
         "Blocked unauthorized".to_string()
     } else {
         format!("Error {}", quota_error_summary(error))
@@ -418,9 +449,7 @@ pub fn format_quota_error_status(error: &str) -> String {
 }
 
 pub fn format_quota_error_detail(error: &str) -> String {
-    let unauthorized = prodex_mojo_core::quota::quota_error_auth_failure(error, false)
-        .expect("Mojo quota error authentication classification failed");
-    let summary = if unauthorized {
+    let summary = if quota_error_auth_failure(error, false) {
         "unauthorized".to_string()
     } else {
         quota_error_summary(error)
@@ -434,9 +463,36 @@ fn quota_error_summary(error: &str) -> String {
         return "unknown".to_string();
     }
 
-    let kind = prodex_mojo_core::quota::quota_error_summary_kind(&first_line)
-        .expect("Mojo quota error summary classification failed");
-    prodex_mojo_core::quota::quota_error_summary_label(kind)
-        .expect("Mojo quota error summary label returned invalid output")
-        .unwrap_or(first_line)
+    let categories: &[(&str, &[&str])] = &[
+        ("unavailable", &["unavailable"]),
+        ("config", &["missing", "not configured", "config"]),
+        ("server", &["500", "502", "503", "504", "server"]),
+        ("timeout", &["timeout", "timed out"]),
+        ("network", &["dns", "tls", "certificate", "network"]),
+        ("proxy", &["proxy"]),
+        ("connection", &["refused", "connect"]),
+        (
+            "invalid auth",
+            &[
+                "invalid auth",
+                "invalid token",
+                "bad credentials",
+                "credential",
+            ],
+        ),
+        ("rate limit", &["429", "rate limit"]),
+        ("parse", &["parse", "deserialize", "decode", "invalid json"]),
+        ("empty", &["empty"]),
+        ("cancelled", &["cancel"]),
+        ("forbidden", &["403", "forbidden"]),
+        ("not found", &["404", "not found"]),
+    ];
+    categories
+        .iter()
+        .find(|(_, markers)| {
+            markers
+                .iter()
+                .any(|marker| contains_ascii_case_insensitive(&first_line, marker))
+        })
+        .map_or(first_line, |(label, _)| (*label).to_owned())
 }

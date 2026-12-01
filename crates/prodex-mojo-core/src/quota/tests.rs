@@ -6,7 +6,6 @@ fn quota_model_policy_kernel_preserves_expected_contracts() {
     const { assert!(crate::MOJO_REQUIRED) };
     assert_eq!(plan_capacity_pressure_scale_bps(" Pro-20x "), Ok(2_000));
     assert_eq!(scale_quota_pressure_for_plan(-10, 5_000), Ok(-5));
-    assert_eq!(quota_report_sort_next(5), Ok(0));
     assert_eq!(
         quota_report_compare(0, true, false, 1, 0, 0, 0, "", "", "", "", "", "", "", "",).unwrap(),
         -1
@@ -39,18 +38,6 @@ fn quota_model_policy_kernel_preserves_expected_contracts() {
         .unwrap(),
         0
     );
-    assert_eq!(quota_report_sort_label(0), Ok("current"));
-    assert_eq!(quota_report_sort_label(5), Ok("plan"));
-    assert_eq!(
-        quota_blocked_status_label(QUOTA_BLOCKED_KIND_NONE),
-        Ok("Unavailable")
-    );
-    assert_eq!(
-        quota_blocked_status_label(QUOTA_BLOCKED_KIND_FIVE_HOUR),
-        Ok("Blocked 5h")
-    );
-    assert_eq!(quota_usage_auth_sync_source_label(0), Ok("reloaded"));
-    assert_eq!(quota_usage_auth_sync_source_label(1), Ok("refreshed"));
     assert_eq!(quota_copilot_feature_key(0), Ok("chat"));
     assert_eq!(quota_copilot_feature_key(1), Ok("completions"));
     assert_eq!(

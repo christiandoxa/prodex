@@ -7,10 +7,10 @@ fn real_mojo_quota_smoke_calls_exported_c_abi() {
 }
 
 #[test]
-fn quota_panel_first_line_normalization_is_mojo_owned() {
+fn quota_panel_uses_the_first_nonempty_trimmed_line() {
     assert_eq!(
-        prodex_mojo_core::quota::quota_panel_first_line("\n  first line  \r\nsecond"),
-        Ok("first line".to_string())
+        first_line_of_error("\n\u{3000}first line\u{85}\r\nsecond"),
+        "first line"
     );
     assert_eq!(first_line_of_error("\n\t\n"), "-");
 }
@@ -169,70 +169,44 @@ fn quota_capacity_keeps_unknown_reserve_non_routable() {
     assert!(!openai_quota_has_ready_limit(&usage));
 }
 #[test]
-fn quota_error_summary_kind_matches_expected_precedence() {
-    use prodex_mojo_core::quota::*;
+fn quota_error_summary_preserves_precedence_and_original_unknown_text() {
     for (message, expected) in [
-        ("quota unavailable", QUOTA_ERROR_KIND_UNAVAILABLE),
-        ("missing server config", QUOTA_ERROR_KIND_CONFIG),
-        ("HTTP 503 timeout", QUOTA_ERROR_KIND_SERVER),
-        ("request timed out", QUOTA_ERROR_KIND_TIMEOUT),
-        ("TLS proxy failure", QUOTA_ERROR_KIND_NETWORK),
-        ("proxy handshake", QUOTA_ERROR_KIND_PROXY),
-        ("connection refused", QUOTA_ERROR_KIND_CONNECTION),
-        ("invalid token <redacted>", QUOTA_ERROR_KIND_INVALID_AUTH),
-        ("HTTP 429 rate limit", QUOTA_ERROR_KIND_RATE_LIMIT),
-        ("invalid json decode", QUOTA_ERROR_KIND_PARSE),
-        ("empty response", QUOTA_ERROR_KIND_EMPTY),
-        ("request cancelled", QUOTA_ERROR_KIND_CANCELLED),
-        ("HTTP 403 forbidden", QUOTA_ERROR_KIND_FORBIDDEN),
-        ("HTTP 404 not found", QUOTA_ERROR_KIND_NOT_FOUND),
-        ("opaque provider failure", QUOTA_ERROR_KIND_OTHER),
-        ("", QUOTA_ERROR_KIND_UNKNOWN),
+        ("quota unavailable", "unavailable"),
+        ("missing server config", "config"),
+        ("HTTP 503 timeout", "server"),
+        ("request timed out", "timeout"),
+        ("TLS proxy failure", "network"),
+        ("proxy handshake", "proxy"),
+        ("connection refused", "connection"),
+        ("invalid token <redacted>", "invalid auth"),
+        ("HTTP 429 rate limit", "rate limit"),
+        ("invalid json decode", "parse"),
+        ("empty response", "empty"),
+        ("request cancelled", "cancelled"),
+        ("HTTP 403 forbidden", "forbidden"),
+        ("HTTP 404 not found", "not found"),
+        (
+            "opaque diagnostic: preserve original code",
+            "opaque diagnostic: preserve original code",
+        ),
+        ("", "unknown"),
     ] {
         assert_eq!(
-            prodex_mojo_core::quota::quota_error_summary_kind(message).unwrap(),
-            expected,
-            "message={message:?}"
+            format_quota_error_status(message),
+            format!("Error {expected}")
         );
-    }
-}
-
-#[test]
-fn quota_error_summary_label_is_mojo_owned_and_preserves_unknown_upstream_text() {
-    use prodex_mojo_core::quota::*;
-    for (kind, expected) in [
-        (QUOTA_ERROR_KIND_UNKNOWN, Some("unknown")),
-        (QUOTA_ERROR_KIND_UNAVAILABLE, Some("unavailable")),
-        (QUOTA_ERROR_KIND_CONFIG, Some("config")),
-        (QUOTA_ERROR_KIND_SERVER, Some("server")),
-        (QUOTA_ERROR_KIND_TIMEOUT, Some("timeout")),
-        (QUOTA_ERROR_KIND_NETWORK, Some("network")),
-        (QUOTA_ERROR_KIND_PROXY, Some("proxy")),
-        (QUOTA_ERROR_KIND_CONNECTION, Some("connection")),
-        (QUOTA_ERROR_KIND_INVALID_AUTH, Some("invalid auth")),
-        (QUOTA_ERROR_KIND_RATE_LIMIT, Some("rate limit")),
-        (QUOTA_ERROR_KIND_PARSE, Some("parse")),
-        (QUOTA_ERROR_KIND_EMPTY, Some("empty")),
-        (QUOTA_ERROR_KIND_CANCELLED, Some("cancelled")),
-        (QUOTA_ERROR_KIND_FORBIDDEN, Some("forbidden")),
-        (QUOTA_ERROR_KIND_NOT_FOUND, Some("not found")),
-        (QUOTA_ERROR_KIND_OTHER, None),
-    ] {
         assert_eq!(
-            quota_error_summary_label(kind).unwrap().as_deref(),
-            expected
+            format_quota_error_detail(&format!("{message}\nignored")),
+            format!(
+                "error: {}",
+                if message.is_empty() {
+                    "ignored"
+                } else {
+                    expected
+                }
+            )
         );
     }
-    assert!(quota_error_summary_label(-1).is_err());
-    assert!(quota_error_summary_label(16).is_err());
-    assert_eq!(
-        format_quota_error_status("opaque diagnostic: preserve original code"),
-        "Error opaque diagnostic: preserve original code"
-    );
-    assert_eq!(
-        format_quota_error_detail("opaque diagnostic: preserve original code\nignored"),
-        "error: opaque diagnostic: preserve original code"
-    );
 }
 
 #[test]
@@ -287,28 +261,34 @@ fn quota_error_auth_failure_classification_preserves_watch_categories() {
         ("", false),
     ] {
         assert_eq!(
-            prodex_mojo_core::quota::quota_error_auth_failure(message, false).unwrap(),
+            quota_error_auth_failure(message, false),
             expected,
             "message={message:?}"
         );
     }
-    assert!(prodex_mojo_core::quota::quota_error_auth_failure("token invalidated", true).unwrap());
+    assert!(quota_error_auth_failure("TOKEN INVALIDATED", true));
 }
 
 #[test]
-fn blocked_limit_kind_matches_expected_status_priority() {
-    use prodex_mojo_core::quota::*;
-    for (message, expected) in [
-        ("5h exhausted until tomorrow", QUOTA_BLOCKED_KIND_FIVE_HOUR),
-        ("weekly exhausted until Friday", QUOTA_BLOCKED_KIND_WEEKLY),
-        ("custom exhausted bucket", QUOTA_BLOCKED_KIND_EXHAUSTED),
-        ("5h quota unknown", QUOTA_BLOCKED_KIND_NONE),
-        ("", QUOTA_BLOCKED_KIND_NONE),
+fn blocked_limit_status_prioritizes_the_most_urgent_exhausted_window() {
+    let blocked = |message: &str| BlockedLimit {
+        message: message.to_owned(),
+    };
+    for (messages, expected) in [
+        (&["5h quota unknown"][..], "Unavailable"),
+        (&["5h quota unknown", "custom exhausted bucket"], "Blocked"),
+        (
+            &["custom exhausted bucket", "WEEKLY Exhausted until Friday"],
+            "Blocked weekly",
+        ),
+        (
+            &["weekly exhausted", "5H EXHAUSTED until tomorrow"],
+            "Blocked 5h",
+        ),
+        (&["weekly and 5h exhausted"], "Blocked 5h"),
+        (&[], "Unavailable"),
     ] {
-        assert_eq!(
-            prodex_mojo_core::quota::blocked_limit_kind(message).unwrap(),
-            expected,
-            "message={message:?}"
-        );
+        let limits: Vec<_> = messages.iter().map(|message| blocked(message)).collect();
+        assert_eq!(format_blocked_quota_status(&limits), expected);
     }
 }

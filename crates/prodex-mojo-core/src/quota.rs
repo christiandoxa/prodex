@@ -1,8 +1,3 @@
-mod labels;
-use labels::load_quota_display_label;
-pub use labels::{
-    quota_auth_summary_label, quota_blocked_status_label, quota_usage_auth_sync_source_label,
-};
 mod gemini_numeric;
 pub use gemini_numeric::{
     GeminiBucketTextInput, gemini_bucket_numeric_batch, gemini_bucket_text_numeric_batch,
@@ -12,8 +7,6 @@ pub use auth_policy::{
     quota_auth_filter_matches, quota_auth_filter_parse, quota_auth_needs_proactive_refresh,
     quota_auth_summary_kind, quota_usage_auth_kind,
 };
-mod panel_text;
-pub use panel_text::quota_panel_first_line;
 mod model_capacity;
 pub use model_capacity::{
     OpenAiModelCapacityInput, OpenAiModelCapacityObservation, OpenAiModelCapacityObservedInput,
@@ -41,14 +34,12 @@ mod window_duration;
 pub use window_duration::quota_window_duration_seconds;
 mod report_sort;
 mod retry_time;
-pub use retry_time::{QuotaRetryTimeCandidate, quota_retry_time_candidate};
-mod error_label;
-pub use error_label::{quota_error_summary_kind, quota_error_summary_label};
 pub use report_sort::{
     QuotaReportPagePlan, QuotaReportSortBatchInput, QuotaReportSortProjection,
-    quota_report_compare, quota_report_page_plan, quota_report_sort_batch, quota_report_sort_label,
-    quota_report_sort_next, quota_report_sort_projection,
+    quota_report_compare, quota_report_page_plan, quota_report_sort_batch,
+    quota_report_sort_projection,
 };
+pub use retry_time::{QuotaRetryTimeCandidate, quota_retry_time_candidate};
 mod usage_response;
 pub use usage_response::{
     QuotaIndexedRateLimitInput, QuotaIndexedRateLimitPlan, QuotaUsageAdmissionAliases,
@@ -94,28 +85,6 @@ pub const QUOTA_REPORT_PROJECTION_COPILOT: i64 = 1;
 pub const QUOTA_REPORT_PROJECTION_GEMINI: i64 = 2;
 pub const QUOTA_REPORT_PROJECTION_EXTERNAL: i64 = 3;
 pub const QUOTA_REPORT_PROJECTION_ERROR: i64 = 4;
-
-pub const QUOTA_ERROR_KIND_UNKNOWN: i64 = 0;
-pub const QUOTA_ERROR_KIND_UNAVAILABLE: i64 = 1;
-pub const QUOTA_ERROR_KIND_CONFIG: i64 = 2;
-pub const QUOTA_ERROR_KIND_SERVER: i64 = 3;
-pub const QUOTA_ERROR_KIND_TIMEOUT: i64 = 4;
-pub const QUOTA_ERROR_KIND_NETWORK: i64 = 5;
-pub const QUOTA_ERROR_KIND_PROXY: i64 = 6;
-pub const QUOTA_ERROR_KIND_CONNECTION: i64 = 7;
-pub const QUOTA_ERROR_KIND_INVALID_AUTH: i64 = 8;
-pub const QUOTA_ERROR_KIND_RATE_LIMIT: i64 = 9;
-pub const QUOTA_ERROR_KIND_PARSE: i64 = 10;
-pub const QUOTA_ERROR_KIND_EMPTY: i64 = 11;
-pub const QUOTA_ERROR_KIND_CANCELLED: i64 = 12;
-pub const QUOTA_ERROR_KIND_FORBIDDEN: i64 = 13;
-pub const QUOTA_ERROR_KIND_NOT_FOUND: i64 = 14;
-pub const QUOTA_ERROR_KIND_OTHER: i64 = 15;
-
-pub const QUOTA_BLOCKED_KIND_NONE: i64 = 0;
-pub const QUOTA_BLOCKED_KIND_EXHAUSTED: i64 = 1;
-pub const QUOTA_BLOCKED_KIND_WEEKLY: i64 = 2;
-pub const QUOTA_BLOCKED_KIND_FIVE_HOUR: i64 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MainQuotaAggregationInput {
@@ -254,13 +223,6 @@ unsafe extern "C" {
         metered_feature_address: u64,
         metered_feature_length: i64,
     ) -> i64;
-    fn prodex_quota_blocked_limit_kind(address: u64, length: i64) -> i64;
-    fn prodex_quota_error_auth_failure_v1(
-        address: u64,
-        length: i64,
-        include_token_invalidated: i64,
-    ) -> i64;
-
 }
 
 fn quota_text_address(value: Option<&str>) -> (u64, i64) {
@@ -326,36 +288,6 @@ pub fn luna_reserve_identifier(
         )
     };
     match result {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
-}
-
-pub fn blocked_limit_kind(value: &str) -> Result<i64, crate::MojoError> {
-    let (address, length) = quota_text_address(Some(value));
-    if length == i64::MAX {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    let kind = unsafe { prodex_quota_blocked_limit_kind(address, length) };
-    if (QUOTA_BLOCKED_KIND_NONE..=QUOTA_BLOCKED_KIND_FIVE_HOUR).contains(&kind) {
-        Ok(kind)
-    } else {
-        Err(crate::MojoError::InvalidOutput)
-    }
-}
-
-pub fn quota_error_auth_failure(
-    value: &str,
-    include_token_invalidated: bool,
-) -> Result<bool, crate::MojoError> {
-    let (address, length) = quota_text_address(Some(value));
-    if length == i64::MAX {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    match unsafe {
-        prodex_quota_error_auth_failure_v1(address, length, i64::from(include_token_invalidated))
-    } {
         0 => Ok(false),
         1 => Ok(true),
         _ => Err(crate::MojoError::InvalidOutput),
@@ -458,12 +390,6 @@ pub fn pressure_band(five_hour_status: i64, weekly_status: i64) -> i64 {
 }
 
 const QUOTA_MODEL_POLICY_ABI_VERSION: i64 = 1;
-const QUOTA_DISPLAY_LABEL_MAX_BYTES: usize = 64;
-const QUOTA_DISPLAY_LABEL_SORT: i64 = 0;
-const QUOTA_DISPLAY_LABEL_BLOCKED_STATUS: i64 = 1;
-const QUOTA_DISPLAY_LABEL_AUTH_SYNC_SOURCE: i64 = 2;
-const QUOTA_DISPLAY_LABEL_AUTH_SUMMARY: i64 = 3;
-const QUOTA_DISPLAY_LABEL_ERROR_SUMMARY: i64 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QuotaAuthFilterPlan {
@@ -529,14 +455,6 @@ unsafe extern "C" {
         auth_address: u64,
         auth_length: i64,
         quota_compatible: i64,
-    ) -> i64;
-    fn prodex_quota_display_label_v1(
-        abi_version: i64,
-        label_kind: i64,
-        value: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
     ) -> i64;
     fn prodex_quota_copilot_feature_key_v1(
         abi_version: i64,

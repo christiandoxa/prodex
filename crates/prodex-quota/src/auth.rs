@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail};
+use prodex_mojo_core::quota::QuotaAuthSummaryKind;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
@@ -14,15 +15,11 @@ pub fn auth_summary_from_auth_text_result<E>(
     match result {
         Ok(Some(content)) => auth_summary_from_auth_text(&Zeroizing::new(content)),
         Ok(None) => AuthSummary {
-            label: prodex_mojo_core::quota::quota_auth_summary_label(5)
-                .expect("Mojo quota auth-summary label returned invalid output")
-                .to_string(),
+            label: "no-auth".to_owned(),
             quota_compatible: false,
         },
         Err(_) => AuthSummary {
-            label: prodex_mojo_core::quota::quota_auth_summary_label(4)
-                .expect("Mojo quota auth-summary label returned invalid output")
-                .to_string(),
+            label: "unreadable-auth".to_owned(),
             quota_compatible: false,
         },
     }
@@ -33,9 +30,7 @@ pub fn auth_summary_from_auth_text(content: &str) -> AuthSummary {
         Ok(auth) => auth,
         Err(_) => {
             return AuthSummary {
-                label: prodex_mojo_core::quota::quota_auth_summary_label(6)
-                    .expect("Mojo quota auth-summary label returned invalid output")
-                    .to_string(),
+                label: "invalid-auth".to_owned(),
                 quota_compatible: false,
             };
         }
@@ -66,32 +61,14 @@ pub fn auth_summary_from_stored_auth(stored_auth: &StoredAuth) -> AuthSummary {
     )
     .expect("Mojo quota auth-summary policy returned invalid output");
     let label = match kind {
-        prodex_mojo_core::quota::QuotaAuthSummaryKind::Other => {
-            stored_auth.auth_mode.clone().unwrap_or_else(|| {
-                prodex_mojo_core::quota::quota_auth_summary_label(3)
-                    .expect("Mojo quota auth-summary label returned invalid output")
-                    .to_string()
-            })
-        }
-        prodex_mojo_core::quota::QuotaAuthSummaryKind::Chatgpt => {
-            prodex_mojo_core::quota::quota_auth_summary_label(0)
-                .expect("Mojo quota auth-summary label returned invalid output")
-                .to_string()
-        }
-        prodex_mojo_core::quota::QuotaAuthSummaryKind::BedrockApiKey => {
-            prodex_mojo_core::quota::quota_auth_summary_label(1)
-                .expect("Mojo quota auth-summary label returned invalid output")
-                .to_string()
-        }
-        prodex_mojo_core::quota::QuotaAuthSummaryKind::ApiKey => {
-            prodex_mojo_core::quota::quota_auth_summary_label(2)
-                .expect("Mojo quota auth-summary label returned invalid output")
-                .to_string()
-        }
+        QuotaAuthSummaryKind::Other => stored_auth.auth_mode.as_deref().unwrap_or("auth-present"),
+        QuotaAuthSummaryKind::Chatgpt => "chatgpt",
+        QuotaAuthSummaryKind::BedrockApiKey => "bedrock-api-key",
+        QuotaAuthSummaryKind::ApiKey => "api-key",
     };
     AuthSummary {
-        label,
-        quota_compatible: kind == prodex_mojo_core::quota::QuotaAuthSummaryKind::Chatgpt,
+        label: label.to_owned(),
+        quota_compatible: kind == QuotaAuthSummaryKind::Chatgpt,
     }
 }
 
@@ -192,8 +169,10 @@ pub fn usage_auth_needs_proactive_refresh_with_policy(
 }
 
 pub fn usage_auth_sync_source_label(source: UsageAuthSyncSource) -> &'static str {
-    prodex_mojo_core::quota::quota_usage_auth_sync_source_label(source as i64)
-        .expect("Mojo quota auth-sync source label returned invalid output")
+    match source {
+        UsageAuthSyncSource::Reloaded => "reloaded",
+        UsageAuthSyncSource::Refreshed => "refreshed",
+    }
 }
 
 pub fn usage_auth_changed(expected_current: Option<&UsageAuth>, candidate: &UsageAuth) -> bool {

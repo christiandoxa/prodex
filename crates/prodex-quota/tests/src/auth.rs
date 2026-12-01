@@ -2,7 +2,7 @@ use super::*;
 use base64::Engine as _;
 
 #[test]
-fn usage_auth_sync_source_labels_use_mojo_policy() {
+fn usage_auth_sync_source_labels_describe_the_operation() {
     assert_eq!(
         usage_auth_sync_source_label(UsageAuthSyncSource::Reloaded),
         "reloaded"

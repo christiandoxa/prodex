@@ -137,22 +137,25 @@ pub enum QuotaReportSort {
 
 impl QuotaReportSort {
     pub fn next(self) -> Self {
-        match prodex_mojo_core::quota::quota_report_sort_next(self as i64)
-            .expect("Mojo quota report sort planner returned invalid output")
-        {
-            0 => Self::Current,
-            1 => Self::Remaining,
-            2 => Self::Profile,
-            3 => Self::Auth,
-            4 => Self::Account,
-            5 => Self::Plan,
-            _ => unreachable!("validated Mojo quota report sort tag"),
+        match self {
+            Self::Current => Self::Remaining,
+            Self::Remaining => Self::Profile,
+            Self::Profile => Self::Auth,
+            Self::Auth => Self::Account,
+            Self::Account => Self::Plan,
+            Self::Plan => Self::Current,
         }
     }
 
     pub fn label(self) -> &'static str {
-        prodex_mojo_core::quota::quota_report_sort_label(self as i64)
-            .expect("Mojo quota report sort label returned invalid output")
+        match self {
+            Self::Current => "current",
+            Self::Remaining => "remaining",
+            Self::Profile => "profile",
+            Self::Auth => "auth",
+            Self::Account => "account",
+            Self::Plan => "plan",
+        }
     }
 }
 

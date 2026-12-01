@@ -259,11 +259,10 @@ fn render_panel_with_width(title: &str, fields: &[(String, String)], total_width
 }
 
 pub fn first_line_of_error(input: &str) -> String {
-    let line = prodex_mojo_core::quota::quota_panel_first_line(input)
-        .expect("Mojo quota panel first-line normalization failed");
-    if line.is_empty() {
-        "-".to_string()
-    } else {
-        line
-    }
+    input
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("-")
+        .to_owned()
 }

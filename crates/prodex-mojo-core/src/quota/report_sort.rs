@@ -1,4 +1,3 @@
-use super::{QUOTA_DISPLAY_LABEL_SORT, load_quota_display_label};
 use super::{QUOTA_MODEL_POLICY_ABI_VERSION, prodex_quota_report_compare_v1};
 
 unsafe extern "C" {
@@ -21,7 +20,6 @@ unsafe extern "C" {
         second_reset: i64,
         output: *mut i64,
     ) -> i64;
-    fn prodex_quota_report_sort_next_v1(abi_version: i64, sort: i64) -> i64;
     fn prodex_quota_report_page_plan_v1(
         abi_version: i64,
         total_profiles: u64,
@@ -214,14 +212,6 @@ pub fn quota_report_compare(
     }
 }
 
-pub fn quota_report_sort_next(sort: i64) -> Result<i64, crate::MojoError> {
-    let value = unsafe { prodex_quota_report_sort_next_v1(QUOTA_MODEL_POLICY_ABI_VERSION, sort) };
-    (0..=5)
-        .contains(&value)
-        .then_some(value)
-        .ok_or(crate::MojoError::InvalidOutput)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuotaReportPagePlan {
     pub start_profile: usize,
@@ -325,27 +315,6 @@ fn quota_report_page_plan_handles_pagination_budget_and_scroll_edges() {
         quota_report_page_plan(4, 2, 3, 0, 1, None),
         Err(crate::MojoError::InvalidInput)
     );
-}
-
-pub fn quota_report_sort_label(sort: i64) -> Result<&'static str, crate::MojoError> {
-    use std::sync::OnceLock;
-
-    static LABELS: OnceLock<Result<Vec<String>, crate::MojoError>> = OnceLock::new();
-    let sort = usize::try_from(sort)
-        .ok()
-        .filter(|sort| *sort < 6)
-        .ok_or(crate::MojoError::InvalidInput)?;
-    match LABELS.get_or_init(|| {
-        (0_i64..6)
-            .map(|value| load_quota_display_label(QUOTA_DISPLAY_LABEL_SORT, value))
-            .collect()
-    }) {
-        Ok(labels) => labels
-            .get(sort)
-            .map(String::as_str)
-            .ok_or(crate::MojoError::InvalidOutput),
-        Err(error) => Err(*error),
-    }
 }
 
 #[cfg(test)]

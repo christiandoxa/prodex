@@ -685,7 +685,7 @@ fn preserve_previous_successful_quota_reports(
                 .result
                 .as_ref()
                 .err()
-                .is_some_and(|error| quota_watch_error_is_auth_failure(error)),
+                .is_some_and(|error| prodex_quota::quota_error_auth_failure(error, true)),
             previous.name == report.name,
             previous.auth.label == report.auth.label,
         )
@@ -694,11 +694,6 @@ fn preserve_previous_successful_quota_reports(
             *report = previous.clone();
         }
     }
-}
-
-fn quota_watch_error_is_auth_failure(error: &str) -> bool {
-    prodex_mojo_core::quota::quota_error_auth_failure(error, true)
-        .expect("Mojo quota-watch error category policy failed")
 }
 
 fn apply_quota_watch_command(
