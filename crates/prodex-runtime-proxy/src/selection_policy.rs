@@ -5,7 +5,6 @@ use crate::{
     RuntimeRouteKind, runtime_previous_response_fresh_fallback_policy,
 };
 
-mod mojo;
 mod websocket_failure;
 
 pub use prodex_runtime_state::RuntimeQuotaWindowStatus as RuntimeSelectionQuotaWindowStatus;
@@ -97,13 +96,7 @@ pub fn runtime_hard_binding_conflict(
             None
         },
     ];
-    if profiles
-        .iter()
-        .flatten()
-        .any(|profile| profile.len() > 4_096)
-    {
-        return Err(prodex_mojo_core::MojoError::InvalidInput);
-    }
+    validate_affinity_profiles(&profiles)?;
     let mut profiles = profiles.into_iter().flatten();
     Ok(profiles.next().is_some_and(|first| {
         first == prodex_runtime_state::RUNTIME_HARD_BINDING_CONFLICT_PROFILE
@@ -122,7 +115,54 @@ pub enum RuntimeNoRotateAffinity {
 pub fn runtime_candidate_no_rotate_affinity(
     affinity: RuntimeCandidateAffinity<'_>,
 ) -> Option<RuntimeNoRotateAffinity> {
-    mojo::candidate_no_rotate_affinity(affinity)
+    runtime_candidate_no_rotate_affinity_checked(affinity)
+        .expect("runtime affinity profile name exceeds 4096 bytes")
+}
+
+pub fn runtime_candidate_no_rotate_affinity_checked(
+    affinity: RuntimeCandidateAffinity<'_>,
+) -> Result<Option<RuntimeNoRotateAffinity>, prodex_mojo_core::MojoError> {
+    validate_candidate_affinity_profiles(affinity)?;
+    let candidate = Some(affinity.candidate_name);
+    let kind = if affinity.strict_affinity_profile == candidate {
+        RuntimeNoRotateAffinity::Strict
+    } else if affinity.turn_state_profile == candidate {
+        RuntimeNoRotateAffinity::TurnState
+    } else if affinity.trusted_previous_response_affinity && affinity.pinned_profile == candidate {
+        RuntimeNoRotateAffinity::TrustedPreviousResponse
+    } else if affinity.route_kind == RuntimeRouteKind::Compact
+        && affinity.session_profile == candidate
+    {
+        RuntimeNoRotateAffinity::CompactSession
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(kind))
+}
+
+fn validate_candidate_affinity_profiles(
+    affinity: RuntimeCandidateAffinity<'_>,
+) -> Result<(), prodex_mojo_core::MojoError> {
+    validate_affinity_profiles(&[
+        Some(affinity.candidate_name),
+        affinity.strict_affinity_profile,
+        affinity.pinned_profile,
+        affinity.turn_state_profile,
+        affinity.session_profile,
+    ])
+}
+
+fn validate_affinity_profiles(
+    profiles: &[Option<&str>],
+) -> Result<(), prodex_mojo_core::MojoError> {
+    if profiles
+        .iter()
+        .flatten()
+        .any(|profile| profile.len() > 4_096)
+    {
+        return Err(prodex_mojo_core::MojoError::InvalidInput);
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -140,7 +180,20 @@ pub struct RuntimeQuotaBlockedAffinityReleaseRequest<'a> {
 pub fn runtime_quota_blocked_affinity_release_policy(
     request: RuntimeQuotaBlockedAffinityReleaseRequest<'_>,
 ) -> RuntimeQuotaBlockedAffinityReleasePolicy {
-    mojo::quota_blocked_affinity_release_policy(request)
+    let affinity = request.affinity;
+    validate_candidate_affinity_profiles(affinity)
+        .expect("runtime affinity profile name exceeds 4096 bytes");
+    let candidate = Some(affinity.candidate_name);
+    if request.fresh_fallback_shape.is_some()
+        || affinity.strict_affinity_profile == candidate
+        || affinity.turn_state_profile == candidate
+        || (affinity.route_kind == RuntimeRouteKind::Compact
+            && affinity.session_profile == candidate)
+    {
+        RuntimeQuotaBlockedAffinityReleasePolicy::KeepAffinity
+    } else {
+        RuntimeQuotaBlockedAffinityReleasePolicy::ReleaseAffinity
+    }
 }
 
 pub fn runtime_quota_blocked_affinity_is_releasable(
@@ -179,11 +232,9 @@ pub fn runtime_websocket_previous_response_reuse_is_nonreplayable(
     previous_response_fresh_fallback_used: bool,
     turn_state_override: Option<&str>,
 ) -> bool {
-    mojo::websocket_previous_response_reuse_is_nonreplayable(
-        previous_response_id.is_some(),
-        previous_response_fresh_fallback_used,
-        turn_state_override.is_some(),
-    )
+    previous_response_id.is_some()
+        && !previous_response_fresh_fallback_used
+        && turn_state_override.is_none()
 }
 
 pub fn runtime_websocket_previous_response_reuse_is_stale_at(
@@ -255,13 +306,11 @@ pub fn runtime_proxy_has_continuation_priority(
     turn_state_profile: Option<&str>,
     session_profile: Option<&str>,
 ) -> bool {
-    mojo::has_continuation_priority(
-        previous_response_id.is_some(),
-        pinned_profile.is_some(),
-        request_turn_state.is_some(),
-        turn_state_profile.is_some(),
-        session_profile.is_some(),
-    )
+    previous_response_id.is_some()
+        || pinned_profile.is_some()
+        || request_turn_state.is_some()
+        || turn_state_profile.is_some()
+        || session_profile.is_some()
 }
 
 pub fn runtime_wait_affinity_owner<'a>(
@@ -271,20 +320,26 @@ pub fn runtime_wait_affinity_owner<'a>(
     session_profile: Option<&'a str>,
     trusted_previous_response_affinity: bool,
 ) -> Option<&'a str> {
-    mojo::wait_affinity_owner(
+    validate_affinity_profiles(&[
         strict_affinity_profile,
         pinned_profile,
         turn_state_profile,
         session_profile,
-        trusted_previous_response_affinity,
-    )
+    ])
+    .expect("runtime affinity profile name exceeds 4096 bytes");
+    strict_affinity_profile
+        .or(turn_state_profile)
+        .or(pinned_profile.filter(|_| trusted_previous_response_affinity))
+        .or(session_profile)
 }
 
 pub fn runtime_noncompact_session_priority_profile<'a>(
     session_profile: Option<&'a str>,
     compact_session_profile: Option<&str>,
 ) -> Option<&'a str> {
-    mojo::noncompact_session_priority_profile(session_profile, compact_session_profile)
+    validate_affinity_profiles(&[session_profile, compact_session_profile])
+        .expect("runtime affinity profile name exceeds 4096 bytes");
+    session_profile.filter(|profile| Some(*profile) != compact_session_profile)
 }
 
 pub fn runtime_proxy_allows_direct_current_profile_fallback(
@@ -296,15 +351,15 @@ pub fn runtime_proxy_allows_direct_current_profile_fallback(
     saw_inflight_saturation: bool,
     saw_upstream_failure: bool,
 ) -> bool {
-    mojo::allows_direct_current_profile_fallback(
-        previous_response_id.is_some(),
-        pinned_profile.is_some(),
-        request_turn_state.is_some(),
-        turn_state_profile.is_some(),
-        session_profile.is_some(),
-        saw_inflight_saturation,
-        saw_upstream_failure,
-    )
+    !saw_inflight_saturation
+        && !saw_upstream_failure
+        && !runtime_proxy_has_continuation_priority(
+            previous_response_id,
+            pinned_profile,
+            request_turn_state,
+            turn_state_profile,
+            session_profile,
+        )
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -170,7 +170,7 @@ fn hard_affinity_detects_no_rotate_sources() {
 }
 
 #[test]
-fn affinity_name_matching_is_mojo_owned_at_the_proxy_boundary() {
+fn affinity_name_matching_preserves_owner_precedence() {
     let mut affinity = RuntimeCandidateAffinity::new(
         RuntimeRouteKind::Responses,
         "owner",
@@ -202,6 +202,34 @@ fn affinity_name_matching_is_mojo_owned_at_the_proxy_boundary() {
 
     affinity.session_profile = Some("owner");
     assert_eq!(runtime_candidate_no_rotate_affinity(affinity), None);
+}
+
+#[test]
+fn candidate_affinity_profile_lengths_are_checked_before_matching() {
+    let maximum = "é".repeat(2_048);
+    let oversized = format!("{maximum}x");
+    for owner in ["", maximum.as_str()] {
+        let affinity = RuntimeCandidateAffinity::new(
+            RuntimeRouteKind::Responses,
+            owner,
+            Some(owner),
+            None,
+            None,
+            None,
+            false,
+        );
+        assert_eq!(
+            runtime_candidate_no_rotate_affinity_checked(affinity),
+            Ok(Some(RuntimeNoRotateAffinity::Strict))
+        );
+        assert_eq!(
+            runtime_candidate_no_rotate_affinity_checked(RuntimeCandidateAffinity {
+                session_profile: Some(&oversized),
+                ..affinity
+            }),
+            Err(prodex_mojo_core::MojoError::InvalidInput)
+        );
+    }
 }
 
 #[test]

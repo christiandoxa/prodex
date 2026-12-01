@@ -93,14 +93,13 @@ pub use quota_decisions::{
     recovery_epoch_pending, recovery_watchdog_budget_ms,
 };
 pub use selection_planning::{
-    AffinitySelectionInput, AffinitySelectionPlan, NoncompactFailureKind, NoncompactFailurePlan,
-    WaitableCandidateInput, WaitableCandidateMode, WebsocketChainReuseReason,
-    WebsocketInvalidPreviousResponseAction, WebsocketInvalidPreviousResponsePlan,
-    affinity_selection_plan, noncompact_failure_plan, waitable_candidate_eligible,
-};
-pub use selection_planning::{
     LastChanceCandidateInput, last_chance_candidate_eligible,
     websocket_invalid_previous_response_recovery_plan,
+};
+pub use selection_planning::{
+    NoncompactFailureKind, NoncompactFailurePlan, WaitableCandidateInput, WaitableCandidateMode,
+    WebsocketChainReuseReason, WebsocketInvalidPreviousResponseAction,
+    WebsocketInvalidPreviousResponsePlan, noncompact_failure_plan, waitable_candidate_eligible,
 };
 pub use smart_context_pressure::smart_context_pressure_snapshot;
 
@@ -268,21 +267,6 @@ pub struct RuntimeCandidatePlan {
     pub fallback_indices: Vec<usize>,
     pub decisions: Vec<RuntimeCandidateDecision>,
 }
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-struct RuntimeStringView {
-    ptr: u64,
-    len: u64,
-}
-
-// This borrowed view intentionally matches the rich ABI v6 string-view layout.
-const _: () = {
-    assert!(std::mem::size_of::<RuntimeStringView>() == 16);
-    assert!(std::mem::align_of::<RuntimeStringView>() == 8);
-    assert!(std::mem::offset_of!(RuntimeStringView, ptr) == 0);
-    assert!(std::mem::offset_of!(RuntimeStringView, len) == 8);
-};
 
 pub fn candidate_skip_reason_kind(skip_reason: i64) -> Result<Option<u8>, crate::MojoError> {
     if !(RUNTIME_CANDIDATE_SKIP_NONE..=RUNTIME_CANDIDATE_SKIP_EXCLUDED).contains(&skip_reason) {

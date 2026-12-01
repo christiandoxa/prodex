@@ -1,6 +1,9 @@
 use anyhow::{Context, Result};
 use chrono::Local;
-use runtime_proxy_crate::runtime_affinity_outcome;
+use runtime_proxy_crate::{
+    RuntimeCandidateAffinity, runtime_affinity_outcome,
+    runtime_candidate_no_rotate_affinity_checked,
+};
 
 use crate::{
     RuntimeContinuationBindingKind, RuntimeContinuationBindingLifecycle,
@@ -11,8 +14,7 @@ use super::{
     RuntimeAffinitySelectionKind, RuntimeQuotaSource, RuntimeQuotaSummary,
     RuntimeResponseCandidateSelection, RuntimeRotationProxyShared, RuntimeRouteKind,
     prune_runtime_profile_selection_backoff, reserve_runtime_profile_route_circuit_half_open_probe,
-    runtime_affinity_selection_plan, runtime_affinity_selection_profile,
-    runtime_has_route_eligible_quota_fallback_for_model,
+    runtime_affinity_selection_profile, runtime_has_route_eligible_quota_fallback_for_model,
     runtime_profile_auth_failure_active_from_map,
     runtime_profile_quota_summary_for_route_with_model, runtime_profile_route_circuit_key,
     runtime_profile_selection_backoff_active, runtime_proxy_current_profile, runtime_proxy_log,
@@ -269,22 +271,17 @@ fn runtime_affinity_is_hard(
     } else {
         false
     };
-    let affinity_plan =
-        runtime_affinity_selection_plan(prodex_mojo_core::runtime::AffinitySelectionInput {
-            route_kind: selection.route_kind as i64,
-            candidate_name: Some(profile_name),
-            strict_affinity_profile: selection.strict_affinity_profile,
-            pinned_profile: selection.pinned_profile,
-            turn_state_profile: selection.turn_state_profile,
-            session_profile: selection.session_profile,
-            trusted_previous_response_affinity,
-            pinned_profile_present: selection.pinned_profile.is_some(),
-            request_turn_state_present: selection.turn_state_profile.is_some(),
-            turn_state_profile_present: selection.turn_state_profile.is_some(),
-            session_profile_present: selection.session_profile.is_some(),
-            ..Default::default()
-        })?;
-    Ok(bound_previous_response_affinity || affinity_plan.no_rotate_affinity != 0)
+    let affinity = runtime_candidate_no_rotate_affinity_checked(RuntimeCandidateAffinity {
+        route_kind: selection.route_kind,
+        candidate_name: profile_name,
+        strict_affinity_profile: selection.strict_affinity_profile,
+        pinned_profile: selection.pinned_profile,
+        turn_state_profile: selection.turn_state_profile,
+        session_profile: selection.session_profile,
+        trusted_previous_response_affinity,
+    })
+    .map_err(|error| anyhow::anyhow!("invalid runtime affinity profile: {error:?}"))?;
+    Ok(bound_previous_response_affinity || affinity.is_some())
 }
 
 fn runtime_soft_affinity_local_rejection(
