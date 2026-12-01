@@ -338,6 +338,9 @@ jobs:
       - name: Check formatting
         run: cargo fmt --check
 
+      - name: Test Rust runtime policy and tuning
+        run: cargo test --locked -q -p prodex-runtime-policy -p prodex-runtime-tuning
+
   linux-app-test-build:
     name: Compile Linux application tests once
     needs: [changes, mojo-runtime-linux-archive]
@@ -2291,11 +2294,9 @@ jobs:
             pids+=("$!")
           }
           run_test provider-core cargo test --locked -q -p prodex-provider-core --features mojo -- --test-threads=1
-          run_test runtime-tuning cargo test --locked -q -p prodex-runtime-tuning -- --test-threads=1
           run_test runtime-json-only cargo test --locked -q -p prodex-mojo-core --no-default-features --features mojo-runtime --test runtime_json_feature -- --test-threads=1
           run_test runtime-launch cargo test --locked -q -p prodex-runtime-launch --features mojo -- --test-threads=1
           run_test context cargo test --locked -q -p prodex-context --features mojo -- --test-threads=1
-          run_test runtime-policy cargo test --locked -q -p prodex-runtime-policy --features mojo -- --test-threads=1
 
           status=0
           for index in "${!pids[@]}"; do
