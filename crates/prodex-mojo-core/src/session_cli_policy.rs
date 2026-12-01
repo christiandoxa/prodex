@@ -5,8 +5,7 @@ use crate::MojoError;
 #[path = "session_cli_policy/output.rs"]
 mod output;
 pub use output::{
-    SessionPromptWriteOutputEventAction, SessionPromptWriteOutputEventInput,
-    exact_user_message_match, output_event_plan,
+    SessionPromptWriteOutputEventAction, SessionPromptWriteOutputEventInput, output_event_plan,
 };
 
 const ABI_VERSION: i64 = 1;
@@ -130,9 +129,7 @@ const PROMPT_WRITE_POLICY_PROCESS_ROLE: i64 = 1;
 const PROMPT_WRITE_POLICY_RESOLUTION: i64 = 2;
 const PROMPT_WRITE_POLICY_OUTPUT_LINE: i64 = 3;
 const PROMPT_WRITE_POLICY_VERIFICATION: i64 = 5;
-const PROMPT_WRITE_POLICY_RECORD_SHAPE: i64 = 6;
 const PROMPT_WRITE_POLICY_ENDPOINT_ARGS: i64 = 7;
-const PROMPT_WRITE_POLICY_USER_VISIBILITY: i64 = 8;
 
 fn valid_status(status: i64) -> Result<(), MojoError> {
     match status {
@@ -382,36 +379,6 @@ pub fn prompt_write_verification_plan(
     }
 }
 
-pub fn prompt_write_record_shape(
-    record_type: u8,
-    payload_present: bool,
-    payload_object: bool,
-    payload_type_string: bool,
-) -> Result<bool, MojoError> {
-    if record_type > 5 {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut output = [-1_i64; 8];
-    valid_status(unsafe {
-        prodex_session_prompt_write_policy_v1(
-            PROMPT_WRITE_POLICY_ABI_VERSION,
-            PROMPT_WRITE_POLICY_RECORD_SHAPE,
-            i64::from(record_type),
-            i64::from(payload_present),
-            i64::from(payload_object),
-            i64::from(payload_type_string),
-            0,
-            0,
-            output.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    match output[0] {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 pub fn prompt_write_endpoint_mode(
     app_server_command: bool,
     inline_listen: bool,
@@ -436,38 +403,6 @@ pub fn prompt_write_endpoint_mode(
         .ok()
         .filter(|mode| *mode <= 2)
         .ok_or(MojoError::InvalidOutput)
-}
-
-pub fn prompt_write_user_message_visible(
-    record_type: u8,
-    payload_user_message: bool,
-    role_user: bool,
-    metadata_present: bool,
-    kinds_nonempty: bool,
-    kinds_all_user_text: bool,
-) -> Result<bool, MojoError> {
-    if record_type > 2 {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut output = [-1_i64; 8];
-    valid_status(unsafe {
-        prodex_session_prompt_write_policy_v1(
-            PROMPT_WRITE_POLICY_ABI_VERSION,
-            PROMPT_WRITE_POLICY_USER_VISIBILITY,
-            i64::from(record_type),
-            i64::from(payload_user_message),
-            i64::from(role_user),
-            i64::from(metadata_present),
-            i64::from(kinds_nonempty),
-            i64::from(kinds_all_user_text),
-            output.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    match output[0] {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 #[cfg(test)]

@@ -217,39 +217,19 @@ fn decoded_session_shape_and_visibility_keep_event_response_and_metadata_distinc
 }
 
 #[test]
-fn decoded_session_abi_rejects_version_operation_topology_utf8_and_bounds() {
-    let nodes = response();
-    let mut input = ffi_nodes(&nodes, "").unwrap();
-    let call = |version, operation, address, count, expected, length| unsafe {
-        prodex_session_prompt_write_json_v1(version, operation, address, count, expected, length)
-    };
-    let address = input.as_ptr() as u64;
-    assert_eq!(call(2, 0, address, 13, 0, 0), -2);
-    for (operation, address, count, expected, length) in [
-        (4, address, 13, 0, 0),
-        (0, 0, 13, 0, 0),
-        (0, address, 0, 0, 0),
-        (0, address, 1_048_577, 0, 0),
-        (2, address, 13, 0, 1),
-        (2, address, 13, 0, -1),
-        (2, address, 13, 0, 67_108_865),
-        (0, address, 13, 1, 1),
-    ] {
-        assert_eq!(call(1, operation, address, count, expected, length), -1);
-    }
-    input[1].next_sibling = 1;
-    assert_eq!(call(1, 0, address, 13, 0, 0), -1);
-    input[1].next_sibling = 2;
-    input[1].key.length = 67_108_864;
-    input[1].text.length = 1;
-    assert_eq!(call(1, 0, address, 13, 0, 0), -1);
-    input[1].key.length = 4;
-    let invalid = [0xff_u8];
-    input[1].text = super::super::StringView {
-        address: invalid.as_ptr() as u64,
-        length: 1,
-    };
-    assert_eq!(call(1, 0, address, 13, 0, 0), -1);
+fn decoded_session_rejects_invalid_topology_and_raw_spans() {
+    let mut nodes = response();
+    nodes[1].next_sibling = Some(1);
+    assert_eq!(
+        session_prompt_write_json_check(&nodes, RecordShape),
+        Err(MojoError::InvalidInput)
+    );
+    nodes[1].next_sibling = Some(2);
+    nodes[1].raw_length = 1;
+    assert_eq!(
+        session_prompt_write_json_check(&nodes, RecordShape),
+        Err(MojoError::InvalidInput)
+    );
     assert_eq!(
         session_prompt_write_json_check(&[], RecordShape),
         Err(MojoError::InvalidInput)

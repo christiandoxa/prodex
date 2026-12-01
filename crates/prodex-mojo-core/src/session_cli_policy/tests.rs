@@ -224,9 +224,6 @@ fn direct_mojo_prompt_write_policy_covers_roles_resolution_and_line_bounds() {
         prompt_write_gap_text(2).unwrap(),
         "output gap: malformed_record; record omitted"
     );
-    assert!(prompt_write_record_shape(1, true, true, true).unwrap());
-    assert!(!prompt_write_record_shape(1, true, true, false).unwrap());
-    assert!(prompt_write_record_shape(5, true, false, false).unwrap());
     assert_eq!(
         prompt_write_endpoint_mode(true, true, false, false).unwrap(),
         1
@@ -239,9 +236,6 @@ fn direct_mojo_prompt_write_policy_covers_roles_resolution_and_line_bounds() {
         prompt_write_endpoint_mode(false, true, false, false).unwrap(),
         0
     );
-    assert!(prompt_write_user_message_visible(1, true, false, false, false, false).unwrap());
-    assert!(prompt_write_user_message_visible(2, true, true, false, false, false).unwrap());
-    assert!(!prompt_write_user_message_visible(2, true, true, true, true, false).unwrap());
     for (action, expected) in [
         (
             SessionPromptWriteQueueAction::QueueFailed,

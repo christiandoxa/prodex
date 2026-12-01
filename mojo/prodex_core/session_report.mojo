@@ -10,10 +10,6 @@ from json_view import (
     deepseek_json_value_end,
 )
 from launch_args_common import launch_rust_space
-from session_prompt_write_json import (
-    session_prompt_record_shape, session_prompt_user_visible,
-    session_prompt_exact_match, session_prompt_json_check,
-)
 from rich_types import ProdexRichStringView
 from rich_text import (
     rich_codepoint,
@@ -805,9 +801,7 @@ comptime SESSION_PROMPT_WRITE_POLICY_RESOLUTION: Int64 = 2
 comptime SESSION_PROMPT_WRITE_POLICY_OUTPUT_LINE: Int64 = 3
 comptime SESSION_PROMPT_WRITE_POLICY_GAP_TEXT: Int64 = 4
 comptime SESSION_PROMPT_WRITE_POLICY_VERIFICATION: Int64 = 5
-comptime SESSION_PROMPT_WRITE_POLICY_RECORD_SHAPE: Int64 = 6
 comptime SESSION_PROMPT_WRITE_POLICY_ENDPOINT_ARGS: Int64 = 7
-comptime SESSION_PROMPT_WRITE_POLICY_USER_VISIBILITY: Int64 = 8
 comptime SESSION_PROMPT_WRITE_ROLE_PLAIN_PRODEX: Int64 = 0
 comptime SESSION_PROMPT_WRITE_ROLE_CODEX_WRITER: Int64 = 1
 comptime SESSION_PROMPT_WRITE_LINE_PROCESS: Int64 = 0
@@ -849,7 +843,8 @@ def prodex_session_prompt_write_policy_v1(
     if (
         abi_version != SESSION_PROMPT_WRITE_POLICY_ABI_VERSION
         or operation < SESSION_PROMPT_WRITE_POLICY_PROCESS_ROLE
-        or operation > SESSION_PROMPT_WRITE_POLICY_USER_VISIBILITY
+        or operation > SESSION_PROMPT_WRITE_POLICY_ENDPOINT_ARGS
+        or operation == 6  # Retired record-shape operation.
         or output_address == 0
     ):
         return SESSION_REPORT_INVALID
@@ -926,19 +921,6 @@ def prodex_session_prompt_write_policy_v1(
         output[unsafe_offset=0] = first
         return SESSION_REPORT_OK
 
-    if operation == SESSION_PROMPT_WRITE_POLICY_RECORD_SHAPE:
-        if (
-            first < 0 or first > 5
-            or not session_prompt_write_valid_bool(second)
-            or not session_prompt_write_valid_bool(third)
-            or not session_prompt_write_valid_bool(fourth)
-        ):
-            return SESSION_REPORT_INVALID
-        output[unsafe_offset=0] = Int64(session_prompt_record_shape(
-            first, second == 1, third == 1, fourth == 1,
-        ))
-        return SESSION_REPORT_OK
-
     if operation == SESSION_PROMPT_WRITE_POLICY_ENDPOINT_ARGS:
         if (
             not session_prompt_write_valid_bool(first)
@@ -955,21 +937,6 @@ def prodex_session_prompt_write_policy_v1(
             output[unsafe_offset=0] = 2
         else:
             output[unsafe_offset=0] = 0
-        return SESSION_REPORT_OK
-
-    if operation == SESSION_PROMPT_WRITE_POLICY_USER_VISIBILITY:
-        if (
-            first < 0 or first > 2
-            or not session_prompt_write_valid_bool(second)
-            or not session_prompt_write_valid_bool(third)
-            or not session_prompt_write_valid_bool(fourth)
-            or not session_prompt_write_valid_bool(fifth)
-            or not session_prompt_write_valid_bool(sixth)
-        ):
-            return SESSION_REPORT_INVALID
-        output[unsafe_offset=0] = Int64(session_prompt_user_visible(
-            first, second == 1, third == 1, fourth == 1, fifth == 1, sixth == 1,
-        ))
         return SESSION_REPORT_OK
 
     if first < SESSION_PROMPT_WRITE_VERIFY_QUEUE_FAILED or first > SESSION_PROMPT_WRITE_VERIFY_ROLLOUT:
@@ -1024,37 +991,6 @@ def prodex_session_prompt_write_output_event_plan_v1(
         output[unsafe_offset=0] = SESSION_PROMPT_WRITE_OUTPUT_EVENT_TEXT_LIMIT
         return SESSION_REPORT_OK
     output[unsafe_offset=0] = SESSION_PROMPT_WRITE_OUTPUT_EVENT_INCLUDE
-    return SESSION_REPORT_OK
-
-
-@export("prodex_session_prompt_write_exact_user_message_match_v1")
-def prodex_session_prompt_write_exact_user_message_match_v1(
-    abi_version: Int64,
-    record_type: Int64,
-    payload_user_message: Int64,
-    role_user: Int64,
-    visible: Int64,
-    message_matches: Int64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if (
-        abi_version != SESSION_PROMPT_WRITE_POLICY_ABI_VERSION
-        or record_type < 0
-        or record_type > 2
-        or not session_prompt_write_valid_bool(payload_user_message)
-        or not session_prompt_write_valid_bool(role_user)
-        or not session_prompt_write_valid_bool(visible)
-        or not session_prompt_write_valid_bool(message_matches)
-        or output_address == 0
-    ):
-        return SESSION_REPORT_INVALID
-    var output = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    output[unsafe_offset=0] = Int64(session_prompt_exact_match(
-        record_type, payload_user_message == 1, role_user == 1,
-        visible == 1, message_matches == 1,
-    ))
     return SESSION_REPORT_OK
 
 
@@ -1250,13 +1186,3 @@ def prodex_session_prompt_write_rollout_name_v1(
     output[unsafe_offset=1] = span[0]
     output[unsafe_offset=2] = span[1]
     return SESSION_REPORT_OK
-
-
-@export("prodex_session_prompt_write_json_v1")
-def prodex_session_prompt_write_json_v1(
-    version: Int64, operation: Int64, nodes_address: UInt, node_count: Int64,
-    expected_address: UInt, expected_length: Int64,
-) abi("C") -> Int64:
-    return session_prompt_json_check(
-        version, operation, nodes_address, node_count, expected_address, expected_length,
-    )

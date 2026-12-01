@@ -10,7 +10,6 @@ use serde_json::json;
 
 #[test]
 fn decoded_exact_delivery_keeps_serde_escaping_duplicates_and_part_precedence() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
     let mut record = json!({"type":"response_item", "payload":{
         "type":"message", "role":"user", "content":[
             {"text":"  東京🧭\0\"\\ ", "content":"ignored"}, {"content":"\nend "}
