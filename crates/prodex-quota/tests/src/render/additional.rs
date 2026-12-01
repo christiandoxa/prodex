@@ -217,7 +217,9 @@ fn indexed_rate_limits_keep_alias_precedence_and_deduplicate_existing_buckets() 
                 "limitName": "  Future  ",
                 "meteredFeature": "  Feature  "
             },
-            "Bucket-A": {"limitId": "bucket-a"}
+            "Bucket-A": {"limitId": "bucket-a"},
+            "bucket-B": {"limitId": "bucket-c"},
+            "bucket-c": {"limitId": "bucket-c"}
         },
         "additionalRateLimits": [{"limitId": "BUCKET-A"}]
     }))
@@ -230,7 +232,7 @@ fn indexed_rate_limits_keep_alias_precedence_and_deduplicate_existing_buckets() 
         main.extra.get("ordinaryUsageAllowed"),
         Some(&serde_json::Value::Null)
     );
-    assert_eq!(usage.additional_rate_limits.len(), 2);
+    assert_eq!(usage.additional_rate_limits.len(), 4);
     assert_eq!(
         usage.additional_rate_limits[1].limit_id.as_deref(),
         Some("  feature-bucket  ")
@@ -243,6 +245,22 @@ fn indexed_rate_limits_keep_alias_precedence_and_deduplicate_existing_buckets() 
         usage.additional_rate_limits[1].metered_feature.as_deref(),
         Some("Feature")
     );
+    for limit in &usage.additional_rate_limits[2..] {
+        assert_eq!(limit.limit_id.as_deref(), Some("bucket-c"));
+    }
+}
+
+#[test]
+fn usage_window_prefers_explicit_seconds_and_ignores_overflowing_minutes() {
+    let pair: WindowPair = serde_json::from_str(
+        r#"{
+            "primary": {"limitWindowSeconds": 0, "windowDurationMins": 300},
+            "secondary": {"windowDurationMins": 153722867280912931}
+        }"#,
+    )
+    .expect("optional window durations should deserialize");
+    assert_eq!(pair.primary_window.unwrap().limit_window_seconds, Some(0));
+    assert_eq!(pair.secondary_window.unwrap().limit_window_seconds, None);
 }
 
 #[test]

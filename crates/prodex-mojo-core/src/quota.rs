@@ -30,20 +30,11 @@ pub use reset_credits::{
     QuotaResetCreditExpiry, QuotaResetCreditInput, quota_reset_credit_expiry,
     quota_reset_credit_text,
 };
-mod window_duration;
-pub use window_duration::quota_window_duration_seconds;
 mod report_sort;
 pub use report_sort::{
     QuotaReportPagePlan, QuotaReportSortBatchInput, QuotaReportSortProjection,
     quota_report_compare, quota_report_page_plan, quota_report_sort_batch,
     quota_report_sort_projection,
-};
-mod usage_response;
-pub use usage_response::{
-    QuotaIndexedRateLimitInput, QuotaIndexedRateLimitPlan, QuotaUsageAdmissionAliases,
-    QuotaUsageMainRateLimitSource, QuotaUsageMetadataSource, QuotaUsagePresenceAliases,
-    QuotaUsageResponseInput, QuotaUsageResponsePlan, QuotaUsageStringAliases,
-    QuotaUsageTextSelection, QuotaUsageTextSource, quota_usage_response_plan,
 };
 mod window_display;
 pub use window_display::{
