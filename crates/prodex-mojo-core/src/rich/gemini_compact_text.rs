@@ -99,12 +99,12 @@ fn append_value(value: &str, depth: usize, output: &mut String) -> Result<bool, 
     }
 
     let mut preferred = [None; OBJECT_KEYS.len()];
-    if value.starts_with('{') {
+    if let Some(body) = value.strip_prefix('{') {
         if value == "{}" {
             return Ok(false);
         }
         // The legacy compact extractor only accepts an empty object as "{}".
-        if skip_space(&value[1..]) == "}" {
+        if skip_space(body) == "}" {
             return Err(MojoError::Capacity);
         }
         for (key, member) in items(value, depth + 1) {
