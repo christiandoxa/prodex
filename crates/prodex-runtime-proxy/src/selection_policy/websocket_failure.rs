@@ -1,5 +1,47 @@
 use prodex_mojo_core::MojoError;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeWebsocketChainReuseReason {
+    UpstreamReconnect,
+    BoundProfileAffinity,
+    UnboundPreviousResponse,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuntimeWebsocketInvalidPreviousResponsePlan {
+    pub recovery_signal: bool,
+    pub crossed_transport_generation: bool,
+    pub chain_reuse_reason: RuntimeWebsocketChainReuseReason,
+}
+
+pub fn runtime_websocket_invalid_previous_response_recovery_plan(
+    previous_response_present: bool,
+    session_present: bool,
+    owner_matches: bool,
+    owner_generation_present: bool,
+    owner_generation_matches: bool,
+    recovery_available: bool,
+    stream_committed: bool,
+) -> RuntimeWebsocketInvalidPreviousResponsePlan {
+    let crossed_transport_generation = owner_generation_present && !owner_generation_matches;
+    let chain_reuse_reason = if crossed_transport_generation {
+        RuntimeWebsocketChainReuseReason::UpstreamReconnect
+    } else if owner_matches {
+        RuntimeWebsocketChainReuseReason::BoundProfileAffinity
+    } else {
+        RuntimeWebsocketChainReuseReason::UnboundPreviousResponse
+    };
+    RuntimeWebsocketInvalidPreviousResponsePlan {
+        recovery_signal: previous_response_present
+            && session_present
+            && owner_matches
+            && recovery_available
+            && !stream_committed,
+        crossed_transport_generation,
+        chain_reuse_reason,
+    }
+}
+
 /// Failure classes carried into WebSocket retry and affinity policy.
 #[repr(i64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

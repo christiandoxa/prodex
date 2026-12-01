@@ -207,10 +207,7 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
                     .is_some_and(|owner_generation| owner_generation == transport_generation),
                 true,
                 false,
-            )
-            .map_err(|error| {
-                anyhow::anyhow!("Mojo WebSocket continuation recovery failed: {error:?}")
-            })?;
+            );
         let recovery_signal = recovery_plan.recovery_signal;
         if let Some(previous_response_id) = self.previous_response_id.as_deref() {
             clear_runtime_dead_response_bindings(
@@ -228,16 +225,15 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
                 false,
             )?;
         }
-        let (payload, action) = match recovery_plan.action {
-            runtime_proxy_crate::RuntimeWebsocketInvalidPreviousResponseAction::FullContextRetry => (
+        let (payload, action) = if recovery_signal {
+            (
                 runtime_proxy_crate::runtime_translate_invalid_previous_response_websocket_error(
                     payload,
                 ),
                 "codex_full_context_retry_signal",
-            ),
-            runtime_proxy_crate::RuntimeWebsocketInvalidPreviousResponseAction::PassThrough => {
-                (payload, "pass_through")
-            }
+            )
+        } else {
+            (payload, "pass_through")
         };
         let (logical_provider, transport_provider_hash) =
             runtime_response_trace_provider_labels(self.shared, &profile_name);

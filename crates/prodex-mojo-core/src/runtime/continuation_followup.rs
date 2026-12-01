@@ -1,8 +1,4 @@
-use super::continuation_status_transition;
-
-const COMPACT_FOLLOWUP_PLAN: i64 = 24;
-
-/// The compact continuation decision returned by the Mojo policy kernel.
+/// The compact continuation decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeContinuationFollowupAction {
     None,
@@ -10,10 +6,7 @@ pub enum RuntimeContinuationFollowupAction {
     Conflict,
 }
 
-/// Rust-resolved continuation facts passed to the compact follow-up policy.
-///
-/// Maps, profile validity, authentication health, and timestamps stay in Rust;
-/// Mojo owns the precedence and touch decision for these facts.
+/// Continuation facts observed before a compact follow-up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeContinuationFollowupInput {
     pub status_present: bool,
@@ -34,7 +27,7 @@ pub struct RuntimeContinuationFollowupInput {
     pub touch_persist_interval_seconds: i64,
 }
 
-/// Pure compact follow-up decisions produced by Mojo.
+/// Compact follow-up decisions before updating the live binding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeContinuationFollowupPlan {
     pub action: RuntimeContinuationFollowupAction,
@@ -45,62 +38,67 @@ pub struct RuntimeContinuationFollowupPlan {
     pub persist_touch: bool,
 }
 
-fn optional_time(value: Option<i64>) -> (i64, i64) {
-    value.map_or((0, 0), |value| (1, value))
-}
-
-fn boolean(value: i64) -> Result<bool, crate::MojoError> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
-}
-
-/// Runs the versioned compact continuation policy without a Rust fallback.
 pub fn runtime_continuation_compact_followup_plan(
     input: RuntimeContinuationFollowupInput,
 ) -> Result<RuntimeContinuationFollowupPlan, crate::MojoError> {
-    let (touched_present, touched_at) = optional_time(input.last_touched_at);
-    let (verified_present, verified_at) = optional_time(input.last_verified_at);
-    let (not_found_present, not_found_at) = optional_time(input.last_not_found_at);
-    let fields = [
-        input.state,
-        i64::from(input.confidence),
-        touched_present,
-        touched_at,
-        verified_present,
-        verified_at,
-        0,
-        not_found_present,
-        not_found_at,
-        i64::from(input.not_found_streak),
-        0,
-        i64::from(input.failure_count),
-        i64::from(input.status_present),
-        i64::from(input.binding_present),
-        i64::from(input.binding_conflict),
-        input.binding_bound_at,
-        input.now,
-        input.verified_stale_seconds,
-        input.suspect_grace_seconds,
-        i64::from(input.suspect_not_found_streak_limit),
-        input.touch_persist_interval_seconds,
-    ];
-    let output = continuation_status_transition::<6>(COMPACT_FOLLOWUP_PLAN, &fields)?;
-    let action = match output[0] {
-        0 => RuntimeContinuationFollowupAction::None,
-        1 => RuntimeContinuationFollowupAction::Owner,
-        2 => RuntimeContinuationFollowupAction::Conflict,
-        _ => return Err(crate::MojoError::InvalidOutput),
+    if !(0..=3).contains(&input.state)
+        || input.verified_stale_seconds < 0
+        || input.suspect_grace_seconds < 0
+        || input.touch_persist_interval_seconds < 0
+    {
+        return Err(crate::MojoError::InvalidInput);
+    }
+
+    let suspect = input.status_present && input.state == 2;
+    let dead = input.status_present && input.state == 3;
+    let terminal = input.status_present
+        && (dead
+            || input.not_found_streak >= input.suspect_not_found_streak_limit
+            || (suspect && input.confidence == 0 && input.failure_count > 0));
+    let last_event = input
+        .last_touched_at
+        .max(input.last_verified_at)
+        .max(input.last_not_found_at);
+    let status_stale = input.status_present
+        && input.state == 1
+        && last_event
+            .is_some_and(|last| input.now.saturating_sub(last) >= input.verified_stale_seconds);
+    let recently_suspect = suspect
+        && !terminal
+        && input.last_not_found_at.is_some_and(|failed_at| {
+            input.now.saturating_sub(failed_at) < input.suspect_grace_seconds
+        });
+    let dead_shadowed_by_binding = dead
+        && input.binding_present
+        && input
+            .last_not_found_at
+            .or(input.last_touched_at)
+            .is_some_and(|failed_at| input.binding_bound_at > failed_at);
+    let action = if input.binding_conflict {
+        RuntimeContinuationFollowupAction::Conflict
+    } else if input.binding_present && (!terminal || dead_shadowed_by_binding) {
+        RuntimeContinuationFollowupAction::Owner
+    } else {
+        RuntimeContinuationFollowupAction::None
     };
+    let persist_touch = action == RuntimeContinuationFollowupAction::Owner
+        && (!input.status_present
+            || input.now.saturating_sub(input.binding_bound_at)
+                > input.touch_persist_interval_seconds
+            || (suspect
+                && input.last_not_found_at.is_some_and(|failed_at| {
+                    input.now.saturating_sub(failed_at) >= input.suspect_grace_seconds
+                }))
+            || input.last_touched_at.is_none_or(|touched_at| {
+                input.now.saturating_sub(touched_at) > input.touch_persist_interval_seconds
+            }));
     Ok(RuntimeContinuationFollowupPlan {
         action,
-        status_stale: boolean(output[1])?,
-        recently_suspect: boolean(output[2])?,
-        dead_shadowed_by_binding: boolean(output[3])?,
-        dead: boolean(output[4])?,
-        persist_touch: boolean(output[5])?,
+        status_stale,
+        recently_suspect,
+        dead_shadowed_by_binding,
+        dead: terminal && !dead_shadowed_by_binding && !input.binding_conflict,
+        persist_touch,
     })
 }
 
@@ -266,11 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn compact_followup_rejects_malformed_abi_facts() {
-        assert_eq!(
-            continuation_status_transition::<5>(COMPACT_FOLLOWUP_PLAN, &[0]),
-            Err(crate::MojoError::InvalidInput)
-        );
+    fn compact_followup_rejects_invalid_persisted_facts() {
         let mut malformed = input();
         malformed.state = 99;
         assert_eq!(

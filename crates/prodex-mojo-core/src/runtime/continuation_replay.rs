@@ -1,9 +1,3 @@
-use super::continuation_status_transition;
-
-const PREVIOUS_RESPONSE_OWNER_PLAN: i64 = 25;
-const PREVIOUS_RESPONSE_CANDIDATE_PLAN: i64 = 26;
-const BINDING_SOURCE_PLAN: i64 = 27;
-
 /// Rust-observed facts used to classify a previous-response binding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimePreviousResponseOwnerInput {
@@ -27,7 +21,7 @@ pub enum RuntimeContinuationOwnerKind {
     Conflict,
 }
 
-/// Previous-response owner classification selected by Mojo.
+/// Previous-response owner classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimePreviousResponseOwnerAction {
     Unbound,
@@ -36,30 +30,35 @@ pub enum RuntimePreviousResponseOwnerAction {
     Conflict,
 }
 
-/// Classify a previous-response owner without recomputing precedence in Rust.
+/// Classify a previous-response owner from the ordered binding facts.
 pub fn runtime_previous_response_owner_plan(
     input: RuntimePreviousResponseOwnerInput,
 ) -> Result<RuntimePreviousResponseOwnerAction, crate::MojoError> {
-    let output = continuation_status_transition::<1>(
-        PREVIOUS_RESPONSE_OWNER_PLAN,
-        &[
-            i64::from(input.id_present),
-            i64::from(input.id_valid),
-            input.owner_kind as i64,
-            i64::from(input.excluded),
-            i64::from(input.auth_failure),
-            i64::from(input.negative_cache),
-            i64::from(input.binding_present),
-            i64::from(input.identity_matches),
-        ],
-    )?;
-    match output[0] {
-        0 => Ok(RuntimePreviousResponseOwnerAction::Unbound),
-        1 => Ok(RuntimePreviousResponseOwnerAction::Usable),
-        2 => Ok(RuntimePreviousResponseOwnerAction::Unusable),
-        3 => Ok(RuntimePreviousResponseOwnerAction::Conflict),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    use RuntimeContinuationOwnerKind as Owner;
+    use RuntimePreviousResponseOwnerAction as Action;
+    Ok(if !input.id_present {
+        Action::Unbound
+    } else if !input.id_valid {
+        Action::Unusable
+    } else {
+        match input.owner_kind {
+            Owner::Unbound => Action::Unbound,
+            Owner::Unavailable => Action::Unusable,
+            Owner::Conflict => Action::Conflict,
+            Owner::Owned => {
+                if input.excluded
+                    || input.auth_failure
+                    || input.negative_cache
+                    || !input.binding_present
+                    || !input.identity_matches
+                {
+                    Action::Unusable
+                } else {
+                    Action::Usable
+                }
+            }
+        }
+    })
 }
 
 /// Rust-observed candidate facts used for previous-response discovery.
@@ -85,31 +84,28 @@ pub enum RuntimePreviousResponseCandidateAction {
     Skip,
 }
 
-/// Select the bounded previous-response discovery path without a Rust fallback.
+/// Select a bounded previous-response discovery action.
 pub fn runtime_previous_response_candidate_plan(
     input: RuntimePreviousResponseCandidateInput,
 ) -> Result<RuntimePreviousResponseCandidateAction, crate::MojoError> {
-    let output = continuation_status_transition::<1>(
-        PREVIOUS_RESPONSE_CANDIDATE_PLAN,
-        &[
-            i64::from(input.negative_cache),
-            i64::from(input.auth_failure),
-            i64::from(input.quota_exhausted),
-            i64::from(input.quota_guard),
-            i64::from(input.cached_auth_present),
-            i64::from(input.cached_auth_compatible),
-            i64::from(input.allow_disk_fallback),
-        ],
-    )?;
-    match output[0] {
-        0 => Ok(RuntimePreviousResponseCandidateAction::RejectNegativeCache),
-        1 => Ok(RuntimePreviousResponseCandidateAction::RejectAuth),
-        2 => Ok(RuntimePreviousResponseCandidateAction::RejectQuota),
-        3 => Ok(RuntimePreviousResponseCandidateAction::SelectCached),
-        4 => Ok(RuntimePreviousResponseCandidateAction::DiskFallback),
-        5 => Ok(RuntimePreviousResponseCandidateAction::Skip),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    use RuntimePreviousResponseCandidateAction as Action;
+    Ok(if input.negative_cache {
+        Action::RejectNegativeCache
+    } else if input.auth_failure {
+        Action::RejectAuth
+    } else if input.quota_exhausted || input.quota_guard {
+        Action::RejectQuota
+    } else if input.cached_auth_present {
+        if input.cached_auth_compatible {
+            Action::SelectCached
+        } else {
+            Action::Skip
+        }
+    } else if input.allow_disk_fallback {
+        Action::DiskFallback
+    } else {
+        Action::Skip
+    })
 }
 
 /// Facts for compact follow-up owner/source precedence.
@@ -120,7 +116,7 @@ pub struct RuntimeContinuationBindingSourceInput {
     pub owner_kind: RuntimeContinuationOwnerKind,
 }
 
-/// Compact follow-up binding source selected by Mojo.
+/// Compact follow-up binding source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeContinuationBindingSource {
     None,
@@ -130,25 +126,24 @@ pub enum RuntimeContinuationBindingSource {
     ConflictSessionId,
 }
 
-/// Resolve compact turn-state/session source precedence without a Rust branch table.
+/// Prefer the turn-state binding and preserve ownership conflicts.
 pub fn runtime_continuation_binding_source_plan(
     input: RuntimeContinuationBindingSourceInput,
 ) -> Result<RuntimeContinuationBindingSource, crate::MojoError> {
-    let output = continuation_status_transition::<2>(
-        BINDING_SOURCE_PLAN,
-        &[
-            i64::from(input.turn_state_present),
-            i64::from(input.session_id_present),
-            input.owner_kind as i64,
-        ],
-    )?;
-    match (output[0], output[1]) {
-        (0, 0) => Ok(RuntimeContinuationBindingSource::None),
-        (1, 1) => Ok(RuntimeContinuationBindingSource::TurnState),
-        (1, 2) => Ok(RuntimeContinuationBindingSource::SessionId),
-        (2, 1) => Ok(RuntimeContinuationBindingSource::ConflictTurnState),
-        (2, 2) => Ok(RuntimeContinuationBindingSource::ConflictSessionId),
-        _ => Err(crate::MojoError::InvalidOutput),
+    use RuntimeContinuationBindingSource as Source;
+    use RuntimeContinuationOwnerKind as Owner;
+
+    match input.owner_kind {
+        Owner::Unbound => Ok(Source::None),
+        Owner::Owned if input.turn_state_present => Ok(Source::TurnState),
+        Owner::Owned if input.session_id_present => Ok(Source::SessionId),
+        Owner::Unavailable | Owner::Conflict if input.turn_state_present => {
+            Ok(Source::ConflictTurnState)
+        }
+        Owner::Unavailable | Owner::Conflict if input.session_id_present => {
+            Ok(Source::ConflictSessionId)
+        }
+        Owner::Owned | Owner::Unavailable | Owner::Conflict => Err(crate::MojoError::InvalidOutput),
     }
 }
 

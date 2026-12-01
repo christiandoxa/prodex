@@ -1,9 +1,5 @@
 use crate::MojoError;
 
-#[path = "selection_planning/websocket.rs"]
-mod websocket;
-pub use websocket::*;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaitableCandidateMode {
     ColdStart,

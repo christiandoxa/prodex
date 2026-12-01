@@ -1,34 +1,28 @@
 use super::*;
 
 #[test]
-fn websocket_recovery_preserves_reuse_reason() {
+fn websocket_recovery_preserves_owner_generation_and_commit_boundaries() {
     let reconnect = runtime_websocket_invalid_previous_response_recovery_plan(
         true, true, true, true, false, true, false,
-    )
-    .unwrap();
+    );
     assert!(reconnect.recovery_signal);
     assert!(reconnect.crossed_transport_generation);
     assert_eq!(
         reconnect.chain_reuse_reason,
         RuntimeWebsocketChainReuseReason::UpstreamReconnect
     );
-    assert_eq!(
-        reconnect.action,
-        RuntimeWebsocketInvalidPreviousResponseAction::FullContextRetry
+    let committed = runtime_websocket_invalid_previous_response_recovery_plan(
+        true, true, true, true, false, true, true,
     );
+    assert!(!committed.recovery_signal);
 
     let unbound = runtime_websocket_invalid_previous_response_recovery_plan(
         true, true, false, false, false, true, false,
-    )
-    .unwrap();
+    );
     assert!(!unbound.recovery_signal);
     assert_eq!(
         unbound.chain_reuse_reason,
         RuntimeWebsocketChainReuseReason::UnboundPreviousResponse
-    );
-    assert_eq!(
-        unbound.action,
-        RuntimeWebsocketInvalidPreviousResponseAction::PassThrough
     );
 }
 

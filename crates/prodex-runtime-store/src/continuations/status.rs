@@ -1,14 +1,5 @@
 use super::*;
 
-mod mojo;
-
-pub use mojo::{
-    runtime_continuation_status_recently_suspect, runtime_continuation_status_should_persist_touch,
-    runtime_continuation_status_should_refresh_verified, runtime_mark_continuation_status_dead,
-    runtime_mark_continuation_status_suspect, runtime_mark_continuation_status_touched,
-    runtime_mark_continuation_status_verified,
-};
-
 pub fn runtime_binding_touch_should_persist(bound_at: i64, now: i64, interval: i64) -> bool {
     now.saturating_sub(bound_at) > interval
 }
@@ -210,6 +201,214 @@ pub fn runtime_continuation_status_retention_sort_key(
         not_found,
         binding.map_or(i64::MIN, |binding| binding.bound_at),
     )
+}
+
+pub fn runtime_continuation_status_should_refresh_verified(
+    status: Option<&RuntimeContinuationBindingStatus>,
+    now: i64,
+    route: Option<&str>,
+    policy: RuntimeContinuationStatusPolicy,
+) -> bool {
+    status.is_none_or(|status| {
+        status.state != RuntimeContinuationBindingLifecycle::Verified
+            || status.last_verified_route.as_deref() != route
+            || status.last_verified_at.is_none_or(|verified_at| {
+                now.saturating_sub(verified_at) > policy.touch_persist_interval_seconds
+            })
+    })
+}
+
+pub fn runtime_continuation_status_should_persist_touch(
+    status: Option<&RuntimeContinuationBindingStatus>,
+    now: i64,
+    policy: RuntimeContinuationStatusPolicy,
+) -> bool {
+    status.is_none_or(|status| {
+        suspect_grace_elapsed(status, now, policy.suspect_grace_seconds)
+            || status.last_touched_at.is_none_or(|touched_at| {
+                runtime_binding_touch_should_persist(
+                    touched_at,
+                    now,
+                    policy.touch_persist_interval_seconds,
+                )
+            })
+    })
+}
+
+pub fn runtime_continuation_status_recently_suspect(
+    status: Option<&RuntimeContinuationBindingStatus>,
+    now: i64,
+    policy: RuntimeContinuationStatusPolicy,
+) -> bool {
+    status.is_some_and(|status| {
+        status.state == RuntimeContinuationBindingLifecycle::Suspect
+            && !is_terminal(status, policy.suspect_not_found_streak_limit)
+            && status.last_not_found_at.is_some_and(|failed_at| {
+                now.saturating_sub(failed_at) < policy.suspect_grace_seconds
+            })
+    })
+}
+
+fn suspect_grace_elapsed(status: &RuntimeContinuationBindingStatus, now: i64, grace: i64) -> bool {
+    status.state == RuntimeContinuationBindingLifecycle::Suspect
+        && status
+            .last_not_found_at
+            .is_some_and(|failed_at| now.saturating_sub(failed_at) >= grace)
+}
+
+fn entry<'a>(
+    statuses: &'a mut RuntimeContinuationStatuses,
+    kind: RuntimeContinuationBindingKind,
+    key: &str,
+) -> &'a mut RuntimeContinuationBindingStatus {
+    runtime_continuation_status_map_mut(statuses, kind)
+        .entry(key.to_owned())
+        .or_default()
+}
+
+fn next_event(status: &RuntimeContinuationBindingStatus, now: i64) -> i64 {
+    last_event(status).map_or(now, |last| now.max(last.saturating_add(1)))
+}
+
+pub fn runtime_mark_continuation_status_verified(
+    statuses: &mut RuntimeContinuationStatuses,
+    kind: RuntimeContinuationBindingKind,
+    key: &str,
+    now: i64,
+    route: Option<&str>,
+    policy: RuntimeContinuationStatusPolicy,
+) -> bool {
+    let status = entry(statuses, kind, key);
+    let event_at = next_event(status, now);
+    let updated = RuntimeContinuationBindingStatus {
+        state: RuntimeContinuationBindingLifecycle::Verified,
+        confidence: status
+            .confidence
+            .saturating_add(policy.verified_confidence_bonus)
+            .min(policy.confidence_max),
+        last_touched_at: Some(event_at),
+        last_verified_at: Some(event_at),
+        last_verified_route: route.map(str::to_owned),
+        last_not_found_at: None,
+        not_found_streak: 0,
+        success_count: status.success_count.saturating_add(1),
+        failure_count: 0,
+    };
+    let changed = *status != updated;
+    *status = updated;
+    changed
+}
+
+pub fn runtime_mark_continuation_status_touched(
+    statuses: &mut RuntimeContinuationStatuses,
+    kind: RuntimeContinuationBindingKind,
+    key: &str,
+    now: i64,
+    policy: RuntimeContinuationStatusPolicy,
+) -> bool {
+    let status = entry(statuses, kind, key);
+    let event_at = next_event(status, now);
+    let mut changed = status.last_touched_at != Some(event_at);
+    status.last_touched_at = Some(event_at);
+    if suspect_grace_elapsed(status, event_at, policy.suspect_grace_seconds) {
+        status.state = RuntimeContinuationBindingLifecycle::Warm;
+        status.last_not_found_at = None;
+        status.not_found_streak = 0;
+        changed = true;
+    }
+    if status.state != RuntimeContinuationBindingLifecycle::Dead {
+        let confidence = status
+            .confidence
+            .saturating_add(policy.touch_confidence_bonus)
+            .min(policy.confidence_max);
+        changed |= status.confidence != confidence;
+        status.confidence = confidence;
+    }
+    changed
+}
+
+fn record_not_found(
+    status: &mut RuntimeContinuationBindingStatus,
+    now: i64,
+    state: RuntimeContinuationBindingLifecycle,
+    confidence: u32,
+    streak: u32,
+) -> bool {
+    let event_at = Some(next_event(status, now));
+    let failures = status.failure_count.saturating_add(1);
+    let changed = status.state != state
+        || status.confidence != confidence
+        || status.last_touched_at != event_at
+        || status.last_not_found_at != event_at
+        || status.not_found_streak != streak
+        || status.failure_count != failures;
+    status.state = state;
+    status.confidence = confidence;
+    status.last_touched_at = event_at;
+    status.last_not_found_at = event_at;
+    status.not_found_streak = streak;
+    status.failure_count = failures;
+    changed
+}
+
+pub fn runtime_mark_continuation_status_suspect(
+    statuses: &mut RuntimeContinuationStatuses,
+    kind: RuntimeContinuationBindingKind,
+    key: &str,
+    now: i64,
+    policy: RuntimeContinuationStatusPolicy,
+) -> bool {
+    use RuntimeContinuationBindingLifecycle::{Dead, Suspect};
+
+    let status = entry(statuses, kind, key);
+    let streak = status.not_found_streak.saturating_add(1);
+    let confidence = if status.confidence == 0 {
+        1
+    } else {
+        status
+            .confidence
+            .saturating_sub(policy.suspect_confidence_penalty)
+    };
+    let state = if streak >= policy.suspect_not_found_streak_limit || confidence == 0 {
+        Dead
+    } else {
+        Suspect
+    };
+    record_not_found(status, now, state, confidence, streak)
+}
+
+pub fn runtime_mark_continuation_status_dead(
+    statuses: &mut RuntimeContinuationStatuses,
+    kind: RuntimeContinuationBindingKind,
+    key: &str,
+    now: i64,
+    policy: RuntimeContinuationStatusPolicy,
+) -> bool {
+    let status = entry(statuses, kind, key);
+    let streak = status
+        .not_found_streak
+        .max(policy.suspect_not_found_streak_limit);
+    let mut changed = record_not_found(
+        status,
+        now,
+        RuntimeContinuationBindingLifecycle::Dead,
+        0,
+        streak,
+    );
+    if kind == RuntimeContinuationBindingKind::SessionId {
+        let event_at = status.last_not_found_at;
+        let previous = statuses.session_release_epochs.get(key).copied();
+        let epoch =
+            prodex_mojo_core::runtime_lineage::merge_session_release_epoch(previous, event_at)
+                .expect("invalid session release epoch");
+        if let Some(epoch) = epoch {
+            changed |= previous != Some(epoch);
+            statuses
+                .session_release_epochs
+                .insert(key.to_owned(), epoch);
+        }
+    }
+    changed
 }
 
 pub fn runtime_continuation_status_map(

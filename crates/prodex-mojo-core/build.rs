@@ -382,7 +382,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/redaction_analyzer.mojo");
         sources.push("../../mojo/prodex_core/redaction_findings.mojo");
         sources.push("../../mojo/prodex_core/redaction_local.mojo");
-        sources.push("../../mojo/prodex_core/continuation_status.mojo");
     }
     if env::var_os("CARGO_FEATURE_MOJO_RICH").is_some()
         || env::var_os("CARGO_FEATURE_MOJO_CORE").is_some()

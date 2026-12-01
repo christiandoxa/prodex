@@ -13,7 +13,6 @@ pub use crate::runtime_decisions::*;
 mod compatibility_surface;
 mod continuation_followup;
 mod continuation_replay;
-mod continuation_status;
 mod profile_auth;
 mod profile_health;
 // This private module has only the explicit public auth planner surface.
@@ -45,12 +44,6 @@ pub use continuation_replay::{
     RuntimePreviousResponseCandidateInput, RuntimePreviousResponseOwnerAction,
     RuntimePreviousResponseOwnerInput, runtime_continuation_binding_source_plan,
     runtime_previous_response_candidate_plan, runtime_previous_response_owner_plan,
-};
-pub use continuation_status::{
-    CONTINUATION_DEAD_PLAN, CONTINUATION_RECENTLY_SUSPECT, CONTINUATION_SHOULD_PERSIST_TOUCH,
-    CONTINUATION_SHOULD_REFRESH_VERIFIED, CONTINUATION_SUSPECT_PLAN, CONTINUATION_TOUCH_PLAN,
-    CONTINUATION_VERIFY_PLAN, CONTINUATION_WEBSOCKET_INVALID_PREVIOUS_RESPONSE_PLAN,
-    continuation_status_transition,
 };
 pub use profile_health::{
     ProfileBackoffMergeAction, ProfileBackoffPlan, ProfileBackoffSoftening, ProfileHealthBumpInput,
@@ -87,13 +80,9 @@ pub use quota_decisions::{
     recovery_epoch_pending, recovery_watchdog_budget_ms,
 };
 pub use selection_planning::{
-    LastChanceCandidateInput, last_chance_candidate_eligible,
-    websocket_invalid_previous_response_recovery_plan,
-};
-pub use selection_planning::{
-    NoncompactFailureKind, NoncompactFailurePlan, WaitableCandidateInput, WaitableCandidateMode,
-    WebsocketChainReuseReason, WebsocketInvalidPreviousResponseAction,
-    WebsocketInvalidPreviousResponsePlan, noncompact_failure_plan, waitable_candidate_eligible,
+    LastChanceCandidateInput, NoncompactFailureKind, NoncompactFailurePlan, WaitableCandidateInput,
+    WaitableCandidateMode, last_chance_candidate_eligible, noncompact_failure_plan,
+    waitable_candidate_eligible,
 };
 pub use smart_context_pressure::smart_context_pressure_snapshot;
 

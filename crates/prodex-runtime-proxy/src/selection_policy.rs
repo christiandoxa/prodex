@@ -10,32 +10,6 @@ mod websocket_failure;
 pub use prodex_runtime_state::RuntimeQuotaWindowStatus as RuntimeSelectionQuotaWindowStatus;
 pub use websocket_failure::*;
 
-pub use prodex_mojo_core::runtime::{
-    WebsocketChainReuseReason as RuntimeWebsocketChainReuseReason,
-    WebsocketInvalidPreviousResponseAction as RuntimeWebsocketInvalidPreviousResponseAction,
-    WebsocketInvalidPreviousResponsePlan as RuntimeWebsocketInvalidPreviousResponsePlan,
-};
-
-pub fn runtime_websocket_invalid_previous_response_recovery_plan(
-    previous_response_present: bool,
-    session_present: bool,
-    owner_matches: bool,
-    owner_generation_present: bool,
-    owner_generation_matches: bool,
-    recovery_available: bool,
-    stream_committed: bool,
-) -> Result<RuntimeWebsocketInvalidPreviousResponsePlan, prodex_mojo_core::MojoError> {
-    prodex_mojo_core::runtime::websocket_invalid_previous_response_recovery_plan(
-        previous_response_present,
-        session_present,
-        owner_matches,
-        owner_generation_present,
-        owner_generation_matches,
-        recovery_available,
-        stream_committed,
-    )
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct RuntimeCandidateAffinity<'a> {
     pub route_kind: RuntimeRouteKind,
