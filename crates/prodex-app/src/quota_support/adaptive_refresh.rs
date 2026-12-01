@@ -29,10 +29,7 @@ pub(crate) struct LiveQuotaWatchRuntimeUsageCache {
 
 impl LiveQuotaWatchRuntimeUsageCache {
     pub(crate) fn refresh_interval_at(&self, now: i64) -> Duration {
-        Duration::from_secs(
-            prodex_mojo_core::quota_watch_policy::cache_remaining_seconds(self.alive_until, now)
-                .expect("Mojo quota-watch remaining interval policy failed"),
-        )
+        Duration::from_secs(self.alive_until.saturating_sub(now).max(1) as u64)
     }
 }
 
@@ -51,11 +48,7 @@ pub(crate) fn save_quota_watch_runtime_usage_cache(
     let now = Local::now().timestamp();
     let cache = QuotaWatchRuntimeUsageCache {
         updated_at: now,
-        alive_until: prodex_mojo_core::quota_watch_policy::cache_alive_until(
-            now,
-            refresh_interval.as_secs(),
-        )
-        .expect("Mojo quota-watch cache lifetime policy failed"),
+        alive_until: cache_alive_until(now, refresh_interval),
         snapshots,
     };
     let path = quota_watch_runtime_usage_cache_path(paths);
@@ -126,9 +119,7 @@ pub(crate) fn load_live_quota_watch_runtime_usage_cache(
     )
     .ok()?
     .value;
-    if !prodex_mojo_core::quota_watch_policy::cache_is_live(cache.alive_until, now)
-        .expect("Mojo quota-watch cache expiration policy failed")
-    {
+    if cache.alive_until < now {
         return None;
     }
     let snapshots = cache
@@ -148,15 +139,24 @@ pub(crate) fn quota_watch_detail_refresh_interval_for_cached_openai(
     profile_count: usize,
     now: i64,
 ) -> Duration {
-    Duration::from_secs(
-        prodex_mojo_core::quota_watch_policy::refresh_seconds(
-            reset_windows,
-            watch,
-            profile_count,
-            now,
-        )
-        .expect("Mojo quota-watch refresh schedule policy failed"),
-    )
+    let cadence_seconds: u64 = if watch {
+        10
+    } else {
+        match reset_windows.iter().copied().min() {
+            Some(reset) if reset <= now.saturating_add(120) => 5,
+            Some(reset) if reset <= now.saturating_add(900) => 10,
+            _ => 45,
+        }
+    };
+    Duration::from_secs(cadence_seconds.max((profile_count as u64).saturating_mul(2)))
+}
+
+fn cache_alive_until(now: i64, refresh_interval: Duration) -> i64 {
+    // Existing cache writers keep ten seconds of grace beyond the poll interval.
+    let interval = i64::try_from(refresh_interval.as_secs())
+        .unwrap_or(i64::MAX / 2)
+        .max(1);
+    now.saturating_add(interval).saturating_add(10)
 }
 
 fn quota_watch_runtime_usage_cache_path(paths: &AppPaths) -> PathBuf {
@@ -308,6 +308,27 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_refresh_saturates_at_timestamp_and_duration_boundaries() {
+        assert_eq!(cache_alive_until(100, Duration::ZERO), 111);
+        assert_eq!(
+            cache_alive_until(i64::MAX - 2, Duration::from_secs(1)),
+            i64::MAX
+        );
+        assert_eq!(
+            cache_alive_until(100, Duration::MAX),
+            100 + i64::MAX / 2 + 10
+        );
+        assert_eq!(
+            quota_watch_detail_refresh_interval_for_cached_openai(&[i64::MAX], false, 0, i64::MAX,),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            quota_watch_detail_refresh_interval_for_cached_openai(&[], false, usize::MAX, 100),
+            Duration::from_secs((usize::MAX as u64).saturating_mul(2))
+        );
+    }
+
+    #[test]
     fn quota_watch_can_refresh_after_another_process_writes() {
         let (_directory, paths) = test_paths();
         let path = quota_watch_runtime_usage_cache_path(&paths);
@@ -328,11 +349,6 @@ mod tests {
             read_versioned_json_file_with_backup::<QuotaWatchRuntimeUsageCache>(&path, &backup)
                 .unwrap();
         assert_eq!(saved.generation, initial.generation + 2);
-        let expected_alive_until = prodex_mojo_core::quota_watch_policy::cache_alive_until(
-            saved.value.updated_at,
-            refresh_interval.as_secs(),
-        )
-        .unwrap();
-        assert_eq!(saved.value.alive_until, expected_alive_until);
+        assert_eq!(saved.value.alive_until, saved.value.updated_at + 70);
     }
 }

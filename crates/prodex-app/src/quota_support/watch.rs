@@ -513,19 +513,16 @@ fn quota_watch_runtime_usage_cache_enabled(
     auth_filter: &QuotaAuthFilter,
     provider_filter: QuotaProviderFilter,
 ) -> bool {
-    prodex_mojo_core::quota_watch_policy::cache_is_eligible(
-        detail,
-        i64::from(!matches!(auth_filter, QuotaAuthFilter::All)),
-        quota_watch_provider_filter_kind(provider_filter),
-    )
-    .expect("Mojo quota-watch cache eligibility policy failed")
+    detail
+        && matches!(auth_filter, QuotaAuthFilter::All)
+        && matches!(
+            provider_filter,
+            QuotaProviderFilter::All | QuotaProviderFilter::OpenAi
+        )
 }
 
 fn quota_watch_refresh_duration() -> Duration {
-    Duration::from_secs(
-        prodex_mojo_core::quota_watch_policy::live_refresh_seconds()
-            .expect("Mojo quota-watch live refresh policy failed"),
-    )
+    Duration::from_secs(5)
 }
 
 fn quota_watch_max_scroll_offset(
