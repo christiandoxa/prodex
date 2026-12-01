@@ -151,3 +151,119 @@ fn visit_content(
     }
     Ok(())
 }
+
+/// Projects an Anthropic message into its ordered SSE envelope.
+pub fn kiro_anthropic_sse_body(input: &str) -> Result<Vec<u8>, MojoError> {
+    // The previous encoder reserved 4 KiB before applying its eightfold bound.
+    const MAX_INPUT_BYTES: usize = (KIRO_RESPONSE_MAX_OUTPUT_BYTES - 4096) / 8;
+    if input.len() > MAX_INPUT_BYTES {
+        return Err(MojoError::InvalidInput);
+    }
+    let root = &input[root_value_span(input.as_bytes()).ok_or(MojoError::InvalidInput)?];
+    let members = raw::object_spans(root.as_bytes(), 0)?;
+    let mut writer = JsonOutput::new(KIRO_RESPONSE_MAX_OUTPUT_BYTES);
+    let mut content = None;
+    let mut stop_reason = None;
+    let mut usage = None;
+    writer.append(b"event: message_start\ndata: {\"message\":{")?;
+    let first = writer.position();
+    for member in members {
+        let (key, value) = member?;
+        writer.separator(first)?;
+        match &root[key.clone()] {
+            "\"content\"" => {
+                content = Some(&root[value]);
+                writer.append(br#""content":[]"#)?;
+            }
+            "\"stop_reason\"" => {
+                stop_reason = Some(&root[value]);
+                writer.append(br#""stop_reason":null"#)?;
+            }
+            "\"usage\"" => {
+                usage = Some(&root[value.clone()]);
+                writer.append(&root.as_bytes()[key.start..value.end])?;
+            }
+            _ => writer.append(&root.as_bytes()[key.start..value.end])?,
+        }
+    }
+    for (missing, field) in [
+        (content.is_none(), br#""content":[]"#.as_slice()),
+        (stop_reason.is_none(), br#""stop_reason":null"#),
+    ] {
+        if missing {
+            writer.separator(first)?;
+            writer.append(field)?;
+        }
+    }
+    writer.append(b"},\"type\":\"message_start\"}\n\n")?;
+
+    if let Some(content) = content.filter(|content| content.starts_with('[')) {
+        write_content_events(&mut writer, content)?;
+    }
+    writer.append(b"event: message_delta\ndata: {\"delta\":{\"stop_reason\":")?;
+    writer.append(stop_reason.unwrap_or("\"end_turn\"").as_bytes())?;
+    writer.append(br#","stop_sequence":null},"type":"message_delta","usage":{"output_tokens":"#)?;
+    let output_tokens = usage
+        .and_then(|usage| raw::last_member(usage, "output_tokens"))
+        .unwrap_or("0");
+    writer.append(output_tokens.as_bytes())?;
+    writer.append(b"}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")?;
+    writer.finish(Ok(()))
+}
+
+fn write_content_events(writer: &mut JsonOutput, content: &str) -> Result<(), MojoError> {
+    const START: &[u8] = b"event: content_block_start\ndata: ";
+    const DELTA: &[u8] = b"event: content_block_delta\ndata: ";
+    const STOP: &[u8] = b"event: content_block_stop\ndata: ";
+
+    for (index, item) in raw::array_entries(content, 0)?.enumerate() {
+        let [kind, text, call_id, name, input] =
+            raw::last_members(item?, ["type", "text", "id", "name", "input"]);
+        let index = index as u64;
+        match kind {
+            Some("\"text\"") => {
+                writer.append(START)?;
+                writer.append(br#"{"content_block":{"text":"","type":"text"},"index":"#)?;
+                writer.unsigned(index)?;
+                writer.append(b",\"type\":\"content_block_start\"}\n\n")?;
+                if let Some(text) = text.filter(|text| text.starts_with('"') && *text != "\"\"") {
+                    writer.append(DELTA)?;
+                    writer.append(br#"{"delta":{"text":"#)?;
+                    writer.append(text.as_bytes())?;
+                    writer.append(br#","type":"text_delta"},"index":"#)?;
+                    writer.unsigned(index)?;
+                    writer.append(b",\"type\":\"content_block_delta\"}\n\n")?;
+                }
+            }
+            Some("\"tool_use\"") => {
+                let id = call_id
+                    .filter(|value| value.starts_with('"'))
+                    .unwrap_or("\"call_kiro\"");
+                let name = name
+                    .filter(|value| value.starts_with('"'))
+                    .unwrap_or("\"tool_call\"");
+                writer.append(START)?;
+                writer.append(br#"{"content_block":{"id":"#)?;
+                writer.append(id.as_bytes())?;
+                writer.append(br#","input":{},"name":"#)?;
+                writer.append(name.as_bytes())?;
+                writer.append(br#","type":"tool_use"},"index":"#)?;
+                writer.unsigned(index)?;
+                writer.append(b",\"type\":\"content_block_start\"}\n\n")?;
+
+                writer.append(DELTA)?;
+                writer.append(br#"{"delta":{"partial_json":"#)?;
+                writer.quoted(input.unwrap_or("{}"))?;
+                writer.append(br#","type":"input_json_delta"},"index":"#)?;
+                writer.unsigned(index)?;
+                writer.append(b",\"type\":\"content_block_delta\"}\n\n")?;
+            }
+            _ => continue,
+        }
+        writer.append(STOP)?;
+        writer.append(br#"{"index":"#)?;
+        writer.unsigned(index)?;
+        writer.append(b",\"type\":\"content_block_stop\"}\n\n")?;
+    }
+    Ok(())
+}

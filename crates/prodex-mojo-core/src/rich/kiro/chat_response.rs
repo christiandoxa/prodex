@@ -1,4 +1,6 @@
-use super::{KIRO_RESPONSE_MAX_BYTES, KIRO_RESPONSE_MAX_OUTPUT_BYTES, MojoError};
+use super::{
+    KIRO_RESPONSE_MAX_BYTES, KIRO_RESPONSE_MAX_OUTPUT_BYTES, KiroChatResponseInputPlan, MojoError,
+};
 use crate::json_scan::{output::JsonOutput, raw, root_value_span};
 
 /// Rewrites a Kiro Responses document into Chat Completions JSON.
@@ -169,4 +171,20 @@ fn write_tool_calls(writer: &mut JsonOutput, output: &str) -> Result<(), MojoErr
         writer.append(b"}}")?;
     }
     Ok(())
+}
+
+pub fn kiro_chat_response_input_plan(input: &[u8]) -> KiroChatResponseInputPlan {
+    use KiroChatResponseInputPlan as Plan;
+
+    if input.len() > KIRO_RESPONSE_MAX_BYTES {
+        return Plan::TooLarge;
+    }
+    if std::str::from_utf8(input).is_err() {
+        return Plan::InvalidJson;
+    }
+    match crate::json_scan::root_value_span(input) {
+        Some(span) if input[span.start] == b'{' => Plan::Valid,
+        Some(_) => Plan::InvalidResponseBody,
+        None => Plan::InvalidJson,
+    }
 }

@@ -1,17 +1,13 @@
 #[path = "kiro/anthropic_response.rs"]
 mod anthropic_response;
-pub use anthropic_response::kiro_rewrite_anthropic_response_json;
+pub use anthropic_response::{kiro_anthropic_sse_body, kiro_rewrite_anthropic_response_json};
 
 #[path = "kiro/chat_response.rs"]
 mod chat_response;
-pub use chat_response::kiro_rewrite_chat_response_json;
+pub use chat_response::{kiro_chat_response_input_plan, kiro_rewrite_chat_response_json};
 
 #[path = "kiro/prompt.rs"]
 mod prompt;
-#[path = "kiro/response_codecs.rs"]
-mod response_codecs;
-pub use response_codecs::{kiro_anthropic_sse_body, kiro_chat_response_input_plan};
-
 use super::{
     MojoError, MojoIssue, RICH_ABI_VERSION, RichStringView, ensure_rich_abi,
     mojo_mut_pointer_address, mojo_pointer_address, view,
@@ -216,14 +212,6 @@ unsafe extern "C" {
         output_capacity: i64,
         written_address: u64,
         issue_address: u64,
-    ) -> i64;
-    fn prodex_mojo_kiro_anthropic_sse_body_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
     ) -> i64;
 }
 
