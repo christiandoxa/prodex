@@ -22,7 +22,6 @@ from rich_types import (
 )
 # Kiro shares the rich ABI while keeping ACP transport and session behavior in Rust.
 from kiro import (
-    kiro_chat_request_rewrite_v1,
     kiro_kernel_v1,
 )
 from smart_context_normalization import (
@@ -89,25 +88,4 @@ def prodex_mojo_kiro_kernel_v1(
 ) abi("C") -> Int64:
     return kiro_kernel_v1(
         abi_version, input_address, output_address, output_capacity, written_address
-    )
-
-
-@export("prodex_mojo_kiro_chat_request_rewrite_v1")
-def prodex_mojo_kiro_chat_request_rewrite_v1(
-    abi_version: Int64,
-    input_address: UInt,
-    input_length: Int64,
-    output_address: UInt,
-    output_capacity: Int64,
-    written_address: UInt,
-    issue_address: UInt,
-) abi("C") -> Int64:
-    return kiro_chat_request_rewrite_v1(
-        abi_version,
-        input_address,
-        input_length,
-        output_address,
-        output_capacity,
-        written_address,
-        issue_address,
     )
