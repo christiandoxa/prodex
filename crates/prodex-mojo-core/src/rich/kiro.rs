@@ -2,6 +2,8 @@
 mod chat_response;
 pub use chat_response::kiro_rewrite_chat_response_json;
 
+#[path = "kiro/prompt.rs"]
+mod prompt;
 #[path = "kiro/response_codecs.rs"]
 mod response_codecs;
 pub use response_codecs::{kiro_anthropic_sse_body, kiro_chat_response_input_plan};
@@ -290,9 +292,12 @@ fn input_bytes(input: &KiroKernelInput<'_>) -> Result<usize, MojoError> {
     })
 }
 
-/// Runs one bounded Kiro request, response, or stream transformation in Mojo.
+/// Runs one bounded Kiro request, response, or stream transformation.
 pub fn kiro_kernel(input: KiroKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
-    ensure_rich_abi()?;
+    let native_prompt = input.operation == KiroKernelOperation::PromptFromChatMessages;
+    if !native_prompt {
+        ensure_rich_abi()?;
+    }
     let input_bytes = input_bytes(&input)?;
     if input_bytes > KIRO_KERNEL_MAX_BYTES {
         return Err(MojoError::InvalidInput);
@@ -301,6 +306,9 @@ pub fn kiro_kernel(input: KiroKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
         .checked_mul(8)
         .and_then(|value| value.checked_add(4096))
         .ok_or(MojoError::InvalidInput)?;
+    if native_prompt {
+        return prompt::from_chat_messages(input.input.ok_or(MojoError::InvalidInput)?, capacity);
+    }
     let ffi_input = KiroKernelFfiInput {
         operation: operation_code(input.operation),
         sequence_number: input.sequence_number,
