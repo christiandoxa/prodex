@@ -1,10 +1,9 @@
 use super::catalog::{
-    CATALOG_CHOICE_CATALOG, CATALOG_CHOICE_CUSTOM, CATALOG_CHOICE_PROVIDER_DEFAULT,
-    CATALOG_MAX_IDENTIFIER_BYTES, CATALOG_MAX_INPUT_MODELS, CATALOG_MAX_MODELS,
+    AsciiModelId, CATALOG_MAX_IDENTIFIER_BYTES, CATALOG_MAX_INPUT_MODELS, CATALOG_MAX_MODELS,
+    CATALOG_MAX_QUERY_BYTES,
 };
 use super::*;
-
-const CATALOG_MAX_QUERY_BYTES: usize = 65_536;
+use std::collections::HashSet;
 
 fn plan_role(role: CatalogPlanRole) -> i64 {
     match role {
@@ -19,7 +18,7 @@ type CatalogPlanViews = (
     Vec<RichStringView>,
 );
 
-fn plan_models(models: &[CatalogPlanModel<'_>]) -> Result<CatalogPlanViews, MojoError> {
+fn validate_plan_models(models: &[CatalogPlanModel<'_>]) -> Result<(usize, usize), MojoError> {
     if models.len() > CATALOG_MAX_MODELS {
         return Err(MojoError::InvalidInput);
     }
@@ -38,11 +37,9 @@ fn plan_models(models: &[CatalogPlanModel<'_>]) -> Result<CatalogPlanViews, Mojo
     if effort_count > CATALOG_MAX_INPUT_MODELS || alias_count > CATALOG_MAX_INPUT_MODELS {
         return Err(MojoError::InvalidInput);
     }
-    let mut efforts = Vec::with_capacity(effort_count);
-    let mut aliases = Vec::with_capacity(alias_count);
-    let mut rich_models = Vec::with_capacity(models.len());
     for model in models {
-        if model.id.len() > CATALOG_MAX_IDENTIFIER_BYTES
+        if model.priority > i64::MAX as u64
+            || model.id.len() > CATALOG_MAX_IDENTIFIER_BYTES
             || model.label.len() > CATALOG_MAX_QUERY_BYTES
             || model
                 .default_effort
@@ -58,6 +55,16 @@ fn plan_models(models: &[CatalogPlanModel<'_>]) -> Result<CatalogPlanViews, Mojo
         {
             return Err(MojoError::InvalidInput);
         }
+    }
+    Ok((effort_count, alias_count))
+}
+
+fn plan_models(models: &[CatalogPlanModel<'_>]) -> Result<CatalogPlanViews, MojoError> {
+    let (effort_count, alias_count) = validate_plan_models(models)?;
+    let mut efforts = Vec::with_capacity(effort_count);
+    let mut aliases = Vec::with_capacity(alias_count);
+    let mut rich_models = Vec::with_capacity(models.len());
+    for model in models {
         let effort_start = i64::try_from(efforts.len()).map_err(|_| MojoError::InvalidInput)?;
         efforts.extend(model.efforts.iter().copied().map(view));
         let alias_start = i64::try_from(aliases.len()).map_err(|_| MojoError::InvalidInput)?;
@@ -119,224 +126,58 @@ fn checked_slice_text(output: &[u8], value: RichSlice) -> Result<Option<String>,
 pub fn plan_dynamic_catalog(
     models: &[CatalogPlanModel<'_>],
 ) -> Result<CatalogChoicesPlan, MojoError> {
-    ensure_rich_abi()?;
-    if models.len() > CATALOG_MAX_MODELS {
-        return Err(MojoError::InvalidInput);
-    }
-    let (rich_models, efforts, aliases) = plan_models(models)?;
-    let choice_capacity = models.len().checked_add(2).ok_or(MojoError::InvalidInput)?;
-    let effort_capacity = efforts.len();
-    let mut choices = vec![RichCatalogPlanChoice::default(); choice_capacity];
-    let mut output_ids = vec![RichSlice::default(); choice_capacity];
-    let mut output_labels = vec![RichSlice::default(); choice_capacity];
-    let mut output_efforts = vec![RichSlice::default(); effort_capacity.max(1)];
-    let mut output = vec![0_u8; checked_output_bytes(models)?];
-    let mut result = RichCatalogPlanResult::default();
-    let status = unsafe {
-        prodex_mojo_rich_catalog_choices_v2(
-            RICH_ABI_VERSION,
-            address(&rich_models),
-            i64::try_from(rich_models.len()).map_err(|_| MojoError::InvalidInput)?,
-            address(&efforts),
-            i64::try_from(efforts.len()).map_err(|_| MojoError::InvalidInput)?,
-            address(&aliases),
-            i64::try_from(aliases.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(choices.as_mut_ptr()),
-            mojo_mut_pointer_address(output_ids.as_mut_ptr()),
-            mojo_mut_pointer_address(output_labels.as_mut_ptr()),
-            i64::try_from(choice_capacity).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(output_efforts.as_mut_ptr()),
-            i64::try_from(effort_capacity).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut result),
-        )
-    };
-    if status != 0 {
-        return Err(status_error(status, 6, result.issue_kind, 0, 0));
-    }
-    validate_catalog_plan_result(&result, choices.len(), output_efforts.len(), output.len())?;
-    let defaults = plan_catalog_defaults(&rich_models, &efforts, &aliases)?;
-    let choice_count = result.choices_written as usize;
-    let output = &output[..result.output_written as usize];
-    let output_efforts = &output_efforts[..result.efforts_written as usize];
-    validate_catalog_choice_sentinels(&choices, choice_count)?;
-    let views = CatalogPlannedViews {
-        choices: &choices,
-        output_ids: &output_ids,
-        output_labels: &output_labels,
-        output_efforts,
-        output,
-        defaults: &defaults,
-    };
-    let planned = (1..choice_count - 1)
-        .map(|index| planned_catalog_model(index, models, views))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(CatalogChoicesPlan { models: planned })
-}
-
-fn validate_catalog_plan_result(
-    result: &RichCatalogPlanResult,
-    choice_capacity: usize,
-    effort_capacity: usize,
-    output_capacity: usize,
-) -> Result<(), MojoError> {
-    if result.abi_version != RICH_ABI_VERSION
-        || result.choices_written < 2
-        || result.choices_written as usize > choice_capacity
-        || result.required_choices != result.choices_written
-        || result.efforts_written < 0
-        || result.efforts_written as usize > effort_capacity
-        || result.required_efforts != result.efforts_written
-        || result.output_written < 0
-        || result.output_written as usize > output_capacity
-        || result.required_output != result.output_written
-    {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(())
-}
-
-fn plan_catalog_defaults(
-    models: &[RichCatalogPlanModel],
-    efforts: &[RichStringView],
-    aliases: &[RichStringView],
-) -> Result<Vec<Option<String>>, MojoError> {
-    let model_count = models.len();
-    let mut output_defaults = vec![RichSlice::default(); model_count.max(1)];
-    let output_capacity = models.iter().try_fold(1_usize, |total, model| {
-        total
-            .checked_add(
-                usize::try_from(model.default_effort.len).map_err(|_| MojoError::InvalidInput)?,
-            )
-            .ok_or(MojoError::InvalidInput)
-    })?;
-    let mut output = vec![0_u8; output_capacity];
-    let mut result = RichCatalogDefaultsResult::default();
-    let status = unsafe {
-        prodex_mojo_rich_catalog_defaults_v1(
-            RICH_ABI_VERSION,
-            address(models),
-            i64::try_from(model_count).map_err(|_| MojoError::InvalidInput)?,
-            address(efforts),
-            i64::try_from(efforts.len()).map_err(|_| MojoError::InvalidInput)?,
-            address(aliases),
-            i64::try_from(aliases.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(output_defaults.as_mut_ptr()),
-            i64::try_from(output_defaults.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut result),
-        )
-    };
-    if status != 0 {
-        return Err(status_error(status, 6, result.issue_kind, 0, 0));
-    }
-    if result.abi_version != RICH_ABI_VERSION
-        || result.defaults_written < 0
-        || result.defaults_written as usize > output_defaults.len()
-        || result.required_defaults != result.defaults_written
-        || result.defaults_written as usize != model_count
-        || result.output_written < 0
-        || result.output_written as usize > output.len()
-        || result.required_output != result.output_written
-    {
-        return Err(MojoError::InvalidOutput);
-    }
-    let output = &output[..result.output_written as usize];
-    output_defaults[..model_count]
+    validate_plan_models(models)?;
+    let mut candidates = models
         .iter()
-        .map(|default| checked_slice_text(output, *default))
-        .collect()
-}
-
-fn validate_catalog_choice_sentinels(
-    choices: &[RichCatalogPlanChoice],
-    choice_count: usize,
-) -> Result<(), MojoError> {
-    if choices[0].kind != CATALOG_CHOICE_PROVIDER_DEFAULT
-        || choices[0].index != -1
-        || choices[choice_count - 1].kind != CATALOG_CHOICE_CUSTOM
-        || choices[choice_count - 1].index != -1
-    {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(())
-}
-
-#[derive(Clone, Copy)]
-struct CatalogPlannedViews<'a> {
-    choices: &'a [RichCatalogPlanChoice],
-    output_ids: &'a [RichSlice],
-    output_labels: &'a [RichSlice],
-    output_efforts: &'a [RichSlice],
-    output: &'a [u8],
-    defaults: &'a [Option<String>],
-}
-
-fn planned_catalog_model(
-    index: usize,
-    models: &[CatalogPlanModel<'_>],
-    views: CatalogPlannedViews<'_>,
-) -> Result<CatalogPlannedModel, MojoError> {
-    let choice = views.choices[index];
-    if choice.kind != CATALOG_CHOICE_CATALOG {
-        return Err(MojoError::InvalidOutput);
-    }
-    let model_index = usize::try_from(choice.index)
-        .ok()
-        .filter(|index| *index < models.len())
-        .ok_or(MojoError::InvalidOutput)?;
-    let id = checked_slice_text(views.output, views.output_ids[index])?
-        .ok_or(MojoError::InvalidOutput)?;
-    if id != models[model_index].id.trim() {
-        return Err(MojoError::InvalidOutput);
-    }
-    let label = checked_slice_text(views.output, views.output_labels[index])?
-        .ok_or(MojoError::InvalidOutput)?;
-    if label != models[model_index].label.trim() {
-        return Err(MojoError::InvalidOutput);
-    }
-    let effort_count =
-        usize::try_from(choice.effort_count).map_err(|_| MojoError::InvalidOutput)?;
-    let efforts = catalog_model_efforts(choice, effort_count, views.output_efforts, views.output)?;
-    Ok(CatalogPlannedModel {
-        source_index: model_index,
-        id,
-        label,
-        efforts,
-        default_effort: views
-            .defaults
-            .get(model_index)
-            .cloned()
-            .ok_or(MojoError::InvalidOutput)?,
-    })
-}
-
-fn catalog_model_efforts(
-    choice: RichCatalogPlanChoice,
-    effort_count: usize,
-    output_efforts: &[RichSlice],
-    output: &[u8],
-) -> Result<Vec<String>, MojoError> {
-    if choice.effort_start < 0 {
-        if effort_count != 0 {
+        .enumerate()
+        .filter_map(|(source_index, model)| {
+            let id = model.id.trim();
+            (model.supported && !model.hidden && model.listed && !id.is_empty()).then_some((
+                source_index,
+                model,
+                id,
+            ))
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by_key(|(_, model, id)| (model.priority, *id));
+    let mut ids = HashSet::new();
+    let mut planned = Vec::with_capacity(candidates.len());
+    for (source_index, model, id) in candidates {
+        if !ids.insert(AsciiModelId(id)) {
+            continue;
+        }
+        let label = model.label.trim();
+        if label.is_empty() {
             return Err(MojoError::InvalidOutput);
         }
-        return Ok(Vec::new());
+        let mut seen_efforts = HashSet::new();
+        let efforts = model
+            .efforts
+            .iter()
+            .map(|effort| effort.trim())
+            .filter(|effort| !effort.is_empty() && seen_efforts.insert(AsciiModelId(effort)))
+            .map(str::to_owned)
+            .collect();
+        let default_effort = model
+            .default_effort
+            .map(str::trim)
+            .filter(|value| {
+                !value.is_empty()
+                    && model
+                        .efforts
+                        .iter()
+                        .any(|effort| effort.trim().eq_ignore_ascii_case(value))
+            })
+            .map(str::to_owned);
+        planned.push(CatalogPlannedModel {
+            source_index,
+            id: id.to_owned(),
+            label: label.to_owned(),
+            efforts,
+            default_effort,
+        });
     }
-    let effort_start =
-        usize::try_from(choice.effort_start).map_err(|_| MojoError::InvalidOutput)?;
-    let effort_end = effort_start
-        .checked_add(effort_count)
-        .ok_or(MojoError::InvalidOutput)?;
-    if effort_end > output_efforts.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output_efforts[effort_start..effort_end]
-        .iter()
-        .map(|effort| checked_slice_text(output, *effort)?.ok_or(MojoError::InvalidOutput))
-        .collect()
+    Ok(CatalogChoicesPlan { models: planned })
 }
 
 /// Resolves model/effort precedence for main or sub-agent launches.
@@ -476,7 +317,7 @@ pub struct CatalogPlanModel<'a> {
     pub default_effort: Option<&'a str>,
 }
 
-/// Ordered, filtered catalog models returned by Mojo.
+/// Ordered, filtered catalog model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogPlannedModel {
     pub source_index: usize,
@@ -523,38 +364,6 @@ fn checked_text_bytes<'a>(values: impl IntoIterator<Item = &'a str>) -> Result<u
     })
 }
 unsafe extern "C" {
-    fn prodex_mojo_rich_catalog_choices_v2(
-        abi_version: i64,
-        models: u64,
-        model_count: i64,
-        efforts: u64,
-        effort_count: i64,
-        aliases: u64,
-        alias_count: i64,
-        output_choices: u64,
-        output_ids: u64,
-        output_labels: u64,
-        choice_capacity: i64,
-        output_efforts: u64,
-        effort_capacity: i64,
-        output: u64,
-        output_capacity: i64,
-        result: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_catalog_defaults_v1(
-        abi_version: i64,
-        models: u64,
-        model_count: i64,
-        efforts: u64,
-        effort_count: i64,
-        aliases: u64,
-        alias_count: i64,
-        output_defaults: u64,
-        default_capacity: i64,
-        output: u64,
-        output_capacity: i64,
-        result: u64,
-    ) -> i64;
     fn prodex_mojo_rich_catalog_config_v1(
         abi_version: i64,
         role: i64,

@@ -203,7 +203,7 @@ pub(super) fn openai_main_model_choices() -> Option<Vec<MainModelChoice>> {
     main_model_choices_from_catalog(catalog.models)
 }
 
-fn main_model_catalog_plan_with_mojo(
+fn main_model_catalog_plan(
     entries: Vec<serde_json::Value>,
 ) -> Option<(Vec<DynamicCatalogModel>, CatalogChoicesPlan)> {
     let owned = project_main_catalog_models(&entries)
@@ -235,7 +235,7 @@ fn main_model_catalog_plan_with_mojo(
     let plan = match plan_dynamic_catalog(&models) {
         Ok(plan) => plan,
         Err(prodex_mojo_core::MojoError::InvalidInput) => return None,
-        Err(error) => panic!("Mojo dynamic catalog planning failed: {error:?}"),
+        Err(error) => panic!("dynamic catalog planning failed: {error:?}"),
     };
     Some((owned, plan))
 }
@@ -243,7 +243,7 @@ fn main_model_catalog_plan_with_mojo(
 pub(super) fn main_model_choices_from_catalog(
     entries: Vec<serde_json::Value>,
 ) -> Option<Vec<MainModelChoice>> {
-    let (owned, plan) = main_model_catalog_plan_with_mojo(entries)?;
+    let (owned, plan) = main_model_catalog_plan(entries)?;
     if plan.models.is_empty() {
         return None;
     }
@@ -380,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn dynamic_catalog_defaults_follow_mojo_validation() {
+    fn dynamic_catalog_defaults_require_a_supported_effort() {
         let choices = main_model_choices_from_catalog(vec![
             serde_json::json!({
                 "slug": "first",

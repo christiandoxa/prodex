@@ -374,7 +374,7 @@ fn rich_catalog_planner_matches_reference_order_filter_and_effort_rules() {
 }
 
 #[test]
-fn rich_catalog_dynamic_defaults_are_trimmed_and_validated_by_mojo() {
+fn rich_catalog_dynamic_defaults_preserve_supported_source_spelling() {
     let models = [
         CatalogPlanModel {
             id: "first",
@@ -385,7 +385,7 @@ fn rich_catalog_dynamic_defaults_are_trimmed_and_validated_by_mojo() {
             hidden: false,
             listed: true,
             efforts: &[" LOW "],
-            default_effort: Some(" low "),
+            default_effort: Some(" LoW "),
         },
         CatalogPlanModel {
             id: "second",
@@ -401,7 +401,7 @@ fn rich_catalog_dynamic_defaults_are_trimmed_and_validated_by_mojo() {
     ];
     let plan = plan_dynamic_catalog(&models).unwrap();
     assert_eq!(plan.models[0].source_index, 0);
-    assert_eq!(plan.models[0].default_effort.as_deref(), Some("low"));
+    assert_eq!(plan.models[0].default_effort.as_deref(), Some("LoW"));
     assert_eq!(plan.models[1].source_index, 1);
     assert_eq!(plan.models[1].default_effort, None);
 }

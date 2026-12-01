@@ -2165,8 +2165,6 @@ jobs:
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_model_fallback_v2'
           nm -g "${mojo_archive}" | grep -F 'prodex_redaction_text_snippet_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_catalog_reasoning_v2'
-          nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_catalog_choices_v2'
-          nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_catalog_defaults_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_token_usage_summary_batch'
           if nm -u "${mojo_archive}" | grep -F 'KGEN_CompilerRT_'; then
             echo "rich Mojo core unexpectedly requires the Mojo compiler runtime" >&2

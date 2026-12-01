@@ -22,9 +22,6 @@ const CATALOG_MAX_QUERY_BYTES: usize = 65_536;
 const CATALOG_DEFAULT_REASONING_EFFORT_COUNT: usize = 8;
 // Mojo's canonical omitted-metadata labels require this much output storage.
 const CATALOG_DEFAULT_REASONING_EFFORT_BYTES: usize = 37;
-const CATALOG_CHOICE_PROVIDER_DEFAULT: i64 = 0;
-const CATALOG_CHOICE_CATALOG: i64 = 1;
-const CATALOG_CHOICE_CUSTOM: i64 = 4;
 
 #[derive(Debug, Clone, Copy)]
 pub struct CatalogModel<'a> {
@@ -292,7 +289,7 @@ fn validate_catalog_identities(models: &[CatalogModel<'_>]) -> Result<(), MojoEr
 }
 
 #[derive(Eq)]
-struct AsciiModelId<'a>(&'a str);
+pub(super) struct AsciiModelId<'a>(pub(super) &'a str);
 
 impl PartialEq for AsciiModelId<'_> {
     fn eq(&self, other: &Self) -> bool {
