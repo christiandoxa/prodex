@@ -127,7 +127,7 @@ pub enum KiroRequestValidationMode {
     Responses = 2,
 }
 
-/// Ordered Kiro request capability decision returned by Mojo.
+/// First unsupported capability in a Kiro request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KiroRequestValidationPlan {
     pub reason: i64,
@@ -249,14 +249,6 @@ unsafe extern "C" {
         output: u64,
         output_capacity: i64,
         written: u64,
-    ) -> i64;
-    fn prodex_mojo_kiro_request_validation_json_v1(
-        abi_version: i64,
-        mode: i64,
-        input_address: u64,
-        input_length: i64,
-        allow_token_limit: i64,
-        output: u64,
     ) -> i64;
     fn prodex_mojo_kiro_chat_request_rewrite_v1(
         abi_version: i64,
