@@ -1,8 +1,10 @@
+#[path = "kiro/chat_response.rs"]
+mod chat_response;
+pub use chat_response::kiro_rewrite_chat_response_json;
+
 #[path = "kiro/response_codecs.rs"]
 mod response_codecs;
-pub use response_codecs::{
-    kiro_anthropic_sse_body, kiro_chat_response_input_plan, kiro_rewrite_chat_response_json,
-};
+pub use response_codecs::{kiro_anthropic_sse_body, kiro_chat_response_input_plan};
 
 use super::{
     MojoError, MojoIssue, RICH_ABI_VERSION, RichStringView, ensure_rich_abi,
@@ -223,15 +225,6 @@ unsafe extern "C" {
         abi_version: i64,
         input_address: u64,
         input_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_mojo_kiro_chat_response_rewrite_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        request_id: u64,
         output_address: u64,
         output_capacity: i64,
         written_address: u64,

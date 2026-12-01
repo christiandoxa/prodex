@@ -25,7 +25,6 @@ from kiro import (
     kiro_anthropic_response_rewrite_v1,
     kiro_anthropic_sse_body_v1,
     kiro_chat_request_rewrite_v1,
-    kiro_chat_response_rewrite_v1,
     kiro_kernel_v1,
 )
 from smart_context_normalization import (
@@ -152,27 +151,6 @@ def prodex_mojo_kiro_anthropic_sse_body_v1(
         abi_version,
         input_address,
         input_length,
-        output_address,
-        output_capacity,
-        written_address,
-    )
-
-
-@export("prodex_mojo_kiro_chat_response_rewrite_v1")
-def prodex_mojo_kiro_chat_response_rewrite_v1(
-    abi_version: Int64,
-    input_address: UInt,
-    input_length: Int64,
-    request_id: UInt64,
-    output_address: UInt,
-    output_capacity: Int64,
-    written_address: UInt,
-) abi("C") -> Int64:
-    return kiro_chat_response_rewrite_v1(
-        abi_version,
-        input_address,
-        input_length,
-        request_id,
         output_address,
         output_capacity,
         written_address,
