@@ -6,7 +6,6 @@ from parsed_json import (
 from rich_types import ProdexRichStringView
 from rich_text import rich_view_matches_literal
 from json_sink import JsonSink, js_byte, js_literal, js_string, js_escaped, js_u64, js_raw
-from provider_usage import usage_estimate_after_subtree
 from kiro_model_catalog import kiro_catalog_positive_u64
 
 
@@ -18,6 +17,16 @@ def copilot_model_list_key(key: ProdexRichStringView) -> Bool:
         or rich_view_matches_literal["chat_models"](key, True)
         or rich_view_matches_literal["data"](key, True)
     )
+
+
+def copilot_after_subtree(tree: ParsedJson, index: Int64) -> Int64:
+    var cursor = index
+    while cursor != 0:
+        var sibling = pj_next(tree, cursor)
+        if sibling >= 0:
+            return sibling
+        cursor = tree.nodes[unsafe_offset=cursor].parent
+    return -1
 
 
 # Matching model arrays contribute raw entries and stop descent into those entries.
@@ -34,10 +43,10 @@ def copilot_collect_models(tree: ParsedJson, limit: Int64, output: Pointer[mut=T
                 output[unsafe_offset=count] = child
                 count += 1
                 child = pj_next(tree, child)
-            cursor = usage_estimate_after_subtree(tree, cursor, 0)
+            cursor = copilot_after_subtree(tree, cursor)
         else:
             var child = pj_child(tree, cursor)
-            cursor = child if child >= 0 else usage_estimate_after_subtree(tree, cursor, 0)
+            cursor = child if child >= 0 else copilot_after_subtree(tree, cursor)
     return count
 
 

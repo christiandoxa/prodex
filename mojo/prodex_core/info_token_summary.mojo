@@ -2,7 +2,7 @@
 from std.memory import Pointer
 from rich_types import ProdexRichStringView
 from rich_text import rich_view_valid, rich_view_compare, rich_view_order_sort
-from provider_usage import usage_saturating_add
+from provider_constraints import provider_constraint_saturating_add as usage_saturating_add
 
 
 def info_token_usage_summary(

@@ -32,7 +32,7 @@ from openai_compat import (
     openai_compat_writer_status,
 )
 from rich_types import ProdexRichStringView
-from provider_usage import usage_saturating_add
+from provider_constraints import provider_constraint_saturating_add as usage_saturating_add
 from openai_chat_bridge_response import ocr_bridge_response_write
 from openai_chat_response_common import ocr_response_u64
 
