@@ -1,30 +1,40 @@
 use super::*;
 
 #[test]
-fn runtime_feature_config_reaches_mojo_kernel() {
+fn runtime_feature_config_keeps_budget_saturation_and_override_precedence() {
     use prodex_mojo_core::launch::{
-        RuntimeFeatureConfigInput, RuntimeFeatureWebSearchMode, plan_runtime_feature_config,
+        RuntimeFeatureConfigInput, RuntimeFeatureConfigPlan, RuntimeFeatureWebSearchMode,
+        plan_runtime_feature_config,
     };
 
     let plan = plan_runtime_feature_config(RuntimeFeatureConfigInput {
         web_search_mode: Some(RuntimeFeatureWebSearchMode::Indexed),
-        rollout_budget_limit: Some(100_000),
+        rollout_budget_limit: Some(u64::MAX),
         rollout_budget_reminders: &[],
-        rollout_budget_sampling_weight: None,
-        rollout_budget_prefill_weight: None,
+        rollout_budget_sampling_weight: Some(-0.0),
+        rollout_budget_prefill_weight: Some(f64::NAN),
         current_time_reminder: false,
-        current_time_reminder_interval: None,
+        current_time_reminder_interval: Some(0),
         current_time_clock_source: None,
-        respect_system_proxy: false,
-        no_respect_system_proxy: false,
+        respect_system_proxy: true,
+        no_respect_system_proxy: true,
     })
-    .expect("Mojo should plan valid runtime features");
+    .expect("runtime feature plan should succeed");
 
     assert_eq!(
-        plan.web_search_mode,
-        Some(RuntimeFeatureWebSearchMode::Indexed)
+        plan,
+        RuntimeFeatureConfigPlan {
+            web_search_mode: Some(RuntimeFeatureWebSearchMode::Indexed),
+            rollout_budget_enabled: true,
+            rollout_budget_reminders: vec![u64::MAX / 100],
+            rollout_budget_sampling_weight: true,
+            rollout_budget_prefill_weight: false,
+            current_time_reminder_enabled: true,
+            current_time_reminder_interval: false,
+            current_time_clock_source: None,
+            respect_system_proxy: Some(true),
+        }
     );
-    assert_eq!(plan.rollout_budget_reminders, [75_000, 50_000, 25_000]);
 }
 
 fn rendered_os_args(args: &[OsString]) -> Vec<String> {

@@ -61,7 +61,7 @@ pub enum CodexCurrentTimeClockSource {
     External,
 }
 
-/// Failed closed when Mojo runtime-feature planning is unavailable or returns an invalid result.
+/// A runtime feature override could not be planned or rendered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeFeaturePlanError;
 
@@ -73,7 +73,9 @@ impl fmt::Display for RuntimeFeaturePlanError {
 
 impl Error for RuntimeFeaturePlanError {}
 
-fn mojo_web_search_mode(mode: Option<CodexWebSearchMode>) -> Option<RuntimeFeatureWebSearchMode> {
+fn runtime_web_search_mode(
+    mode: Option<CodexWebSearchMode>,
+) -> Option<RuntimeFeatureWebSearchMode> {
     mode.map(|mode| match mode {
         CodexWebSearchMode::Disabled => RuntimeFeatureWebSearchMode::Disabled,
         CodexWebSearchMode::Cached => RuntimeFeatureWebSearchMode::Cached,
@@ -82,7 +84,7 @@ fn mojo_web_search_mode(mode: Option<CodexWebSearchMode>) -> Option<RuntimeFeatu
     })
 }
 
-fn mojo_clock_source(
+fn runtime_clock_source(
     source: Option<CodexCurrentTimeClockSource>,
 ) -> Option<RuntimeFeatureClockSource> {
     source.map(|source| match source {
@@ -115,14 +117,14 @@ fn runtime_feature_toml_string_literal(value: &str) -> Result<String, RuntimeFea
 impl CodexRuntimeFeatureArgs {
     pub fn to_codex_config_args(&self) -> Result<Vec<OsString>, RuntimeFeaturePlanError> {
         let plan = plan_runtime_feature_config(RuntimeFeatureConfigInput {
-            web_search_mode: mojo_web_search_mode(self.web_search),
+            web_search_mode: runtime_web_search_mode(self.web_search),
             rollout_budget_limit: self.rollout_budget_tokens,
             rollout_budget_reminders: &self.rollout_budget_reminders,
             rollout_budget_sampling_weight: self.rollout_budget_sampling_weight,
             rollout_budget_prefill_weight: self.rollout_budget_prefill_weight,
             current_time_reminder: self.current_time_reminder,
             current_time_reminder_interval: self.current_time_reminder_interval,
-            current_time_clock_source: mojo_clock_source(self.current_time_clock_source),
+            current_time_clock_source: runtime_clock_source(self.current_time_clock_source),
             respect_system_proxy: self.respect_system_proxy,
             no_respect_system_proxy: self.no_respect_system_proxy,
         })
