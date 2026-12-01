@@ -1,10 +1,9 @@
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
-use crate::runtime_route_reason_kind_from_tag;
 use crate::{
     RuntimeRouteDecisionReasonKind, RuntimeRouteKind, RuntimeSelectionQuotaPressureBand,
-    RuntimeSelectionQuotaSource, RuntimeSelectionQuotaSummary,
+    RuntimeSelectionQuotaSource, RuntimeSelectionQuotaSummary, RuntimeSelectionQuotaWindowStatus,
 };
 
 #[path = "selection_prompt_cache.rs"]
@@ -62,22 +61,20 @@ pub struct RuntimeResponseCandidatePlanOptions<'a> {
     pub inflight_soft_limit: usize,
     pub prompt_cache_key: Option<&'a str>,
     pub prompt_cache_owner_profile: Option<&'a str>,
-    pub responses_critical_floor_percent: i64,
 }
 
-pub fn runtime_response_candidate_plan_options<'a>(
+#[cfg(test)]
+fn runtime_response_candidate_plan_options<'a>(
     route_kind: RuntimeRouteKind,
     inflight_soft_limit: usize,
     prompt_cache_key: Option<&'a str>,
     prompt_cache_owner_profile: Option<&'a str>,
-    responses_critical_floor_percent: i64,
 ) -> RuntimeResponseCandidatePlanOptions<'a> {
     RuntimeResponseCandidatePlanOptions {
         route_kind,
         inflight_soft_limit,
         prompt_cache_key,
         prompt_cache_owner_profile,
-        responses_critical_floor_percent,
     }
 }
 
@@ -229,105 +226,101 @@ fn prompt_cache_key_present(prompt_cache_key: Option<&str>) -> bool {
         .is_some_and(|prompt_cache_key| !prompt_cache_key.is_empty())
 }
 
-fn mojo_candidate_availability(
-    tag: i64,
-) -> Result<RuntimeProfileAvailabilityState, prodex_mojo_core::MojoError> {
-    match tag {
-        prodex_mojo_core::runtime::RUNTIME_CANDIDATE_AVAILABILITY_READY => {
-            Ok(RuntimeProfileAvailabilityState::Ready)
-        }
-        prodex_mojo_core::runtime::RUNTIME_CANDIDATE_AVAILABILITY_QUOTA_EXHAUSTED => {
-            Ok(RuntimeProfileAvailabilityState::QuotaExhausted)
-        }
-        prodex_mojo_core::runtime::RUNTIME_CANDIDATE_AVAILABILITY_TRANSIENT_BACKOFF => {
-            Ok(RuntimeProfileAvailabilityState::TransientBackoff)
-        }
-        prodex_mojo_core::runtime::RUNTIME_CANDIDATE_AVAILABILITY_AUTH_INVALID => {
-            Ok(RuntimeProfileAvailabilityState::AuthInvalid)
-        }
-        prodex_mojo_core::runtime::RUNTIME_CANDIDATE_AVAILABILITY_UNKNOWN => {
-            Ok(RuntimeProfileAvailabilityState::Unknown)
-        }
-        _ => Err(prodex_mojo_core::MojoError::InvalidOutput),
-    }
-}
-
-fn mojo_candidate_skip_reason(
-    tag: i64,
-) -> Result<Option<&'static str>, prodex_mojo_core::MojoError> {
-    let Some(kind) = prodex_mojo_core::runtime::candidate_skip_reason_kind(tag)? else {
-        return Ok(None);
-    };
-    Ok(Some(
-        runtime_route_reason_kind_from_tag(kind)
-            .ok_or(prodex_mojo_core::MojoError::InvalidOutput)?
-            .as_str(),
-    ))
-}
-
 pub fn build_runtime_response_candidate_execution_plan(
     candidates: Vec<RuntimeResponseCandidatePlanInput>,
     excluded_profiles: &BTreeSet<String>,
     options: RuntimeResponseCandidatePlanOptions<'_>,
-) -> Result<RuntimeResponseCandidateExecutionPlan, prodex_mojo_core::MojoError> {
-    let available_inputs = candidates
-        .into_iter()
-        .filter(|candidate| !excluded_profiles.contains(&candidate.name))
-        .collect::<Vec<_>>();
+) -> RuntimeResponseCandidateExecutionPlan {
     let prompt_cache =
         PromptCacheAffinity::new(options.prompt_cache_key, options.prompt_cache_owner_profile);
-    let mojo_plan = crate::quota::mojo::runtime_response_candidate_plan_batch(
-        &available_inputs,
-        options,
-        &prompt_cache,
-    )?;
-    let mut mojo_decisions = mojo_plan.decisions.iter();
-    let available_candidates = available_inputs
+    let mut fallback_candidates = candidates
+        .into_iter()
+        .filter(|candidate| !excluded_profiles.contains(&candidate.name))
+        .map(|candidate| plan_candidate(candidate, options.inflight_soft_limit, &prompt_cache))
+        .collect::<Vec<_>>();
+    let mut ready_candidates = fallback_candidates
         .iter()
-        .map(|candidate| {
-            let decision = mojo_decisions
-                .next()
-                .ok_or(prodex_mojo_core::MojoError::InvalidOutput)?;
-            let quota_guard_reason = mojo_candidate_skip_reason(decision.quota_guard_reason)?;
-            let ready_skip_reason = mojo_candidate_skip_reason(decision.ready_skip_reason)?;
-            let fallback_skip_reason = mojo_candidate_skip_reason(decision.fallback_skip_reason)?;
-            let availability = mojo_candidate_availability(decision.availability)?;
-            Ok(RuntimeResponsePlannedCandidate {
-                name: candidate.name.clone(),
-                order_index: candidate.order_index,
-                inflight_count: candidate.inflight_count,
-                inflight_soft_limit: options.inflight_soft_limit,
-                health_sort_key: candidate.health_sort_key,
-                backoff_sort_key: candidate.backoff_sort_key,
-                quota_source: candidate.quota_source,
-                quota_summary: candidate.quota_summary,
-                auth_failure_active: candidate.auth_failure_active,
-                quota_guard_reason,
-                ready_skip_reason,
-                fallback_skip_reason,
-                inflight_soft_limited: decision.inflight_soft_limited,
-                provider_priority: candidate.provider_priority,
-                quota_sort_key: candidate.quota_sort_key,
-                in_selection_backoff: candidate.in_selection_backoff,
-                availability,
-                prompt_cache_affinity_sort_key: prompt_cache.key(&candidate.name),
-                jitter: candidate.jitter,
-            })
-        })
-        .collect::<Result<Vec<_>, prodex_mojo_core::MojoError>>()?;
+        .filter(|candidate| !candidate.in_selection_backoff)
+        .cloned()
+        .collect::<Vec<_>>();
+    let prefer_live_quota = matches!(
+        options.route_kind,
+        RuntimeRouteKind::Responses | RuntimeRouteKind::Websocket
+    );
+    let ready_key = |candidate: &RuntimeResponsePlannedCandidate| {
+        (
+            candidate.provider_priority,
+            candidate.quota_sort_key,
+            prefer_live_quota
+                && candidate.quota_source == RuntimeSelectionQuotaSource::PersistedSnapshot,
+            candidate.inflight_count,
+            candidate.health_sort_key,
+            candidate.prompt_cache_affinity_sort_key,
+            candidate.order_index,
+            candidate.jitter,
+        )
+    };
+    ready_candidates.sort_by_key(ready_key);
+    fallback_candidates.sort_by_key(|candidate| (candidate.backoff_sort_key, ready_key(candidate)));
+    RuntimeResponseCandidateExecutionPlan {
+        ready_candidates,
+        fallback_candidates,
+    }
+}
 
-    Ok(RuntimeResponseCandidateExecutionPlan {
-        ready_candidates: mojo_plan
-            .ready_indices
-            .into_iter()
-            .map(|index| available_candidates[index].clone())
-            .collect(),
-        fallback_candidates: mojo_plan
-            .fallback_indices
-            .into_iter()
-            .map(|index| available_candidates[index].clone())
-            .collect(),
-    })
+fn plan_candidate(
+    candidate: RuntimeResponseCandidatePlanInput,
+    inflight_soft_limit: usize,
+    prompt_cache: &PromptCacheAffinity<'_>,
+) -> RuntimeResponsePlannedCandidate {
+    use RuntimeProfileAvailabilityState as Availability;
+    use RuntimeRouteDecisionReasonKind as Reason;
+
+    let inflight_soft_limited = candidate.inflight_count >= inflight_soft_limit;
+    let (availability, quota_guard, ready_skip, fallback_skip) = if candidate.auth_failure_active {
+        let reason = Some(Reason::AuthFailureBackoff);
+        (Availability::AuthInvalid, None, reason, reason)
+    } else if candidate.quota_summary.five_hour.status
+        == RuntimeSelectionQuotaWindowStatus::Exhausted
+    {
+        let reason = Some(Reason::QuotaExhaustedBeforeSend);
+        (Availability::QuotaExhausted, reason, reason, reason)
+    } else if candidate.in_selection_backoff {
+        (
+            Availability::TransientBackoff,
+            None,
+            Some(Reason::SelectionBackoff),
+            None,
+        )
+    } else if candidate.quota_summary.five_hour.status == RuntimeSelectionQuotaWindowStatus::Unknown
+    {
+        (Availability::Unknown, None, None, None)
+    } else {
+        (Availability::Ready, None, None, None)
+    };
+    let ready_skip =
+        ready_skip.or(inflight_soft_limited.then_some(Reason::ProfileInflightSoftLimit));
+    RuntimeResponsePlannedCandidate {
+        prompt_cache_affinity_sort_key: prompt_cache.key(&candidate.name),
+        name: candidate.name,
+        order_index: candidate.order_index,
+        inflight_count: candidate.inflight_count,
+        inflight_soft_limit,
+        health_sort_key: candidate.health_sort_key,
+        backoff_sort_key: candidate.backoff_sort_key,
+        quota_source: candidate.quota_source,
+        quota_summary: candidate.quota_summary,
+        auth_failure_active: candidate.auth_failure_active,
+        quota_guard_reason: quota_guard.map(Reason::as_str),
+        ready_skip_reason: ready_skip.map(Reason::as_str),
+        fallback_skip_reason: fallback_skip.map(Reason::as_str),
+        inflight_soft_limited,
+        provider_priority: candidate.provider_priority,
+        quota_sort_key: candidate.quota_sort_key,
+        in_selection_backoff: candidate.in_selection_backoff,
+        availability,
+        jitter: candidate.jitter,
+    }
 }
 
 #[cfg(test)]

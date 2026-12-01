@@ -6,10 +6,7 @@ use crate::{
 
 #[path = "quota/mojo.rs"]
 mod common_quota;
-pub(crate) use common_quota::{
-    pressure_band_for_route, quota_band_from_tag, quota_score_batch,
-    runtime_response_candidate_plan_batch,
-};
+pub(crate) use common_quota::{pressure_band_for_route, quota_band_from_tag, quota_score_batch};
 use common_quota::{quota_source_tag, quota_status_tag};
 pub(crate) use prodex_mojo_core::runtime::smart_context_pressure_snapshot;
 

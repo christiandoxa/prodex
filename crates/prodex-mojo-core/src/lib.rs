@@ -52,7 +52,6 @@ pub fn self_test() -> bool {
     let routing_ok = routing::self_test();
     let profile_schedule_ok = runtime::profile_schedule_self_test();
     let quota_score_ok = runtime::quota_score_self_test();
-    let candidate_plan_ok = runtime::candidate_plan_self_test();
     let pressure_snapshot_ok = runtime::smart_context_pressure_snapshot_self_test();
     let rehydrate_plan_ok = runtime_decisions::rehydrate_plan_self_test();
     let provider_constraints_ok = provider_constraints::self_test();
@@ -66,7 +65,6 @@ pub fn self_test() -> bool {
         routing_ok,
         profile_schedule_ok,
         quota_score_ok,
-        candidate_plan_ok,
         pressure_snapshot_ok,
         rehydrate_plan_ok,
         provider_constraints_ok,

@@ -23,9 +23,8 @@ fn candidate_plan_separates_ready_and_fallback_attempts() {
             ),
         ],
         &BTreeSet::new(),
-        runtime_response_candidate_plan_options(RuntimeRouteKind::Responses, 3, None, None, 2),
-    )
-    .expect("Mojo candidate plan should be valid");
+        runtime_response_candidate_plan_options(RuntimeRouteKind::Responses, 3, None, None),
+    );
 
     assert_eq!(
         plan.ready_candidates
@@ -100,9 +99,8 @@ fn candidate_plan_fallback_keeps_full_non_excluded_pool_despite_fresh_penalties(
             ),
         ],
         &excluded_profiles,
-        runtime_response_candidate_plan_options(RuntimeRouteKind::Responses, 3, None, None, 2),
-    )
-    .expect("Mojo candidate plan should be valid");
+        runtime_response_candidate_plan_options(RuntimeRouteKind::Responses, 3, None, None),
+    );
 
     assert_eq!(
         plan.ready_candidates
@@ -170,9 +168,8 @@ fn candidate_plan_reports_auth_quota_backoff_and_unknown_availability() {
             ),
         ],
         &BTreeSet::new(),
-        runtime_response_candidate_plan_options(RuntimeRouteKind::Responses, 3, None, None, 2),
-    )
-    .expect("Mojo candidate plan should be valid");
+        runtime_response_candidate_plan_options(RuntimeRouteKind::Responses, 3, None, None),
+    );
 
     assert_eq!(
         plan.fallback_candidates
@@ -221,9 +218,8 @@ fn candidate_plan_exhausts_five_hour_quota_for_every_route() {
                 },
             )],
             &BTreeSet::new(),
-            runtime_response_candidate_plan_options(route_kind, 3, None, None, 2),
-        )
-        .expect("Mojo candidate plan should be valid");
+            runtime_response_candidate_plan_options(route_kind, 3, None, None),
+        );
 
         assert_eq!(
             plan.fallback_candidates[0].availability,
@@ -287,9 +283,8 @@ fn candidate_plan_orders_ready_candidates_by_execution_priority() {
             ),
         ],
         &BTreeSet::new(),
-        runtime_response_candidate_plan_options(RuntimeRouteKind::Responses, 3, None, None, 2),
-    )
-    .expect("Mojo candidate plan should be valid");
+        runtime_response_candidate_plan_options(RuntimeRouteKind::Responses, 3, None, None),
+    );
 
     assert_eq!(
         plan.ready_candidates
@@ -338,9 +333,8 @@ fn candidate_plan_uses_route_specific_quota_source_order() {
                 ),
             ],
             &BTreeSet::new(),
-            runtime_response_candidate_plan_options(route_kind, 3, None, None, 2),
-        )
-        .expect("Mojo candidate plan should be valid");
+            runtime_response_candidate_plan_options(route_kind, 3, None, None),
+        );
 
         assert_eq!(
             plan.ready_candidates
@@ -376,10 +370,8 @@ fn candidate_plan_uses_prompt_cache_affinity_as_tie_breaker() {
             3,
             Some(prompt_cache_key),
             None,
-            2,
         ),
-    )
-    .expect("Mojo candidate plan should be valid");
+    );
 
     let mut expected = vec!["main", "second", "third"];
     expected.sort_by_key(|profile_name| {
@@ -407,10 +399,8 @@ fn candidate_plan_prioritizes_prompt_cache_owner_profile() {
             3,
             Some("workspace-cache:owner"),
             Some("second"),
-            2,
         ),
-    )
-    .expect("Mojo candidate plan should be valid");
+    );
 
     assert_eq!(
         plan.ready_candidates
@@ -448,10 +438,8 @@ fn candidate_plan_keeps_health_ahead_of_prompt_cache_affinity() {
             3,
             Some(prompt_cache_key),
             None,
-            2,
         ),
-    )
-    .expect("Mojo candidate plan should be valid");
+    );
 
     assert_eq!(
         plan.ready_candidates
@@ -501,9 +489,8 @@ fn candidate_plan_orders_fallback_candidates_and_reports_skip_reasons() {
             ),
         ],
         &BTreeSet::new(),
-        runtime_response_candidate_plan_options(RuntimeRouteKind::Responses, 3, None, None, 2),
-    )
-    .expect("Mojo candidate plan should be valid");
+        runtime_response_candidate_plan_options(RuntimeRouteKind::Responses, 3, None, None),
+    );
 
     assert_eq!(
         plan.ready_candidates
@@ -532,4 +519,25 @@ fn candidate_plan_orders_fallback_candidates_and_reports_skip_reasons() {
         Some("auth_failure_backoff")
     );
     assert_eq!(plan.fallback_candidates[3].fallback_skip_reason(), None);
+}
+
+#[test]
+fn otherwise_equal_candidate_ranks_keep_input_order() {
+    let plan = build_runtime_response_candidate_execution_plan(
+        ["zeta", "excluded", "alpha", "beta"]
+            .map(|name| candidate(name, CandidateFixture::default()))
+            .to_vec(),
+        &BTreeSet::from(["excluded".to_owned()]),
+        runtime_response_candidate_plan_options(RuntimeRouteKind::Standard, 3, None, None),
+    );
+
+    for candidates in [plan.ready_candidates, plan.fallback_candidates] {
+        assert_eq!(
+            candidates
+                .iter()
+                .map(|candidate| candidate.name.as_str())
+                .collect::<Vec<_>>(),
+            ["zeta", "alpha", "beta"]
+        );
+    }
 }

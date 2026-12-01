@@ -166,12 +166,6 @@ impl RuntimeRouteDecisionReasonKind {
     }
 }
 
-pub(crate) fn runtime_route_reason_kind_from_tag(
-    tag: u8,
-) -> Option<RuntimeRouteDecisionReasonKind> {
-    REASONS.get(usize::from(tag)).map(|row| row.0)
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuntimeRouteDecisionReason {
     Known(RuntimeRouteDecisionReasonKind),

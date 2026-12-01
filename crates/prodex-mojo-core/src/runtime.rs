@@ -10,8 +10,6 @@ pub use profile_schedule::profile_schedule_batch;
 #[cfg(feature = "mojo-runtime")]
 pub use crate::runtime_decisions::*;
 
-mod candidate_plan;
-pub use candidate_plan::runtime_candidate_plan_batch;
 mod compatibility_surface;
 mod continuation_followup;
 mod continuation_replay;
@@ -233,88 +231,6 @@ pub struct SmartContextPressureSnapshot {
     pub estimator_confidence: i64,
 }
 
-pub const RUNTIME_CANDIDATE_PLAN_FIELD_COUNT: usize = 24;
-pub const RUNTIME_CANDIDATE_PLAN_MAX_COUNT: usize = 256;
-pub const RUNTIME_CANDIDATE_DECISION_FIELD_COUNT: usize = 6;
-
-pub const RUNTIME_CANDIDATE_AVAILABILITY_READY: i64 = 0;
-pub const RUNTIME_CANDIDATE_AVAILABILITY_QUOTA_EXHAUSTED: i64 = 1;
-pub const RUNTIME_CANDIDATE_AVAILABILITY_TRANSIENT_BACKOFF: i64 = 2;
-pub const RUNTIME_CANDIDATE_AVAILABILITY_AUTH_INVALID: i64 = 3;
-pub const RUNTIME_CANDIDATE_AVAILABILITY_UNKNOWN: i64 = 4;
-
-pub const RUNTIME_CANDIDATE_SKIP_NONE: i64 = 0;
-pub const RUNTIME_CANDIDATE_SKIP_AUTH_FAILURE: i64 = 1;
-pub const RUNTIME_CANDIDATE_SKIP_SELECTION_BACKOFF: i64 = 2;
-pub const RUNTIME_CANDIDATE_SKIP_QUOTA_EXHAUSTED: i64 = 3;
-pub const RUNTIME_CANDIDATE_SKIP_QUOTA_CRITICAL_FLOOR: i64 = 4;
-pub const RUNTIME_CANDIDATE_SKIP_INFLIGHT: i64 = 5;
-pub const RUNTIME_CANDIDATE_SKIP_EXCLUDED: i64 = 6;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RuntimeCandidateDecision {
-    pub eligible: bool,
-    pub availability: i64,
-    pub quota_guard_reason: i64,
-    pub ready_skip_reason: i64,
-    pub fallback_skip_reason: i64,
-    pub inflight_soft_limited: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RuntimeCandidatePlan {
-    pub ready_indices: Vec<usize>,
-    pub fallback_indices: Vec<usize>,
-    pub decisions: Vec<RuntimeCandidateDecision>,
-}
-
-pub fn candidate_skip_reason_kind(skip_reason: i64) -> Result<Option<u8>, crate::MojoError> {
-    if !(RUNTIME_CANDIDATE_SKIP_NONE..=RUNTIME_CANDIDATE_SKIP_EXCLUDED).contains(&skip_reason) {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    let kind = unsafe { prodex_runtime_candidate_skip_reason_kind_v1(skip_reason) };
-    match kind {
-        -1 => Ok(None),
-        -2 => Err(crate::MojoError::InvalidInput),
-        kind => u8::try_from(kind)
-            .ok()
-            .filter(|kind| *kind <= 33)
-            .map(Some)
-            .ok_or(crate::MojoError::InvalidOutput),
-    }
-}
-
-pub fn candidate_plan_self_test() -> bool {
-    if candidate_skip_reason_kind(RUNTIME_CANDIDATE_SKIP_NONE) != Ok(None)
-        || candidate_skip_reason_kind(RUNTIME_CANDIDATE_SKIP_AUTH_FAILURE) != Ok(Some(0))
-        || candidate_skip_reason_kind(RUNTIME_CANDIDATE_SKIP_SELECTION_BACKOFF) != Ok(Some(1))
-        || candidate_skip_reason_kind(RUNTIME_CANDIDATE_SKIP_QUOTA_EXHAUSTED) != Ok(Some(13))
-        || candidate_skip_reason_kind(RUNTIME_CANDIDATE_SKIP_INFLIGHT) != Ok(Some(15))
-        || candidate_skip_reason_kind(RUNTIME_CANDIDATE_SKIP_EXCLUDED) != Ok(Some(19))
-        || !matches!(
-            candidate_skip_reason_kind(RUNTIME_CANDIDATE_SKIP_QUOTA_CRITICAL_FLOOR),
-            Err(crate::MojoError::InvalidInput)
-        )
-    {
-        return false;
-    }
-    let mut fields = vec![0_i64; RUNTIME_CANDIDATE_PLAN_FIELD_COUNT * 2];
-    fields[1] = 1;
-    fields[RUNTIME_CANDIDATE_PLAN_FIELD_COUNT + 16] = 1;
-    let excluded = [0_i64, 0];
-    runtime_candidate_plan_batch(&fields, &excluded, 0, 3, 2).is_ok_and(|plan| {
-        plan.ready_indices == [1, 0]
-            && plan.fallback_indices == [1, 0]
-            && plan.decisions.iter().all(|decision| {
-                decision.eligible
-                    && decision.availability == RUNTIME_CANDIDATE_AVAILABILITY_READY
-                    && decision.ready_skip_reason == RUNTIME_CANDIDATE_SKIP_NONE
-                    && decision.fallback_skip_reason == RUNTIME_CANDIDATE_SKIP_NONE
-                    && !decision.inflight_soft_limited
-            })
-    })
-}
-
 pub fn smart_context_pressure_snapshot_self_test() -> bool {
     smart_context_pressure_snapshot(Some(100), 20, 72, 0, false, false, false).is_ok_and(
         |snapshot| {
@@ -380,20 +296,6 @@ unsafe extern "C" {
         pressure_band: *mut i64,
         absolute_safety_floor_tokens: *mut u64,
         estimator_confidence: *mut i64,
-    ) -> i64;
-    fn prodex_runtime_candidate_skip_reason_kind_v1(skip_reason: i64) -> i64;
-    fn prodex_runtime_candidate_plan_batch_v2(
-        fields: *const i64,
-        excluded: *const i64,
-        decision_tags: *mut i64,
-        ready_indices: *mut i64,
-        ready_count: *mut i64,
-        fallback_indices: *mut i64,
-        fallback_count: *mut i64,
-        count: i64,
-        route_kind: i64,
-        inflight_soft_limit: i64,
-        responses_critical_floor_percent: i64,
     ) -> i64;
 }
 

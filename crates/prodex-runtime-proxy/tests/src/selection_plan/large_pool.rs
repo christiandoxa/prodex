@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn candidate_plan_handles_pools_larger_than_mojo_batch_limit() {
+fn candidate_plan_preserves_every_candidate_in_large_pools() {
     for count in [257, 513] {
         let names = (0..count)
             .map(|index| format!("profile-{index:04}"))
@@ -52,10 +52,8 @@ fn candidate_plan_handles_pools_larger_than_mojo_batch_limit() {
                 3,
                 Some("workspace-cache"),
                 Some(owner),
-                2,
             ),
-        )
-        .expect("Mojo candidate plan should be valid");
+        );
 
         let mut expected_fallback = (0..count).collect::<Vec<_>>();
         expected_fallback.sort_by_key(|index| (inflight_counts[*index], affinity[*index], *index));

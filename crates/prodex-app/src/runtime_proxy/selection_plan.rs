@@ -8,9 +8,9 @@ use crate::runtime_proxy::{
     RunProfileProbeJob, RunProfileProbeReport, RuntimeProbeCacheFreshness,
     RuntimeProfileUsageSnapshot, RuntimeQuotaSource, RuntimeQuotaSummary, RuntimeRouteKind,
     RuntimeRouteSelectionCatalog, active_profile_selection_order_with_view,
-    runtime_profile_probe_cache_freshness, runtime_proxy_responses_quota_critical_floor_percent,
-    runtime_quota_summary_from_usage_snapshot_at, runtime_route_selection_view,
-    runtime_snapshot_blocks_same_request_cold_start_probe, runtime_usage_snapshot_is_usable,
+    runtime_profile_probe_cache_freshness, runtime_quota_summary_from_usage_snapshot_at,
+    runtime_route_selection_view, runtime_snapshot_blocks_same_request_cold_start_probe,
+    runtime_usage_snapshot_is_usable,
 };
 
 #[derive(Debug, Clone)]
@@ -246,11 +246,8 @@ where
             inflight_soft_limit,
             prompt_cache_key,
             prompt_cache_owner_profile,
-            responses_critical_floor_percent: runtime_proxy_responses_quota_critical_floor_percent(
-            ),
         },
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo runtime candidate plan failed: {error:?}"))?;
+    );
 
     Ok(RuntimeResponseCandidateExecutionPlan {
         ready_candidates: proxy_plan

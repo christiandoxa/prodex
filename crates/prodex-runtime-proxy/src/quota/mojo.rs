@@ -1,7 +1,6 @@
 use crate::{
     RuntimeProxyQuotaObservationPair, RuntimeProxyQuotaScore, RuntimeProxyQuotaWindowObservation,
-    RuntimeResponseCandidatePlanInput, RuntimeResponseCandidatePlanOptions, RuntimeRouteKind,
-    RuntimeSelectionQuotaPressureBand, RuntimeSelectionQuotaSource,
+    RuntimeRouteKind, RuntimeSelectionQuotaPressureBand, RuntimeSelectionQuotaSource,
     RuntimeSelectionQuotaWindowStatus,
 };
 
@@ -87,61 +86,4 @@ pub(super) fn quota_source_tag(source: Option<RuntimeSelectionQuotaSource>) -> i
         Some(RuntimeSelectionQuotaSource::LiveProbe) => 0,
         Some(RuntimeSelectionQuotaSource::PersistedSnapshot) => 1,
     }
-}
-
-pub(crate) fn runtime_response_candidate_plan_batch(
-    candidates: &[RuntimeResponseCandidatePlanInput],
-    options: RuntimeResponseCandidatePlanOptions<'_>,
-    prompt_cache: &crate::selection_plan::PromptCacheAffinity<'_>,
-) -> Result<prodex_mojo_core::runtime::RuntimeCandidatePlan, prodex_mojo_core::MojoError> {
-    let mut fields = Vec::with_capacity(
-        candidates.len() * prodex_mojo_core::runtime::RUNTIME_CANDIDATE_PLAN_FIELD_COUNT,
-    );
-    for candidate in candidates {
-        let prompt_cache_affinity_sort_key = prompt_cache.key(&candidate.name);
-        let push_usize = |fields: &mut Vec<i64>, value: usize| {
-            fields
-                .push(i64::try_from(value).map_err(|_| prodex_mojo_core::MojoError::InvalidInput)?);
-            Ok::<(), prodex_mojo_core::MojoError>(())
-        };
-        fields.push(if candidate.in_selection_backoff { 1 } else { 0 });
-        push_usize(&mut fields, candidate.provider_priority)?;
-        fields.push(i64::from(candidate.quota_sort_key.0));
-        fields.push(candidate.quota_sort_key.1);
-        fields.push(candidate.quota_sort_key.2);
-        fields.push(candidate.quota_sort_key.3);
-        fields.push(candidate.quota_sort_key.4.0);
-        fields.push(candidate.quota_sort_key.5.0);
-        fields.push(candidate.quota_sort_key.6.0);
-        fields.push(candidate.quota_sort_key.7);
-        fields.push(candidate.quota_sort_key.8);
-        fields.push(quota_source_tag(Some(candidate.quota_source)));
-        push_usize(&mut fields, candidate.inflight_count)?;
-        fields.push(i64::from(candidate.health_sort_key));
-        fields.push(i64::from(prompt_cache_affinity_sort_key.0));
-        fields.push(encode_u64_for_signed_order(
-            prompt_cache_affinity_sort_key.1,
-        ));
-        push_usize(&mut fields, candidate.order_index)?;
-        fields.push(encode_u64_for_signed_order(candidate.jitter));
-        push_usize(&mut fields, candidate.backoff_sort_key.0)?;
-        fields.push(candidate.backoff_sort_key.1);
-        fields.push(candidate.backoff_sort_key.2);
-        fields.push(candidate.backoff_sort_key.3);
-        fields.push(i64::from(candidate.auth_failure_active));
-        fields.push(quota_status_tag(candidate.quota_summary.five_hour.status));
-    }
-    let route_kind = options.route_kind as i64;
-    let excluded = vec![0_i64; candidates.len()];
-    prodex_mojo_core::runtime::runtime_candidate_plan_batch(
-        &fields,
-        &excluded,
-        route_kind,
-        options.inflight_soft_limit,
-        options.responses_critical_floor_percent,
-    )
-}
-
-fn encode_u64_for_signed_order(value: u64) -> i64 {
-    i64::from_ne_bytes((value ^ (1_u64 << 63)).to_ne_bytes())
 }

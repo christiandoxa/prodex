@@ -257,7 +257,6 @@ fn mojo_core_json_value() -> serde_json::Value {
     let routing = real_mojo && prodex_mojo_core::routing::self_test();
     let smart_context_pressure =
         real_mojo && prodex_mojo_core::runtime::smart_context_pressure_snapshot_self_test();
-    let runtime_candidate_plan = real_mojo && prodex_mojo_core::runtime::candidate_plan_self_test();
     let smart_context_rehydrate =
         real_mojo && prodex_mojo_core::runtime_decisions::rehydrate_plan_self_test();
     let provider_constraints = real_mojo && prodex_mojo_core::provider_constraints::self_test();
@@ -301,7 +300,6 @@ fn mojo_core_json_value() -> serde_json::Value {
             "smart_context": real_mojo && prodex_mojo_core::runtime::smart_context_estimate_tokens_from_body_bytes(7) == 2,
             "smart_context_pressure": smart_context_pressure,
             "smart_context_rehydrate": smart_context_rehydrate,
-            "runtime_candidate_plan": runtime_candidate_plan,
             "runtime_profile_order": runtime_profile_order,
             "context_signal_diff": context_signal_diff,
             "context_text": context_text,
