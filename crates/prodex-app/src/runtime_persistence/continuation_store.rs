@@ -1,13 +1,14 @@
 #[cfg(test)]
 use super::{AppState, AppStateIoExt};
 use super::{
-    ProfileEntry, RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT, RecoveredLoad,
+    ProfileEntry, RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT, RecoveredLoad, RecoveredVersionedLoad,
     RuntimeContinuationJournal, RuntimeContinuationStore, load_app_state_profiles_read_only,
     read_versioned_json_file_with_backup, remember_runtime_sidecar_generation,
     runtime_continuation_compaction_policy, runtime_continuation_journal_file_path,
     runtime_continuation_journal_last_good_file_path, runtime_continuations_file_path,
     runtime_continuations_last_good_file_path, runtime_sidecar_generation_error_is_stale,
-    runtime_take_fault_injection, save_versioned_json_file_with_fence,
+    runtime_take_fault_injection, save_versioned_json_file_at_generation,
+    save_versioned_json_file_with_fence,
 };
 use anyhow::{Result, bail};
 use chrono::Local;
@@ -16,6 +17,12 @@ use prodex_state::{HARD_BINDING_CONFLICT_PROFILE, ResponseProfileBinding};
 use std::collections::BTreeMap;
 
 pub(crate) use prodex_runtime_store::runtime_continuation_store_from_app_state;
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static BEFORE_CONTINUATION_JOURNAL_WRITE: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
+}
 
 pub(crate) fn compact_runtime_continuation_store(
     continuations: RuntimeContinuationStore,
@@ -129,26 +136,31 @@ pub(crate) fn load_runtime_continuation_journal_with_recovery(
     paths: &AppPaths,
     profiles: &BTreeMap<String, ProfileEntry>,
 ) -> Result<RecoveredLoad<RuntimeContinuationJournal>> {
+    let loaded = load_versioned_runtime_continuation_journal(paths, profiles)?;
+    Ok(RecoveredLoad {
+        value: loaded.value,
+        recovered_from_backup: loaded.recovered_from_backup,
+    })
+}
+
+fn load_versioned_runtime_continuation_journal(
+    paths: &AppPaths,
+    profiles: &BTreeMap<String, ProfileEntry>,
+) -> Result<RecoveredVersionedLoad<RuntimeContinuationJournal>> {
     let path = runtime_continuation_journal_file_path(paths);
-    if !path.exists() && !runtime_continuation_journal_last_good_file_path(paths).exists() {
-        remember_runtime_sidecar_generation(&path, 0);
-        return Ok(RecoveredLoad {
+    let backup_path = runtime_continuation_journal_last_good_file_path(paths);
+    if !path.exists() && !backup_path.exists() {
+        return Ok(RecoveredVersionedLoad {
             value: RuntimeContinuationJournal::default(),
+            generation: 0,
             recovered_from_backup: false,
         });
     }
-    let loaded = read_versioned_json_file_with_backup::<RuntimeContinuationJournal>(
-        &path,
-        &runtime_continuation_journal_last_good_file_path(paths),
-    )?;
-    remember_runtime_sidecar_generation(&path, loaded.generation);
-    Ok(RecoveredLoad {
-        value: RuntimeContinuationJournal {
-            saved_at: loaded.value.saved_at,
-            continuations: compact_runtime_continuation_store(loaded.value.continuations, profiles),
-        },
-        recovered_from_backup: loaded.recovered_from_backup,
-    })
+    let mut loaded =
+        read_versioned_json_file_with_backup::<RuntimeContinuationJournal>(&path, &backup_path)?;
+    loaded.value.continuations =
+        compact_runtime_continuation_store(loaded.value.continuations, profiles);
+    Ok(loaded)
 }
 
 #[cfg(test)]
@@ -174,7 +186,7 @@ pub(crate) fn save_runtime_continuation_journal_for_profiles(
     let mut incoming = compact_runtime_continuation_store(continuations.clone(), profiles);
     rewrite_unavailable_profile_bindings(&mut incoming, profiles);
     for attempt in 0..=RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT {
-        let mut existing = load_runtime_continuation_journal_with_recovery(paths, profiles)?;
+        let mut existing = load_versioned_runtime_continuation_journal(paths, profiles)?;
         rewrite_unavailable_profile_bindings(&mut existing.value.continuations, profiles);
         let journal = RuntimeContinuationJournal {
             saved_at: saved_at.max(existing.value.saved_at),
@@ -184,10 +196,15 @@ pub(crate) fn save_runtime_continuation_journal_for_profiles(
                 profiles,
             ),
         };
-        match save_versioned_json_file_with_fence(
+        #[cfg(test)]
+        if let Some(before_write) = BEFORE_CONTINUATION_JOURNAL_WRITE.take() {
+            before_write();
+        }
+        match save_versioned_json_file_at_generation(
             &runtime_continuation_journal_file_path(paths),
             &runtime_continuation_journal_last_good_file_path(paths),
             &journal,
+            existing.generation,
         ) {
             Ok(()) => return Ok(()),
             Err(err)

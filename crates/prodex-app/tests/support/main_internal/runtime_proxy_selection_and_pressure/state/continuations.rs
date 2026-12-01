@@ -33,38 +33,24 @@ fn runtime_continuation_journal_first_write_is_fenced_after_missing_read() {
     let (paths, profiles) = first_write_fence_fixture(&temp_dir);
     let path = runtime_continuation_journal_file_path(&paths);
     let backup = runtime_continuation_journal_last_good_file_path(&paths);
-    assert_eq!(
-        load_runtime_continuation_journal_with_recovery(&paths, &profiles)
-            .unwrap()
-            .value,
-        RuntimeContinuationJournal::default()
-    );
 
     let now = Local::now().timestamp();
     let (local, external) = first_write_fence_stores(now);
-    let local = RuntimeContinuationJournal {
-        saved_at: now,
-        continuations: local,
-    };
+    let mut expected = external.response_profile_bindings.clone();
+    expected.extend(local.response_profile_bindings.clone());
     let external = RuntimeContinuationJournal {
         saved_at: now,
         continuations: external,
     };
-    write_versioned_runtime_sidecar(&path, &backup, 1, &external);
-    let error = save_versioned_json_file_with_fence(&path, &backup, &local)
-        .expect_err("a concurrent first journal write must invalidate the empty merge base");
-    assert!(runtime_sidecar_generation_error_is_stale(&error));
-    let durable =
-        read_versioned_json_file_with_backup::<RuntimeContinuationJournal>(&path, &backup).unwrap();
-    assert_eq!(durable.generation, 1);
-    assert_eq!(durable.value, external);
+    let competing_path = path.clone();
+    let competing_backup = backup.clone();
+    BEFORE_CONTINUATION_JOURNAL_WRITE.set(Some(Box::new(move || {
+        write_versioned_runtime_sidecar(&competing_path, &competing_backup, 1, &external);
+    })));
 
-    save_runtime_continuation_journal_for_profiles(&paths, &local.continuations, &profiles, now)
-        .unwrap();
+    save_runtime_continuation_journal_for_profiles(&paths, &local, &profiles, now).unwrap();
     let durable =
         read_versioned_json_file_with_backup::<RuntimeContinuationJournal>(&path, &backup).unwrap();
-    let mut expected = external.continuations.response_profile_bindings;
-    expected.extend(local.continuations.response_profile_bindings);
     assert_eq!(durable.generation, 2);
     assert_eq!(
         durable.value.continuations.response_profile_bindings,
@@ -479,99 +465,66 @@ fn runtime_state_snapshot_retry_does_not_resurrect_released_response_binding() {
 
 #[test]
 fn runtime_continuation_journal_save_retries_stale_generation() {
-    let temp_dir = TestDir::isolated();
-    let paths = AppPaths {
-        root: temp_dir.path.join("prodex"),
-        state_file: temp_dir.path.join("prodex/state.json"),
-        managed_profiles_root: temp_dir.path.join("prodex/profiles"),
-        shared_codex_root: temp_dir.path.join("shared"),
-        legacy_shared_codex_root: temp_dir.path.join("prodex/shared"),
-    };
+    let _env = TestEnvVarGuard::lock();
+    let temp_dir = TestDir::new();
+    let (paths, profiles) = first_write_fence_fixture(&temp_dir);
     let now = Local::now().timestamp();
-    let state = AppState {
-        active_profile: Some("main".to_string()),
-        profiles: BTreeMap::from([(
-            "main".to_string(),
-            ProfileEntry {
-                codex_home: temp_dir.path.join("homes/main"),
-                managed: true,
-                email: Some("main@example.com".to_string()),
-                provider: ProfileProvider::Openai,
-            },
-        )]),
-        last_run_selected_at: BTreeMap::new(),
-        response_profile_bindings: BTreeMap::new(),
-        session_profile_bindings: BTreeMap::new(),
-    };
-    state.save(&paths).expect("state should save");
-
+    let session_id = "released-session";
     let initial = RuntimeContinuationStore {
-        response_profile_bindings: BTreeMap::from([(
-            "resp-initial".to_string(),
+        session_id_bindings: BTreeMap::from([(
+            session_id.to_owned(),
             ResponseProfileBinding {
                 binding_identity: None,
-                profile_name: "main".to_string(),
+                profile_name: "main".to_owned(),
                 bound_at: now - 30,
             },
         )]),
         ..RuntimeContinuationStore::default()
     };
-    save_runtime_continuation_journal(&paths, &initial, now - 30)
+    save_runtime_continuation_journal_for_profiles(&paths, &initial, &profiles, now - 30)
         .expect("initial journal save should succeed");
 
-    let external = RuntimeContinuationJournal {
-        saved_at: now - 10,
-        continuations: RuntimeContinuationStore {
-            response_profile_bindings: BTreeMap::from([(
-                "resp-external".to_string(),
-                ResponseProfileBinding {
-                    binding_identity: None,
-                    profile_name: "main".to_string(),
-                    bound_at: now - 10,
-                },
-            )]),
-            ..RuntimeContinuationStore::default()
-        },
-    };
-    write_versioned_runtime_sidecar(
-        &runtime_continuation_journal_file_path(&paths),
-        &runtime_continuation_journal_last_good_file_path(&paths),
-        2,
-        &external,
+    let mut release = RuntimeContinuationStore::default();
+    runtime_mark_continuation_status_dead(
+        &mut release.statuses,
+        RuntimeContinuationBindingKind::SessionId,
+        session_id,
+        now,
     );
+    let competing_paths = paths.clone();
+    let competing_profiles = profiles.clone();
+    BEFORE_CONTINUATION_JOURNAL_WRITE.set(Some(Box::new(move || {
+        save_runtime_continuation_journal_for_profiles(
+            &competing_paths,
+            &release,
+            &competing_profiles,
+            now,
+        )
+        .expect("concurrent release should save before the stale merge");
+    })));
 
-    let incoming = RuntimeContinuationStore {
-        response_profile_bindings: BTreeMap::from([(
-            "resp-local".to_string(),
-            ResponseProfileBinding {
-                binding_identity: None,
-                profile_name: "main".to_string(),
-                bound_at: now,
-            },
-        )]),
-        ..RuntimeContinuationStore::default()
-    };
-    save_runtime_continuation_journal(&paths, &incoming, now)
+    let (incoming, _) = first_write_fence_stores(now);
+    save_runtime_continuation_journal_for_profiles(&paths, &incoming, &profiles, now)
         .expect("journal save should retry stale generation");
 
-    let loaded = load_runtime_continuation_journal_with_recovery(&paths, &state.profiles)
-        .expect("journal should reload")
-        .value;
-    assert_eq!(loaded.saved_at, now);
-    assert_eq!(
-        loaded
-            .continuations
-            .response_profile_bindings
-            .get("resp-local")
-            .map(|binding| binding.profile_name.as_str()),
-        Some("main")
-    );
-    let wrapped: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(runtime_continuation_journal_file_path(&paths))
-            .expect("journal primary should be readable"),
+    let durable = read_versioned_json_file_with_backup::<RuntimeContinuationJournal>(
+        &runtime_continuation_journal_file_path(&paths),
+        &runtime_continuation_journal_last_good_file_path(&paths),
     )
-    .expect("journal primary should remain valid json");
-    assert_eq!(wrapped["generation"].as_u64(), Some(3));
+    .expect("journal should reload");
+    assert_eq!(durable.generation, 3);
+    assert_eq!(durable.value.saved_at, now);
+    let saved = durable.value.continuations;
+    assert_eq!(
+        saved.response_profile_bindings,
+        incoming.response_profile_bindings
+    );
+    assert_eq!(
+        saved.statuses.session_release_epochs.get(session_id),
+        Some(&now),
+        "the stale merge must preserve the concurrent session release"
+    );
+    assert!(!saved.session_id_bindings.contains_key(session_id));
 }
 
 #[test]
