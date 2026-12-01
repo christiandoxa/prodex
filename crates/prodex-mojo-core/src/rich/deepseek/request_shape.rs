@@ -6,9 +6,9 @@ use crate::{
 };
 
 use super::super::history::validated_nonblank_string;
-use super::{DeepSeekRequestPolicyOperation, DeepSeekRequestPolicyPlan};
+use super::{DeepSeekRequestPolicyOperation, DeepSeekRequestPolicyPlan, request_tools};
 
-type ShapeIssue<'a> = (i64, Option<&'a str>);
+pub(super) type ShapeIssue<'a> = (i64, Option<&'a str>);
 
 fn tag_only(tag: i64) -> ShapeIssue<'static> {
     (tag, None)
@@ -264,18 +264,24 @@ fn web_search_context(root: &str) -> Result<ShapeIssue<'_>, MojoError> {
 pub(super) fn plan(
     operation: DeepSeekRequestPolicyOperation,
     input: &str,
+    flag: bool,
 ) -> Result<DeepSeekRequestPolicyPlan, MojoError> {
     use DeepSeekRequestPolicyOperation::*;
 
-    let root = exact_object(input).ok_or(MojoError::InvalidInput)?;
-    let (tag, detail) = match operation {
-        RequestFields => request_fields(root)?,
-        BetaFields => beta_fields(root),
-        ResponseFormatShape => response_format_shape(root),
-        MetadataShape => metadata_shape(root),
-        WebSearchOptions => web_search_options(root)?,
-        WebSearchContext => web_search_context(root)?,
-        _ => return Err(MojoError::InvalidInput),
+    let (tag, detail) = if operation == ToolChoice && flag {
+        tag_only(0)
+    } else {
+        let root = exact_object(input).ok_or(MojoError::InvalidInput)?;
+        match operation {
+            RequestFields => request_fields(root)?,
+            BetaFields => beta_fields(root),
+            ResponseFormatShape => response_format_shape(root),
+            MetadataShape => metadata_shape(root),
+            WebSearchOptions => web_search_options(root)?,
+            WebSearchContext => web_search_context(root)?,
+            ToolChoice => request_tools::tool_choice(root),
+            _ => return Err(MojoError::InvalidInput),
+        }
     };
     // A detail is always an original key or string token borrowed from the input.
     let (detail_start, detail_end) = detail.map_or((None, None), |detail| {

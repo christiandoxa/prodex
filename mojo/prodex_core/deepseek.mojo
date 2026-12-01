@@ -362,7 +362,6 @@ comptime DEEPSEEK_POLICY_SIMPLE_REQUEST: Int64 = 4
 comptime DEEPSEEK_POLICY_PRIMITIVE_CORE: Int64 = 5
 comptime DEEPSEEK_POLICY_TOP_LOGPROBS: Int64 = 6
 comptime DEEPSEEK_POLICY_STOP: Int64 = 7
-comptime DEEPSEEK_POLICY_TOOL_CHOICE: Int64 = 8
 comptime DEEPSEEK_POLICY_TOOLS_SHAPE: Int64 = 11
 comptime DEEPSEEK_POLICY_RESPONSES_REQUEST_PARAMS: Int64 = 12
 comptime DEEPSEEK_POLICY_JSON_GUIDANCE: Int64 = 15
@@ -1042,77 +1041,6 @@ def deepseek_responses_request_params_plan(
     return True
 
 
-def deepseek_tool_choice_plan(
-    view: ProdexRichStringView,
-    thinking_enabled: Bool,
-    output: Pointer[mut=True, Int64, _],
-) -> Bool:
-    if thinking_enabled:
-        return True
-    var root = deepseek_input_object_bounds(view)
-    if root[0] < 0:
-        return False
-    var choice = deepseek_json_object_member(
-        view, root[0], root[1], StringSlice("tool_choice")
-    )
-    if choice[0] < 0:
-        return True
-    if deepseek_json_bounds_is_kind(view, choice, 34):
-        if (
-            deepseek_json_raw_equals(
-                view, choice[0], choice[1], StringSlice("auto")
-            )
-            or deepseek_json_raw_equals(
-                view, choice[0], choice[1], StringSlice("none")
-            )
-            or deepseek_json_raw_equals(
-                view, choice[0], choice[1], StringSlice("required")
-            )
-        ):
-            return True
-        deepseek_policy_set(output, 1, choice[0], choice[1])
-        return True
-    if not deepseek_json_bounds_is_kind(view, choice, 123):
-        deepseek_policy_set(output, 2)
-        return True
-    var choice_type = deepseek_json_object_member(
-        view, choice[0], choice[1], StringSlice("type")
-    )
-    var function_type = deepseek_json_raw_equals(
-        view, choice_type[0], choice_type[1], StringSlice("function")
-    )
-    var mcp_type = False
-    if deepseek_json_bounds_is_kind(view, choice_type, 34):
-        var ptr = rich_view_ptr(view)
-        var start = choice_type[0] + 1
-        var end = choice_type[1] - 1
-        if end - start >= 3:
-            mcp_type = (
-                ptr[unsafe_offset=start] == 109
-                and ptr[unsafe_offset=start + 1] == 99
-                and ptr[unsafe_offset=start + 2] == 112
-            )
-    if function_type or mcp_type:
-        var name = deepseek_json_object_member(
-            view, choice[0], choice[1], StringSlice("name")
-        )
-        if name[0] < 0 or not deepseek_json_bounds_is_kind(view, name, 34):
-            var function = deepseek_json_object_member(
-                view, choice[0], choice[1], StringSlice("function")
-            )
-            if deepseek_json_bounds_is_kind(view, function, 123):
-                name = deepseek_json_object_member(
-                    view, function[0], function[1], StringSlice("name")
-                )
-        if not deepseek_json_string_nonempty(view, name):
-            deepseek_policy_set(output, 3)
-        return True
-    deepseek_policy_set(
-        output, 4, choice_type[0], choice_type[1]
-    )
-    return True
-
-
 def deepseek_policy_string_starts_with(
     view: ProdexRichStringView,
     bounds: Array[Int64, 2],
@@ -1578,8 +1506,6 @@ def deepseek_request_policy_v1(
         ok = deepseek_top_logprobs_plan(view, output)
     elif operation == DEEPSEEK_POLICY_STOP:
         ok = deepseek_stop_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_TOOL_CHOICE:
-        ok = deepseek_tool_choice_plan(view, flag == 1, output)
     elif operation == DEEPSEEK_POLICY_TOOLS_SHAPE:
         ok = deepseek_tools_shape_plan(view, flag == 1, output)
     elif operation == DEEPSEEK_POLICY_RESPONSES_REQUEST_PARAMS:

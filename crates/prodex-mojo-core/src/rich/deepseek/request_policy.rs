@@ -1,5 +1,7 @@
 #[path = "request_shape.rs"]
 mod request_shape;
+#[path = "request_tools.rs"]
+mod request_tools;
 
 use super::{
     DEEPSEEK_KERNEL_MAX_BYTES, DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES, MojoError,
@@ -72,8 +74,9 @@ pub fn deepseek_request_policy(
         | DeepSeekRequestPolicyOperation::ResponseFormatShape
         | DeepSeekRequestPolicyOperation::MetadataShape
         | DeepSeekRequestPolicyOperation::WebSearchOptions
-        | DeepSeekRequestPolicyOperation::WebSearchContext => {
-            return request_shape::plan(operation, input);
+        | DeepSeekRequestPolicyOperation::WebSearchContext
+        | DeepSeekRequestPolicyOperation::ToolChoice => {
+            return request_shape::plan(operation, input, flag);
         }
         DeepSeekRequestPolicyOperation::NativeWebSearch => {
             Some(uses_native_web_search(scalar, input)?)
