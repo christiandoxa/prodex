@@ -36,6 +36,17 @@ pub(crate) enum RuntimeLocalRewriteProviderOptions {
 }
 
 impl RuntimeLocalRewriteProviderOptions {
+    pub(super) fn follows_upstream_redirects(&self) -> bool {
+        match self {
+            Self::OpenAiResponses { local, .. } => !local,
+            Self::Anthropic { .. }
+            | Self::Copilot { .. }
+            | Self::DeepSeek { .. }
+            | Self::Gemini { .. }
+            | Self::Kiro { .. } => false,
+        }
+    }
+
     pub(super) fn bridge_kind(&self) -> RuntimeProviderBridgeKind {
         match self {
             Self::Anthropic { .. } => RuntimeProviderBridgeKind::Anthropic,
@@ -58,4 +69,30 @@ pub(crate) struct RuntimeLocalRewriteProxyStartOptions<'a> {
     pub(crate) presidio_redaction_enabled: bool,
     pub(crate) model_context_window_tokens: Option<u64>,
     pub(crate) preferred_listen_addr: Option<&'a str>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RuntimeAnthropicProviderAuth, RuntimeLocalRewriteProviderOptions};
+
+    #[test]
+    fn external_provider_http_redirect_policy() {
+        let anthropic = RuntimeLocalRewriteProviderOptions::Anthropic {
+            auth: RuntimeAnthropicProviderAuth::ApiKeys {
+                api_keys: Vec::new(),
+            },
+        };
+        let local = RuntimeLocalRewriteProviderOptions::OpenAiResponses {
+            api_keys: Vec::new(),
+            local: true,
+        };
+        let openai_compatible = RuntimeLocalRewriteProviderOptions::OpenAiResponses {
+            api_keys: Vec::new(),
+            local: false,
+        };
+
+        assert!(!anthropic.follows_upstream_redirects());
+        assert!(!local.follows_upstream_redirects());
+        assert!(openai_compatible.follows_upstream_redirects());
+    }
 }

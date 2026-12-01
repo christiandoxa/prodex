@@ -721,6 +721,7 @@ responses per process; after eviction or restart, normal cookie relay applies.
 - Prodex stays a scoped Codex gateway, not a general-purpose LLM SDK.
 - Profile selection must be visible through policy, `prodex info`, `prodex doctor`, and runtime logs.
 - Pre-commit retry and fallback paths must stay bounded per request.
+- The Anthropic, Copilot, DeepSeek, and Gemini HTTP bridges disable automatic upstream redirects.
 - Responses `keepalive` events are liveness metadata, not generated output. Both HTTP SSE
   and WebSocket hold these events before commitment, so a later capacity failure can still
   use the existing bounded retry/rotation policy. A heartbeat never resets the request

@@ -24,8 +24,8 @@ pub(crate) fn build_runtime_upstream_async_http_client(
     )
 }
 
-/// Local URL authentication is scoped to the configured endpoint, never a redirect target.
-pub(crate) fn build_runtime_local_upstream_http_client(
+/// Keep upstream redirects from forwarding endpoint credentials.
+pub(crate) fn build_runtime_upstream_http_client_without_redirects(
     explicit_no_proxy: bool,
     runtime_config: &RuntimeConfig,
 ) -> Result<reqwest::Client> {

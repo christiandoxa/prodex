@@ -4,10 +4,10 @@ mod background_workers;
 mod context;
 mod listener_worker;
 
-pub(super) use self::background_workers::{
-    RuntimeLocalRewriteWorkers, spawn_runtime_local_rewrite_workers,
+use self::background_workers::{
+    runtime_local_rewrite_log_path, runtime_local_rewrite_server,
+    spawn_runtime_local_rewrite_workers,
 };
-use self::background_workers::{runtime_local_rewrite_log_path, runtime_local_rewrite_server};
 pub(super) use self::context::{
     RuntimeLocalRewriteProcessServices, RuntimeLocalRewriteProxyShared,
     RuntimeLocalRewriteRequestContext,
@@ -33,7 +33,7 @@ use super::provider_bridge::runtime_provider_label;
 use crate::presidio_runtime::runtime_governed_presidio_redaction_config;
 use crate::proxy_config::{
     build_runtime_upstream_async_http_client, build_runtime_upstream_async_http_compact_client,
-    runtime_upstream_proxy_mode_label,
+    build_runtime_upstream_http_client_without_redirects, runtime_upstream_proxy_mode_label,
 };
 use crate::quota_support::validate_credential_free_http_url;
 use crate::runtime_background::{
@@ -57,6 +57,7 @@ use prodex_runtime_state::{RuntimeProxyLaneAdmission, RuntimeProxyLaneLimits};
 use runtime_proxy_crate::RuntimeProxyRequest;
 use std::collections::BTreeMap;
 use std::io::{self, Read};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
 use std::sync::{Arc, Mutex};
@@ -195,7 +196,7 @@ pub(super) fn start_runtime_local_rewrite_proxy_with_file_access(
         options,
         runtime_config,
         allow_local_file_access,
-        ("loopback", Some(listen_addr)),
+        listen_addr,
     )?;
     let RuntimeLocalRewritePrepared {
         runtime_config,
@@ -208,17 +209,13 @@ pub(super) fn start_runtime_local_rewrite_proxy_with_file_access(
     } = prepared;
     #[cfg(test)]
     let (listener_ready_tx, listener_ready_rx) = std::sync::mpsc::channel();
-    let RuntimeLocalRewriteWorkers {
-        worker_threads,
-        gemini_live_sidecar_addr,
-    } = spawn_runtime_local_rewrite_workers(
+    let worker_threads = spawn_runtime_local_rewrite_workers(
         &shared,
-        Some(&server),
+        &server,
         &shutdown,
         worker_count,
         #[cfg(test)]
         Some(listener_ready_tx),
-        false,
     )?;
     #[cfg(test)]
     for _ in 0..worker_count {
@@ -236,7 +233,7 @@ pub(super) fn start_runtime_local_rewrite_proxy_with_file_access(
         worker_threads,
         accept_worker_count: worker_count,
         listen_addr,
-        realtime_ws_sidecar_addr: gemini_live_sidecar_addr,
+        realtime_ws_sidecar_addr: None,
         realtime_ws_model: None,
         log_path,
         active_request_count: Arc::clone(&shared.runtime_shared.active_request_count),
@@ -246,24 +243,23 @@ pub(super) fn start_runtime_local_rewrite_proxy_with_file_access(
     })
 }
 
-pub(super) struct RuntimeLocalRewritePrepared {
-    pub(super) runtime_config: Arc<RuntimeConfig>,
-    pub(super) shared: RuntimeLocalRewriteProxyShared,
-    pub(super) shutdown: Arc<AtomicBool>,
-    pub(super) draining: Arc<AtomicBool>,
-    pub(super) worker_count: usize,
-    pub(super) log_path: PathBuf,
-    pub(super) marker_guard: RuntimeProxyMarkerGuard,
+struct RuntimeLocalRewritePrepared {
+    runtime_config: Arc<RuntimeConfig>,
+    shared: RuntimeLocalRewriteProxyShared,
+    shutdown: Arc<AtomicBool>,
+    draining: Arc<AtomicBool>,
+    worker_count: usize,
+    log_path: PathBuf,
+    marker_guard: RuntimeProxyMarkerGuard,
 }
 
-pub(super) fn prepare_runtime_local_rewrite_application(
+fn prepare_runtime_local_rewrite_application(
     options: RuntimeLocalRewriteProxyStartOptions<'_>,
     runtime_config: Arc<RuntimeConfig>,
     allow_local_file_access: bool,
-    transport: (&str, Option<std::net::SocketAddr>),
+    listen_addr: SocketAddr,
 ) -> Result<RuntimeLocalRewritePrepared> {
     crate::runtime_request_memory::initialize_request_memory_budget();
-    let (transport, listen_addr) = transport;
     let RuntimeLocalRewriteProxyStartOptions {
         paths,
         state,
@@ -299,13 +295,10 @@ pub(super) fn prepare_runtime_local_rewrite_application(
         runtime_config: Arc::clone(&runtime_config),
         upstream_no_proxy,
         auto_redeem_enabled: false,
-        async_client: if matches!(
-            &provider,
-            RuntimeLocalRewriteProviderOptions::OpenAiResponses { local: true, .. }
-        ) {
-            crate::proxy_config::build_runtime_local_upstream_http_client(true, &runtime_config)?
-        } else {
+        async_client: if provider.follows_upstream_redirects() {
             build_runtime_upstream_async_http_client(true, &runtime_config)?
+        } else {
+            build_runtime_upstream_http_client_without_redirects(true, &runtime_config)?
         },
         compact_client: build_runtime_upstream_async_http_compact_client(
             upstream_no_proxy,
@@ -366,8 +359,7 @@ pub(super) fn prepare_runtime_local_rewrite_application(
     runtime_proxy_log_to_path(
         &log_path,
         &format!(
-            "runtime local rewrite started transport={transport} listen_addr={} smart_context_enabled={smart_context_enabled} presidio_redaction_enabled={presidio_redaction_enabled} upstream_base_url={upstream_base_url} upstream_proxy_mode={} provider={} client_format={} upstream_format={} response_format={} endpoint={}",
-            listen_addr.map_or_else(|| "-".to_string(), |addr| addr.to_string()),
+            "runtime local rewrite started transport=loopback listen_addr={listen_addr} smart_context_enabled={smart_context_enabled} presidio_redaction_enabled={presidio_redaction_enabled} upstream_base_url={upstream_base_url} upstream_proxy_mode={} provider={} client_format={} upstream_format={} response_format={} endpoint={}",
             runtime_upstream_proxy_mode_label(true),
             runtime_provider_label(bridge_kind),
             contract.client_request_format().label(),

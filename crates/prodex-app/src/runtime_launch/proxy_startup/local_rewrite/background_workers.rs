@@ -14,12 +14,6 @@ use std::sync::{
 use std::thread;
 use tiny_http::Server as TinyServer;
 
-pub(in crate::runtime_launch::proxy_startup) struct RuntimeLocalRewriteWorkers {
-    pub(in crate::runtime_launch::proxy_startup) worker_threads: Vec<thread::JoinHandle<()>>,
-    pub(in crate::runtime_launch::proxy_startup) gemini_live_sidecar_addr:
-        Option<std::net::SocketAddr>,
-}
-
 pub(super) fn runtime_local_rewrite_log_path(runtime_config: &RuntimeConfig) -> Result<PathBuf> {
     let log_path = initialize_runtime_proxy_log_path_from_config(runtime_config)?;
     for key in runtime_config.compatibility_defaults() {
@@ -48,14 +42,13 @@ pub(super) fn runtime_local_rewrite_server(
     Ok((server, listen_addr))
 }
 
-pub(in crate::runtime_launch::proxy_startup) fn spawn_runtime_local_rewrite_workers(
+pub(super) fn spawn_runtime_local_rewrite_workers(
     shared: &RuntimeLocalRewriteProxyShared,
-    server: Option<&Arc<TinyServer>>,
+    server: &Arc<TinyServer>,
     shutdown: &Arc<AtomicBool>,
     worker_count: usize,
     #[cfg(test)] listener_ready: Option<std::sync::mpsc::Sender<()>>,
-    spawn_gemini_sidecar_listener: bool,
-) -> Result<RuntimeLocalRewriteWorkers> {
+) -> Result<Vec<thread::JoinHandle<()>>> {
     let mut worker_threads = vec![crate::runtime_request_memory::spawn_request_memory_sampler(
         Arc::clone(shutdown),
     )?];
@@ -64,12 +57,7 @@ pub(in crate::runtime_launch::proxy_startup) fn spawn_runtime_local_rewrite_work
     {
         worker_threads.push(worker);
     }
-    let _ = spawn_gemini_sidecar_listener;
-    let gemini_live_sidecar_addr = None;
     for worker_index in 0..worker_count {
-        let Some(server) = server else {
-            break;
-        };
         let worker = spawn_runtime_local_rewrite_listener_worker(
             worker_index,
             Arc::clone(server),
@@ -89,8 +77,5 @@ pub(in crate::runtime_launch::proxy_startup) fn spawn_runtime_local_rewrite_work
             }
         }
     }
-    Ok(RuntimeLocalRewriteWorkers {
-        worker_threads,
-        gemini_live_sidecar_addr,
-    })
+    Ok(worker_threads)
 }
