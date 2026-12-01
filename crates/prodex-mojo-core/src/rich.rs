@@ -93,6 +93,8 @@ pub use gemini_sse_state::{
 };
 #[path = "rich/gemini_response.rs"]
 mod gemini_response;
+#[path = "rich/response_message.rs"]
+mod response_message;
 pub use gemini_response::{
     GEMINI_BUFFERED_RESPONSE_MAX_INPUT_BYTES, GEMINI_CHAT_ASSISTANT_MAX_INPUT_BYTES,
     GeminiBufferedResponseError, GeminiChatAssistantResponseOperation, GeminiResponseKernelInput,

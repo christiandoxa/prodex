@@ -67,11 +67,6 @@ comptime DEEPSEEK_USER_MESSAGE: Int64 = 3
 comptime DEEPSEEK_MESSAGE: Int64 = 4
 comptime DEEPSEEK_TOOL_CALL_MESSAGE: Int64 = 5
 comptime DEEPSEEK_TOOL_MESSAGE: Int64 = 6
-comptime DEEPSEEK_RESPONSE_VALUE: Int64 = 7
-comptime DEEPSEEK_BUFFERED_RESPONSE: Int64 = 8
-comptime DEEPSEEK_OUTPUT_TEXT_ITEM: Int64 = 15
-comptime DEEPSEEK_STREAM_RESPONSE_VALUE: Int64 = 16
-comptime DEEPSEEK_STREAM_ASSISTANT_MESSAGE: Int64 = 17
 comptime DEEPSEEK_FUNCTION_CALL_ITEM: Int64 = 18
 comptime DEEPSEEK_ADDED_FUNCTION_CALL_ITEM: Int64 = 19
 comptime DEEPSEEK_TOOL_SEARCH_ITEM: Int64 = 20
@@ -93,7 +88,6 @@ comptime DEEPSEEK_RESPONSES_CONTENT_TEXT: Int64 = 46
 comptime DEEPSEEK_CHAT_ROLE: Int64 = 47
 comptime DEEPSEEK_INPUT_ITEM_VALIDATION: Int64 = 48
 comptime DEEPSEEK_CHAT_ASSISTANT_MESSAGES: Int64 = 49
-comptime DEEPSEEK_BUFFERED_OUTPUT_TEXT_ITEM: Int64 = 51
 comptime DEEPSEEK_STANDALONE_CONTEXT_OUTPUT: Int64 = 52
 comptime DEEPSEEK_UINT64_MAX: UInt64 = 18_446_744_073_709_551_615
 
@@ -2713,19 +2707,6 @@ def deepseek_put_response_usage(
     return deepseek_put_byte(writer, 125)
 
 
-# Buffered and streaming output-text messages use exactly one compiled
-# renderer. Only the buffered operation admits the larger response budget.
-def deepseek_write_output_text_item(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    text: ProdexRichStringView,
-) -> Bool:
-    return (
-        deepseek_put_literal(writer, StringSlice('{"type":"message","role":"assistant","content":[{"type":"output_text","text":'))
-        and deepseek_put_json_string(writer, text)
-        and deepseek_put_literal(writer, StringSlice("}]}"))
-    )
-
-
 def deepseek_write_operation(
     writer: Pointer[mut=True, DeepSeekResponseWriter, _],
     input: ProdexDeepSeekKernelInput,
@@ -2833,61 +2814,6 @@ def deepseek_write_operation(
         elif not deepseek_put_json_string(writer, input.content):
             return False
         return deepseek_put_byte(writer, 125)
-    if operation == DEEPSEEK_RESPONSE_VALUE or operation == DEEPSEEK_STREAM_RESPONSE_VALUE:
-        if not deepseek_put_literal(writer, StringSlice('{"id":')) or not deepseek_put_json_string(writer, input.response_id):
-            return False
-        if not deepseek_put_literal(writer, StringSlice(',"output":')) or not deepseek_put_view(writer, input.output):
-            return False
-        if not deepseek_put_optional_string(writer, StringSlice(',"model":'), input.model_present, input.model):
-            return False
-        if not deepseek_put_optional_view(writer, StringSlice(',"usage":'), input.usage_present, input.usage):
-            return False
-        if not deepseek_put_optional_view(writer, StringSlice(',"metadata":'), input.metadata_present, input.metadata):
-            return False
-        return deepseek_put_byte(writer, 125)
-    if operation == DEEPSEEK_BUFFERED_RESPONSE:
-        if not deepseek_put_literal(writer, StringSlice('{"id":')) or not deepseek_put_json_string(writer, input.response_id):
-            return False
-        if not deepseek_put_literal(writer, StringSlice(',"object":"response","created_at":')) or not deepseek_put_u64(writer, input.created_at):
-            return False
-        if not deepseek_put_literal(writer, StringSlice(',"model":')) or not deepseek_put_json_string(writer, input.model):
-            return False
-        if not deepseek_put_literal(writer, StringSlice(',"output":')) or not deepseek_put_view(writer, input.output):
-            return False
-        if input.error_code_present == 1 or input.error_message_present == 1:
-            if not deepseek_put_literal(writer, StringSlice(',"status":"failed","error":{"code":')):
-                return False
-            if not deepseek_put_json_string(writer, input.error_code):
-                return False
-            if not deepseek_put_literal(writer, StringSlice(',"message":')) or not deepseek_put_json_string(writer, input.error_message):
-                return False
-            if not deepseek_put_literal(writer, StringSlice("}")):
-                return False
-        if not deepseek_put_optional_view(writer, StringSlice(',"usage":'), input.usage_present, input.usage):
-            return False
-        if not deepseek_put_optional_view(writer, StringSlice(',"metadata":'), input.metadata_present, input.metadata):
-            return False
-        return deepseek_put_byte(writer, 125)
-    if operation == DEEPSEEK_OUTPUT_TEXT_ITEM or operation == DEEPSEEK_BUFFERED_OUTPUT_TEXT_ITEM:
-        return deepseek_write_output_text_item(writer, input.delta)
-    if operation == DEEPSEEK_STREAM_ASSISTANT_MESSAGE:
-        if not deepseek_put_literal(writer, StringSlice('{"role":"assistant","content":')):
-            return False
-        if input.content_present == 1:
-            if not deepseek_put_json_string(writer, input.content):
-                return False
-        else:
-            if input.tool_calls_present == 1:
-                if not deepseek_put_literal(writer, StringSlice('""')):
-                    return False
-            elif not deepseek_put_literal(writer, StringSlice("null")):
-                return False
-        if input.reasoning_content_present == 1:
-            if not deepseek_put_literal(writer, StringSlice(',"reasoning_content":')) or not deepseek_put_json_string(writer, input.reasoning_content):
-                return False
-        if not deepseek_put_optional_view(writer, StringSlice(',"tool_calls":'), input.tool_calls_present, input.tool_calls):
-            return False
-        return deepseek_put_byte(writer, 125)
     if operation == DEEPSEEK_FUNCTION_CALL_ITEM:
         return deepseek_put_function_call(writer, input, True)
     if operation == DEEPSEEK_RESPONSE_TOOL_CALL_ITEM:
@@ -2978,15 +2904,7 @@ def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
             )
         )
         and rich_view_valid(input.signature, DEEPSEEK_KERNEL_MAX_BYTES)
-        and (
-            rich_view_valid(input.delta, DEEPSEEK_KERNEL_MAX_BYTES)
-            or (
-                input.operation == DEEPSEEK_BUFFERED_OUTPUT_TEXT_ITEM
-                and rich_view_valid(
-                    input.delta, DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES,
-                )
-            )
-        )
+        and rich_view_valid(input.delta, DEEPSEEK_KERNEL_MAX_BYTES)
         and (
             rich_view_valid(input.messages, DEEPSEEK_KERNEL_MAX_BYTES)
             or (
@@ -2997,15 +2915,7 @@ def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
         and rich_view_valid(input.tools, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.tool_choice, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.extra, DEEPSEEK_KERNEL_MAX_BYTES)
-        and (
-            rich_view_valid(input.output, DEEPSEEK_KERNEL_MAX_BYTES)
-            or (
-                input.operation == DEEPSEEK_BUFFERED_RESPONSE
-                and rich_view_valid(
-                    input.output, DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES
-                )
-            )
-        )
+        and rich_view_valid(input.output, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.usage, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.metadata, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.item, DEEPSEEK_KERNEL_MAX_BYTES)

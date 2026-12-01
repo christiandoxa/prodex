@@ -4,10 +4,9 @@ use crate::json_scan::{
     output::JsonOutput,
     raw::{last_members, nonblank_string, string_body},
 };
+use crate::rich::response_message::write_message;
 
-use super::{
-    GeminiResponseKernelInput, GeminiResponseKernelOperation, containers, payload, stream_ids,
-};
+use super::{GeminiResponseKernelInput, GeminiResponseKernelOperation, payload, stream_ids};
 
 pub(super) fn is_special_tool(name: Option<&str>) -> bool {
     matches!(name, Some("tool_search" | "apply_patch"))
@@ -28,7 +27,7 @@ pub(super) fn write_completed(
     input: GeminiResponseKernelInput<'_>,
 ) -> Result<(), MojoError> {
     if input.reason_present {
-        return containers::write_message(output, Some(input.message.unwrap_or_default()), "");
+        return write_message(output, Some(input.message.unwrap_or_default()), "");
     }
     match input.name.filter(|_| input.created_at_present) {
         Some("tool_search") => {

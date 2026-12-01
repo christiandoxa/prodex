@@ -3,6 +3,8 @@ mod events;
 #[path = "deepseek/input_item_issue.rs"]
 mod input_item_issue;
 pub use input_item_issue::deepseek_input_item_issue_message;
+#[path = "deepseek/response.rs"]
+mod response;
 #[path = "deepseek/stream_projection.rs"]
 mod stream_projection;
 #[path = "deepseek/tool_shape_issue.rs"]
@@ -32,7 +34,6 @@ pub enum DeepSeekKernelOperation {
     Message = 4,
     ToolCallMessage = 5,
     ToolMessage = 6,
-    ResponseValue = 7,
     BufferedResponse = 8,
     ResponseCreatedEvent = 9,
     ResponseCompletedEvent = 10,
@@ -293,8 +294,8 @@ fn kernel_view(value: Option<&str>) -> RichStringView {
     value.map(view).unwrap_or_default()
 }
 
-fn input_bytes(input: &DeepSeekKernelInput<'_>) -> Result<usize, MojoError> {
-    let views = [
+fn input_views<'a>(input: &DeepSeekKernelInput<'a>) -> [Option<&'a str>; 24] {
+    [
         input.response_id,
         input.call_id,
         input.model,
@@ -319,12 +320,35 @@ fn input_bytes(input: &DeepSeekKernelInput<'_>) -> Result<usize, MojoError> {
         input.input,
         input.error_code,
         input.error_message,
-    ];
-    views.iter().flatten().try_fold(0_usize, |total, value| {
-        total
-            .checked_add(value.len())
-            .ok_or(MojoError::InvalidInput)
-    })
+    ]
+}
+
+fn input_bytes(input: &DeepSeekKernelInput<'_>) -> Result<usize, MojoError> {
+    input_views(input)
+        .into_iter()
+        .flatten()
+        .try_fold(0_usize, |total, value| {
+            total
+                .checked_add(value.len())
+                .ok_or(MojoError::InvalidInput)
+        })
+}
+
+fn validate_native_view_limits(mut input: DeepSeekKernelInput<'_>) -> Result<(), MojoError> {
+    // The aggregate limit already covers the operation's one widened view.
+    match input.operation {
+        DeepSeekKernelOperation::BufferedResponse => input.output = None,
+        DeepSeekKernelOperation::BufferedOutputTextItem => input.delta = None,
+        _ => {}
+    }
+    if input_views(&input)
+        .iter()
+        .flatten()
+        .any(|value| value.len() > DEEPSEEK_KERNEL_MAX_BYTES)
+    {
+        return Err(super::issue(8, 1, 0, -1, 0, 1));
+    }
+    Ok(())
 }
 
 fn kernel_output_capacity(
@@ -489,7 +513,7 @@ type KernelWriter = fn(&mut JsonOutput, DeepSeekKernelInput<'_>) -> Result<(), M
 pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
     use DeepSeekKernelOperation::*;
 
-    let project: Option<KernelWriter> = match input.operation {
+    let native: Option<KernelWriter> = match input.operation {
         StreamToolCallDelta => Some(stream_projection::write_tool_call_delta),
         StreamChunkMetadata => Some(stream_projection::write_chunk_metadata),
         StreamChoiceMetadata => Some(stream_projection::write_choice_metadata),
@@ -502,10 +526,14 @@ pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoEr
         FunctionCallArgumentsDeltaEvent => Some(events::write_call_delta),
         OutputTextDeltaEvent => Some(events::write_text_delta),
         FunctionCallArgumentsDeltaSource | TextDeltaSource => Some(events::write_delta_source),
+        BufferedResponse => Some(response::write_buffered_response),
+        StreamResponseValue => Some(response::write_stream_response),
+        StreamAssistantMessage => Some(response::write_chat_assistant),
+        BufferedOutputTextItem | OutputTextItem => Some(response::write_output_text),
         _ => None,
     };
     let strict_schema = input.operation == StrictFunctionSchema;
-    if !strict_schema && project.is_none() {
+    if !strict_schema && native.is_none() {
         ensure_rich_abi()?;
     }
     let input_bytes = input_bytes(&input)?;
@@ -519,9 +547,12 @@ pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoEr
             capacity,
         );
     }
-    if let Some(project) = project {
+    if let Some(write) = native {
+        if input_bytes > DEEPSEEK_KERNEL_MAX_BYTES {
+            validate_native_view_limits(input)?;
+        }
         let mut output = JsonOutput::new(capacity);
-        let result = project(&mut output, input);
+        let result = write(&mut output, input);
         return output.finish(result);
     }
     let ffi_input = DeepSeekKernelFfiInput {
@@ -763,7 +794,7 @@ mod buffered_text_item_tests {
     use super::*;
 
     #[test]
-    fn compiled_deepseek_buffered_text_item_uses_the_shared_text_writer() {
+    fn deepseek_buffered_text_item_uses_the_shared_text_writer() {
         let text = "東京🦀\n\"quoted\"\\";
         let mut buffered =
             DeepSeekKernelInput::new(DeepSeekKernelOperation::BufferedOutputTextItem);
@@ -781,7 +812,7 @@ mod buffered_text_item_tests {
     }
 
     #[test]
-    fn compiled_deepseek_buffered_text_item_preserves_large_response_budget_not_stream_limit() {
+    fn deepseek_buffered_text_item_preserves_large_response_budget_not_stream_limit() {
         let text = "x".repeat(DEEPSEEK_KERNEL_MAX_BYTES + 128);
         let mut buffered =
             DeepSeekKernelInput::new(DeepSeekKernelOperation::BufferedOutputTextItem);
