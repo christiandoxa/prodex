@@ -8,7 +8,6 @@ comptime LIVE_LOG_RECORD_ABI: Int64 = 4
 comptime LIVE_LOG_RECORD_MAX_BYTES: Int64 = 128 * 1024
 comptime LIVE_LOG_NESTED_STRING_MAX_BYTES: Int64 = 8 * 1024
 comptime LIVE_LOG_RECORD_PREFIX_RESERVE: Int64 = 32
-comptime LIVE_LOG_PAGE_MAX_INPUT: Int64 = 2048
 comptime LIVE_LOG_FOLLOW_MAX_PENDING_BYTES: Int64 = 1024 * 1024
 comptime LIVE_LOG_FOLLOW_MAX_LINE_BYTES: Int64 = 2 * 1024 * 1024
 comptime LIVE_LOG_FOLLOW_MAX_INPUT_LINES: Int64 = 2 * 1024 * 1024
@@ -170,63 +169,6 @@ def prodex_live_log_plain_text_truncate_v1(
     return LIVE_LOG_RECORD_OK
 
 
-@export("prodex_live_log_snapshot_plan_v1")
-def prodex_live_log_snapshot_plan_v1(
-    abi_version: Int64,
-    sequences_address: UInt,
-    sequence_count: Int64,
-    after: UInt64,
-    limit: Int64,
-    max_entries: Int64,
-    next_sequence: UInt64,
-    dropped: UInt64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != LIVE_LOG_RECORD_ABI_VERSION:
-        return LIVE_LOG_RECORD_ABI
-    if (
-        sequence_count < 0
-        or sequence_count > LIVE_LOG_PAGE_MAX_INPUT
-        or limit < 0
-        or max_entries < 0
-        or max_entries > LIVE_LOG_PAGE_MAX_INPUT
-        or output_address == 0
-        or (sequence_count > 0 and sequences_address == 0)
-    ):
-        return LIVE_LOG_RECORD_INVALID
-
-    var output = Pointer[mut=True, UInt64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var count = sequence_count
-    var sequences = Pointer[mut=False, UInt64, ImmUntrackedOrigin](
-        unsafe_from_address=Int(sequences_address)
-    )
-    var previous: UInt64 = 0
-    for index in range(count):
-        var sequence = sequences[unsafe_offset=index]
-        if index > 0 and sequence < previous:
-            return LIVE_LOG_RECORD_INVALID
-        previous = sequence
-
-    var start: Int64 = 0
-    while start < count and sequences[unsafe_offset=start] <= after:
-        start += 1
-    var requested = limit
-    if requested > max_entries:
-        requested = max_entries
-    var available = count - start
-    var selected = available if available < requested else requested
-    var cursor = next_sequence
-    if selected > 0:
-        cursor = sequences[unsafe_offset=start + selected - 1]
-    output[unsafe_offset=0] = UInt64(start)
-    output[unsafe_offset=1] = UInt64(selected)
-    output[unsafe_offset=2] = cursor
-    output[unsafe_offset=3] = dropped
-    return LIVE_LOG_RECORD_OK
-
-
 @export("prodex_live_log_follow_plan_v1")
 def prodex_live_log_follow_plan_v1(
     abi_version: Int64,
@@ -269,68 +211,6 @@ def prodex_live_log_follow_plan_v1(
             dropped_count += 1
     dropped[] = dropped_count
     pending_gap[] = Int64(pending_length > LIVE_LOG_FOLLOW_MAX_PENDING_BYTES)
-    return LIVE_LOG_RECORD_OK
-
-
-# Typed in-memory retention decisions. Synchronization, path keys, and
-# actual queue updates are host responsibilities.
-comptime LIVE_LOG_BUCKET_ENTRY_LIMIT: UInt64 = 512
-comptime LIVE_LOG_BUCKET_BYTE_LIMIT: UInt64 = 2 * 1024 * 1024
-comptime LIVE_LOG_TOTAL_ENTRY_LIMIT: UInt64 = 2048
-comptime LIVE_LOG_TOTAL_BYTE_LIMIT: UInt64 = 8 * 1024 * 1024
-comptime LIVE_LOG_PATH_LIMIT: UInt64 = 64
-
-
-@export("prodex_live_log_retention_trim_v1")
-def prodex_live_log_retention_trim_v1(
-    abi_version: Int64, scope: Int64, entries: UInt64, bytes: UInt64,
-    paths: UInt64, output_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != LIVE_LOG_RECORD_ABI_VERSION:
-        return LIVE_LOG_RECORD_ABI
-    if scope < 0 or scope > 1 or output_address == 0 or output_address % 8 != 0:
-        return LIVE_LOG_RECORD_INVALID
-    var trim = (
-        entries > LIVE_LOG_BUCKET_ENTRY_LIMIT
-        or bytes > LIVE_LOG_BUCKET_BYTE_LIMIT
-    ) if scope == 0 else (
-        entries > LIVE_LOG_TOTAL_ENTRY_LIMIT
-        or bytes > LIVE_LOG_TOTAL_BYTE_LIMIT
-        or paths > LIVE_LOG_PATH_LIMIT
-    )
-    Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )[] = Int64(trim)
-    return LIVE_LOG_RECORD_OK
-
-
-@export("prodex_live_log_oldest_path_v1")
-def prodex_live_log_oldest_path_v1(
-    abi_version: Int64,
-    sequences_address: UInt, sequence_count: Int64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != LIVE_LOG_RECORD_ABI_VERSION:
-        return LIVE_LOG_RECORD_ABI
-    if (
-        sequence_count <= 0 or sequence_count > 65
-        or sequences_address == 0 or sequences_address % 8 != 0
-        or output_address == 0 or output_address % 8 != 0
-    ):
-        return LIVE_LOG_RECORD_INVALID
-    var sequences = Pointer[mut=False, UInt64, ImmUntrackedOrigin](
-        unsafe_from_address=Int(sequences_address)
-    )
-    var index: Int64 = 0
-    var oldest = sequences[unsafe_offset=0]
-    for candidate in range(Int64(1), sequence_count):
-        var next_value = sequences[unsafe_offset=candidate]
-        if next_value < oldest:
-            oldest = next_value
-            index = candidate
-    Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )[] = index
     return LIVE_LOG_RECORD_OK
 
 

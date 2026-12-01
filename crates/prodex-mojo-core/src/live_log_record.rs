@@ -49,20 +49,6 @@ unsafe extern "C" {
         measuring: i64,
         written_address: u64,
     ) -> i64;
-    fn prodex_live_log_retention_trim_v1(
-        abi_version: i64,
-        scope: i64,
-        entries: u64,
-        bytes: u64,
-        paths: u64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_live_log_oldest_path_v1(
-        abi_version: i64,
-        sequences_address: u64,
-        sequence_count: i64,
-        output_address: u64,
-    ) -> i64;
     fn prodex_live_log_record_over_limit_v1(
         abi_version: i64,
         record_length: i64,
@@ -87,17 +73,6 @@ unsafe extern "C" {
         output_capacity: i64,
         written_address: u64,
     ) -> i64;
-    fn prodex_live_log_snapshot_plan_v1(
-        abi_version: i64,
-        sequences_address: u64,
-        sequence_count: i64,
-        after: u64,
-        limit: i64,
-        max_entries: i64,
-        next_sequence: u64,
-        dropped: u64,
-        output_address: u64,
-    ) -> i64;
     fn prodex_live_log_follow_plan_v1(
         abi_version: i64,
         line_lengths_address: u64,
@@ -119,58 +94,6 @@ fn pointer_address<T>(pointer: *const T) -> u64 {
 
 fn mutable_pointer_address<T>(pointer: *mut T) -> u64 {
     pointer as usize as u64
-}
-
-/// In-memory retention scope for the shared compiled live-log policy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i64)]
-pub enum LiveLogRetentionScope {
-    Path = 0,
-    Store = 1,
-}
-
-/// Decide whether a bounded path or the global store requires eviction.
-/// The Rust host retains the mutex, collections, and deletion effects.
-pub fn retention_trim_required(
-    scope: LiveLogRetentionScope,
-    entries: usize,
-    bytes: usize,
-    paths: usize,
-) -> Result<bool, MojoError> {
-    let mut decision = -1_i64;
-    status(unsafe {
-        prodex_live_log_retention_trim_v1(
-            ABI_VERSION,
-            scope as i64,
-            u64::try_from(entries).map_err(|_| MojoError::InvalidInput)?,
-            u64::try_from(bytes).map_err(|_| MojoError::InvalidInput)?,
-            u64::try_from(paths).map_err(|_| MojoError::InvalidInput)?,
-            mutable_pointer_address(&mut decision as *mut i64),
-        )
-    })?;
-    match decision {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Choose the least-recently updated path; ties preserve host key order.
-pub fn oldest_retention_path(sequences: &[u64]) -> Result<usize, MojoError> {
-    let mut index = -1_i64;
-    status(unsafe {
-        prodex_live_log_oldest_path_v1(
-            ABI_VERSION,
-            pointer_address(sequences.as_ptr()),
-            input_length(sequences.len())?,
-            mutable_pointer_address(&mut index as *mut i64),
-        )
-    })?;
-    let index = usize::try_from(index).map_err(|_| MojoError::InvalidOutput)?;
-    if index >= sequences.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(index)
 }
 
 /// Whether a live-log record exceeds the Mojo-owned record limit.
@@ -341,19 +264,6 @@ pub fn clipped_json_projection(nodes: &[JsonNode<'_>], raw: &str) -> Result<Stri
     String::from_utf8(output).map_err(|_| MojoError::InvalidOutput)
 }
 
-/// The bounded page selected from a live-log sequence list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LiveLogSnapshotPlan {
-    /// Index of the first entry whose sequence is greater than the cursor.
-    pub start: usize,
-    /// Number of entries to materialize from `start`.
-    pub count: usize,
-    /// Cursor to return after this page.
-    pub cursor: u64,
-    /// Number of entries dropped from the path's bounded history.
-    pub dropped: u64,
-}
-
 /// Find the byte immediately after the last complete binary LF line.
 /// A split UTF-8 scalar in a trailing partial line remains untouched.
 pub fn follow_last_complete_line_end(buffer: &[u8]) -> Result<usize, MojoError> {
@@ -485,55 +395,6 @@ pub fn follow_line_plan(
         keep_lines,
         dropped_lines,
         pending_gap,
-    })
-}
-
-/// Plans a bounded page after a cursor without crossing the ABI with log text.
-pub fn snapshot_plan(
-    sequences: &[u64],
-    after: u64,
-    limit: usize,
-    max_entries: usize,
-    next_sequence: u64,
-    dropped: u64,
-) -> Result<LiveLogSnapshotPlan, MojoError> {
-    let sequence_count = input_length(sequences.len())?;
-    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-    let max_entries_abi = input_length(max_entries)?;
-    let mut output = [u64::MAX; 4];
-    status(unsafe {
-        prodex_live_log_snapshot_plan_v1(
-            ABI_VERSION,
-            pointer_address(sequences.as_ptr()),
-            sequence_count,
-            after,
-            limit,
-            max_entries_abi,
-            next_sequence,
-            dropped,
-            mutable_pointer_address(output.as_mut_ptr()),
-        )
-    })?;
-    let start = usize::try_from(output[0]).map_err(|_| MojoError::InvalidOutput)?;
-    let count = usize::try_from(output[1]).map_err(|_| MojoError::InvalidOutput)?;
-    if start > sequences.len()
-        || count > sequences.len().saturating_sub(start)
-        || count > max_entries
-    {
-        return Err(MojoError::InvalidOutput);
-    }
-    let expected_cursor = sequences
-        .get(start..start.saturating_add(count))
-        .and_then(|page| page.last().copied())
-        .unwrap_or(next_sequence);
-    if output[2] != expected_cursor || output[3] != dropped {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(LiveLogSnapshotPlan {
-        start,
-        count,
-        cursor: output[2],
-        dropped: output[3],
     })
 }
 

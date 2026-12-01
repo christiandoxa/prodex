@@ -11,10 +11,7 @@ from live_log_record import (
     prodex_live_log_json_plan_v1,
     prodex_live_log_plain_text_truncate_v1,
     prodex_live_log_record_over_limit_v1,
-    prodex_live_log_snapshot_plan_v1,
     prodex_live_log_string_clip_end_v1,
-    prodex_live_log_retention_trim_v1,
-    prodex_live_log_oldest_path_v1,
     prodex_live_log_compact_json_v1,
     prodex_live_log_json_projection_v1,
 )
@@ -191,84 +188,6 @@ def test_plain_text_truncation_keeps_unicode_character_crossing_prefix_limit() r
     assert written[0] == Int64(prefix_length) + Int64(tail.byte_length())
 
 
-def test_snapshot_plan_pages_after_cursor_and_rejects_unsorted_input() raises:
-    var sequences = List[UInt64]()
-    sequences.append(7)
-    sequences.append(9)
-    sequences.append(11)
-    var output = List[UInt64]()
-    for _ in range(4):
-        output.append(UInt64(0xFFFFFFFFFFFFFFFF))
-    assert (
-        prodex_live_log_snapshot_plan_v1(
-            1,
-            UInt(Int(sequences.unsafe_ptr())),
-            3,
-            7,
-            99,
-            2,
-            20,
-            3,
-            UInt(Int(output.unsafe_ptr())),
-        )
-        == LIVE_LOG_RECORD_OK
-    )
-    assert output[0] == 1
-    assert output[1] == 2
-    assert output[2] == 11
-    assert output[3] == 3
-
-    sequences[1] = 6
-    assert (
-        prodex_live_log_snapshot_plan_v1(
-            1,
-            UInt(Int(sequences.unsafe_ptr())),
-            3,
-            0,
-            1,
-            2,
-            20,
-            3,
-            UInt(Int(output.unsafe_ptr())),
-        )
-        == LIVE_LOG_RECORD_INVALID
-    )
-
-
-def test_retention_thresholds_and_stable_oldest_path() raises:
-    var decision = List[Int64]()
-    decision.append(-7)
-    var result = UInt(Int(decision.unsafe_ptr()))
-    assert prodex_live_log_retention_trim_v1(1, 0, 512, 2 * 1024 * 1024, 0, result) == 0
-    assert decision[0] == 0
-    assert prodex_live_log_retention_trim_v1(1, 0, 513, 0, 0, result) == 0
-    assert decision[0] == 1
-    assert prodex_live_log_retention_trim_v1(1, 1, 2048, 8 * 1024 * 1024, 64, result) == 0
-    assert decision[0] == 0
-    assert prodex_live_log_retention_trim_v1(1, 1, 2048, 8 * 1024 * 1024, 65, result) == 0
-    assert decision[0] == 1
-    decision[0] = 71
-    assert prodex_live_log_retention_trim_v1(2, 0, 512, 0, 0, result) == 4
-    assert decision[0] == 71
-    assert prodex_live_log_retention_trim_v1(1, 2, 512, 0, 0, result) == 1
-    assert decision[0] == 71
-
-    var values = List[UInt64]()
-    values.append(9)
-    values.append(7)
-    values.append(7)
-    values.append(12)
-    assert prodex_live_log_oldest_path_v1(
-        1, UInt(Int(values.unsafe_ptr())), 4, result,
-    ) == 0
-    assert decision[0] == 1
-    decision[0] = 83
-    assert prodex_live_log_oldest_path_v1(
-        1, UInt(Int(values.unsafe_ptr())), 0, result,
-    ) == 1
-    assert decision[0] == 83
-
-
 def test_compact_json_renders_metadata_and_validates_capacity() raises:
     var fields = List[UInt64]()
     var event = StringSlice('"echo"')
@@ -377,7 +296,5 @@ def main() raises:
     test_nested_string_clip_keeps_ascii_and_unicode_character_boundaries()
     test_plain_text_truncation_writes_exact_tail_and_checks_capacity()
     test_plain_text_truncation_keeps_unicode_character_crossing_prefix_limit()
-    test_snapshot_plan_pages_after_cursor_and_rejects_unsorted_input()
-    test_retention_thresholds_and_stable_oldest_path()
     test_compact_json_renders_metadata_and_validates_capacity()
     test_clipped_json_tree_is_compiled_and_validates_two_phase_output()

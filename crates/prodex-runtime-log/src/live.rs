@@ -6,6 +6,9 @@ use std::sync::Mutex;
 
 pub const DEFAULT_RUNTIME_LIVE_LOG_MAX_ENTRIES: usize = 512;
 pub const DEFAULT_RUNTIME_LIVE_LOG_MAX_BYTES: usize = 2 * 1024 * 1024;
+const MAX_LIVE_LOG_TOTAL_ENTRIES: usize = 2048;
+const MAX_LIVE_LOG_TOTAL_BYTES: usize = 8 * 1024 * 1024;
+const MAX_LIVE_LOG_PATHS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeLiveLogEntry {
@@ -60,16 +63,13 @@ impl RuntimeLiveLogStore {
             bucket.entries.push_back(entry);
             let mut removed_count = 0_usize;
             let mut removed_bytes = 0_usize;
-            while mojo_live_log_record::retention_trim_required(
-                mojo_live_log_record::LiveLogRetentionScope::Path,
-                bucket.entries.len(),
-                bucket.bytes,
-                0,
-            )? {
+            while bucket.entries.len() > DEFAULT_RUNTIME_LIVE_LOG_MAX_ENTRIES
+                || bucket.bytes > DEFAULT_RUNTIME_LIVE_LOG_MAX_BYTES
+            {
                 let removed = bucket
                     .entries
                     .pop_front()
-                    .expect("compiled Mojo selected retention from nonempty path");
+                    .expect("overfull live-log path has entries");
                 let removed_len = removed.line.len();
                 bucket.bytes = bucket.bytes.saturating_sub(removed_len);
                 bucket.dropped = bucket.dropped.saturating_add(1);
@@ -87,24 +87,16 @@ impl RuntimeLiveLogStore {
             .saturating_add(entry_bytes)
             .saturating_sub(removed_bytes);
 
-        while mojo_live_log_record::retention_trim_required(
-            mojo_live_log_record::LiveLogRetentionScope::Store,
-            state.total_entries,
-            state.total_bytes,
-            state.paths.len(),
-        )? {
-            let sequences = state
+        while state.total_entries > MAX_LIVE_LOG_TOTAL_ENTRIES
+            || state.total_bytes > MAX_LIVE_LOG_TOTAL_BYTES
+            || state.paths.len() > MAX_LIVE_LOG_PATHS
+        {
+            let (oldest_path, _) = state
                 .paths
-                .values()
-                .map(|bucket| bucket.last_sequence)
-                .collect::<Vec<_>>();
-            let oldest_index = mojo_live_log_record::oldest_retention_path(&sequences)?;
-            let oldest_path = state
-                .paths
-                .keys()
-                .nth(oldest_index)
-                .expect("compiled Mojo selected a valid oldest live-log path")
-                .clone();
+                .iter()
+                .min_by_key(|(_, bucket)| bucket.last_sequence)
+                .expect("overfull live-log store has paths");
+            let oldest_path = oldest_path.clone();
             if let Some(removed) = state.paths.remove(&oldest_path) {
                 state.total_entries = state.total_entries.saturating_sub(removed.entries.len());
                 state.total_bytes = state.total_bytes.saturating_sub(removed.bytes);
@@ -124,38 +116,18 @@ impl RuntimeLiveLogStore {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let bucket = state.paths.get(path);
-        let sequences = bucket
-            .map(|bucket| {
-                bucket
-                    .entries
-                    .iter()
-                    .map(|entry| entry.sequence)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        let plan = mojo_live_log_record::snapshot_plan(
-            &sequences,
-            after,
-            limit,
-            DEFAULT_RUNTIME_LIVE_LOG_MAX_ENTRIES,
-            state.next_sequence,
-            bucket.map_or(0, |bucket| bucket.dropped),
-        )
-        .expect("Mojo live-log snapshot planner returned invalid output");
         let entries = bucket
-            .map(|bucket| {
-                bucket
-                    .entries
-                    .iter()
-                    .skip(plan.start)
-                    .take(plan.count)
-                    .cloned()
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+            .into_iter()
+            .flat_map(|bucket| &bucket.entries)
+            .skip_while(|entry| entry.sequence <= after)
+            .take(limit.min(DEFAULT_RUNTIME_LIVE_LOG_MAX_ENTRIES))
+            .cloned()
+            .collect::<Vec<_>>();
         RuntimeLiveLogSnapshot {
-            cursor: plan.cursor,
-            dropped: plan.dropped,
+            cursor: entries
+                .last()
+                .map_or(state.next_sequence, |entry| entry.sequence),
+            dropped: bucket.map_or(0, |bucket| bucket.dropped),
             entries,
         }
     }
@@ -365,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_live_log_retention_trims_byte_caps_without_changing_line_order() {
+    fn live_log_retention_trims_byte_caps_without_changing_line_order() {
         let store = RuntimeLiveLogStore::default();
         let path = Path::new("bounded-bytes.log");
         let line = "x".repeat(100 * 1024);
@@ -380,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_live_log_retention_evicts_oldest_global_paths_and_preserves_ties() {
+    fn live_log_retention_evicts_oldest_global_paths_and_preserves_ties() {
         let store = RuntimeLiveLogStore::default();
         for index in 0..66 {
             store
@@ -394,8 +366,7 @@ mod tests {
         assert!(state.paths.contains_key(Path::new("bucket-065.log")));
         drop(state);
 
-        // Force equal saturated sequence values; Mojo must retain the
-        // BTreeMap iteration order as its tie-breaker.
+        // Equal saturated sequences retain path order as the tie-breaker.
         let tied = RuntimeLiveLogStore::default();
         {
             let mut state = tied.state.lock().unwrap();
@@ -413,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_live_log_retention_reduces_global_entry_pressure() {
+    fn live_log_retention_reduces_global_entry_pressure() {
         let store = RuntimeLiveLogStore::default();
         for index in 0..2049 {
             store
@@ -457,9 +428,25 @@ mod tests {
     }
 
     #[test]
-    fn live_log_snapshot_pages_oldest_unread_entries_without_skipping() {
-        const { assert!(prodex_mojo_core::MOJO_REQUIRED) };
+    fn live_log_retention_applies_the_global_byte_limit_after_the_exact_bound() {
+        let store = RuntimeLiveLogStore::default();
+        let line = "x".repeat(128 * 1024);
+        for index in 0..4 {
+            let name = format!("bytes-{index}.log");
+            for _ in 0..16 {
+                store.append(Path::new(&name), &line).unwrap();
+            }
+        }
+        assert_eq!(store.state.lock().unwrap().total_bytes, 8 * 1024 * 1024);
 
+        store.append(Path::new("bytes-4.log"), &line).unwrap();
+        let state = store.state.lock().unwrap();
+        assert!(!state.paths.contains_key(Path::new("bytes-0.log")));
+        assert_eq!(state.total_bytes, 6 * 1024 * 1024 + line.len());
+    }
+
+    #[test]
+    fn live_log_snapshot_pages_oldest_unread_entries_without_skipping() {
         let store = RuntimeLiveLogStore::default();
         let path = Path::new("runtime.log");
         for index in 0..3 {
@@ -474,6 +461,16 @@ mod tests {
         let second = store.snapshot_after(path, first.cursor, 2);
         assert_eq!(second.entries.len(), 1);
         assert_eq!(second.entries[0].line, "event-2\n");
+
+        store.append(Path::new("other.log"), "other\n").unwrap();
+        let empty = RuntimeLiveLogSnapshot {
+            cursor: second.cursor + 1,
+            dropped: 0,
+            entries: Vec::new(),
+        };
+        assert_eq!(store.snapshot_after(path, 0, 0), empty);
+        assert_eq!(store.snapshot_after(path, u64::MAX, 2), empty);
+        assert_eq!(store.snapshot_after(Path::new("missing.log"), 0, 2), empty);
     }
 
     #[test]

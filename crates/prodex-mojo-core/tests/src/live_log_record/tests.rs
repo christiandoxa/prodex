@@ -282,63 +282,6 @@ fn compiled_live_log_compact_metadata_abi_rejects_bad_shapes_before_writes() {
 }
 
 #[test]
-fn compiled_live_log_retention_bounds_keep_exact_thresholds_and_ties() {
-    use LiveLogRetentionScope::{Path, Store};
-    for (scope, entries, bytes, paths, expected) in [
-        (Path, 512, 2 * 1024 * 1024, 100, false),
-        (Path, 513, 0, 0, true),
-        (Path, 0, 2 * 1024 * 1024 + 1, 0, true),
-        (Store, 2048, 8 * 1024 * 1024, 64, false),
-        (Store, 2049, 0, 0, true),
-        (Store, 0, 8 * 1024 * 1024 + 1, 0, true),
-        (Store, 0, 0, 65, true),
-        (Store, usize::MAX, usize::MAX, usize::MAX, true),
-    ] {
-        assert_eq!(
-            retention_trim_required(scope, entries, bytes, paths).unwrap(),
-            expected
-        );
-    }
-    assert_eq!(oldest_retention_path(&[12, 7, 7, 9]).unwrap(), 1);
-    assert_eq!(oldest_retention_path(&[u64::MAX, 0, 1]).unwrap(), 1);
-    assert_eq!(oldest_retention_path(&[7]).unwrap(), 0);
-    assert_eq!(oldest_retention_path(&[]), Err(MojoError::InvalidInput));
-    assert_eq!(
-        oldest_retention_path(&vec![1_u64; 66]),
-        Err(MojoError::InvalidInput)
-    );
-}
-
-#[test]
-fn compiled_live_log_retention_abi_rejects_bad_input_before_output_writes() {
-    let mut decision = 91_i64;
-    let result = (&mut decision as *mut i64) as usize as u64;
-    for (abi, scope, address, expected) in [
-        (2, 0, result, 4),
-        (1, -1, result, 1),
-        (1, 2, result, 1),
-        (1, 0, 0, 1),
-    ] {
-        assert_eq!(
-            unsafe { prodex_live_log_retention_trim_v1(abi, scope, 512, 0, 0, address) },
-            expected
-        );
-        assert_eq!(decision, 91);
-    }
-    let mut oldest = 72_i64;
-    let output = (&mut oldest as *mut i64) as usize as u64;
-    for (abi, count, sequences, expected) in
-        [(2, 1, 8, 4), (1, 0, 8, 1), (1, 66, 8, 1), (1, 1, 0, 1)]
-    {
-        assert_eq!(
-            unsafe { prodex_live_log_oldest_path_v1(abi, sequences, count, output) },
-            expected
-        );
-        assert_eq!(oldest, 72);
-    }
-}
-
-#[test]
 fn runtime_live_log_mojo_adapter_checks_bounds_and_selected_metadata() {
     assert!(!record_exceeds_bound(MAX_RECORD_BYTES).unwrap());
     assert!(record_exceeds_bound(MAX_RECORD_BYTES + 1).unwrap());
@@ -368,36 +311,6 @@ fn runtime_live_log_mojo_adapter_returns_utf8_clip_boundaries() {
     assert_eq!(nested_string_clip_end(&ascii).unwrap(), 8 * 1024);
     let unicode = format!("{}é-tail", "a".repeat(8 * 1024 - 1));
     assert_eq!(nested_string_clip_end(&unicode).unwrap(), 8 * 1024 + 1);
-}
-
-#[test]
-fn runtime_live_log_mojo_adapter_pages_after_cursor_and_clamps_limit() {
-    assert_eq!(
-        snapshot_plan(&[7, 9, 11], 7, usize::MAX, 2, 20, 3).unwrap(),
-        LiveLogSnapshotPlan {
-            start: 1,
-            count: 2,
-            cursor: 11,
-            dropped: 3,
-        }
-    );
-    assert_eq!(
-        snapshot_plan(&[7, 9, 11], 11, 2, 2, 20, 3).unwrap(),
-        LiveLogSnapshotPlan {
-            start: 3,
-            count: 0,
-            cursor: 20,
-            dropped: 3,
-        }
-    );
-}
-
-#[test]
-fn runtime_live_log_mojo_adapter_rejects_unsorted_sequences() {
-    assert_eq!(
-        snapshot_plan(&[9, 7], 0, 1, 2, 9, 0),
-        Err(MojoError::InvalidInput)
-    );
 }
 
 #[test]
