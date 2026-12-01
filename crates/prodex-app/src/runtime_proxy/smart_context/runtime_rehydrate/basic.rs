@@ -1,9 +1,9 @@
 use super::super::{
     RuntimeProxyRequest, RuntimeSmartContextArtifactReference, RuntimeSmartContextArtifactStore,
-    RuntimeSmartContextLineRange, RuntimeSmartContextTransformStats,
-    runtime_smart_context_collect_rehydratable_artifact_refs,
+    RuntimeSmartContextTransformStats, runtime_smart_context_collect_rehydratable_artifact_refs,
     runtime_smart_context_rehydration_values,
 };
+use super::text::{ArtifactReplacement, artifact_lines, replace_artifact_reference};
 use prodex_mojo_core::rich::ascii_casefold_equal_exact;
 use runtime_proxy_crate::runtime_proxy_request_header_value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -69,13 +69,11 @@ pub(in crate::runtime_proxy::smart_context) fn runtime_smart_context_rehydrate_r
     store: &RuntimeSmartContextArtifactStore,
 ) -> Option<usize> {
     let artifact_text = store.get_text(&reference.id)?;
-    let (ranges, legacy) = artifact_line_ranges(reference);
-    let bytes = prodex_mojo_core::smart_context_artifact_ref::artifact_line_byte_len(
-        &artifact_text,
-        &ranges,
-        legacy,
-    )
-    .expect("compiled artifact line measurement returned invalid output")?;
+    let lines =
+        artifact_lines(&artifact_text, reference).expect("invalid artifact line selection")?;
+    let bytes = lines
+        .byte_len()
+        .expect("artifact line measurement exceeds capacity");
     runtime_proxy_crate::smart_context_estimate_tokens_from_body_bytes(bytes)
         .try_into()
         .ok()
@@ -140,9 +138,6 @@ pub(in crate::runtime_proxy::smart_context) fn runtime_smart_context_rehydrate_v
             runtime_proxy_crate::SmartContextRehydrateAction::Defer { .. } => None,
         })
         .collect::<BTreeSet<_>>();
-    use prodex_mojo_core::smart_context_artifact_ref::{
-        ArtifactReplacement, ArtifactReplacementInput, replace_artifact_reference,
-    };
     for value_plan in runtime_smart_context_rehydration_values(value) {
         let target = value
             .pointer_mut(&value_plan.pointer)
@@ -164,14 +159,9 @@ pub(in crate::runtime_proxy::smart_context) fn runtime_smart_context_rehydrate_v
             ) else {
                 continue;
             };
-            let Some(replacement) = replace_artifact_reference(ArtifactReplacementInput {
-                text: &next,
-                id: &reference.id,
-                marker: &reference.marker,
-                replacement: &rehydrated_text,
-                has_line_range: reference.line_range.is_some(),
-            })
-            .expect("compiled artifact replacement returned invalid output") else {
+            let Some(replacement) = replace_artifact_reference(&next, &reference, rehydrated_text)
+                .expect("invalid artifact replacement")
+            else {
                 continue;
             };
             let complete = match replacement {
@@ -200,34 +190,13 @@ pub(in crate::runtime_proxy::smart_context) fn runtime_smart_context_rehydrated_
     artifact_text: &'a str,
     reference: &RuntimeSmartContextArtifactReference,
 ) -> Option<std::borrow::Cow<'a, str>> {
-    let (ranges, legacy) = artifact_line_ranges(reference);
-    prodex_mojo_core::smart_context_artifact_ref::rehydrate_artifact_lines(
-        artifact_text,
-        &ranges,
-        legacy,
+    let lines =
+        artifact_lines(artifact_text, reference).expect("invalid artifact line selection")?;
+    Some(
+        lines
+            .render()
+            .expect("artifact line output exceeds capacity"),
     )
-    .expect("compiled artifact line selection returned invalid output")
-}
-
-fn artifact_line_ranges(
-    reference: &RuntimeSmartContextArtifactReference,
-) -> (
-    Vec<prodex_mojo_core::smart_context_artifact_ref::ArtifactLineRange>,
-    Option<prodex_mojo_core::smart_context_artifact_ref::ArtifactLineRange>,
-) {
-    let range = |range: RuntimeSmartContextLineRange| {
-        prodex_mojo_core::smart_context_artifact_ref::ArtifactLineRange {
-            start: range.start,
-            end: range.end,
-        }
-    };
-    let ranges = reference
-        .line_ranges
-        .iter()
-        .copied()
-        .map(range)
-        .collect::<Vec<_>>();
-    (ranges, reference.line_range.map(range))
 }
 
 #[cfg(test)]
