@@ -13,7 +13,7 @@ export const ALLOW_ATTRIBUTE_CAPS = Object.freeze({
   "clippy::result_large_err": 2,
   // Two fixed-shape Mojo ABI adapters were added after the prior ratchet; keep
   // their scalar/test-call signatures explicit until their ABI contracts change.
-  "clippy::too_many_arguments": 28,
+  "clippy::too_many_arguments": 26,
   "clippy::type_complexity": 1,
 });
 
@@ -37,14 +37,11 @@ export const ALLOW_ATTRIBUTE_LOCATION_KEYS = Object.freeze([
   "clippy::too_many_arguments|crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_kiro/stream.rs|pub(super) fn runtime_kiro_stream_notification(",
   "clippy::too_many_arguments|crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_kiro/stream.rs|fn runtime_kiro_stream_text(",
   "clippy::too_many_arguments|crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_kiro/stream.rs|fn runtime_kiro_stream_tool_activity(",
-  "clippy::too_many_arguments|crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_response_copilot.rs|pub(super) fn respond_runtime_copilot_rewrite(",
   "clippy::too_many_arguments|crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_response_passthrough.rs|pub(super) fn respond_runtime_passthrough_rewrite(",
   "clippy::too_many_arguments|crates/prodex-provider-core/src/gemini_bridge/request.rs|pub fn gemini_provider_core_generate_content_request(",
   "clippy::too_many_arguments|crates/prodex-provider-core/src/translators/gemini/response/build.rs|pub(super) fn gemini_build_response_value(",
   "clippy::too_many_arguments|crates/prodex-provider-core/src/translators/kiro/acp.rs|pub fn kiro_provider_core_acp_metadata(",
   "clippy::too_many_arguments|crates/prodex-provider-core/src/translators/kiro/stream.rs|pub fn kiro_provider_core_acp_responses_tool_call_item(",
-  // ponytail: keep security/audit inputs explicit; add a request context if this endpoint family grows again.
-  "clippy::too_many_arguments|crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_response_dispatch.rs|pub(super) fn respond_runtime_local_rewrite_live_response(",
   // ponytail: provider send inputs stay explicit at the retry boundary; add a request context only if another caller appears.
   "clippy::too_many_arguments|crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_deepseek_send.rs|fn send_runtime_deepseek_passthrough_request(",
   "clippy::too_many_arguments|crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_deepseek_send.rs|fn send_runtime_deepseek_responses_request(",

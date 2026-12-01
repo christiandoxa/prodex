@@ -18,15 +18,12 @@ use super::super::provider_bridge::{
     RuntimeProviderBridgeKind, runtime_provider_log_stream_conformance,
     runtime_provider_stream_event_conformance_result,
 };
-use super::RuntimeGatewayResponseGovernance;
-use super::respond_runtime_local_rewrite_stream;
-use super::runtime_local_rewrite_append_call_id_header;
-use super::runtime_local_rewrite_governed_response_with_call_id;
 use super::runtime_local_rewrite_invalid_response;
-use crate::{RuntimeProxyRequest, RuntimeStreamingResponse};
+use crate::{
+    RuntimeProxyRequest, RuntimeStreamingResponse, build_runtime_proxy_response_from_parts,
+};
 use std::io::Read;
 use std::sync::Arc;
-use std::time::Instant;
 
 pub(super) struct RuntimeGeminiRewriteContext<'a> {
     pub(super) prefix: Vec<u8>,
@@ -37,7 +34,6 @@ pub(super) struct RuntimeGeminiRewriteContext<'a> {
     pub(super) captured: &'a RuntimeProxyRequest,
     pub(super) gemini_context: Option<RuntimeGeminiRequestContext>,
     pub(super) external_binding_recorder: Option<RuntimeCopilotBindingRecorder>,
-    pub(super) response_governance: RuntimeGatewayResponseGovernance,
 }
 
 pub(super) fn respond_runtime_gemini_rewrite(
@@ -55,7 +51,6 @@ pub(super) fn respond_runtime_gemini_rewrite(
         captured,
         gemini_context,
         external_binding_recorder,
-        response_governance,
     } = context;
     let conversations = shared.gemini_conversations_for_request(captured);
     let RuntimeGeminiRequestContext {
@@ -85,7 +80,6 @@ pub(super) fn respond_runtime_gemini_rewrite(
         )];
         append_text_rate_limit_headers(&mut headers, rate_limit_headers);
         headers.push(("x-reasoning-included".to_string(), "true".to_string()));
-        runtime_local_rewrite_append_call_id_header(&mut headers, request_id, shared);
         let body: Box<dyn Read + Send> = if prefix.is_empty() {
             Box::new(response)
         } else {
@@ -128,17 +122,10 @@ pub(super) fn respond_runtime_gemini_rewrite(
             shared: shared.runtime_shared.clone(),
             _inflight_guard: None,
         };
-        respond_runtime_local_rewrite_stream(
-            request,
-            streaming,
-            captured,
-            shared,
-            response_governance,
-        );
+        let _ = request.stream(streaming);
         return;
     }
 
-    let _response_started_at = Instant::now();
     let response = runtime_gemini_generate_buffered_response_parts(
         status,
         response,
@@ -159,12 +146,7 @@ pub(super) fn respond_runtime_gemini_rewrite(
             &parts.body,
         );
         append_binary_rate_limit_headers(&mut parts.headers, rate_limit_headers);
-        runtime_local_rewrite_governed_response_with_call_id(
-            parts,
-            request_id,
-            shared,
-            response_governance,
-        )
+        build_runtime_proxy_response_from_parts(parts)
     })
     .unwrap_or_else(|err| runtime_local_rewrite_invalid_response(request_id, shared, &err));
     let _ = request.respond(response);

@@ -16,15 +16,12 @@ use super::super::provider_bridge::{
     RuntimeProviderBridgeKind, runtime_provider_log_stream_conformance,
     runtime_provider_stream_event_conformance_result,
 };
-use super::RuntimeGatewayResponseGovernance;
-use super::respond_runtime_local_rewrite_stream;
-use super::runtime_local_rewrite_append_call_id_header;
-use super::runtime_local_rewrite_governed_response_with_call_id;
 use super::runtime_local_rewrite_invalid_response;
-use crate::{RuntimeProxyRequest, RuntimeStreamingResponse};
+use crate::{
+    RuntimeProxyRequest, RuntimeStreamingResponse, build_runtime_proxy_response_from_parts,
+};
 use std::io::{Cursor, Read};
 use std::sync::Arc;
-use std::time::Instant;
 
 pub(super) struct RuntimeChatCompatibleRewriteContext<'a> {
     pub(super) status: u16,
@@ -34,10 +31,8 @@ pub(super) struct RuntimeChatCompatibleRewriteContext<'a> {
     pub(super) shared: &'a RuntimeLocalRewriteProxyShared,
     pub(super) captured: &'a RuntimeProxyRequest,
     pub(super) provider_kind: RuntimeProviderBridgeKind,
-    pub(super) profile_name: Option<String>,
     pub(super) binding_recorder: Option<RuntimeCopilotBindingRecorder>,
     pub(super) pending_request: RuntimeDeepSeekPendingRequest,
-    pub(super) response_governance: RuntimeGatewayResponseGovernance,
 }
 
 pub(super) fn respond_runtime_chat_compatible_rewrite(
@@ -54,12 +49,9 @@ pub(super) fn respond_runtime_chat_compatible_rewrite(
         shared,
         captured,
         provider_kind,
-        profile_name,
         binding_recorder,
         pending_request,
-        response_governance,
     } = context;
-    let profile_name = profile_name.unwrap_or_else(|| RUNTIME_LOCAL_REWRITE_PROFILE.to_string());
     let conversations = shared.deepseek_conversations_for_request(captured);
     let rate_limit_headers = if provider_kind == RuntimeProviderBridgeKind::DeepSeek {
         runtime_deepseek_codex_rate_limit_headers(&upstream_headers)
@@ -74,7 +66,6 @@ pub(super) fn respond_runtime_chat_compatible_rewrite(
             "text/event-stream; charset=utf-8".to_string(),
         )];
         append_text_rate_limit_headers(&mut headers, rate_limit_headers);
-        runtime_local_rewrite_append_call_id_header(&mut headers, request_id, shared);
         let observer = {
             let shared = shared.runtime_shared.clone();
             Arc::new(move |value: &serde_json::Value| {
@@ -115,22 +106,15 @@ pub(super) fn respond_runtime_chat_compatible_rewrite(
             headers,
             body,
             request_id,
-            profile_name,
+            profile_name: RUNTIME_LOCAL_REWRITE_PROFILE.to_string(),
             log_path: shared.runtime_shared.log_path.clone(),
             shared: shared.runtime_shared.clone(),
             _inflight_guard: None,
         };
-        respond_runtime_local_rewrite_stream(
-            request,
-            streaming,
-            captured,
-            shared,
-            response_governance,
-        );
+        let _ = request.stream(streaming);
         return;
     }
 
-    let _response_started_at = Instant::now();
     let response = runtime_deepseek_chat_buffered_response_parts(
         provider_kind,
         status,
@@ -147,12 +131,7 @@ pub(super) fn respond_runtime_chat_compatible_rewrite(
             &parts.body,
         );
         append_binary_rate_limit_headers(&mut parts.headers, rate_limit_headers);
-        runtime_local_rewrite_governed_response_with_call_id(
-            parts,
-            request_id,
-            shared,
-            response_governance,
-        )
+        build_runtime_proxy_response_from_parts(parts)
     })
     .unwrap_or_else(|err| runtime_local_rewrite_invalid_response(request_id, shared, &err));
     let _ = request.respond(response);

@@ -5,7 +5,7 @@ use super::local_rewrite::{
 };
 use super::local_rewrite_anthropic::send_runtime_anthropic_upstream_request;
 use super::local_rewrite_application_data_plane::{
-    RuntimeGatewayApplicationProviderDispatch, runtime_gateway_application_provider_retry_precommit,
+    RuntimeGatewayApplicationAdmission, runtime_gateway_application_provider_retry_precommit,
 };
 use super::local_rewrite_copilot::{
     RuntimeCopilotBindingRecorder, RuntimeCopilotRequestContext,
@@ -672,11 +672,11 @@ pub(super) fn send_runtime_local_rewrite_upstream_request(
     request_id: u64,
     request: &RuntimeProxyRequest,
     shared: &RuntimeLocalRewriteProxyShared,
-    dispatch: &RuntimeGatewayApplicationProviderDispatch<'_>,
+    admission: RuntimeGatewayApplicationAdmission,
 ) -> Result<RuntimeLocalRewriteUpstreamResult> {
-    let provider = dispatch.provider();
-    let endpoint = dispatch.endpoint();
-    let stream_mode = dispatch.stream_mode();
+    let endpoint = admission.endpoint();
+    let stream_mode = admission.stream_mode();
+    let provider = shared.provider.bridge_kind().provider_id();
     runtime_proxy_log(
         &shared.runtime_shared,
         runtime_proxy_structured_log_message(

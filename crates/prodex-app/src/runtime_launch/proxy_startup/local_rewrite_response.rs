@@ -22,15 +22,10 @@ mod dispatch;
 mod local_rewrite_response_anthropic_messages;
 #[path = "local_rewrite_response_chat_compatible.rs"]
 mod local_rewrite_response_chat_compatible;
-#[path = "local_rewrite_response_copilot.rs"]
-mod local_rewrite_response_copilot;
 #[path = "local_rewrite_response_gemini.rs"]
 mod local_rewrite_response_gemini;
 #[path = "local_rewrite_response_passthrough.rs"]
 mod local_rewrite_response_passthrough;
-
-#[derive(Clone, Copy, Default)]
-pub(super) struct RuntimeGatewayResponseGovernance;
 
 fn runtime_local_rewrite_invalid_response(
     request_id: u64,
@@ -103,40 +98,12 @@ pub(super) fn runtime_local_rewrite_buffered_response_from_response(
     })
 }
 
-pub(super) fn runtime_local_rewrite_response_with_call_id(
-    parts: RuntimeHeapTrimmedBufferedResponseParts,
-    _request_id: u64,
-    _shared: &RuntimeLocalRewriteProxyShared,
-) -> tiny_http::ResponseBox {
-    build_runtime_proxy_response_from_parts(parts)
-}
-
-pub(super) fn runtime_local_rewrite_governed_response_with_call_id(
-    parts: RuntimeHeapTrimmedBufferedResponseParts,
-    request_id: u64,
-    shared: &RuntimeLocalRewriteProxyShared,
-    _governance: RuntimeGatewayResponseGovernance,
-) -> tiny_http::ResponseBox {
-    runtime_local_rewrite_response_with_call_id(parts, request_id, shared)
-}
-
-pub(super) fn respond_runtime_local_rewrite_stream(
-    request: RuntimeLocalRewriteRequest,
-    streaming: RuntimeStreamingResponse,
-    _captured: &RuntimeProxyRequest,
-    _shared: &RuntimeLocalRewriteProxyShared,
-    _governance: RuntimeGatewayResponseGovernance,
-) {
-    let _ = request.stream(streaming, None);
-}
-
 pub(super) fn respond_runtime_local_rewrite_proxy_request(
     request_id: u64,
     request: RuntimeLocalRewriteRequest,
     response: RuntimeLocalRewriteUpstreamResult,
     captured: &RuntimeProxyRequest,
     shared: &RuntimeLocalRewriteProxyShared,
-    governance: RuntimeGatewayResponseGovernance,
 ) {
     let RuntimeLocalRewriteUpstreamResult {
         response,
@@ -170,12 +137,10 @@ pub(super) fn respond_runtime_local_rewrite_proxy_request(
                 shared: shared.runtime_shared.clone(),
                 _inflight_guard: None,
             };
-            respond_runtime_local_rewrite_stream(request, streaming, captured, shared, governance);
+            let _ = request.stream(streaming);
         }
         RuntimeLocalRewriteUpstreamResponse::Buffered(parts) => {
-            let _ = request.respond(runtime_local_rewrite_governed_response_with_call_id(
-                parts, request_id, shared, governance,
-            ));
+            let _ = request.respond(build_runtime_proxy_response_from_parts(parts));
         }
         RuntimeLocalRewriteUpstreamResponse::Live(live_response) => {
             respond_runtime_local_rewrite_live_response(
@@ -186,17 +151,9 @@ pub(super) fn respond_runtime_local_rewrite_proxy_request(
                 copilot_context,
                 captured,
                 shared,
-                governance,
             );
         }
     }
-}
-
-pub(super) fn runtime_local_rewrite_append_call_id_header(
-    _headers: &mut Vec<(String, String)>,
-    _request_id: u64,
-    _shared: &RuntimeLocalRewriteProxyShared,
-) {
 }
 
 pub(super) fn runtime_local_rewrite_buffered_response_parts(

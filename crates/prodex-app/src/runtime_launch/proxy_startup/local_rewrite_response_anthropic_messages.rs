@@ -15,14 +15,11 @@ use super::super::local_rewrite_request::RuntimeLocalRewriteRequest;
 use super::super::provider_bridge::{
     RuntimeProviderBridgeKind, runtime_provider_log_response_conformance,
 };
-use super::{
-    RuntimeGatewayResponseGovernance, respond_runtime_local_rewrite_stream,
-    runtime_local_rewrite_append_call_id_header,
-    runtime_local_rewrite_governed_response_with_call_id, runtime_local_rewrite_invalid_response,
-};
+use super::runtime_local_rewrite_invalid_response;
 use crate::{
     RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES, RuntimeHeapTrimmedBufferedResponseParts,
-    RuntimeProxyRequest, RuntimeStreamingResponse, read_blocking_response_body_with_limit,
+    RuntimeProxyRequest, RuntimeStreamingResponse, build_runtime_proxy_response_from_parts,
+    read_blocking_response_body_with_limit,
 };
 use prodex_provider_core::{
     ProviderEndpoint, ProviderTransformInput, anthropic_messages_translator,
@@ -30,7 +27,6 @@ use prodex_provider_core::{
 };
 use serde_json::{Value, json};
 use std::io::Read;
-use std::time::Instant;
 
 pub(super) struct RuntimeAnthropicMessagesRewriteContext<'a> {
     pub(super) status: u16,
@@ -41,7 +37,6 @@ pub(super) struct RuntimeAnthropicMessagesRewriteContext<'a> {
     pub(super) provider_kind: RuntimeProviderBridgeKind,
     pub(super) pending_request: RuntimeDeepSeekPendingRequest,
     pub(super) binding_recorder: Option<RuntimeCopilotBindingRecorder>,
-    pub(super) response_governance: RuntimeGatewayResponseGovernance,
 }
 
 pub(super) fn respond_runtime_anthropic_messages_rewrite(
@@ -59,7 +54,6 @@ pub(super) fn respond_runtime_anthropic_messages_rewrite(
         provider_kind,
         pending_request: pending,
         binding_recorder,
-        response_governance,
     } = context;
     let conversations = shared.deepseek_conversations_for_request(captured);
     let rate_limit_headers =
@@ -70,7 +64,6 @@ pub(super) fn respond_runtime_anthropic_messages_rewrite(
             "text/event-stream; charset=utf-8".to_string(),
         )];
         append_text_rate_limit_headers(&mut headers, rate_limit_headers);
-        runtime_local_rewrite_append_call_id_header(&mut headers, request_id, shared);
         let body: Box<dyn Read + Send> =
             Box::new(RuntimeAnthropicMessagesSseReader::new_with_provider(
                 response,
@@ -80,26 +73,19 @@ pub(super) fn respond_runtime_anthropic_messages_rewrite(
                 pending.response_metadata,
                 conversations.clone(),
             ));
-        respond_runtime_local_rewrite_stream(
-            request,
-            RuntimeStreamingResponse {
-                status,
-                headers,
-                body,
-                request_id,
-                profile_name: RUNTIME_LOCAL_REWRITE_PROFILE.to_string(),
-                log_path: shared.runtime_shared.log_path.clone(),
-                shared: shared.runtime_shared.clone(),
-                _inflight_guard: None,
-            },
-            captured,
-            shared,
-            response_governance,
-        );
+        let _ = request.stream(RuntimeStreamingResponse {
+            status,
+            headers,
+            body,
+            request_id,
+            profile_name: RUNTIME_LOCAL_REWRITE_PROFILE.to_string(),
+            log_path: shared.runtime_shared.log_path.clone(),
+            shared: shared.runtime_shared.clone(),
+            _inflight_guard: None,
+        });
         return;
     }
 
-    let _response_started_at = Instant::now();
     let translated = (|| -> anyhow::Result<_> {
         let body = read_blocking_response_body_with_limit(
             response,
@@ -148,12 +134,7 @@ pub(super) fn respond_runtime_anthropic_messages_rewrite(
                 binding_recorder.as_ref(),
                 &parts.body,
             );
-            runtime_local_rewrite_governed_response_with_call_id(
-                parts,
-                request_id,
-                shared,
-                response_governance,
-            )
+            build_runtime_proxy_response_from_parts(parts)
         })
         .unwrap_or_else(|error| runtime_local_rewrite_invalid_response(request_id, shared, &error));
     let _ = request.respond(response);

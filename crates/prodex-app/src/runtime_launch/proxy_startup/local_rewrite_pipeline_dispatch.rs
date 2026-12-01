@@ -2,10 +2,6 @@ use super::super::local_rewrite::RUNTIME_LOCAL_REWRITE_PROFILE;
 use super::super::local_rewrite::{
     RuntimeLocalRewriteProviderOptions, RuntimeLocalRewriteProxyShared,
 };
-use super::super::local_rewrite_application_data_plane::{
-    runtime_gateway_application_provider_dispatch, runtime_gateway_route_uses_compact_dispatch,
-    runtime_gateway_route_uses_models_dispatch,
-};
 use super::super::local_rewrite_compaction_status::LocalCompactionStatus;
 use super::super::local_rewrite_copilot::runtime_copilot_model_catalog_from_provider;
 use super::super::local_rewrite_gemini_compact::runtime_gemini_compact_response;
@@ -14,9 +10,7 @@ use super::super::local_rewrite_kiro::{
     runtime_kiro_compact_response_parts, runtime_kiro_model_catalog_from_provider,
     runtime_kiro_models_buffered_response,
 };
-use super::super::local_rewrite_response::{
-    respond_runtime_local_rewrite_proxy_request, runtime_local_rewrite_response_with_call_id,
-};
+use super::super::local_rewrite_response::respond_runtime_local_rewrite_proxy_request;
 use super::super::local_rewrite_upstream::send_runtime_local_rewrite_upstream_request;
 use super::super::local_rewrite_upstream::{
     RuntimeLocalRewriteAcceptedBinding, RuntimeLocalRewriteUpstreamResponse,
@@ -24,7 +18,6 @@ use super::super::local_rewrite_upstream::{
     runtime_local_rewrite_mojo_binding_identity, runtime_local_rewrite_previous_response_id,
     runtime_local_rewrite_request_bound_binding, runtime_local_rewrite_route_kind,
 };
-use super::super::provider_bridge::{RuntimeProviderRouteKind, runtime_provider_route_kind};
 use super::super::provider_bridge::{
     runtime_provider_models_buffered_response, runtime_provider_request_ledger_message,
 };
@@ -33,13 +26,14 @@ use super::{
     RuntimeLocalRewritePipelineResult, runtime_local_rewrite_request_timeout_response,
 };
 use crate::runtime_proxy::{
-    build_runtime_proxy_json_error_response, build_runtime_proxy_text_response,
+    build_runtime_proxy_json_error_response, build_runtime_proxy_response_from_parts,
+    build_runtime_proxy_text_response,
 };
 use crate::{RuntimeProxyRequest, runtime_proxy_log};
 use runtime_proxy_crate::{runtime_proxy_log_field, runtime_proxy_structured_log_message};
 #[path = "local_rewrite_pipeline_dispatch/provider_precommit.rs"]
 mod provider_precommit;
-use prodex_provider_core::{ProviderId, RuntimeProviderBindingIdentity};
+use prodex_provider_core::{ProviderEndpoint, ProviderId, RuntimeProviderBindingIdentity};
 use provider_precommit::{
     runtime_local_rewrite_precommit_live_provider_response,
     runtime_local_rewrite_provider_fallback_class, runtime_local_rewrite_record_provider_health,
@@ -56,63 +50,43 @@ pub(super) fn runtime_local_rewrite_dispatch_compact(
             .state
             .reject(runtime_local_rewrite_request_timeout_response()));
     }
-    if !runtime_gateway_route_uses_compact_dispatch(&request.captured.path_and_query) {
+    if request.admission.endpoint() != ProviderEndpoint::ResponsesCompact {
         return Ok(request);
     }
-    let dispatch = match runtime_gateway_application_provider_dispatch(&request.admission, shared) {
-        Ok(dispatch) => dispatch,
-        Err(_) => {
-            return Err(request
-                .state
-                .reject(build_runtime_proxy_json_error_response(
-                    503,
-                    "provider_unavailable",
-                    "provider dispatch is unavailable",
-                )));
-        }
-    };
-    let selected_shared = dispatch.selected_shared(shared);
-    if let RuntimeLocalRewriteProviderOptions::Gemini { auth, .. } =
-        selected_shared.provider.as_ref()
-    {
+    if let RuntimeLocalRewriteProviderOptions::Gemini { auth, .. } = shared.provider.as_ref() {
         let response = runtime_gemini_compact_response(
             request.state.request_id,
             &request.captured,
-            &selected_shared,
+            shared,
             auth,
         );
         return Err(request.state.respond(response));
     }
-    if let RuntimeLocalRewriteProviderOptions::Kiro { auth } = selected_shared.provider.as_ref() {
+    if let RuntimeLocalRewriteProviderOptions::Kiro { auth } = shared.provider.as_ref() {
         let parts = runtime_kiro_compact_response_parts(
             request.state.request_id,
             &request.captured.body,
-            &selected_shared.runtime_shared.async_runtime,
+            &shared.runtime_shared.async_runtime,
             auth,
         );
-        let response = runtime_local_rewrite_response_with_call_id(
-            parts,
-            request.state.request_id,
-            &selected_shared,
-        );
-        return Err(request.state.respond(response));
+        return Err(request
+            .state
+            .respond(build_runtime_proxy_response_from_parts(parts)));
     }
     if matches!(
-        selected_shared.provider.as_ref(),
+        shared.provider.as_ref(),
         RuntimeLocalRewriteProviderOptions::Copilot { .. }
     ) {
         return Ok(request);
     }
-    let response = runtime_local_rewrite_response_with_call_id(
-        runtime_local_compact_response_parts_with_reason(
-            &request.captured.body,
-            selected_shared.provider.bridge_kind().provider_id().label(),
-            "local-policy",
-        ),
-        request.state.request_id,
-        &selected_shared,
+    let parts = runtime_local_compact_response_parts_with_reason(
+        &request.captured.body,
+        shared.provider.bridge_kind().provider_id().label(),
+        "local-policy",
     );
-    Err(request.state.respond(response))
+    Err(request
+        .state
+        .respond(build_runtime_proxy_response_from_parts(parts)))
 }
 
 pub(super) fn runtime_local_rewrite_dispatch_builtin_models(
@@ -124,7 +98,7 @@ pub(super) fn runtime_local_rewrite_dispatch_builtin_models(
             .state
             .reject(runtime_local_rewrite_request_timeout_response()));
     }
-    if !runtime_gateway_route_uses_models_dispatch(&request.captured.path_and_query) {
+    if request.admission.endpoint() != ProviderEndpoint::Models {
         return Ok(request);
     }
     let Some(response) = runtime_local_rewrite_builtin_models_response(
@@ -147,9 +121,7 @@ fn runtime_local_rewrite_builtin_models_response(
             runtime_kiro_models_buffered_response(auth, &request.method, &request.path_and_query)
     {
         runtime_local_rewrite_log_builtin_response(request_id, request, parts.status, shared);
-        return Some(runtime_local_rewrite_response_with_call_id(
-            parts, request_id, shared,
-        ));
+        return Some(build_runtime_proxy_response_from_parts(parts));
     }
     let mut catalog = match runtime_copilot_model_catalog_from_provider(&shared.provider) {
         Ok(catalog) => catalog,
@@ -172,9 +144,7 @@ fn runtime_local_rewrite_builtin_models_response(
         &request.path_and_query,
     )?;
     runtime_local_rewrite_log_builtin_response(request_id, request, parts.status, shared);
-    Some(runtime_local_rewrite_response_with_call_id(
-        parts, request_id, shared,
-    ))
+    Some(build_runtime_proxy_response_from_parts(parts))
 }
 
 fn runtime_local_rewrite_log_builtin_response(
@@ -206,24 +176,12 @@ pub(super) fn runtime_local_rewrite_dispatch_provider(
             .state
             .reject(runtime_local_rewrite_request_timeout_response()));
     }
-    let dispatch = match runtime_gateway_application_provider_dispatch(&request.admission, shared) {
-        Ok(dispatch) => dispatch,
-        Err(_) => {
-            return Err(request
-                .state
-                .reject(build_runtime_proxy_json_error_response(
-                    503,
-                    "provider_unavailable",
-                    "provider dispatch is unavailable",
-                )));
-        }
-    };
-    let selected_shared = dispatch.selected_shared(shared);
-    let selected_provider = dispatch.provider();
+    let bridge = shared.provider.bridge_kind();
+    let selected_provider = bridge.provider_id();
     let selected_binding_identity =
-        runtime_local_rewrite_single_binding_identity(&selected_shared, selected_provider);
+        runtime_local_rewrite_single_binding_identity(shared, selected_provider);
     if runtime_local_rewrite_validate_bound_provider(
-        &selected_shared,
+        shared,
         &request.captured,
         selected_provider,
         selected_binding_identity.as_ref(),
@@ -239,15 +197,16 @@ pub(super) fn runtime_local_rewrite_dispatch_provider(
             )));
     }
 
-    let route_kind = runtime_local_rewrite_route_kind(dispatch.endpoint());
+    let endpoint = request.admission.endpoint();
+    let route_kind = runtime_local_rewrite_route_kind(endpoint);
     let _compaction_status = if matches!(
-        selected_shared.provider.as_ref(),
+        shared.provider.as_ref(),
         RuntimeLocalRewriteProviderOptions::OpenAiResponses { local: true, .. }
     ) {
         LocalCompactionStatus::start(
             &request.captured,
             request.state.request_id,
-            &selected_shared.runtime_shared,
+            &shared.runtime_shared,
         )
     } else {
         None
@@ -256,41 +215,36 @@ pub(super) fn runtime_local_rewrite_dispatch_provider(
     let mut result = send_runtime_local_rewrite_upstream_request(
         request.state.request_id,
         &request.captured,
-        &selected_shared,
-        &dispatch,
+        shared,
+        request.admission,
     );
     if let Ok(response) = result.as_mut()
         && let Err(error) = runtime_local_rewrite_precommit_live_provider_response(
             response,
-            selected_shared.provider.bridge_kind(),
-            matches!(
-                runtime_provider_route_kind(&request.captured.path_and_query),
-                Some(RuntimeProviderRouteKind::Responses)
-            ),
-            selected_shared
+            bridge,
+            endpoint == ProviderEndpoint::Responses,
+            shared
                 .runtime_shared
                 .runtime_config
                 .tuning
                 .sse_lookahead_timeout_ms,
-            selected_shared
+            shared
                 .runtime_shared
                 .runtime_config
                 .tuning
                 .stream_idle_timeout_ms,
-            &selected_shared.runtime_shared.async_runtime,
-            &selected_shared.provider_sse_prefetch_slots,
+            &shared.runtime_shared.async_runtime,
+            &shared.provider_sse_prefetch_slots,
         )
     {
         result = Err(error);
     }
-    let fallback_class = result.as_ref().ok().and_then(|response| {
-        runtime_local_rewrite_provider_fallback_class(
-            response,
-            selected_shared.provider.bridge_kind(),
-        )
-    });
+    let fallback_class = result
+        .as_ref()
+        .ok()
+        .and_then(|response| runtime_local_rewrite_provider_fallback_class(response, bridge));
     runtime_local_rewrite_record_provider_metric(
-        selected_shared.provider.bridge_kind(),
+        bridge,
         &result,
         fallback_class,
         started_at.elapsed(),
@@ -322,7 +276,7 @@ pub(super) fn runtime_local_rewrite_dispatch_provider(
     if let Some(identity) = selected_binding_identity {
         runtime_local_rewrite_attach_accepted_binding(
             &mut response,
-            &selected_shared,
+            shared,
             &request.captured,
             identity,
         );
@@ -332,8 +286,7 @@ pub(super) fn runtime_local_rewrite_dispatch_provider(
         request.state.request,
         response,
         &request.captured,
-        &selected_shared,
-        Default::default(),
+        shared,
     );
     Ok(())
 }

@@ -1,4 +1,4 @@
-use super::super::local_rewrite::RuntimeLocalRewriteProxyShared;
+use super::super::local_rewrite::{RUNTIME_LOCAL_REWRITE_PROFILE, RuntimeLocalRewriteProxyShared};
 use super::super::local_rewrite_copilot::{
     RuntimeCopilotRequestContext, RuntimeCopilotResponsesSseBindingReader,
 };
@@ -13,18 +13,16 @@ use super::local_rewrite_response_anthropic_messages::{
 use super::local_rewrite_response_chat_compatible::{
     RuntimeChatCompatibleRewriteContext, respond_runtime_chat_compatible_rewrite,
 };
-use super::local_rewrite_response_copilot::respond_runtime_copilot_rewrite;
 use super::local_rewrite_response_gemini::{
     RuntimeGeminiRewriteContext, respond_runtime_gemini_rewrite,
 };
 use super::local_rewrite_response_passthrough::respond_runtime_passthrough_rewrite;
-use super::*;
+use crate::RuntimeProxyRequest;
 use crate::runtime_launch::proxy_startup::provider_bridge::{
     RuntimeProviderBridgeKind, RuntimeProviderRouteKind, runtime_provider_route_kind,
 };
 use runtime_proxy_crate::path_without_query;
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn respond_runtime_local_rewrite_live_response(
     request_id: u64,
     request: RuntimeLocalRewriteRequest,
@@ -33,7 +31,6 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
     copilot_context: Option<RuntimeCopilotRequestContext>,
     captured: &RuntimeProxyRequest,
     shared: &RuntimeLocalRewriteProxyShared,
-    response_governance: RuntimeGatewayResponseGovernance,
 ) {
     let RuntimeLocalRewriteLiveResponse {
         prefix,
@@ -61,6 +58,7 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
         .to_ascii_lowercase();
+    let is_sse = content_type.contains("text/event-stream");
     let mut response = body
         .expect("live response body should be present before dispatch")
         .into_reader();
@@ -89,7 +87,7 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
     };
     let mut buffered_binding_recorder = None;
     if let Some(binding_recorder) = accepted_binding_recorder {
-        if content_type.contains("text/event-stream") {
+        if is_sse {
             response = Box::new(RuntimeCopilotResponsesSseBindingReader::new(
                 response,
                 Some(binding_recorder),
@@ -119,10 +117,8 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                     shared,
                     captured,
                     provider_kind: RuntimeProviderBridgeKind::OpenAiResponses,
-                    profile_name: None,
                     binding_recorder: translated_binding_recorder,
                     pending_request: chat_compatible_request.take().unwrap_or_default(),
-                    response_governance,
                 },
             );
             return;
@@ -145,7 +141,6 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                         provider_kind,
                         pending_request: chat_compatible_request.take().unwrap_or_default(),
                         binding_recorder: buffered_binding_recorder.take(),
-                        response_governance,
                     },
                 );
             } else {
@@ -161,10 +156,8 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                         shared,
                         captured,
                         provider_kind,
-                        profile_name: None,
                         binding_recorder: buffered_binding_recorder.take(),
                         pending_request: chat_compatible_request.take().unwrap_or_default(),
-                        response_governance,
                     },
                 );
             }
@@ -184,10 +177,8 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                         shared,
                         captured,
                         provider_kind: RuntimeProviderBridgeKind::Gemini,
-                        profile_name: None,
                         binding_recorder: buffered_binding_recorder.take(),
                         pending_request: chat_compatible_request.take().unwrap_or_default(),
-                        response_governance,
                     },
                 );
             } else {
@@ -204,32 +195,33 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                         captured,
                         gemini_context,
                         external_binding_recorder: buffered_binding_recorder.take(),
-                        response_governance,
                     },
                 );
             }
             return;
         }
-        Some(RuntimeProviderBridgeKind::Copilot) => {
-            respond_runtime_copilot_rewrite(
-                request_id,
-                request,
-                response,
-                status,
-                &content_type,
-                text_headers,
-                headers,
-                shared,
-                captured,
-                copilot_context,
-                response_governance,
-            );
-            return;
-        }
         _ => {}
     }
 
-    let is_sse = content_type.contains("text/event-stream");
+    let profile_name = if responses_provider == Some(RuntimeProviderBridgeKind::Copilot) {
+        let (profile_name, binding_recorder) = copilot_context
+            .map(|context| (context.profile_name, context.binding_recorder))
+            .unwrap_or_else(|| (RUNTIME_LOCAL_REWRITE_PROFILE.to_string(), None));
+        if is_sse {
+            response = Box::new(RuntimeCopilotResponsesSseBindingReader::new(
+                response,
+                binding_recorder,
+            ));
+        } else {
+            buffered_binding_recorder = binding_recorder;
+        }
+        profile_name
+    } else {
+        gemini_context
+            .map(|context| context.profile_name)
+            .or_else(|| copilot_context.map(|context| context.profile_name))
+            .unwrap_or_else(|| RUNTIME_LOCAL_REWRITE_PROFILE.to_string())
+    };
     respond_runtime_passthrough_rewrite(
         request_id,
         request,
@@ -238,18 +230,8 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
         text_headers,
         headers,
         shared,
-        captured,
-        gemini_context
-            .as_ref()
-            .map(|context| context.profile_name.clone())
-            .or_else(|| {
-                copilot_context
-                    .as_ref()
-                    .map(|context| context.profile_name.clone())
-            })
-            .unwrap_or_else(|| "local".to_string()),
+        profile_name,
         is_sse,
         buffered_binding_recorder,
-        response_governance,
     );
 }

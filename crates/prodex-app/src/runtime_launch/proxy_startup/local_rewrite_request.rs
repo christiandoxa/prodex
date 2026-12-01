@@ -3,7 +3,6 @@ use std::{io, time::Instant};
 
 use prodex_observability::{ApiRouteKind, ApiStatusClass};
 
-use super::local_rewrite_response::runtime_local_rewrite_append_call_id_header;
 use crate::{
     RuntimeCapturedRequest, RuntimeProxyRequest, RuntimeStreamingResponse,
     capture_runtime_proxy_request,
@@ -74,19 +73,8 @@ impl RuntimeLocalRewriteRequest {
         self.request.respond(response)
     }
 
-    pub(super) fn stream(
-        self,
-        mut response: RuntimeStreamingResponse,
-        call_id_shared: Option<&super::local_rewrite::RuntimeLocalRewriteProxyShared>,
-    ) -> io::Result<()> {
+    pub(super) fn stream(self, response: RuntimeStreamingResponse) -> io::Result<()> {
         self.record_api_red_metric(response.status);
-        if let Some(shared) = call_id_shared {
-            runtime_local_rewrite_append_call_id_header(
-                &mut response.headers,
-                response.request_id,
-                shared,
-            );
-        }
         crate::write_runtime_streaming_response(self.request.into_writer(), response)
     }
 

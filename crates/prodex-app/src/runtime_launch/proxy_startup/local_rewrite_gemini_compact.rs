@@ -4,11 +4,10 @@ use super::local_rewrite::{
     RuntimeLocalRewriteUpstreamResponse, RuntimeLocalRewriteUpstreamResult,
 };
 use super::local_rewrite_gemini::send_runtime_gemini_upstream_request;
-use super::local_rewrite_response::runtime_local_rewrite_response_with_call_id;
 use super::*;
 use crate::{
     RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES, RuntimeHeapTrimmedBufferedResponseParts,
-    read_blocking_response_body_with_limit,
+    build_runtime_proxy_response_from_parts, read_blocking_response_body_with_limit,
 };
 use anyhow::{Context, Result, bail};
 use prodex_mojo_core::rich::{
@@ -82,7 +81,7 @@ pub(super) fn runtime_gemini_compact_response(
             )
         });
 
-    let (parts, _provider_completed) = match upstream {
+    let parts = match upstream {
         Ok(result) => {
             let RuntimeLocalRewriteUpstreamResult {
                 response,
@@ -120,7 +119,7 @@ pub(super) fn runtime_gemini_compact_response(
                             ),
                         );
                     }
-                    (parts, provider_completed)
+                    parts
                 }
                 Err(err) => {
                     runtime_proxy_log(
@@ -138,13 +137,10 @@ pub(super) fn runtime_gemini_compact_response(
                             ],
                         ),
                     );
-                    (
-                        runtime_local_compact_response_parts_with_reason(
-                            &captured.body,
-                            "gemini",
-                            runtime_compact_reason(&err),
-                        ),
-                        false,
+                    runtime_local_compact_response_parts_with_reason(
+                        &captured.body,
+                        "gemini",
+                        runtime_compact_reason(&err),
                     )
                 }
             }
@@ -169,17 +165,14 @@ pub(super) fn runtime_gemini_compact_response(
                     ],
                 ),
             );
-            (
-                runtime_local_compact_response_parts_with_reason(
-                    &captured.body,
-                    "gemini",
-                    runtime_compact_reason(&err),
-                ),
-                false,
+            runtime_local_compact_response_parts_with_reason(
+                &captured.body,
+                "gemini",
+                runtime_compact_reason(&err),
             )
         }
     };
-    runtime_local_rewrite_response_with_call_id(parts, request_id, shared)
+    build_runtime_proxy_response_from_parts(parts)
 }
 
 fn runtime_gemini_compact_response_parts_from_upstream(
