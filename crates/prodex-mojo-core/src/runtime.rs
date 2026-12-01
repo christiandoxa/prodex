@@ -25,10 +25,8 @@ pub use profile_launch::{
     ProfileNameResolution, profile_exact_visibility_mask, profile_name_resolution_plan,
     profile_next_selection_at,
 };
-mod profile_jitter;
 mod profile_rotation;
 mod profile_route_circuit;
-mod prompt_cache_affinity;
 mod quota_decisions;
 mod quota_route_score;
 pub use quota_route_score::{pressure_band_for_route, quota_route_score_batch, quota_score_batch};
@@ -79,7 +77,6 @@ pub use profile_health::{
     profile_score_should_retain, profile_selection_backoff_active, profile_soften_backoff_until,
     profile_transport_backoff_plan, profile_transport_backoff_until,
 };
-pub use profile_jitter::profile_selection_jitter;
 pub use profile_rotation::{
     ProfileCurrentNameInclusion, profile_selection_order_batch,
     profile_selection_order_by_current_name, provider_aware_profile_order_batch,
@@ -88,7 +85,6 @@ pub use profile_route_circuit::{
     RuntimeProfileRouteCircuitAction, RuntimeProfileRouteCircuitActionInput,
     runtime_profile_route_circuit_action,
 };
-pub use prompt_cache_affinity::prompt_cache_affinity_batch;
 pub use quota_decisions::{
     CompactRetryAction, CompactRetryDecision, CompactRetryDecisionInput, CompactRetryReason,
     CompactRetryStage, PrecommitBudgetPlan, QuotaGatePlan, QuotaGatePlanInput, QuotaSnapshotPlan,
@@ -418,16 +414,6 @@ unsafe extern "C" {
         route_kind: i64,
         inflight_soft_limit: i64,
         responses_critical_floor_percent: i64,
-    ) -> i64;
-    fn prodex_runtime_prompt_cache_affinity_batch_v1(
-        profile_views: u64,
-        key_view: u64,
-        key_present: i64,
-        owner_view: u64,
-        owner_present: i64,
-        priorities: u64,
-        scores: u64,
-        count: i64,
     ) -> i64;
 }
 

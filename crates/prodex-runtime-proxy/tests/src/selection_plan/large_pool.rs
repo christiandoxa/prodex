@@ -11,8 +11,7 @@ fn candidate_plan_handles_pools_larger_than_mojo_batch_limit() {
             Some("workspace-cache"),
             Some(owner),
             &names.iter().map(String::as_str).collect::<Vec<_>>(),
-        )
-        .unwrap();
+        );
         let inflight_counts = (0..count)
             .map(|index| if [0, 1, 2, 4].contains(&index) { 3 } else { 0 })
             .collect::<Vec<_>>();

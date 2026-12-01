@@ -92,22 +92,13 @@ pub(super) fn quota_source_tag(source: Option<RuntimeSelectionQuotaSource>) -> i
 pub(crate) fn runtime_response_candidate_plan_batch(
     candidates: &[RuntimeResponseCandidatePlanInput],
     options: RuntimeResponseCandidatePlanOptions<'_>,
+    prompt_cache: &crate::selection_plan::PromptCacheAffinity<'_>,
 ) -> Result<prodex_mojo_core::runtime::RuntimeCandidatePlan, prodex_mojo_core::MojoError> {
     let mut fields = Vec::with_capacity(
         candidates.len() * prodex_mojo_core::runtime::RUNTIME_CANDIDATE_PLAN_FIELD_COUNT,
     );
-    let profiles = candidates
-        .iter()
-        .map(|candidate| candidate.name.as_str())
-        .collect::<Vec<_>>();
-    let prompt_cache_affinity = crate::runtime_prompt_cache_affinity_batch(
-        options.prompt_cache_key,
-        options.prompt_cache_owner_profile,
-        &profiles,
-    )
-    .expect("Mojo prompt-cache affinity batch returned invalid output");
-    for (candidate, prompt_cache_affinity_sort_key) in candidates.iter().zip(prompt_cache_affinity)
-    {
+    for candidate in candidates {
+        let prompt_cache_affinity_sort_key = prompt_cache.key(&candidate.name);
         let push_usize = |fields: &mut Vec<i64>, value: usize| {
             fields
                 .push(i64::try_from(value).map_err(|_| prodex_mojo_core::MojoError::InvalidInput)?);

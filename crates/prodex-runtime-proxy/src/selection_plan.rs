@@ -7,12 +7,11 @@ use crate::{
     RuntimeSelectionQuotaSource, RuntimeSelectionQuotaSummary,
 };
 
-#[path = "selection_prompt_cache_mojo.rs"]
+#[path = "selection_prompt_cache.rs"]
 mod prompt_cache;
+pub(crate) use prompt_cache::PromptCacheAffinity;
 pub use prompt_cache::{
     runtime_prompt_cache_affinity_batch, runtime_prompt_cache_affinity_sort_key,
-    runtime_prompt_cache_affinity_sort_key_with_owner,
-    runtime_prompt_cache_affinity_sort_key_with_owner_checked,
 };
 
 pub type RuntimeResponseBackoffSortKey = (usize, i64, i64, i64);
@@ -281,8 +280,13 @@ pub fn build_runtime_response_candidate_execution_plan(
         .into_iter()
         .filter(|candidate| !excluded_profiles.contains(&candidate.name))
         .collect::<Vec<_>>();
-    let mojo_plan =
-        crate::quota::mojo::runtime_response_candidate_plan_batch(&available_inputs, options)?;
+    let prompt_cache =
+        PromptCacheAffinity::new(options.prompt_cache_key, options.prompt_cache_owner_profile);
+    let mojo_plan = crate::quota::mojo::runtime_response_candidate_plan_batch(
+        &available_inputs,
+        options,
+        &prompt_cache,
+    )?;
     let mut mojo_decisions = mojo_plan.decisions.iter();
     let available_candidates = available_inputs
         .iter()
@@ -312,12 +316,7 @@ pub fn build_runtime_response_candidate_execution_plan(
                 quota_sort_key: candidate.quota_sort_key,
                 in_selection_backoff: candidate.in_selection_backoff,
                 availability,
-                prompt_cache_affinity_sort_key:
-                    runtime_prompt_cache_affinity_sort_key_with_owner_checked(
-                        options.prompt_cache_key,
-                        options.prompt_cache_owner_profile,
-                        &candidate.name,
-                    )?,
+                prompt_cache_affinity_sort_key: prompt_cache.key(&candidate.name),
                 jitter: candidate.jitter,
             })
         })

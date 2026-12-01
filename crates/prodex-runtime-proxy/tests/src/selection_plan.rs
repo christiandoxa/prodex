@@ -16,7 +16,7 @@ fn prompt_cache_affinity_preserves_trimmed_key_hash_and_owner_priority() {
         (0, 12_567_574_820_160_767_546),
     ];
     assert_eq!(
-        runtime_prompt_cache_affinity_batch(Some("workspace-cache"), None, &profiles).unwrap(),
+        runtime_prompt_cache_affinity_batch(Some("workspace-cache"), None, &profiles),
         expected
     );
     assert_eq!(
@@ -24,18 +24,17 @@ fn prompt_cache_affinity_preserves_trimmed_key_hash_and_owner_priority() {
             Some(" \u{2003}workspace-cache\u{2003} "),
             Some("\u{2003} beta \u{00a0}"),
             &profiles,
-        )
-        .unwrap(),
+        ),
         [(1, expected[0].1), (0, 0), (1, expected[2].1)]
     );
     let long_key = format!("{}workspace-cache", " ".repeat(4_100));
     assert_eq!(
-        runtime_prompt_cache_affinity_batch(Some(&long_key), None, &["alpha"]).unwrap(),
+        runtime_prompt_cache_affinity_batch(Some(&long_key), None, &["alpha"]),
         [expected[0]]
     );
     let many_profiles = vec!["alpha"; 257];
     assert_eq!(
-        runtime_prompt_cache_affinity_batch(Some("workspace-cache"), None, &many_profiles).unwrap(),
+        runtime_prompt_cache_affinity_batch(Some("workspace-cache"), None, &many_profiles),
         vec![expected[0]; many_profiles.len()]
     );
 }
