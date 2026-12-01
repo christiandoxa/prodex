@@ -68,25 +68,6 @@ fn runtime_proxy_observability_labels_are_mojo_owned() {
 }
 
 #[test]
-fn operational_event_source_labels_cover_every_source() {
-    assert_eq!(operational_event_source_label(0).unwrap(), None);
-    assert_eq!(
-        (1..=19)
-            .map(|kind| operational_event_source_label(kind).unwrap().unwrap())
-            .collect::<Vec<_>>(),
-        [
-            "request", "mcp", "agent", "route", "quota", "retry", "backoff", "health", "error",
-            "model", "upstream", "stream", "response", "terminal", "tool", "load", "smart",
-            "compact", "event"
-        ]
-    );
-    assert_eq!(
-        operational_event_source_label(20),
-        Err(MojoError::InvalidInput)
-    );
-}
-
-#[test]
 fn operational_detail_plans_keep_order_and_the_stream_elapsed_label() {
     let general = operational_event_detail_plan("event", false).unwrap();
     let keys = general.iter().map(|detail| detail.key).collect::<Vec<_>>();

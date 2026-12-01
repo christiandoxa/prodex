@@ -13,7 +13,6 @@ pub const MOJO_VERSION: Option<&str> = option_env!("PRODEX_MOJO_VERSION");
 #[cfg(any(
     feature = "mojo-quota",
     feature = "mojo-runtime",
-    feature = "mojo-observability",
     all(feature = "mojo-rich", feature = "mojo-routing")
 ))]
 mod text_output;
@@ -28,11 +27,7 @@ pub enum MojoError {
 }
 
 /// Decode status codes for ABIs where code 2 reports capacity exhaustion.
-#[cfg(any(
-    feature = "mojo-quota",
-    feature = "mojo-runtime",
-    feature = "mojo-observability"
-))]
+#[cfg(any(feature = "mojo-quota", feature = "mojo-runtime"))]
 fn abi_status(code: i64) -> Result<(), MojoError> {
     match code {
         0 => Ok(()),
@@ -164,7 +159,6 @@ pub mod log;
 pub mod log_load;
 #[cfg(feature = "mojo-runtime")]
 pub mod log_throughput_policy;
-#[cfg(feature = "mojo-observability")]
 pub mod observability;
 #[cfg(feature = "mojo-runtime")]
 pub mod optional_tools_policy;

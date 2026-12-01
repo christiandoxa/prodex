@@ -17,14 +17,12 @@ mojo-runtime = []
 mojo-routing = []
 mojo-provider-constraints = []
 mojo-rich = ["mojo-runtime"]
-mojo-observability = []
 mojo-core = [
     "mojo-quota",
     "mojo-runtime",
     "mojo-routing",
     "mojo-provider-constraints",
     "mojo-rich",
-    "mojo-observability",
 ]
 
 [lints]

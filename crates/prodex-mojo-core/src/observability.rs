@@ -3,43 +3,9 @@ use crate::MojoError;
 mod detail_plan;
 mod details;
 mod labels;
-mod stream;
 pub use detail_plan::operational_event_detail_plan;
 pub use details::{OperationalDetailText, render_operational_details};
 pub use labels::render_log_event_label;
-pub use stream::{
-    OperationalLoadField, OperationalStreamPlan, OperationalTextSpan, operational_log_text_span,
-    operational_stream_plan,
-};
-
-pub const OBSERVABILITY_LABEL_ABI_VERSION: i64 = 1;
-
-pub const OPERATIONAL_EVENT_SOURCE_NONE: i64 = 0;
-pub const OPERATIONAL_EVENT_SOURCE_REQUEST: i64 = 1;
-pub const OPERATIONAL_EVENT_SOURCE_MCP: i64 = 2;
-pub const OPERATIONAL_EVENT_SOURCE_AGENT: i64 = 3;
-pub const OPERATIONAL_EVENT_SOURCE_ROUTE: i64 = 4;
-pub const OPERATIONAL_EVENT_SOURCE_QUOTA: i64 = 5;
-pub const OPERATIONAL_EVENT_SOURCE_RETRY: i64 = 6;
-pub const OPERATIONAL_EVENT_SOURCE_BACKOFF: i64 = 7;
-pub const OPERATIONAL_EVENT_SOURCE_HEALTH: i64 = 8;
-pub const OPERATIONAL_EVENT_SOURCE_ERROR: i64 = 9;
-pub const OPERATIONAL_EVENT_SOURCE_MODEL: i64 = 10;
-pub const OPERATIONAL_EVENT_SOURCE_UPSTREAM: i64 = 11;
-pub const OPERATIONAL_EVENT_SOURCE_STREAM: i64 = 12;
-pub const OPERATIONAL_EVENT_SOURCE_RESPONSE: i64 = 13;
-pub const OPERATIONAL_EVENT_SOURCE_TERMINAL: i64 = 14;
-pub const OPERATIONAL_EVENT_SOURCE_TOOL: i64 = 15;
-pub const OPERATIONAL_EVENT_SOURCE_LOAD: i64 = 16;
-pub const OPERATIONAL_EVENT_SOURCE_SMART: i64 = 17;
-pub const OPERATIONAL_EVENT_SOURCE_COMPACT: i64 = 18;
-pub const OPERATIONAL_EVENT_SOURCE_EVENT: i64 = 19;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OperationalEventPlan {
-    pub source: i64,
-    pub interesting: bool,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperationalDetailFormat {
@@ -55,110 +21,11 @@ pub struct OperationalDetailSpec {
     pub format: OperationalDetailFormat,
 }
 
-unsafe extern "C" {
-    fn prodex_mojo_operational_event_plan_v1(
-        abi_version: i64,
-        event_address: u64,
-        event_length: i64,
-        tool_surface_address: u64,
-        tool_surface_length: i64,
-        tool_surface_present: i64,
-        continuation_address: u64,
-        continuation_length: i64,
-        continuation_present: i64,
-        family_address: u64,
-        family_length: i64,
-        family_present: i64,
-        decision_address: u64,
-        decision_length: i64,
-        decision_present: i64,
-        source: u64,
-        interesting: u64,
-    ) -> i64;
-}
-
-fn optional_text_parts(value: Option<&str>) -> Result<(u64, i64, i64), MojoError> {
-    match value {
-        Some(value) => Ok((
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-            1,
-        )),
-        None => Ok((0, 0, 0)),
-    }
-}
-
-pub fn operational_event_plan(
-    event: &str,
-    tool_surface: Option<&str>,
-    continuation: Option<&str>,
-    family: Option<&str>,
-    decision: Option<&str>,
-) -> Result<OperationalEventPlan, MojoError> {
-    if event.is_empty() {
-        return Err(MojoError::InvalidInput);
-    }
-    let event_length = i64::try_from(event.len()).map_err(|_| MojoError::InvalidInput)?;
-    let (tool_surface_address, tool_surface_length, tool_surface_present) =
-        optional_text_parts(tool_surface)?;
-    let (continuation_address, continuation_length, continuation_present) =
-        optional_text_parts(continuation)?;
-    let (family_address, family_length, family_present) = optional_text_parts(family)?;
-    let (decision_address, decision_length, decision_present) = optional_text_parts(decision)?;
-    let mut source = -1_i64;
-    let mut interesting = -1_i64;
-    let status = unsafe {
-        prodex_mojo_operational_event_plan_v1(
-            OBSERVABILITY_LABEL_ABI_VERSION,
-            event.as_ptr() as usize as u64,
-            event_length,
-            tool_surface_address,
-            tool_surface_length,
-            tool_surface_present,
-            continuation_address,
-            continuation_length,
-            continuation_present,
-            family_address,
-            family_length,
-            family_present,
-            decision_address,
-            decision_length,
-            decision_present,
-            (&mut source as *mut i64) as usize as u64,
-            (&mut interesting as *mut i64) as usize as u64,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    if !(OPERATIONAL_EVENT_SOURCE_NONE..=OPERATIONAL_EVENT_SOURCE_EVENT).contains(&source)
-        || !matches!(interesting, 0 | 1)
-    {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(OperationalEventPlan {
-        source,
-        interesting: interesting == 1,
-    })
-}
-
 const MAX_LOG_DISPLAY_BYTES: usize = 67_108_864;
 const OPERATIONAL_SOURCE_LABELS: &[&str] = &[
-    "", "request", "mcp", "agent", "route", "quota", "retry", "backoff", "health", "error",
-    "model", "upstream", "stream", "response", "terminal", "tool", "load", "smart", "compact",
-    "event",
+    "request", "mcp", "agent", "route", "quota", "retry", "backoff", "health", "error", "model",
+    "upstream", "stream", "response", "terminal", "tool", "load", "smart", "compact", "event",
 ];
-
-pub fn operational_event_source_label(source: i64) -> Result<Option<&'static str>, MojoError> {
-    if source == OPERATIONAL_EVENT_SOURCE_NONE {
-        return Ok(None);
-    }
-    fixed_label(source, OPERATIONAL_SOURCE_LABELS).map(Some)
-}
 
 fn fixed_label(value: i64, values: &[&'static str]) -> Result<&'static str, MojoError> {
     usize::try_from(value)

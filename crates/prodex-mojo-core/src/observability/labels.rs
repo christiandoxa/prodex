@@ -16,7 +16,7 @@ pub fn render_log_event_label(source: &str) -> Result<String, MojoError> {
             if matches!(
                 source,
                 "tokens" | "hook" | "user" | "assistant" | "reasoning"
-            ) || OPERATIONAL_SOURCE_LABELS[1..].contains(&source) =>
+            ) || OPERATIONAL_SOURCE_LABELS.contains(&source) =>
         {
             return Ok(source.to_ascii_uppercase());
         }
