@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -174,11 +177,7 @@ pub fn parse_copilot_config_file(raw: &str) -> Result<CopilotConfigFile> {
     match serde_json::from_str(raw) {
         Ok(config) => Ok(config),
         Err(original_error) => {
-            let without_comments = Zeroizing::new(
-                prodex_mojo_core::profile_export::strip_copilot_json_line_comments(raw).map_err(
-                    |error| anyhow::anyhow!("Mojo Copilot JSONC normalization failed: {error:?}"),
-                )?,
-            );
+            let without_comments = strip_copilot_json_line_comments(raw);
             if without_comments.as_str() == raw || without_comments.trim().is_empty() {
                 return Err(original_error).context("failed to parse Copilot config");
             }
@@ -188,43 +187,53 @@ pub fn parse_copilot_config_file(raw: &str) -> Result<CopilotConfigFile> {
     }
 }
 
+fn strip_copilot_json_line_comments(raw: &str) -> Zeroizing<String> {
+    let mut output = Zeroizing::new(String::with_capacity(raw.len()));
+    let mut chars = raw.chars().peekable();
+    let mut in_string = false;
+    let mut escaped = false;
+    while let Some(ch) = chars.next() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+        } else if ch == '"' {
+            in_string = true;
+        } else if ch == '/' && chars.next_if_eq(&'/').is_some() {
+            if chars.by_ref().any(|comment| comment == '\n') {
+                output.push('\n');
+            }
+            continue;
+        }
+        output.push(ch);
+    }
+    output
+}
+
 pub fn resolve_copilot_import_candidates(
     config: &CopilotConfigFile,
 ) -> Result<Vec<CopilotConfigUser>> {
-    let last = config.last_logged_in_user.as_ref().map(|user| {
-        prodex_mojo_core::profile_export::CopilotCandidate {
-            host: &user.host,
-            login: &user.login,
-        }
-    });
-    let logged = config
-        .logged_in_users
+    const MAX_COPILOT_IMPORT_CANDIDATES: usize = 256;
+
+    let count = config.logged_in_users.len() + usize::from(config.last_logged_in_user.is_some());
+    if count > MAX_COPILOT_IMPORT_CANDIDATES {
+        bail!(
+            "Copilot config contains more than {MAX_COPILOT_IMPORT_CANDIDATES} import candidates"
+        );
+    }
+
+    let mut seen = BTreeSet::new();
+    Ok(config
+        .last_logged_in_user
         .iter()
-        .map(|user| prodex_mojo_core::profile_export::CopilotCandidate {
-            host: &user.host,
-            login: &user.login,
-        })
-        .collect::<Vec<_>>();
-    let indices = prodex_mojo_core::profile_export::copilot_import_candidate_indices(last, &logged)
-        .map_err(|error| anyhow::anyhow!("Mojo Copilot candidate resolution failed: {error:?}"))?;
-    indices
-        .into_iter()
-        .map(|index| {
-            if index == -1 {
-                return config
-                    .last_logged_in_user
-                    .clone()
-                    .context("Mojo Copilot candidate output lost the last logged-in user");
-            }
-            let index = usize::try_from(index)
-                .map_err(|_| anyhow::anyhow!("invalid Mojo Copilot candidate index {index}"))?;
-            config
-                .logged_in_users
-                .get(index)
-                .cloned()
-                .with_context(|| format!("invalid Mojo Copilot candidate index {index}"))
-        })
-        .collect()
+        .chain(&config.logged_in_users)
+        .filter(|user| seen.insert((user.host.as_str(), user.login.as_str())))
+        .cloned()
+        .collect())
 }
 
 pub fn select_copilot_logged_in_user(
@@ -333,43 +342,27 @@ pub fn plan_copilot_profile_import_state(
 ) -> Result<CopilotProfileImportStatePlan> {
     let requested_name_exists =
         existing_profile_name.is_none() && requested_name.is_some_and(&mut profile_name_exists);
-    let plan = prodex_mojo_core::profile_export::copilot_import_state_plan(
-        requested_name,
-        existing_profile_name,
-        has_active_profile,
-        activate_requested,
-        requested_name_exists,
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo Copilot import-state plan failed: {error:?}"))?;
-
-    use prodex_mojo_core::profile_export::CopilotImportStateAction;
-    match plan.action {
-        CopilotImportStateAction::UpdateExisting => {
-            Ok(CopilotProfileImportStatePlan::UpdateExisting {
-                profile_name: existing_profile_name
-                    .expect("validated Mojo update-existing action")
-                    .to_string(),
-                activate: plan.activate,
-            })
-        }
-        CopilotImportStateAction::AddRequested => Ok(CopilotProfileImportStatePlan::AddNew {
-            profile_name: requested_name
-                .expect("validated Mojo add-requested action")
-                .to_string(),
-            activate: plan.activate,
-        }),
-        CopilotImportStateAction::AddDefault => Ok(CopilotProfileImportStatePlan::AddNew {
-            profile_name: default_profile_name(),
-            activate: plan.activate,
-        }),
-        CopilotImportStateAction::AccountConflict => bail!(
-            "Copilot account '{}' is already imported as profile '{}'",
-            login,
-            existing_profile_name.expect("validated Mojo account-conflict action")
-        ),
-        CopilotImportStateAction::RequestedNameExists => bail!(
-            "profile '{}' already exists",
-            requested_name.expect("validated Mojo requested-name-exists action")
-        ),
+    if requested_name == Some("") || existing_profile_name == Some("") {
+        bail!("Copilot import requires nonempty profile names");
     }
+
+    let activate = !has_active_profile || activate_requested;
+    if let Some(existing_name) = existing_profile_name {
+        if requested_name.is_some_and(|requested| requested != existing_name) {
+            bail!("Copilot account '{login}' is already imported as profile '{existing_name}'");
+        }
+        return Ok(CopilotProfileImportStatePlan::UpdateExisting {
+            profile_name: existing_name.to_owned(),
+            activate,
+        });
+    }
+    let profile_name = match requested_name {
+        Some(name) if requested_name_exists => bail!("profile '{name}' already exists"),
+        Some(name) => name.to_owned(),
+        None => default_profile_name(),
+    };
+    Ok(CopilotProfileImportStatePlan::AddNew {
+        profile_name,
+        activate,
+    })
 }

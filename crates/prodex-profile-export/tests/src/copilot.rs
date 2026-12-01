@@ -54,6 +54,22 @@ fn copilot_config_parser_accepts_copilot_jsonc_comments() {
 }
 
 #[test]
+fn copilot_config_parser_keeps_escaped_quotes_and_slashes_in_strings() {
+    let config = parse_copilot_config_file(concat!(
+        "{// header\r\n",
+        r#""lastLoggedInUser":{"host":"https://example.com","login":"test\\\"//user"}"#,
+        "// trailer\r\n",
+        "}",
+    ))
+    .unwrap();
+
+    assert_eq!(
+        config.last_logged_in_user.as_ref().unwrap().login,
+        r#"test\"//user"#
+    );
+}
+
+#[test]
 fn copilot_config_parser_keeps_invalid_non_empty_errors() {
     let err = parse_copilot_config_file("not json")
         .expect_err("non-empty invalid config should still fail");
@@ -94,7 +110,7 @@ fn copilot_config_helpers_select_user_and_token() {
 }
 
 #[test]
-fn copilot_import_candidates_are_mojo_deduplicated_in_preferred_order() {
+fn copilot_import_candidates_deduplicate_exact_pairs_in_preferred_order() {
     let config = CopilotConfigFile {
         last_logged_in_user: Some(CopilotConfigUser {
             host: "https://ghe.example".to_string(),
@@ -113,6 +129,10 @@ fn copilot_import_candidates_are_mojo_deduplicated_in_preferred_order() {
                 host: "https://github.com".to_string(),
                 login: "fallback".to_string(),
             },
+            CopilotConfigUser {
+                host: "https://github.com ".to_string(),
+                login: "fallback".to_string(),
+            },
         ],
         copilot_tokens: BTreeMap::new(),
     };
@@ -128,7 +148,37 @@ fn copilot_import_candidates_are_mojo_deduplicated_in_preferred_order() {
                 host: "https://github.com".to_string(),
                 login: "fallback".to_string(),
             },
+            CopilotConfigUser {
+                host: "https://github.com ".to_string(),
+                login: "fallback".to_string(),
+            },
         ]
+    );
+}
+
+#[test]
+fn copilot_import_candidates_count_the_last_user_before_deduplication() {
+    let user = CopilotConfigUser {
+        host: "https://example.com".into(),
+        login: "test-user".into(),
+    };
+    let mut config = CopilotConfigFile {
+        last_logged_in_user: None,
+        logged_in_users: vec![user.clone(); 256],
+        copilot_tokens: BTreeMap::new(),
+    };
+    assert_eq!(
+        resolve_copilot_import_candidates(&config)
+            .unwrap()
+            .as_slice(),
+        std::slice::from_ref(&user)
+    );
+
+    config.last_logged_in_user = Some(user);
+    let error = resolve_copilot_import_candidates(&config).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Copilot config contains more than 256 import candidates"
     );
 }
 
