@@ -4,11 +4,10 @@ use super::super::import_export::{
     read_optional_secret_text_file,
 };
 use super::{
-    LoginMethod, LoginRequest, auto_login_route, create_temporary_login_home, fetch_profile_email,
+    LoginMethod, LoginRequest, create_temporary_login_home, fetch_profile_email,
     finish_named_anthropic_profile_login, finish_named_profile_login,
-    prepare_anthropic_profile_login_home, prepare_profile_login_home,
-    profile_login_auth_commit_plan, read_auth_summary, required_auth_json_text, run_codex_login,
-    write_secret_text_file,
+    prepare_anthropic_profile_login_home, prepare_profile_login_home, read_auth_summary,
+    required_auth_json_text, run_codex_login, write_secret_text_file,
 };
 use crate::{
     AppPaths, AppState, ProfileEntry, ProfileProvider, claude_external_oauth_profile_identity,
@@ -24,92 +23,49 @@ struct ProfileLoginTarget {
     profile: ProfileEntry,
 }
 
-pub(super) fn auto_login_transition(
-    login_method: LoginMethod,
-    auth_label: Option<&str>,
-    existing_profile: bool,
-) -> prodex_mojo_core::profile_login_policy::AutoLoginTransition {
-    prodex_mojo_core::profile_login_policy::auto_login_transition(
-        login_method as i64,
-        auth_label,
-        existing_profile,
-    )
-    .expect("Mojo profile-login transition returned invalid output")
-}
-
-fn profile_login_provider_decision(
-    provider: &ProfileProvider,
-    method: LoginMethod,
-) -> prodex_mojo_core::profile_login_policy::ProviderLoginValidation {
-    prodex_mojo_core::profile_login_policy::validate_provider_login(provider.label(), method as i64)
-        .expect("Mojo profile-login provider validation returned invalid output")
-}
-
 pub(super) fn validate_profile_login_provider(
     profile_name: &str,
     provider: &ProfileProvider,
     method: LoginMethod,
 ) -> Result<()> {
-    let decision = profile_login_provider_decision(provider, method);
-    match decision {
-        prodex_mojo_core::profile_login_policy::ProviderLoginValidation::Allowed => Ok(()),
-        prodex_mojo_core::profile_login_policy::ProviderLoginValidation::CodexProviderUnsupported => {
-            bail!(
-                "profile '{}' uses {}. `prodex login --profile` currently supports OpenAI/Codex profiles only.",
-                profile_name,
-                provider.display_name()
-            )
+    let (supported, guidance) = match method {
+        LoginMethod::Claude => (
+            matches!(
+                provider,
+                ProfileProvider::Openai
+                    | ProfileProvider::Anthropic { .. }
+                    | ProfileProvider::Kiro { .. }
+            ),
+            "Claude sign-in supports OpenAI/Codex placeholders or Anthropic Claude profiles.",
+        ),
+        LoginMethod::OpenCode => {
+            bail!("OpenCode Console sign-in does not use Prodex profiles");
         }
-        prodex_mojo_core::profile_login_policy::ProviderLoginValidation::ClaudeProviderUnsupported => {
-            bail!(
-                "profile '{}' uses {}. Claude sign-in supports OpenAI/Codex placeholders or Anthropic Claude profiles.",
-                profile_name,
-                provider.display_name()
-            )
-        }
+        LoginMethod::ChatGpt
+        | LoginMethod::DeviceCode
+        | LoginMethod::ApiKey
+        | LoginMethod::AccessToken
+        | LoginMethod::Antigravity
+        | LoginMethod::Status => (
+            matches!(provider, ProfileProvider::Openai),
+            "`prodex login --profile` currently supports OpenAI/Codex profiles only.",
+        ),
+    };
+    if !supported {
+        bail!(
+            "profile '{}' uses {}. {guidance}",
+            profile_name,
+            provider.display_name()
+        );
     }
-}
-
-pub(super) fn validate_api_key_profile_provider(
-    profile_name: &str,
-    provider: &ProfileProvider,
-) -> Result<()> {
-    match profile_login_provider_decision(provider, LoginMethod::ApiKey) {
-        prodex_mojo_core::profile_login_policy::ProviderLoginValidation::Allowed => Ok(()),
-        prodex_mojo_core::profile_login_policy::ProviderLoginValidation::CodexProviderUnsupported => {
-            bail!(
-                "profile '{}' uses {}. API key login supports OpenAI/Codex profiles only.",
-                profile_name,
-                provider.display_name()
-            )
-        }
-        prodex_mojo_core::profile_login_policy::ProviderLoginValidation::ClaudeProviderUnsupported => {
-            bail!(
-                "profile '{}' uses {}. Claude sign-in supports OpenAI/Codex placeholders or Anthropic Claude profiles.",
-                profile_name,
-                provider.display_name()
-            )
-        }
-    }
+    Ok(())
 }
 
 fn validate_profile_login_target(state: &AppState, target: &ProfileLoginTarget) -> Result<()> {
-    let (profile_present, profile_matches_snapshot) = match state.profiles.get(&target.name) {
-        Some(current) => (true, current == &target.profile),
-        None => (false, false),
-    };
-    match prodex_mojo_core::profile_login_policy::validate_login_target(
-        profile_present,
-        profile_matches_snapshot,
-    )
-    .expect("Mojo profile-login target validation returned invalid output")
-    {
-        prodex_mojo_core::profile_login_policy::LoginTargetValidation::Valid => Ok(()),
-        prodex_mojo_core::profile_login_policy::LoginTargetValidation::Missing
-        | prodex_mojo_core::profile_login_policy::LoginTargetValidation::Changed => {
-            bail!("profile '{}' changed while login was running", target.name)
-        }
+    if state.profiles.get(&target.name) != Some(&target.profile) {
+        bail!("profile '{}' changed while login was running", target.name);
     }
+    Ok(())
 }
 
 fn validate_profile_login_request(
@@ -146,11 +102,7 @@ pub(super) fn login_into_profile(
         }
     };
 
-    if matches!(
-        prodex_mojo_core::profile_login_policy::login_execution(login_request.method as i64)
-            .expect("Mojo profile-login execution policy returned invalid output"),
-        prodex_mojo_core::profile_login_policy::LoginExecution::DirectProfileHome
-    ) {
+    if login_request.method == LoginMethod::Status {
         return run_codex_login(&target.profile.codex_home, login_request);
     }
 
@@ -185,63 +137,56 @@ fn finish_login_into_profile_locked(
     login_home: &Path,
     status: ExitStatus,
 ) -> Result<ExitStatus> {
-    match auto_login_route(login_request.method, None) {
-        prodex_mojo_core::profile_login_policy::AutoLoginRoute::Anthropic => {
-            let codex_home = prepare_anthropic_profile_login_home(paths, state, profile_name)?;
-            let (account, auth_method) = claude_external_oauth_profile_identity(login_home)?;
-            let mut desired_profile = state
-                .profiles
-                .get(profile_name)
-                .with_context(|| format!("profile '{}' is missing", profile_name))?
-                .clone();
-            desired_profile.email = account.clone();
-            desired_profile.provider = ProfileProvider::Anthropic {
-                account,
-                auth_method,
-            };
-            let credentials = read_external_claude_credentials_text(login_home)
-                .context("Claude login did not produce credentials")?;
-            let (lifecycle_path, auth_journal_path) = prepare_existing_profile_lifecycle(
-                paths,
-                "login",
-                state,
-                profile_name,
-                &desired_profile,
-                Some(profile_name.to_string()),
-                ProfileAuthUpdate {
-                    next_auth_json: None,
-                    next_provider_json: Some(serde_json::to_string(&desired_profile.provider)?),
-                    next_secret_files: vec![
-                        prodex_profile_export::ImportedExistingProfileFileUpdate {
-                            path: crate::CLAUDE_CREDENTIALS_FILE.to_string(),
-                            text: Some(credentials),
-                        },
-                    ],
-                    previous_secret_file_paths: &[crate::CLAUDE_CREDENTIALS_FILE],
-                    temporary_home: Some(login_home),
-                },
-            )?;
-            crate::copy_claude_oauth_credentials(login_home, &codex_home)?;
-            finish_named_anthropic_profile_login(paths, state, profile_name, &codex_home)?;
-            remove_dir_if_exists(login_home)?;
-            cleanup_profile_lifecycle_and_auth_journal(&lifecycle_path, &auth_journal_path)?;
-            return Ok(status);
-        }
-        prodex_mojo_core::profile_login_policy::AutoLoginRoute::AuthLabelRequired => {}
-        route => unreachable!("Mojo named-login policy returned unexpected route {route:?}"),
+    if login_request.method == LoginMethod::Claude {
+        let codex_home = prepare_anthropic_profile_login_home(paths, state, profile_name)?;
+        let (account, auth_method) = claude_external_oauth_profile_identity(login_home)?;
+        let mut desired_profile = state
+            .profiles
+            .get(profile_name)
+            .with_context(|| format!("profile '{}' is missing", profile_name))?
+            .clone();
+        desired_profile.email = account.clone();
+        desired_profile.provider = ProfileProvider::Anthropic {
+            account,
+            auth_method,
+        };
+        let credentials = read_external_claude_credentials_text(login_home)
+            .context("Claude login did not produce credentials")?;
+        let (lifecycle_path, auth_journal_path) = prepare_existing_profile_lifecycle(
+            paths,
+            "login",
+            state,
+            profile_name,
+            &desired_profile,
+            Some(profile_name.to_string()),
+            ProfileAuthUpdate {
+                next_auth_json: None,
+                next_provider_json: Some(serde_json::to_string(&desired_profile.provider)?),
+                next_secret_files: vec![prodex_profile_export::ImportedExistingProfileFileUpdate {
+                    path: crate::CLAUDE_CREDENTIALS_FILE.to_string(),
+                    text: Some(credentials),
+                }],
+                previous_secret_file_paths: &[crate::CLAUDE_CREDENTIALS_FILE],
+                temporary_home: Some(login_home),
+            },
+        )?;
+        crate::copy_claude_oauth_credentials(login_home, &codex_home)?;
+        finish_named_anthropic_profile_login(paths, state, profile_name, &codex_home)?;
+        remove_dir_if_exists(login_home)?;
+        cleanup_profile_lifecycle_and_auth_journal(&lifecycle_path, &auth_journal_path)?;
+        return Ok(status);
     }
 
     let codex_home = prepare_profile_login_home(paths, state, profile_name, login_request.method)?;
     let auth_json = required_auth_json_text(login_home)?;
-    let auth_label = read_auth_summary(login_home).label;
-    let auth_plan =
-        profile_login_auth_commit_plan(&auth_label, login_request.openai_base_url_specified);
+    let is_api_key = read_auth_summary(login_home).label == "api-key";
+    let write_base_url = is_api_key && login_request.openai_base_url_specified;
     let mut desired_profile = state
         .profiles
         .get(profile_name)
         .with_context(|| format!("profile '{}' is missing", profile_name))?
         .clone();
-    desired_profile.email = if auth_plan.clear_email {
+    desired_profile.email = if is_api_key {
         None
     } else {
         fetch_profile_email(login_home)
@@ -258,7 +203,7 @@ fn finish_login_into_profile_locked(
         ProfileAuthUpdate {
             next_auth_json: Some(auth_json.clone()),
             next_provider_json: Some(serde_json::to_string(&desired_profile.provider)?),
-            next_secret_files: if auth_plan.write_base_url {
+            next_secret_files: if write_base_url {
                 vec![prodex_profile_export::ImportedExistingProfileFileUpdate {
                     path: ".prodex-profile.toml".to_string(),
                     text: read_optional_secret_text_file(&login_home.join(".prodex-profile.toml"))?,
@@ -266,7 +211,7 @@ fn finish_login_into_profile_locked(
             } else {
                 Vec::new()
             },
-            previous_secret_file_paths: if auth_plan.write_base_url {
+            previous_secret_file_paths: if write_base_url {
                 &[".prodex-profile.toml"][..]
             } else {
                 &[][..]
@@ -298,18 +243,29 @@ mod tests {
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     #[test]
-    fn login_transition_keeps_status_precedence_at_the_app_boundary() {
-        assert_eq!(
-            auto_login_transition(LoginMethod::Status, Some("api-key"), true),
-            prodex_mojo_core::profile_login_policy::AutoLoginTransition::Status
-        );
-        assert_eq!(
-            auto_login_transition(LoginMethod::ChatGpt, Some("api-key"), false),
-            prodex_mojo_core::profile_login_policy::AutoLoginTransition::ApiKeyNew
-        );
-        assert_eq!(
-            auto_login_transition(LoginMethod::ChatGpt, Some("chatgpt"), true),
-            prodex_mojo_core::profile_login_policy::AutoLoginTransition::IdentityExisting
+    fn named_login_provider_eligibility_depends_on_the_login_method() {
+        let kiro = ProfileProvider::Kiro {
+            auth_key: "synthetic".into(),
+            auth_kind: None,
+            profile_arn: None,
+            profile_name: None,
+            start_url: None,
+            region: None,
+        };
+        let gemini = ProfileProvider::Gemini {
+            email: "test@example.com".into(),
+            project_id: None,
+        };
+        assert!(validate_profile_login_provider("kiro", &kiro, LoginMethod::Claude).is_ok());
+        assert!(validate_profile_login_provider("kiro", &kiro, LoginMethod::ApiKey).is_err());
+        assert!(validate_profile_login_provider("gemini", &gemini, LoginMethod::Claude).is_err());
+        assert!(
+            validate_profile_login_provider(
+                "main",
+                &ProfileProvider::Openai,
+                LoginMethod::OpenCode
+            )
+            .is_err()
         );
     }
 

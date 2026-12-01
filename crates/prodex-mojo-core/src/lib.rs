@@ -165,8 +165,6 @@ pub mod profile_identity;
 #[path = "profile_export/import_lifecycle.rs"]
 mod profile_import_lifecycle;
 #[cfg(feature = "mojo-runtime")]
-pub mod profile_login_policy;
-#[cfg(feature = "mojo-runtime")]
 pub mod profile_ui_policy;
 #[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]
 mod provider_boolean_token;

@@ -6,14 +6,13 @@ use super::super::import_export::{
 };
 use super::super::manage::print_profile_panel;
 use super::super::write_secret_text_file;
-use super::lifecycle_support::{auto_login_transition, validate_api_key_profile_provider};
-use super::{LoginMethod, default_api_key_profile_name, unique_profile_name_for_slug};
+use super::{default_api_key_profile_name, unique_profile_name_for_slug};
 use crate::{
     AppPaths, AppState, AppStateIoExt, ProfileEntry, ProfileProvider, activate_profile,
     create_codex_home_if_missing, managed_profile_home_path, persist_login_home,
     remove_dir_if_exists, update_existing_profile_auth, write_profile_openai_compatible_base_url,
 };
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde_json::json;
 use std::path::Path;
 
@@ -32,35 +31,26 @@ pub(super) fn finish_auto_login_for_api_key_profile(
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| default_api_key_profile_name(openai_base_url));
 
-    match auto_login_transition(
-        LoginMethod::ApiKey,
-        Some("api-key"),
-        state.profiles.contains_key(&profile_name),
-    ) {
-        prodex_mojo_core::profile_login_policy::AutoLoginTransition::ApiKeyExisting => {
-            finish_api_key_login_for_existing_profile(
-                paths,
-                state,
-                login_home,
-                &profile_name,
-                openai_base_url,
-                openai_base_url_specified,
-                auth_json,
-            )?;
-        }
-        prodex_mojo_core::profile_login_policy::AutoLoginTransition::ApiKeyNew => {
-            finish_api_key_login_for_new_profile(
-                paths,
-                state,
-                login_home,
-                &profile_name,
-                openai_base_url,
-                openai_base_url_specified,
-            )?;
-        }
-        route => unreachable!("Mojo API-key transition returned unexpected route {route:?}"),
+    if state.profiles.contains_key(&profile_name) {
+        finish_api_key_login_for_existing_profile(
+            paths,
+            state,
+            login_home,
+            &profile_name,
+            openai_base_url,
+            openai_base_url_specified,
+            auth_json,
+        )
+    } else {
+        finish_api_key_login_for_new_profile(
+            paths,
+            state,
+            login_home,
+            &profile_name,
+            openai_base_url,
+            openai_base_url_specified,
+        )
     }
-    Ok(())
 }
 
 fn finish_api_key_login_for_existing_profile(
@@ -72,19 +62,18 @@ fn finish_api_key_login_for_existing_profile(
     openai_base_url_specified: bool,
     auth_json: &str,
 ) -> Result<()> {
-    let provider = state
+    let profile = state
         .profiles
         .get(profile_name)
-        .with_context(|| format!("profile '{}' is missing", profile_name))?
-        .provider
-        .clone();
-    validate_api_key_profile_provider(profile_name, &provider)?;
-
-    let mut desired_profile = state
-        .profiles
-        .get(profile_name)
-        .with_context(|| format!("profile '{}' is missing", profile_name))?
-        .clone();
+        .with_context(|| format!("profile '{}' is missing", profile_name))?;
+    if !matches!(profile.provider, ProfileProvider::Openai) {
+        bail!(
+            "profile '{}' uses {}. API key login supports OpenAI/Codex profiles only.",
+            profile_name,
+            profile.provider.display_name()
+        );
+    }
+    let mut desired_profile = profile.clone();
     desired_profile.email = None;
     let (lifecycle_path, auth_journal_path) = prepare_existing_profile_lifecycle(
         paths,

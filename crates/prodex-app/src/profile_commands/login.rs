@@ -32,9 +32,7 @@ use self::api_key::*;
 use self::claude::*;
 use self::copilot_import::*;
 use self::home::create_temporary_login_home;
-use self::lifecycle_support::{
-    auto_login_transition, login_into_profile, validate_profile_login_provider,
-};
+use self::lifecycle_support::{login_into_profile, validate_profile_login_provider};
 use self::login_menu::{
     LoginGuidanceKind, LoginMenuAction, login_prompt_is_interactive, prompt_login_menu_action,
     show_login_guidance,
@@ -61,7 +59,6 @@ use crate::{
 use prodex_runtime_launch::ChildProcessPlan;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i64)]
 enum LoginMethod {
     ChatGpt,
     DeviceCode,
@@ -153,13 +150,12 @@ fn finish_named_profile_login(
     openai_base_url: Option<&str>,
     openai_base_url_specified: bool,
 ) -> Result<()> {
-    let auth_label = read_auth_summary(codex_home).label;
-    let auth_plan = profile_login_auth_commit_plan(&auth_label, openai_base_url_specified);
-    if auth_plan.clear_email {
+    let is_api_key = read_auth_summary(codex_home).label == "api-key";
+    if is_api_key {
         if let Some(profile) = state.profiles.get_mut(profile_name) {
             profile.email = None;
         }
-        if auth_plan.write_base_url {
+        if openai_base_url_specified {
             write_profile_openai_compatible_base_url(codex_home, openai_base_url)?;
         }
     } else {
@@ -169,7 +165,7 @@ fn finish_named_profile_login(
     activate_profile(state, profile_name);
     state.save(paths)?;
 
-    let result = if auth_plan.is_api_key {
+    let result = if is_api_key {
         format!("Logged in with API key for profile '{profile_name}'.")
     } else {
         format!("Logged in successfully for profile '{profile_name}'.")
@@ -200,22 +196,6 @@ fn profile_email_label(state: &AppState, profile_name: &str) -> String {
         .unwrap_or_else(|| "-".to_string())
 }
 
-fn profile_login_auth_commit_plan(
-    auth_label: &str,
-    base_url_specified: bool,
-) -> prodex_mojo_core::profile_login_policy::AuthCommitPlan {
-    prodex_mojo_core::profile_login_policy::auth_commit_plan(auth_label, base_url_specified)
-        .expect("Mojo profile-login auth plan returned invalid output")
-}
-
-fn auto_login_route(
-    login_method: LoginMethod,
-    auth_label: Option<&str>,
-) -> prodex_mojo_core::profile_login_policy::AutoLoginRoute {
-    prodex_mojo_core::profile_login_policy::auto_login_route(login_method as i64, auth_label)
-        .expect("Mojo profile-login auto route returned invalid output")
-}
-
 fn login_with_auto_profile(paths: &AppPaths, login_request: &LoginRequest) -> Result<ExitStatus> {
     let login_home = create_temporary_login_home(paths)?;
     let status = run_codex_login(&login_home, login_request)?;
@@ -223,40 +203,31 @@ fn login_with_auto_profile(paths: &AppPaths, login_request: &LoginRequest) -> Re
         remove_dir_if_exists(&login_home)?;
         return Ok(status);
     }
-    match auto_login_transition(login_request.method, None, false) {
-        prodex_mojo_core::profile_login_policy::AutoLoginTransition::Status => {
-            remove_dir_if_exists(&login_home)?;
-            return Ok(status);
-        }
-        prodex_mojo_core::profile_login_policy::AutoLoginTransition::Anthropic => {
-            let _lock = acquire_profile_lifecycle_lock(paths)?;
-            let (mut state, _) = load_profile_state_with_profile_recovery_locked(paths, true)?;
-            finish_auto_login_for_anthropic_profile(paths, &mut state, &login_home)?;
-            return Ok(status);
-        }
-        prodex_mojo_core::profile_login_policy::AutoLoginTransition::AuthLabelRequired => {}
-        route => unreachable!("Mojo auto-login transition returned unexpected route {route:?}"),
+    if login_request.method == LoginMethod::Status {
+        remove_dir_if_exists(&login_home)?;
+        return Ok(status);
+    }
+    if login_request.method == LoginMethod::Claude {
+        let _lock = acquire_profile_lifecycle_lock(paths)?;
+        let (mut state, _) = load_profile_state_with_profile_recovery_locked(paths, true)?;
+        finish_auto_login_for_anthropic_profile(paths, &mut state, &login_home)?;
+        return Ok(status);
     }
 
     let auth_json = required_auth_json_text(&login_home)?;
-    let auth_label = read_auth_summary(&login_home).label;
-    match auto_login_route(login_request.method, Some(&auth_label)) {
-        prodex_mojo_core::profile_login_policy::AutoLoginRoute::ApiKey => {
-            let _lock = acquire_profile_lifecycle_lock(paths)?;
-            let (mut state, _) = load_profile_state_with_profile_recovery_locked(paths, true)?;
-            finish_auto_login_for_api_key_profile(
-                paths,
-                &mut state,
-                &login_home,
-                login_request.api_key_profile_name.as_deref(),
-                login_request.openai_base_url.as_deref(),
-                login_request.openai_base_url_specified,
-                &auth_json,
-            )?;
-            return Ok(status);
-        }
-        prodex_mojo_core::profile_login_policy::AutoLoginRoute::Identity => {}
-        route => unreachable!("Mojo auto-login policy returned unexpected route {route:?}"),
+    if read_auth_summary(&login_home).label == "api-key" {
+        let _lock = acquire_profile_lifecycle_lock(paths)?;
+        let (mut state, _) = load_profile_state_with_profile_recovery_locked(paths, true)?;
+        finish_auto_login_for_api_key_profile(
+            paths,
+            &mut state,
+            &login_home,
+            login_request.api_key_profile_name.as_deref(),
+            login_request.openai_base_url.as_deref(),
+            login_request.openai_base_url_specified,
+            &auth_json,
+        )?;
+        return Ok(status);
     }
 
     let identity = fetch_profile_identity(&login_home).with_context(|| {
@@ -265,14 +236,7 @@ fn login_with_auto_profile(paths: &AppPaths, login_request: &LoginRequest) -> Re
             login_home.display()
         )
     })?;
-    identity_commit::finish_identity_login(
-        paths,
-        login_request.method,
-        &login_home,
-        &auth_label,
-        &auth_json,
-        &identity,
-    )?;
+    identity_commit::finish_identity_login(paths, &login_home, &auth_json, &identity)?;
     Ok(status)
 }
 
@@ -385,22 +349,13 @@ fn finish_auto_login_for_new_profile(
 }
 
 fn run_codex_login(codex_home: &Path, login_request: &LoginRequest) -> Result<ExitStatus> {
-    let method_plan = prodex_mojo_core::profile_login_policy::login_method_plan(
-        login_request.method as i64,
-        login_request.api_key.is_some(),
-    )
-    .expect("Mojo profile-login method route returned invalid output");
-    match method_plan.route {
-        prodex_mojo_core::profile_login_policy::LoginMethodRoute::ExternalClaude => {
+    match (login_request.method, login_request.api_key.as_deref()) {
+        (LoginMethod::Claude, _) => {
             return login_with_claude_oauth(codex_home, None);
         }
-        prodex_mojo_core::profile_login_policy::LoginMethodRoute::DirectApiKey => {
-            let api_key = login_request
-                .api_key
-                .as_deref()
-                .expect("Mojo selected direct API-key login without a key");
+        (LoginMethod::ApiKey, Some(api_key)) => {
             write_api_key_auth_json(codex_home, api_key)?;
-            if method_plan.allows_base_url && login_request.openai_base_url_specified {
+            if login_request.openai_base_url_specified {
                 write_profile_openai_compatible_base_url(
                     codex_home,
                     login_request.openai_base_url.as_deref(),
@@ -408,7 +363,18 @@ fn run_codex_login(codex_home: &Path, login_request: &LoginRequest) -> Result<Ex
             }
             return Ok(success_exit_status());
         }
-        prodex_mojo_core::profile_login_policy::LoginMethodRoute::CodexChild => {}
+        (LoginMethod::OpenCode, _) => {
+            bail!("OpenCode Console sign-in does not use the Codex login flow");
+        }
+        (
+            LoginMethod::ChatGpt
+            | LoginMethod::DeviceCode
+            | LoginMethod::AccessToken
+            | LoginMethod::Antigravity
+            | LoginMethod::Status,
+            _,
+        )
+        | (LoginMethod::ApiKey, None) => {}
     }
 
     let mut command_args = vec![OsString::from("login")];
@@ -417,15 +383,7 @@ fn run_codex_login(codex_home: &Path, login_request: &LoginRequest) -> Result<Ex
         &codex_child_plan(codex_home.to_path_buf(), command_args),
         None,
     )?;
-    let execution =
-        prodex_mojo_core::profile_login_policy::login_execution(login_request.method as i64)
-            .expect("Mojo profile-login execution policy returned invalid output");
-    if status.success()
-        && matches!(
-            execution,
-            prodex_mojo_core::profile_login_policy::LoginExecution::TemporaryLoginHome
-        )
-    {
+    if status.success() && login_request.method != LoginMethod::Status {
         let auth_location = secret_store::auth_json_location(codex_home);
         secret_store::FileSecretBackend::new()
             .seal_existing(&auth_location)
@@ -437,7 +395,10 @@ fn run_codex_login(codex_home: &Path, login_request: &LoginRequest) -> Result<Ex
                 )
             })?;
     }
-    if status.success() && method_plan.allows_base_url && login_request.openai_base_url_specified {
+    if status.success()
+        && login_request.method == LoginMethod::ApiKey
+        && login_request.openai_base_url_specified
+    {
         write_profile_openai_compatible_base_url(
             codex_home,
             login_request.openai_base_url.as_deref(),

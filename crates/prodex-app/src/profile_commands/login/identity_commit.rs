@@ -1,5 +1,5 @@
 use super::{
-    LoginMethod, acquire_profile_lifecycle_lock, auto_login_transition, find_profile_by_identity,
+    acquire_profile_lifecycle_lock, find_profile_by_identity,
     finish_auto_login_for_existing_profile, finish_auto_login_for_new_profile,
     load_profile_state_with_profile_recovery_locked,
 };
@@ -23,9 +23,7 @@ fn local_identities(state: &AppState) -> Vec<(String, ProfileIdentity)> {
 
 pub(super) fn finish_identity_login(
     paths: &AppPaths,
-    method: LoginMethod,
     login_home: &Path,
-    auth_label: &str,
     auth_json: &str,
     identity: &ProfileIdentity,
 ) -> Result<()> {
@@ -58,27 +56,17 @@ pub(super) fn finish_identity_login(
         for (name, profile) in &mut current.profiles {
             profile.email = snapshot.profiles[name].email.clone();
         }
-        match auto_login_transition(method, Some(auth_label), profile_name.is_some()) {
-            prodex_mojo_core::profile_login_policy::AutoLoginTransition::IdentityExisting => {
-                let name = profile_name
-                    .as_deref()
-                    .context("Mojo selected an existing login target without a profile")?;
-                finish_auto_login_for_existing_profile(
-                    paths,
-                    &mut current,
-                    login_home,
-                    name,
-                    email,
-                    auth_json,
-                )?;
-            }
-            prodex_mojo_core::profile_login_policy::AutoLoginTransition::IdentityNew => {
-                if profile_name.is_some() {
-                    bail!("Mojo selected a new login target for an existing profile");
-                }
-                finish_auto_login_for_new_profile(paths, &mut current, login_home, email)?;
-            }
-            route => unreachable!("Mojo identity transition returned unexpected route {route:?}"),
+        if let Some(name) = profile_name.as_deref() {
+            finish_auto_login_for_existing_profile(
+                paths,
+                &mut current,
+                login_home,
+                name,
+                email,
+                auth_json,
+            )?;
+        } else {
+            finish_auto_login_for_new_profile(paths, &mut current, login_home, email)?;
         }
         return Ok(());
     }

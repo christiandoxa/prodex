@@ -392,7 +392,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/optional_tools_policy.mojo");
         sources.push("../../mojo/prodex_core/presidio_docker_policy.mojo");
         sources.push("../../mojo/prodex_core/profile_export_policy.mojo");
-        sources.push("../../mojo/prodex_core/profile_login_policy.mojo");
         sources.push("../../mojo/prodex_core/runtime_thread_index.mojo");
         sources.push("../../mojo/prodex_core/runtime_repo_map.mojo");
         sources.push("../../mojo/prodex_core/session_selector.mojo");
