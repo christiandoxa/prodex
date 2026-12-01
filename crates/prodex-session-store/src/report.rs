@@ -41,7 +41,7 @@ pub(super) struct SessionValueMetadata {
 fn session_string_from_span(raw: &str, span: Option<(usize, usize)>) -> Option<String> {
     span.map(|(start, end)| {
         serde_json::from_str::<String>(&raw[start..end])
-            .expect("Mojo session-report plan selected a JSON string token")
+            .expect("session-report plan selected a JSON string token")
             .trim()
             .to_string()
     })
@@ -50,7 +50,7 @@ fn session_string_from_span(raw: &str, span: Option<(usize, usize)>) -> Option<S
 pub(super) fn session_value_metadata(value: &serde_json::Value) -> SessionValueMetadata {
     let raw = serde_json::to_string(value).expect("session report JSON serializes");
     let plan = prodex_mojo_core::json::session_report_metadata_json(&raw)
-        .expect("Mojo session-report metadata planner returned invalid output");
+        .expect("session-report metadata planner returned invalid output");
     session_value_metadata_from_plan(&raw, plan)
 }
 
@@ -155,7 +155,7 @@ pub fn apply_session_json_line(report: &mut SessionReport, line: &str) {
 pub fn apply_session_value(report: &mut SessionReport, value: &serde_json::Value) {
     let raw = serde_json::to_string(value).expect("session report JSON serializes");
     let plan = prodex_mojo_core::json::session_report_update_json(&raw)
-        .expect("Mojo session-report update planner returned invalid output");
+        .expect("session-report update planner returned invalid output");
     let metadata = session_value_metadata_from_plan(&raw, plan.metadata);
     let string_timestamp_sort_key = metadata
         .updated_at
@@ -172,7 +172,7 @@ pub fn apply_session_value(report: &mut SessionReport, value: &serde_json::Value
     if plan.update_resume_id.is_some() {
         report.id = metadata
             .resume_id
-            .expect("Mojo session-report update plan omitted eligible ID metadata");
+            .expect("session-report update plan omitted eligible ID metadata");
     }
 
     if let Some(thread_name) = metadata.thread_name {

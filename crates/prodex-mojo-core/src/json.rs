@@ -17,8 +17,6 @@ mod openai_chat_request;
 pub use openai_chat_request::{
     OpenAiChatRequestTransform, chat_compatible_request_shape_error, transform_openai_chat_request,
 };
-mod raw_span;
-use raw_span::validated_optional_raw_span;
 mod provider_conversation_memory;
 pub use provider_conversation_memory::{JsonMemoryLayout, conversation_estimated_bytes};
 
@@ -62,8 +60,7 @@ pub use self::session_prompt_write::{
 mod native_text;
 mod session_report;
 pub use self::session_report::{
-    SessionReportUpdatePlan, session_report_metadata_json, session_report_record_shape,
-    session_report_update_json,
+    SessionReportUpdatePlan, session_report_metadata_json, session_report_update_json,
 };
 #[cfg(feature = "mojo-runtime")]
 pub(crate) use native_text::render_native_text;

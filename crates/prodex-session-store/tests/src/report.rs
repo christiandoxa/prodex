@@ -158,7 +158,7 @@ fn timestamp_sort_key_preserves_numeric_and_rfc3339_labels() {
 }
 
 #[test]
-fn metadata_updates_and_numeric_timestamp_fallback_follow_mojo_plan() {
+fn metadata_updates_and_numeric_timestamp_keep_field_precedence() {
     let mut report = SessionReport::from_path(Path::new("/tmp/original.jsonl"), 7);
     apply_session_json_line(
         &mut report,
@@ -227,7 +227,7 @@ fn invalid_string_timestamp_keeps_sort_key_and_blocks_numeric_fallback() {
 }
 
 #[test]
-fn session_metadata_mojo_preserves_blank_type_and_decoded_whitespace_precedence() {
+fn session_metadata_preserves_blank_type_and_decoded_whitespace_precedence() {
     let mut report = SessionReport::from_path(Path::new("/tmp/original.jsonl"), 0);
     apply_session_json_line(
         &mut report,
@@ -240,7 +240,7 @@ fn session_metadata_mojo_preserves_blank_type_and_decoded_whitespace_precedence(
 }
 
 #[test]
-fn session_metadata_mojo_keeps_nested_precedence_and_model_provider_fallbacks() {
+fn session_metadata_keeps_nested_precedence_and_model_provider_fallbacks() {
     let mut report = SessionReport::from_path(Path::new("/tmp/nested.jsonl"), 0);
     apply_session_json_line(
         &mut report,
