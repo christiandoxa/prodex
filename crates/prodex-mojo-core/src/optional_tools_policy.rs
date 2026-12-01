@@ -191,12 +191,6 @@ pub enum RequiredMcpConfigIssue {
     CommandOrArgsMismatch = 3,
 }
 
-#[path = "optional_tools_policy/diagnostics.rs"]
-mod diagnostics;
-pub use diagnostics::{
-    optional_tool_config_shape_diagnostic, optional_tool_required_mcp_diagnostic,
-};
-
 /// Validate the exact inherited command, args vector and enabled flag through
 /// compiled Mojo. None indicates an absent or non-string command/args field;
 /// the host has no alternative command-matching implementation.
