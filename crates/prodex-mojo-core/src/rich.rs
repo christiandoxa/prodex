@@ -31,7 +31,7 @@ pub use routing::{
     runtime_proxy_escape_dot_segments, runtime_proxy_mount_path, runtime_proxy_path_plan,
 };
 mod context_plan;
-pub use context_plan::{ContextPlan, ContextPlanAction, ContextPlanItem, plan_context_items};
+pub use context_plan::{ContextPlan, ContextPlanAction, ContextPlanItem};
 mod anthropic_messages;
 pub use anthropic_messages::{
     AnthropicResponseBlock, AnthropicResponseBlockClassificationError,
@@ -459,22 +459,6 @@ const _: () = {
 unsafe extern "C" {
     fn prodex_mojo_rich_abi_version() -> i64;
     fn prodex_mojo_rich_abi_layout(output: *mut u64, output_count: i64) -> i64;
-    fn prodex_mojo_rich_context_plan_v2(
-        abi_version: i64,
-        items: u64,
-        item_count: i64,
-        available: u64,
-        available_count: i64,
-        token_budget: i64,
-        tier: i64,
-        output_actions: u64,
-        action_capacity: i64,
-        output: u64,
-        output_capacity: i64,
-        hash_slots: u64,
-        hash_capacity: i64,
-        result: u64,
-    ) -> i64;
     fn prodex_mojo_gemini_invalid_stream_retry_delay_v1(abi_version: i64, retry_index: i64) -> i64;
 }
 
@@ -592,17 +576,6 @@ pub fn gemini_invalid_stream_retry_delay_ms(retry_index: usize) -> Result<u64, M
 pub fn rich_self_test() -> bool {
     let fallback = model_fallback_chain("copilot", " codex ")
         .is_ok_and(|value| value == ["gpt-6-astra", "gpt-6.1-sol", "gpt-5.3-codex"]);
-    let context_plan = plan_context_items(
-        &[ContextPlanItem {
-            id: "psc:example#L1-L2",
-            token_cost: 3,
-            required: true,
-        }],
-        &["psc:example#L1-L2"],
-        4,
-        3,
-    )
-    .is_ok_and(|value| value.actions[0].action == 1 && value.used_tokens == 3);
     let catalog_ids = ["alpha", "beta"];
     let catalog_aliases = [["a"], ["b"]];
     let catalog = catalog_ids
@@ -647,7 +620,7 @@ pub fn rich_self_test() -> bool {
             value == br#"{"type":"message","role":"assistant","content":[{"type":"input_text","text":"hello"}]}"#
         })
     };
-    fallback && fallback_plan && context_plan && catalog && reasoning && deepseek && kiro
+    fallback && fallback_plan && catalog && reasoning && deepseek && kiro
 }
 
 #[cfg(test)]
