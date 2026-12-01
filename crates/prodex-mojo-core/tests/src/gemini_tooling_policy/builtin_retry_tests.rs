@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn compiled_gemini_builtin_retry_chooses_priority_and_exhausts() {
+fn gemini_builtin_retry_chooses_priority_and_exhausts() {
     for (rejected, attempted, expected) in [
         (0, 0, None),
         (0b1111, 0, Some(0)),
@@ -23,32 +23,7 @@ fn compiled_gemini_builtin_retry_chooses_priority_and_exhausts() {
 }
 
 #[test]
-fn compiled_gemini_builtin_retry_abi_rejects_invalid_masks_without_mutation() {
-    let mut output = -7_i64;
-    let target = (&mut output as *mut i64) as usize as u64;
-    unsafe {
-        assert_eq!(
-            prodex_gemini_unsupported_tool_retry_choice_v1(2, 1, 0, target),
-            4
-        );
-        assert_eq!(
-            prodex_gemini_unsupported_tool_retry_choice_v1(1, -1, 0, target),
-            1
-        );
-        assert_eq!(
-            prodex_gemini_unsupported_tool_retry_choice_v1(1, 16, 0, target),
-            1
-        );
-        assert_eq!(
-            prodex_gemini_unsupported_tool_retry_choice_v1(1, 1, 16, target),
-            1
-        );
-        assert_eq!(
-            prodex_gemini_unsupported_tool_retry_choice_v1(1, 1, 0, 0),
-            1
-        );
-    }
-    assert_eq!(output, -7);
+fn gemini_builtin_retry_rejects_invalid_masks() {
     assert!(matches!(
         gemini_unsupported_tool_retry_choice(0b10000, 0),
         Err(MojoError::InvalidInput),

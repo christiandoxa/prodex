@@ -36,12 +36,6 @@ unsafe extern "C" {
         field_count: i64,
         result_address: u64,
     ) -> i64;
-    fn prodex_gemini_unsupported_tool_retry_choice_v1(
-        abi_version: i64,
-        rejected_mask: i64,
-        attempted_mask: i64,
-        result_address: u64,
-    ) -> i64;
     fn prodex_gemini_unified_diff_to_apply_patch_v1(
         abi_version: i64,
         input_address: u64,
@@ -162,29 +156,17 @@ pub fn gemini_apply_patch_sources<'a>(
     })
 }
 
-/// Choose the next provider-rejected builtin tool with a compiled Mojo
-/// priority rule. Input mask bits correspond to the Gemini bridge's fixed
-/// computerUse, codeExecution, urlContext, googleSearch label projection.
+/// Choose the next rejected builtin in the Gemini bridge's priority order.
+/// Mask bits represent computerUse, codeExecution, urlContext, and googleSearch.
 pub fn gemini_unsupported_tool_retry_choice(
     rejected_mask: u8,
     attempted_mask: u8,
 ) -> Result<Option<usize>, MojoError> {
-    let mut result = -2_i64;
-    status(unsafe {
-        prodex_gemini_unsupported_tool_retry_choice_v1(
-            ABI_VERSION,
-            i64::from(rejected_mask),
-            i64::from(attempted_mask),
-            (&mut result as *mut i64) as usize as u64,
-        )
-    })?;
-    match result {
-        -1 => Ok(None),
-        0..=3 if rejected_mask & (1 << result) != 0 && attempted_mask & (1 << result) == 0 => Ok(
-            Some(usize::try_from(result).map_err(|_| MojoError::InvalidOutput)?),
-        ),
-        _ => Err(MojoError::InvalidOutput),
+    if (rejected_mask | attempted_mask) & !0b1111 != 0 {
+        return Err(MojoError::InvalidInput);
     }
+    let pending = rejected_mask & !attempted_mask;
+    Ok((0..4).find(|&index| pending & (1 << index) != 0))
 }
 
 pub(crate) struct GeminiToolName<'a> {
