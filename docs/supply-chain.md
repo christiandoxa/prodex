@@ -2,7 +2,7 @@
 
 ## Rust support
 
-Prodex's minimum supported Rust version (MSRV) is **1.100.0**. The root
+Prodex's minimum supported Rust version (MSRV) is **1.100.1**. The root
 `Cargo.toml`, `rust-toolchain.toml`, CI, and the Docker builder use that exact
 release. The toolchain file also installs `clippy` and `rustfmt`, so local and
 CI checks use the same compiler components.
@@ -18,10 +18,10 @@ The standalone fuzz workspace uses `cargo-fuzz` 0.13.2 and
 it does not change the product MSRV. CI validates `fuzz/Cargo.lock` before
 building every fuzz target.
 
-CI also pins Node.js **26.13.1**, npm **12.2.3**, uv **0.13.9**,
+CI also pins Node.js **26.14.0**, npm **12.2.3**, uv **0.13.10**,
 Python **3.15.2**, and Mojo **1.2.0**. Each Node setup explicitly installs
 the pinned npm version because the Node distribution bundles its own npm
-release. The sccache Action selects **0.20.0** through its explicit version
+release. The sccache Action selects **0.20.1** through its explicit version
 input; the Action commit and the installed tool are pinned independently.
 
 The shared compiler-cache configuration allows 120 seconds for cold remote
@@ -149,7 +149,7 @@ Every other query remains enabled. CI also reads the JSON report and requires
 exit-code gate.
 
 The parallel `supply-chain` job runs pinned `cargo-audit 0.23.0`, all configured
-`cargo-deny 0.22.0` checks, `cargo-machete 0.10.1`, and source SBOM generation
+`cargo-deny 0.22.2` checks, `cargo-machete 0.10.1`, and source SBOM generation
 with Syft **1.57.2**.
 `deny.toml` allows only the licenses present in the reviewed lockfile, denies
 wildcard dependencies and OpenSSL/native-tls, and treats duplicate versions as

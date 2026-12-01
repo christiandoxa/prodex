@@ -32,7 +32,7 @@ env:
   SCCACHE_CONF: ${{ github.workspace }}/.github/sccache.toml
   KIRO_CLI_VERSION: ${{ inputs.kiro_cli_version }}
   MOJO_VERSION: "1.2.0"
-  UV_VERSION: "0.13.9"
+  UV_VERSION: "0.13.10"
 
 jobs:
   build-mojo-archives:
@@ -77,7 +77,7 @@ jobs:
         with:
           # Exact key AND path match CI; no prefix restore or cross-target reuse.
           path: target/mojo-runtime/${{ matrix.target }}/${{ endsWith(matrix.target, '-msvc') && 'prodex_mojo_core.lib' || 'libprodex_mojo_core.a' }}
-          key: mojo-static-v2-${{ runner.os }}-${{ matrix.target }}-${{ matrix.mojo-target-cpu }}-mojo-${{ env.MOJO_VERSION }}-rust1.100.0-${{ hashFiles('mojo/**/*.mojo', 'crates/prodex-mojo-core/build.rs', 'crates/prodex-mojo-core/build/*.rs', 'crates/prodex-mojo-core/Cargo.toml') }}
+          key: mojo-static-v2-${{ runner.os }}-${{ matrix.target }}-${{ matrix.mojo-target-cpu }}-mojo-${{ env.MOJO_VERSION }}-rust1.100.1-${{ hashFiles('mojo/**/*.mojo', 'crates/prodex-mojo-core/build.rs', 'crates/prodex-mojo-core/build/*.rs', 'crates/prodex-mojo-core/Cargo.toml') }}
 
       - name: Materialize verified-input cached archive for release validation
         if: ${{ steps.release-archive-cache.outputs.cache-hit == 'true' }}
@@ -124,7 +124,7 @@ jobs:
         if: ${{ steps.reuse-ci-archive.outputs.reused != 'true' && steps.release-archive-cache.outputs.cache-hit != 'true' }}
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          toolchain: 1.100.0
+          toolchain: 1.100.1
           targets: ${{ matrix.target }}
 
       - name: Install pinned uv
@@ -268,7 +268,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          toolchain: 1.100.0
+          toolchain: 1.100.1
           targets: ${{ matrix.target }}
 
       - name: Require Rosetta for Intel macOS cross-target smoke
@@ -307,7 +307,7 @@ jobs:
           cache-workspace-crates: "false"
           # The pinned action ignores key when shared-key is set. Keep every
           # target/profile/input discriminator in the effective shared key.
-          shared-key: production-release-deps-v2-rust1.100.0-thinlto-cgu16-mojo${{ env.MOJO_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ matrix.mojo-target-cpu }}${{ matrix.target == 'x86_64-apple-darwin' && '-arm64-cross' || '' }}${{ matrix.target == 'aarch64-pc-windows-msvc' && '-arm64-native' || '' }}-${{ steps.rust-deps-cache-key.outputs.external_sha256 }}
+          shared-key: production-release-deps-v2-rust1.100.1-thinlto-cgu16-mojo${{ env.MOJO_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ matrix.mojo-target-cpu }}${{ matrix.target == 'x86_64-apple-darwin' && '-arm64-cross' || '' }}${{ matrix.target == 'aarch64-pc-windows-msvc' && '-arm64-native' || '' }}-${{ steps.rust-deps-cache-key.outputs.external_sha256 }}
 
       - name: Download target Mojo archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -322,7 +322,7 @@ jobs:
         if: ${{ matrix.use-cross == false && (matrix.target == 'x86_64-apple-darwin' || matrix.target == 'aarch64-apple-darwin') }}
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
         with:
-          version: "v0.20.0"
+          version: "v0.20.1"
 
       - name: Start sccache before compiler use
         if: ${{ matrix.use-cross == false && (matrix.target == 'x86_64-apple-darwin' || matrix.target == 'aarch64-apple-darwin') }}
@@ -334,7 +334,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/prodex-ci/cross-0.2.5
-          key: prodex-cross-tool-v1-0.2.5-rust1.100.0-${{ runner.os }}-${{ runner.arch }}
+          key: prodex-cross-tool-v1-0.2.5-rust1.100.1-${{ runner.os }}-${{ runner.arch }}
 
       - name: Install cross
         if: ${{ matrix.use-cross }}
@@ -716,7 +716,7 @@ jobs:
         if: ${{ matrix.target == 'x86_64-unknown-linux-gnu' }}
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          node-version: 26.13.1
+          node-version: 26.14.0
           package-manager-cache: false
 
       - name: Install pinned npm
@@ -744,12 +744,12 @@ jobs:
           install_copilot() {
             curl --proto '=https' --tlsv1.2 --retry 5 --retry-all-errors --retry-delay 2 -fsSLo "${RUNNER_TEMP}/copilot-install.sh" https://gh.io/copilot-install
             echo "00efcc2e196f0793d097935d6230062fc66e8247dc01334d2ac3eae4e26a1c7f  ${RUNNER_TEMP}/copilot-install.sh" | sha256sum --check --strict
-            VERSION=v1.0.114 PREFIX="${HOME}/.local" bash "${RUNNER_TEMP}/copilot-install.sh"
+            VERSION=v1.0.117 PREFIX="${HOME}/.local" bash "${RUNNER_TEMP}/copilot-install.sh"
           }
           install_claude() {
-            curl --proto '=https' --tlsv1.2 --retry 5 --retry-all-errors --retry-delay 2 -fsSLo "${RUNNER_TEMP}/claude-2.1.331" https://downloads.claude.ai/claude-code-releases/2.1.331/linux-x64/claude
-            echo "4c00839cf46beb2b38ec310105f2d538f7f9321fe46c636299b74bcab94626b1  ${RUNNER_TEMP}/claude-2.1.331" | sha256sum --check --strict
-            install -m 0755 "${RUNNER_TEMP}/claude-2.1.331" "${HOME}/.local/bin/claude"
+            curl --proto '=https' --tlsv1.2 --retry 5 --retry-all-errors --retry-delay 2 -fsSLo "${RUNNER_TEMP}/claude-2.1.333" https://downloads.claude.ai/claude-code-releases/2.1.333/linux-x64/claude
+            echo "d8b4eb85b7df544a72d690779048ec5eff60c1475f00cdd4f73d0c473634967b  ${RUNNER_TEMP}/claude-2.1.333" | sha256sum --check --strict
+            install -m 0755 "${RUNNER_TEMP}/claude-2.1.333" "${HOME}/.local/bin/claude"
           }
           pids=()
           clients=(gemini kiro copilot claude)

@@ -1,8 +1,8 @@
 # Dependabot updates the tag and digest together.
 FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
 
-# rust:1.100.0-trixie; Dependabot updates the tag and digest together.
-FROM rust:1.100.0-trixie@sha256:e84068000361bf3d4a5ba2b7647f62893528b1eb9f847d7a23b493f5ce8ea254 AS builder
+# rust:1.100.1-trixie; Dependabot updates the tag and digest together.
+FROM rust:1.100.1-trixie@sha256:a3bc561ec852be20425a44271bb91b77669b42e6a46e6798b3e1d4d7f4666674 AS builder
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 RUN uv venv --managed-python --python 3.15.2 /opt/mojo \

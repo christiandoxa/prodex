@@ -13,7 +13,7 @@ const shell = step.split("        run: |\n")[1].replace(/^          /gmu, "");
 const pins = {
   kiro: "a8bce4c6b740deb61009e3ad10995ec3027a51e6345025f1a2e5048ffdbf4b84",
   copilot: "00efcc2e196f0793d097935d6230062fc66e8247dc01334d2ac3eae4e26a1c7f",
-  claude: "4c00839cf46beb2b38ec310105f2d538f7f9321fe46c636299b74bcab94626b1",
+  claude: "d8b4eb85b7df544a72d690779048ec5eff60c1475f00cdd4f73d0c473634967b",
 };
 
 test("Kiro setup pins the qualified version without changing shell profiles", () => {
@@ -83,12 +83,12 @@ if(${JSON.stringify(scenario)}==='checksum-failure'&&id==='kiro')process.exit(19
 fs.writeFileSync(path.join(${JSON.stringify(dir)},'verified-'+id),'checked');
 `, {mode:0o700});
     writeFileSync(path.join(dir, "bin/install"), `#!/bin/sh
-[ "$1" = "-m" ] && [ "$2" = "0755" ] && [ "$3" = "$RUNNER_TEMP/claude-2.1.331" ] && [ "$4" = "$HOME/.local/bin/claude" ] || exit 97
+[ "$1" = "-m" ] && [ "$2" = "0755" ] && [ "$3" = "$RUNNER_TEMP/claude-2.1.333" ] && [ "$4" = "$HOME/.local/bin/claude" ] || exit 97
 exec '${process.execPath}' ${workerPath} claude
 `, {mode:0o700});
     const env = {...process.env, PATH:path.join(dir,"bin")+path.delimiter+process.env.PATH,
       HOME:path.join(dir,"home"),RUNNER_TEMP:path.join(dir,"tmp"),GITHUB_PATH:path.join(dir,"github-path"),
-      KIRO_CLI_VERSION:"3.6.0",
+      KIRO_CLI_VERSION:"3.8.0",
       GITHUB_TOKEN:"synthetic-ci-value",GH_TOKEN:"synthetic-ci-value",ACTIONS_ID_TOKEN_REQUEST_TOKEN:"synthetic-ci-value",ACTIONS_RUNTIME_TOKEN:"synthetic-ci-value"};
     const result = spawnSync("bash", ["-c", shell], {env, encoding:"utf8", timeout:10000});
     assert.equal(result.status, scenario === "parallel" ? 0 : 1, result.stdout + result.stderr);
@@ -99,8 +99,8 @@ exec '${process.execPath}' ${workerPath} claude
     else {
       const record = id => JSON.parse(readFileSync(path.join(dir,"started-"+id),"utf8"));
       assert.deepEqual(record("gemini").args,["install","--global","--ignore-scripts","@google/gemini-cli@0.71.1"]);
-      assert.deepEqual(record("kiro").args,["--force","--channel","stable","--version","3.6.0","--no-modify-path"]);
-      assert.equal(record("copilot").version,"v1.0.114");
+      assert.deepEqual(record("kiro").args,["--force","--channel","stable","--version","3.8.0","--no-modify-path"]);
+      assert.equal(record("copilot").version,"v1.0.117");
       assert.deepEqual(record("claude").args,[]);
       assert.equal(readFileSync(path.join(dir,"github-path"),"utf8").trim(),path.join(dir,"home/.local/bin"));
     }

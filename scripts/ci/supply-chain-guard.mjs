@@ -640,9 +640,9 @@ export function validateReleaseContainerPublication(contents, targetWorkflow = "
     "npm install --global --ignore-scripts @google/gemini-cli@0.71.1",
     "a8bce4c6b740deb61009e3ad10995ec3027a51e6345025f1a2e5048ffdbf4b84",
     "00efcc2e196f0793d097935d6230062fc66e8247dc01334d2ac3eae4e26a1c7f",
-    "4c00839cf46beb2b38ec310105f2d538f7f9321fe46c636299b74bcab94626b1",
-    "VERSION=v1.0.114",
-    "https://downloads.claude.ai/claude-code-releases/2.1.331/linux-x64/claude",
+    "d8b4eb85b7df544a72d690779048ec5eff60c1475f00cdd4f73d0c473634967b",
+    "VERSION=v1.0.117",
+    "https://downloads.claude.ai/claude-code-releases/2.1.333/linux-x64/claude",
   ]) {
     if (!build.includes(marker)) {
       violations.push(`.github/workflows/standalone-release.yml: release build pin missing ${marker}`);
@@ -720,9 +720,9 @@ export function validateWorkflow(filePath, contents) {
     }
     if (target.startsWith("dtolnay/rust-toolchain@")) rustActions += 1;
   }
-  const exactToolchains = contents.match(/^\s*toolchain:\s*1\.100\.0\s*$/gmu)?.length ?? 0;
+  const exactToolchains = contents.match(/^\s*toolchain:\s*1\.100\.1\s*$/gmu)?.length ?? 0;
   if (rustActions !== exactToolchains) {
-    violations.push(`${filePath}: every rust-toolchain action must install exact toolchain 1.100.0`);
+    violations.push(`${filePath}: every rust-toolchain action must install exact toolchain 1.100.1`);
   }
   for (const match of contents.matchAll(CONTAINER)) {
     if (!match[3]) {
@@ -737,7 +737,7 @@ export function validateWorkflow(filePath, contents) {
   return violations;
 }
 
-export function validateDockerfile(contents, rustToolchain = "1.100.0") {
+export function validateDockerfile(contents, rustToolchain = "1.100.1") {
   const fromLines = contents.split(/\r?\n/u).filter((line) => /^FROM\s+/iu.test(line));
   const violations = fromLines
     .filter((line) => !/^FROM\s+(?:--platform=\S+\s+)?\S+:[^@\s]+@sha256:[0-9a-f]{64}(?:\s+AS\s+\S+)?$/iu.test(line))
@@ -839,7 +839,7 @@ function selfTest() {
   );
   assert.equal(validateWorkflow("bad.yml", "run: cargo test --workspace\n").length, 1);
   assert.deepEqual(
-    validateDockerfile("FROM rust:1.100.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS builder\n"),
+    validateDockerfile("FROM rust:1.100.1@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS builder\n"),
     [],
   );
   assert.equal(validateDockerfile("FROM rust:latest\n").length, 2);
@@ -1213,7 +1213,7 @@ async function main() {
   }
   violations.push(...validateCompose(await fs.readFile(path.join(repoRoot, "compose.yaml"), "utf8")));
 
-  for (const marker of ['channel = "1.100.0"', 'components = ["clippy", "rustfmt"]']) {
+  for (const marker of ['channel = "1.100.1"', 'components = ["clippy", "rustfmt"]']) {
     if (!toolchain.includes(marker)) violations.push(`rust-toolchain.toml: missing ${marker}`);
   }
   await fs.access(path.join(repoRoot, "Cargo.lock"));

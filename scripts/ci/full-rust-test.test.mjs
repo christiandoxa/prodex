@@ -165,7 +165,7 @@ test("slow independent CI phases fan out without dropping their gates", () => {
   assert.match(supplyChain, /Install cargo supply-chain tools in parallel/);
   for (const command of [
     "run_install cargo-audit install_tool cargo-audit cargo-audit --locked --version 0.23.0",
-    "run_install cargo-deny install_tool cargo-deny cargo-deny --locked --version 0.22.0",
+    "run_install cargo-deny install_tool cargo-deny cargo-deny --locked --version 0.22.2",
     "run_install cargo-machete install_tool cargo-machete cargo-machete --locked --version 0.10.1",
   ]) {
     assert.ok(supplyChain.includes(command));
@@ -278,7 +278,7 @@ test("release validates the Kiro pin before build fan-out", () => {
   assert.ok(verifyCi, "release CI verification job missing");
   assert.ok(build, "release build job missing");
   assert.match(readFileSync(".github/workflows/release-target.yml", "utf8"), /timeout-minutes:\s*180/);
-  assert.match(workflow, /KIRO_CLI_VERSION:\s*"3\.6\.0"/);
+  assert.match(workflow, /KIRO_CLI_VERSION:\s*"3\.8\.0"/);
   assert.match(verifyCi, /Verify pinned Kiro CLI release/);
   assert.match(verifyCi, /manifest_version[\s\S]*KIRO_CLI_VERSION/);
   assert.ok(
