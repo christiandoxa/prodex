@@ -1,4 +1,4 @@
-use super::super::anthropic_mojo_value;
+use super::super::anthropic_wire_value;
 use super::json_fragment;
 use prodex_mojo_core::rich::{AnthropicRequestKernelInput, AnthropicRequestKernelOperation};
 use serde_json::Value;
@@ -17,7 +17,7 @@ pub(super) fn anthropic_web_search_call(block: &Value) -> Result<Value, String> 
     input.id = Some(&id);
     input.content = Some(&block);
     input.choice_kind = 0;
-    anthropic_mojo_value(input)
+    anthropic_wire_value(input)
 }
 
 pub(in crate::translators::anthropic) fn anthropic_web_search_result_sources(
@@ -27,7 +27,7 @@ pub(in crate::translators::anthropic) fn anthropic_web_search_result_sources(
     let mut input =
         AnthropicRequestKernelInput::new(AnthropicRequestKernelOperation::WebSearchResult);
     input.content = Some(&content);
-    let sources = anthropic_mojo_value(input)?;
+    let sources = anthropic_wire_value(input)?;
     sources
         .as_array()
         .cloned()
@@ -49,5 +49,5 @@ pub(in crate::translators::anthropic) fn anthropic_web_search_stream_item(
     input.id = Some(&id);
     input.input = Some(input_json);
     input.blocks = Some(&sources);
-    anthropic_mojo_value(input)
+    anthropic_wire_value(input)
 }

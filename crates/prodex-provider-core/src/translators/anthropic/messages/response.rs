@@ -95,7 +95,7 @@ pub(super) fn anthropic_response_output(content: &[Value]) -> Result<Vec<Value>,
     input.blocks = Some(&blocks);
     input.content = Some(&materialized);
     input.arguments = Some(&plan);
-    let output = super::anthropic_mojo_value(input)?;
+    let output = super::anthropic_wire_value(input)?;
     output
         .as_array()
         .cloned()

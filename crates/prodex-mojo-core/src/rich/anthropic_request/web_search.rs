@@ -79,7 +79,7 @@ fn write_queries(
     output.append(b"]")
 }
 
-fn write_sources(output: &mut JsonOutput, result: &str) -> Result<(), MojoError> {
+pub(super) fn write_sources(output: &mut JsonOutput, result: &str) -> Result<(), MojoError> {
     output.append(b"[")?;
     let start = output.position();
     if let Some(sources) = raw::field(result, r#""content""#).and_then(raw::items) {

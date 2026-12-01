@@ -60,7 +60,7 @@ fn anthropic_stream_value(value: &Value, created_at: u64) -> Result<Option<Strin
     let mut input = AnthropicRequestKernelInput::new(AnthropicRequestKernelOperation::StreamEvent);
     input.content = Some(&event);
     input.created_at = created_at;
-    let output = super::super::anthropic_mojo_body(input)?;
+    let output = super::super::anthropic_wire_bytes(input)?;
     let Some((&kind, body)) = output.split_first() else {
         return Err("Anthropic stream kernel returned an empty result".to_string());
     };
@@ -292,12 +292,12 @@ mod tests {
             AnthropicRequestKernelInput::new(AnthropicRequestKernelOperation::StreamEvent);
         input.content = Some(&exact);
         assert_eq!(
-            super::super::super::anthropic_mojo_body(input).unwrap(),
+            super::super::super::anthropic_wire_bytes(input).unwrap(),
             [0]
         );
 
         let oversized = format!("{exact} ");
         input.content = Some(&oversized);
-        assert!(super::super::super::anthropic_mojo_body(input).is_err());
+        assert!(super::super::super::anthropic_wire_bytes(input).is_err());
     }
 }

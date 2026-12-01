@@ -196,7 +196,7 @@ fn response_envelope_raw_source_fails_closed_for_malformed_and_oversized_input()
 }
 
 #[test]
-fn response_output_applies_mojo_plan_and_attaches_last_matching_search_result() {
+fn response_output_applies_plan_and_attaches_last_matching_search_result() {
     let blocks = r#"[{"type":"text","text":"before 🦀"},{"type":"server_tool_use","id":"srv_duplicate","name":"web_search","input":{"query":"first"}},{"type":"server_tool_use","id":"srv_duplicate","name":"web_search","input":{"query":"last"}},{"type":"web_search_tool_result","tool_use_id":"srv_duplicate","content":[{"url":"https://example.com/result","title":"Result"}]},{"type":"thinking","thinking":"hidden \"step\""}]"#;
     let materialized = r#"[null,{"type":"web_search_call","id":"srv_duplicate","status":"completed","action":{"type":"search","queries":["first"],"sources":[]}},{"type":"web_search_call","id":"srv_duplicate","status":"completed","action":{"type":"search","queries":["last"],"sources":[]}},null,null]"#;
     let plan = r#"[{"kind":0,"start":0,"count":1,"input_index":0},{"kind":2,"start":0,"count":0,"input_index":1},{"kind":2,"start":0,"count":0,"input_index":2},{"kind":3,"start":0,"count":0,"input_index":3},{"kind":4,"start":0,"count":0,"input_index":4}]"#;
@@ -209,6 +209,56 @@ fn response_output_applies_mojo_plan_and_attaches_last_matching_search_result() 
     assert_eq!(
         run(input),
         r#"[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"before 🦀"}]},{"type":"web_search_call","id":"srv_duplicate","status":"completed","action":{"type":"search","queries":["first"],"sources":[]}},{"type":"web_search_call","id":"srv_duplicate","status":"completed","action":{"type":"search","queries":["last"],"sources":[{"type":"url","url":"https://example.com/result","title":"Result"}]}},{"type":"reasoning","summary":[{"type":"summary_text","text":"hidden \"step\""}]}]"#
+    );
+}
+
+#[test]
+fn response_output_keeps_search_order_and_raw_id_matching() {
+    let blocks = r#"[
+        {"tool_use_id":"search","content":[{"url":"https://example.com/early"}]},
+        {"id":"search","input":{"query":"first"}},
+        {"tool_use_id":"s\u0065arch","content":[{"url":"https://example.com/escaped"}]},
+        {"tool_use_id":"search","content":[{"url":"https://example.com/first"}]},
+        {"id":"search","input":{"query":"last"}},
+        {"tool_use_id":"search","content":[{"url":"https://example.com/replaced"}]},
+        {"tool_use_id":"search","content":[{"url":"https://example.com/last"}]}
+    ]"#;
+    let mut input =
+        AnthropicRequestKernelInput::new(AnthropicRequestKernelOperation::ResponseOutput);
+    input.blocks = Some(blocks);
+    input.content = Some("[null,null,null,null,null,null,null]");
+    let plan = [3, 2, 3, 3, 2, 3, 3]
+        .into_iter()
+        .enumerate()
+        .map(|(index, kind)| {
+            format!(r#"{{"kind":{kind},"start":0,"count":0,"input_index":{index}}}"#)
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let plan = format!("[{plan}]");
+    input.arguments = Some(&plan);
+    assert_eq!(
+        run(input),
+        r#"[{"type":"web_search_call","id":"search","status":"completed","action":{"type":"search","queries":["first"],"sources":[{"type":"url","url":"https://example.com/first"}]}},{"type":"web_search_call","id":"search","status":"completed","action":{"type":"search","queries":["last"],"sources":[{"type":"url","url":"https://example.com/last"}]}}]"#
+    );
+}
+
+#[test]
+fn response_output_enforces_array_item_limit() {
+    let mut input =
+        AnthropicRequestKernelInput::new(AnthropicRequestKernelOperation::ResponseOutput);
+    input.arguments = Some("[]");
+    let exact = format!("[{}null]", "null,".repeat(65_535));
+    input.blocks = Some(&exact);
+    input.content = Some(&exact);
+    assert_eq!(run(input), "[]");
+
+    let oversized = format!("[{}null]", "null,".repeat(65_536));
+    input.blocks = Some(&oversized);
+    input.content = Some(&oversized);
+    assert_eq!(
+        anthropic_request_kernel(input),
+        Err(MojoError::InvalidInput)
     );
 }
 

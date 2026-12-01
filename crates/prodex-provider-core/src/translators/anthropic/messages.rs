@@ -1,5 +1,5 @@
 use super::super::openai_chat_compat::translate_responses_request_to_chat;
-use super::anthropic_mojo_value;
+use super::anthropic_wire_value;
 use crate::ProviderTransformLoss;
 use crate::{
     ProviderEndpoint, ProviderId, ProviderTransformInput, ProviderTransformResult,
@@ -163,7 +163,7 @@ fn anthropic_response_envelope(
     input.blocks = Some(&output);
     input.created_at = created_at;
     input.choice_kind = -1;
-    anthropic_mojo_value(input)
+    anthropic_wire_value(input)
 }
 
 fn anthropic_tool_use_item(block: &Value) -> Result<Value, String> {
@@ -189,7 +189,7 @@ fn anthropic_tool_use_item(block: &Value) -> Result<Value, String> {
     input.name = Some(&name);
     input.namespace = namespace.as_deref();
     input.arguments = Some(&arguments);
-    anthropic_mojo_value(input)
+    anthropic_wire_value(input)
 }
 
 fn remap_result(mut result: ProviderTransformResult) -> ProviderTransformResult {

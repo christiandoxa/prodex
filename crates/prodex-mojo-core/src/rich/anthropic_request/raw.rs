@@ -24,6 +24,17 @@ pub(super) fn is_string(raw: &str) -> bool {
         .is_some_and(|body| body.ends_with('"'))
 }
 
+pub(super) fn unsigned_digits(raw: &str) -> Option<u64> {
+    raw.bytes()
+        .all(|byte| byte.is_ascii_digit())
+        .then(|| raw.parse().ok())
+        .flatten()
+}
+
+pub(super) fn unsigned(raw: &str) -> Option<u64> {
+    unsigned_digits(raw).filter(|&number| number != 0 || raw == "0")
+}
+
 /// Match the first original key spelling. Streaming search queries can contain
 /// only a partial object body, so a found member needs no following delimiter.
 pub(super) fn field<'a>(object: &'a str, key: &str) -> Option<&'a str> {

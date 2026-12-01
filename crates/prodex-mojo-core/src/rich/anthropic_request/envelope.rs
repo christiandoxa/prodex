@@ -64,17 +64,6 @@ fn object(raw: &str) -> bool {
     raw.starts_with('{') && raw.ends_with('}')
 }
 
-fn unsigned(raw: &str) -> Option<u64> {
-    raw.bytes()
-        .all(|byte| byte.is_ascii_digit())
-        .then(|| raw.parse().ok())
-        .flatten()
-}
-
-fn raw_unsigned(raw: &str) -> Option<u64> {
-    unsigned(raw).filter(|&number| number != 0 || raw == "0")
-}
-
 fn write_usage(output: &mut JsonOutput, input: u64, completion: u64) -> Result<(), MojoError> {
     output.append(br#","usage":{"input_tokens":"#)?;
     output.unsigned(input)?;
@@ -87,7 +76,7 @@ fn write_usage(output: &mut JsonOutput, input: u64, completion: u64) -> Result<(
 
 fn write_raw_metadata(output: &mut JsonOutput, source: &str) -> Result<(), MojoError> {
     if let Some(usage) = raw::field(source, r#""usage""#).filter(|usage| object(usage)) {
-        let tokens = |key| raw::field(usage, key).and_then(raw_unsigned).unwrap_or(0);
+        let tokens = |key| raw::field(usage, key).and_then(raw::unsigned).unwrap_or(0);
         write_usage(
             output,
             tokens(r#""input_tokens""#),
@@ -95,7 +84,7 @@ fn write_raw_metadata(output: &mut JsonOutput, source: &str) -> Result<(), MojoE
         )?;
         let search_count = raw::field(usage, r#""server_tool_use""#)
             .and_then(|usage| raw::field(usage, r#""web_search_requests""#))
-            .and_then(raw_unsigned);
+            .and_then(raw::unsigned);
         if let Some(count) = search_count {
             output.append(WEB_SEARCH_USAGE)?;
             output.unsigned(count)?;
@@ -118,7 +107,7 @@ fn write_selected_metadata(
         write_usage(
             output,
             input.count,
-            input.max_tokens.and_then(unsigned).unwrap_or(0),
+            input.max_tokens.and_then(raw::unsigned_digits).unwrap_or(0),
         )?;
     }
     if input.choice_kind & 2 != 0 {

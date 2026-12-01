@@ -32,7 +32,6 @@ from deepseek import (
     deepseek_request_policy_v1,
     deepseek_responses_request_v1,
 )
-from anthropic_request import anthropic_request_kernel_v1
 # Kiro shares the rich ABI while keeping ACP transport and session behavior in Rust.
 from kiro import (
     kiro_anthropic_response_rewrite_v1,
@@ -462,19 +461,6 @@ def prodex_mojo_deepseek_request_policy_export_v1(
 ) abi("C") -> Int64:
     return deepseek_request_policy_v1(
         abi_version, operation, input_address, input_length, flag, scalar, output_address
-    )
-
-
-@export("prodex_mojo_rich_anthropic_request_kernel_v1")
-def prodex_mojo_rich_anthropic_request_kernel_v1(
-    abi_version: Int64,
-    input_address: UInt,
-    output_address: UInt,
-    output_capacity: Int64,
-    written_address: UInt,
-) abi("C") -> Int64:
-    return anthropic_request_kernel_v1(
-        abi_version, input_address, output_address, output_capacity, written_address
     )
 
 
