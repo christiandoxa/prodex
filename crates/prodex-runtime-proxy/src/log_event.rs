@@ -1,6 +1,10 @@
 mod parse;
+mod policy;
 use parse::{LogToken, LogTokens};
 pub use parse::{PlainLogEnvelope, log_tail_boundary, parse_plain_log_envelope};
+use policy::{
+    StructuredLogFieldPolicy, sanitize_log_text, strip_log_location, structured_log_field_policy,
+};
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -63,18 +67,18 @@ impl<'a> RuntimeProxyLogEvent<'a> {
         );
         let mut field_count = 0;
         for field in &self.fields {
-            let key = runtime_proxy_sanitize_log_fragment(field.key());
-            let policy =
-                prodex_mojo_core::log::structured_log_message_field_policy(&key, field.value())
-                    .expect("Mojo structured-log message field policy returned invalid output");
-            if policy.skip {
+            let key = sanitize_log_text(field.key()).value;
+            let value = field.value();
+            assert!(
+                key.len() <= MAX_MESSAGE_BYTES && value.len() <= MAX_MESSAGE_BYTES,
+                "structured log field exceeds byte bounds"
+            );
+            let policy = structured_log_field_policy(&key, value);
+            if key.is_empty() || policy.skip {
                 continue;
             }
-            let value = runtime_proxy_format_log_field_value_with_policy(
-                field.key(),
-                field.value(),
-                policy,
-            );
+            let value =
+                runtime_proxy_format_log_field_value_with_policy(field.key(), value, policy);
             field_count += 1;
             let separator = !message.is_empty();
             let field_bytes = key
@@ -177,28 +181,25 @@ pub fn runtime_proxy_log_fields(message: &str) -> BTreeMap<String, String> {
 
 /// Replaces terminal control characters and redacts secret-like text in a log fragment.
 pub fn runtime_proxy_redact_log_text(value: &str) -> String {
-    let sanitized = prodex_mojo_core::log::structured_log_sanitize(value)
-        .expect("Mojo structured-log sanitization returned invalid output");
+    let sanitized = sanitize_log_text(value);
     redaction_redact_secret_like_text(&sanitized.value)
 }
 
 /// Applies the structured-log redaction policy without adding field-value quotes.
 pub fn runtime_proxy_redact_log_field_value(key: &str, value: &str) -> String {
-    let policy = prodex_mojo_core::log::structured_log_field_policy(key, value)
-        .expect("Mojo structured-log field policy returned invalid output");
+    let policy = structured_log_field_policy(key, value);
     runtime_proxy_redact_log_field_value_with_policy(key, value, policy)
 }
 
 fn runtime_proxy_redact_log_field_value_with_policy(
     key: &str,
     value: &str,
-    policy: prodex_mojo_core::log::StructuredLogFieldPolicy,
+    policy: StructuredLogFieldPolicy,
 ) -> String {
     let value = if !policy.known_safe && redaction_key_looks_sensitive(key) {
         "<redacted>".to_string()
     } else if policy.location {
-        prodex_mojo_core::log::structured_log_strip_location(value)
-            .expect("Mojo structured-log location policy returned invalid output")
+        strip_log_location(value)
     } else {
         value.to_string()
     };
@@ -242,7 +243,7 @@ fn runtime_proxy_log_fields_to_map(
 fn runtime_proxy_format_log_field_value_with_policy(
     key: &str,
     value: &str,
-    policy: prodex_mojo_core::log::StructuredLogFieldPolicy,
+    policy: StructuredLogFieldPolicy,
 ) -> String {
     let value = if policy.free_form && !policy.stable_code {
         "<redacted>".to_string()
@@ -253,19 +254,12 @@ fn runtime_proxy_format_log_field_value_with_policy(
 }
 
 fn runtime_proxy_quote_log_field_value(value: &str) -> String {
-    let sanitized = prodex_mojo_core::log::structured_log_sanitize(value)
-        .expect("Mojo structured-log sanitization returned invalid output");
+    let sanitized = sanitize_log_text(value);
     if sanitized.quote_required {
         serde_json::to_string(&sanitized.value).unwrap_or_else(|_| "\"\"".to_string())
     } else {
         sanitized.value
     }
-}
-
-fn runtime_proxy_sanitize_log_fragment(value: &str) -> String {
-    prodex_mojo_core::log::structured_log_sanitize(value)
-        .expect("Mojo structured-log sanitization returned invalid output")
-        .value
 }
 
 fn runtime_proxy_parse_log_field_value(raw_value: &str) -> String {

@@ -70,3 +70,28 @@ fn structured_log_render_keeps_host_redaction_and_quoting_before_composition() {
         "event detail=upstream_timeout detail=<redacted> access_token=<redacted> note=\"line break\" note=a\u{a0}b note=\"\\\"quoted\\\"\\\\\""
     );
 }
+
+#[test]
+fn structured_log_policy_preserves_code_bounds_and_location_masking() {
+    let code = "a".repeat(128);
+    assert_eq!(
+        runtime_proxy_structured_log_message(
+            "diagnostic\u{85}event",
+            [
+                runtime_proxy_log_field("profile_hash", "sample"),
+                runtime_proxy_log_field("ERROR", code.as_str()),
+                runtime_proxy_log_field("ERROR", format!("{code}a")),
+                runtime_proxy_log_field("ERROR", "not-a-code-sk_fixture"),
+                runtime_proxy_log_field("PATH", "/v1/responses#fragment?query"),
+                runtime_proxy_log_field(
+                    "upstream_url",
+                    "https://local:fixture@relay@example.com/é?fixture-token",
+                ),
+                runtime_proxy_log_field("note", "first\u{7f}second\u{85}third"),
+            ],
+        ),
+        format!(
+            "diagnostic event profile_hash=sample ERROR={code} ERROR=<redacted> ERROR=<redacted> PATH=/v1/responses upstream_url=https://<redacted>@example.com/é note=\"first second third\""
+        )
+    );
+}
