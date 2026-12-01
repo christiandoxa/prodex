@@ -1,6 +1,8 @@
-use super::{MojoError, ensure_rich_abi, mojo_mut_pointer_address, view};
+use crate::MojoError;
 
-const PROVIDER_BINDING_IDENTITY_ABI_VERSION: i64 = 1;
+const MAX_CREDENTIAL_BYTES: usize = 4_096;
+const MAX_PROFILE_BYTES: usize = 256;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderBindingIdentityInputPlan {
     pub credential: String,
@@ -8,99 +10,39 @@ pub struct ProviderBindingIdentityInputPlan {
     pub profile: Option<String>,
 }
 
-unsafe extern "C" {
-    fn prodex_mojo_provider_binding_identity_plan_v1(
-        abi_version: i64,
-        credential_address: u64,
-        credential_length: i64,
-        endpoint_address: u64,
-        endpoint_length: i64,
-        profile_address: u64,
-        profile_length: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_mojo_provider_binding_identity_digest_valid_v1(
-        abi_version: i64,
-        value_address: u64,
-        value_length: i64,
-    ) -> i64;
-}
-
-fn signed_len(value: &str) -> Result<i64, MojoError> {
-    i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)
-}
-
-fn optional_view(value: Option<&str>) -> Result<(u64, i64), MojoError> {
-    value
-        .map(|value| Ok((view(value).ptr, signed_len(value)?)))
-        .unwrap_or(Ok((0, 0)))
-}
-
-fn bounded_slice(value: &str, start: i64, end: i64) -> Result<&str, MojoError> {
-    let start = usize::try_from(start).map_err(|_| MojoError::InvalidOutput)?;
-    let end = usize::try_from(end).map_err(|_| MojoError::InvalidOutput)?;
-    if start > end || end > value.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    value.get(start..end).ok_or(MojoError::InvalidOutput)
-}
-
 pub fn provider_binding_identity_inputs(
     credential: &str,
     endpoint: &str,
     profile: Option<&str>,
 ) -> Result<Option<ProviderBindingIdentityInputPlan>, MojoError> {
-    ensure_rich_abi()?;
-    let (profile_address, profile_length) = optional_view(profile)?;
-    let mut output = [0_i64; 6];
-    let status = unsafe {
-        prodex_mojo_provider_binding_identity_plan_v1(
-            PROVIDER_BINDING_IDENTITY_ABI_VERSION,
-            view(credential).ptr,
-            signed_len(credential)?,
-            view(endpoint).ptr,
-            signed_len(endpoint)?,
-            profile_address,
-            profile_length,
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-        )
-    };
-    match status {
-        0 => {
-            let credential = bounded_slice(credential, output[0], output[1])?;
-            let endpoint = bounded_slice(endpoint, output[2], output[3])?;
-            let profile = bounded_slice(profile.unwrap_or_default(), output[4], output[5])?;
-            Ok(Some(ProviderBindingIdentityInputPlan {
-                credential: credential.to_string(),
-                endpoint: endpoint.to_string(),
-                profile: (!profile.is_empty()).then(|| profile.to_string()),
-            }))
-        }
-        1 => Ok(None),
-        2 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
+    let credential = credential.trim();
+    let endpoint = endpoint.trim().trim_end_matches('/');
+    let profile = profile.map(str::trim).filter(|value| !value.is_empty());
+
+    if !valid_identity_text(credential, MAX_CREDENTIAL_BYTES)
+        || !valid_identity_text(endpoint, usize::MAX)
+        || profile.is_some_and(|value| !valid_identity_text(value, MAX_PROFILE_BYTES))
+    {
+        return Ok(None);
     }
+    Ok(Some(ProviderBindingIdentityInputPlan {
+        credential: credential.to_owned(),
+        endpoint: endpoint.to_owned(),
+        profile: profile.map(str::to_owned),
+    }))
+}
+
+fn valid_identity_text(value: &str, max_bytes: usize) -> bool {
+    !value.is_empty() && value.len() <= max_bytes && !value.chars().any(char::is_control)
 }
 
 pub fn provider_binding_identity_digest_is_public(value: &str) -> Result<bool, MojoError> {
-    if value.len() > 71 {
-        return Ok(false);
-    }
-    ensure_rich_abi()?;
-    match unsafe {
-        prodex_mojo_provider_binding_identity_digest_valid_v1(
-            PROVIDER_BINDING_IDENTITY_ABI_VERSION,
-            view(value).ptr,
-            signed_len(value)?,
-        )
-    } {
-        0 => Ok(true),
-        1 => Ok(false),
-        2 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(value.strip_prefix("sha256:").is_some_and(|hex| {
+        hex.len() == 64
+            && hex
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    }))
 }
 
 #[cfg(test)]

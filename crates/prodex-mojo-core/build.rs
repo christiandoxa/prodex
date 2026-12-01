@@ -503,8 +503,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/openai_chat_bridge_response.mojo");
         sources.push("../../mojo/prodex_core/openai_chat_response.mojo");
         sources.push("../../mojo/prodex_core/anthropic_chat_request.mojo");
-        sources.push("../../mojo/prodex_core/provider_binding_identity.mojo");
-        sources.push("../../mojo/prodex_core/provider_conversation_memory.mojo");
         sources.push("../../mojo/prodex_core/deepseek.mojo");
         sources.push("../../mojo/prodex_core/deepseek_function_tools.mojo");
         sources.push("../../mojo/prodex_core/deepseek_request_diagnostics.mojo");
@@ -574,7 +572,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/rtk_noisy.mojo");
         sources.push("../../mojo/prodex_core/rtk_wrapper.mojo");
         sources.push("../../mojo/prodex_core/provider_constraints.mojo");
-        sources.push("../../mojo/prodex_core/provider_quota_duration.mojo");
         sources.push("../../mojo/prodex_core/provider_registry.mojo");
         sources.push("../../mojo/prodex_core/provider_usage.mojo");
     }
