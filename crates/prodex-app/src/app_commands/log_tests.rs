@@ -382,7 +382,7 @@ fn log_snapshot_json_preserves_complete_event_order() {
 }
 
 #[test]
-fn log_snapshot_json_preserves_mojo_order_for_sparse_events() {
+fn log_snapshot_json_preserves_order_for_sparse_events() {
     let usage = InfoTokenUsageEvent {
         timestamp: "2026-06-20 08:00:02".to_string(),
         profile: "main".to_string(),

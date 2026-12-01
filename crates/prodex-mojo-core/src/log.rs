@@ -4,7 +4,6 @@ mod follow_selection;
 pub use follow_selection::{
     LogFollowSelectionInput, LogFollowSelectionPlan, log_follow_selection_plan,
 };
-mod event_name;
 mod level;
 mod pointers;
 use pointers::{mutable_pointer_address, pointer_address};
@@ -16,13 +15,10 @@ mod latest_timestamp;
 pub use latest_timestamp::log_timestamp_should_replace;
 mod structured_message;
 pub use structured_message::{render_structured_log_message, structured_log_message_field_policy};
-mod snapshot;
 mod tui;
 mod upstream_binary_path;
 mod upstream_payload_bounds;
-pub use event_name::render_log_event_name;
 pub use level::classify_log_level;
-pub use snapshot::{LogSnapshotItemKind, snapshot_item_order};
 pub use tui::{
     LogTuiHeaderLayout, LogTuiHeaderMode, LogTuiKey, LogTuiKeyPlan, LogTuiQuotaLayout,
     LogTuiQuotaMode, LogTuiSearchAction, LogTuiSourceTone, log_tui_header_gap,
@@ -631,13 +627,7 @@ pub fn classify_upstream_payload(
 }
 
 pub fn self_test() -> bool {
-    snapshot_item_order(true, true, true)
-        == Ok(vec![
-            LogSnapshotItemKind::Transcript,
-            LogSnapshotItemKind::UpstreamPayload,
-            LogSnapshotItemKind::TokenUsage,
-        ])
-        && classify_log_level("level=error") == Ok(Some("error"))
+    classify_log_level("level=error") == Ok(Some("error"))
         && classify_log_level("2026-05-05T00:00:00Z info heartbeat") == Ok(Some("info"))
         && classify_upstream_payload(b"hello\nworld").is_ok_and(|plan| {
             plan.readable_text && plan.binary_kind == UpstreamPayloadBinaryKind::Unknown
