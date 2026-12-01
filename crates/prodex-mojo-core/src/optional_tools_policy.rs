@@ -18,38 +18,6 @@ pub use legacy_paragraphs::optional_tool_retained_legacy_paragraph_indices;
 const ABI_VERSION: i64 = 1;
 const AWARENESS_TEXT_COUNT: usize = 4;
 
-pub const CAP_SHELL_COMPRESSION: u64 = 4;
-pub const CAP_STRUCTURAL_NAVIGATION: u64 = 8;
-pub const CAP_BROWSER_AUTOMATION: u64 = 16;
-pub const CAP_SIMPLICITY_REVIEW: u64 = 32;
-pub const CAP_REDACTION: u64 = 64;
-
-#[repr(i64)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OptionalToolPolicyId {
-    // ABI value 0 is retired; do not renumber the remaining tools.
-    Rtk = 1,
-    CodebaseMemoryMcp = 2,
-    PlaywrightMcp = 3,
-    Ponytail = 4,
-    Presidio = 5,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OptionalToolPolicyKind {
-    Command,
-    CodexPlugin,
-    McpServer,
-    Service,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OptionalToolDescriptorPolicy {
-    pub kind: OptionalToolPolicyKind,
-    pub capability_mask: u64,
-    pub super_default: bool,
-}
-
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct OptionalToolStringView {
@@ -77,21 +45,6 @@ unsafe extern "C" {
         shape_address: u64,
         shape_count: i64,
         issue_address: u64,
-    ) -> i64;
-    fn prodex_optional_tool_class_v1(abi_version: i64, address: u64, length: i64) -> i64;
-    fn prodex_optional_tool_descriptor_policy_v1(abi_version: i64, tool_id: i64) -> i64;
-    fn prodex_optional_tool_overlay_rollout_name_v1(
-        abi_version: i64,
-        name_address: u64,
-        name_length: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_optional_tool_hex_encode_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
-        output_capacity: i64,
     ) -> i64;
     fn prodex_optional_tool_awareness_v1(
         abi_version: i64,
@@ -240,108 +193,6 @@ pub fn optional_tool_required_mcp_contract(
 
 fn signed_len(value: &str) -> Result<i64, MojoError> {
     i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)
-}
-
-pub fn optional_tool_class(value: &str) -> Result<Option<OptionalToolPolicyId>, MojoError> {
-    let result = unsafe {
-        prodex_optional_tool_class_v1(
-            ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            signed_len(value)?,
-        )
-    };
-    match result {
-        -1 => Ok(None),
-        -2 => Err(MojoError::InvalidInput),
-        1 => Ok(Some(OptionalToolPolicyId::Rtk)),
-        2 => Ok(Some(OptionalToolPolicyId::CodebaseMemoryMcp)),
-        3 => Ok(Some(OptionalToolPolicyId::PlaywrightMcp)),
-        4 => Ok(Some(OptionalToolPolicyId::Ponytail)),
-        5 => Ok(Some(OptionalToolPolicyId::Presidio)),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn optional_tool_descriptor_policy(
-    id: OptionalToolPolicyId,
-) -> Result<OptionalToolDescriptorPolicy, MojoError> {
-    let result = unsafe { prodex_optional_tool_descriptor_policy_v1(ABI_VERSION, id as i64) };
-    if result == -2 {
-        return Err(MojoError::InvalidInput);
-    }
-    if result < 0 {
-        return Err(MojoError::InvalidOutput);
-    }
-    let kind = match result & 0xff {
-        0 => OptionalToolPolicyKind::Command,
-        1 => OptionalToolPolicyKind::CodexPlugin,
-        2 => OptionalToolPolicyKind::McpServer,
-        3 => OptionalToolPolicyKind::Service,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    let capability_mask =
-        u64::try_from((result >> 8) & 0xff).map_err(|_| MojoError::InvalidOutput)?;
-    let super_default = ((result >> 16) & 1) == 1;
-    Ok(OptionalToolDescriptorPolicy {
-        kind,
-        capability_mask,
-        super_default,
-    })
-}
-
-/// Compiled exact Codex SQLite state-name policy used by overlay sharing
-/// and localization. Host filesystem side effects remain outside Mojo.
-pub fn optional_tool_overlay_rollout_name(name: &str) -> Result<bool, MojoError> {
-    if name.len() > 1_048_576 {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut result = -1_i64;
-    let status = unsafe {
-        prodex_optional_tool_overlay_rollout_name_v1(
-            ABI_VERSION,
-            name.as_ptr() as usize as u64,
-            i64::try_from(name.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut result as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    match result {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn optional_tool_hex_encode(input: &[u8], output: &mut [u8]) -> Result<usize, MojoError> {
-    let result = unsafe {
-        prodex_optional_tool_hex_encode_v1(
-            ABI_VERSION,
-            input.as_ptr() as usize as u64,
-            i64::try_from(input.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-        )
-    };
-    match result {
-        -2 => Err(MojoError::InvalidInput),
-        -3 => Err(MojoError::Capacity),
-        written if written >= 0 => {
-            let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-            if written == input.len().checked_mul(2).ok_or(MojoError::InvalidOutput)?
-                && written <= output.len()
-            {
-                Ok(written)
-            } else {
-                Err(MojoError::InvalidOutput)
-            }
-        }
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 /// Render the Super optional-tool awareness document through the compiled Mojo owner.
@@ -581,76 +432,6 @@ mod tests {
         assert_eq!(call(1, 7, src, 8, 0), 1);
         assert_eq!(call(1, 0, invalid.as_ptr() as usize as u64, 8, out), 1);
         assert_eq!(issue, 91);
-    }
-
-    #[test]
-    fn optional_tool_hex_encode_enforces_capacity_and_does_not_overwrite_canaries() {
-        let mut guard = [0xa5_u8; 10];
-        let input = [0_u8, 1, 0xfe, 0xff];
-        assert_eq!(
-            optional_tool_hex_encode(&input, &mut guard[1..8]),
-            Err(MojoError::Capacity)
-        );
-        assert_eq!(guard[0], 0xa5);
-        assert_eq!(guard[8], 0xa5);
-        assert_eq!(guard[9], 0xa5);
-        assert_eq!(optional_tool_hex_encode(&input, &mut guard[1..9]), Ok(8));
-        assert_eq!(&guard[1..9], b"0001feff");
-        assert_eq!(guard[0], 0xa5);
-        assert_eq!(guard[9], 0xa5);
-        let mut empty: [u8; 0] = [];
-        assert_eq!(optional_tool_hex_encode(&[], &mut empty), Ok(0));
-    }
-
-    #[test]
-    fn compiled_overlay_rollout_state_name_preserves_exact_sqlite_suffixes() {
-        for (name, expected) in [
-            ("state_1.sqlite", true),
-            ("state_1.sqlite-shm", true),
-            ("state_1.sqlite-wal", true),
-            ("state_.sqlite", true),
-            ("state_雪.sqlite-wal", true),
-            ("state_1.Sqlite", false),
-            ("STATE_1.sqlite", false),
-            ("state_1.sqlite-wal.backup", false),
-            ("state_1.sqlite-journal", false),
-            ("state_1.db", false),
-            ("different.sqlite", false),
-            ("", false),
-        ] {
-            assert_eq!(
-                optional_tool_overlay_rollout_name(name),
-                Ok(expected),
-                "{name:?}"
-            );
-        }
-        assert_eq!(
-            optional_tool_overlay_rollout_name(&"x".repeat(1_048_577)),
-            Err(MojoError::InvalidInput)
-        );
-    }
-
-    #[test]
-    fn optional_tools_policy_preserves_aliases_descriptors_and_defaults() {
-        assert_eq!(
-            optional_tool_class(" CBM ").unwrap(),
-            Some(OptionalToolPolicyId::CodebaseMemoryMcp)
-        );
-        assert_eq!(
-            optional_tool_class("PLAYWRIGHT").unwrap(),
-            Some(OptionalToolPolicyId::PlaywrightMcp)
-        );
-        assert_eq!(optional_tool_class("unknown").unwrap(), None);
-
-        let ponytail = optional_tool_descriptor_policy(OptionalToolPolicyId::Ponytail).unwrap();
-        assert_eq!(ponytail.kind, OptionalToolPolicyKind::CodexPlugin);
-        assert_eq!(ponytail.capability_mask, CAP_SIMPLICITY_REVIEW);
-        assert!(ponytail.super_default);
-
-        let presidio = optional_tool_descriptor_policy(OptionalToolPolicyId::Presidio).unwrap();
-        assert_eq!(presidio.kind, OptionalToolPolicyKind::Service);
-        assert_eq!(presidio.capability_mask, CAP_REDACTION);
-        assert!(!presidio.super_default);
     }
 
     #[test]

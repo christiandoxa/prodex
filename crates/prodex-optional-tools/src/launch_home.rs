@@ -370,8 +370,11 @@ fn copy_prodex_overlay_rollout_state_symlink(source_link: &Path, destination: &P
 }
 
 fn is_prodex_overlay_rollout_state_file_name(file_name: &str) -> bool {
-    prodex_mojo_core::optional_tools_policy::optional_tool_overlay_rollout_name(file_name)
-        .expect("compiled Mojo optional-tool rollout state filename policy failed")
+    file_name.len() <= 1_048_576
+        && file_name.starts_with("state_")
+        && [".sqlite", ".sqlite-shm", ".sqlite-wal"]
+            .into_iter()
+            .any(|suffix| file_name.ends_with(suffix))
 }
 
 fn replace_prodex_overlay_path_with_symlink(
@@ -519,7 +522,7 @@ mod rollout_name_tests {
     use super::is_prodex_overlay_rollout_state_file_name;
 
     #[test]
-    fn compiled_overlay_sqlite_state_classifier_excludes_other_files() {
+    fn overlay_sqlite_state_classifier_excludes_other_files() {
         for expected in [
             "state_main.sqlite",
             "state_main.sqlite-wal",

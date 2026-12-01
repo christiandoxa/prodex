@@ -2,11 +2,6 @@ use crate::discovery::{
     managed_optimizer_command_candidates, managed_optimizer_roots, path_dirs_from_env,
 };
 use anyhow::{Context, Result};
-use prodex_mojo_core::optional_tools_policy::{
-    CAP_BROWSER_AUTOMATION, CAP_REDACTION, CAP_SHELL_COMPRESSION, CAP_SIMPLICITY_REVIEW,
-    CAP_STRUCTURAL_NAVIGATION, OptionalToolPolicyId, OptionalToolPolicyKind, optional_tool_class,
-    optional_tool_descriptor_policy, optional_tool_hex_encode,
-};
 use prodex_mojo_core::rich::ascii_casefold_contains;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -90,9 +85,16 @@ impl FromStr for OptionalToolId {
     type Err = String;
 
     fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
-        optional_tool_class(value)
-            .expect("Mojo optional-tool alias policy failed")
-            .map(optional_tool_id_from_policy)
+        let name = value.trim();
+        if name.eq_ignore_ascii_case("cbm") || name.eq_ignore_ascii_case("codebase-memory") {
+            return Ok(Self::CodebaseMemoryMcp);
+        }
+        if name.eq_ignore_ascii_case("playwright") {
+            return Ok(Self::PlaywrightMcp);
+        }
+        Self::ALL
+            .into_iter()
+            .find(|id| name.eq_ignore_ascii_case(id.as_str()))
             .ok_or_else(|| format!("unknown optional tool {value}"))
     }
 }
@@ -121,53 +123,21 @@ pub struct ToolDescriptor {
     pub capabilities: &'static [ToolCapability],
 }
 
-fn optional_tool_policy_id(id: OptionalToolId) -> OptionalToolPolicyId {
-    match id {
-        OptionalToolId::Rtk => OptionalToolPolicyId::Rtk,
-        OptionalToolId::CodebaseMemoryMcp => OptionalToolPolicyId::CodebaseMemoryMcp,
-        OptionalToolId::PlaywrightMcp => OptionalToolPolicyId::PlaywrightMcp,
-        OptionalToolId::Ponytail => OptionalToolPolicyId::Ponytail,
-        OptionalToolId::Presidio => OptionalToolPolicyId::Presidio,
-    }
-}
-
-fn optional_tool_id_from_policy(id: OptionalToolPolicyId) -> OptionalToolId {
-    match id {
-        OptionalToolPolicyId::Rtk => OptionalToolId::Rtk,
-        OptionalToolPolicyId::CodebaseMemoryMcp => OptionalToolId::CodebaseMemoryMcp,
-        OptionalToolPolicyId::PlaywrightMcp => OptionalToolId::PlaywrightMcp,
-        OptionalToolPolicyId::Ponytail => OptionalToolId::Ponytail,
-        OptionalToolPolicyId::Presidio => OptionalToolId::Presidio,
-    }
-}
-
-fn optional_tool_kind_from_policy(kind: OptionalToolPolicyKind) -> ToolKind {
-    match kind {
-        OptionalToolPolicyKind::Command => ToolKind::Command,
-        OptionalToolPolicyKind::CodexPlugin => ToolKind::CodexPlugin,
-        OptionalToolPolicyKind::McpServer => ToolKind::McpServer,
-        OptionalToolPolicyKind::Service => ToolKind::Service,
-    }
-}
-
-fn optional_tool_capabilities_from_mask(mask: u64) -> &'static [ToolCapability] {
-    match mask {
-        CAP_SHELL_COMPRESSION => &[ToolCapability::ShellCompression],
-        CAP_STRUCTURAL_NAVIGATION => &[ToolCapability::StructuralNavigation],
-        CAP_BROWSER_AUTOMATION => &[ToolCapability::BrowserAutomation],
-        CAP_SIMPLICITY_REVIEW => &[ToolCapability::SimplicityReview],
-        CAP_REDACTION => &[ToolCapability::Redaction],
-        _ => panic!("Mojo optional-tool capability policy returned an invalid mask"),
-    }
-}
-
 pub fn optional_tool_descriptor(id: OptionalToolId) -> ToolDescriptor {
-    let policy = optional_tool_descriptor_policy(optional_tool_policy_id(id))
-        .expect("Mojo optional-tool descriptor policy failed");
+    use ToolCapability as Capability;
+    use ToolKind as Kind;
+
+    let (kind, capability) = match id {
+        OptionalToolId::Rtk => (Kind::Command, &[Capability::ShellCompression]),
+        OptionalToolId::CodebaseMemoryMcp => (Kind::McpServer, &[Capability::StructuralNavigation]),
+        OptionalToolId::PlaywrightMcp => (Kind::McpServer, &[Capability::BrowserAutomation]),
+        OptionalToolId::Ponytail => (Kind::CodexPlugin, &[Capability::SimplicityReview]),
+        OptionalToolId::Presidio => (Kind::Service, &[Capability::Redaction]),
+    };
     ToolDescriptor {
         id,
-        kind: optional_tool_kind_from_policy(policy.kind),
-        capabilities: optional_tool_capabilities_from_mask(policy.capability_mask),
+        kind,
+        capabilities: capability,
     }
 }
 
@@ -244,11 +214,7 @@ impl OptionalToolSet {
         Self(
             OptionalToolId::ALL
                 .into_iter()
-                .filter(|id| {
-                    optional_tool_descriptor_policy(optional_tool_policy_id(*id))
-                        .expect("Mojo optional-tool default policy failed")
-                        .super_default
-                })
+                .filter(|id| *id != OptionalToolId::Presidio)
                 .collect(),
         )
     }
@@ -653,14 +619,13 @@ fn sha256_file(path: &Path, limit: u64) -> Result<String> {
 }
 
 pub(crate) fn hex_digest(bytes: &[u8]) -> String {
-    let capacity = bytes
-        .len()
-        .checked_mul(2)
-        .expect("optional-tool digest length overflow");
-    let mut encoded = vec![0; capacity];
-    optional_tool_hex_encode(bytes, &mut encoded)
-        .expect("Mojo optional-tool digest formatter failed");
-    String::from_utf8(encoded).expect("Mojo optional-tool digest formatter returned invalid UTF-8")
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+        encoded.push(char::from(HEX[usize::from(byte & 0xf)]));
+    }
+    encoded
 }
 
 #[cfg(test)]

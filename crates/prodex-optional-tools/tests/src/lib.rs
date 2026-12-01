@@ -62,7 +62,7 @@ fn managed_version_discovery_batches_exact_stable_directory_names() {
 }
 
 #[test]
-fn optional_tool_descriptors_follow_mojo_policy() {
+fn optional_tool_descriptors_preserve_launch_kind_and_capability() {
     let ponytail = optional_tool_descriptor(OptionalToolId::Ponytail);
     assert_eq!(ponytail.kind, ToolKind::CodexPlugin);
     assert_eq!(ponytail.capabilities, &[ToolCapability::SimplicityReview]);
@@ -70,6 +70,19 @@ fn optional_tool_descriptors_follow_mojo_policy() {
     let presidio = optional_tool_descriptor(OptionalToolId::Presidio);
     assert_eq!(presidio.kind, ToolKind::Service);
     assert_eq!(presidio.capabilities, &[ToolCapability::Redaction]);
+}
+
+#[test]
+fn optional_tool_aliases_trim_unicode_and_match_ascii_case() {
+    for (alias, expected) in [
+        ("\u{2003}CBM\u{a0}", OptionalToolId::CodebaseMemoryMcp),
+        ("codebase-memory", OptionalToolId::CodebaseMemoryMcp),
+        ("PLAYWRIGHT", OptionalToolId::PlaywrightMcp),
+        ("  Presidio ", OptionalToolId::Presidio),
+    ] {
+        assert_eq!(alias.parse::<OptionalToolId>(), Ok(expected));
+    }
+    assert!("unknown".parse::<OptionalToolId>().is_err());
 }
 
 #[test]
