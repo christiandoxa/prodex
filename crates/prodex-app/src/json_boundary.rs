@@ -1,6 +1,7 @@
-//! Bounded Serde acquisition shared by application-owned Mojo projections.
+//! Bounded application JSON validation and Serde acquisition.
 use anyhow::{Context, Result, bail};
 use prodex_mojo_core::json::{JsonKind, JsonNode};
+use std::io::{self, Write};
 
 pub(crate) const APP_JSON_MAX_BYTES: usize = 64 * 1024 * 1024;
 pub(crate) const APP_JSON_MAX_NODES: usize = 1_048_576;
@@ -8,7 +9,68 @@ pub(crate) const APP_JSON_MAX_NODES: usize = 1_048_576;
 pub(crate) struct AppJsonTree<'a> {
     pub(crate) nodes: Vec<JsonNode<'a>>,
     pub(crate) raw: Vec<u8>,
-    acquired_bytes: usize,
+    bounds: JsonBounds,
+}
+
+#[derive(Default)]
+struct JsonBounds {
+    nodes: usize,
+    decoded_bytes: usize,
+}
+
+impl JsonBounds {
+    fn include(&mut self, value: &serde_json::Value, key: &str) -> Result<()> {
+        if self.nodes >= APP_JSON_MAX_NODES {
+            bail!("Mojo application JSON tree exceeded its ABI bound");
+        }
+        self.decoded_bytes = self
+            .decoded_bytes
+            .checked_add(key.len())
+            .and_then(|count| count.checked_add(value.as_str().map_or(0, str::len)))
+            .filter(|count| *count <= APP_JSON_MAX_BYTES)
+            .context("Mojo application decoded JSON exceeded its ABI bound")?;
+        self.nodes += 1;
+        Ok(())
+    }
+}
+
+struct JsonWireBudget(usize);
+
+impl Write for JsonWireBudget {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_sub(bytes.len())
+            .ok_or_else(|| io::Error::other("application JSON exceeded its encoded byte limit"))?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Check the application node and byte limits with a counting writer.
+pub(crate) fn validate_app_json_value(value: &serde_json::Value) -> Result<()> {
+    fn visit(value: &serde_json::Value, key: &str, bounds: &mut JsonBounds) -> Result<()> {
+        bounds.include(value, key)?;
+        match value {
+            serde_json::Value::Array(items) => {
+                items.iter().try_for_each(|item| visit(item, "", bounds))
+            }
+            serde_json::Value::Object(fields) => fields
+                .iter()
+                .try_for_each(|(key, item)| visit(item, key, bounds)),
+            serde_json::Value::Null
+            | serde_json::Value::Bool(_)
+            | serde_json::Value::Number(_)
+            | serde_json::Value::String(_) => Ok(()),
+        }
+    }
+
+    visit(value, "", &mut JsonBounds::default())?;
+    serde_json::to_writer(JsonWireBudget(APP_JSON_MAX_BYTES), value)
+        .context("failed to validate application JSON encoding")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,7 +92,7 @@ fn acquire_json_tree(value: &serde_json::Value, wire: JsonWire) -> Result<AppJso
     let mut tree = AppJsonTree {
         nodes: Vec::new(),
         raw: Vec::new(),
-        acquired_bytes: 0,
+        bounds: JsonBounds::default(),
     };
     append_json_node(value, "", None, &mut tree, wire)?;
     if tree.raw.len() > APP_JSON_MAX_BYTES {
@@ -46,15 +108,7 @@ fn append_json_node<'a>(
     tree: &mut AppJsonTree<'a>,
     wire: JsonWire,
 ) -> Result<usize> {
-    if tree.nodes.len() >= APP_JSON_MAX_NODES {
-        bail!("Mojo application JSON tree exceeded its ABI bound");
-    }
-    tree.acquired_bytes = tree
-        .acquired_bytes
-        .checked_add(key.len())
-        .and_then(|count| count.checked_add(value.as_str().map_or(0, str::len)))
-        .filter(|count| *count <= APP_JSON_MAX_BYTES)
-        .ok_or_else(|| anyhow::anyhow!("Mojo application decoded JSON exceeded its ABI bound"))?;
+    tree.bounds.include(value, key)?;
     tree.nodes
         .try_reserve(1)
         .map_err(|_| anyhow::anyhow!("failed to allocate application JSON nodes"))?;
@@ -173,8 +227,13 @@ mod tests {
         });
         let encoded = app_json_tree(&source).unwrap();
         let omitted = app_json_tree_without_wire(&source).unwrap();
+        validate_app_json_value(&source).unwrap();
         assert_eq!(encoded.raw, serde_json::to_vec(&source).unwrap());
         assert!(omitted.raw.is_empty());
+        let mut budget = JsonWireBudget(encoded.raw.len());
+        serde_json::to_writer(&mut budget, &source).unwrap();
+        assert_eq!(budget.0, 0);
+        assert!(serde_json::to_writer(JsonWireBudget(encoded.raw.len() - 1), &source).is_err());
         assert_eq!(encoded.nodes.len(), omitted.nodes.len());
         for (a, b) in encoded.nodes.iter().zip(&omitted.nodes) {
             assert_eq!(

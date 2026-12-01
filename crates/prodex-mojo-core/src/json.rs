@@ -41,14 +41,7 @@ mod runtime_proxy_request;
 pub use self::runtime_proxy_request::{RuntimeProxyRequestShapePlan, runtime_proxy_request_shape};
 mod gemini_quota;
 #[cfg(feature = "mojo-runtime")]
-mod smart_context_inline;
-#[cfg(feature = "mojo-runtime")]
 mod smart_context_static_request;
-#[cfg(feature = "mojo-runtime")]
-pub use self::smart_context_inline::{
-    SmartContextInlineDocument, SmartContextInlineOperation, SmartContextInlinePlan,
-    smart_context_inline_plan,
-};
 #[cfg(feature = "mojo-runtime")]
 pub use self::smart_context_static_request::{
     smart_context_static_prompt_key, smart_context_static_prompt_role, smart_context_static_request,

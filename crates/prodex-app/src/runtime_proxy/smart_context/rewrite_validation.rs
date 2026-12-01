@@ -1,74 +1,120 @@
 use super::*;
-use prodex_mojo_core::json::{
-    SmartContextInlineDocument, SmartContextInlineOperation, SmartContextInlinePlan,
+use prodex_mojo_core::runtime_decisions::{
+    SmartContextDuplicateTextCandidate, SmartContextDuplicateTextMode,
+    smart_context_duplicate_text_plan,
 };
+use serde_json::Value;
 
-fn runtime_smart_context_inline_request(
-    value: &serde_json::Value,
-    candidate: Option<&serde_json::Value>,
-    operation: SmartContextInlineOperation,
-) -> SmartContextInlinePlan {
-    let source = crate::json_boundary::app_json_tree(value)
-        .expect("bounded Smart Context source JSON must fit its host ABI");
-    let candidate = candidate
-        .map(crate::json_boundary::app_json_tree)
-        .transpose()
-        .expect("bounded Smart Context candidate JSON must fit its host ABI");
-    // The Rust-only SHA-256 dependency supplies facts; Mojo selects and verifies references.
-    let hashes = if matches!(operation, SmartContextInlineOperation::Probe) {
-        Vec::new()
-    } else {
-        source
-            .nodes
-            .iter()
-            .map(|node| match node.kind {
-                prodex_mojo_core::json::JsonKind::String => {
-                    runtime_proxy_crate::smart_context_hash_text(node.text)
-                }
-                prodex_mojo_core::json::JsonKind::Null
-                | prodex_mojo_core::json::JsonKind::False
-                | prodex_mojo_core::json::JsonKind::True
-                | prodex_mojo_core::json::JsonKind::Number
-                | prodex_mojo_core::json::JsonKind::Array
-                | prodex_mojo_core::json::JsonKind::Object => String::new(),
-            })
-            .collect::<Vec<_>>()
+const INLINE_REFERENCE_PREFIX: &str = "[prodex-context-ref v=1 source=original-input[";
+
+enum ToolOutputText {
+    Output,
+    Part(usize),
+}
+
+fn tool_output_texts(output: &Value) -> impl Iterator<Item = (ToolOutputText, &str)> {
+    let whole = output.as_str().map(|text| (ToolOutputText::Output, text));
+    let parts = output
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, part)| {
+            if part.get("type").and_then(Value::as_str) != Some("input_text") {
+                return None;
+            }
+            let text = part.get("text")?.as_str()?;
+            Some((ToolOutputText::Part(index), text))
+        });
+    whole.into_iter().chain(parts)
+}
+
+fn duplicate_text_candidates(
+    value: &Value,
+    mode: SmartContextDuplicateTextMode,
+) -> (
+    Vec<SmartContextDuplicateTextCandidate<'_>>,
+    Vec<ToolOutputText>,
+) {
+    crate::json_boundary::validate_app_json_value(value)
+        .expect("Smart Context input JSON exceeds its bounds");
+    let mut candidates = Vec::new();
+    let mut locations = Vec::new();
+    let Some(input) = value.get("input").and_then(Value::as_array) else {
+        return (candidates, locations);
     };
-    let hashes = hashes.iter().map(String::as_str).collect::<Vec<_>>();
-    let source_raw = std::str::from_utf8(&source.raw).expect("Serde JSON remains UTF-8");
-    let candidate = candidate.as_ref().map(|tree| SmartContextInlineDocument {
-        nodes: &tree.nodes,
-        raw: std::str::from_utf8(&tree.raw).expect("Serde JSON remains UTF-8"),
-        hashes: &[],
-    });
-    prodex_mojo_core::json::smart_context_inline_plan(
-        SmartContextInlineDocument {
-            nodes: &source.nodes,
-            raw: source_raw,
-            hashes: &hashes,
-        },
-        candidate,
-        operation,
-    )
-    .expect("compiled Mojo inline-reference projection returned invalid output")
+    for (input_index, item) in input.iter().enumerate() {
+        if !matches!(
+            item.get("type").and_then(Value::as_str),
+            Some("function_call_output" | "custom_tool_call_output")
+        ) {
+            continue;
+        }
+        let Some(output) = item.get("output") else {
+            continue;
+        };
+        let role = item.get("role").and_then(Value::as_str).unwrap_or_default();
+        for (location, text) in tool_output_texts(output) {
+            let digest = if mode == SmartContextDuplicateTextMode::Rewrite
+                && text.len() >= SMART_CONTEXT_DUPLICATE_TEXT_MIN_BYTES
+            {
+                runtime_proxy_crate::smart_context_hash_text(text)
+            } else {
+                String::new()
+            };
+            candidates.push(SmartContextDuplicateTextCandidate {
+                digest,
+                text,
+                role,
+                input_index,
+            });
+            if mode == SmartContextDuplicateTextMode::Rewrite {
+                locations.push(location);
+            }
+        }
+    }
+    (candidates, locations)
 }
 
 pub(super) fn runtime_smart_context_dedupe_input_text_within_request(
-    value: &mut serde_json::Value,
+    value: &mut Value,
     stats: &mut RuntimeSmartContextTransformStats,
 ) {
-    let plan =
-        runtime_smart_context_inline_request(value, None, SmartContextInlineOperation::Rewrite);
-    if let Some(body) = plan.body {
-        *value = serde_json::from_slice(&body).expect("Mojo inline rewrite emits valid JSON");
-        stats.duplicate_texts += plan.replacements;
+    let mode = SmartContextDuplicateTextMode::Rewrite;
+    let (candidates, locations) = duplicate_text_candidates(value, mode);
+    let plan = smart_context_duplicate_text_plan(&candidates, mode)
+        .expect("Smart Context duplicate rewrite plan failed");
+    let replacements = candidates
+        .into_iter()
+        .zip(locations)
+        .zip(plan.replacement_sources)
+        .filter_map(|((candidate, location), source)| {
+            let source = source?;
+            let digest = &candidate.digest;
+            let bytes = candidate.text.len();
+            let marker =
+                format!("{INLINE_REFERENCE_PREFIX}{source}] digest={digest} bytes={bytes}]");
+            Some((candidate.input_index, location, marker))
+        })
+        .collect::<Vec<_>>();
+    let replacement_count = replacements.len();
+    for (input_index, location, marker) in replacements {
+        let output = &mut value["input"][input_index]["output"];
+        let target = match location {
+            ToolOutputText::Output => output,
+            ToolOutputText::Part(index) => &mut output[index]["text"],
+        };
+        *target = Value::String(marker);
     }
+    stats.duplicate_texts += replacement_count;
 }
 
-pub(super) fn runtime_smart_context_has_duplicate_input_text(value: &serde_json::Value) -> bool {
-    let plan =
-        runtime_smart_context_inline_request(value, None, SmartContextInlineOperation::Probe);
-    plan.candidate_limit_exceeded || plan.replacements > 0
+pub(super) fn runtime_smart_context_has_duplicate_input_text(value: &Value) -> bool {
+    let mode = SmartContextDuplicateTextMode::Probe;
+    let (candidates, _) = duplicate_text_candidates(value, mode);
+    let plan = smart_context_duplicate_text_plan(&candidates, mode)
+        .expect("Smart Context duplicate probe failed");
+    plan.candidate_limit_exceeded || plan.replacement_sources.iter().any(Option::is_some)
 }
 
 pub(super) const SMART_CONTEXT_INLINE_REFERENCE_PROTOCOL: &str = "Prodex context reference protocol v1: a `prodex-context-ref` value is byte-for-byte identical to the referenced `original-input[N]` value in this request. Resolve it only from that earlier input item and verify its SHA-256 `sc2:` digest and byte length. No external retrieval is available.";
@@ -95,21 +141,111 @@ pub(super) fn runtime_smart_context_append_inline_reference_protocol(
 }
 
 pub(super) fn runtime_smart_context_expand_inline_references(
-    original: &serde_json::Value,
-    candidate: &serde_json::Value,
-) -> Option<serde_json::Value> {
-    let plan = runtime_smart_context_inline_request(
-        original,
-        Some(candidate),
-        SmartContextInlineOperation::Expand,
-    );
-    if !plan.valid {
-        return None;
+    original: &Value,
+    candidate: &Value,
+) -> Option<Value> {
+    crate::json_boundary::validate_app_json_value(original)
+        .expect("Smart Context source JSON exceeds its bounds");
+    crate::json_boundary::validate_app_json_value(candidate)
+        .expect("Smart Context candidate JSON exceeds its bounds");
+    let inputs = original.get("input")?.as_array()?;
+    let sources = inputs
+        .iter()
+        .map(|value| {
+            let mut texts = Vec::new();
+            collect_inline_sources(value, &mut texts);
+            texts
+        })
+        .collect::<Vec<_>>();
+    let mut expanded = candidate.clone();
+    expand_inline_references(&mut expanded, &sources)?;
+    Some(expanded)
+}
+
+struct InlineSource<'a> {
+    text: &'a str,
+    digest: String,
+}
+
+fn collect_inline_sources<'a>(value: &'a Value, texts: &mut Vec<InlineSource<'a>>) {
+    match value {
+        Value::String(text) => texts.push(InlineSource {
+            text,
+            digest: runtime_proxy_crate::smart_context_hash_text(text),
+        }),
+        Value::Array(items) => items
+            .iter()
+            .for_each(|item| collect_inline_sources(item, texts)),
+        Value::Object(fields) => fields
+            .values()
+            .for_each(|item| collect_inline_sources(item, texts)),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
-    let body = plan
-        .body
-        .expect("valid Mojo inline expansion must emit a JSON body");
-    Some(serde_json::from_slice(&body).expect("Mojo inline expansion emits valid JSON"))
+}
+
+fn expand_inline_references(value: &mut Value, sources: &[Vec<InlineSource<'_>>]) -> Option<()> {
+    match value {
+        Value::String(text) if text.starts_with("[prodex-context-ref ") => {
+            let reference = InlineReference::parse(text)?;
+            let legacy = reference.digest.starts_with("sc:");
+            let source = sources.get(reference.input_index)?.iter().find(|source| {
+                source.text.len() == reference.bytes
+                    && if legacy {
+                        runtime_proxy_crate::smart_context_hash_matches_text(
+                            reference.digest,
+                            source.text,
+                        )
+                    } else {
+                        source.digest == reference.digest
+                    }
+            })?;
+            text.clear();
+            text.try_reserve_exact(source.text.len())
+                .expect("inline reference output exceeds capacity");
+            text.push_str(source.text);
+            Some(())
+        }
+        Value::Array(items) => items
+            .iter_mut()
+            .try_for_each(|item| expand_inline_references(item, sources)),
+        Value::Object(fields) => fields
+            .values_mut()
+            .try_for_each(|item| expand_inline_references(item, sources)),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Some(()),
+    }
+}
+
+struct InlineReference<'a> {
+    input_index: usize,
+    digest: &'a str,
+    bytes: usize,
+}
+
+impl<'a> InlineReference<'a> {
+    fn parse(text: &'a str) -> Option<Self> {
+        let body = text
+            .strip_prefix(INLINE_REFERENCE_PREFIX)?
+            .strip_suffix(']')?;
+        let (input_index, body) = body.split_once("] digest=")?;
+        let (digest, bytes) = body.split_once(" bytes=")?;
+        let (digits, width) = if let Some(hex) = digest.strip_prefix("sc2:") {
+            (hex, 64)
+        } else {
+            (digest.strip_prefix("sc:")?, 16)
+        };
+        if digits.len() != width
+            || !digits
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return None;
+        }
+        Some(Self {
+            input_index: input_index.parse().ok()?,
+            digest,
+            bytes: bytes.parse().ok()?,
+        })
+    }
 }
 
 pub(super) fn runtime_smart_context_inline_reference_round_trip_is_exact(
@@ -220,7 +356,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compiled_inline_projection_preserves_nested_escaped_text_roles_and_round_trip() {
+    fn inline_projection_preserves_nested_escaped_text_roles_and_round_trip() {
         let text = "\0line \"quoted\" 🧭\n".repeat(96);
         let original = serde_json::json!({"input": [
             {"role": "system", "content": text},
@@ -262,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_inline_probe_limit_does_not_invent_rewrite_candidates() {
+    fn inline_probe_limit_does_not_invent_rewrite_candidates() {
         let mut value = serde_json::json!({"input": (0..257).map(|index| {
             serde_json::json!({"type":"function_call_output", "call_id":format!("call_{index}"), "output": format!("{index}: {}", "unique tool data ".repeat(80))})
         }).collect::<Vec<_>>()});
@@ -324,5 +460,36 @@ mod tests {
             &original,
             &mut tampered,
         ));
+    }
+
+    #[test]
+    fn inline_expansion_retains_legacy_digests_and_rejects_changed_references() {
+        let original = serde_json::json!({"input": [{"nested": ["hello"]}, "other"]});
+        let legacy = "sc:a430d84680aabd0b";
+        let marker = format!("{INLINE_REFERENCE_PREFIX}+00] digest={legacy} bytes=+005]");
+        let candidate = serde_json::json!({"text": [marker]});
+        assert_eq!(
+            runtime_smart_context_expand_inline_references(&original, &candidate),
+            Some(serde_json::json!({"text": ["hello"]})),
+        );
+        for marker in [
+            format!("[prodex-context-ref v=2 source=original-input[0] digest={legacy} bytes=5]"),
+            format!("{INLINE_REFERENCE_PREFIX}1] digest={legacy} bytes=5]"),
+            format!("{INLINE_REFERENCE_PREFIX}-1] digest={legacy} bytes=5]"),
+            format!("{INLINE_REFERENCE_PREFIX}0] digest={legacy} bytes=18446744073709551616]"),
+            format!("{INLINE_REFERENCE_PREFIX}0] digest={legacy} bytes=6]"),
+            format!("{INLINE_REFERENCE_PREFIX}0] digest=psc:{legacy} bytes=5]"),
+            format!("{INLINE_REFERENCE_PREFIX}0] digest=sc:a430d84680aabd0c bytes=5]"),
+            format!("{INLINE_REFERENCE_PREFIX}0] digest=sc:A430D84680AABD0B bytes=5]"),
+        ] {
+            assert!(
+                runtime_smart_context_expand_inline_references(
+                    &original,
+                    &serde_json::json!([marker]),
+                )
+                .is_none(),
+                "{marker}",
+            );
+        }
     }
 }
