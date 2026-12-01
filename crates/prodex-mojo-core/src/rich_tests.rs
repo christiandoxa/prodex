@@ -135,8 +135,19 @@ fn rich_catalog_merge_deduplicates_aliases_against_canonical_ids() {
         aliases: &["sol"],
     }];
     assert_eq!(
-        merge_catalog_ids(&models, &["sol", "gpt-5.6-sol", "new-model"]).unwrap(),
-        [2]
+        merge_catalog_ids(
+            &models,
+            &[
+                "sol",
+                "gpt-5.6-sol",
+                "new-model",
+                " NEW-MODEL\u{2003}",
+                "  ",
+                "another"
+            ],
+        )
+        .unwrap(),
+        [2, 5]
     );
 }
 

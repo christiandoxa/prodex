@@ -136,7 +136,7 @@ pub fn merge_provider_model_catalog_json<'a>(
     serialization::merge_provider_model_catalog_json(provider, additional_models)
 }
 
-fn merge_catalog_ids_with_mojo(provider: ProviderId, additional: &[&str]) -> Vec<usize> {
+fn merge_provider_catalog_ids(provider: ProviderId, additional: &[&str]) -> Vec<usize> {
     let entries = provider_catalog_entries_for(provider);
     let aliases = entries
         .iter()
@@ -151,7 +151,7 @@ fn merge_catalog_ids_with_mojo(provider: ProviderId, additional: &[&str]) -> Vec
         })
         .collect::<Vec<_>>();
     prodex_mojo_core::rich::merge_catalog_ids(&catalog, additional)
-        .expect("Mojo catalog merge returned an invalid structured result")
+        .expect("invalid catalog identities")
 }
 
 /// Builds the offline model picker from the canonical catalog plus local configuration.

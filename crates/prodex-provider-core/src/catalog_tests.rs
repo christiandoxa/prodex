@@ -111,7 +111,7 @@ fn merge_skips_catalog_aliases_and_case_insensitive_duplicates() {
     let additional_refs = additional.iter().map(String::as_str).collect::<Vec<_>>();
 
     assert_eq!(
-        merge_catalog_ids_with_mojo(ProviderId::OpenAi, &additional_refs),
+        merge_provider_catalog_ids(ProviderId::OpenAi, &additional_refs),
         [1, 4, 8]
     );
 }

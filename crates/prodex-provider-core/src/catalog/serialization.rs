@@ -98,7 +98,7 @@ pub fn merge_provider_model_catalog_json<'a>(
         .iter()
         .map(|(_, id)| id.as_str())
         .collect::<Vec<_>>();
-    let accepted = super::merge_catalog_ids_with_mojo(provider, &additional_ids);
+    let accepted = super::merge_provider_catalog_ids(provider, &additional_ids);
     for index in accepted {
         if models.len() >= PROVIDER_MODEL_CATALOG_HARD_LIMIT {
             return Err(ProviderModelCatalogLimitError { provider });

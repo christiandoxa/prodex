@@ -567,28 +567,26 @@ pub fn gemini_invalid_stream_retry_delay_ms(retry_index: usize) -> Result<u64, M
 pub fn rich_self_test() -> bool {
     let fallback = model_fallback_chain("copilot", " codex ")
         .is_ok_and(|value| value == ["gpt-6-astra", "gpt-6.1-sol", "gpt-5.3-codex"]);
-    let catalog_ids = ["alpha", "beta"];
-    let catalog_aliases = [["a"], ["b"]];
-    let catalog = catalog_ids
-        .iter()
-        .zip(&catalog_aliases)
-        .map(|(id, aliases)| CatalogModel {
-            id,
-            aliases: aliases.as_slice(),
-        })
-        .collect::<Vec<_>>();
-    let catalog = resolve_catalog_model(&catalog, " A ").is_ok_and(|value| value == Some(0))
-        && plan_catalog_choices(&catalog, &["gamma"], Some("b")).is_ok_and(|value| {
-            value
-                == [
-                    CatalogChoice::ProviderDefault,
-                    CatalogChoice::Catalog(0),
-                    CatalogChoice::Catalog(1),
-                    CatalogChoice::Configured(0),
-                    CatalogChoice::Custom,
-                ]
-        })
-        && merge_catalog_ids(&catalog, &["B", "gamma", "gamma"]).is_ok_and(|value| value == [1]);
+    let catalog = [
+        CatalogModel {
+            id: "alpha",
+            aliases: &["a"],
+        },
+        CatalogModel {
+            id: "beta",
+            aliases: &["b"],
+        },
+    ];
+    let catalog = plan_catalog_choices(&catalog, &["gamma"], Some("b")).is_ok_and(|value| {
+        value
+            == [
+                CatalogChoice::ProviderDefault,
+                CatalogChoice::Catalog(0),
+                CatalogChoice::Catalog(1),
+                CatalogChoice::Configured(0),
+                CatalogChoice::Custom,
+            ]
+    });
     let reasoning_models = [CatalogReasoningModel {
         id: "gpt-5.6-luna",
         aliases: &["luna"],

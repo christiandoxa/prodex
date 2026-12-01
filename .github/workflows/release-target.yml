@@ -592,7 +592,7 @@ jobs:
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_log_level_classify_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_catalog_reasoning_v2'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_catalog_choices_v1'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_catalog_merge_v1'
+            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_catalog_defaults_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_token_usage_summary_batch'
             if "${symbol_tool[@]}" -u "${archive}" | grep -F 'KGEN_CompilerRT_'; then
               echo "rich Mojo core unexpectedly requires the Mojo compiler runtime" >&2

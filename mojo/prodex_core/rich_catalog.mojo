@@ -21,7 +21,6 @@ comptime CATALOG_MAX_MODELS: Int64 = 1_024
 comptime CATALOG_MAX_INPUT_MODELS: Int64 = 65_536
 comptime CATALOG_MAX_IDENTIFIER_BYTES: Int64 = 4_096
 comptime CATALOG_MAX_QUERY_BYTES: Int64 = 65_536
-comptime CATALOG_MAX_MERGE_QUERY_BYTES: Int64 = 9_223_372_036_854_775_807
 comptime CATALOG_MAX_CHOICES: Int64 = 1_024
 comptime RICH_STATUS_OK: Int64 = 0
 comptime RICH_STATUS_INVALID: Int64 = 1
@@ -699,48 +698,6 @@ def prodex_mojo_rich_catalog_choices_v1(
     ):
         return RICH_STATUS_CAPACITY
     return RICH_STATUS_OK
-
-
-def catalog_merge_seen(
-    query: ProdexRichStringView,
-    resolved: Int64,
-    model_ids: Pointer[mut=False, ProdexRichStringView, _],
-    model_count: Int64,
-    aliases: Pointer[mut=False, ProdexRichStringView, _],
-    alias_models: Pointer[mut=False, Int64, _],
-    alias_count: Int64,
-    additional: Pointer[mut=False, ProdexRichStringView, _],
-    accepted: Pointer[mut=False, Int64, _],
-    accepted_count: Int64,
-) -> Bool:
-    var query_view = query.copy()
-    var query_bounds = rich_trim_bounds(query_view)
-    var query_start = query_bounds[0]
-    var query_end = query_bounds[1]
-    if resolved >= 0:
-        query_start = 0
-        query_end = Int64(model_ids[unsafe_offset=resolved].len)
-        query_view = model_ids[unsafe_offset=resolved].copy()
-    for model_index in range(model_count):
-        if catalog_view_equal_range(
-            query_view, query_start, query_end, model_ids[unsafe_offset=model_index], 0, Int64(model_ids[unsafe_offset=model_index].len)
-        ):
-            return True
-    for position in range(accepted_count):
-        var prior = additional[unsafe_offset=accepted[unsafe_offset=position]].copy()
-        var prior_bounds = rich_trim_bounds(prior)
-        var prior_resolved = catalog_find(
-            model_ids, model_count, aliases, alias_models, alias_count, prior
-        )
-        if prior_resolved >= 0:
-            prior = model_ids[unsafe_offset=prior_resolved].copy()
-            prior_bounds[0] = 0
-            prior_bounds[1] = Int64(prior.len)
-        if catalog_view_equal_range(
-            query_view, query_start, query_end, prior, prior_bounds[0], prior_bounds[1]
-        ):
-            return True
-    return False
 
 
 def catalog_plan_model_allowed(model: ProdexRichCatalogPlanModel) -> Bool:
@@ -1829,96 +1786,3 @@ def prodex_mojo_rich_catalog_defaults_v1(
     result_ptr[].output_written = written
     result_ptr[].required_output = written
     return RICH_STATUS_OK
-
-
-@fieldwise_init
-struct CatalogMergeResult(Copyable):
-    var status: Int64
-    var count: Int64
-
-
-# Callers validate views and counts before entering this shared typed kernel.
-def catalog_merge_additional(
-    model_ids: Pointer[mut=False, ProdexRichStringView, _], model_count: Int64,
-    aliases: Pointer[mut=False, ProdexRichStringView, _],
-    alias_models: Pointer[mut=False, Int64, _], alias_count: Int64,
-    additional: Pointer[mut=False, ProdexRichStringView, _], additional_count: Int64,
-    accepted: Pointer[mut=True, Int64, _], output_capacity: Int64,
-) -> CatalogMergeResult:
-    var written: Int64 = 0
-    for additional_index in range(additional_count):
-        var query = additional[unsafe_offset=additional_index].copy()
-        var bounds = rich_trim_bounds(query)
-        if bounds[1] <= bounds[0]:
-            continue
-        var resolved = catalog_find(model_ids, model_count, aliases, alias_models, alias_count, query)
-        if not catalog_merge_seen(
-            query,
-            resolved,
-            model_ids,
-            model_count,
-            aliases,
-            alias_models,
-            alias_count,
-            additional,
-            accepted,
-            written,
-        ):
-            if written >= output_capacity:
-                return CatalogMergeResult(RICH_STATUS_CAPACITY, written)
-            accepted[unsafe_offset=written] = additional_index
-            written += 1
-    return CatalogMergeResult(RICH_STATUS_OK, written)
-
-
-@export("prodex_mojo_rich_catalog_merge_v1")
-def prodex_mojo_rich_catalog_merge_v1(
-    abi_version: Int64,
-    model_ids_address: UInt,
-    model_count: Int64,
-    aliases_address: UInt,
-    alias_models_address: UInt,
-    alias_count: Int64,
-    additional_address: UInt,
-    additional_count: Int64,
-    accepted_indices_address: UInt,
-    output_capacity: Int64,
-    output_count_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != PRODEX_RICH_ABI_VERSION:
-        return RICH_STATUS_ABI
-    if additional_count < 0 or additional_count > CATALOG_MAX_INPUT_MODELS or output_capacity < 0 or output_count_address == 0 or not catalog_prepare(
-        model_ids_address, model_count, aliases_address, alias_models_address, alias_count
-    ):
-        return RICH_STATUS_INVALID
-    if additional_count > 0 and (additional_address == 0 or accepted_indices_address == 0):
-        return RICH_STATUS_INVALID
-    var model_ids = Pointer[mut=False, ProdexRichStringView, ImmUntrackedOrigin](
-        unsafe_from_address=Int(model_ids_address)
-    )
-    var aliases = Pointer[mut=False, ProdexRichStringView, ImmUntrackedOrigin](
-        unsafe_from_address=Int(aliases_address)
-    )
-    var alias_models = Pointer[mut=False, Int64, ImmUntrackedOrigin](
-        unsafe_from_address=Int(alias_models_address)
-    )
-    var additional = Pointer[mut=False, ProdexRichStringView, ImmUntrackedOrigin](
-        unsafe_from_address=Int(additional_address)
-    )
-    if not catalog_valid_views(model_ids, model_count, aliases, alias_models, alias_count):
-        return RICH_STATUS_UTF8
-    for additional_index in range(additional_count):
-        if not rich_view_valid(additional[unsafe_offset=additional_index], CATALOG_MAX_MERGE_QUERY_BYTES):
-            return RICH_STATUS_UTF8
-    var accepted = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(accepted_indices_address)
-    )
-    var output_count = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_count_address)
-    )
-    var merged = catalog_merge_additional(
-        model_ids, model_count, aliases, alias_models, alias_count,
-        additional, additional_count, accepted, output_capacity,
-    )
-    output_count[] = merged.count
-    return merged.status

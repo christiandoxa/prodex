@@ -222,7 +222,7 @@ fn append_catalog_entries(
         .filter_map(|candidate| candidate.as_ref().map(|(_, id, _)| id.as_str()))
         .collect::<Vec<_>>();
     let accepted =
-        merge_catalog_ids(&existing, &candidate_ids).expect("Mojo sub-agent catalog merge failed");
+        merge_catalog_ids(&existing, &candidate_ids).expect("invalid sub-agent catalog identities");
 
     for index in accepted {
         let (entry, id, set_id) = candidates

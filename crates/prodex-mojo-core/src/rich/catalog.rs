@@ -5,6 +5,8 @@ pub use casefold::{
 };
 
 use super::*;
+use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
 
 #[path = "catalog_planner.rs"]
 mod catalog_planner;
@@ -73,19 +75,6 @@ unsafe extern "C" {
         current_present: i64,
         output_kinds: u64,
         output_indices: u64,
-        output_capacity: i64,
-        output_count: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_catalog_merge_v1(
-        abi_version: i64,
-        model_ids: u64,
-        model_count: i64,
-        aliases: u64,
-        alias_models: u64,
-        alias_count: i64,
-        additional: u64,
-        additional_count: i64,
-        accepted_indices: u64,
         output_capacity: i64,
         output_count: u64,
     ) -> i64;
@@ -244,10 +233,7 @@ pub fn resolve_catalog_model_exact(
     if model.len() > CATALOG_MAX_IDENTIFIER_BYTES {
         return Ok(None);
     }
-    validate_catalog_models(models)?;
-    if models.iter().any(|entry| entry.id.is_empty()) {
-        return Err(status_error(RICH_STATUS_UTF8, 6, 0, 0, 0));
-    }
+    validate_catalog_identities(models)?;
     if model.is_empty() {
         return Ok(None);
     }
@@ -323,49 +309,53 @@ pub fn plan_catalog_choices(
         .collect()
 }
 
+fn validate_catalog_identities(models: &[CatalogModel<'_>]) -> Result<(), MojoError> {
+    validate_catalog_models(models)?;
+    if models.iter().any(|entry| entry.id.is_empty()) {
+        return Err(status_error(RICH_STATUS_UTF8, 6, 0, 0, 0));
+    }
+    Ok(())
+}
+
+#[derive(Eq)]
+struct AsciiModelId<'a>(&'a str);
+
+impl PartialEq for AsciiModelId<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.eq_ignore_ascii_case(other.0)
+    }
+}
+
+impl Hash for AsciiModelId<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.len().hash(state);
+        for byte in self.0.bytes() {
+            state.write_u8(byte.to_ascii_lowercase());
+        }
+    }
+}
+
 pub fn merge_catalog_ids(
     models: &[CatalogModel<'_>],
     additional_ids: &[&str],
 ) -> Result<Vec<usize>, MojoError> {
-    ensure_rich_abi()?;
     if additional_ids.len() > CATALOG_MAX_INPUT_MODELS {
         return Err(MojoError::InvalidInput);
     }
-    let views = views(models)?;
-    let additional = additional_ids
+    validate_catalog_identities(models)?;
+    let mut seen = models
         .iter()
-        .map(|model| view(model))
-        .collect::<Vec<_>>();
-    let mut accepted = vec![-1_i64; additional.len().max(1)];
-    let mut output_count = 0_i64;
-    status(unsafe {
-        prodex_mojo_rich_catalog_merge_v1(
-            RICH_ABI_VERSION,
-            address(&views.model_ids),
-            i64::try_from(views.model_ids.len()).map_err(|_| MojoError::InvalidInput)?,
-            address(&views.aliases),
-            address(&views.alias_models),
-            i64::try_from(views.aliases.len()).map_err(|_| MojoError::InvalidInput)?,
-            address(&additional),
-            i64::try_from(additional.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(accepted.as_mut_ptr()),
-            i64::try_from(additional.len()).map_err(|_| MojoError::InvalidInput)?,
-            count_address(&mut output_count),
-        )
-    })?;
-    let output_count = usize::try_from(output_count).map_err(|_| MojoError::InvalidOutput)?;
-    if output_count > additional_ids.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    accepted[..output_count]
+        .flat_map(|model| std::iter::once(model.id).chain(model.aliases.iter().copied()))
+        .map(AsciiModelId)
+        .collect::<HashSet<_>>();
+    Ok(additional_ids
         .iter()
-        .map(|index| {
-            usize::try_from(*index)
-                .ok()
-                .filter(|index| *index < additional_ids.len())
-                .ok_or(MojoError::InvalidOutput)
+        .enumerate()
+        .filter_map(|(index, id)| {
+            let id = id.trim();
+            (!id.is_empty() && seen.insert(AsciiModelId(id))).then_some(index)
         })
-        .collect()
+        .collect())
 }
 
 pub fn resolve_catalog_reasoning(
