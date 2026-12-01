@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn compiled_static_prompt_projection_preserves_nested_priority_and_unicode_exactly() {
+fn static_prompt_projection_preserves_nested_priority_and_unicode_exactly() {
     let value = serde_json::json!({
         "developer": " dev\0\"🧭 ", " developer": "ignored sibling",
         "instructions": " \u{2003} ", "system": 3,
@@ -35,7 +35,7 @@ fn compiled_static_prompt_projection_preserves_nested_priority_and_unicode_exact
 }
 
 #[test]
-fn compiled_static_prompt_projection_keeps_lexical_input_ids_and_legacy_consensus() {
+fn static_prompt_projection_keeps_lexical_input_ids_and_legacy_consensus() {
     let value = serde_json::json!({"input": (0..12).map(|index| {
         serde_json::json!({"role":"system", "content":format!("rules {index}")})
     }).collect::<Vec<_>>()});

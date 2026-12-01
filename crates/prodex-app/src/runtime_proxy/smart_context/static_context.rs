@@ -83,26 +83,97 @@ fn runtime_smart_context_static_request_projection(
     Vec<runtime_proxy_crate::SmartContextStaticContextItem>,
     Option<String>,
 ) {
-    #[derive(serde::Deserialize)]
-    struct Projection {
-        items: Vec<(String, String)>,
-        legacy_hash: Option<String>,
+    use prodex_mojo_core::json::smart_context_static_prompt_role;
+    use runtime_proxy_crate::SmartContextStaticContextItem;
+    use serde_json::Value;
+
+    crate::json_boundary::validate_app_json_value(value)
+        .expect("static-prompt request exceeds JSON bounds");
+    let mut items = Vec::new();
+    let mut legacy_hash = None::<String>;
+    let mut append = |id, parts: &[&str]| {
+        let marker = match parts {
+            [text] => legacy_static_hash(text),
+            _ => None,
+        };
+        if items.is_empty() {
+            legacy_hash = marker.map(str::to_owned);
+        } else if legacy_hash.as_deref() != marker {
+            legacy_hash = None;
+        }
+        items.push(SmartContextStaticContextItem {
+            id,
+            text: parts.join("\n"),
+        });
+    };
+    for key in ["instructions", "system", "developer"] {
+        if let Some(text) = value
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|text| !text.trim().is_empty())
+        {
+            append(key.to_string(), &[text]);
+        }
     }
-    let tree = crate::json_boundary::app_json_tree(value)
-        .expect("bounded static-prompt request must fit its JSON ABI");
-    let raw = std::str::from_utf8(&tree.raw).expect("Serde static-prompt JSON remains UTF-8");
-    let output = prodex_mojo_core::json::smart_context_static_request(&tree.nodes, raw)
-        .expect("compiled Mojo static-prompt projection returned invalid output");
-    let projection: Projection = serde_json::from_slice(&output)
-        .expect("Mojo static-prompt projection matches its caller schema");
-    (
-        projection
-            .items
-            .into_iter()
-            .map(|(id, text)| runtime_proxy_crate::SmartContextStaticContextItem { id, text })
-            .collect(),
-        projection.legacy_hash,
-    )
+    if let Some(input) = value.get("input").and_then(Value::as_array) {
+        for (index, item) in input.iter().enumerate() {
+            let Some(role) = item.get("role").and_then(Value::as_str) else {
+                continue;
+            };
+            if !smart_context_static_prompt_role(role)
+                .expect("static prompt role exceeds JSON bounds")
+            {
+                continue;
+            }
+            let content = item.get("content");
+            let direct = content
+                .and_then(Value::as_str)
+                .or_else(|| item.get("input_text").and_then(Value::as_str));
+            let mut parts = Vec::new();
+            if let Some(text) = direct {
+                if !text.trim().is_empty() {
+                    parts.push(text);
+                }
+            } else if let Some(content) = content {
+                collect_static_text_parts(content, &mut parts);
+            }
+            if !parts.is_empty() {
+                append(format!("input[{index}].{role}"), &parts);
+            }
+        }
+    }
+    items.sort_by(|left, right| left.id.cmp(&right.id));
+    (items, legacy_hash)
+}
+
+fn legacy_static_hash(text: &str) -> Option<&str> {
+    let text = text.trim();
+    text.strip_prefix("psc static ")
+        .or_else(|| text.strip_prefix("prodex static context unchanged "))
+        .filter(|hash| {
+            (hash.starts_with("scpc2:") || hash.starts_with("scpc:"))
+                && !hash.chars().any(char::is_whitespace)
+        })
+}
+
+fn collect_static_text_parts<'a>(value: &'a serde_json::Value, parts: &mut Vec<&'a str>) {
+    use serde_json::Value;
+    match value {
+        Value::String(text) if !text.trim().is_empty() => parts.push(text),
+        Value::Array(items) => {
+            for item in items {
+                collect_static_text_parts(item, parts);
+            }
+        }
+        Value::Object(fields) => {
+            for key in ["text", "input_text", "content"] {
+                if let Some(value) = fields.get(key) {
+                    collect_static_text_parts(value, parts);
+                }
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+    }
 }
 
 pub(super) fn runtime_smart_context_static_context_items(

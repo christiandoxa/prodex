@@ -36,7 +36,7 @@ mod gemini_quota;
 mod smart_context_static_request;
 #[cfg(feature = "mojo-runtime")]
 pub use self::smart_context_static_request::{
-    smart_context_static_prompt_key, smart_context_static_prompt_role, smart_context_static_request,
+    smart_context_static_prompt_key, smart_context_static_prompt_role,
 };
 pub use gemini_quota::{
     GeminiQuotaBodyPlan, GeminiQuotaHttpErrorKind, GeminiRetryCandidate, GeminiRetryCandidateKind,
