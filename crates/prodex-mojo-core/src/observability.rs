@@ -146,16 +146,18 @@ pub fn operational_event_plan(
     })
 }
 
+const MAX_LOG_DISPLAY_BYTES: usize = 67_108_864;
+const OPERATIONAL_SOURCE_LABELS: &[&str] = &[
+    "", "request", "mcp", "agent", "route", "quota", "retry", "backoff", "health", "error",
+    "model", "upstream", "stream", "response", "terminal", "tool", "load", "smart", "compact",
+    "event",
+];
+
 pub fn operational_event_source_label(source: i64) -> Result<Option<&'static str>, MojoError> {
-    const LABELS: &[&str] = &[
-        "", "request", "mcp", "agent", "route", "quota", "retry", "backoff", "health", "error",
-        "model", "upstream", "stream", "response", "terminal", "tool", "load", "smart", "compact",
-        "event",
-    ];
     if source == OPERATIONAL_EVENT_SOURCE_NONE {
         return Ok(None);
     }
-    fixed_label(source, LABELS).map(Some)
+    fixed_label(source, OPERATIONAL_SOURCE_LABELS).map(Some)
 }
 
 fn fixed_label(value: i64, values: &[&'static str]) -> Result<&'static str, MojoError> {

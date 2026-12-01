@@ -261,7 +261,7 @@ fn operational_event_summary(
         )
         .collect();
     prodex_mojo_core::observability::render_operational_details(&human_event_name(event), &details)
-        .expect("Mojo operational detail rendering failed")
+        .expect("invalid operational log detail text")
 }
 
 fn safe_endpoint(url: &str) -> String {
@@ -344,7 +344,7 @@ pub(crate) fn print_transcript_event(event: &TranscriptEvent) -> Result<()> {
 
 pub(crate) fn log_event_label(source: &str) -> String {
     prodex_mojo_core::observability::render_log_event_label(source)
-        .expect("Mojo log event-label renderer failed")
+        .expect("invalid log label length")
 }
 
 pub(crate) fn print_upstream_payload_event(event: &UpstreamPayloadEvent) -> Result<()> {

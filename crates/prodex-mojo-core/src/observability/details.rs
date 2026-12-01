@@ -1,8 +1,7 @@
-use super::{OBSERVABILITY_LABEL_ABI_VERSION, OperationalDetailFormat, stream::TextView};
-use crate::{MojoError, text_output::render_measured_text};
+use super::{MAX_LOG_DISPLAY_BYTES, OperationalDetailFormat};
+use crate::MojoError;
 
-/// One compiled metadata descriptor and its host-acquired display text.
-/// `prepared` must already be redacted (plain/percent) or URL-parsed (endpoint).
+/// One ordered detail with text already redacted or endpoint-parsed by the caller.
 pub struct OperationalDetailText<'a> {
     pub label: &'a str,
     pub format: OperationalDetailFormat,
@@ -10,31 +9,6 @@ pub struct OperationalDetailText<'a> {
     pub prepared: &'a str,
 }
 
-#[repr(C)]
-struct DetailView {
-    label: TextView,
-    original: TextView,
-    prepared: TextView,
-    format: i64,
-}
-
-const _: () = assert!(std::mem::size_of::<DetailView>() == 56);
-
-unsafe extern "C" {
-    fn prodex_mojo_operational_log_details_v1(
-        abi_version: i64,
-        title_address: u64,
-        title_length: i64,
-        fields_address: u64,
-        field_count: i64,
-        measuring: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-}
-
-/// Render ordered details through the required compiled inclusion/format policy.
 pub fn render_operational_details(
     title: &str,
     details: &[OperationalDetailText<'_>],
@@ -42,33 +16,58 @@ pub fn render_operational_details(
     if details.len() > 64 {
         return Err(MojoError::InvalidInput);
     }
-    let fields: Vec<_> = details
+    let remaining = MAX_LOG_DISPLAY_BYTES
+        .checked_sub(title.len())
+        .ok_or(MojoError::InvalidInput)?;
+    details
         .iter()
-        .map(|field| DetailView {
-            label: field.label.into(),
-            original: field.original.into(),
-            prepared: field.prepared.into(),
-            format: match field.format {
-                OperationalDetailFormat::Plain => 0,
-                OperationalDetailFormat::Percent => 1,
-                OperationalDetailFormat::Endpoint => 2,
-            },
+        .try_fold(remaining, |remaining, detail| {
+            remaining
+                .checked_sub(detail.label.len())?
+                .checked_sub(detail.original.len())?
+                .checked_sub(detail.prepared.len())
         })
-        .collect();
-    let title_length = i64::try_from(title.len()).map_err(|_| MojoError::InvalidInput)?;
-    render_measured_text(|measuring, output, capacity, written| unsafe {
-        prodex_mojo_operational_log_details_v1(
-            OBSERVABILITY_LABEL_ABI_VERSION,
-            title.as_ptr() as u64,
-            title_length,
-            fields.as_ptr() as u64,
-            fields.len() as i64,
-            measuring,
-            output,
-            capacity,
-            written,
-        )
-    })
+        .ok_or(MojoError::InvalidInput)?;
+
+    let mut output = String::new();
+    output
+        .try_reserve(title.len())
+        .map_err(|_| MojoError::Capacity)?;
+    output.push_str(title);
+    let mut separator = "  ";
+    for detail in details {
+        if detail.original.is_empty() || detail.original.chars().any(char::is_control) {
+            continue;
+        }
+        if detail.format == OperationalDetailFormat::Plain && matches!(detail.prepared, "" | "-") {
+            continue;
+        }
+
+        let percent = detail.format == OperationalDetailFormat::Percent;
+        let limit = if percent { 32 } else { 192 };
+        let split = detail
+            .prepared
+            .char_indices()
+            .nth(limit)
+            .map(|(index, _)| index);
+        let text = &detail.prepared[..split.unwrap_or(detail.prepared.len())];
+        let suffix = if split.is_some() { "…" } else { "" };
+        let percent = if percent { "%" } else { "" };
+        let added =
+            separator.len() + detail.label.len() + 1 + text.len() + suffix.len() + percent.len();
+        if output.len() + added > MAX_LOG_DISPLAY_BYTES {
+            return Err(MojoError::InvalidInput);
+        }
+        output.try_reserve(added).map_err(|_| MojoError::Capacity)?;
+        output.push_str(separator);
+        output.push_str(detail.label);
+        output.push('=');
+        output.push_str(text);
+        output.push_str(suffix);
+        output.push_str(percent);
+        separator = " · ";
+    }
+    Ok(output)
 }
 
 #[cfg(test)]

@@ -1,11 +1,8 @@
 from std.memory import Pointer
-from rich_types import ProdexRichStringView, rich_view_ptr
-from parsed_json import pj_literal
 
 comptime OBSERVABILITY_LABEL_ABI_VERSION: Int64 = 1
 comptime OBSERVABILITY_STATUS_OK: Int64 = 0
 comptime OBSERVABILITY_STATUS_INVALID: Int64 = 1
-comptime OBSERVABILITY_STATUS_CAPACITY: Int64 = 2
 comptime OBSERVABILITY_STATUS_ABI: Int64 = 4
 
 comptime OPERATIONAL_EVENT_SOURCE_NONE: Int64 = 0
@@ -443,48 +440,3 @@ def prodex_mojo_operational_event_plan_v1(
     source[] = plan[0]
     interesting[] = plan[1]
     return OBSERVABILITY_STATUS_OK
-
-def operational_source_label_view(source: Int64) -> ProdexRichStringView:
-    var label = StringSlice("")
-    if source == OPERATIONAL_EVENT_SOURCE_REQUEST:
-        label = StringSlice("request")
-    elif source == OPERATIONAL_EVENT_SOURCE_MCP:
-        label = StringSlice("mcp")
-    elif source == OPERATIONAL_EVENT_SOURCE_AGENT:
-        label = StringSlice("agent")
-    elif source == OPERATIONAL_EVENT_SOURCE_ROUTE:
-        label = StringSlice("route")
-    elif source == OPERATIONAL_EVENT_SOURCE_QUOTA:
-        label = StringSlice("quota")
-    elif source == OPERATIONAL_EVENT_SOURCE_RETRY:
-        label = StringSlice("retry")
-    elif source == OPERATIONAL_EVENT_SOURCE_BACKOFF:
-        label = StringSlice("backoff")
-    elif source == OPERATIONAL_EVENT_SOURCE_HEALTH:
-        label = StringSlice("health")
-    elif source == OPERATIONAL_EVENT_SOURCE_ERROR:
-        label = StringSlice("error")
-    elif source == OPERATIONAL_EVENT_SOURCE_MODEL:
-        label = StringSlice("model")
-    elif source == OPERATIONAL_EVENT_SOURCE_UPSTREAM:
-        label = StringSlice("upstream")
-    elif source == OPERATIONAL_EVENT_SOURCE_STREAM:
-        label = StringSlice("stream")
-    elif source == OPERATIONAL_EVENT_SOURCE_RESPONSE:
-        label = StringSlice("response")
-    elif source == OPERATIONAL_EVENT_SOURCE_TERMINAL:
-        label = StringSlice("terminal")
-    elif source == OPERATIONAL_EVENT_SOURCE_TOOL:
-        label = StringSlice("tool")
-    elif source == OPERATIONAL_EVENT_SOURCE_LOAD:
-        label = StringSlice("load")
-    elif source == OPERATIONAL_EVENT_SOURCE_SMART:
-        label = StringSlice("smart")
-    elif source == OPERATIONAL_EVENT_SOURCE_COMPACT:
-        label = StringSlice("compact")
-    elif source == OPERATIONAL_EVENT_SOURCE_EVENT:
-        label = StringSlice("event")
-    else:
-        return pj_literal(StringSlice(""))
-
-    return pj_literal(label)

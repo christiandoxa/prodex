@@ -1,32 +1,41 @@
-use super::OBSERVABILITY_LABEL_ABI_VERSION;
-use crate::{MojoError, text_output::render_measured_text};
+use super::{MAX_LOG_DISPLAY_BYTES, OPERATIONAL_SOURCE_LABELS};
+use crate::MojoError;
 
-unsafe extern "C" {
-    fn prodex_mojo_log_event_label_v1(
-        abi_version: i64,
-        source_address: u64,
-        source_length: i64,
-        measuring: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-}
-
-/// Render a human log source label through the compiled catalog and alias policy.
 pub fn render_log_event_label(source: &str) -> Result<String, MojoError> {
-    let length = i64::try_from(source.len()).map_err(|_| MojoError::InvalidInput)?;
-    render_measured_text(|measuring, output, capacity, written| unsafe {
-        prodex_mojo_log_event_label_v1(
-            OBSERVABILITY_LABEL_ABI_VERSION,
-            source.as_ptr() as u64,
-            length,
-            measuring,
-            output,
-            capacity,
-            written,
-        )
-    })
+    if source.len() > MAX_LOG_DISPLAY_BYTES {
+        return Err(MojoError::InvalidInput);
+    }
+    let label = match source {
+        "ws" => "WEBSOCKET",
+        "turn-context" => "MODEL",
+        "session-context" => "SESSION",
+        "prompt-engineering" => "PROMPT",
+        "tool-output" => "TOOL RESULT",
+        source if source.starts_with("tool-call:") => "TOOL CALL",
+        source
+            if matches!(
+                source,
+                "tokens" | "hook" | "user" | "assistant" | "reasoning"
+            ) || OPERATIONAL_SOURCE_LABELS[1..].contains(&source) =>
+        {
+            return Ok(source.to_ascii_uppercase());
+        }
+        source => {
+            let prefix = "stream ";
+            let length = prefix.len() + source.len();
+            if length > MAX_LOG_DISPLAY_BYTES {
+                return Err(MojoError::InvalidInput);
+            }
+            let mut label = String::new();
+            label
+                .try_reserve_exact(length)
+                .map_err(|_| MojoError::Capacity)?;
+            label.push_str(prefix);
+            label.push_str(source);
+            return Ok(label);
+        }
+    };
+    Ok(label.to_owned())
 }
 
 #[cfg(test)]
