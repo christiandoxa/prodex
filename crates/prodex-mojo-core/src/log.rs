@@ -10,7 +10,7 @@ use pointers::{mutable_pointer_address, pointer_address};
 mod latest_timestamp;
 pub use latest_timestamp::log_timestamp_should_replace;
 mod structured_message;
-pub use structured_message::{render_structured_log_message, structured_log_message_field_policy};
+pub use structured_message::structured_log_message_field_policy;
 mod tui;
 mod upstream_binary_path;
 mod upstream_payload_bounds;

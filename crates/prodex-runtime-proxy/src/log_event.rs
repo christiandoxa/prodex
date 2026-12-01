@@ -53,28 +53,47 @@ impl<'a> RuntimeProxyLogEvent<'a> {
     }
 
     pub fn render_message(&self) -> String {
-        let event = runtime_proxy_redact_log_text(&self.event);
-        let fields = self
-            .fields
-            .iter()
-            .filter_map(|field| {
-                let key = runtime_proxy_sanitize_log_fragment(field.key());
-                let policy =
-                    prodex_mojo_core::log::structured_log_message_field_policy(&key, field.value())
-                        .expect("Mojo structured-log message field policy returned invalid output");
-                if policy.skip {
-                    return None;
-                }
-                let value = runtime_proxy_format_log_field_value_with_policy(
-                    field.key(),
-                    field.value(),
-                    policy,
-                );
-                Some((key, value))
-            })
-            .collect::<Vec<_>>();
-        prodex_mojo_core::log::render_structured_log_message(&event, &fields)
-            .expect("Mojo structured-log message renderer returned invalid output")
+        const MAX_FIELDS: usize = 65_536;
+        const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+
+        let mut message = runtime_proxy_redact_log_text(&self.event);
+        assert!(
+            message.len() <= MAX_MESSAGE_BYTES,
+            "structured log message exceeds byte bounds"
+        );
+        let mut field_count = 0;
+        for field in &self.fields {
+            let key = runtime_proxy_sanitize_log_fragment(field.key());
+            let policy =
+                prodex_mojo_core::log::structured_log_message_field_policy(&key, field.value())
+                    .expect("Mojo structured-log message field policy returned invalid output");
+            if policy.skip {
+                continue;
+            }
+            let value = runtime_proxy_format_log_field_value_with_policy(
+                field.key(),
+                field.value(),
+                policy,
+            );
+            field_count += 1;
+            let separator = !message.is_empty();
+            let field_bytes = key
+                .len()
+                .saturating_add(value.len())
+                .saturating_add(1 + usize::from(separator));
+            assert!(
+                field_count <= MAX_FIELDS
+                    && message.len().saturating_add(field_bytes) <= MAX_MESSAGE_BYTES,
+                "structured log message exceeds field or byte bounds"
+            );
+            if separator {
+                message.push(' ');
+            }
+            message.push_str(&key);
+            message.push('=');
+            message.push_str(&value);
+        }
+        message
     }
 }
 
@@ -261,6 +280,34 @@ fn runtime_proxy_parse_log_field_value(raw_value: &str) -> String {
 #[cfg(test)]
 mod log_parser_tests {
     use super::*;
+
+    #[test]
+    fn renders_selected_fields_in_input_order_with_exact_spacing() {
+        let fields = [
+            runtime_proxy_log_field("clé", "one two"),
+            runtime_proxy_log_field("", "omitted"),
+            runtime_proxy_log_field("bad key", "omitted"),
+            runtime_proxy_log_field("clé", "two"),
+            runtime_proxy_log_field("empty", ""),
+        ];
+        assert_eq!(
+            runtime_proxy_structured_log_message("", fields.clone()),
+            "clé=\"one two\" clé=two empty=\"\""
+        );
+        assert_eq!(
+            runtime_proxy_structured_log_message("évent ", fields),
+            "évent  clé=\"one two\" clé=two empty=\"\""
+        );
+        assert_eq!(runtime_proxy_structured_log_message("", []), "");
+        assert_eq!(runtime_proxy_structured_log_message(" ", []), " ");
+    }
+
+    #[test]
+    #[should_panic(expected = "structured log message exceeds field or byte bounds")]
+    fn structured_message_rejects_more_than_65536_selected_fields() {
+        let fields = std::iter::repeat_n(runtime_proxy_log_field("field", "value"), 65_537);
+        runtime_proxy_structured_log_message("", fields);
+    }
 
     #[test]
     fn preserves_event_and_quoted_fields() {

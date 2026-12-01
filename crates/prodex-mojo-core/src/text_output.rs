@@ -1,6 +1,6 @@
 use crate::MojoError;
 
-/// Allocate native text at its measured size without the legacy text ABI's 64 MiB cap.
+/// Allocate native text at its measured size.
 pub(crate) fn render_measured_string(
     mut invoke: impl FnMut(Option<&mut [u8]>) -> Result<usize, MojoError>,
 ) -> Result<String, MojoError> {
@@ -11,31 +11,6 @@ pub(crate) fn render_measured_string(
         .map_err(|_| MojoError::Capacity)?;
     output.resize(required, 0);
     if invoke(Some(&mut output))? != required {
-        return Err(MojoError::InvalidOutput);
-    }
-    String::from_utf8(output).map_err(|_| MojoError::InvalidOutput)
-}
-
-/// Shared caller-owned allocation and status validation for measured text ABIs.
-#[cfg(any(feature = "mojo-rich", test))]
-pub(crate) fn render_measured_text(
-    mut invoke: impl FnMut(i64, u64, i64, u64) -> i64,
-) -> Result<String, MojoError> {
-    let mut measured = -1_i64;
-    crate::abi_status(invoke(1, 0, 0, &mut measured as *mut i64 as u64))?;
-    let capacity = usize::try_from(measured).map_err(|_| MojoError::InvalidOutput)?;
-    if capacity > 67_108_864 {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut output = vec![0_u8; capacity];
-    let mut written = -1_i64;
-    crate::abi_status(invoke(
-        0,
-        output.as_mut_ptr() as u64,
-        capacity as i64,
-        &mut written as *mut i64 as u64,
-    ))?;
-    if written != measured {
         return Err(MojoError::InvalidOutput);
     }
     String::from_utf8(output).map_err(|_| MojoError::InvalidOutput)
@@ -62,39 +37,6 @@ mod tests {
             render_measured_string(|output| match output {
                 None => Ok(1),
                 Some(_) => Ok(0),
-            }),
-            Err(MojoError::InvalidOutput)
-        );
-    }
-
-    #[test]
-    fn measured_text_rejects_bad_lengths_status_and_utf8_without_recomputation() {
-        for (status, expected) in [
-            (1, MojoError::InvalidInput),
-            (2, MojoError::Capacity),
-            (3, MojoError::InvalidOutput),
-            (4, MojoError::AbiMismatch),
-        ] {
-            assert_eq!(render_measured_text(|_, _, _, _| status), Err(expected));
-        }
-        assert_eq!(
-            render_measured_text(|_, _, _, _| 0),
-            Err(MojoError::InvalidOutput)
-        );
-        assert_eq!(
-            render_measured_text(|phase, _, _, written| unsafe {
-                *(written as *mut i64) = if phase == 1 { 1 } else { 0 };
-                0
-            }),
-            Err(MojoError::InvalidOutput)
-        );
-        assert_eq!(
-            render_measured_text(|phase, output, _, written| unsafe {
-                *(written as *mut i64) = 1;
-                if phase == 0 {
-                    *(output as *mut u8) = 0xff;
-                }
-                0
             }),
             Err(MojoError::InvalidOutput)
         );
