@@ -189,7 +189,7 @@ jobs:
           llvm-nm -g "${archive}" | grep -F 'prodex_runtime_thread_index_protocol_v1'
           llvm-nm -g "${archive}" | grep -F 'prodex_mojo_abi_version'
           llvm-nm -g "${archive}" | grep -F 'prodex_redaction_json_content_plan_v1'
-          llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_catalog_reasoning_v2'
+          llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
           if llvm-nm -u "${archive}" | grep -F 'KGEN_CompilerRT_'; then
             echo "Linux Mojo archive unexpectedly needs the Mojo compiler runtime" >&2
             exit 1
@@ -295,7 +295,7 @@ jobs:
           llvm-nm -g "${archive}" | grep -F 'prodex_runtime_thread_index_protocol_v1'
           llvm-nm -g "${archive}" | grep -F 'prodex_mojo_abi_version'
           llvm-nm -g "${archive}" | grep -F 'prodex_redaction_json_content_plan_v1'
-          llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_catalog_reasoning_v2'
+          llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
           if [[ "${target}" == *-pc-windows-msvc ]]; then
             duplicate_weak="$(llvm-nm --format=posix "${archive}" \
               | awk '$2 == "W" && $1 ~ /^static_string_/ { print $1 }' \
@@ -2164,7 +2164,7 @@ jobs:
           nm -g "${mojo_archive}" | grep -F 'prodex_redaction_secret_like_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_model_fallback_v2'
           nm -g "${mojo_archive}" | grep -F 'prodex_redaction_text_snippet_v1'
-          nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_catalog_reasoning_v2'
+          nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_token_usage_summary_batch'
           if nm -u "${mojo_archive}" | grep -F 'KGEN_CompilerRT_'; then
             echo "rich Mojo core unexpectedly requires the Mojo compiler runtime" >&2

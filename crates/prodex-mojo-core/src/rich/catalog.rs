@@ -4,7 +4,7 @@ pub use casefold::{
     ascii_casefold_find, ascii_casefold_starts_with,
 };
 
-use super::*;
+use super::{MojoError, RICH_STATUS_UTF8, issue, status_error};
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
@@ -19,9 +19,9 @@ const CATALOG_MAX_MODELS: usize = 1_024;
 const CATALOG_MAX_INPUT_MODELS: usize = 65_536;
 const CATALOG_MAX_IDENTIFIER_BYTES: usize = 4_096;
 const CATALOG_MAX_QUERY_BYTES: usize = 65_536;
-const CATALOG_DEFAULT_REASONING_EFFORT_COUNT: usize = 8;
-// Mojo's canonical omitted-metadata labels require this much output storage.
-const CATALOG_DEFAULT_REASONING_EFFORT_BYTES: usize = 37;
+const CATALOG_DEFAULT_REASONING_EFFORTS: &[&str] = &[
+    "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
+];
 
 #[derive(Debug, Clone, Copy)]
 pub struct CatalogModel<'a> {
@@ -33,11 +33,19 @@ pub struct CatalogModel<'a> {
 pub struct CatalogReasoningModel<'a> {
     pub id: &'a str,
     pub aliases: &'a [&'a str],
-    /// `None` means the catalog omitted effort metadata and Mojo must apply
-    /// the provider-wide default effort set. `Some(&[])` remains explicitly
-    /// empty and must not be expanded.
+    /// Omitted metadata uses the provider-wide effort set. An explicitly
+    /// empty slice offers no reasoning efforts.
     pub efforts: Option<&'a [&'a str]>,
     pub default_effort: Option<&'a str>,
+}
+
+impl<'a> CatalogReasoningModel<'a> {
+    fn identity(&self) -> CatalogModel<'a> {
+        CatalogModel {
+            id: self.id,
+            aliases: self.aliases,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,48 +65,9 @@ pub enum CatalogChoice {
     Custom,
 }
 
-unsafe extern "C" {
-    fn prodex_mojo_rich_catalog_reasoning_v2(
-        abi_version: i64,
-        model_ids: u64,
-        model_count: i64,
-        aliases: u64,
-        alias_models: u64,
-        alias_count: i64,
-        efforts: u64,
-        effort_models: u64,
-        effort_presence: u64,
-        effort_count: i64,
-        defaults: u64,
-        requested_model: u64,
-        requested_present: i64,
-        fallback_model: u64,
-        fallback_present: i64,
-        requested_effort: u64,
-        effort_present: i64,
-        output_efforts: u64,
-        effort_capacity: i64,
-        output: u64,
-        output_capacity: i64,
-        result: u64,
-    ) -> i64;
-}
-
-struct CatalogViews {
-    model_ids: Vec<RichStringView>,
-    aliases: Vec<RichStringView>,
-    alias_models: Vec<i64>,
-}
-
-type ReasoningViews = (
-    CatalogViews,
-    Vec<RichStringView>,
-    Vec<i64>,
-    Vec<i64>,
-    Vec<RichStringView>,
-);
-
-fn validate_catalog_models(models: &[CatalogModel<'_>]) -> Result<usize, MojoError> {
+fn validate_catalog_models<'a>(
+    models: impl ExactSizeIterator<Item = CatalogModel<'a>>,
+) -> Result<(), MojoError> {
     if models.len() > CATALOG_MAX_MODELS {
         return Err(MojoError::InvalidInput);
     }
@@ -115,73 +84,7 @@ fn validate_catalog_models(models: &[CatalogModel<'_>]) -> Result<usize, MojoErr
             return Err(MojoError::InvalidInput);
         }
     }
-    Ok(alias_count)
-}
-
-fn views(models: &[CatalogModel<'_>]) -> Result<CatalogViews, MojoError> {
-    let alias_count = validate_catalog_models(models)?;
-    let mut model_ids = Vec::with_capacity(models.len());
-    let mut aliases = Vec::with_capacity(alias_count);
-    let mut alias_models = Vec::with_capacity(alias_count);
-    for (model_index, model) in models.iter().enumerate() {
-        model_ids.push(view(model.id));
-        for alias in model.aliases {
-            aliases.push(view(alias));
-            alias_models.push(model_index as i64);
-        }
-    }
-    Ok(CatalogViews {
-        model_ids,
-        aliases,
-        alias_models,
-    })
-}
-
-fn address<T>(values: &[T]) -> u64 {
-    if values.is_empty() {
-        0
-    } else {
-        mojo_pointer_address(values.as_ptr())
-    }
-}
-
-fn reasoning_views(models: &[CatalogReasoningModel<'_>]) -> Result<ReasoningViews, MojoError> {
-    let catalog = views(
-        &models
-            .iter()
-            .map(|model| CatalogModel {
-                id: model.id,
-                aliases: model.aliases,
-            })
-            .collect::<Vec<_>>(),
-    )?;
-    let effort_count = models
-        .iter()
-        .try_fold(0_usize, |count, model| {
-            count.checked_add(model.efforts.map_or(0, |efforts| efforts.len()))
-        })
-        .ok_or(MojoError::InvalidInput)?;
-    if effort_count > CATALOG_MAX_INPUT_MODELS {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut efforts = Vec::with_capacity(effort_count);
-    let mut effort_models = Vec::with_capacity(effort_count);
-    let effort_presence = models
-        .iter()
-        .map(|model| i64::from(model.efforts.is_some()))
-        .collect::<Vec<_>>();
-    let mut defaults = Vec::with_capacity(models.len());
-    for (model_index, model) in models.iter().enumerate() {
-        defaults.push(model.default_effort.map(view).unwrap_or_default());
-        for effort in model.efforts.unwrap_or(&[]) {
-            if effort.len() > CATALOG_MAX_IDENTIFIER_BYTES {
-                return Err(MojoError::InvalidInput);
-            }
-            efforts.push(view(effort));
-            effort_models.push(i64::try_from(model_index).map_err(|_| MojoError::InvalidInput)?);
-        }
-    }
-    Ok((catalog, efforts, effort_models, effort_presence, defaults))
+    Ok(())
 }
 
 pub fn resolve_catalog_model(
@@ -202,14 +105,17 @@ pub fn resolve_catalog_model_exact(
         return Ok(None);
     }
     validate_catalog_identities(models)?;
-    Ok(find_catalog_model(models, model))
+    Ok(find_catalog_model(models.iter().copied(), model))
 }
 
-fn find_catalog_model(models: &[CatalogModel<'_>], model: &str) -> Option<usize> {
+fn find_catalog_model<'a>(
+    mut models: impl Iterator<Item = CatalogModel<'a>>,
+    model: &str,
+) -> Option<usize> {
     if model.is_empty() {
         return None;
     }
-    models.iter().position(|entry| {
+    models.position(|entry| {
         entry.id.eq_ignore_ascii_case(model)
             || entry
                 .aliases
@@ -223,7 +129,7 @@ fn catalog_choice<'a>(
     query: &'a str,
     otherwise: CatalogChoice,
 ) -> (CatalogChoice, &'a str) {
-    match find_catalog_model(models, query.trim()) {
+    match find_catalog_model(models.iter().copied(), query.trim()) {
         Some(index) => (CatalogChoice::Catalog(index), models[index].id),
         None => (otherwise, query),
     }
@@ -281,7 +187,7 @@ pub fn plan_catalog_choices(
 }
 
 fn validate_catalog_identities(models: &[CatalogModel<'_>]) -> Result<(), MojoError> {
-    validate_catalog_models(models)?;
+    validate_catalog_models(models.iter().copied())?;
     if models.iter().any(|entry| entry.id.is_empty()) {
         return Err(status_error(RICH_STATUS_UTF8, 6, 0, 0, 0));
     }
@@ -335,136 +241,98 @@ pub fn resolve_catalog_reasoning(
     fallback_model: Option<&str>,
     requested_effort: Option<&str>,
 ) -> Result<CatalogReasoningPlan, MojoError> {
-    ensure_rich_abi()?;
-    let (views, efforts, effort_models, effort_presence, defaults) = reasoning_views(models)?;
-    let output_capacity = models
-        .iter()
-        .try_fold(0_usize, |capacity, model| {
-            capacity.checked_add(
-                model
-                    .efforts
-                    .map_or(CATALOG_DEFAULT_REASONING_EFFORT_COUNT, |efforts| {
-                        efforts.len()
-                    }),
-            )
-        })
-        .ok_or(MojoError::InvalidInput)?
-        .max(1);
-    let output_bytes = models
-        .iter()
-        .try_fold(0_usize, |total, model| {
-            let total = total
-                .checked_add(model.default_effort.map_or(0, str::len))?
-                .checked_add(
-                    model
-                        .efforts
-                        .unwrap_or(&[])
-                        .iter()
-                        .try_fold(0_usize, |bytes, effort| bytes.checked_add(effort.len()))?,
-                )?;
-            if model.efforts.is_none() {
-                total.checked_add(CATALOG_DEFAULT_REASONING_EFFORT_BYTES)
-            } else {
-                Some(total)
-            }
-        })
-        .ok_or(MojoError::InvalidInput)?
-        .max(1);
-    let requested_model = requested_model.map(view);
-    let fallback_model = fallback_model.map(view);
-    let requested_effort = requested_effort.map(view);
-    let mut output_efforts = vec![RichSlice::default(); output_capacity];
-    let mut output = vec![0_u8; output_bytes];
-    let mut result = RichCatalogReasoningResult::default();
-    let status = unsafe {
-        prodex_mojo_rich_catalog_reasoning_v2(
-            RICH_ABI_VERSION,
-            address(&views.model_ids),
-            i64::try_from(views.model_ids.len()).map_err(|_| MojoError::InvalidInput)?,
-            address(&views.aliases),
-            address(&views.alias_models),
-            i64::try_from(views.aliases.len()).map_err(|_| MojoError::InvalidInput)?,
-            address(&efforts),
-            address(&effort_models),
-            address(&effort_presence),
-            i64::try_from(efforts.len()).map_err(|_| MojoError::InvalidInput)?,
-            address(&defaults),
-            requested_model
-                .as_ref()
-                .map_or(0, |value| mojo_pointer_address(value as *const _)),
-            i64::from(requested_model.is_some()),
-            fallback_model
-                .as_ref()
-                .map_or(0, |value| mojo_pointer_address(value as *const _)),
-            i64::from(fallback_model.is_some()),
-            requested_effort
-                .as_ref()
-                .map_or(0, |value| mojo_pointer_address(value as *const _)),
-            i64::from(requested_effort.is_some()),
-            mojo_mut_pointer_address(output_efforts.as_mut_ptr()),
-            i64::try_from(output_efforts.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut result),
-        )
-    };
-    if status != 0 {
-        return Err(status_error(status, 6, 0, 0, 0));
-    }
-    if result.issue_kind != 0 {
-        return Err(issue(
-            6,
-            result.issue_kind,
-            0,
-            result.issue_index,
-            result.issue_offset,
-            result.issue_length,
-        ));
-    }
-    if result.abi_version != RICH_ABI_VERSION
-        || result.efforts_written < 0
-        || result.efforts_written as usize > output_efforts.len()
-        || result.output_written < 0
-        || result.output_written as usize > output.len()
-    {
-        return Err(MojoError::InvalidOutput);
-    }
-    let model_index = match result.model_index {
-        -1 => None,
-        index if index >= 0 => Some(
-            usize::try_from(index)
-                .ok()
-                .filter(|index| *index < models.len())
-                .ok_or(MojoError::InvalidOutput)?,
-        ),
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    let output = &output[..result.output_written as usize];
-    let supported_efforts = output_efforts[..result.efforts_written as usize]
-        .iter()
-        .map(|effort| {
-            Ok(std::str::from_utf8(slice(output, *effort)?)
-                .map_err(|_| MojoError::InvalidOutput)?
-                .to_string())
-        })
-        .collect::<Result<Vec<_>, MojoError>>()?;
-    let read_slice = |value: RichSlice| -> Result<Option<String>, MojoError> {
-        if value.offset < 0 {
-            if value.len != 0 {
-                return Err(MojoError::InvalidOutput);
-            }
-            return Ok(None);
+    validate_catalog_models(models.iter().map(CatalogReasoningModel::identity))?;
+    let mut effort_count = 0_usize;
+    for model in models {
+        let efforts = model.efforts.unwrap_or_default();
+        effort_count = effort_count.saturating_add(efforts.len());
+        if effort_count > CATALOG_MAX_INPUT_MODELS
+            || efforts
+                .iter()
+                .any(|effort| effort.len() > CATALOG_MAX_IDENTIFIER_BYTES)
+        {
+            return Err(MojoError::InvalidInput);
         }
-        Ok(Some(
-            std::str::from_utf8(slice(output, value)?)
-                .map_err(|_| MojoError::InvalidOutput)?
-                .to_string(),
-        ))
+    }
+    if models.iter().any(|model| {
+        model.id.is_empty()
+            || model
+                .default_effort
+                .is_some_and(|effort| effort.len() > CATALOG_MAX_QUERY_BYTES)
+    }) || [requested_model, fallback_model, requested_effort]
+        .into_iter()
+        .flatten()
+        .any(|value| value.len() > CATALOG_MAX_QUERY_BYTES)
+    {
+        return Err(status_error(RICH_STATUS_UTF8, 6, 0, 0, 0));
+    }
+
+    let model_index = [requested_model, fallback_model]
+        .into_iter()
+        .flatten()
+        .find_map(|query| {
+            find_catalog_model(
+                models.iter().map(CatalogReasoningModel::identity),
+                query.trim(),
+            )
+        });
+    let Some(index) = model_index else {
+        return Ok(CatalogReasoningPlan {
+            model_index: None,
+            supported_efforts: Vec::new(),
+            selected_effort: None,
+            default_effort: None,
+        });
+    };
+    let model = models[index];
+    let mut seen = HashSet::new();
+    let supported_efforts: Vec<String> = model
+        .efforts
+        .unwrap_or(CATALOG_DEFAULT_REASONING_EFFORTS)
+        .iter()
+        .map(|effort| effort.trim())
+        .filter(|effort| !effort.is_empty() && seen.insert(AsciiModelId(effort)))
+        .map(str::to_owned)
+        .collect();
+    let default_effort = model
+        .default_effort
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            model
+                .efforts
+                .is_none()
+                .then_some(CATALOG_DEFAULT_REASONING_EFFORTS[0])
+        });
+    let selected_effort = match requested_effort {
+        Some(requested) => {
+            let query = requested.trim();
+            Some(
+                supported_efforts
+                    .iter()
+                    .find(|effort| effort.eq_ignore_ascii_case(query))
+                    .cloned()
+                    .ok_or_else(|| unsupported_reasoning_effort(requested, None))?,
+            )
+        }
+        None => default_effort.map(str::to_owned),
     };
     Ok(CatalogReasoningPlan {
         model_index,
         supported_efforts,
-        selected_effort: read_slice(result.selected_effort)?,
-        default_effort: read_slice(result.default_effort)?,
+        selected_effort,
+        default_effort: default_effort.map(str::to_owned),
     })
+}
+
+fn unsupported_reasoning_effort(effort: &str, model_index: Option<usize>) -> MojoError {
+    let after_leading_space = effort.trim_start();
+    issue(
+        6,
+        5,
+        0,
+        model_index.map_or(-1, |index| index as i64),
+        (effort.len() - after_leading_space.len()) as i64,
+        after_leading_space.trim_end().len() as i64,
+    )
 }

@@ -310,7 +310,8 @@ Kiro model-catalog array precedence, aliases, Unicode trimming, and optional
 metadata selection use a versioned Mojo plan. Rust retains Serde tree acquisition,
 checked output mapping, canonical catalog deduplication, and provider-limit checks;
 Mojo errors do not trigger a Rust catalog-policy fallback.
-
+Model and alias lookup, picker ordering, and reasoning-effort selection use typed
+Rust catalog data.
 
 Provider catalog refresh preserves the distinction between account inventories and
 Prodex-generated runtime metadata. OpenAI, Copilot, and Kiro account snapshots

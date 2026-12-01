@@ -1,8 +1,7 @@
-use super::catalog::{
+use super::{
     AsciiModelId, CATALOG_MAX_IDENTIFIER_BYTES, CATALOG_MAX_INPUT_MODELS, CATALOG_MAX_MODELS,
-    CATALOG_MAX_QUERY_BYTES,
+    CATALOG_MAX_QUERY_BYTES, MojoError, unsupported_reasoning_effort,
 };
-use super::{MojoError, issue};
 use std::collections::HashSet;
 
 fn validate_plan_models(models: &[CatalogPlanModel<'_>]) -> Result<(), MojoError> {
@@ -186,17 +185,8 @@ pub fn plan_catalog_configuration(
         available_efforts().find(|effort| effort.eq_ignore_ascii_case(query))
     };
     let selected_effort = if let Some(explicit) = input.explicit_effort {
-        let selected = matching_effort(explicit).ok_or_else(|| {
-            let after_leading_space = explicit.trim_start();
-            issue(
-                6,
-                5,
-                0,
-                effort_model_index.map_or(-1, |index| index as i64),
-                (explicit.len() - after_leading_space.len()) as i64,
-                after_leading_space.trim_end().len() as i64,
-            )
-        })?;
+        let selected = matching_effort(explicit)
+            .ok_or_else(|| unsupported_reasoning_effort(explicit, effort_model_index))?;
         Some(selected)
     } else if input.role == CatalogPlanRole::Main
         && selected_model
@@ -350,7 +340,7 @@ mod tests {
                 explicit_effort: Some("\u{3000}unknown  "),
                 ..input
             }),
-            Err(issue(6, 5, 0, 0, 3, 7))
+            Err(super::super::issue(6, 5, 0, 0, 3, 7))
         );
     }
 }

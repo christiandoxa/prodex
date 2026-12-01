@@ -97,7 +97,7 @@ jobs:
             prodex_runtime_thread_index_protocol_v1 \
             prodex_mojo_abi_version \
             prodex_redaction_json_content_plan_v1 \
-            prodex_mojo_rich_catalog_reasoning_v2; do
+            prodex_mojo_rich_runtime_error_policy_v1; do
             nm -g "${archive}" | grep -F "${symbol}"
           done
           if nm -u "${archive}" | grep -F 'KGEN_CompilerRT_'; then

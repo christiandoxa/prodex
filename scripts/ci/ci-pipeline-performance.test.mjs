@@ -322,7 +322,7 @@ test("nightly full Rust suite reuses trusted main CI Mojo archive with strict fa
   assert.match(archive, /- name: Validate cached or freshly compiled strict Linux Mojo archive\n\s+shell: bash/);
   assert.doesNotMatch(archive, /- name: Validate cached or freshly compiled strict Linux Mojo archive\n\s+if:/);
   assert.match(archive, /prodex_runtime_thread_index_protocol_v1/);
-  assert.match(archive, /prodex_mojo_rich_catalog_reasoning_v2/);
+  assert.match(archive, /prodex_mojo_rich_runtime_error_policy_v1/);
   assert.match(archive, /KGEN_CompilerRT_/);
   assert.match(archive, /name: Upload Linux runtime Mojo archive/);
   assert.match(archive, /path: target\/mojo-runtime\/x86_64-unknown-linux-gnu\/libprodex_mojo_core\.a/);
