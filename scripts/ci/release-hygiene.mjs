@@ -47,24 +47,6 @@ export const RELEASE_HYGIENE_POLICY = Object.freeze([
     selector: "tag",
   },
   {
-    label: "release-hygiene-tests",
-    command: "node",
-    args: ["--test", "scripts/ci/release-hygiene.test.mjs"],
-    fixture: true,
-  },
-  {
-    label: "release-run-tests",
-    command: "node",
-    args: ["--test", "scripts/npm/release-run.test.mjs"],
-    fixture: true,
-  },
-  {
-    label: "changelog-tests",
-    command: "node",
-    args: ["--test", "scripts/npm/changelog.test.mjs"],
-    fixture: true,
-  },
-  {
     label: "release-guard-fixtures",
     command: "node",
     args: ["scripts/ci/release-guard-fixture-tests.mjs"],

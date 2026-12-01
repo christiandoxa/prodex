@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, globSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
+import { releaseHygieneSteps } from "./release-hygiene.mjs";
 import { RUNTIME_TEST_TAGS, RUNTIME_CI_TEST_CASES } from "./runtime-test-manifest.mjs";
 
 const ci = readFileSync(".github/workflows/ci.yml", "utf8");
@@ -92,7 +93,7 @@ test("native macOS CI and both release targets avoid the retiring runner pool", 
 });
 
 
-test("CI static and Node test ownership is disjoint and container fixtures have Cargo", () => {
+test("shared Node tests stay disjoint from CI guard lanes and container fixtures have Cargo", () => {
   const fixtures = globSync("scripts/ci/container-build-context*.mjs");
   assert.equal(fixtures.length, 1, "one maintained container context fixture suite is required");
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -103,7 +104,9 @@ test("CI static and Node test ownership is disjoint and container fixtures have 
 
   const staticRunner = readFileSync("scripts/ci/static-guards-parallel.mjs", "utf8");
   const staticTests = [...staticRunner.matchAll(/\["[^"]+", "--test", "([^"]+)"\]/gu)].map((match) => match[1]);
-  assert.deepEqual(staticTests.filter((file) => nodeFiles.includes(file)), [], "Node tests must have one CI owner");
+  const hygieneScripts = releaseHygieneSteps().flatMap(({ args }) => args);
+  const duplicateTests = [...staticTests, ...hygieneScripts].filter((file) => nodeFiles.includes(file));
+  assert.deepEqual(duplicateTests, [], "Node tests must have one CI owner");
   assert.equal(staticTests.filter((file) => file === fixture).length, 1, "static guards must execute the container fixtures exactly once");
   const processGuard = job(ci, "process-guard");
   assert.match(processGuard, /RUSTC_WRAPPER: sccache/);
