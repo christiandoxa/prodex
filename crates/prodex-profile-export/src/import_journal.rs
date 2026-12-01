@@ -12,6 +12,7 @@ use crate::{
 
 const IMPORT_AUTH_UPDATE_JOURNAL_MAX_BYTES: u64 = 1024 * 1024;
 const PROFILE_LIFECYCLE_JOURNAL_MAX_BYTES: u64 = 1024 * 1024;
+const JOURNAL_NAME_MAX_BYTES: usize = 1024 * 1024;
 
 pub fn validate_import_auth_update_journal_version(version: u32) -> Result<()> {
     if version != IMPORT_AUTH_UPDATE_JOURNAL_VERSION {
@@ -315,42 +316,31 @@ pub fn unique_profile_lifecycle_journal_path(
 }
 
 pub fn validate_profile_lifecycle_operation(operation: &str) -> Result<()> {
-    let valid = prodex_mojo_core::profile_export::journal_lifecycle_operation_valid(operation)
-        .expect("compiled Mojo profile lifecycle operation policy failed");
-    if valid {
-        Ok(())
-    } else {
-        bail!("unknown profile lifecycle operation '{operation}'")
+    validate_journal_name_size(operation, "profile lifecycle operation")?;
+    if !matches!(operation, "import" | "login" | "manage" | "remove") {
+        bail!("unknown profile lifecycle operation '{operation}'");
     }
+    Ok(())
 }
 
 pub fn validate_profile_lifecycle_journal_path(path: impl AsRef<Path>) -> Result<()> {
-    use prodex_mojo_core::profile_export::{
-        ProfileJournalFilenameDecision as Decision, ProfileJournalFilenameKind as Kind,
-        profile_journal_filename_plan,
-    };
     let filename = journal_filename(path.as_ref())?;
-    let decision = profile_journal_filename_plan(filename, Kind::Lifecycle)
-        .expect("compiled Mojo lifecycle journal filename planner failed");
-    match decision {
-        Decision::Valid => Ok(()),
-        Decision::MissingSuffix => {
-            bail!("profile lifecycle journal filename must end with .json")
-        }
-        Decision::MissingToken => {
-            bail!("profile lifecycle journal filename is missing its token")
-        }
-        Decision::InvalidOperation(operation) => {
-            bail!("unknown profile lifecycle operation '{operation}'")
-        }
-        Decision::UnsafeComponent => {
-            bail!("profile lifecycle journal token contains an unsafe filename component")
-        }
-    }
+    let stem = filename
+        .strip_suffix(".json")
+        .context("profile lifecycle journal filename must end with .json")?;
+    let (operation, token) = stem
+        .split_once('-')
+        .context("profile lifecycle journal filename is missing its token")?;
+    validate_profile_lifecycle_operation(operation)?;
+    validate_filename_component(token, "profile lifecycle journal token")
 }
 
 pub fn validate_profile_import_auth_update_journal_path(path: impl AsRef<Path>) -> Result<()> {
-    validate_journal_filename(path.as_ref(), "auth update journal")
+    let filename = journal_filename(path.as_ref())?;
+    let stem = filename
+        .strip_suffix(".json")
+        .context("auth update journal filename must end with .json")?;
+    validate_filename_component(stem, "auth update journal")
 }
 
 pub fn ensure_profile_lifecycle_journal_root(prodex_root: impl AsRef<Path>) -> Result<PathBuf> {
@@ -431,37 +421,31 @@ fn journal_filename(path: &Path) -> Result<&str> {
     {
         bail!("journal path contains a parent traversal component");
     }
-    path.file_name()
+    let filename = path
+        .file_name()
         .and_then(|name| name.to_str())
-        .context("journal path must have a valid filename")
-}
-
-fn validate_journal_filename(path: &Path, label: &str) -> Result<()> {
-    use prodex_mojo_core::profile_export::{
-        ProfileJournalFilenameDecision as Decision, ProfileJournalFilenameKind as Kind,
-        profile_journal_filename_plan,
-    };
-    let filename = journal_filename(path)?;
-    let decision = profile_journal_filename_plan(filename, Kind::AuthUpdate)
-        .expect("compiled Mojo auth-update journal filename planner failed");
-    match decision {
-        Decision::Valid => Ok(()),
-        Decision::MissingSuffix => bail!("{label} filename must end with .json"),
-        Decision::UnsafeComponent => bail!("{label} contains an unsafe filename component"),
-        Decision::MissingToken | Decision::InvalidOperation(_) => {
-            bail!("compiled Mojo auth-update journal returned invalid filename category")
-        }
-    }
+        .context("journal path must have a valid filename")?;
+    validate_journal_name_size(filename, "journal filename")?;
+    Ok(filename)
 }
 
 fn validate_filename_component(value: &str, label: &str) -> Result<()> {
-    let valid = prodex_mojo_core::profile_export::journal_filename_component_valid(value)
-        .expect("compiled Mojo journal component policy failed");
-    if valid {
-        Ok(())
-    } else {
-        bail!("{label} contains an unsafe filename component")
+    validate_journal_name_size(value, label)?;
+    if matches!(value, "" | "." | "..")
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    {
+        bail!("{label} contains an unsafe filename component");
     }
+    Ok(())
+}
+
+fn validate_journal_name_size(value: &str, label: &str) -> Result<()> {
+    if value.len() > JOURNAL_NAME_MAX_BYTES {
+        bail!("{label} exceeds safe filename size limit ({JOURNAL_NAME_MAX_BYTES} bytes)");
+    }
+    Ok(())
 }
 
 fn ensure_journal_root_is_directory(root: &Path) -> Result<()> {

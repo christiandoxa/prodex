@@ -166,6 +166,58 @@ fn profile_lifecycle_journal_boundaries_reject_unknown_values() {
 }
 
 #[test]
+fn journal_path_errors_preserve_suffix_operation_and_component_precedence() {
+    for (name, message) in [
+        (
+            "login-.JSON",
+            "profile lifecycle journal filename must end with .json",
+        ),
+        (
+            "login.json",
+            "profile lifecycle journal filename is missing its token",
+        ),
+        ("é-.json", "unknown profile lifecycle operation 'é'"),
+        (
+            "login-é.json",
+            "profile lifecycle journal token contains an unsafe filename component",
+        ),
+        (
+            "private/../login-token.json",
+            "journal path contains a parent traversal component",
+        ),
+    ] {
+        assert_eq!(
+            validate_profile_lifecycle_journal_path(name)
+                .unwrap_err()
+                .to_string(),
+            message
+        );
+    }
+    assert!(validate_profile_lifecycle_journal_path("manage-token-with-dashes.json").is_ok());
+    assert_eq!(
+        validate_profile_import_auth_update_journal_path(".json")
+            .unwrap_err()
+            .to_string(),
+        "auth update journal contains an unsafe filename component"
+    );
+}
+
+#[test]
+fn oversized_journal_names_fail_before_creating_the_root() {
+    let containing_dir = profile_export_private_temp_dir("large-journal-name");
+    let root = containing_dir.join("untouched");
+    let oversized = "a".repeat(1024 * 1024 + 1);
+    let error = unique_profile_lifecycle_journal_path(&root, "login", &oversized).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("exceeds safe filename size limit")
+    );
+    assert!(!root.exists());
+    std::fs::remove_dir_all(containing_dir).unwrap();
+}
+
+#[test]
 fn auth_update_journal_debug_redacts_temporary_home() {
     let mut journal = ImportedExistingProfileAuthUpdateJournal::new(
         "main".to_string(),
