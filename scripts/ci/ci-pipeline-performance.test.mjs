@@ -45,7 +45,7 @@ test("Mojo parity fans out without dropping production tests", () => {
   assert.deepEqual(names, [
     "quota", "runtime-proxy", "runtime-quota", "provider-spi",
     "provider-core", "runtime-tuning", "runtime-json-only", "runtime-launch",
-    "context", "runtime-policy", "gateway-constraints",
+    "context", "runtime-policy", "provider-bridge-routing",
     "smart-context-rehydrate", "mojo-cli", "mojo-core",
   ]);
   for (const match of labels) {
