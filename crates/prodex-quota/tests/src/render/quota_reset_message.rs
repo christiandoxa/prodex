@@ -19,6 +19,10 @@ fn quota_reset_json_uses_top_level_then_nested_candidate_order() {
             r#"{"resets_at":null,"reset_at":false,"error":{"resets_at":0,"reset_at":4}}"#,
             Some(0),
         ),
+        (
+            r#"{"resets_at":"\t15","reset_at":15.0,"error":{"resets_at":" +003 "}}"#,
+            Some(3),
+        ),
         (r#"{"headers":{"X-Codex-Primary-Reset-At":5}}"#, Some(5)),
     ];
 

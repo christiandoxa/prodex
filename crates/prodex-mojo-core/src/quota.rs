@@ -57,7 +57,6 @@ pub use display::{
     quota_copilot_main_remaining_percent, quota_gemini_bucket_label, quota_gemini_bucket_summary,
     quota_gemini_display, quota_info_pool_remaining, quota_ready_pool_remaining,
 };
-pub mod reset_epoch;
 pub const QUOTA_MAIN_AGGREGATION_MAX_COUNT: usize = 1_024;
 pub const QUOTA_GEMINI_BUCKET_BATCH_MAX_COUNT: usize = 1_024;
 pub const QUOTA_CAPACITY_BATCH_MAX_COUNT: usize = 256;

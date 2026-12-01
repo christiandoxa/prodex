@@ -206,9 +206,44 @@ fn quota_retry_time_candidate(candidate: &str) -> Option<QuotaRetryTimeCandidate
 
 fn quota_reset_at_from_json_message(message: &str) -> Option<i64> {
     let value = serde_json::from_str::<serde_json::Value>(message.trim()).ok()?;
-    let canonical = serde_json::to_string(&value).ok()?;
-    prodex_mojo_core::quota::reset_epoch::quota_reset_json_epoch(&canonical)
-        .expect("Mojo quota reset JSON parser returned an invalid result")
+    let object = value.as_object()?;
+    if serde_json::to_vec(&value).ok()?.len() > 16 * 1024 * 1024 {
+        return None;
+    }
+
+    let object_reset = |object: &serde_json::Map<String, serde_json::Value>| {
+        ["resets_at", "reset_at"]
+            .into_iter()
+            .filter_map(|key| object.get(key))
+            .find_map(quota_reset_number)
+    };
+    if let Some(reset) =
+        object_reset(object).or_else(|| object_reset(object.get("error")?.as_object()?))
+    {
+        return Some(reset);
+    }
+
+    let headers = object.get("headers")?.as_object()?;
+    let header = |name: &str| {
+        let (_, value) = headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))?;
+        quota_reset_number(value)
+    };
+    if header("X-Codex-Primary-Used-Percent").is_some_and(|used| used >= 100) {
+        header("X-Codex-Primary-Reset-At")
+    } else if header("X-Codex-Secondary-Used-Percent").is_some_and(|used| used >= 100) {
+        header("X-Codex-Secondary-Reset-At")
+    } else {
+        header("X-Codex-Primary-Reset-At").or_else(|| header("X-Codex-Secondary-Reset-At"))
+    }
+}
+
+fn quota_reset_number(value: &serde_json::Value) -> Option<i64> {
+    // Canonical JSON escaped tabs and line breaks before the numeric scan.
+    value
+        .as_i64()
+        .or_else(|| value.as_str()?.trim_matches(' ').parse().ok())
 }
 
 pub fn earliest_required_main_reset_epoch(usage: &UsageResponse) -> Option<i64> {
