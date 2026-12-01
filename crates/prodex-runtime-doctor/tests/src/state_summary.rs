@@ -508,6 +508,10 @@ fn runtime_doctor_route_circuit_state_labels_all_states() {
         "half_open"
     );
     assert_eq!(runtime_doctor_route_circuit_state(None, 1_000), "closed");
+    assert_eq!(
+        runtime_doctor_route_circuit_state(Some(i64::MIN), 1_000),
+        "closed"
+    );
 }
 
 #[test]

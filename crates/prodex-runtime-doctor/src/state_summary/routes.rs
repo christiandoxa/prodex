@@ -136,7 +136,7 @@ fn insert_degraded_route<'a>(routes: &mut Vec<DegradedRoute<'a>>, route: Degrade
     }
 }
 
-fn runtime_doctor_effective_score(
+pub(super) fn runtime_doctor_effective_score(
     entry: &RuntimeDoctorHealthScore,
     now: i64,
     decay_seconds: i64,
