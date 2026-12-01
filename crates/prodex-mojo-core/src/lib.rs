@@ -149,8 +149,6 @@ pub mod observability;
 #[cfg(feature = "mojo-runtime")]
 pub mod optional_tools_policy;
 #[cfg(feature = "mojo-runtime")]
-pub mod profile_identity;
-#[cfg(feature = "mojo-runtime")]
 pub mod profile_ui_policy;
 #[cfg(any(feature = "mojo-runtime", feature = "mojo-provider-constraints"))]
 mod provider_boolean_token;

@@ -1,6 +1,5 @@
 use anyhow::{Context, Result, bail};
 use base64::Engine;
-use prodex_mojo_core::profile_identity as mojo_profile_identity;
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::fmt;
@@ -304,31 +303,70 @@ pub fn canonical_profile_identity_key(
     }
 }
 
+/// Normalize a raw slug component. Punctuation-only input has no usable slug.
+pub fn profile_slug(value: &str) -> Option<String> {
+    let mut slug: String = value
+        .chars()
+        .map(|value| match value {
+            '@' => '_',
+            '.' | '_' | '-' => value,
+            value if value.is_ascii_alphanumeric() => value.to_ascii_lowercase(),
+            _ => '-',
+        })
+        .skip_while(|value| !value.is_ascii_alphanumeric())
+        .collect();
+    slug.truncate(slug.trim_end_matches(['.', '_', '-']).len());
+    (!slug.is_empty()).then_some(slug)
+}
+
 pub fn profile_name_from_email(email: &str) -> String {
-    mojo_profile_identity::profile_name_from_email(email)
-        .expect("Mojo profile name normalization returned invalid output")
+    profile_slug(email).unwrap_or_else(|| "profile".to_owned())
 }
 
 pub fn profile_name_looks_email_derived_for_other_email(profile_name: &str, email: &str) -> bool {
-    mojo_profile_identity::profile_name_looks_email_derived_for_other_email(profile_name, email)
-        .expect("Mojo profile name derivation check returned invalid output")
+    if let Some((base, suffix)) = profile_name.rsplit_once('-')
+        && !suffix.is_empty()
+        && suffix.bytes().all(|byte| byte.is_ascii_digit())
+        && looks_email_derived(base)
+    {
+        return base != profile_name_from_email(email);
+    }
+    looks_email_derived(profile_name) && profile_name != profile_name_from_email(email)
+}
+
+fn looks_email_derived(name: &str) -> bool {
+    let Some((local, domain)) = name.rsplit_once('_') else {
+        return false;
+    };
+    !local.is_empty()
+        && domain.contains('.')
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
 }
 
 pub fn validate_profile_name(name: &str) -> Result<()> {
-    use mojo_profile_identity::ProfileNameValidation;
-    match mojo_profile_identity::validate_profile_name(name)
-        .expect("Mojo profile name validation returned invalid output")
-    {
-        ProfileNameValidation::Valid => Ok(()),
-        ProfileNameValidation::Empty => bail!("profile name cannot be empty"),
-        ProfileNameValidation::PathSeparator => {
-            bail!("profile name cannot contain path separators")
-        }
-        ProfileNameValidation::DotPath => bail!("profile name cannot be '.' or '..'"),
-        ProfileNameValidation::InvalidCharacter => {
-            bail!("profile name may only contain letters, numbers, '.', '_' or '-'")
-        }
+    if name.is_empty() {
+        bail!("profile name cannot be empty");
     }
+    if name.contains(['/', '\\']) {
+        bail!("profile name cannot contain path separators");
+    }
+    if matches!(name, "." | "..") {
+        bail!("profile name cannot be '.' or '..'");
+    }
+    if !name
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
+        bail!("profile name may only contain letters, numbers, '.', '_' or '-'");
+    }
+    Ok(())
 }
 
 pub fn validate_add_profile_options(
@@ -395,15 +433,21 @@ pub fn unique_profile_name_from_base(
     fallback_name: &str,
     mut is_available: impl FnMut(&str) -> bool,
 ) -> String {
-    let mut attempt = 0_u64;
+    let base = if base_name.trim().is_empty() {
+        fallback_name
+    } else {
+        base_name
+    };
+    if is_available(base) {
+        return base.to_owned();
+    }
+    let mut suffix = 2_i64;
     loop {
-        let candidate =
-            mojo_profile_identity::profile_name_candidate(base_name, fallback_name, attempt)
-                .expect("Mojo profile-name candidate planner returned invalid output");
+        let candidate = format!("{base}-{suffix}");
         if is_available(&candidate) {
             return candidate;
         }
-        attempt = attempt
+        suffix = suffix
             .checked_add(1)
             .expect("profile name candidate space exhausted");
     }

@@ -373,6 +373,12 @@ fn unique_profile_name_helpers_pick_first_available_candidate() {
         }),
         "copilot-2"
     );
+    assert_eq!(
+        unique_profile_name_from_base("  base  ", "fallback", |candidate| {
+            candidate == "  base  -2"
+        }),
+        "  base  -2"
+    );
 }
 
 #[test]

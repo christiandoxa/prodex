@@ -18,10 +18,10 @@ use crate::{
     managed_profile_home_path, prepare_managed_codex_home, prepare_profile_codex_home,
 };
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::profile_identity::{
-    ProfileNameValidation, profile_name_candidate, profile_name_from_email, validate_profile_name,
+use prodex_profile_identity::{
+    profile_name_from_email, should_activate_profile, unique_profile_name_from_base,
+    validate_profile_name,
 };
-use prodex_profile_identity::should_activate_profile;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::Value;
 
@@ -55,25 +55,18 @@ fn default_kiro_profile_name(
     paths: &AppPaths,
     state: &AppState,
     context: &KiroImportContext,
-) -> Result<String> {
-    let base = match context.email.as_deref().or(context.profile_name.as_deref()) {
-        Some(value) => profile_name_from_email(&format!("kiro-{value}")).map_err(|error| {
-            anyhow::anyhow!("Mojo Kiro profile-name normalization failed: {error:?}")
-        })?,
-        None => "kiro".to_string(),
-    };
-    let mut attempt = 0_u64;
-    loop {
-        let candidate = profile_name_candidate(&base, "kiro", attempt).map_err(|error| {
-            anyhow::anyhow!("Mojo Kiro profile-name candidate failed: {error:?}")
-        })?;
-        if crate::profile_name_is_available(paths, state, &candidate) {
-            return Ok(candidate);
-        }
-        attempt = attempt
-            .checked_add(1)
-            .context("Kiro profile-name candidate space exhausted")?;
-    }
+) -> String {
+    let base = context
+        .email
+        .as_deref()
+        .or(context.profile_name.as_deref())
+        .map_or_else(
+            || "kiro".to_owned(),
+            |value| profile_name_from_email(&format!("kiro-{value}")),
+        );
+    unique_profile_name_from_base(&base, "kiro", |candidate| {
+        crate::profile_name_is_available(paths, state, candidate)
+    })
 }
 
 fn find_kiro_profile_by_identity(
@@ -106,9 +99,7 @@ fn validate_kiro_import_name<'a>(
     else {
         return Ok(None);
     };
-    let valid = validate_profile_name(requested_name)
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro profile-name validation failed: {error:?}"))?;
-    if valid != ProfileNameValidation::Valid {
+    if validate_profile_name(requested_name).is_err() {
         bail!("Kiro profile name is invalid");
     }
     if let Some(existing_name) = existing_name
@@ -367,7 +358,7 @@ pub(crate) fn handle_import_kiro_profile(args: &ImportProfileArgs) -> Result<()>
 
     let profile_name = match requested_name {
         Some(name) => name.to_owned(),
-        None => default_kiro_profile_name(&paths, &state, &context)?,
+        None => default_kiro_profile_name(&paths, &state, &context),
     };
     let activate = should_activate_profile(state.active_profile.is_some(), args.activate);
     let codex_home = managed_profile_home_path(&paths, &profile_name)?;

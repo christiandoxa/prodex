@@ -1,9 +1,11 @@
 pub(super) fn default_api_key_profile_name(openai_base_url: Option<&str>) -> String {
-    let host = openai_base_url
+    openai_base_url
         .and_then(|base_url| reqwest::Url::parse(base_url).ok())
-        .and_then(|url| url.host_str().map(ToOwned::to_owned));
-    prodex_mojo_core::profile_identity::default_api_key_profile_name(host.as_deref())
-        .expect("Mojo default API-key profile-name planner should accept URL hosts")
+        .and_then(|url| {
+            let host = url.host_str()?.trim();
+            prodex_profile_identity::profile_slug(&format!("api_key_{host}"))
+        })
+        .unwrap_or_else(|| "api_key".to_owned())
 }
 
 pub(super) fn unique_profile_name_for_slug(
@@ -15,8 +17,7 @@ pub(super) fn unique_profile_name_for_slug(
 }
 
 pub(super) fn sanitize_profile_slug(value: &str) -> String {
-    prodex_mojo_core::profile_identity::sanitize_profile_slug(value)
-        .expect("Mojo profile slug sanitizer should accept Rust strings")
+    prodex_profile_identity::profile_slug(value).unwrap_or_else(|| "api_key".to_owned())
 }
 
 #[cfg(test)]
@@ -24,7 +25,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn profile_slug_sanitizer_uses_mojo_kernel() {
+    fn profile_slug_sanitizer_preserves_allowed_characters_and_fallback() {
         assert_eq!(
             sanitize_profile_slug("  API_KEY_User@EXAMPLE.com  "),
             "api_key_user_example.com"
@@ -35,7 +36,7 @@ mod tests {
     }
 
     #[test]
-    fn unique_profile_name_for_slug_uses_mojo_candidate_planner() {
+    fn unique_profile_name_for_slug_checks_candidates_in_order() {
         let mut checked = Vec::new();
         let name = unique_profile_name_for_slug(" A/B ", |candidate| {
             checked.push(candidate.to_string());
@@ -47,7 +48,7 @@ mod tests {
     }
 
     #[test]
-    fn default_api_key_profile_name_uses_mojo_for_host_and_fallback() {
+    fn default_api_key_profile_name_uses_sanitized_host_and_fallback() {
         assert_eq!(
             default_api_key_profile_name(Some("https://api.openai.com:8443/v1")),
             "api_key_api.openai.com"
@@ -55,6 +56,10 @@ mod tests {
         assert_eq!(
             default_api_key_profile_name(Some("https://API.OPENAI.COM/v1")),
             "api_key_api.openai.com"
+        );
+        assert_eq!(
+            default_api_key_profile_name(Some("https://[::1]/v1")),
+            "api_key_---1"
         );
         assert_eq!(default_api_key_profile_name(None), "api_key");
         assert_eq!(

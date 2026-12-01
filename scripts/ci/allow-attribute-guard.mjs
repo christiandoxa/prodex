@@ -11,7 +11,7 @@ export const ALLOW_ATTRIBUTE_CAPS = Object.freeze({
   "unused_imports": 0,
   "clippy::large_enum_variant": 9,
   "clippy::result_large_err": 2,
-  "clippy::too_many_arguments": 25,
+  "clippy::too_many_arguments": 23,
   "clippy::type_complexity": 1,
 });
 
@@ -56,7 +56,6 @@ export const ALLOW_ATTRIBUTE_LOCATION_KEYS = Object.freeze([
   // ponytail: keep the Mojo quota snapshot ABI scalar layout explicit; group it only if another non-ABI caller appears.
   "clippy::too_many_arguments|crates/prodex-mojo-core/src/runtime_state_quota.rs|pub fn probe_usage_snapshot_apply_plan(",
   // ponytail: test helper mirrors the raw profile-identity ABI; use a fixture struct only if the ABI changes.
-  "clippy::too_many_arguments|crates/prodex-mojo-core/tests/profile_identity.rs|fn raw_profile_identity_call_with_abi(",
   // ponytail: state merge policy mirrors the fixed Mojo scalar ABI; introduce an input struct only if the policy gains another caller shape.
   "clippy::too_many_arguments|crates/prodex-mojo-core/src/state_policy.rs|pub fn binding_merge_plan(",
   // ponytail: selection policy is one fixed scalar bridge into Mojo; preserve the wire-shaped call until the ABI itself changes.
@@ -66,7 +65,6 @@ export const ALLOW_ATTRIBUTE_LOCATION_KEYS = Object.freeze([
   // ponytail: provider precommit eligibility mirrors the fixed Mojo scalar ABI; group inputs only if a second non-ABI caller appears.
   "clippy::too_many_arguments|crates/prodex-mojo-core/src/provider_constraints.rs|pub fn provider_precommit_should_prefetch(",
   // ponytail: quota report comparison forwards six sort modes and precomputed columns through one fixed Mojo ABI.
-  "clippy::too_many_arguments|crates/prodex-mojo-core/src/quota/report_sort.rs|pub fn quota_report_compare(",
   // ponytail: immutable live-reload inputs stay explicit; add a watcher context when another consumer appears.
   "clippy::type_complexity|crates/prodex-bench-support/src/lib.rs|pub fn run_runtime_proxy_hot_path_case_suite<",
 ]);

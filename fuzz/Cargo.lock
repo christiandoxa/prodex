@@ -803,7 +803,6 @@ version = "0.172.2"
 dependencies = [
  "anyhow",
  "base64",
- "prodex-mojo-core",
  "serde",
  "serde_json",
  "zeroize",
