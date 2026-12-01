@@ -26,7 +26,6 @@ use std::io::Read;
 use std::sync::Arc;
 
 pub(super) struct RuntimeGeminiRewriteContext<'a> {
-    pub(super) prefix: Vec<u8>,
     pub(super) status: u16,
     pub(super) content_type: &'a str,
     pub(super) upstream_headers: reqwest::header::HeaderMap,
@@ -43,7 +42,6 @@ pub(super) fn respond_runtime_gemini_rewrite(
     context: RuntimeGeminiRewriteContext<'_>,
 ) {
     let RuntimeGeminiRewriteContext {
-        prefix,
         status,
         content_type,
         upstream_headers,
@@ -80,11 +78,6 @@ pub(super) fn respond_runtime_gemini_rewrite(
         )];
         append_text_rate_limit_headers(&mut headers, rate_limit_headers);
         headers.push(("x-reasoning-included".to_string(), "true".to_string()));
-        let body: Box<dyn Read + Send> = if prefix.is_empty() {
-            Box::new(response)
-        } else {
-            Box::new(std::io::Cursor::new(prefix).chain(response))
-        };
         let observer = {
             let shared = shared.runtime_shared.clone();
             Arc::new(move |value: &serde_json::Value| {
@@ -102,7 +95,7 @@ pub(super) fn respond_runtime_gemini_rewrite(
             })
         };
         let body: Box<dyn Read + Send> = Box::new(RuntimeGeminiGenerateSseReader::new_with_config(
-            body,
+            response,
             request_id,
             conversation_messages,
             conversations.clone(),

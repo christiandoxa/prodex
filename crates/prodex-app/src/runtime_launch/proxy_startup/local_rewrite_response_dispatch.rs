@@ -22,6 +22,7 @@ use crate::runtime_launch::proxy_startup::provider_bridge::{
     RuntimeProviderBridgeKind, RuntimeProviderRouteKind, runtime_provider_route_kind,
 };
 use runtime_proxy_crate::path_without_query;
+use std::io::{Cursor, Read};
 
 pub(super) fn respond_runtime_local_rewrite_live_response(
     request_id: u64,
@@ -62,6 +63,10 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
     let mut response = body
         .expect("live response body should be present before dispatch")
         .into_reader();
+    // Precommit keeps inspected bytes apart from the continuation reader.
+    if !prefix.is_empty() {
+        response = Box::new(Cursor::new(prefix).chain(response));
+    }
     if let Some(binding_acceptance) = copilot_context
         .as_ref()
         .and_then(|context| context.binding_acceptance.as_ref())
@@ -113,7 +118,6 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                     status,
                     content_type: &content_type,
                     upstream_headers: upstream_headers.clone(),
-                    prefix,
                     shared,
                     captured,
                     provider_kind: RuntimeProviderBridgeKind::OpenAiResponses,
@@ -152,7 +156,6 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                         status,
                         content_type: &content_type,
                         upstream_headers: upstream_headers.clone(),
-                        prefix,
                         shared,
                         captured,
                         provider_kind,
@@ -173,7 +176,6 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                         status,
                         content_type: &content_type,
                         upstream_headers: upstream_headers.clone(),
-                        prefix,
                         shared,
                         captured,
                         provider_kind: RuntimeProviderBridgeKind::Gemini,
@@ -187,7 +189,6 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                     request,
                     response,
                     RuntimeGeminiRewriteContext {
-                        prefix,
                         status,
                         content_type: &content_type,
                         upstream_headers: upstream_headers.clone(),

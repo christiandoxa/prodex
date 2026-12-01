@@ -21,14 +21,13 @@ use super::runtime_local_rewrite_invalid_response;
 use crate::{
     RuntimeProxyRequest, RuntimeStreamingResponse, build_runtime_proxy_response_from_parts,
 };
-use std::io::{Cursor, Read};
+use std::io::Read;
 use std::sync::Arc;
 
 pub(super) struct RuntimeChatCompatibleRewriteContext<'a> {
     pub(super) status: u16,
     pub(super) content_type: &'a str,
     pub(super) upstream_headers: reqwest::header::HeaderMap,
-    pub(super) prefix: Vec<u8>,
     pub(super) shared: &'a RuntimeLocalRewriteProxyShared,
     pub(super) captured: &'a RuntimeProxyRequest,
     pub(super) provider_kind: RuntimeProviderBridgeKind,
@@ -46,7 +45,6 @@ pub(super) fn respond_runtime_chat_compatible_rewrite(
         status,
         content_type,
         upstream_headers,
-        prefix,
         shared,
         captured,
         provider_kind,
@@ -86,11 +84,6 @@ pub(super) fn respond_runtime_chat_compatible_rewrite(
                 })
             },
         );
-        let response: Box<dyn Read + Send> = if prefix.is_empty() {
-            Box::new(response)
-        } else {
-            Box::new(Cursor::new(prefix).chain(response))
-        };
         let reader = RuntimeChatCompatibleSseReader::new_with_provider_and_observer(
             response,
             provider_kind,
