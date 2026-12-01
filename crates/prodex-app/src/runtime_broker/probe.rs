@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail};
 use prodex_core::AppPaths;
 use prodex_runtime_broker::{
     RuntimeBrokerHealth, RuntimeBrokerMetrics, RuntimeBrokerObservation, RuntimeBrokerRegistry,
+    runtime_broker_activate_url, runtime_broker_health_url, runtime_broker_metrics_url,
 };
 use reqwest::blocking::Client;
 use reqwest::header::HeaderValue;
@@ -69,26 +70,6 @@ pub(crate) fn runtime_broker_client() -> Result<Client> {
     runtime_broker_client_with_config(&RuntimeConfig::compatibility_current())
 }
 
-pub(crate) fn runtime_broker_health_url(registry: &RuntimeBrokerRegistry) -> String {
-    prodex_runtime_broker::runtime_broker_health_url(registry)
-}
-
-pub(crate) fn runtime_broker_metrics_url(registry: &RuntimeBrokerRegistry) -> String {
-    prodex_runtime_broker::runtime_broker_metrics_url(registry)
-}
-
-pub(crate) fn runtime_broker_metrics_prometheus_url(registry: &RuntimeBrokerRegistry) -> String {
-    prodex_runtime_broker::runtime_broker_metrics_url(registry)
-}
-
-pub(crate) fn runtime_broker_activate_url(registry: &RuntimeBrokerRegistry) -> String {
-    prodex_runtime_broker::runtime_broker_activate_url(registry)
-}
-
-pub(crate) fn runtime_broker_log_snapshot_url(registry: &RuntimeBrokerRegistry) -> String {
-    registry.log_snapshot_url()
-}
-
 pub(crate) fn probe_runtime_broker_log_snapshot(
     client: &Client,
     paths: &AppPaths,
@@ -101,7 +82,7 @@ pub(crate) fn probe_runtime_broker_log_snapshot(
     };
     let url = format!(
         "{}?after={after}&limit={}",
-        runtime_broker_log_snapshot_url(registry),
+        registry.log_snapshot_url(),
         runtime_log::DEFAULT_RUNTIME_LIVE_LOG_MAX_ENTRIES
     );
     let response = match client
@@ -252,13 +233,9 @@ pub(crate) fn collect_runtime_broker_metrics_targets(paths: &AppPaths) -> Vec<St
         if runtime_broker_registry_admission(&registry).is_err() {
             continue;
         }
-        targets.push(runtime_broker_metrics_prometheus_url(&registry));
+        targets.push(runtime_broker_metrics_url(&registry));
     }
     targets
-}
-
-pub(crate) fn format_runtime_broker_metrics_targets(targets: &[String]) -> String {
-    prodex_runtime_broker::format_runtime_broker_metrics_targets(targets)
 }
 
 pub(crate) fn activate_runtime_broker_profile(

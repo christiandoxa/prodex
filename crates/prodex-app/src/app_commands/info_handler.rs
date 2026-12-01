@@ -1,6 +1,7 @@
 use anyhow::Result;
 use chrono::Local;
 use crossterm::terminal;
+use prodex_runtime_broker::format_runtime_broker_metrics_targets;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
@@ -21,11 +22,11 @@ use crate::{
     format_info_process_summary, format_info_prodex_version,
     format_info_provider_capabilities_summary, format_info_provider_summary,
     format_info_quota_data_summary, format_info_runway, format_info_token_usage_summary,
-    format_runtime_broker_metrics_targets, format_runtime_logs_summary,
-    format_runtime_policy_summary, format_runtime_proxy_contract_summary,
-    format_runtime_proxy_preset, format_runtime_tuning_budgets, format_runtime_tuning_transport,
-    format_runtime_tuning_workers, format_secret_backend_summary, print_panel,
-    runtime_policy_summary, try_collect_prodex_processes,
+    format_runtime_logs_summary, format_runtime_policy_summary,
+    format_runtime_proxy_contract_summary, format_runtime_proxy_preset,
+    format_runtime_tuning_budgets, format_runtime_tuning_transport, format_runtime_tuning_workers,
+    format_secret_backend_summary, print_panel, runtime_policy_summary,
+    try_collect_prodex_processes,
 };
 
 pub(crate) fn handle_info(args: InfoArgs) -> Result<()> {
