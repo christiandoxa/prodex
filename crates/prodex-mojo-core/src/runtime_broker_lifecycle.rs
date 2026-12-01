@@ -1,7 +1,5 @@
 use crate::MojoError;
 
-const ABI_VERSION: i64 = 1;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrokerProcessIdentityPlan {
     Absent,
@@ -61,69 +59,7 @@ pub enum BrokerTerminationOutcomePlan {
     DiscardStale,
 }
 
-unsafe extern "C" {
-    fn prodex_runtime_broker_process_identity_plan_v1(
-        abi_version: i64,
-        process_absence_proven: i64,
-        expected_birth_present: i64,
-        birth_present: i64,
-        birth_matches: i64,
-        path_check_enabled: i64,
-        path_present: i64,
-        path_matches: i64,
-        recheck_enabled: i64,
-        recheck_present: i64,
-        recheck_matches: i64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_termination_signal_plan_v1(
-        abi_version: i64,
-        identity_outcome: i64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_lease_lifecycle_plan_v1(
-        abi_version: i64,
-        operation: i64,
-        pid_valid: i64,
-        process_absence_proven: i64,
-        process_alive: i64,
-        active_requests: u64,
-        expired: i64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_registry_process_plan_v1(
-        abi_version: i64,
-        identity_outcome: i64,
-        active_requests: u64,
-        live_leases: u64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_readiness_plan_v1(
-        abi_version: i64,
-        registry_present: i64,
-        instance_matches: i64,
-        health_present: i64,
-        health_matches: i64,
-        elapsed_ms: u64,
-        timeout_ms: u64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_idle_plan_v1(
-        abi_version: i64,
-        startup_grace_elapsed: i64,
-        active_requests: u64,
-        live_leases: u64,
-        idle_elapsed_seconds: i64,
-        idle_grace_seconds: i64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_termination_outcome_plan_v1(
-        abi_version: i64,
-        termination_outcome: i64,
-    ) -> i64;
-}
-
-/// Host-observed process identity facts; Mojo owns the identity decision.
+/// Process observations supplied by the broker host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BrokerProcessIdentityInput {
     pub process_absence_proven: bool,
@@ -141,53 +77,41 @@ pub struct BrokerProcessIdentityInput {
 pub fn process_identity_plan(
     input: BrokerProcessIdentityInput,
 ) -> Result<BrokerProcessIdentityPlan, MojoError> {
-    let BrokerProcessIdentityInput {
-        process_absence_proven,
-        expected_birth_present,
-        birth_present,
-        birth_matches,
-        path_check_enabled,
-        path_present,
-        path_matches,
-        recheck_enabled,
-        recheck_present,
-        recheck_matches,
-    } = input;
-    let output = unsafe {
-        prodex_runtime_broker_process_identity_plan_v1(
-            ABI_VERSION,
-            i64::from(process_absence_proven),
-            i64::from(expected_birth_present),
-            i64::from(birth_present),
-            i64::from(birth_matches),
-            i64::from(path_check_enabled),
-            i64::from(path_present),
-            i64::from(path_matches),
-            i64::from(recheck_enabled),
-            i64::from(recheck_present),
-            i64::from(recheck_matches),
-        )
-    };
-    match output {
-        0 => Ok(BrokerProcessIdentityPlan::Absent),
-        1 => Ok(BrokerProcessIdentityPlan::Proven),
-        2 => Ok(BrokerProcessIdentityPlan::OwnershipChanged),
-        3 => Ok(BrokerProcessIdentityPlan::OwnershipUnproven),
-        _ => Err(MojoError::InvalidOutput),
+    if input.process_absence_proven {
+        return Ok(BrokerProcessIdentityPlan::Absent);
     }
+    let identity_checks = [
+        Some((
+            input.expected_birth_present && input.birth_present,
+            input.birth_matches,
+        )),
+        input
+            .path_check_enabled
+            .then_some((input.path_present, input.path_matches)),
+        input
+            .recheck_enabled
+            .then_some((input.recheck_present, input.recheck_matches)),
+    ];
+    for (present, matches) in identity_checks.into_iter().flatten() {
+        if !present {
+            return Ok(BrokerProcessIdentityPlan::OwnershipUnproven);
+        }
+        if !matches {
+            return Ok(BrokerProcessIdentityPlan::OwnershipChanged);
+        }
+    }
+    Ok(BrokerProcessIdentityPlan::Proven)
 }
 
 pub fn termination_signal_plan(
     identity: BrokerProcessIdentityPlan,
 ) -> Result<BrokerTerminationSignalAction, MojoError> {
-    let output =
-        unsafe { prodex_runtime_broker_termination_signal_plan_v1(ABI_VERSION, identity as i64) };
-    match output {
-        0 => Ok(BrokerTerminationSignalAction::Skip),
-        1 => Ok(BrokerTerminationSignalAction::Signal),
-        2 => Ok(BrokerTerminationSignalAction::Refuse),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(match identity {
+        BrokerProcessIdentityPlan::Absent => BrokerTerminationSignalAction::Skip,
+        BrokerProcessIdentityPlan::Proven => BrokerTerminationSignalAction::Signal,
+        BrokerProcessIdentityPlan::OwnershipChanged
+        | BrokerProcessIdentityPlan::OwnershipUnproven => BrokerTerminationSignalAction::Refuse,
+    })
 }
 
 pub fn lease_lifecycle_plan(
@@ -198,46 +122,42 @@ pub fn lease_lifecycle_plan(
     active_requests: usize,
     expired: bool,
 ) -> Result<BrokerLeaseLifecycleAction, MojoError> {
-    let output = unsafe {
-        prodex_runtime_broker_lease_lifecycle_plan_v1(
-            ABI_VERSION,
-            operation as i64,
-            i64::from(pid_valid),
-            i64::from(process_absence_proven),
-            i64::from(process_alive),
-            u64::try_from(active_requests).map_err(|_| MojoError::InvalidInput)?,
-            i64::from(expired),
-        )
-    };
-    match output {
-        0 => Ok(BrokerLeaseLifecycleAction::Ignore),
-        1 => Ok(BrokerLeaseLifecycleAction::Keep),
-        2 => Ok(BrokerLeaseLifecycleAction::Remove),
-        3 => Ok(BrokerLeaseLifecycleAction::Acquire),
-        4 => Ok(BrokerLeaseLifecycleAction::Renew),
-        _ => Err(MojoError::InvalidOutput),
+    if !pid_valid {
+        return Ok(BrokerLeaseLifecycleAction::Ignore);
     }
+    Ok(match operation {
+        BrokerLeaseLifecycleOperation::Cleanup
+            if active_requests == 0 && (process_absence_proven || expired && !process_alive) =>
+        {
+            BrokerLeaseLifecycleAction::Remove
+        }
+        BrokerLeaseLifecycleOperation::Cleanup => BrokerLeaseLifecycleAction::Keep,
+        BrokerLeaseLifecycleOperation::Acquire if !process_absence_proven => {
+            BrokerLeaseLifecycleAction::Acquire
+        }
+        BrokerLeaseLifecycleOperation::Renew
+            if !process_absence_proven && process_alive && !expired =>
+        {
+            BrokerLeaseLifecycleAction::Renew
+        }
+        BrokerLeaseLifecycleOperation::Acquire | BrokerLeaseLifecycleOperation::Renew => {
+            BrokerLeaseLifecycleAction::Ignore
+        }
+    })
 }
 
 pub fn registry_process_plan(
     identity: BrokerProcessIdentityPlan,
-    active_requests: usize,
-    live_leases: usize,
+    _active_requests: usize,
+    _live_leases: usize,
 ) -> Result<BrokerRegistryProcessAction, MojoError> {
-    let output = unsafe {
-        prodex_runtime_broker_registry_process_plan_v1(
-            ABI_VERSION,
-            identity as i64,
-            u64::try_from(active_requests).map_err(|_| MojoError::InvalidInput)?,
-            u64::try_from(live_leases).map_err(|_| MojoError::InvalidInput)?,
-        )
-    };
-    match output {
-        0 => Ok(BrokerRegistryProcessAction::Keep),
-        1 => Ok(BrokerRegistryProcessAction::Remove),
-        2 => Ok(BrokerRegistryProcessAction::DiscardStale),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(match identity {
+        BrokerProcessIdentityPlan::Absent => BrokerRegistryProcessAction::Remove,
+        BrokerProcessIdentityPlan::OwnershipChanged => BrokerRegistryProcessAction::DiscardStale,
+        BrokerProcessIdentityPlan::Proven | BrokerProcessIdentityPlan::OwnershipUnproven => {
+            BrokerRegistryProcessAction::Keep
+        }
+    })
 }
 
 pub fn readiness_plan(
@@ -248,23 +168,16 @@ pub fn readiness_plan(
     elapsed_ms: u64,
     timeout_ms: u64,
 ) -> Result<BrokerReadinessDecision, MojoError> {
-    let output = unsafe {
-        prodex_runtime_broker_readiness_plan_v1(
-            ABI_VERSION,
-            i64::from(registry_present),
-            i64::from(instance_matches),
-            i64::from(health_present),
-            i64::from(health_matches),
-            elapsed_ms,
-            timeout_ms,
-        )
-    };
-    match output {
-        0 => Ok(BrokerReadinessDecision::Wait),
-        1 => Ok(BrokerReadinessDecision::Ready),
-        2 => Ok(BrokerReadinessDecision::Timeout),
-        _ => Err(MojoError::InvalidOutput),
+    if (instance_matches && !registry_present) || (health_matches && !health_present) {
+        return Err(MojoError::InvalidOutput);
     }
+    Ok(if elapsed_ms >= timeout_ms {
+        BrokerReadinessDecision::Timeout
+    } else if instance_matches && health_matches {
+        BrokerReadinessDecision::Ready
+    } else {
+        BrokerReadinessDecision::Wait
+    })
 }
 
 pub fn idle_plan(
@@ -274,34 +187,27 @@ pub fn idle_plan(
     idle_elapsed_seconds: i64,
     idle_grace_seconds: i64,
 ) -> Result<BrokerIdleDecision, MojoError> {
-    let output = unsafe {
-        prodex_runtime_broker_idle_plan_v1(
-            ABI_VERSION,
-            i64::from(startup_grace_elapsed),
-            u64::try_from(active_requests).map_err(|_| MojoError::InvalidInput)?,
-            u64::try_from(live_leases).map_err(|_| MojoError::InvalidInput)?,
-            idle_elapsed_seconds,
-            idle_grace_seconds,
-        )
-    };
-    match output {
-        0 => Ok(BrokerIdleDecision::Wait),
-        1 => Ok(BrokerIdleDecision::Reset),
-        2 => Ok(BrokerIdleDecision::Shutdown),
-        _ => Err(MojoError::InvalidOutput),
+    if idle_elapsed_seconds < 0 || idle_grace_seconds < 0 {
+        return Err(MojoError::InvalidOutput);
     }
+    Ok(
+        if !startup_grace_elapsed || active_requests > 0 || live_leases > 0 {
+            BrokerIdleDecision::Reset
+        } else if idle_elapsed_seconds < idle_grace_seconds {
+            BrokerIdleDecision::Wait
+        } else {
+            BrokerIdleDecision::Shutdown
+        },
+    )
 }
 
 pub fn termination_outcome_plan(
     termination_outcome: i64,
 ) -> Result<BrokerTerminationOutcomePlan, MojoError> {
-    let output = unsafe {
-        prodex_runtime_broker_termination_outcome_plan_v1(ABI_VERSION, termination_outcome)
-    };
-    match output {
-        1 => Ok(BrokerTerminationOutcomePlan::Cleanup),
-        2 => Ok(BrokerTerminationOutcomePlan::Failure),
-        3 => Ok(BrokerTerminationOutcomePlan::DiscardStale),
+    match termination_outcome {
+        0 | 3 => Ok(BrokerTerminationOutcomePlan::Cleanup),
+        1 | 4 => Ok(BrokerTerminationOutcomePlan::Failure),
+        2 => Ok(BrokerTerminationOutcomePlan::DiscardStale),
         _ => Err(MojoError::InvalidOutput),
     }
 }
