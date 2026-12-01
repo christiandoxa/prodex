@@ -2,6 +2,45 @@ use crate::runtime_proxy_normalize_openai_path;
 use prodex_mojo_core::rich::{runtime_proxy_escape_dot_segments, runtime_proxy_header_skip_kind};
 use std::borrow::Cow;
 
+/// Validate the gateway's origin-form target before routing or capturing the body.
+pub fn request_target_is_valid(target: &str) -> bool {
+    const MAX_TARGET_BYTES: usize = 8 * 1024;
+    if target.len() > MAX_TARGET_BYTES
+        || !target.starts_with('/')
+        || target
+            .bytes()
+            .any(|byte| !byte.is_ascii_graphic() || byte == b'#')
+    {
+        return false;
+    }
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    if path.contains('\\')
+        || path.contains("//")
+        || path.split('/').any(|segment| matches!(segment, "." | ".."))
+    {
+        return false;
+    }
+    percent_escapes_are_valid(path, |byte| {
+        byte.is_ascii_graphic() && !matches!(byte, b'/' | b'\\' | b'%' | b'?' | b'#' | b'.')
+    }) && percent_escapes_are_valid(query, |_| true)
+}
+
+fn percent_escapes_are_valid(value: &str, allow_decoded: impl Fn(u8) -> bool) -> bool {
+    let mut bytes = value.bytes();
+    while bytes.by_ref().any(|byte| byte == b'%') {
+        let (Some(high), Some(low)) = (
+            bytes.next().and_then(|byte| char::from(byte).to_digit(16)),
+            bytes.next().and_then(|byte| char::from(byte).to_digit(16)),
+        ) else {
+            return false;
+        };
+        if !allow_decoded(((high << 4) | low) as u8) {
+            return false;
+        }
+    }
+    true
+}
+
 pub fn runtime_proxy_upstream_url(base_url: &str, path_and_query: &str) -> String {
     let base_url = base_url.trim_end_matches('/');
     let normalized_path_and_query = runtime_proxy_normalize_openai_path(path_and_query);

@@ -226,3 +226,45 @@ fn effective_user_agent_ignores_empty_values() {
         Some("codex-cli-test")
     );
 }
+
+#[test]
+fn runtime_request_target_caller_preserves_valid_queries_and_encoded_segments() {
+    for value in [
+        "/v1/responses",
+        "/v1/items?query=./..",
+        "/v1/%41",
+        "/v1/items?query=%2f%00",
+        "/v1/items?query=\\literal",
+        &format!("/{}", "x".repeat(8 * 1024 - 1)),
+    ] {
+        assert!(request_target_is_valid(value), "value={value:?}");
+    }
+}
+
+#[test]
+fn runtime_request_target_caller_rejects_ambiguous_or_malformed_targets() {
+    for value in [
+        "",
+        "responses",
+        "//v1/responses",
+        "/v1//responses",
+        "/v1/./responses",
+        "/v1/../responses",
+        "/v1/%2fresponses",
+        "/v1/%2E/responses",
+        "/v1/%25responses",
+        "/v1/%zz",
+        "/v1/%00",
+        "/v1/%7f",
+        "/v1/%3f",
+        "/v1/\\responses",
+        "/v1/items?query=%z1",
+        "/v1/%",
+        "/v1/responses#fragment",
+        "/v1/responses\n",
+        "\u{00e9}",
+        &format!("/{}", "x".repeat(8 * 1024)),
+    ] {
+        assert!(!request_target_is_valid(value), "value={value:?}");
+    }
+}
