@@ -11,6 +11,10 @@ use std::{fs, os::unix::fs::PermissionsExt};
 #[path = "auto_rotate/support/temp_dir.rs"]
 mod temp_dir;
 use temp_dir::TestDir;
+#[path = "internal_commands/gateway.rs"]
+mod gateway;
+#[path = "support/test_wait.rs"]
+mod test_wait;
 
 #[cfg(unix)]
 #[test]

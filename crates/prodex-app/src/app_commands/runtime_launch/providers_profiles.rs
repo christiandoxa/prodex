@@ -241,7 +241,7 @@ fn resolve_provider_profile_name(
         .ok_or_else(|| anyhow::anyhow!("{}", missing_message))
 }
 
-fn runtime_external_provider_matches_profile(
+pub(crate) fn runtime_external_provider_matches_profile(
     external_provider: &str,
     profile_provider: &ProfileProvider,
 ) -> bool {

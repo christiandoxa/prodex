@@ -55,7 +55,7 @@ fn default_super_shortcut_rewrites_same_request_duplicate_losslessly() {
         smart_context_enabled: smart_context_enabled_from_default_super_shortcut(),
         presidio_redaction_enabled: false,
         model_context_window_tokens: None,
-        preferred_listen_addr: None,
+        listen: None,
     })
     .expect("default Super runtime proxy should start with smart context enabled");
     let tool_output = (0..1900)
@@ -408,7 +408,7 @@ fn runtime_proxy_presidio_redaction_failure_uses_generic_response_and_logs_no_en
         smart_context_enabled: false,
         presidio_redaction_enabled: false,
         model_context_window_tokens: None,
-        preferred_listen_addr: None,
+        listen: None,
     })
     .expect("runtime proxy should start");
     register_runtime_presidio_redaction_proxy_state(
@@ -482,7 +482,7 @@ fn runtime_proxy_oversized_request_body_uses_generic_response_and_redacted_log()
         smart_context_enabled: false,
         presidio_redaction_enabled: false,
         model_context_window_tokens: None,
-        preferred_listen_addr: None,
+        listen: None,
     })
     .expect("runtime proxy should start");
 
@@ -559,7 +559,7 @@ fn large_codex_image_request_preserves_profile_affinity() {
         smart_context_enabled: false,
         presidio_redaction_enabled: false,
         model_context_window_tokens: None,
-        preferred_listen_addr: None,
+        listen: None,
     })
     .expect("runtime proxy should start");
 

@@ -38,7 +38,12 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_deepseek_chat_buffered_r
     )?;
     let value: serde_json::Value = serde_json::from_slice(&body)
         .with_context(|| format!("failed to parse {provider_label} chat response JSON"))?;
-    let translated = runtime_provider_response_conformance_result(provider_kind, status, &body);
+    let translated = if provider_kind == RuntimeProviderBridgeKind::Gemini {
+        // This path receives Chat Completions, while the Gemini translator expects GenerateContent.
+        None
+    } else {
+        runtime_provider_response_conformance_result(provider_kind, status, &body)
+    };
     if let Some(result) = translated.as_ref() {
         runtime_provider_log_response_conformance(
             runtime_shared,

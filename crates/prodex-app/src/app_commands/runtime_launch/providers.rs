@@ -16,15 +16,16 @@ pub(super) use self::providers_env::{
     runtime_gemini_api_keys_from_request_or_env,
 };
 pub(super) use self::providers_mode::{
-    runtime_external_provider_rotation_summary, runtime_launch_model_provider_uses_local_rewrite,
-    runtime_local_rewrite_model_provider_id, runtime_provider_mode_uses_single_api_key,
+    local_rewrite_proxy_upstream_base_url, runtime_external_provider_rotation_summary,
+    runtime_launch_model_provider_uses_local_rewrite, runtime_local_rewrite_model_provider_id,
+    runtime_provider_mode_uses_single_api_key,
 };
 pub(super) use self::providers_profiles::{
     resolve_anthropic_runtime_launch_profile_name, resolve_copilot_runtime_launch_profile_name,
     resolve_gemini_runtime_launch_profile_name, resolve_kiro_runtime_launch_profile_name,
     runtime_anthropic_oauth_profiles_for_provider, runtime_copilot_profiles_for_provider,
-    runtime_external_provider_oauth_profile_count, runtime_gemini_oauth_profiles_for_provider,
-    runtime_kiro_profile_for_provider,
+    runtime_external_provider_matches_profile, runtime_external_provider_oauth_profile_count,
+    runtime_gemini_oauth_profiles_for_provider, runtime_kiro_profile_for_provider,
 };
 use crate::{
     AppState, ChildProcessPlan, ProfileProvider, RuntimeAnthropicProviderAuth,

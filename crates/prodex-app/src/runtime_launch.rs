@@ -36,8 +36,9 @@ pub(super) use proxy_startup::{
     RuntimeAnthropicProviderAuth, RuntimeCopilotProfileAuth, RuntimeCopilotProviderAuth,
     RuntimeDeepSeekWebSearchMode, RuntimeGeminiOAuthProfileAuth, RuntimeGeminiProviderAuth,
     RuntimeKiroProfileAuth, RuntimeLocalRewriteProviderOptions,
-    RuntimeLocalRewriteProxyStartOptions, RuntimeRotationProxyStartOptions,
-    start_runtime_local_rewrite_proxy, start_runtime_rotation_proxy_with_options,
+    RuntimeLocalRewriteProxyStartOptions, RuntimeRotationProxyListen,
+    RuntimeRotationProxyStartOptions, start_runtime_local_rewrite_proxy,
+    start_runtime_rotation_proxy_with_options,
 };
 
 /// Native Codex owns model context and automatic compaction defaults.

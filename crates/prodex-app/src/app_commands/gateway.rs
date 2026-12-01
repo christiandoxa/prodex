@@ -4,8 +4,20 @@ use super::{
 };
 use anyhow::bail;
 use anyhow::{Context, Result};
+use std::net::SocketAddr;
 
 pub(crate) fn handle_gateway(args: GatewayArgs) -> Result<()> {
+    let listen_addr = args
+        .listen
+        .as_deref()
+        .map(|value| {
+            value
+                .parse::<SocketAddr>()
+                .ok()
+                .filter(|address| address.ip().is_loopback())
+                .context("--listen requires a loopback IP and port, such as 127.0.0.1:4000 or [::1]:4000")
+        })
+        .transpose()?;
     let provider = args.provider.map(SuperExternalProvider::as_str);
     let presidio = args.presidio && !args.no_presidio;
     let request = RuntimeLaunchRequest {
@@ -24,10 +36,10 @@ pub(crate) fn handle_gateway(args: GatewayArgs) -> Result<()> {
         force_runtime_proxy: true,
         model_provider_override: None,
         profile_v2_name: None,
-        external_provider: provider,
+        external_provider: None,
         external_provider_api_key: args.api_key.as_deref(),
     };
-    let prepared = runtime_launch::prepare_gateway_runtime(request, args.listen.as_deref())?;
+    let prepared = runtime_launch::prepare_gateway_runtime(request, args.provider, listen_addr)?;
     let Some(endpoint) = prepared.runtime_proxy.as_ref() else {
         bail!("gateway provider does not expose an OpenAI-compatible proxy");
     };

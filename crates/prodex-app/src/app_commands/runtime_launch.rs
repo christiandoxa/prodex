@@ -1,6 +1,7 @@
 use super::*;
 use crate::runtime_launch::emit_runtime_timing as emit_timing;
 mod command_server;
+mod gateway;
 pub(crate) mod goal_resume;
 mod preflight;
 mod provider_names;
@@ -12,6 +13,8 @@ mod selection;
 mod session_delete;
 mod usage_limit_recovery;
 pub(crate) use command_server::handle_run;
+use gateway::GatewayProviderLaunch;
+pub(crate) use gateway::prepare_gateway_runtime;
 use goal_resume::*;
 pub(super) use resume_provider::runtime_resume_provider_from_codex_args;
 use resume_provider::*;
@@ -183,11 +186,17 @@ struct RuntimeLaunchPreparationBuilder<'a> {
     selection: RuntimeLaunchSelection,
 }
 impl<'a> RuntimeLaunchPreparationBuilder<'a> {
-    fn from_request(request: RuntimeLaunchRequest<'a>) -> Result<Self> {
+    fn from_request(
+        request: RuntimeLaunchRequest<'a>,
+        gateway_provider: Option<GatewayProviderLaunch<'_>>,
+    ) -> Result<Self> {
         let profile_started = Instant::now();
         let paths = AppPaths::discover()?;
         let mut state = AppState::load_and_repair(&paths)?;
-        let selection = select_runtime_launch_profile(&paths, &mut state, &request)?;
+        let selection = match gateway_provider {
+            Some(gateway_provider) => gateway_provider.select(&paths, &state, &request)?,
+            None => select_runtime_launch_profile(&paths, &mut state, &request)?,
+        };
         let update = if !selection.profileless_local_home
             && !selection.explicit_profile_requested
             && selection.non_openai_model_provider.is_none()
@@ -208,7 +217,7 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
         })
     }
     fn build(self) -> Result<PreparedRuntimeLaunch> {
-        self.build_with_proxy_listen(true, None)
+        self.build_with_proxy_listen(true, None, None)
     }
     fn build_with_terminal_output(
         mut self,
@@ -220,12 +229,13 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
             &self.selection,
             RuntimeLaunchProfileUpdate::RecordRun,
         )?;
-        self.build_with_proxy_listen(terminal_output, None)
+        self.build_with_proxy_listen(terminal_output, None, None)
     }
     fn build_with_proxy_listen(
         self,
         terminal_output: bool,
-        preferred_listen_addr: Option<&str>,
+        listen_addr: Option<SocketAddr>,
+        gateway_provider: Option<GatewayProviderLaunch<'_>>,
     ) -> Result<PreparedRuntimeLaunch> {
         if terminal_output {
             self.handle_non_openai_model_provider()?;
@@ -268,7 +278,8 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
             &self.state,
             &self.selection,
             &self.request,
-            preferred_listen_addr,
+            listen_addr,
+            gateway_provider,
         )?;
         emit_timing("startup.runtime_proxy_prepare_ms", proxy_started);
 
@@ -375,7 +386,8 @@ impl RuntimeProxyStartupFactory {
         state: &AppState,
         selection: &RuntimeLaunchSelection,
         request: &RuntimeLaunchRequest<'_>,
-        preferred_listen_addr: Option<&str>,
+        listen_addr: Option<SocketAddr>,
+        gateway_provider: Option<GatewayProviderLaunch<'_>>,
     ) -> Result<Option<RuntimeProxyEndpoint>> {
         if request.smart_context_enabled {
             // Initialize only the selected model's proven tokenizer before any
@@ -391,16 +403,18 @@ impl RuntimeProxyStartupFactory {
             let model = runtime_proxy_crate::smart_context_normalized_model_name(model.as_deref());
             runtime_proxy_crate::smart_context_count_serialized_request(b"", model.as_deref());
         }
-        if let Some(local_upstream_base_url) =
-            local_rewrite_proxy_upstream_base_url(selection, request)?
-        {
+        let local_upstream_base_url = match gateway_provider {
+            Some(gateway_provider) => Some(gateway_provider.upstream_base_url.to_owned()),
+            None => local_rewrite_proxy_upstream_base_url(selection, request)?,
+        };
+        if let Some(local_upstream_base_url) = local_upstream_base_url {
             return Ok(Some(start_local_rewrite_proxy_endpoint(
                 paths,
                 state,
                 selection,
                 request,
                 local_upstream_base_url,
-                preferred_listen_addr,
+                listen_addr,
             )?));
         }
 
@@ -422,7 +436,7 @@ impl RuntimeProxyStartupFactory {
                 request,
                 runtime_upstream_base_url,
                 fixed,
-                preferred_listen_addr,
+                listen_addr,
             )?));
         }
         if proxy_required
@@ -485,15 +499,7 @@ impl RuntimeProxyStartupFactory {
 pub(crate) fn prepare_runtime_launch(
     request: RuntimeLaunchRequest<'_>,
 ) -> Result<PreparedRuntimeLaunch> {
-    RuntimeLaunchPreparationBuilder::from_request(request)?.build()
-}
-
-pub(crate) fn prepare_gateway_runtime(
-    request: RuntimeLaunchRequest<'_>,
-    preferred_listen_addr: Option<&str>,
-) -> Result<PreparedRuntimeLaunch> {
-    RuntimeLaunchPreparationBuilder::from_request(request)?
-        .build_with_proxy_listen(false, preferred_listen_addr)
+    RuntimeLaunchPreparationBuilder::from_request(request, None)?.build()
 }
 
 pub(super) fn prepare_runtime_launch_dry_run(
@@ -606,7 +612,7 @@ fn start_runtime_proxy_endpoint(
     request: &RuntimeLaunchRequest<'_>,
     runtime_upstream_base_url: String,
     fixed: bool,
-    preferred_listen_addr: Option<&str>,
+    listen_addr: Option<SocketAddr>,
 ) -> Result<RuntimeProxyEndpoint> {
     let model_context_window_tokens =
         runtime_launch_effective_model_context_window_tokens(request, &selection.codex_home)?;
@@ -623,7 +629,7 @@ fn start_runtime_proxy_endpoint(
         smart_context_enabled: request.smart_context_enabled,
         presidio_redaction_enabled: request.presidio_redaction_enabled,
         model_context_window_tokens,
-        preferred_listen_addr,
+        listen: listen_addr.map(RuntimeRotationProxyListen::Required),
     })?;
     let live_log_source = publish_runtime_live_log_source(
         paths,
@@ -662,11 +668,12 @@ fn start_local_rewrite_proxy_endpoint(
     selection: &RuntimeLaunchSelection,
     request: &RuntimeLaunchRequest<'_>,
     upstream_base_url: String,
-    preferred_listen_addr: Option<&str>,
+    listen_addr: Option<SocketAddr>,
 ) -> Result<RuntimeProxyEndpoint> {
     let model_context_window_tokens =
         runtime_launch_effective_model_context_window_tokens(request, &selection.codex_home)?;
     let live_upstream_base_url = upstream_base_url.clone();
+    let listen_addr = listen_addr.map(|address| address.to_string());
     let mut proxy = start_runtime_local_rewrite_proxy(RuntimeLocalRewriteProxyStartOptions {
         paths,
         state,
@@ -676,7 +683,7 @@ fn start_local_rewrite_proxy_endpoint(
         smart_context_enabled: request.smart_context_enabled,
         presidio_redaction_enabled: request.presidio_redaction_enabled,
         model_context_window_tokens,
-        preferred_listen_addr,
+        preferred_listen_addr: listen_addr.as_deref(),
     })?;
     let live_log_source = publish_runtime_live_log_source(
         paths,
@@ -704,33 +711,6 @@ fn start_local_rewrite_proxy_endpoint(
         _lease: None,
         _direct_proxy: Some(proxy),
     })
-}
-
-fn local_rewrite_proxy_upstream_base_url(
-    selection: &RuntimeLaunchSelection,
-    request: &RuntimeLaunchRequest<'_>,
-) -> Result<Option<String>> {
-    if request.force_runtime_proxy || !request.smart_context_enabled {
-        return Ok(None);
-    }
-    let Some(provider) = selection.non_openai_model_provider.as_ref() else {
-        return Ok(None);
-    };
-    if !runtime_launch_model_provider_uses_local_rewrite(provider) {
-        return Ok(None);
-    }
-    let base_url = match request.base_url {
-        Some(base_url) => Some(base_url.to_string()),
-        None => codex_config_value_with_profile_v2(
-            &selection.codex_home,
-            &format!("model_providers.{}.base_url", provider.provider_id.as_str()),
-            request.profile_v2_name,
-        )?,
-    };
-    if let Some(base_url) = base_url.as_deref() {
-        validate_credential_free_http_url(base_url, "runtime upstream base URL")?;
-    }
-    Ok(base_url)
 }
 
 fn runtime_proxy_endpoint_state<'a>(

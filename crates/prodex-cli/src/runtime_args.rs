@@ -22,7 +22,7 @@ pub use optional_tools::runtime_tool_args_with_tool;
 
 #[derive(Args)]
 pub struct GatewayArgs {
-    /// Address to bind the OpenAI-compatible gateway to. Defaults to loopback with an ephemeral port.
+    /// Loopback IP and port for the gateway. Defaults to 127.0.0.1 with an ephemeral port.
     #[arg(long, value_name = "ADDR")]
     pub listen: Option<String>,
     /// External provider preset. Omit for an OpenAI-compatible upstream.

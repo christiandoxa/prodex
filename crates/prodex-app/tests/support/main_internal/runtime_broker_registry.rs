@@ -303,7 +303,10 @@ fn runtime_broker_command_registers_follower_when_owner_lock_is_busy() {
         smart_context_enabled: bootstrap.smart_context_enabled,
         presidio_redaction_enabled: false,
         model_context_window_tokens: bootstrap.model_context_window_tokens,
-        preferred_listen_addr: bootstrap.listen_addr.as_deref(),
+        listen: bootstrap
+            .listen_addr
+            .as_deref()
+            .map(RuntimeRotationProxyListen::Preferred),
     })
     .expect("follower runtime broker proxy should start");
     assert!(

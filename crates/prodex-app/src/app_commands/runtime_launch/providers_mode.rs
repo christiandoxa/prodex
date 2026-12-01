@@ -7,7 +7,9 @@ use super::{
 use crate::{
     AppState, CodexModelProviderSetting, SUPER_ANTHROPIC_PROVIDER_ID, SUPER_COPILOT_PROVIDER_ID,
     SUPER_DEEPSEEK_PROVIDER_ID, SUPER_GEMINI_PROVIDER_ID, SUPER_KIRO_PROVIDER_ID,
+    codex_config_value_with_profile_v2, validate_credential_free_http_url,
 };
+use anyhow::Result;
 use prodex_mojo_core::super_provider_config::{
     RuntimeExternalProviderClass, runtime_model_provider_class,
 };
@@ -18,6 +20,33 @@ pub(crate) fn runtime_launch_model_provider_uses_local_rewrite(
     runtime_model_provider_class(&provider.provider_id)
         .expect("runtime model-provider classification should accept Rust strings")
         .is_some()
+}
+
+pub(crate) fn local_rewrite_proxy_upstream_base_url(
+    selection: &RuntimeLaunchSelection,
+    request: &RuntimeLaunchRequest<'_>,
+) -> Result<Option<String>> {
+    if request.force_runtime_proxy || !request.smart_context_enabled {
+        return Ok(None);
+    }
+    let Some(provider) = selection.non_openai_model_provider.as_ref() else {
+        return Ok(None);
+    };
+    if !runtime_launch_model_provider_uses_local_rewrite(provider) {
+        return Ok(None);
+    }
+    let base_url = match request.base_url {
+        Some(base_url) => Some(base_url.to_string()),
+        None => codex_config_value_with_profile_v2(
+            &selection.codex_home,
+            &format!("model_providers.{}.base_url", provider.provider_id.as_str()),
+            request.profile_v2_name,
+        )?,
+    };
+    if let Some(base_url) = base_url.as_deref() {
+        validate_credential_free_http_url(base_url, "runtime upstream base URL")?;
+    }
+    Ok(base_url)
 }
 
 pub(crate) fn runtime_local_rewrite_model_provider_id<'a>(

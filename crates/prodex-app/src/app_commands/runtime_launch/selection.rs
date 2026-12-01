@@ -12,6 +12,20 @@ pub(super) struct RuntimeLaunchSelection {
 }
 
 impl RuntimeLaunchSelection {
+    pub(super) fn profileless_local(
+        paths: &AppPaths,
+        non_openai_model_provider: Option<CodexModelProviderSetting>,
+    ) -> Self {
+        Self {
+            initial_profile_name: "local".to_string(),
+            selected_profile_name: "local".to_string(),
+            codex_home: paths.shared_codex_root.clone(),
+            explicit_profile_requested: false,
+            non_openai_model_provider,
+            profileless_local_home: true,
+        }
+    }
+
     pub(super) fn resolve(
         paths: &AppPaths,
         state: &AppState,
@@ -45,14 +59,7 @@ impl RuntimeLaunchSelection {
             )
         );
         if requested.is_none() && native_profileless_provider {
-            return Ok(Self {
-                initial_profile_name: "local".to_string(),
-                selected_profile_name: "local".to_string(),
-                codex_home: paths.shared_codex_root.clone(),
-                explicit_profile_requested: false,
-                non_openai_model_provider: None,
-                profileless_local_home: true,
-            });
+            return Ok(Self::profileless_local(paths, None));
         }
         if requested.is_none()
             && profileless_model_provider.as_ref().is_some_and(|provider| {
@@ -84,15 +91,7 @@ impl RuntimeLaunchSelection {
                 .as_ref()
                 .is_some_and(runtime_launch_model_provider_uses_local_rewrite)
         {
-            let codex_home = paths.shared_codex_root.clone();
-            return Ok(Self {
-                initial_profile_name: "local".to_string(),
-                selected_profile_name: "local".to_string(),
-                codex_home,
-                explicit_profile_requested: false,
-                non_openai_model_provider: profileless_model_provider,
-                profileless_local_home: true,
-            });
+            return Ok(Self::profileless_local(paths, profileless_model_provider));
         }
 
         let profile_name = if gemini_external_provider {

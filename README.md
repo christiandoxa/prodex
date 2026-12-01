@@ -83,9 +83,10 @@ Prodex supports two provider paths:
 </details>
 
 `prodex gateway` starts the OpenAI-compatible provider bridge in the foreground. The listener defaults to loopback
-with an ephemeral port and prints its endpoint when ready. Use `--listen ADDR` to choose the
-listener address, `--provider` to select a supported provider, and the provider's environment
-variable or `--api-key` for upstream authentication:
+with an ephemeral port and prints its endpoint when ready. Use `--listen ADDR` to bind a
+specific loopback IP and port. The gateway exits with an error if it cannot bind that address.
+Use `--provider` to select a supported provider and the provider's environment variable or
+`--api-key` for upstream authentication.
 
 ```bash
 GEMINI_API_KEY=... prodex gateway --provider gemini

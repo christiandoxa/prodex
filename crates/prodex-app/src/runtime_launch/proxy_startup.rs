@@ -13,6 +13,7 @@ mod gemini_openai_compat_tests;
 mod gemini_rewrite;
 mod gemini_sse;
 mod gemini_thought_signatures;
+mod listener;
 mod local_rewrite;
 mod local_rewrite_anthropic;
 mod local_rewrite_application_data_plane;
@@ -55,6 +56,8 @@ pub(crate) use anthropic_rewrite::{
 };
 pub(crate) use deepseek_rewrite::RuntimeDeepSeekWebSearchMode;
 pub(crate) use gemini_rewrite::{RuntimeGeminiOAuthProfileAuth, RuntimeGeminiProviderAuth};
+pub(crate) use listener::RuntimeRotationProxyListen;
+use listener::bind_runtime_rotation_proxy;
 pub(crate) use local_rewrite::{
     RUNTIME_LOCAL_REWRITE_PROXY_MOUNT_PATH, RuntimeLocalRewriteProviderOptions,
     RuntimeLocalRewriteProxyStartOptions, start_runtime_local_rewrite_proxy,
@@ -104,7 +107,7 @@ pub(crate) fn start_runtime_rotation_proxy_with_listen_addr(
         smart_context_enabled: false,
         presidio_redaction_enabled: false,
         model_context_window_tokens: None,
-        preferred_listen_addr,
+        listen: preferred_listen_addr.map(RuntimeRotationProxyListen::Preferred),
     })
 }
 
@@ -119,7 +122,7 @@ pub(crate) struct RuntimeRotationProxyStartOptions<'a> {
     pub(crate) smart_context_enabled: bool,
     pub(crate) presidio_redaction_enabled: bool,
     pub(crate) model_context_window_tokens: Option<u64>,
-    pub(crate) preferred_listen_addr: Option<&'a str>,
+    pub(crate) listen: Option<RuntimeRotationProxyListen<'a>>,
 }
 
 pub(crate) fn start_runtime_rotation_proxy_with_options(
@@ -137,7 +140,7 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
         smart_context_enabled,
         presidio_redaction_enabled,
         model_context_window_tokens,
-        preferred_listen_addr,
+        listen,
     } = options;
     validate_credential_free_http_url(&upstream_base_url, "runtime upstream base URL")?;
     let runtime_config = Arc::new(RuntimeConfig::from_env_policy_and_cli(paths)?);
@@ -151,49 +154,7 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
             ),
         );
     }
-    let preferred_listen_addr = preferred_listen_addr.filter(|listen_addr| {
-        prodex_runtime_broker::runtime_broker_listen_addr_is_loopback(listen_addr)
-    });
-    let (server, listen_addr) = match preferred_listen_addr {
-        Some(preferred) => match TinyServer::http(preferred) {
-            Ok(server) => {
-                let server = Arc::new(server);
-                let listen_addr = server.server_addr().to_ip().with_context(|| {
-                    format!(
-                        "runtime auto-rotate proxy did not expose a TCP listen address after binding {preferred}"
-                    )
-                })?;
-                (server, listen_addr)
-            }
-            Err(err) => {
-                runtime_proxy_log_to_path(
-                    &log_path,
-                    &format!(
-                        "runtime proxy preferred_listen_addr_unavailable requested={preferred} error={err}"
-                    ),
-                );
-                let server = Arc::new(TinyServer::http("127.0.0.1:0").map_err(|fallback_err| {
-                    anyhow::anyhow!(
-                        "failed to bind runtime auto-rotate proxy on {preferred}: {err}; fallback bind also failed: {fallback_err}"
-                    )
-                })?);
-                let listen_addr = server.server_addr().to_ip().context(
-                    "runtime auto-rotate proxy did not expose a TCP listen address after fallback bind",
-                )?;
-                (server, listen_addr)
-            }
-        },
-        None => {
-            let server = Arc::new(TinyServer::http("127.0.0.1:0").map_err(|err| {
-                anyhow::anyhow!("failed to bind runtime auto-rotate proxy: {err}")
-            })?);
-            let listen_addr = server
-                .server_addr()
-                .to_ip()
-                .context("runtime auto-rotate proxy did not expose a TCP listen address")?;
-            (server, listen_addr)
-        }
-    };
+    let (server, listen_addr) = bind_runtime_rotation_proxy(listen, &log_path)?;
     initialize_runtime_probe_refresh_queue(runtime_config.tuning.probe_refresh_worker_count);
     let owner_lock = try_acquire_runtime_owner_lock(paths)?;
     let persistence_enabled = owner_lock.is_some();
@@ -626,7 +587,7 @@ mod url_boundary_tests {
                 smart_context_enabled: false,
                 presidio_redaction_enabled: false,
                 model_context_window_tokens: None,
-                preferred_listen_addr: None,
+                listen: None,
             }) {
                 Ok(_) => panic!("credential-bearing URL should fail before proxy startup"),
                 Err(error) => error.to_string(),

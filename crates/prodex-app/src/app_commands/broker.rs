@@ -10,9 +10,10 @@ use crate::{
     AppPaths, AppState, AppStateIoExt, RUNTIME_BROKER_IDLE_GRACE_SECONDS,
     RUNTIME_BROKER_LEASE_SCAN_INTERVAL_MS, RUNTIME_BROKER_POLL_INTERVAL_MS,
     RUNTIME_PROXY_OPENAI_MOUNT_PATH, RuntimeBrokerArgs, RuntimeBrokerMetadata,
-    RuntimeBrokerRegistry, RuntimeRotationProxy, RuntimeRotationProxyStartOptions, audit_log_event,
-    cleanup_runtime_broker_stale_leases, register_runtime_broker_metadata,
-    register_runtime_proxy_persistence_mode, remove_runtime_broker_capability_if_matches,
+    RuntimeBrokerRegistry, RuntimeRotationProxy, RuntimeRotationProxyListen,
+    RuntimeRotationProxyStartOptions, audit_log_event, cleanup_runtime_broker_stale_leases,
+    register_runtime_broker_metadata, register_runtime_proxy_persistence_mode,
+    remove_runtime_broker_capability_if_matches,
     remove_runtime_broker_registry_if_instance_matches, runtime_broker_startup_grace_seconds,
     runtime_current_prodex_version_identity, runtime_process_birth_identity,
     runtime_proxy_log_to_path, runtime_upstream_proxy_mode_label, save_runtime_broker_artifacts,
@@ -34,7 +35,10 @@ pub(crate) fn handle_runtime_broker(_args: RuntimeBrokerArgs) -> Result<()> {
         smart_context_enabled: bootstrap.smart_context_enabled,
         presidio_redaction_enabled: false,
         model_context_window_tokens: bootstrap.model_context_window_tokens,
-        preferred_listen_addr: bootstrap.listen_addr.as_deref(),
+        listen: bootstrap
+            .listen_addr
+            .as_deref()
+            .map(RuntimeRotationProxyListen::Preferred),
     })?;
     if proxy.owner_lock.is_none() {
         runtime_proxy_log_to_path(
