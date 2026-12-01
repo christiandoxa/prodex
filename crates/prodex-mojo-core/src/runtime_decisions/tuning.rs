@@ -1,14 +1,6 @@
-const RUNTIME_SCALAR_CONFIG_ABI_VERSION: i64 = 1;
-const RUNTIME_SCALAR_CONFIG_LOG_FORMAT: i64 = 0;
-const RUNTIME_SCALAR_CONFIG_PROXY_PRESET: i64 = 1;
-const RUNTIME_SCALAR_CONFIG_WEB_SEARCH: i64 = 2;
-const RUNTIME_SCALAR_CONFIG_CLOCK_SOURCE: i64 = 3;
-const RUNTIME_SCALAR_CONFIG_OPENAI_PROVIDER: i64 = 4;
-const RUNTIME_SCALAR_CONFIG_LOG_RECORDING: i64 = 5;
-
-#[path = "runtime_config_scalar.rs"]
-mod runtime_config_scalar;
-pub use self::runtime_config_scalar::{
+#[path = "scalar_config.rs"]
+mod scalar_config;
+pub use self::scalar_config::{
     RuntimeConfigScalarInput, RuntimeConfigScalarStatus, runtime_config_scalar_bool,
     runtime_config_scalar_compat_bool_default_true, runtime_config_scalar_compat_flag,
     runtime_config_scalar_compat_u64, runtime_config_scalar_positive_i64,
@@ -43,102 +35,69 @@ pub enum RuntimeClockSourceClass {
     External,
 }
 
-unsafe extern "C" {
-    fn prodex_runtime_scalar_config_policy_v1(
-        abi_version: i64,
-        operation: i64,
-        address: u64,
-        length: i64,
-    ) -> i64;
-}
-
-fn runtime_scalar_config_policy(operation: i64, value: &str) -> Result<i64, crate::MojoError> {
-    let length = i64::try_from(value.len()).map_err(|_| crate::MojoError::InvalidInput)?;
-    let result = unsafe {
-        prodex_runtime_scalar_config_policy_v1(
-            RUNTIME_SCALAR_CONFIG_ABI_VERSION,
-            operation,
-            value.as_ptr() as usize as u64,
-            length,
-        )
-    };
-    match result {
-        -3 => Err(crate::MojoError::AbiMismatch),
-        -2 => Err(crate::MojoError::InvalidInput),
-        value => Ok(value),
-    }
+fn classify<T, const COUNT: usize>(value: &str, choices: [(&str, T); COUNT]) -> Option<T> {
+    choices
+        .into_iter()
+        .find_map(|(name, class)| value.eq_ignore_ascii_case(name).then_some(class))
 }
 
 pub fn runtime_log_recording_enabled_value(value: &str) -> Result<bool, crate::MojoError> {
-    match runtime_scalar_config_policy(RUNTIME_SCALAR_CONFIG_LOG_RECORDING, value)? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(scalar_config::boolean_value(value.trim()) == Some(true))
 }
 
 pub fn runtime_log_format_class(
     value: &str,
 ) -> Result<Option<RuntimeLogFormatClass>, crate::MojoError> {
-    Ok(
-        match runtime_scalar_config_policy(RUNTIME_SCALAR_CONFIG_LOG_FORMAT, value)? {
-            -1 => None,
-            0 => Some(RuntimeLogFormatClass::Text),
-            1 => Some(RuntimeLogFormatClass::Json),
-            _ => return Err(crate::MojoError::InvalidOutput),
-        },
-    )
+    use RuntimeLogFormatClass as Class;
+    Ok(classify(
+        value.trim(),
+        [("text", Class::Text), ("json", Class::Json)],
+    ))
 }
 
 pub fn runtime_proxy_preset_class(
     value: &str,
 ) -> Result<Option<RuntimeProxyPresetClass>, crate::MojoError> {
-    Ok(
-        match runtime_scalar_config_policy(RUNTIME_SCALAR_CONFIG_PROXY_PRESET, value)? {
-            -1 => None,
-            0 => Some(RuntimeProxyPresetClass::Low),
-            1 => Some(RuntimeProxyPresetClass::Default),
-            2 => Some(RuntimeProxyPresetClass::ManyTerminals),
-            3 => Some(RuntimeProxyPresetClass::Aggressive),
-            _ => return Err(crate::MojoError::InvalidOutput),
-        },
-    )
+    use RuntimeProxyPresetClass as Class;
+    Ok(classify(
+        value,
+        [
+            ("low", Class::Low),
+            ("default", Class::Default),
+            ("many-terminals", Class::ManyTerminals),
+            ("many_terminals", Class::ManyTerminals),
+            ("aggressive", Class::Aggressive),
+        ],
+    ))
 }
 
 pub fn runtime_web_search_mode_class(
     value: &str,
 ) -> Result<Option<RuntimeWebSearchModeClass>, crate::MojoError> {
-    Ok(
-        match runtime_scalar_config_policy(RUNTIME_SCALAR_CONFIG_WEB_SEARCH, value)? {
-            -1 => None,
-            0 => Some(RuntimeWebSearchModeClass::Disabled),
-            1 => Some(RuntimeWebSearchModeClass::Cached),
-            2 => Some(RuntimeWebSearchModeClass::Indexed),
-            3 => Some(RuntimeWebSearchModeClass::Live),
-            _ => return Err(crate::MojoError::InvalidOutput),
-        },
-    )
+    use RuntimeWebSearchModeClass as Class;
+    Ok(classify(
+        value,
+        [
+            ("disabled", Class::Disabled),
+            ("cached", Class::Cached),
+            ("indexed", Class::Indexed),
+            ("live", Class::Live),
+        ],
+    ))
 }
 
 pub fn runtime_clock_source_class(
     value: &str,
 ) -> Result<Option<RuntimeClockSourceClass>, crate::MojoError> {
-    Ok(
-        match runtime_scalar_config_policy(RUNTIME_SCALAR_CONFIG_CLOCK_SOURCE, value)? {
-            -1 => None,
-            0 => Some(RuntimeClockSourceClass::System),
-            1 => Some(RuntimeClockSourceClass::External),
-            _ => return Err(crate::MojoError::InvalidOutput),
-        },
-    )
+    use RuntimeClockSourceClass as Class;
+    Ok(classify(
+        value,
+        [("system", Class::System), ("external", Class::External)],
+    ))
 }
 
 pub fn runtime_model_provider_is_openai(value: &str) -> Result<bool, crate::MojoError> {
-    match runtime_scalar_config_policy(RUNTIME_SCALAR_CONFIG_OPENAI_PROVIDER, value)? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(value.eq_ignore_ascii_case("openai"))
 }
 
 #[cfg(test)]
