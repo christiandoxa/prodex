@@ -44,8 +44,7 @@ pub(crate) fn build_all_quota_watch_tui_frame(
         AllQuotaWatchSnapshot::Reports { reports, .. } => {
             let filtered_reports =
                 filter_quota_reports_by_provider(reports, layout.provider_filter);
-            let sorted_indexes =
-                sorted_quota_report_indexes_by_sort(&filtered_reports, layout.sort);
+            let sorted_indexes = sorted_quota_report_indexes_by(&filtered_reports, layout.sort);
             let window = quota_watch_tui_window_plan(
                 &filtered_reports,
                 &sorted_indexes,
@@ -117,7 +116,7 @@ pub(crate) fn build_all_quota_watch_tui_frame(
 }
 
 fn quota_watch_tui_overview_fields(reports: &[QuotaReport]) -> Vec<(String, String)> {
-    let mut fields = quota_pool_summary_fields_for_reports(reports);
+    let mut fields = quota_pool_summary_fields(reports);
     if fields
         .first()
         .is_some_and(|(label, _)| label == "Available")
@@ -512,7 +511,7 @@ pub(crate) fn quota_watch_tui_max_scroll_offset_for_snapshot_with_width(
     if filtered_reports.is_empty() {
         return 0;
     }
-    let sorted_indexes = sorted_quota_report_indexes_by_sort(&filtered_reports, sort);
+    let sorted_indexes = sorted_quota_report_indexes_by(&filtered_reports, sort);
     quota_watch_tui_window_plan(
         &filtered_reports,
         &sorted_indexes,

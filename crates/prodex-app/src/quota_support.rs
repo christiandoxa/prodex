@@ -8,7 +8,6 @@ mod adaptive_refresh;
 mod auth;
 mod codex_openai_auth;
 mod external_provider;
-mod render;
 mod virtual_provider;
 mod watch;
 
@@ -19,12 +18,6 @@ use self::external_provider::{
     custom_model_provider_quota_info, fetch_agy_quota_info, fetch_anthropic_quota_info,
     fetch_kiro_quota_info,
 };
-pub(crate) use self::render::*;
-#[cfg(test)]
-pub(crate) use self::render::{
-    format_main_reset_summary, format_precise_reset_time, format_window_status,
-    format_window_status_compact, window_label,
-};
 use self::virtual_provider::collect_virtual_quota_reports;
 pub(super) use self::watch::*;
 pub(crate) use prodex_core::format_binary_resolution;
@@ -32,7 +25,18 @@ pub(crate) use prodex_core::format_binary_resolution;
 pub(crate) use prodex_quota::GeminiQuotaInfo;
 pub(crate) use prodex_quota::{
     AuthSummary, ExternalQuotaDetail, ExternalQuotaInfo, ProviderQuotaSnapshot, QuotaAuthFilter,
-    QuotaReport, UsageAuth,
+    QuotaReport, QuotaReportSort, RenderedQuotaReportWindow, UsageAuth, collect_blocked_limits,
+    first_line_of_error, format_blocked_limits, format_copilot_main_quota,
+    format_copilot_quota_status, format_copilot_reset_summary, format_gemini_main_quota,
+    format_gemini_quota_status, format_gemini_reset_summary, format_main_windows,
+    format_main_windows_compact, format_openai_quota_status, format_quota_error_status,
+    quota_pool_summary_fields, render_profile_quota_snapshot_with_detail, render_quota_reports,
+    render_quota_reports_window_with_sort, sorted_quota_report_indexes_by,
+};
+#[cfg(test)]
+pub(crate) use prodex_quota::{
+    format_main_reset_summary, format_precise_reset_time, format_window_status,
+    format_window_status_compact, window_label,
 };
 use prodex_runtime_doctor::read_runtime_log_tail;
 use redaction::redaction_redact_secret_like_text;

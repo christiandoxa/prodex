@@ -208,15 +208,22 @@ impl<T: Send + 'static> QuotaWatchRefresh<T> {
     }
 }
 
+fn render_quota_watch_error_panel(title: &str, message: &str) -> String {
+    prodex_quota::render_quota_error_panel_with_width(
+        title,
+        message,
+        terminal_ui::current_cli_width(),
+    )
+}
+
 pub(crate) fn render_profile_quota_watch_output(
     profile_name: &str,
-    _updated: &str,
-    quota_result: std::result::Result<ProviderQuotaSnapshot, String>,
+    quota_result: &std::result::Result<ProviderQuotaSnapshot, String>,
     detail: bool,
 ) -> String {
     match quota_result {
-        Ok(quota) => render_profile_quota_snapshot_with_detail(profile_name, &quota, detail),
-        Err(err) => render_quota_watch_error_panel(&format!("Quota {profile_name}"), &err),
+        Ok(quota) => render_profile_quota_snapshot_with_detail(profile_name, quota, detail),
+        Err(err) => render_quota_watch_error_panel(&format!("Quota {profile_name}"), err),
     }
 }
 

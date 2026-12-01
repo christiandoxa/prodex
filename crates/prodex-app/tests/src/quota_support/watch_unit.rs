@@ -554,6 +554,41 @@
     }
 
     #[test]
+    fn watch_text_renders_error_without_live_controls() {
+        let snapshot = AllQuotaWatchSnapshot::Error {
+            updated: "fixture timestamp".to_string(),
+            message: "load failed".to_string(),
+        };
+        let output = render_all_quota_watch_snapshot(
+            &snapshot,
+            false,
+            0,
+            QuotaReportSort::Remaining,
+            QuotaProviderFilter::All,
+            false,
+        );
+
+        assert!(output.contains("load failed"));
+        assert!(!output.contains("fixture timestamp"));
+        assert!(!output.contains("Quota Watch"));
+    }
+
+    #[test]
+    fn profile_watch_text_renders_reset_details_on_request() {
+        let quota = Ok(ProviderQuotaSnapshot::OpenAi(test_openai_usage_with_windows(
+            20, 30, 1_800_000_000,
+        )));
+
+        let compact = render_profile_quota_watch_output("main", &quota, false);
+        let detail = render_profile_quota_watch_output("main", &quota, true);
+
+        assert!(compact.contains("Quota main"));
+        assert!(!compact.contains("Reset:"));
+        assert!(detail.contains("Reset"));
+        assert!(detail.contains("5h") && detail.contains("weekly"));
+    }
+
+    #[test]
     fn all_quota_watch_output_filters_reports_by_provider() {
         let reports = vec![
             test_quota_report_with_provider(

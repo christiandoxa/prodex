@@ -66,12 +66,7 @@ fn render_profile_quota_watch_plain_snapshot(
 ) -> String {
     let merged = merge_profile_quota_watch_snapshot(previous, next);
     *previous = merged;
-    render_profile_quota_watch_output(
-        profile_name,
-        &previous.updated,
-        previous.quota.clone(),
-        detail,
-    )
+    render_profile_quota_watch_output(profile_name, &previous.quota, detail)
 }
 
 fn watch_profile_quota_tui(
