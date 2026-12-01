@@ -1,5 +1,5 @@
 //! Gemini quota, rate-limit, and retry semantics.
-use super::{JsonKind, JsonNode, ffi_nodes, signed, status};
+use super::{JsonKind, JsonNode, signed, status, tree::JsonTree};
 use crate::MojoError;
 
 mod retry_duration;
@@ -33,28 +33,43 @@ unsafe extern "C" {
         attempt_count: u64,
         result_address: u64,
     ) -> i64;
-    fn prodex_gemini_retry_candidates_v1(
-        abi_version: i64,
-        nodes_address: u64,
-        nodes_count: i64,
-        raw_address: u64,
-        raw_length: i64,
-        candidate_address: u64,
-        candidate_capacity: i64,
-        written_address: u64,
-        floor_address: u64,
-    ) -> i64;
-    fn prodex_gemini_quota_body_plan_v1(
-        abi_version: i64,
-        nodes_address: u64,
-        nodes_count: i64,
-        raw_address: u64,
-        raw_length: i64,
-        scratch_address: u64,
-        scratch_count: i64,
-        output_address: u64,
-        output_capacity: i64,
-    ) -> i64;
+}
+
+enum QuotaCode {
+    TerminalWithMessage,
+    Terminal,
+    RateLimit,
+    Other,
+}
+
+fn quota_code(value: &str) -> QuotaCode {
+    let value = value.trim();
+    let matching = |tokens: &[&str]| tokens.iter().any(|token| value.eq_ignore_ascii_case(token));
+    if matching(&["resource_exhausted", "quota_exhausted", "quota_exceeded"]) {
+        QuotaCode::TerminalWithMessage
+    } else if matching(&["insufficient_g1_credits_balance", "insufficient_quota"]) {
+        QuotaCode::Terminal
+    } else if matching(&["rate_limit_exceeded", "rate_limit_exceeded_error"]) {
+        QuotaCode::RateLimit
+    } else {
+        QuotaCode::Other
+    }
+}
+
+fn string_field<'a>(tree: &JsonTree<'a>, index: usize, keys: &[&str]) -> Option<&'a str> {
+    let node = &tree.nodes[tree.field(index, keys)?];
+    matches!(node.kind, JsonKind::String).then_some(node.text)
+}
+
+fn quota_codes(tree: &JsonTree<'_>, index: usize) -> impl Iterator<Item = QuotaCode> {
+    ["status", "code", "reason"]
+        .into_iter()
+        .filter_map(move |key| string_field(tree, index, &[key]))
+        .map(quota_code)
+}
+
+fn limit_name<'a>(tree: &JsonTree<'a>, index: usize) -> Option<&'a str> {
+    string_field(tree, index, &["quotaId", "quota_limit", "quotaLimit"])
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,45 +83,44 @@ pub fn gemini_quota_body_plan(
     nodes: &[JsonNode<'_>],
     raw: &str,
 ) -> Result<GeminiQuotaBodyPlan, MojoError> {
-    let ffi = ffi_nodes(nodes, raw)?;
-    let mut scratch = vec![-1_i64; ffi.len()];
-    let mut result = [-3_i64; 3];
-    status(unsafe {
-        prodex_gemini_quota_body_plan_v1(
-            1,
-            ffi.as_ptr() as usize as u64,
-            signed(ffi.len())?,
-            raw.as_ptr() as usize as u64,
-            signed(raw.len())?,
-            scratch.as_mut_ptr() as usize as u64,
-            signed(scratch.len())?,
-            result.as_mut_ptr() as usize as u64,
-            3,
-        )
-    })?;
-    let bool_value = |value| match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
+    let tree = JsonTree::new(nodes, raw)?;
+    let mut plan = GeminiQuotaBodyPlan {
+        terminal_quota: false,
+        rate_limit: false,
+        quota_message: None,
     };
-    let quota_message = match result[2] {
-        -2 => None,
-        -1 => Some("Gemini account quota was exhausted.".to_string()),
-        index if index >= 0 => {
-            let index = usize::try_from(index).map_err(|_| MojoError::InvalidOutput)?;
-            let node = nodes.get(index).ok_or(MojoError::InvalidOutput)?;
-            if !matches!(node.kind, JsonKind::String) {
-                return Err(MojoError::InvalidOutput);
+    let mut remaining = vec![0];
+    // Reverse sibling order determines which quota message takes precedence.
+    while let Some(index) = remaining.pop() {
+        if matches!(nodes[index].kind, JsonKind::Object) {
+            let mut has_quota_message = false;
+            for code in quota_codes(&tree, index) {
+                match code {
+                    QuotaCode::TerminalWithMessage => {
+                        plan.terminal_quota = true;
+                        has_quota_message = true;
+                    }
+                    QuotaCode::Terminal => plan.terminal_quota = true,
+                    QuotaCode::RateLimit => {
+                        plan.rate_limit = true;
+                        has_quota_message = true;
+                    }
+                    QuotaCode::Other => {}
+                }
             }
-            Some(node.text.to_string())
+            plan.terminal_quota |= limit_name(&tree, index)
+                .is_some_and(|name| name.contains("PerDay") || name.contains("Daily"));
+            if has_quota_message && plan.quota_message.is_none() {
+                let message = ["message", "detail", "error"]
+                    .into_iter()
+                    .find_map(|key| string_field(&tree, index, &[key]))
+                    .unwrap_or("Gemini account quota was exhausted.");
+                plan.quota_message = Some(message.to_owned());
+            }
         }
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    Ok(GeminiQuotaBodyPlan {
-        terminal_quota: bool_value(result[0])?,
-        rate_limit: bool_value(result[1])?,
-        quota_message,
-    })
+        remaining.extend(tree.children(index));
+    }
+    Ok(plan)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,57 +141,42 @@ pub struct GeminiRetryCandidates<'a> {
     pub fields: Vec<GeminiRetryCandidate<'a>>,
 }
 
-/// Mojo owns nested candidate extraction and rate/minute minimums. Only the
-/// standard Rust f64 duration grammar remains at the host input boundary.
+/// Extract retry candidates in node order and compute rate and minute floors.
 pub fn gemini_retry_candidates<'a>(
     nodes: &'a [JsonNode<'a>],
     raw: &str,
 ) -> Result<GeminiRetryCandidates<'a>, MojoError> {
-    let ffi = ffi_nodes(nodes, raw)?;
-    let capacity = nodes.len().checked_mul(2).ok_or(MojoError::Capacity)?;
-    let mut fields = vec![-1_i64; capacity];
-    let mut written = -1_i64;
-    let mut floor = u64::MAX;
-    status(unsafe {
-        prodex_gemini_retry_candidates_v1(
-            1,
-            ffi.as_ptr() as usize as u64,
-            signed(ffi.len())?,
-            raw.as_ptr() as usize as u64,
-            signed(raw.len())?,
-            fields.as_mut_ptr() as usize as u64,
-            signed(fields.len())?,
-            (&mut written as *mut i64) as usize as u64,
-            (&mut floor as *mut u64) as usize as u64,
-        )
-    })?;
-    let count = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if count > nodes.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut result = Vec::with_capacity(count);
-    for chunk in fields[..count * 2].as_chunks::<2>().0 {
-        let index = usize::try_from(chunk[0]).map_err(|_| MojoError::InvalidOutput)?;
-        let node = nodes.get(index).ok_or(MojoError::InvalidOutput)?;
-        if !matches!(node.kind, JsonKind::String) {
-            return Err(MojoError::InvalidOutput);
-        }
-        let kind = match chunk[1] {
-            0 if node.key == "retryDelay" => GeminiRetryCandidateKind::ExplicitDuration,
-            1 if matches!(node.key, "message" | "detail" | "error") => {
-                GeminiRetryCandidateKind::MessageText
+    let tree = JsonTree::new(nodes, raw)?;
+    let mut candidates = GeminiRetryCandidates {
+        floor_ms: 0,
+        fields: Vec::new(),
+    };
+    for (index, node) in nodes.iter().enumerate() {
+        if matches!(node.kind, JsonKind::Object) {
+            if quota_codes(&tree, index).any(|code| matches!(code, QuotaCode::RateLimit)) {
+                candidates.floor_ms = candidates.floor_ms.max(10_000);
             }
-            _ => return Err(MojoError::InvalidOutput),
-        };
-        result.push(GeminiRetryCandidate {
-            kind,
-            text: node.text,
-        });
+            if limit_name(&tree, index).is_some_and(|name| name.contains("PerMinute")) {
+                candidates.floor_ms = candidates.floor_ms.max(60_000);
+            }
+        }
+        if matches!(node.kind, JsonKind::String)
+            && node
+                .parent
+                .is_some_and(|parent| matches!(nodes[parent].kind, JsonKind::Object))
+        {
+            let kind = match node.key {
+                "retryDelay" => GeminiRetryCandidateKind::ExplicitDuration,
+                "message" | "detail" | "error" => GeminiRetryCandidateKind::MessageText,
+                _ => continue,
+            };
+            candidates.fields.push(GeminiRetryCandidate {
+                kind,
+                text: node.text,
+            });
+        }
     }
-    Ok(GeminiRetryCandidates {
-        floor_ms: floor,
-        fields: result,
-    })
+    Ok(candidates)
 }
 
 /// Select the largest positive delay across upstream frames and quota floors.
@@ -337,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_quota_body_visits_earlier_subtrees_after_neutral_last_siblings() {
+    fn quota_body_visits_earlier_subtrees_after_neutral_last_siblings() {
         for (code, terminal, rate) in [
             ("QUOTA_EXHAUSTED", true, false),
             ("RATE_LIMIT_EXCEEDED", false, true),
@@ -366,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_quota_body_classifies_nested_terminal_rate_and_message() {
+    fn quota_body_classifies_nested_terminal_rate_and_message() {
         assert_eq!(
             gemini_quota_body_plan(&tree(" RESOURCE_EXHAUSTED ", "limited 🧭", "code"), "{}"),
             Ok(GeminiQuotaBodyPlan {
@@ -394,40 +393,53 @@ mod tests {
     }
 
     #[test]
-    fn mojo_quota_body_abi_rejects_bad_views_and_buffers_without_output() {
-        let nodes = tree(" RESOURCE_EXHAUSTED ", "hello", "code");
-        let ffi = ffi_nodes(&nodes, "{}").unwrap();
-        let mut scratch = [-1_i64; 4];
-        let mut output = [57_i64; 3];
-        let ptr = ffi.as_ptr() as usize as u64;
-        let scratch_ptr = scratch.as_mut_ptr() as usize as u64;
-        let out = output.as_mut_ptr() as usize as u64;
-        let raw = b"{}";
-        let call = |version, nodes, count, scratch, scratch_cap, out, cap| unsafe {
-            prodex_gemini_quota_body_plan_v1(
-                version,
-                nodes,
-                count,
-                raw.as_ptr() as usize as u64,
-                2,
-                scratch,
-                scratch_cap,
-                out,
-                cap,
-            )
-        };
-        assert_eq!(call(2, ptr, 4, scratch_ptr, 4, out, 3), 4);
-        assert_eq!(call(1, 0, 4, scratch_ptr, 4, out, 3), 1);
-        assert_eq!(call(1, ptr, 0, scratch_ptr, 4, out, 3), 1);
-        assert_eq!(call(1, ptr, 4, 0, 4, out, 3), 1);
-        assert_eq!(call(1, ptr, 4, scratch_ptr, 3, out, 3), 1);
-        assert_eq!(call(1, ptr, 4, scratch_ptr, 4, 0, 3), 1);
-        assert_eq!(call(1, ptr, 4, scratch_ptr, 4, out, 2), 1);
-        assert_eq!(output, [57; 3]);
+    fn quota_body_keeps_default_message_from_last_qualifying_sibling() {
+        let mut nodes = tree("quota_exhausted", "earlier message", "code");
+        nodes[1].next_sibling = Some(4);
+        nodes.extend([
+            JsonNode {
+                first_child: Some(5),
+                next_sibling: None,
+                ..nodes[1]
+            },
+            JsonNode {
+                next_sibling: None,
+                parent: Some(4),
+                text: "rate_limit_exceeded",
+                ..nodes[2]
+            },
+        ]);
+        assert_eq!(
+            gemini_quota_body_plan(&nodes, "{}"),
+            Ok(GeminiQuotaBodyPlan {
+                terminal_quota: true,
+                rate_limit: true,
+                quota_message: Some("Gemini account quota was exhausted.".to_owned()),
+            }),
+        );
     }
 
     #[test]
-    fn mojo_retry_candidates_extract_nested_message_and_rate_floor() {
+    fn quota_policy_rejects_invalid_utf8_spans_and_tree_links() {
+        let mut invalid_span = tree("quota_exhausted", "quota message", "code");
+        invalid_span[1].raw_start = 1;
+        invalid_span[1].raw_length = 1;
+        let mut invalid_parent = tree("quota_exhausted", "quota message", "code");
+        invalid_parent[3].parent = Some(2);
+        for nodes in [&[][..], &invalid_span, &invalid_parent] {
+            assert_eq!(
+                gemini_quota_body_plan(nodes, "é"),
+                Err(MojoError::InvalidInput)
+            );
+            assert_eq!(
+                gemini_retry_candidates(nodes, "é"),
+                Err(MojoError::InvalidInput)
+            );
+        }
+    }
+
+    #[test]
+    fn retry_candidates_extract_nested_message_and_rate_floor() {
         let nodes = tree(" rate_limit_exceeded ", "please retry in 1.5s", "code");
         let plan = gemini_retry_candidates(&nodes, "{}").unwrap();
         assert_eq!(plan.floor_ms, 10_000);
@@ -449,43 +461,6 @@ mod tests {
         assert_eq!(gemini_retry_delay_max(&[]), Ok(None));
         assert_eq!(gemini_retry_delay_max(&[0, 0]), Ok(None));
         assert_eq!(gemini_retry_delay_max(&[u64::MAX, 2]), Ok(Some(u64::MAX)));
-    }
-
-    #[test]
-    fn mojo_retry_candidate_abi_rejects_invalid_shapes_before_writes() {
-        let nodes = tree("rate_limit_exceeded", "slow", "code");
-        let ffi = ffi_nodes(&nodes, "{}").unwrap();
-        let ptr = ffi.as_ptr() as usize as u64;
-        let raw = b"{}";
-        let mut candidates = [97_i64; 8];
-        let mut written = 17_i64;
-        let mut floor = 23_u64;
-        let fields_ptr = candidates.as_mut_ptr() as usize as u64;
-        let written_ptr = (&mut written as *mut i64) as usize as u64;
-        let floor_ptr = (&mut floor as *mut u64) as usize as u64;
-        let call = |version, nodes, count, fields, cap, out, floor| unsafe {
-            prodex_gemini_retry_candidates_v1(
-                version,
-                nodes,
-                count,
-                raw.as_ptr() as usize as u64,
-                2,
-                fields,
-                cap,
-                out,
-                floor,
-            )
-        };
-        assert_eq!(call(2, ptr, 4, fields_ptr, 8, written_ptr, floor_ptr), 4);
-        assert_eq!(call(1, 0, 4, fields_ptr, 8, written_ptr, floor_ptr), 1);
-        assert_eq!(call(1, ptr, 0, fields_ptr, 8, written_ptr, floor_ptr), 1);
-        assert_eq!(call(1, ptr, 4, 0, 8, written_ptr, floor_ptr), 1);
-        assert_eq!(call(1, ptr, 4, fields_ptr, 7, written_ptr, floor_ptr), 1);
-        assert_eq!(call(1, ptr, 4, fields_ptr, 8, 0, floor_ptr), 1);
-        assert_eq!(call(1, ptr, 4, fields_ptr, 8, written_ptr, 0), 1);
-        assert_eq!(candidates, [97; 8]);
-        assert_eq!(written, 17);
-        assert_eq!(floor, 23);
     }
 
     #[test]
