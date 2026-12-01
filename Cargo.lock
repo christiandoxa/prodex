@@ -2823,10 +2823,10 @@ dependencies = [
  "libc",
  "prodex-cli",
  "prodex-core",
- "prodex-mojo-core",
  "prodex-terminal-ui",
  "prodex-time",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
 ]

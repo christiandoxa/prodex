@@ -17,9 +17,7 @@ use terminal_ui::{print_wrapped_stderr, section_header};
 mod release_version;
 mod updater;
 
-use release_version::{
-    is_update_notice_mojo_error, map_update_notice_mojo, release_version_is_valid,
-};
+use release_version::{InvalidUpdateNoticeVersion, parse_release_version, validate_version_length};
 
 pub use release_version::version_is_newer;
 pub use updater::{
@@ -166,22 +164,12 @@ pub fn prodex_update_command_for_version(_latest_version: &str) -> String {
 }
 
 pub fn prodex_version_status(paths: &AppPaths) -> Result<ProdexVersionStatus> {
-    use prodex_mojo_core::update_notice_policy::UpdateVersionStatusClass;
-
-    let latest_version = latest_prodex_version(paths)?;
-    let status = map_update_notice_mojo(prodex_mojo_core::update_notice_policy::version_status(
-        latest_version.as_deref(),
-        current_prodex_version(),
-    ))?;
-    Ok(match (status, latest_version) {
-        (UpdateVersionStatusClass::Unknown, _) => ProdexVersionStatus::Unknown,
-        (UpdateVersionStatusClass::UpToDate, _) => ProdexVersionStatus::UpToDate,
-        (UpdateVersionStatusClass::UpdateAvailable, Some(latest_version)) => {
+    Ok(match latest_prodex_version(paths)? {
+        Some(latest_version) if version_is_newer(&latest_version, current_prodex_version())? => {
             ProdexVersionStatus::UpdateAvailable(latest_version)
         }
-        (UpdateVersionStatusClass::UpdateAvailable, None) => {
-            bail!("Mojo reported an update without a latest version")
-        }
+        Some(_) => ProdexVersionStatus::UpToDate,
+        None => ProdexVersionStatus::Unknown,
     })
 }
 
@@ -218,7 +206,7 @@ fn latest_prodex_version(paths: &AppPaths) -> Result<Option<String>> {
 
     let latest_version = match fetch_latest_prodex_version(source) {
         Ok(version) => version,
-        Err(error) if is_update_notice_mojo_error(&error) => return Err(error),
+        Err(error) if error.is::<InvalidUpdateNoticeVersion>() => return Err(error),
         Err(_) => return Ok(None),
     };
     let mut cache = load_update_check_cache(paths)
@@ -262,7 +250,7 @@ fn latest_codex_version(paths: &AppPaths, current_version: &str) -> Result<Optio
 
     let latest_version = match fetch_latest_codex_github_version() {
         Ok(version) => version,
-        Err(error) if is_update_notice_mojo_error(&error) => return Err(error),
+        Err(error) if error.is::<InvalidUpdateNoticeVersion>() => return Err(error),
         Err(_) => return Ok(None),
     };
     let mut cache = load_update_check_cache(paths)
@@ -306,10 +294,8 @@ pub fn update_check_cache_ttl_seconds(
     cached_latest_version: &str,
     current_version: &str,
 ) -> Result<i64> {
-    // Both release-cache TTLs are currently identical. Preserve the prior
-    // version-validation error contract without a redundant Rust branch or a
-    // speculative duplicate Mojo planner.
-    let _ = version_is_newer(cached_latest_version, current_version)?;
+    validate_version_length(cached_latest_version)?;
+    validate_version_length(current_version)?;
     Ok(UPDATE_CHECK_CACHE_TTL_SECONDS)
 }
 
@@ -495,7 +481,7 @@ fn latest_release_version_from_url(url: &reqwest::Url) -> Result<String> {
         .path()
         .strip_prefix("/christiandoxa/prodex/releases/tag/")
         .context("GitHub latest release redirect did not contain a version")?;
-    if !release_version_is_valid(tag)? {
+    if parse_release_version(tag)?.is_none() {
         bail!("invalid GitHub release version");
     }
     Ok(tag.strip_prefix('v').unwrap_or(tag).to_string())
@@ -506,7 +492,7 @@ fn latest_codex_release_version_from_url(url: &reqwest::Url) -> Result<String> {
         .path()
         .strip_prefix("/openai/codex/releases/tag/rust-v")
         .context("GitHub latest Codex release redirect did not contain a version")?;
-    if !release_version_is_valid(version)? {
+    if parse_release_version(version)?.is_none() {
         bail!("invalid GitHub Codex release version");
     }
     Ok(version.to_string())

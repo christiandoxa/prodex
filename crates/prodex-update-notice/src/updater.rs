@@ -1,11 +1,12 @@
+use super::release_version::{InvalidUpdateNoticeVersion, parse_release_version};
 use super::{
     acquire_update_check_lock, cached_latest_prodex_version, current_prodex_release_source,
-    fetch_latest_prodex_version, is_update_notice_mojo_error, load_update_check_cache,
-    map_update_notice_mojo, save_update_check_cache,
+    fetch_latest_prodex_version, load_update_check_cache, save_update_check_cache,
 };
 use anyhow::{Context, Result};
 use chrono::Local;
 use prodex_core::AppPaths;
+use std::cmp::Ordering;
 use std::fs::{self, OpenOptions};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,7 +29,7 @@ pub fn latest_prodex_version_for_update(paths: &AppPaths) -> Result<String> {
 
     let latest_version = match fetch_latest_prodex_version(source) {
         Ok(version) => version,
-        Err(error) if is_update_notice_mojo_error(&error) => return Err(error),
+        Err(error) if error.is::<InvalidUpdateNoticeVersion>() => return Err(error),
         Err(error) => {
             return Err(error)
                 .context("failed to resolve the latest Prodex release before updating");
@@ -49,17 +50,13 @@ pub fn prodex_update_decision(
     current_version: &str,
     target_version: &str,
 ) -> Result<ProdexUpdateDecision> {
-    match map_update_notice_mojo(prodex_mojo_core::update_notice_policy::update_decision(
-        current_version,
-        target_version,
-    ))? {
-        0 => Ok(ProdexUpdateDecision::UpdateAvailable(
-            target_version.to_string(),
-        )),
-        1 => Ok(ProdexUpdateDecision::UpToDate),
-        2 => Ok(ProdexUpdateDecision::LocalNewer(target_version.to_string())),
-        _ => anyhow::bail!("invalid Prodex update decision"),
-    }
+    let current = parse_release_version(current_version)?.ok_or(InvalidUpdateNoticeVersion)?;
+    let target = parse_release_version(target_version)?.ok_or(InvalidUpdateNoticeVersion)?;
+    Ok(match current.cmp_precedence(&target) {
+        Ordering::Less => ProdexUpdateDecision::UpdateAvailable(target_version.to_owned()),
+        Ordering::Equal => ProdexUpdateDecision::UpToDate,
+        Ordering::Greater => ProdexUpdateDecision::LocalNewer(target_version.to_owned()),
+    })
 }
 
 pub fn acquire_prodex_update_lock(paths: &AppPaths) -> Result<fs::File> {

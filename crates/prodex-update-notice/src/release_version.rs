@@ -1,44 +1,36 @@
+use super::MAX_UPDATE_NOTICE_TEXT_BYTES;
 use anyhow::Result;
-use std::cmp::Ordering;
-use std::error::Error as StdError;
+use semver::Version;
 use std::fmt;
 
 #[derive(Debug)]
-struct UpdateNoticeMojoError(prodex_mojo_core::MojoError);
+pub(super) struct InvalidUpdateNoticeVersion;
 
-impl fmt::Display for UpdateNoticeMojoError {
+impl fmt::Display for InvalidUpdateNoticeVersion {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "Mojo update-notice policy failed: {:?}", self.0)
+        formatter.write_str("invalid update notice version input")
     }
 }
 
-impl StdError for UpdateNoticeMojoError {}
+impl std::error::Error for InvalidUpdateNoticeVersion {}
 
-pub(super) fn map_update_notice_mojo<T>(
-    result: std::result::Result<T, prodex_mojo_core::MojoError>,
-) -> Result<T> {
-    result.map_err(|error| anyhow::Error::new(UpdateNoticeMojoError(error)))
+pub(super) fn validate_version_length(version: &str) -> Result<()> {
+    if version.len() > MAX_UPDATE_NOTICE_TEXT_BYTES {
+        return Err(InvalidUpdateNoticeVersion.into());
+    }
+    Ok(())
 }
 
-pub(super) fn is_update_notice_mojo_error(error: &anyhow::Error) -> bool {
-    error.downcast_ref::<UpdateNoticeMojoError>().is_some()
-}
-
-pub(super) fn release_version_is_valid(version: &str) -> Result<bool> {
-    map_update_notice_mojo(
-        prodex_mojo_core::update_notice_policy::release_version_is_valid(version),
-    )
+pub(super) fn parse_release_version(version: &str) -> Result<Option<Version>> {
+    validate_version_length(version)?;
+    let version = version.trim();
+    Ok(Version::parse(version.strip_prefix('v').unwrap_or(version)).ok())
 }
 
 pub fn version_is_newer(candidate: &str, current: &str) -> Result<bool> {
-    Ok(matches!(
-        map_update_notice_mojo(
-            prodex_mojo_core::update_notice_policy::compare_release_versions(
-                candidate,
-                current,
-                prodex_mojo_core::update_notice_policy::ReleaseVersionOrder::Total,
-            )
-        )?,
-        Some(Ordering::Greater)
-    ))
+    let candidate = parse_release_version(candidate)?;
+    let current = parse_release_version(current)?;
+    Ok(candidate
+        .zip(current)
+        .is_some_and(|(candidate, current)| candidate > current))
 }
