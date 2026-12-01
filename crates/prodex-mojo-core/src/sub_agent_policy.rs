@@ -16,15 +16,6 @@ pub use rendering::{
 
 const ABI_VERSION: i64 = 1;
 
-#[repr(i64)]
-#[derive(Clone, Copy)]
-enum Operation {
-    RecursionDecision = 9,
-    SlotPlanStep = 10,
-    SlotLockErrorAction = 11,
-    ChildOutcome = 12,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderUrlViolation {
     LocalRequiresUrl,
@@ -42,52 +33,7 @@ pub struct CatalogEntryPlan {
     pub selectable: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecursionDecision {
-    Allowed,
-    Disabled,
-    InternalLauncher,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SlotPlanStep {
-    Candidate { index: u16 },
-    Retire { index: u16 },
-    Ensure { index: u16 },
-    LimitReached { exit_code: i32 },
-    Complete,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SlotLockErrorAction {
-    TryNext,
-    BlockResize,
-    Propagate,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChildOutcomeAction {
-    Success,
-    Cancelled {
-        exit_code: i32,
-        output_incomplete: bool,
-    },
-    ChildFailed {
-        output_incomplete: bool,
-    },
-    OutputIncomplete,
-    NoOutput,
-}
-
 unsafe extern "C" {
-    fn prodex_sub_agent_policy_v1(
-        abi_version: i64,
-        operation: i64,
-        address: u64,
-        length: i64,
-        scalar: i64,
-        result_address: u64,
-    ) -> i64;
     fn prodex_sub_agent_child_argv_plan_v1(
         abi_version: i64,
         provider_class: i64,
@@ -113,26 +59,6 @@ unsafe extern "C" {
 struct CatalogStringView {
     ptr: u64,
     len: u64,
-}
-
-fn call(operation: Operation, input: &str, scalar: i64) -> Result<[i64; 3], MojoError> {
-    let mut result = [0_i64; 3];
-    let status = unsafe {
-        prodex_sub_agent_policy_v1(
-            ABI_VERSION,
-            operation as i64,
-            input.as_ptr() as usize as u64,
-            i64::try_from(input.len()).map_err(|_| MojoError::InvalidInput)?,
-            scalar,
-            result.as_mut_ptr() as usize as u64,
-        )
-    };
-    match status {
-        0 => Ok(result),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,85 +145,6 @@ pub fn child_argv_plan(
         .collect()
 }
 
-pub fn recursion_decision(
-    recursion_marker_present: bool,
-    launcher_marker_is_one: bool,
-) -> Result<RecursionDecision, MojoError> {
-    let scalar = i64::from(recursion_marker_present) | (i64::from(launcher_marker_is_one) << 1);
-    let result = call(Operation::RecursionDecision, "", scalar)?;
-    match result[0] {
-        0 => Ok(RecursionDecision::Allowed),
-        1 => Ok(RecursionDecision::Disabled),
-        2 => Ok(RecursionDecision::InternalLauncher),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Plans one admission or slot-reconciliation step; Rust performs the file operations.
-pub fn slot_plan_step(limit: u16, cursor: u16, reconcile: bool) -> Result<SlotPlanStep, MojoError> {
-    let scalar = i64::from(reconcile) | (i64::from(limit) << 2) | (i64::from(cursor) << 9);
-    let result = call(Operation::SlotPlanStep, "", scalar)?;
-    let index = || u16::try_from(result[1]).map_err(|_| MojoError::InvalidOutput);
-    match result[0] {
-        0 if !reconcile && index()? == cursor => Ok(SlotPlanStep::Candidate { index: cursor }),
-        1 if reconcile => Ok(SlotPlanStep::Retire { index: index()? }),
-        2 if reconcile => Ok(SlotPlanStep::Ensure { index: index()? }),
-        3 if !reconcile => Ok(SlotPlanStep::LimitReached {
-            exit_code: i32::try_from(result[2]).map_err(|_| MojoError::InvalidOutput)?,
-        }),
-        4 if reconcile => Ok(SlotPlanStep::Complete),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Classifies a platform lock error and chooses the caller's next action.
-pub fn slot_lock_error_action(
-    reconcile: bool,
-    would_block: bool,
-    raw_code_matches_lock_contention: bool,
-) -> Result<SlotLockErrorAction, MojoError> {
-    let scalar = i64::from(reconcile)
-        | (i64::from(would_block) << 1)
-        | (i64::from(raw_code_matches_lock_contention) << 2);
-    let result = call(Operation::SlotLockErrorAction, "", scalar)?;
-    match result[0] {
-        0 => Ok(SlotLockErrorAction::TryNext),
-        1 => Ok(SlotLockErrorAction::BlockResize),
-        2 => Ok(SlotLockErrorAction::Propagate),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Classifies the child result after Rust has collected OS status and output facts.
-pub fn child_outcome(
-    cancelled: bool,
-    child_succeeded: bool,
-    output_incomplete: bool,
-    has_output: bool,
-) -> Result<ChildOutcomeAction, MojoError> {
-    let scalar = i64::from(cancelled)
-        | (i64::from(child_succeeded) << 1)
-        | (i64::from(output_incomplete) << 2)
-        | (i64::from(has_output) << 3);
-    let result = call(Operation::ChildOutcome, "", scalar)?;
-    let incomplete = result[2] == 1;
-    match result[0] {
-        0 if result[2] == 0 => Ok(ChildOutcomeAction::Success),
-        1 if result[2] == 0 || incomplete => Ok(ChildOutcomeAction::Cancelled {
-            exit_code: i32::try_from(result[1]).map_err(|_| MojoError::InvalidOutput)?,
-            output_incomplete: incomplete,
-        }),
-        2 if result[2] == 0 || incomplete => Ok(ChildOutcomeAction::ChildFailed {
-            output_incomplete: incomplete,
-        }),
-        3 if result[2] == 0 => Ok(ChildOutcomeAction::OutputIncomplete),
-        4 if result[2] == 0 => Ok(ChildOutcomeAction::NoOutput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Chooses the child launch target after the launch-args kernel has extracted
-/// the normalized resume and exec facts.
 #[cfg(test)]
 #[path = "sub_agent_policy/tests.rs"]
 mod tests;

@@ -1,37 +1,26 @@
 //! Sub-agent slot acquisition, resizing, and launch-boundary validation.
-//! Production state decisions are delegated exclusively to Mojo.
 
 use super::*;
+use prodex_cli::HARD_MAX_SUB_AGENT_CONCURRENCY;
 use prodex_mojo_core::sub_agent_policy::{
     ConfigUrlState, ConfigValidationAction, config_validation_plan,
 };
 
+const SUB_AGENT_LIMIT_EXIT_CODE: i32 = 75;
+
 pub(super) fn reconcile_sub_agent_slots(slot_dir: &Path, limit: u16) -> Result<()> {
+    if !(1..=HARD_MAX_SUB_AGENT_CONCURRENCY).contains(&limit) {
+        bail!("sub-agent concurrency limit is invalid");
+    }
     let mut stale = Vec::new();
-    let mut cursor = 0;
-    let mut stale_removed = false;
-    loop {
-        let step = slot_plan_step(limit, cursor, true)
-            .map_err(|error| anyhow::anyhow!("Mojo sub-agent slot planner failed: {error:?}"))?;
-        match step {
-            SlotPlanStep::Retire { index } => {
-                if let Some(locked) = lock_stale_sub_agent_slot(slot_dir, index)? {
-                    stale.push(locked);
-                }
-            }
-            SlotPlanStep::Ensure { index } => {
-                if !stale_removed {
-                    remove_stale_sub_agent_slots(&stale)?;
-                    stale_removed = true;
-                }
-                ensure_sub_agent_slot(slot_dir, index)?;
-            }
-            SlotPlanStep::Complete => break,
-            SlotPlanStep::Candidate { .. } | SlotPlanStep::LimitReached { .. } => {
-                bail!("Mojo returned an admission step while reconciling slots");
-            }
+    for index in limit..HARD_MAX_SUB_AGENT_CONCURRENCY {
+        if let Some(locked) = lock_stale_sub_agent_slot(slot_dir, index)? {
+            stale.push(locked);
         }
-        cursor += 1;
+    }
+    remove_stale_sub_agent_slots(&stale)?;
+    for index in 0..limit {
+        ensure_sub_agent_slot(slot_dir, index)?;
     }
     Ok(())
 }
@@ -48,17 +37,10 @@ fn lock_stale_sub_agent_slot(slot_dir: &Path, index: u16) -> Result<Option<(Path
     };
     match file.try_lock_exclusive() {
         Ok(()) => Ok(Some((slot, file))),
-        Err(error) => match sub_agent_slot_lock_error_action(&error, true)? {
-            SlotLockErrorAction::BlockResize => bail!(
-                "cannot reduce sub-agent concurrency while a child holds slot {index}; wait for active children to finish"
-            ),
-            SlotLockErrorAction::Propagate => {
-                Err(error).context("failed to inspect stale sub-agent concurrency slot")
-            }
-            SlotLockErrorAction::TryNext => {
-                bail!("Mojo returned an admission action while resizing slots")
-            }
-        },
+        Err(error) if sub_agent_slot_lock_is_contended(&error) => bail!(
+            "cannot reduce sub-agent concurrency while a child holds slot {index}; wait for active children to finish"
+        ),
+        Err(error) => Err(error).context("failed to inspect stale sub-agent concurrency slot"),
     }
 }
 
@@ -191,60 +173,32 @@ pub(super) fn sub_agent_slot_name(index: u16) -> Result<String> {
         .map_err(|error| anyhow::anyhow!("Mojo sub-agent slot name formatter failed: {error:?}"))
 }
 
-pub(super) fn sub_agent_slot_lock_error_action(
-    error: &io::Error,
-    reconcile: bool,
-) -> Result<SlotLockErrorAction> {
-    let expected = fs2::lock_contended_error().raw_os_error();
-    let raw_code_matches = error
-        .raw_os_error()
-        .zip(expected)
-        .is_some_and(|(actual, expected)| actual == expected);
-    slot_lock_error_action(
-        reconcile,
-        error.kind() == io::ErrorKind::WouldBlock,
-        raw_code_matches,
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo sub-agent lock classifier failed: {error:?}"))
+pub(super) fn sub_agent_slot_lock_is_contended(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::WouldBlock
+        || error
+            .raw_os_error()
+            .zip(fs2::lock_contended_error().raw_os_error())
+            .is_some_and(|(actual, expected)| actual == expected)
 }
 
 pub(super) fn acquire_sub_agent_slot(spec: &ChildLaunchSpec) -> Result<SubAgentSlotLease> {
-    let mut cursor = 0;
-    loop {
-        let step = slot_plan_step(spec.max_concurrency.get(), cursor, false)
-            .map_err(|error| anyhow::anyhow!("Mojo sub-agent slot planner failed: {error:?}"))?;
-        match step {
-            SlotPlanStep::Candidate { index } => {
-                let path = spec.slot_dir.join(sub_agent_slot_name(index)?);
-                let file = OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .open(&path)
-                    .with_context(|| format!("failed to open concurrency slot {index}"))?;
-                match file.try_lock_exclusive() {
-                    Ok(()) => return Ok(SubAgentSlotLease(file)),
-                    Err(error) => match sub_agent_slot_lock_error_action(&error, false)? {
-                        SlotLockErrorAction::TryNext => {}
-                        SlotLockErrorAction::Propagate => {
-                            return Err(error)
-                                .context("failed to acquire sub-agent concurrency slot");
-                        }
-                        SlotLockErrorAction::BlockResize => {
-                            bail!("Mojo returned a resize action while acquiring a slot");
-                        }
-                    },
-                }
-                cursor += 1;
-            }
-            SlotPlanStep::LimitReached { exit_code } => {
-                return Err(crate::command_dispatch::command_exit_error(
-                    exit_code,
-                    "sub-agent concurrency limit reached; wait for an active child to finish before retrying",
-                ));
-            }
-            SlotPlanStep::Retire { .. } | SlotPlanStep::Ensure { .. } | SlotPlanStep::Complete => {
-                bail!("Mojo returned a reconciliation step while acquiring a slot");
+    for index in 0..spec.max_concurrency.get() {
+        let path = spec.slot_dir.join(sub_agent_slot_name(index)?);
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .with_context(|| format!("failed to open concurrency slot {index}"))?;
+        match file.try_lock_exclusive() {
+            Ok(()) => return Ok(SubAgentSlotLease(file)),
+            Err(error) if sub_agent_slot_lock_is_contended(&error) => {}
+            Err(error) => {
+                return Err(error).context("failed to acquire sub-agent concurrency slot");
             }
         }
     }
+    Err(crate::command_dispatch::command_exit_error(
+        SUB_AGENT_LIMIT_EXIT_CODE,
+        "sub-agent concurrency limit reached; wait for an active child to finish before retrying",
+    ))
 }

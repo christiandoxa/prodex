@@ -1,4 +1,4 @@
-use super::{slot_lifecycle::sub_agent_slot_lock_error_action, *};
+use super::{slot_lifecycle::sub_agent_slot_lock_is_contended, *};
 use prodex_cli::SubAgentConcurrencySource;
 use prodex_cli::SubAgentConfig;
 
@@ -62,20 +62,16 @@ fn exec_args(root: &Path, spec: &ChildLaunchSpec, task: &str) -> prodex_cli::Sub
 }
 
 #[test]
-fn lock_errors_use_mojo_slot_actions() {
-    assert_eq!(
-        sub_agent_slot_lock_error_action(&fs2::lock_contended_error(), false).unwrap(),
-        SlotLockErrorAction::TryNext
-    );
-    assert_eq!(
-        sub_agent_slot_lock_error_action(&fs2::lock_contended_error(), true).unwrap(),
-        SlotLockErrorAction::BlockResize
-    );
-    assert_eq!(
-        sub_agent_slot_lock_error_action(&io::Error::from(io::ErrorKind::PermissionDenied), false,)
-            .unwrap(),
-        SlotLockErrorAction::Propagate
-    );
+fn contended_slot_locks_preserve_other_io_errors() {
+    assert!(sub_agent_slot_lock_is_contended(
+        &fs2::lock_contended_error()
+    ));
+    assert!(sub_agent_slot_lock_is_contended(&io::Error::from(
+        io::ErrorKind::WouldBlock
+    )));
+    assert!(!sub_agent_slot_lock_is_contended(&io::Error::from(
+        io::ErrorKind::PermissionDenied
+    )));
 }
 
 #[test]
@@ -508,23 +504,18 @@ fn hidden_launcher_rejects_oversized_config_before_parsing_or_task_access() {
 }
 
 #[test]
-fn recursion_marker_and_internal_launcher_use_mojo_policy() {
-    assert_eq!(
-        sub_agent_recursion_decision(false, false),
-        RecursionDecision::Allowed
-    );
-    assert_eq!(
-        sub_agent_recursion_decision(true, false),
-        RecursionDecision::Disabled
-    );
-    assert_eq!(
-        sub_agent_recursion_decision(true, true),
-        RecursionDecision::InternalLauncher
-    );
-    assert_eq!(
-        SubAgentRecursionPolicy::from_decision(sub_agent_recursion_decision(true, false)),
-        SubAgentRecursionPolicy::Disabled
-    );
+fn recursion_marker_and_internal_launcher_determine_access() {
+    for (marker, launcher, expected) in [
+        (false, false, SubAgentRecursionPolicy::Allowed),
+        (false, true, SubAgentRecursionPolicy::Allowed),
+        (true, false, SubAgentRecursionPolicy::Disabled),
+        (true, true, SubAgentRecursionPolicy::Allowed),
+    ] {
+        assert_eq!(
+            sub_agent_recursion_policy_from_markers(marker, launcher),
+            expected
+        );
+    }
 }
 
 #[test]

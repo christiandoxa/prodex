@@ -8,16 +8,11 @@ comptime SUB_AGENT_POLICY_OK: Int64 = 0
 comptime SUB_AGENT_POLICY_INVALID: Int64 = 1
 comptime SUB_AGENT_POLICY_ABI: Int64 = 4
 
-comptime OP_RECURSION_DECISION: Int64 = 9
-comptime OP_SLOT_PLAN_STEP: Int64 = 10
-comptime OP_SLOT_LOCK_ERROR_ACTION: Int64 = 11
-comptime OP_CHILD_OUTCOME: Int64 = 12
 
 
 comptime SUB_AGENT_CATALOG_ABI_VERSION: Int64 = 1
 
 comptime SUB_AGENT_HARD_CONCURRENCY: Int64 = 64
-comptime SUB_AGENT_LIMIT_EXIT_CODE: Int64 = 75
 
 comptime SUB_AGENT_POLICY_CAPACITY: Int64 = 2
 
@@ -574,9 +569,6 @@ def prodex_sub_agent_render_v1(
     written[] = writer.written
     return SUB_AGENT_RENDER_OK if ok else SUB_AGENT_RENDER_CAPACITY
 
-def sub_agent_view(address: UInt, length: Int64) -> ProdexRichStringView:
-    return ProdexRichStringView(address, UInt(length))
-
 def sub_agent_ascii_lower(value: UInt8) -> UInt8:
     if value >= 65 and value <= 90:
         return value + 32
@@ -603,107 +595,6 @@ def sub_agent_range_equals[
         if actual != expected:
             return False
     return True
-
-@export("prodex_sub_agent_policy_v1")
-def prodex_sub_agent_policy_v1(
-    abi_version: Int64,
-    operation: Int64,
-    address: UInt,
-    length: Int64,
-    scalar: Int64,
-    result_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != SUB_AGENT_POLICY_ABI_VERSION:
-        return SUB_AGENT_POLICY_ABI
-    if (
-        operation < OP_RECURSION_DECISION
-        or operation > OP_CHILD_OUTCOME
-        or length < 0
-        or (length > 0 and address == 0)
-        or result_address == 0
-    ):
-        return SUB_AGENT_POLICY_INVALID
-
-    var view = sub_agent_view(address, length)
-    if not rich_view_valid(view, length):
-        return SUB_AGENT_POLICY_INVALID
-    var result = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(result_address)
-    )
-    result[unsafe_offset=0] = 0
-    result[unsafe_offset=1] = 0
-    result[unsafe_offset=2] = 0
-
-    if operation == OP_RECURSION_DECISION:
-        if scalar < 0 or scalar > 3:
-            return SUB_AGENT_POLICY_INVALID
-        var marker_present = (scalar & 1) == 1
-        var launcher_marker_is_one = (scalar & 2) == 2
-        if marker_present and launcher_marker_is_one:
-            result[unsafe_offset=0] = 2
-        elif marker_present:
-            result[unsafe_offset=0] = 1
-    elif operation == OP_SLOT_PLAN_STEP:
-        var reconcile = (scalar & 1) == 1
-        var limit = (scalar >> 2) & 127
-        var cursor = scalar >> 9
-        if (
-            scalar < 0
-            or (scalar & 2) != 0
-            or scalar >> 16 != 0
-            or limit < 1
-            or limit > SUB_AGENT_HARD_CONCURRENCY
-            or cursor < 0
-            or cursor > SUB_AGENT_HARD_CONCURRENCY
-        ):
-            return SUB_AGENT_POLICY_INVALID
-        if reconcile:
-            var retire_count = SUB_AGENT_HARD_CONCURRENCY - limit
-            if cursor < retire_count:
-                result[unsafe_offset=0] = 1
-                result[unsafe_offset=1] = limit + cursor
-            elif cursor < SUB_AGENT_HARD_CONCURRENCY:
-                result[unsafe_offset=0] = 2
-                result[unsafe_offset=1] = cursor - retire_count
-            else:
-                result[unsafe_offset=0] = 4
-        elif cursor < limit:
-            result[unsafe_offset=0] = 0
-            result[unsafe_offset=1] = cursor
-        else:
-            result[unsafe_offset=0] = 3
-            result[unsafe_offset=2] = SUB_AGENT_LIMIT_EXIT_CODE
-    elif operation == OP_SLOT_LOCK_ERROR_ACTION:
-        if scalar < 0 or scalar > 7:
-            return SUB_AGENT_POLICY_INVALID
-        var reconcile = (scalar & 1) == 1
-        var contended = (scalar & 2) == 2 or (scalar & 4) == 4
-        if contended:
-            result[unsafe_offset=0] = 1 if reconcile else 0
-        else:
-            result[unsafe_offset=0] = 2
-    elif operation == OP_CHILD_OUTCOME:
-        if scalar < 0 or scalar > 15:
-            return SUB_AGENT_POLICY_INVALID
-        var cancelled = (scalar & 1) == 1
-        var child_succeeded = (scalar & 2) == 2
-        var output_incomplete = (scalar & 4) == 4
-        var has_output = (scalar & 8) == 8
-        if cancelled:
-            result[unsafe_offset=0] = 1
-            result[unsafe_offset=1] = 130
-            result[unsafe_offset=2] = Int64(output_incomplete)
-        elif not child_succeeded:
-            result[unsafe_offset=0] = 2
-            result[unsafe_offset=2] = Int64(output_incomplete)
-        elif output_incomplete:
-            result[unsafe_offset=0] = 3
-        elif not has_output:
-            result[unsafe_offset=0] = 4
-    else:
-        return SUB_AGENT_POLICY_INVALID
-    return SUB_AGENT_POLICY_OK
-
 
 @export("prodex_sub_agent_catalog_entry_v1")
 def prodex_sub_agent_catalog_entry_v1(

@@ -4,9 +4,7 @@ use prodex_cli::{
     SubAgentLaunchTarget, SubAgentMaxConcurrency, SubAgentReasoningEffort, SuperLaunchTarget,
 };
 use prodex_mojo_core::sub_agent_policy::{
-    ChildArgvAction, ChildOutcomeAction, ProviderUrlViolation, RecursionDecision,
-    SlotLockErrorAction, SlotPlanStep, child_argv_plan, child_outcome, provider_url_violation,
-    recursion_decision, slot_lock_error_action, slot_plan_step,
+    ChildArgvAction, ProviderUrlViolation, child_argv_plan, provider_url_violation,
 };
 use prodex_provider_core::ProviderId;
 use prodex_runtime_launch::ChildProcessPlan;
@@ -98,15 +96,6 @@ pub(crate) enum SubAgentRecursionPolicy {
     Disabled,
 }
 
-impl SubAgentRecursionPolicy {
-    fn from_decision(decision: RecursionDecision) -> Self {
-        match decision {
-            RecursionDecision::Allowed | RecursionDecision::InternalLauncher => Self::Allowed,
-            RecursionDecision::Disabled => Self::Disabled,
-        }
-    }
-}
-
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ResolvedSuperSubAgent {
     pub(crate) provider: ProviderId,
@@ -151,18 +140,21 @@ impl std::fmt::Debug for ResolvedSuperSubAgent {
 }
 
 pub(crate) fn sub_agent_recursion_policy() -> SubAgentRecursionPolicy {
-    SubAgentRecursionPolicy::from_decision(sub_agent_recursion_decision(
+    sub_agent_recursion_policy_from_markers(
         env::var_os(SUB_AGENT_RECURSION_MARKER).is_some(),
         false,
-    ))
+    )
 }
 
-fn sub_agent_recursion_decision(
-    recursion_marker_present: bool,
-    launcher_marker_is_one: bool,
-) -> RecursionDecision {
-    recursion_decision(recursion_marker_present, launcher_marker_is_one)
-        .expect("Mojo sub-agent recursion policy returned invalid output")
+fn sub_agent_recursion_policy_from_markers(
+    marker_present: bool,
+    internal_launcher: bool,
+) -> SubAgentRecursionPolicy {
+    if marker_present && !internal_launcher {
+        SubAgentRecursionPolicy::Disabled
+    } else {
+        SubAgentRecursionPolicy::Allowed
+    }
 }
 
 pub(crate) fn write_sub_agent_overlay(
@@ -220,11 +212,11 @@ fn write_sub_agent_overlay_with_executable(
 }
 
 pub(crate) fn handle_sub_agent_exec(args: prodex_cli::SubAgentExecArgs) -> Result<()> {
-    let recursion = sub_agent_recursion_decision(
+    let recursion = sub_agent_recursion_policy_from_markers(
         env::var_os(SUB_AGENT_RECURSION_MARKER).is_some(),
         env::var_os(SUB_AGENT_LAUNCHER_MARKER).as_deref() == Some(OsStr::new("1")),
     );
-    if recursion == RecursionDecision::Disabled {
+    if recursion == SubAgentRecursionPolicy::Disabled {
         bail!(
             "hidden sub-agent launcher cannot be invoked recursively while {SUB_AGENT_RECURSION_MARKER} is set"
         );
@@ -268,46 +260,34 @@ pub(crate) fn handle_sub_agent_exec(args: prodex_cli::SubAgentExecArgs) -> Resul
 }
 
 fn finish_sub_agent_child(outcome: SubAgentChildOutcome) -> Result<()> {
-    let action = child_outcome(
-        outcome.cancelled,
-        outcome.status.success(),
-        outcome.output_incomplete,
-        outcome.output_bytes > 0,
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo sub-agent outcome classifier failed: {error:?}"))?;
-    match action {
-        ChildOutcomeAction::Success => Ok(()),
-        ChildOutcomeAction::Cancelled {
-            exit_code,
-            output_incomplete,
-        } => Err(crate::command_dispatch::command_exit_error(
-            exit_code,
-            if output_incomplete {
+    if outcome.cancelled {
+        return Err(crate::command_dispatch::command_exit_error(
+            130,
+            if outcome.output_incomplete {
                 "sub-agent launcher cancelled; child output was incomplete"
             } else {
                 "sub-agent launcher cancelled"
             },
-        )),
-        ChildOutcomeAction::ChildFailed { output_incomplete } => {
-            let code = crate::child_exit_code(&outcome.status);
-            Err(crate::command_dispatch::command_exit_error(
-                code,
-                if output_incomplete {
-                    format!(
-                        "sub-agent child exited with status {code}; child output was incomplete"
-                    )
-                } else {
-                    format!("sub-agent child exited with status {code}")
-                },
-            ))
-        }
-        ChildOutcomeAction::OutputIncomplete => {
-            bail!("sub-agent child output collection failed");
-        }
-        ChildOutcomeAction::NoOutput => {
-            bail!("sub-agent child completed without output");
-        }
+        ));
     }
+    if !outcome.status.success() {
+        let code = crate::child_exit_code(&outcome.status);
+        return Err(crate::command_dispatch::command_exit_error(
+            code,
+            if outcome.output_incomplete {
+                format!("sub-agent child exited with status {code}; child output was incomplete")
+            } else {
+                format!("sub-agent child exited with status {code}")
+            },
+        ));
+    }
+    if outcome.output_incomplete {
+        bail!("sub-agent child output collection failed");
+    }
+    if outcome.output_bytes == 0 {
+        bail!("sub-agent child completed without output");
+    }
+    Ok(())
 }
 
 fn read_bounded_utf8(path: &Path, max_bytes: usize, label: &str) -> Result<String> {
