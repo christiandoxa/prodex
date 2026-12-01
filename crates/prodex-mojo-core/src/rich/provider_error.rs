@@ -1,4 +1,7 @@
-use crate::{MojoError, json::PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES};
+use crate::{
+    MojoError,
+    json::{PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES, contains_ascii_case_insensitive},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(i64)]
@@ -21,13 +24,7 @@ fn classify(status: Option<u16>, code: Option<&str>, text: Option<&str>) -> (Err
             .iter()
             .any(|value| code.eq_ignore_ascii_case(value))
     };
-    let text_has = |value: &str| {
-        text.is_some_and(|text| {
-            text.as_bytes()
-                .windows(value.len())
-                .any(|window| window.eq_ignore_ascii_case(value.as_bytes()))
-        })
-    };
+    let text_has = |value| text.is_some_and(|text| contains_ascii_case_insensitive(text, value));
     if code_is(&["unauthenticated", "invalid_api_key", "authentication_error"]) {
         (ErrorClass::Auth, 0)
     } else if code_is(&[

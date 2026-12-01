@@ -92,7 +92,7 @@ pub fn provider_error_rejects_request_member(body: &[u8], member: &str) -> bool 
     let mut document = Document::default();
     document.push(&value, None, "");
     let raw = std::str::from_utf8(&document.raw).expect("Serde emitted valid provider error JSON");
-    // An ABI error must not trigger an unsupported-field retry.
+    // Only explicit, validated rejection can enable an unsupported-field retry.
     prodex_mojo_core::json::provider_error_rejects_member(&document.nodes, raw, member)
         .unwrap_or(false)
 }
@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn error_body_mojo_429_never_invokes_unstructured_classifier_or_status() {
+    fn error_body_429_never_invokes_unstructured_classifier_or_status() {
         let body = br#"{"error":{"code":"rate_limit_exceeded"}}"#;
         let mut calls = Vec::new();
         let result = classify_provider_error_body(429, body, |status, code, text| {
@@ -401,14 +401,14 @@ mod tests {
     }
 
     #[test]
-    fn error_body_mojo_not_found_outweighs_a_prior_transient_error() {
+    fn error_body_not_found_outweighs_a_prior_transient_error() {
         let body = br#"{"error":[{"code":"server_is_overloaded"},{"code":"not_found_error"}]}"#;
         let decision = classify_provider_error_body(429, body, classify_provider_error);
         assert_eq!(decision.class, ProviderErrorClass::NotFound);
     }
 
     #[test]
-    fn error_body_mojo_precise_rank_beats_transient_and_preserves_first_tie() {
+    fn error_body_precise_rank_beats_transient_and_preserves_first_tie() {
         let body = br#"{"error":[{"code":"server_is_overloaded"},{"code":"not_found_error"},{"code":"slow_down"},{"code":"rate_limit_exceeded"}]}"#;
         let mut calls = Vec::new();
         let result = classify_provider_error_body(429, body, |_status, code, _text| {
@@ -602,7 +602,7 @@ mod tests {
     }
 
     #[test]
-    fn request_member_rejection_fails_closed_above_abi_input_bounds() {
+    fn request_member_rejection_fails_closed_above_input_bounds() {
         let oversized =
             vec![b'x'; prodex_mojo_core::json::PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES + 1];
         let member =

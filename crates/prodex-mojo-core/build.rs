@@ -425,13 +425,6 @@ fn selected_sources() -> Vec<&'static str> {
     if provider_constraints || env::var_os("CARGO_FEATURE_MOJO_CORE").is_some() {
         sources.push("../../mojo/prodex_core/provider_constraints.mojo");
     }
-    if provider_constraints
-        || env::var_os("CARGO_FEATURE_MOJO_RICH").is_some()
-        || env::var_os("CARGO_FEATURE_MOJO_CORE").is_some()
-        || env::var_os("CARGO_FEATURE_MOJO_RUNTIME").is_some()
-    {
-        sources.push("../../mojo/prodex_core/provider_error.mojo");
-    }
     sources
 }
 

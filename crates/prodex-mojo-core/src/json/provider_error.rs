@@ -6,9 +6,26 @@ use super::{
 };
 use crate::MojoError;
 
-fn depth_first(tree: &JsonTree<'_>, root: usize) -> impl Iterator<Item = usize> {
+mod member;
+pub use member::{PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES, provider_error_rejects_member};
+
+pub(crate) fn contains_ascii_case_insensitive(text: &str, needle: &str) -> bool {
+    needle.is_empty()
+        || text
+            .as_bytes()
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
+fn depth_first(
+    tree: &JsonTree<'_>,
+    root: usize,
+    descend: impl Fn(JsonKind) -> bool,
+) -> impl Iterator<Item = usize> {
     std::iter::successors(Some(root), move |&index| {
-        if let Some(child) = tree.nodes[index].first_child {
+        if descend(tree.nodes[index].kind)
+            && let Some(child) = tree.nodes[index].first_child
+        {
             return Some(child);
         }
         let mut index = index;
@@ -23,7 +40,7 @@ fn depth_first(tree: &JsonTree<'_>, root: usize) -> impl Iterator<Item = usize> 
 }
 
 pub(super) fn provider_error_message<'a>(tree: &JsonTree<'a>, root: usize) -> Option<&'a str> {
-    depth_first(tree, root).find_map(|index| {
+    depth_first(tree, root, |_| true).find_map(|index| {
         if !matches!(tree.nodes[index].kind, JsonKind::Object) {
             return None;
         }
@@ -48,7 +65,7 @@ pub fn provider_error_codes_json(nodes: &[JsonNode<'_>], raw: &str) -> Result<Ve
     let mut render = || -> fmt::Result {
         output.write_char('[')?;
         let mut separator = "";
-        for index in depth_first(&tree, 0) {
+        for index in depth_first(&tree, 0, |_| true) {
             let node = &tree.nodes[index];
             if !matches!(node.key, "code" | "status" | "reason" | "type")
                 || !node

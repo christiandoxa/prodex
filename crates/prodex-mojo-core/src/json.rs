@@ -61,7 +61,12 @@ pub use gemini_quota::{
     gemini_retry_delay_max, gemini_retry_text_delay_ms,
 };
 mod provider_error;
-pub use self::provider_error::{provider_error_codes_json, provider_error_message_json};
+#[cfg(feature = "mojo-rich")]
+pub(crate) use self::provider_error::contains_ascii_case_insensitive;
+pub use self::provider_error::{
+    PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES, provider_error_codes_json,
+    provider_error_message_json, provider_error_rejects_member,
+};
 mod session_prompt_write;
 pub use self::session_prompt_write::{
     SessionPromptWriteJsonCheck, session_prompt_write_json_check,
@@ -119,11 +124,6 @@ mod redaction_content;
 pub use redaction_content::redaction_json_content_plan;
 
 use crate::MojoError;
-
-/// Maximum UTF-8 byte length accepted for a provider error body or member.
-pub const PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES: usize = 65_536;
-const PROVIDER_ERROR_REJECTION_MAX_RAW_BYTES: usize = 1_048_576;
-const PROVIDER_ERROR_REJECTION_MAX_NODES: usize = PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES + 1;
 
 #[derive(Clone, Copy, Debug)]
 #[repr(i64)]
@@ -192,20 +192,6 @@ const _: () = {
 };
 
 unsafe extern "C" {
-    fn prodex_provider_error_rejects_member_v1(
-        abi: i64,
-        nodes: u64,
-        count: i64,
-        raw: u64,
-        raw_length: i64,
-        member: u64,
-        member_length: i64,
-        normalized_member: u64,
-        normalized_member_capacity: i64,
-        prefix: u64,
-        prefix_capacity: i64,
-        output: u64,
-    ) -> i64;
     fn prodex_mojo_gemini_grounding_v1(
         abi_version: i64,
         operation: i64,
@@ -348,53 +334,6 @@ pub struct SessionReportMetadataPlan {
     pub updated_at: Option<(usize, usize)>,
     pub parent_thread_id: Option<(usize, usize)>,
     pub model_provider: Option<(usize, usize)>,
-}
-
-/// Apply the provider error request-member policy to a Serde-built tree.
-pub fn provider_error_rejects_member(
-    nodes: &[JsonNode<'_>],
-    raw: &str,
-    member: &str,
-) -> Result<bool, MojoError> {
-    if nodes.len() > PROVIDER_ERROR_REJECTION_MAX_NODES
-        || raw.len() > PROVIDER_ERROR_REJECTION_MAX_RAW_BYTES
-        || member.len() > PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES
-    {
-        return Err(MojoError::InvalidInput);
-    }
-    let input = ffi_nodes(nodes, raw)?;
-    let mut normalized_member: Vec<u8> = Vec::new();
-    normalized_member
-        .try_reserve_exact(member.len())
-        .map_err(|_| MojoError::Capacity)?;
-    normalized_member.resize(member.len(), 0);
-    let mut prefix: Vec<i64> = Vec::new();
-    prefix
-        .try_reserve_exact(member.len())
-        .map_err(|_| MojoError::Capacity)?;
-    prefix.resize(member.len(), 0);
-    let mut output = [0_i64; 2];
-    let result = unsafe {
-        prodex_provider_error_rejects_member_v1(
-            1,
-            input.as_ptr() as u64,
-            signed(input.len())?,
-            raw.as_ptr() as u64,
-            signed(raw.len())?,
-            member.as_ptr() as u64,
-            signed(member.len())?,
-            normalized_member.as_mut_ptr() as u64,
-            signed(normalized_member.len())?,
-            prefix.as_mut_ptr() as u64,
-            signed(prefix.len())?,
-            output.as_mut_ptr() as u64,
-        )
-    };
-    status(result)?;
-    if !matches!(output[0], 0 | 1) || output[1] < 0 || output[1] as usize > member.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(output[0] == 1)
 }
 
 pub(crate) type JsonKernel =

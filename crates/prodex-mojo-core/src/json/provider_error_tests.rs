@@ -1,7 +1,7 @@
 use super::{JsonKind, JsonNode, provider_error_rejects_member};
 
 #[test]
-fn provider_error_member_kernel_matches_expected_object_fields() {
+fn provider_error_member_policy_matches_expected_object_fields() {
     let nodes = [
         JsonNode {
             kind: JsonKind::Object,
