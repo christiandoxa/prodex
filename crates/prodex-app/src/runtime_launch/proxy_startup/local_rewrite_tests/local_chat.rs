@@ -89,6 +89,7 @@ fn local_chat_transport_preserves_model_effort_tools_history_and_endpoint_prefix
     let response = reqwest::blocking::Client::new()
         .post(format!("http://{}/v1/responses", proxy.listen_addr))
         .header("authorization", "Bearer synthetic-proxy-auth")
+        .header(reqwest::header::ACCEPT_ENCODING, "gzip")
         .json(&body)
         .send()
         .unwrap();
@@ -155,6 +156,13 @@ fn local_chat_transport_preserves_model_effort_tools_history_and_endpoint_prefix
     assert!(!headers.iter().any(|(key, _)| key == "authorization"));
     drop(proxy);
     fs::remove_dir_all(paths.root).unwrap();
+
+    let encodings: Vec<_> = headers
+        .iter()
+        .filter(|(name, _)| name == "accept-encoding")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(encodings, ["identity"]);
 }
 
 #[test]
@@ -235,6 +243,7 @@ fn openai_compatible_transport_preserves_trace_context_for_chat_completions() {
     let response = reqwest::blocking::Client::new()
         .post(format!("http://{}/v1/chat/completions", proxy.listen_addr))
         .header(reqwest::header::USER_AGENT, "codex-cli/0.1-test")
+        .header(reqwest::header::ACCEPT_ENCODING, "gzip")
         .header(
             reqwest::header::CONTENT_TYPE,
             "application/json; charset=utf-8",
@@ -259,12 +268,18 @@ fn openai_compatible_transport_preserves_trace_context_for_chat_completions() {
         .headers_rx
         .recv_timeout(Duration::from_secs(2))
         .expect("upstream should receive OpenAI-compatible headers");
-    let content_types: Vec<_> = headers
-        .iter()
-        .filter(|(name, _)| name == "content-type")
-        .map(|(_, value)| value.as_str())
-        .collect();
-    assert_eq!(content_types, ["application/json; charset=utf-8"]);
+    let header_values = |name: &str| {
+        headers
+            .iter()
+            .filter(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        header_values("content-type"),
+        ["application/json; charset=utf-8"]
+    );
+    assert_eq!(header_values("accept-encoding"), ["gzip"]);
     let header = |name: &str| {
         headers
             .iter()

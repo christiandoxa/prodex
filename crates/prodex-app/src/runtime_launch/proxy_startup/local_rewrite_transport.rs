@@ -250,12 +250,10 @@ fn runtime_local_rewrite_apply_local_auth(
 fn runtime_local_rewrite_provider_headers(
     request: reqwest::RequestBuilder,
 ) -> reqwest::RequestBuilder {
-    request
-        .header(reqwest::header::ACCEPT_ENCODING, "identity")
-        .header(
-            reqwest::header::ACCEPT,
-            "text/event-stream, application/json",
-        )
+    request.header(
+        reqwest::header::ACCEPT,
+        "text/event-stream, application/json",
+    )
 }
 
 fn runtime_local_rewrite_apply_anthropic_auth(
@@ -556,8 +554,9 @@ fn runtime_local_rewrite_forward_headers(
 ) -> Result<reqwest::RequestBuilder> {
     let replacing_openai_auth = match mode {
         RuntimeLocalRewriteHeaderMode::ProviderJson => {
-            upstream_request =
-                upstream_request.header(reqwest::header::CONTENT_TYPE, "application/json");
+            upstream_request = upstream_request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .header(reqwest::header::ACCEPT_ENCODING, "identity");
             true
         }
         RuntimeLocalRewriteHeaderMode::OpenAi { replacing_auth } => replacing_auth,
@@ -581,7 +580,8 @@ fn runtime_local_rewrite_forward_headers(
         })?
         .should_skip()
             || (matches!(mode, RuntimeLocalRewriteHeaderMode::ProviderJson)
-                && name.eq_ignore_ascii_case(reqwest::header::CONTENT_TYPE.as_str()))
+                && (name.eq_ignore_ascii_case(reqwest::header::CONTENT_TYPE.as_str())
+                    || name.eq_ignore_ascii_case(reqwest::header::ACCEPT_ENCODING.as_str())))
         {
             continue;
         }
