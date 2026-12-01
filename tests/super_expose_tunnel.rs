@@ -113,6 +113,7 @@ fn probe_expose(version_line: &str) -> std::process::Output {
             "--no-presidio",
         ])
         .env("PRODEX_HOME", root.path.join("prodex-home"))
+        .env("PRODEX_RUNTIME_LOG_DIR", root.path.join("logs"))
         .env("PRODEX_TUNNEL_CLIENT_BIN", tunnel_client)
         .env_remove("CONTROL_PLANE_API_KEY")
         .env_remove("OPENAI_API_KEY")
@@ -220,6 +221,7 @@ fn expose_exec_keeps_ready_tunnel_client_alive_after_startup_handoff() {
             "--no-presidio",
         ])
         .env("PRODEX_HOME", root.path.join("prodex-home"))
+        .env("PRODEX_RUNTIME_LOG_DIR", root.path.join("logs"))
         .env("PRODEX_TUNNEL_CLIENT_BIN", tunnel_client)
         .env("CONTROL_PLANE_API_KEY", "test-runtime-key")
         .env_remove("OPENAI_API_KEY")
