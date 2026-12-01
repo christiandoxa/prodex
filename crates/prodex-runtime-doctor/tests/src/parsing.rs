@@ -1,5 +1,23 @@
 use super::*;
 
+#[test]
+fn compatibility_warning_log_fields_survive_into_doctor_json() {
+    let tail = concat!(
+        "[2026-04-10 00:00:00.000 +00:00] request=7 compat_request_surface stage=message family=codex client=codex_cli route=responses transport=websocket stream=streaming tool_surface=none continuation=previous_response origin=external approval=false user_agent=codex-cli/test-fixture\n",
+        "[2026-04-10 00:00:00.005 +00:00] request=7 compat_warning stage=message family=codex client=codex_cli route=responses transport=websocket warning=websocket_previous_response_without_turn_state\n",
+    );
+    let summary = summarize_runtime_log_tail(tail.as_bytes());
+    let value = crate::runtime_doctor_json_value(&summary);
+    assert_eq!(value["compat_warning_count"], 1);
+    assert_eq!(value["top_client_family"], "codex (2)");
+    assert_eq!(value["top_client"], "codex_cli (2)");
+    assert_eq!(value["top_tool_surface"], "none (1)");
+    assert_eq!(
+        value["top_compat_warning"],
+        "websocket_previous_response_without_turn_state (1)"
+    );
+}
+
 // Fixed expected IDs keep this caller test independent of the Mojo classifier.
 const EXPECTED_RUNTIME_DOCTOR_MARKERS: &[&str] = &[
     "chain_retried_owner",

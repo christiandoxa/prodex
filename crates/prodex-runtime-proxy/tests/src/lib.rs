@@ -1,5 +1,6 @@
 use super::*;
 
+mod compat_replay;
 mod structured_log_render;
 
 #[path = "payload_detection_invalid_previous_response.rs"]
@@ -131,6 +132,17 @@ fn classifies_realtime_v3_live_paths() {
     assert!(!is_runtime_realtime_websocket_path(
         "/v1/live/call-123/extra"
     ));
+    for mount in ["/backend-api/codex", "/backend-api/prodex/v0.2.99"] {
+        let calls = format!("{mount}/realtime/calls");
+        assert!(is_runtime_realtime_call_path(&calls));
+        assert!(!is_runtime_realtime_websocket_path(&calls));
+        assert!(is_runtime_realtime_websocket_path(&format!(
+            "{mount}/realtime?call_id=call-123"
+        )));
+        assert!(is_runtime_realtime_websocket_path(&format!(
+            "{mount}/live/call-123"
+        )));
+    }
 }
 
 #[test]
@@ -328,6 +340,49 @@ fn explicit_session_headers_keep_legacy_precedence() {
         runtime_request_explicit_session_id(&request).as_deref(),
         Some("legacy-session")
     );
+}
+
+#[test]
+fn explicit_session_ids_require_a_session_header() {
+    for (headers, body, explicit, session) in [
+        (
+            vec![("x-session-id", " realtime-session ")],
+            "",
+            Some("realtime-session"),
+            "realtime-session",
+        ),
+        (
+            vec![("x-codex-turn-metadata", r#"{"session_id":"turn-session"}"#)],
+            "",
+            None,
+            "turn-session",
+        ),
+        (
+            vec![],
+            r#"{"session_id":"body-session"}"#,
+            None,
+            "body-session",
+        ),
+    ] {
+        let request = RuntimeProxyRequest {
+            method: "POST".to_string(),
+            path_and_query: "/backend-api/codex/responses".to_string(),
+            headers: headers
+                .into_iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect(),
+            body: body.as_bytes().to_vec(),
+        };
+
+        assert_eq!(
+            runtime_request_explicit_session_id(&request).as_deref(),
+            explicit
+        );
+        assert_eq!(
+            runtime_request_session_id(&request).as_deref(),
+            Some(session)
+        );
+    }
 }
 
 #[test]
