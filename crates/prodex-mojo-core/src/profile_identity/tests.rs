@@ -38,14 +38,6 @@ fn profile_identity_kernel_smoke() {
     );
     assert!(should_activate_profile(false, false).unwrap());
     assert_eq!(
-        first_present_identity_source(&[false, true, true]).unwrap(),
-        Some(1)
-    );
-    assert_eq!(
-        first_present_identity_source(&[false, false]).unwrap(),
-        None
-    );
-    assert_eq!(
         removed_active_profile_choice(true, true, true).unwrap(),
         RemovedActiveProfileChoice::FirstRemaining
     );

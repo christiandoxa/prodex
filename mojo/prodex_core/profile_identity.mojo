@@ -14,27 +14,12 @@ comptime PROFILE_IDENTITY_VALIDATE_PROFILE_NAME: Int64 = 4
 comptime PROFILE_IDENTITY_ADD_PROFILE_SOURCE: Int64 = 5
 comptime PROFILE_IDENTITY_SHOULD_ACTIVATE: Int64 = 6
 comptime PROFILE_IDENTITY_OTHER_EMAIL_NAME: Int64 = 7
-comptime PROFILE_IDENTITY_FIND_MATCH: Int64 = 8
 comptime PROFILE_IDENTITY_REMOVE_TARGETS: Int64 = 9
 comptime PROFILE_IDENTITY_DELETE_HOME: Int64 = 10
 comptime PROFILE_IDENTITY_SANITIZE_SLUG: Int64 = 11
-comptime PROFILE_IDENTITY_FIRST_PRESENT_SOURCE: Int64 = 17
 comptime PROFILE_IDENTITY_REMOVED_ACTIVE_CHOICE: Int64 = 18
 comptime PROFILE_IDENTITY_NAME_CANDIDATE: Int64 = 19
 comptime PROFILE_IDENTITY_DEFAULT_API_KEY_NAME: Int64 = 22
-
-comptime PROFILE_PRIMARY_PRESENT: Int64 = 1
-comptime PROFILE_SECONDARY_PRESENT: Int64 = 2
-comptime PROFILE_RECORD_EMAIL_PRESENT: Int64 = 1
-comptime PROFILE_RECORD_ACCOUNT_PRESENT: Int64 = 2
-
-@fieldwise_init
-struct ProfileIdentityRecord(Copyable, Movable):
-    var email_address: UInt64
-    var email_length: UInt64
-    var account_address: UInt64
-    var account_length: UInt64
-    var flags: Int64
 
 @fieldwise_init
 struct ProfileRemovalRecord(Copyable, Movable):
@@ -45,14 +30,6 @@ struct ProfileRemovalRecord(Copyable, Movable):
 
 def profile_view(address: UInt, length: Int64) -> ProdexRichStringView:
     return ProdexRichStringView(address, UInt(length))
-
-
-def profile_record_email(record: ProfileIdentityRecord) -> ProdexRichStringView:
-    return ProdexRichStringView(UInt(record.email_address), UInt(record.email_length))
-
-
-def profile_record_account(record: ProfileIdentityRecord) -> ProdexRichStringView:
-    return ProdexRichStringView(UInt(record.account_address), UInt(record.account_length))
 
 
 def profile_lower_ascii(value: UInt8) -> UInt8:
@@ -109,30 +86,6 @@ def profile_write_normalized_range(
             value = profile_lower_ascii(value)
         output[unsafe_offset=written[]] = value
         written[] += 1
-    return True
-
-
-def profile_normalized_equal(
-    left: ProdexRichStringView,
-    right: ProdexRichStringView,
-    lowercase: Bool,
-) -> Bool:
-    var left_bounds = rich_trim_bounds(left)
-    var right_bounds = rich_trim_bounds(right)
-    var left_length = left_bounds[1] - left_bounds[0]
-    var right_length = right_bounds[1] - right_bounds[0]
-    if left_length != right_length:
-        return False
-    var left_ptr = rich_view_ptr(left)
-    var right_ptr = rich_view_ptr(right)
-    for index in range(left_length):
-        var left_value = left_ptr[unsafe_offset=left_bounds[0] + index]
-        var right_value = right_ptr[unsafe_offset=right_bounds[0] + index]
-        if lowercase:
-            left_value = profile_lower_ascii(left_value)
-            right_value = profile_lower_ascii(right_value)
-        if left_value != right_value:
-            return False
     return True
 
 
@@ -416,74 +369,6 @@ def profile_add_source(flags: Int64) -> Int64:
     return 3
 
 
-def profile_record_valid(record: ProfileIdentityRecord) -> Bool:
-    if record.email_length > UInt64(0x7FFFFFFFFFFFFFFF) or record.account_length > UInt64(0x7FFFFFFFFFFFFFFF):
-        return False
-    if record.flags & PROFILE_RECORD_EMAIL_PRESENT:
-        if not rich_view_valid(profile_record_email(record), Int64(record.email_length)):
-            return False
-    if record.flags & PROFILE_RECORD_ACCOUNT_PRESENT:
-        if not rich_view_valid(profile_record_account(record), Int64(record.account_length)):
-            return False
-    return True
-
-
-def profile_find_match(
-    primary: ProdexRichStringView,
-    secondary: ProdexRichStringView,
-    flags: Int64,
-    records_address: UInt,
-    record_count: Int64,
-) -> Int64:
-    var records = Pointer[mut=False, ProfileIdentityRecord, ImmUntrackedOrigin](
-        unsafe_from_address=Int(records_address)
-    )
-    var account_present = (flags & PROFILE_PRIMARY_PRESENT) != 0
-    var email_present = (flags & PROFILE_SECONDARY_PRESENT) != 0
-
-    if account_present:
-        for index in range(record_count):
-            var record = records[unsafe_offset=index].copy()
-            if not profile_record_valid(record):
-                return -2
-            if (
-                record.flags & PROFILE_RECORD_ACCOUNT_PRESENT
-                and profile_normalized_equal(
-                    profile_record_account(record), primary, False
-                )
-            ):
-                if not email_present:
-                    return index
-                if (
-                    record.flags & PROFILE_RECORD_EMAIL_PRESENT
-                    and profile_normalized_equal(
-                        profile_record_email(record), secondary, True
-                    )
-                ):
-                    return index
-
-    if not email_present:
-        return -1
-
-    var match_index: Int64 = -1
-    for index in range(record_count):
-        var record = records[unsafe_offset=index].copy()
-        if not profile_record_valid(record):
-            return -2
-        if (
-            not (record.flags & PROFILE_RECORD_ACCOUNT_PRESENT)
-            and record.flags & PROFILE_RECORD_EMAIL_PRESENT
-            and profile_normalized_equal(
-                profile_record_email(record), secondary, True
-            )
-        ):
-            if match_index >= 0:
-                return -1
-            match_index = index
-    return match_index
-
-
-
 def profile_views_equal_exact(
     left: ProdexRichStringView, right: ProdexRichStringView
 ) -> Bool:
@@ -675,15 +560,6 @@ def prodex_mojo_profile_identity_v2(
         )
         return PROFILE_IDENTITY_OK
 
-    if operation == PROFILE_IDENTITY_FIND_MATCH:
-        var match_index = profile_find_match(
-            primary, secondary, flags, records_address, record_count
-        )
-        if match_index == -2:
-            return PROFILE_IDENTITY_INVALID
-        result[] = match_index
-        return PROFILE_IDENTITY_OK
-
     if operation == PROFILE_IDENTITY_REMOVE_TARGETS:
         var remove_result = profile_remove_targets(
             primary,
@@ -734,16 +610,6 @@ def prodex_mojo_profile_identity_v2(
             written,
         ):
             return PROFILE_IDENTITY_CAPACITY
-        return PROFILE_IDENTITY_OK
-
-    if operation == PROFILE_IDENTITY_FIRST_PRESENT_SOURCE:
-        if flags < 0 or flags > 255:
-            return PROFILE_IDENTITY_INVALID
-        result[] = -1
-        for index in range(8):
-            if flags & (Int64(1) << Int64(index)) != 0:
-                result[] = Int64(index)
-                break
         return PROFILE_IDENTITY_OK
 
     if operation == PROFILE_IDENTITY_REMOVED_ACTIVE_CHOICE:

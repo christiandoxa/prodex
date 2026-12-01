@@ -30,29 +30,30 @@ pub fn find_matching_profile_identity(
     discovered: &[(String, ProfileIdentity)],
     target: &ProfileIdentity,
 ) -> Option<String> {
-    let records = discovered
-        .iter()
-        .map(
-            |(_, identity)| mojo_profile_identity::ProfileIdentityRecord {
-                email: identity.email.as_deref(),
-                account_id: identity.account_id.as_deref(),
-            },
-        )
-        .collect::<Vec<_>>();
-    let index = mojo_profile_identity::find_matching_profile_identity(
-        &records,
-        target.account_id.as_deref(),
-        target.email.as_deref(),
-    )
-    .expect("Mojo profile identity matcher returned invalid output")?;
-    discovered.get(index).map(|(name, _)| name.clone())
-}
+    let account_id = target.account_id.as_deref().map(str::trim);
+    let email = target.email.as_deref().map(str::trim);
+    let matches_email = |identity: &ProfileIdentity, email: &str| {
+        identity
+            .email
+            .as_deref()
+            .is_some_and(|candidate| candidate.trim().eq_ignore_ascii_case(email))
+    };
+    if let Some(account_id) = account_id
+        && let Some((name, _)) = discovered.iter().find(|(_, identity)| {
+            identity.account_id.as_deref().map(str::trim) == Some(account_id)
+                && email.is_none_or(|email| matches_email(identity, email))
+        })
+    {
+        return Some(name.clone());
+    }
 
-fn first_present_identity_value<const N: usize>(values: [Option<String>; N]) -> Option<String> {
-    let present = values.each_ref().map(Option::is_some);
-    let index = mojo_profile_identity::first_present_identity_source(&present)
-        .expect("Mojo profile identity source planner returned invalid output")?;
-    values.into_iter().nth(index).flatten()
+    // Legacy profiles without an account ID match only when the email identifies one profile.
+    let email = email?;
+    let mut legacy_matches = discovered
+        .iter()
+        .filter(|(_, identity)| identity.account_id.is_none() && matches_email(identity, email));
+    let (name, _) = legacy_matches.next()?;
+    legacy_matches.next().is_none().then(|| name.clone())
 }
 
 #[derive(Deserialize)]
@@ -157,12 +158,11 @@ struct TokenAccountClaims {
 
 impl TokenAccountClaims {
     fn into_account_id(self) -> Option<String> {
-        first_present_identity_value([
-            self.auth.and_then(|auth| auth.chatgpt_account_id),
-            self.auth_chatgpt_account_id,
-            self.chatgpt_account_id,
-        ])
-        .and_then(normalize_optional_account_id)
+        self.auth
+            .and_then(|auth| auth.chatgpt_account_id)
+            .or(self.auth_chatgpt_account_id)
+            .or(self.chatgpt_account_id)
+            .and_then(normalize_optional_account_id)
     }
 }
 
@@ -212,11 +212,9 @@ fn parse_identity_from_stored_auth(stored_auth: &StoredAuth) -> Result<ProfileId
     } = id_token_identity;
     Ok(ProfileIdentity {
         email,
-        account_id: first_present_identity_value([
-            id_token_account_id,
-            access_token_account_id,
-            stored_account_id,
-        ]),
+        account_id: id_token_account_id
+            .or(access_token_account_id)
+            .or(stored_account_id),
     })
 }
 
@@ -228,7 +226,8 @@ pub fn parse_identity_from_id_token(raw_jwt: &str) -> Result<ProfileIdentity> {
         auth,
     } = claims;
     Ok(ProfileIdentity {
-        email: first_present_identity_value([email, profile.and_then(|profile| profile.email)])
+        email: email
+            .or(profile.and_then(|profile| profile.email))
             .and_then(normalize_optional_email),
         account_id: auth
             .and_then(|auth| auth.chatgpt_account_id)

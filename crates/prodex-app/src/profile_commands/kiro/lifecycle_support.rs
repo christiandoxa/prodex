@@ -19,8 +19,8 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use prodex_mojo_core::profile_identity::{
-    ProfileNameValidation, first_present_identity_source, profile_name_candidate,
-    profile_name_from_email, should_activate_profile, validate_profile_name,
+    ProfileNameValidation, profile_name_candidate, profile_name_from_email,
+    should_activate_profile, validate_profile_name,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::Value;
@@ -56,26 +56,11 @@ fn default_kiro_profile_name(
     state: &AppState,
     context: &KiroImportContext,
 ) -> Result<String> {
-    let source =
-        first_present_identity_source(&[context.email.is_some(), context.profile_name.is_some()])
-            .map_err(|error| anyhow::anyhow!("Mojo Kiro profile-name source failed: {error:?}"))?;
-    let base = match source {
-        Some(0) => profile_name_from_email(&format!(
-            "kiro-{}",
-            context.email.as_deref().unwrap_or_default()
-        ))
-        .map_err(|error| {
-            anyhow::anyhow!("Mojo Kiro profile-name normalization failed: {error:?}")
-        })?,
-        Some(1) => profile_name_from_email(&format!(
-            "kiro-{}",
-            context.profile_name.as_deref().unwrap_or_default()
-        ))
-        .map_err(|error| {
+    let base = match context.email.as_deref().or(context.profile_name.as_deref()) {
+        Some(value) => profile_name_from_email(&format!("kiro-{value}")).map_err(|error| {
             anyhow::anyhow!("Mojo Kiro profile-name normalization failed: {error:?}")
         })?,
         None => "kiro".to_string(),
-        Some(_) => return Err(anyhow::anyhow!("Mojo returned an invalid Kiro name source")),
     };
     let mut attempt = 0_u64;
     loop {
@@ -155,20 +140,14 @@ fn resolve_kiro_import_context() -> Result<KiroImportContext> {
     let token_start_url = token_value
         .get("start_url")
         .or_else(|| token_value.get("startUrl"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
+        .and_then(Value::as_str);
     let token_region = token_value
         .get("region")
         .or_else(|| token_value.get("aws_region"))
         .or_else(|| token_value.get("awsRegion"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
-    let start_url = first_kiro_value([state_start_url, token_start_url])?;
-    let region = first_kiro_value([state_region, token_region])?;
+        .and_then(Value::as_str);
+    let start_url = first_kiro_value([state_start_url.as_deref(), token_start_url]);
+    let region = first_kiro_value([state_region.as_deref(), token_region]);
     let start_url_is_builder = start_url.as_deref() == Some(KIRO_BUILDER_START_URL);
     let auth_kind = match auth_source {
         Some(KiroAuthKeySource::Social) => "social",
@@ -176,12 +155,11 @@ fn resolve_kiro_import_context() -> Result<KiroImportContext> {
         _ if start_url.is_some() && !start_url_is_builder => "identity-center",
         _ => "builder-id",
     };
-    let whoami_email = whoami.as_ref().map(parse_kiro_email).transpose()?.flatten();
-    let profile_email = profile.as_ref().and_then(|profile| profile.user_id.clone());
-    let email = first_kiro_value([
-        first_kiro_value([parse_kiro_email(&token_value)?, whoami_email])?,
-        profile_email,
-    ])?;
+    let whoami_email = whoami.as_ref().and_then(parse_kiro_email);
+    let profile_email = profile
+        .as_ref()
+        .and_then(|profile| profile.user_id.as_deref());
+    let email = first_kiro_value([parse_kiro_email(&token_value), whoami_email, profile_email]);
 
     Ok(KiroImportContext {
         auth_key,
@@ -195,20 +173,13 @@ fn resolve_kiro_import_context() -> Result<KiroImportContext> {
     })
 }
 
-fn first_kiro_value(values: [Option<String>; 2]) -> Result<Option<String>> {
-    let mut normalized = [const { None }; 2];
-    for (index, value) in values.into_iter().enumerate() {
-        if let Some(value) = value
-            && !value.trim().is_empty()
-        {
-            normalized[index] = Some(value.trim().to_string());
-        }
-    }
-    let values = normalized;
-    let present = values.each_ref().map(Option::is_some);
-    let index = first_present_identity_source(&present)
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro source precedence failed: {error:?}"))?;
-    Ok(index.and_then(|index| values.into_iter().nth(index).flatten()))
+fn first_kiro_value<const N: usize>(values: [Option<&str>; N]) -> Option<String> {
+    values
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|value| !value.is_empty())
+        .map(str::to_owned)
 }
 
 #[derive(Clone, Copy)]
@@ -293,25 +264,16 @@ fn read_kiro_state_value(connection: &Connection, key: &str) -> Result<Option<St
         .map_err(Into::into)
 }
 
-fn parse_kiro_email(value: &Value) -> Result<Option<String>> {
+fn parse_kiro_email(value: &Value) -> Option<&str> {
     let keys = ["email", "user_email", "userId", "user_id", "username"];
-    let mut candidates = [const { None }; 5];
-    let mut present = [false; 5];
-    for (index, key) in keys.iter().enumerate() {
-        let candidate = value
-            .get(*key)
+    keys.into_iter().find_map(|key| {
+        value
+            .get(key)
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|candidate| !candidate.is_empty())
-            .filter(|candidate| *key != "username" || candidate.contains('@'))
-            .map(str::to_string);
-        present[index] = candidate.is_some();
-        candidates[index] = candidate;
-    }
-    let index = first_present_identity_source(&present).map_err(|error| {
-        anyhow::anyhow!("Mojo Kiro identity-source precedence failed: {error:?}")
-    })?;
-    Ok(index.and_then(|index| candidates.into_iter().nth(index).flatten()))
+            .filter(|candidate| key != "username" || candidate.contains('@'))
+    })
 }
 
 fn kiro_auth_secret_from_context(context: &KiroImportContext) -> KiroAuthSecret {
@@ -504,16 +466,13 @@ mod tests {
             "userId": "ユーザー",
             "username": "later@example.com"
         });
+        assert_eq!(parse_kiro_email(&value), Some("ユーザー"));
         assert_eq!(
-            parse_kiro_email(&value).unwrap(),
-            Some("ユーザー".to_string())
+            parse_kiro_email(&serde_json::json!({"username": "later@example.com"})),
+            Some("later@example.com")
         );
         assert_eq!(
-            parse_kiro_email(&serde_json::json!({"username": "later@example.com"})).unwrap(),
-            Some("later@example.com".to_string())
-        );
-        assert_eq!(
-            first_kiro_value([Some(" \u{2003}".to_string()), Some("chosen".to_string())]).unwrap(),
+            first_kiro_value([Some(" \u{2003}"), Some("chosen"), Some("later")]),
             Some("chosen".to_string())
         );
     }

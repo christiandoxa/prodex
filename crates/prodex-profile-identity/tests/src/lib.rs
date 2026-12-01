@@ -123,6 +123,10 @@ fn parses_email_from_profile_or_top_level_claim() {
             "email": " profile@example.com ",
         },
     }));
+    let empty_top_level = jwt_with_payload(serde_json::json!({
+        "email": "\u{2003}",
+        "https://api.openai.com/profile": {"email": "profile@example.com"},
+    }));
 
     assert_eq!(
         parse_email_from_id_token(&top_level).unwrap().as_deref(),
@@ -132,6 +136,7 @@ fn parses_email_from_profile_or_top_level_claim() {
         parse_email_from_id_token(&profile).unwrap().as_deref(),
         Some("profile@example.com")
     );
+    assert_eq!(parse_email_from_id_token(&empty_top_level).unwrap(), None);
 }
 
 #[test]

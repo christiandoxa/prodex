@@ -4,10 +4,7 @@ pub use names::{profile_name_candidate, profile_name_from_email, sanitize_profil
 use crate::MojoError;
 
 const PROFILE_IDENTITY_ABI_VERSION: i64 = 2;
-const PROFILE_IDENTITY_RECORD_EMAIL_PRESENT: i64 = 1;
-const PROFILE_IDENTITY_RECORD_ACCOUNT_PRESENT: i64 = 2;
 const PROFILE_PRIMARY_PRESENT: i64 = 1;
-const PROFILE_SECONDARY_PRESENT: i64 = 2;
 
 #[repr(i64)]
 #[derive(Clone, Copy)]
@@ -17,24 +14,12 @@ enum ProfileIdentityOperation {
     AddProfileSource = 5,
     ShouldActivate = 6,
     OtherEmailName = 7,
-    FindMatch = 8,
     RemoveTargets = 9,
     DeleteHome = 10,
     SanitizeSlug = 11,
-    FirstPresentSource = 17,
     RemovedActiveChoice = 18,
     NameCandidate = 19,
     DefaultApiKeyName = 22,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct RawProfileIdentityRecord {
-    email_address: u64,
-    email_length: u64,
-    account_address: u64,
-    account_length: u64,
-    flags: i64,
 }
 
 #[repr(C)]
@@ -43,12 +28,6 @@ struct RawProfileRemovalRecord {
     name_address: u64,
     name_length: u64,
     managed: i64,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct ProfileIdentityRecord<'a> {
-    pub email: Option<&'a str>,
-    pub account_id: Option<&'a str>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -120,19 +99,6 @@ fn ptr(value: &str) -> u64 {
 
 fn optional_flag(value: Option<&str>, bit: i64) -> i64 {
     if value.is_some() { bit } else { 0 }
-}
-
-fn raw_record(record: ProfileIdentityRecord<'_>) -> Result<RawProfileIdentityRecord, MojoError> {
-    let email = record.email.unwrap_or_default();
-    let account = record.account_id.unwrap_or_default();
-    Ok(RawProfileIdentityRecord {
-        email_address: ptr(email),
-        email_length: u64::try_from(email.len()).map_err(|_| MojoError::InvalidInput)?,
-        account_address: ptr(account),
-        account_length: u64::try_from(account.len()).map_err(|_| MojoError::InvalidInput)?,
-        flags: optional_flag(record.email, PROFILE_IDENTITY_RECORD_EMAIL_PRESENT)
-            | optional_flag(record.account_id, PROFILE_IDENTITY_RECORD_ACCOUNT_PRESENT),
-    })
 }
 
 fn raw_removal_record(
@@ -319,71 +285,11 @@ pub fn profile_name_looks_email_derived_for_other_email(
     }
 }
 
-pub fn find_matching_profile_identity(
-    records: &[ProfileIdentityRecord<'_>],
-    target_account_id: Option<&str>,
-    target_email: Option<&str>,
-) -> Result<Option<usize>, MojoError> {
-    let raw = records
-        .iter()
-        .copied()
-        .map(raw_record)
-        .collect::<Result<Vec<_>, _>>()?;
-    let account = target_account_id.unwrap_or_default();
-    let email = target_email.unwrap_or_default();
-    let flags = optional_flag(target_account_id, PROFILE_PRIMARY_PRESENT)
-        | optional_flag(target_email, PROFILE_SECONDARY_PRESENT);
-    let result = call_kernel(
-        ProfileIdentityOperation::FindMatch,
-        account,
-        email,
-        flags,
-        raw.as_ptr() as usize as u64,
-        raw.len(),
-        1,
-    )?;
-    if result.result == -1 {
-        return Ok(None);
-    }
-    let index = usize::try_from(result.result).map_err(|_| MojoError::InvalidOutput)?;
-    (index < records.len())
-        .then_some(Some(index))
-        .ok_or(MojoError::InvalidOutput)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemovedActiveProfileChoice {
     None,
     Current,
     FirstRemaining,
-}
-
-pub fn first_present_identity_source(present: &[bool]) -> Result<Option<usize>, MojoError> {
-    if present.len() > 8 {
-        return Err(MojoError::InvalidInput);
-    }
-    let flags = present
-        .iter()
-        .enumerate()
-        .fold(0_i64, |flags, (index, present)| {
-            flags | (i64::from(*present) << index)
-        });
-    let result = call_kernel(
-        ProfileIdentityOperation::FirstPresentSource,
-        "",
-        "",
-        flags,
-        0,
-        0,
-        1,
-    )?;
-    if result.result == -1 {
-        return Ok(None);
-    }
-    let index = usize::try_from(result.result).map_err(|_| MojoError::InvalidOutput)?;
-    (index < present.len() && present[index])
-        .then_some(Some(index))
-        .ok_or(MojoError::InvalidOutput)
 }
 
 pub fn removed_active_profile_choice(
