@@ -70,6 +70,8 @@ stale network responses must not be cached to make a drift check appear faster.
 - The runtime manifest uses explicit category tags for `runtime:parallel-safe`, `runtime:serial`, `runtime:stress`, `runtime:env`, and `runtime:quarantine`.
 - `node scripts/ci/runtime-test-manifest-guard.mjs` must fail when a `main_internal_tests::runtime_proxy_` test is neither covered by a manifest case nor intentionally covered by a broad runtime proxy CI shard filter.
 - `node scripts/ci/runtime-test-manifest-guard.mjs` must also fail when broad runtime shard labels or filters drift from the `main-internal-runtime-proxy` workflow matrix.
+- The Linux app-test build job validates the runtime manifest from its verified native test bundle
+  before upload. Local runs without a bundle list the compiled tests through Cargo.
 - Full serial coverage should remain available as a scheduled or manual safety net.
   The full workflow runs the workspace and twenty-six disjoint `prodex-app` library
   partitions with at most sixteen active test runners; its workspace partition excludes `prodex-app`, and
@@ -89,9 +91,9 @@ stale network responses must not be cached to make a drift check appear faster.
   job; filters within a suite remain internally serial with
   `--test-threads=1`, and the two admission process groups stay in separate
   jobs.
-- The static process-guard lane runs `node --test scripts/lib/checked-subprocess.test.mjs` and
-  `node scripts/catalog/provider-capability-matrix.mjs` with its
-  locked Rust toolchain, keeping provider capability drift visible in CI.
+- The Node process-guard lane owns `scripts/lib/checked-subprocess.test.mjs` through
+  `npm run test:node`. The static lane checks the provider capability matrix with its
+  locked Rust toolchain.
 - Push and pull-request CI keep serialized and continuation stress quarantine.
   The five broad stress replay shards run only on scheduled or manual CI,
   avoiding duplicate execution of the normal runtime-proxy matrix.

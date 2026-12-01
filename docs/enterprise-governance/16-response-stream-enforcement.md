@@ -2,14 +2,15 @@
 
 ## Scope and Status
 
-This document records the Phase 2 response policy-enforcement point for unary,
-SSE, and supported WebSocket output. Typed, classification-aware obligations
-now drive coverage checks, masking, output bounds, pre-commit denial, and
-post-commit termination without weakening affinity or no-mid-stream rotation.
+This document records response policy enforcement for the former enterprise
+gateway. Typed, classification-aware obligations drove coverage checks,
+masking, output bounds, pre-commit denial, and post-commit termination for
+unary, SSE, and supported WebSocket output. See the [runtime policy](../runtime-policy.md)
+for the current proxy contract.
 
-## Current Production Boundaries
+## Former Production Boundaries
 
-| Path | Current behavior | Deliberate boundary |
+| Path | Behavior | Deliberate boundary |
 | --- | --- | --- |
 | Buffered HTTP response | Successful bodies run typed inspection/masking and full-coverage/output-limit obligations before commit; denial is content-free and mandatory-audited when configured | Inspection remains bounded to supported response schemas and modalities |
 | HTTP streaming response | Bank mode buffers locally inspectable text/SSE output up to the existing 4 MiB response bound and performs full local masking, output-limit, keyword, and post-webhook checks before commit. Other modes retain the 4 KiB pre-commit hold and bounded incremental literal inspector | A non-bank violation found after commit terminates the stream; already released safe bytes cannot be recalled |
@@ -36,11 +37,11 @@ OpenAI-compatible provider that advertises `supports_websockets=false` and
 points at the runtime proxy. This keeps auto-rotation and affinity in the proxy
 while routing inspectable model output through HTTPS/SSE. A defensive direct
 WebSocket attempt is observed as unsupported coverage or rejected with an
-explicit `426 Upgrade Required` HTTPS-fallback response according to rollout mode. Gemini Live remains
-the translated governed compatibility WebSocket path; virtual-key sessions use
-bounded reservations and per-frame accounting while retaining one provider for
-the session. With inspection off, native OpenAI WebSockets retain the
-transport-transparent runtime proxy behavior.
+explicit `426 Upgrade Required` HTTPS-fallback response according to rollout mode.
+That deployment used Gemini Live as its translated compatibility WebSocket path.
+Virtual-key sessions used bounded reservations and per-frame accounting while
+retaining one provider for the session. With inspection off, native OpenAI
+WebSockets used the transport-transparent runtime proxy.
 
 ## Response Enforcement Contract
 
@@ -224,7 +225,7 @@ an upstream `429`, quota exhaustion, or provider transport failure.
 
 ## Required Tests
 
-### Current regression evidence
+### Regression evidence from the former gateway
 
 Existing focused tests verify that:
 

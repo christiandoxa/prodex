@@ -308,9 +308,8 @@ revision is active.
 
 ## Compatibility Inventory and Removal Contract
 
-Every temporary compatibility path requires an owner, test, bounded telemetry,
-removal condition, and maximum retention release. The current migration must at
-least track:
+The former gateway tracked an owner, test, bounded telemetry, removal condition,
+and maximum retention release for each temporary compatibility path.
 
 | Compatibility path | Required coverage before removal | Removal condition |
 | --- | --- | --- |
