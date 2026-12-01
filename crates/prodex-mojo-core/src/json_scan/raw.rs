@@ -110,3 +110,27 @@ pub(crate) fn last_member_span(object: &[u8], key: &[u8]) -> Option<Range<usize>
 pub(crate) fn last_member<'a>(object: &'a str, key: &str) -> Option<&'a str> {
     Some(&object[last_member_span(object.as_bytes(), key.as_bytes())?])
 }
+
+/// Tests decoded string content and stops once a nonblank character is found.
+#[cfg(feature = "mojo-runtime")]
+pub(crate) fn nonblank_string(token: &str) -> bool {
+    let Some(mut text) = string_body(token) else {
+        return false;
+    };
+    while let Some(ch) = text.chars().next() {
+        let tail = &text[ch.len_utf8()..];
+        let (decoded, tail) = if ch == '\\' {
+            let Some((decoded, rest)) = super::escaped_char(tail.as_bytes()) else {
+                return false;
+            };
+            (decoded, &tail[tail.len() - rest.len()..])
+        } else {
+            (ch, tail)
+        };
+        if !decoded.is_whitespace() {
+            return true;
+        }
+        text = tail;
+    }
+    false
+}

@@ -1,38 +1,17 @@
 use crate::MojoError;
 use crate::json_scan::MAX_DEPTH;
-use crate::json_scan::escaped_char;
-use crate::json_scan::raw::{array_entries, last_member, object_members, string_body};
+use crate::json_scan::raw::{
+    array_entries, last_member, nonblank_string, object_members, string_body,
+};
 
 const TURN_STATE_HEADER: &str = "x-codex-turn-state";
 const USAGE_SCAN_LIMIT: usize = 2_048;
-
-pub(super) fn nonblank(token: &&str) -> bool {
-    let Some(mut text) = string_body(token) else {
-        return false;
-    };
-    while let Some(ch) = text.chars().next() {
-        let tail = &text[ch.len_utf8()..];
-        let (decoded, tail) = if ch == '\\' {
-            let Some((decoded, rest)) = escaped_char(tail.as_bytes()) else {
-                return false;
-            };
-            (decoded, &tail[tail.len() - rest.len()..])
-        } else {
-            (ch, tail)
-        };
-        if !decoded.is_whitespace() {
-            return true;
-        }
-        text = tail;
-    }
-    false
-}
 
 fn header_value(value: &str, depth: usize) -> Option<&str> {
     if depth > MAX_DEPTH {
         return None;
     }
-    if nonblank(&value) {
+    if nonblank_string(value) {
         return Some(value);
     }
     for entry in array_entries(value, depth + 1).ok()? {

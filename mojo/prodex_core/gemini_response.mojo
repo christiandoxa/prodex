@@ -72,9 +72,6 @@ comptime GEMINI_STREAM_ASSISTANT_MESSAGE: Int64 = 29
 comptime GEMINI_STREAM_OUTPUT_ITEMS: Int64 = 30
 comptime GEMINI_TOOL_SEARCH_CALL_ITEM: Int64 = 31
 comptime GEMINI_CUSTOM_TOOL_CALL_ITEM: Int64 = 32
-comptime GEMINI_FINISH_REASON_FAILURE: Int64 = 33
-comptime GEMINI_FINISH_REASON_INCOMPLETE: Int64 = 34
-comptime GEMINI_PROMPT_FEEDBACK_FAILURE: Int64 = 35
 comptime GEMINI_STREAM_FUNCTION_CALL_DELTA: Int64 = 36
 comptime GEMINI_STREAM_TOOL_CALL: Int64 = 37
 comptime GEMINI_STREAM_OUTPUT_TEXT_ITEM_ID: Int64 = 38
@@ -468,37 +465,6 @@ def gemini_view_starts_with(view: ProdexRichStringView, prefix: StringSlice) -> 
         if actual[unsafe_offset=index] != expected[unsafe_offset=index]:
             return False
     return True
-
-
-def gemini_put_reason_result(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    code: StringSlice,
-    prefix: StringSlice,
-    reason: ProdexRichStringView,
-) -> Bool:
-    return (
-        gemini_put_literal(writer, StringSlice('["'))
-        and gemini_put_literal(writer, code)
-        and gemini_put_literal(writer, StringSlice('","'))
-        and gemini_put_literal(writer, prefix)
-        and gemini_put_json_escaped(writer, reason)
-        and gemini_put_literal(writer, StringSlice('"]'))
-    )
-
-
-def gemini_put_finish_reason_failure(
-    writer: Pointer[mut=True, GeminiResponseWriter, _], reason: ProdexRichStringView
-) -> Bool:
-    var code = gemini_finish_reason_failure_code(reason)
-    if code == 0:
-        return gemini_put_literal(writer, StringSlice("null"))
-    return (
-        gemini_put_literal(writer, StringSlice('["'))
-        and gemini_put_finish_reason_code(writer, code)
-        and gemini_put_literal(writer, StringSlice('","Gemini ended the stream with finishReason='))
-        and gemini_put_json_escaped(writer, reason)
-        and gemini_put_literal(writer, StringSlice('"]'))
-    )
 
 
 def gemini_finish_reason_failure_code(reason: ProdexRichStringView) -> Int64:
@@ -2413,16 +2379,6 @@ def gemini_write_operation(
         elif not gemini_put_literal(writer, StringSlice('{"type":"response.reasoning_summary_text.delta","delta":')):
             return False
         return gemini_put_json_string(writer, input.delta) and gemini_put_byte(writer, 125)
-    if operation == GEMINI_FINISH_REASON_FAILURE:
-        return gemini_put_finish_reason_failure(writer, input.reason)
-    if operation == GEMINI_FINISH_REASON_INCOMPLETE:
-        if not gemini_view_equals(input.reason, StringSlice("MAX_TOKENS")):
-            return gemini_put_literal(writer, StringSlice("null"))
-        return gemini_put_literal(writer, StringSlice('["max_output_tokens","Gemini stopped because it reached the maximum output token limit."]'))
-    if operation == GEMINI_PROMPT_FEEDBACK_FAILURE:
-        return gemini_put_reason_result(
-            writer, StringSlice("gemini_prompt_blocked"), StringSlice("Gemini blocked the prompt: "), input.reason
-        )
     if operation == GEMINI_STREAM_FUNCTION_CALL_DELTA:
         return gemini_put_stream_function_call_delta(writer, input)
     if operation == GEMINI_STREAM_TOOL_CALL:
@@ -2649,7 +2605,6 @@ def gemini_buffered_response_kernel_v2(
         operation != GEMINI_BUFFERED_RESPONSE
         and operation != GEMINI_RAW_RESPONSE_USAGE
         and operation != GEMINI_RAW_RESPONSE_METADATA
-        and operation != GEMINI_RAW_FINISH_REASON
         and operation != GEMINI_NORMALIZE_RESPONSE_ENVELOPE
     ):
         return GEMINI_KERNEL_STATUS_INVALID

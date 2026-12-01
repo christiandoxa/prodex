@@ -1,9 +1,9 @@
 mod fields;
 
 use crate::MojoError;
-use crate::json_scan::raw::{last_member, string_body, trim_start};
+use crate::json_scan::raw::{last_member, nonblank_string, string_body, trim_start};
 use crate::json_scan::{scan_value, skip_whitespace};
-use fields::{headers_state, nonblank, scan_usage};
+use fields::{headers_state, scan_usage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeResponseMetadataJsonPlan {
@@ -47,7 +47,7 @@ fn response_ids<'a>(root: &'a str, response: Option<&'a str>) -> [Option<&'a str
 fn body_turn_state(object: &str) -> Option<&str> {
     ["turn_state", "turnState"]
         .into_iter()
-        .find_map(|key| last_member(object, key).filter(nonblank))
+        .find_map(|key| last_member(object, key).filter(|token| nonblank_string(token)))
 }
 
 pub fn runtime_response_metadata_json(
@@ -76,7 +76,9 @@ pub fn runtime_response_metadata_json(
         .map(|token| token.map(span));
     Ok(RuntimeResponseMetadataJsonPlan {
         response_ids: response_ids(root, response).map(|token| token.map(span)),
-        event_type: last_member(root, "type").filter(nonblank).map(span),
+        event_type: last_member(root, "type")
+            .filter(|token| nonblank_string(token))
+            .map(span),
         turn_state: turn_state.map(span),
         headers_turn_state: headers_state(root).map(span),
         token_usage_present: token_usage_spans.iter().any(Option::is_some),

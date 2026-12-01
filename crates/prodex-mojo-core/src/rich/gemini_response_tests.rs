@@ -93,3 +93,65 @@ fn buffered_response_uses_mojo_part_presence_for_text_precedence() {
         Err(GeminiBufferedResponseError::Kernel(_))
     ));
 }
+
+#[test]
+fn response_status_keeps_prompt_feedback_escaping_and_structured_errors() {
+    let mut input =
+        GeminiResponseKernelInput::new(GeminiResponseKernelOperation::PromptFeedbackFailure);
+    input.reason = Some("line\n\t\u{1f}\"\\ 雪");
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        r#"["gemini_prompt_blocked","Gemini blocked the prompt: line\n\t\u001f\"\\ 雪"]"#
+            .as_bytes(),
+    );
+
+    input.total_token_count_present = 2;
+    assert_eq!(
+        gemini_response_kernel(input),
+        Err(MojoError::Structured(MojoIssue {
+            domain: 7,
+            kind: 1,
+            field: 0,
+            object_index: -1,
+            byte_offset: 0,
+            byte_length: 1,
+            expected: 0,
+        }))
+    );
+}
+
+#[test]
+fn raw_finish_reason_selects_first_candidate_and_preserves_original_token() {
+    let mut input = GeminiResponseKernelInput::new(GeminiResponseKernelOperation::RawFinishReason);
+    input.response = Some(
+        r#" {"candidates":[{"finishReason":"ignored"}],"candidates":[{"finishReason":"old","finishReason":"STOP\u0021"},{"finishReason":"second"}]} "#,
+    );
+    assert_eq!(gemini_response_kernel(input).unwrap(), br#""STOP\u0021""#);
+
+    input.response =
+        Some(r#"{"candidates":[{"finishReason":"\u3000\n\q"},{"finishReason":"ignored"}]}"#);
+    assert_eq!(gemini_response_kernel(input).unwrap(), b"null");
+
+    input.response = Some(r#"{"candidates":[{"finishReason":"STOP\q"}]}"#);
+    assert_eq!(gemini_response_kernel(input).unwrap(), br#""STOP\q""#);
+}
+
+#[test]
+fn large_raw_finish_reason_keeps_its_fixed_output_limit() {
+    let mut input = GeminiResponseKernelInput::new(GeminiResponseKernelOperation::RawFinishReason);
+    let padding = "x".repeat(GEMINI_KERNEL_MAX_BYTES);
+    input.content = Some(&padding);
+    let exact = format!(
+        r#"{{"candidates":[{{"finishReason":"{}"}}]}}"#,
+        "y".repeat(4094)
+    );
+    input.response = Some(&exact);
+    assert_eq!(gemini_response_kernel(input).unwrap().len(), 4096);
+
+    let over = format!(
+        r#"{{"candidates":[{{"finishReason":"{}"}}]}}"#,
+        "y".repeat(4095)
+    );
+    input.response = Some(&over);
+    assert_eq!(gemini_response_kernel(input), Err(MojoError::Capacity));
+}

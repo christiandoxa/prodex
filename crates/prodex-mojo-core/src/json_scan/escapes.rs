@@ -1,4 +1,4 @@
-//! JSON escape decoding shared by structural provider scans.
+//! JSON string escapes shared by provider scans and writers.
 
 /// Decode literal bytes using the provider's structural UTF-8 width and masks.
 #[cfg(feature = "mojo-provider-constraints")]
@@ -111,4 +111,34 @@ pub(crate) fn trim_legacy_whitespace(input: &[u8]) -> Option<&[u8]> {
         text = tail;
     }
     Some(&input[start?..end])
+}
+
+#[cfg(feature = "mojo-runtime")]
+pub(crate) fn write_escaped_json_string(
+    output: &mut impl std::fmt::Write,
+    value: &str,
+) -> std::fmt::Result {
+    let mut start = 0;
+    for (index, byte) in value.bytes().enumerate() {
+        let replacement = match byte {
+            b'"' => r#"\""#,
+            b'\\' => r"\\",
+            8 => r"\b",
+            9 => r"\t",
+            10 => r"\n",
+            12 => r"\f",
+            13 => r"\r",
+            0..=31 => {
+                output.write_str(&value[start..index])?;
+                write!(output, "\\u{byte:04x}")?;
+                start = index + 1;
+                continue;
+            }
+            _ => continue,
+        };
+        output.write_str(&value[start..index])?;
+        output.write_str(replacement)?;
+        start = index + 1;
+    }
+    output.write_str(&value[start..])
 }

@@ -8,6 +8,8 @@ pub(crate) mod raw;
 pub(crate) mod strict;
 
 mod escapes;
+#[cfg(feature = "mojo-runtime")]
+pub(crate) use escapes::write_escaped_json_string;
 #[cfg(feature = "mojo-provider-constraints")]
 pub(crate) use escapes::{
     consume_legacy_codepoint, consume_literal_codepoint, legacy_unicode_space,
@@ -15,7 +17,7 @@ pub(crate) use escapes::{
 };
 pub(crate) use escapes::{consume_unicode_unit, escaped_char};
 
-#[cfg(feature = "mojo-provider-constraints")]
+#[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]
 pub(crate) fn root_value_span(raw: &[u8]) -> Option<std::ops::Range<usize>> {
     let input = skip_whitespace(raw);
     let tail = scan_value(input, 0)?;

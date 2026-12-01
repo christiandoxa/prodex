@@ -111,28 +111,6 @@ impl JsonOutput {
     }
 
     pub(crate) fn escaped(&mut self, value: &str) -> fmt::Result {
-        let mut start = 0;
-        for (index, byte) in value.bytes().enumerate() {
-            let replacement = match byte {
-                b'"' => r#"\""#,
-                b'\\' => r"\\",
-                8 => r"\b",
-                9 => r"\t",
-                10 => r"\n",
-                12 => r"\f",
-                13 => r"\r",
-                0..=31 => {
-                    self.write_str(&value[start..index])?;
-                    write!(self, "\\u{byte:04x}")?;
-                    start = index + 1;
-                    continue;
-                }
-                _ => continue,
-            };
-            self.write_str(&value[start..index])?;
-            self.write_str(replacement)?;
-            start = index + 1;
-        }
-        self.write_str(&value[start..])
+        crate::json_scan::write_escaped_json_string(self, value)
     }
 }

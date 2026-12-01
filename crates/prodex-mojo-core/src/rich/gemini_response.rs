@@ -2,8 +2,12 @@ use super::{
     MojoError, MojoIssue, RICH_ABI_VERSION, RichStringView, ensure_rich_abi,
     mojo_mut_pointer_address, mojo_pointer_address, view,
 };
+use crate::json_scan::output::JsonOutput;
+
 #[path = "gemini_chat_assistant.rs"]
 mod chat_assistant;
+#[path = "gemini_response/status.rs"]
+mod status;
 pub use chat_assistant::{
     GEMINI_CHAT_ASSISTANT_MAX_INPUT_BYTES, GeminiChatAssistantResponseOperation,
     gemini_chat_assistant_response_kernel,
@@ -281,17 +285,6 @@ fn gemini_kernel_operation(operation: GeminiResponseKernelOperation) -> i64 {
     }
 }
 
-fn gemini_kernel_capacity(input: &GeminiResponseKernelInput<'_>) -> Result<usize, MojoError> {
-    let input_bytes = gemini_kernel_input_bytes(input)?;
-    if input_bytes > GEMINI_KERNEL_MAX_BYTES {
-        return Err(MojoError::InvalidInput);
-    }
-    input_bytes
-        .checked_mul(6)
-        .and_then(|value| value.checked_add(512))
-        .ok_or(MojoError::InvalidInput)
-}
-
 fn gemini_kernel_input_bytes(input: &GeminiResponseKernelInput<'_>) -> Result<usize, MojoError> {
     let views = [
         input.response_id,
@@ -352,15 +345,46 @@ pub fn gemini_buffered_response_kernel(
     .map_err(GeminiBufferedResponseError::Kernel)
 }
 
-/// Runs one bounded Gemini response/stream JSON builder in compiled Mojo.
+type NativeResponseWriter =
+    fn(&mut JsonOutput, GeminiResponseKernelInput<'_>) -> Result<(), MojoError>;
+
+/// Runs one bounded Gemini response or stream JSON builder.
 pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
+    use GeminiResponseKernelOperation::{
+        FinishReasonFailure, FinishReasonIncomplete, PromptFeedbackFailure, RawFinishReason,
+    };
+
+    let native: Option<NativeResponseWriter> = match input.operation {
+        FinishReasonFailure => Some(status::write_failure),
+        FinishReasonIncomplete => Some(status::write_incomplete),
+        PromptFeedbackFailure => Some(status::write_prompt_feedback),
+        RawFinishReason => Some(status::write_raw_finish_reason),
+        _ => None,
+    };
+    if let Some(write) = native {
+        let input_bytes = gemini_kernel_input_bytes(&input)?;
+        let capacity = if input_bytes <= GEMINI_KERNEL_MAX_BYTES {
+            input_bytes * 6 + 512
+        } else if input.operation == RawFinishReason
+            && input_bytes <= GEMINI_RAW_RESPONSE_MAX_INPUT_BYTES
+        {
+            4 * 1024
+        } else {
+            return Err(MojoError::InvalidInput);
+        };
+        if !matches!(input.total_token_count_present, 0 | 1) {
+            return Err(super::issue(7, 1, 0, -1, 0, 1));
+        }
+        let mut output = JsonOutput::new(capacity);
+        let result = write(&mut output, input);
+        return output.finish(result);
+    }
     ensure_rich_abi()?;
     let input_bytes = gemini_kernel_input_bytes(&input)?;
     if input_bytes <= GEMINI_KERNEL_MAX_BYTES {
-        let capacity = gemini_kernel_capacity(&input)?;
         return gemini_kernel_run(
             input,
-            capacity,
+            input_bytes * 6 + 512,
             RICH_ABI_VERSION,
             prodex_mojo_gemini_response_kernel_v1,
         );
@@ -370,15 +394,13 @@ pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Ve
             input.operation,
             GeminiResponseKernelOperation::RawResponseUsage
                 | GeminiResponseKernelOperation::RawResponseMetadata
-                | GeminiResponseKernelOperation::RawFinishReason
                 | GeminiResponseKernelOperation::NormalizeResponseEnvelope
         )
     {
         return Err(MojoError::InvalidInput);
     }
     let capacity = match input.operation {
-        GeminiResponseKernelOperation::RawResponseUsage
-        | GeminiResponseKernelOperation::RawFinishReason => 4 * 1024,
+        GeminiResponseKernelOperation::RawResponseUsage => 4 * 1024,
         GeminiResponseKernelOperation::NormalizeResponseEnvelope => {
             input_bytes.checked_add(64).ok_or(MojoError::InvalidInput)?
         }

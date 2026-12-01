@@ -37,6 +37,11 @@ impl JsonOutput {
     }
 
     #[cfg(feature = "mojo-rich")]
+    pub(crate) fn escaped(&mut self, value: &str) -> Result<(), MojoError> {
+        super::write_escaped_json_string(self, value).map_err(|_| Capacity)
+    }
+
+    #[cfg(feature = "mojo-rich")]
     pub(crate) fn unsigned(&mut self, mut value: u64) -> Result<(), MojoError> {
         let mut decimal = [0; 20];
         let mut start = decimal.len();
@@ -80,5 +85,12 @@ impl JsonOutput {
             Err(_) if self.bytes.len() == self.capacity => Err(Capacity),
             Err(error) => Err(error),
         }
+    }
+}
+
+#[cfg(feature = "mojo-rich")]
+impl std::fmt::Write for JsonOutput {
+    fn write_str(&mut self, value: &str) -> std::fmt::Result {
+        self.append(value.as_bytes()).map_err(|_| std::fmt::Error)
     }
 }
