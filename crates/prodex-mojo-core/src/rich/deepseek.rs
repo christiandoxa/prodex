@@ -1,5 +1,7 @@
 #[path = "deepseek/events.rs"]
 mod events;
+#[path = "deepseek/history.rs"]
+mod history;
 #[path = "deepseek/input_item_issue.rs"]
 mod input_item_issue;
 pub use input_item_issue::deepseek_input_item_issue_message;
@@ -302,12 +304,17 @@ fn input_bytes(input: &DeepSeekKernelInput<'_>) -> Result<usize, MojoError> {
 }
 
 fn validate_native_view_limits(mut input: DeepSeekKernelInput<'_>) -> Result<(), MojoError> {
-    // The aggregate limit already covers the operation's one widened view.
+    // The aggregate limit already covers the operation's widened views.
     match input.operation {
         DeepSeekKernelOperation::BufferedResponse => input.output = None,
         DeepSeekKernelOperation::BufferedOutputTextItem => input.delta = None,
         DeepSeekKernelOperation::ResponseToolCallItem => input.arguments = None,
         DeepSeekKernelOperation::ResponseMetadata => input.response = None,
+        DeepSeekKernelOperation::ResponsesHistoryCallId => input.input = None,
+        DeepSeekKernelOperation::ResponsesHistoryContainsCallId => {
+            input.messages = None;
+            input.call_id = None;
+        }
         _ => {}
     }
     if input_views(&input)
@@ -458,6 +465,9 @@ pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoEr
         UserId => Some(request::write_user_id),
         RequestMetadata => Some(request::write_request_metadata),
         ChatRole => Some(request::write_chat_role),
+        ResponsesHistoryCallId => Some(history::write_history_call_id),
+        ResponsesHistoryContainsCallId => Some(history::write_history_contains_call_id),
+        StandaloneContextOutput => Some(history::write_standalone_context),
         ResponseMetadata => Some(response::write_response_metadata),
         ResponseUsage => Some(response::write_response_usage),
         _ => None,

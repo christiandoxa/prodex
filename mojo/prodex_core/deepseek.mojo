@@ -63,13 +63,10 @@ comptime DEEPSEEK_TRANSLATION_UNSUPPORTED: Int64 = 3
 
 comptime DEEPSEEK_RAW_COMMON_REQUEST: Int64 = 37
 comptime DEEPSEEK_RAW_BRIDGE_INPUT_ITEM: Int64 = 39
-comptime DEEPSEEK_RESPONSES_HISTORY_CALL_ID: Int64 = 42
-comptime DEEPSEEK_RESPONSES_HISTORY_CONTAINS_CALL_ID: Int64 = 43
 comptime DEEPSEEK_RESPONSES_HISTORY_SUMMARY: Int64 = 45
 comptime DEEPSEEK_RESPONSES_CONTENT_TEXT: Int64 = 46
 comptime DEEPSEEK_INPUT_ITEM_VALIDATION: Int64 = 48
 comptime DEEPSEEK_CHAT_ASSISTANT_MESSAGES: Int64 = 49
-comptime DEEPSEEK_STANDALONE_CONTEXT_OUTPUT: Int64 = 52
 
 
 @fieldwise_init
@@ -2195,16 +2192,6 @@ def deepseek_write_operation(
         return deepseek_raw_common_request(writer, input)
     if operation == DEEPSEEK_RAW_BRIDGE_INPUT_ITEM:
         return deepseek_raw_bridge_input_item(writer, input)
-    if operation == DEEPSEEK_STANDALONE_CONTEXT_OUTPUT:
-        if input.item_present != 1 or not deepseek_json_fragment_valid(input.item):
-            return False
-        var item = deepseek_raw_root(input.item)
-        return deepseek_put_literal(writer, StringSlice("true") if deepseek_raw_standalone_context_output(input.item, item) else StringSlice("false"))
-
-    if operation == DEEPSEEK_RESPONSES_HISTORY_CALL_ID:
-        return deepseek_responses_history_call_id(writer, input)
-    if operation == DEEPSEEK_RESPONSES_HISTORY_CONTAINS_CALL_ID:
-        return deepseek_responses_history_contains_call_id(writer, input)
     if operation == DEEPSEEK_RESPONSES_HISTORY_SUMMARY:
         return deepseek_responses_history_summary(writer, input)
     if operation == DEEPSEEK_RESPONSES_CONTENT_TEXT:
@@ -2223,7 +2210,7 @@ def deepseek_flag_valid(value: Int64) -> Bool:
 def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
     return (
         input.operation >= DEEPSEEK_RAW_COMMON_REQUEST
-        and input.operation <= DEEPSEEK_STANDALONE_CONTEXT_OUTPUT
+        and input.operation <= DEEPSEEK_CHAT_ASSISTANT_MESSAGES
         and
         deepseek_flag_valid(input.stream)
         and deepseek_flag_valid(input.response_id_present)
@@ -2254,8 +2241,7 @@ def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
         and (
             rich_view_valid(input.call_id, DEEPSEEK_KERNEL_MAX_BYTES)
             or (
-                (input.operation == DEEPSEEK_RESPONSES_HISTORY_CONTAINS_CALL_ID
-                    or input.operation == DEEPSEEK_RESPONSES_HISTORY_SUMMARY)
+                input.operation == DEEPSEEK_RESPONSES_HISTORY_SUMMARY
                 and rich_view_valid(input.call_id, DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES)
             )
         )
@@ -2268,13 +2254,7 @@ def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
         and rich_view_valid(input.arguments, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.signature, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.delta, DEEPSEEK_KERNEL_MAX_BYTES)
-        and (
-            rich_view_valid(input.messages, DEEPSEEK_KERNEL_MAX_BYTES)
-            or (
-                input.operation == DEEPSEEK_RESPONSES_HISTORY_CONTAINS_CALL_ID
-                and rich_view_valid(input.messages, DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES)
-            )
-        )
+        and rich_view_valid(input.messages, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.tools, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.tool_choice, DEEPSEEK_KERNEL_MAX_BYTES)
         and rich_view_valid(input.extra, DEEPSEEK_KERNEL_MAX_BYTES)
@@ -2295,8 +2275,7 @@ def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
         and (
             rich_view_valid(input.input, DEEPSEEK_KERNEL_MAX_BYTES)
             or (
-                (input.operation == DEEPSEEK_RESPONSES_HISTORY_CALL_ID
-                    or input.operation == DEEPSEEK_RESPONSES_CONTENT_TEXT)
+                input.operation == DEEPSEEK_RESPONSES_CONTENT_TEXT
                 and rich_view_valid(input.input, DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES)
             )
         )
@@ -4733,241 +4712,6 @@ def deepseek_responses_history_summary(
     )
 
 
-def deepseek_responses_history_call_id(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.input_present != 1 or not deepseek_json_fragment_valid(
-        input.input
-    ):
-        return False
-    var view = input.input.copy()
-    var start = deepseek_json_skip_ws(view, 0, Int64(view.len))
-    var end = deepseek_json_value_end(view, start, Int64(view.len), 0)
-    if start < 0 or deepseek_json_skip_ws(view, end, Int64(view.len)) != Int64(
-        view.len
-    ):
-        return False
-    if deepseek_json_byte(view, start) != 91:
-        return deepseek_put_literal(writer, StringSlice("null"))
-
-    var index = start + 1
-    while index < end:
-        index = deepseek_json_skip_ws(view, index, end)
-        if index < 0:
-            return False
-        if index >= end or deepseek_json_byte(view, index) == 93:
-            break
-        var item_end = deepseek_json_value_end(view, index, end, 0)
-        if item_end <= index or item_end > end:
-            return False
-        if deepseek_json_byte(view, index) == 123:
-            var item = Array[Int64, 2](fill=-1)
-            item[0] = index
-            item[1] = item_end
-            var kind = deepseek_raw_member(view, item, StringSlice("type"))
-            var is_output = deepseek_raw_present(kind) and (
-                deepseek_json_raw_equals(
-                    view, kind[0], kind[1], StringSlice("function_call_output")
-                )
-                or deepseek_json_raw_equals(
-                    view,
-                    kind[0],
-                    kind[1],
-                    StringSlice("custom_tool_call_output"),
-                )
-                or deepseek_json_raw_equals(
-                    view, kind[0], kind[1], StringSlice("mcp_call_output")
-                )
-                or deepseek_json_raw_equals(
-                    view, kind[0], kind[1], StringSlice("mcp_tool_result")
-                )
-            )
-            if is_output and not deepseek_raw_standalone_context_output(view, item):
-                var call_id = deepseek_raw_member(
-                    view, item, StringSlice("call_id")
-                )
-                if (
-                    not deepseek_raw_present(call_id)
-                    or deepseek_json_byte(view, call_id[0]) != 34
-                ):
-                    call_id = deepseek_raw_member(
-                        view, item, StringSlice("tool_call_id")
-                    )
-                if (
-                    not deepseek_raw_present(call_id)
-                    or deepseek_json_byte(view, call_id[0]) != 34
-                ):
-                    call_id = deepseek_raw_member(view, item, StringSlice("id"))
-                if (
-                    deepseek_raw_present(call_id)
-                    and deepseek_json_byte(view, call_id[0]) == 34
-                ):
-                    if not deepseek_raw_trimmed_string_nonempty(view, call_id):
-                        return deepseek_put_literal(writer, StringSlice("null"))
-                    return deepseek_put_view_range(
-                        writer, view, call_id[0], call_id[1]
-                    )
-
-        index = deepseek_json_skip_ws(view, item_end, end)
-        if index < 0:
-            return False
-        if index < end and deepseek_json_byte(view, index) == 44:
-            index += 1
-        elif index < end and deepseek_json_byte(view, index) == 93:
-            break
-        else:
-            return False
-    return deepseek_put_literal(writer, StringSlice("null"))
-
-
-def deepseek_responses_history_contains_call_id(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if (
-        input.messages_present != 1
-        or input.call_id_present != 1
-        or not deepseek_json_fragment_valid(input.messages)
-        or not deepseek_json_fragment_valid(input.call_id)
-    ):
-        return False
-    var history_view = input.messages.copy()
-    var history_start = deepseek_json_skip_ws(
-        history_view, 0, Int64(history_view.len)
-    )
-    var history_end = deepseek_json_value_end(
-        history_view, history_start, Int64(history_view.len), 0
-    )
-    var call_id_view = input.call_id.copy()
-    var call_id_start = deepseek_json_skip_ws(
-        call_id_view, 0, Int64(call_id_view.len)
-    )
-    var call_id_end = deepseek_json_value_end(
-        call_id_view, call_id_start, Int64(call_id_view.len), 0
-    )
-    if (
-        history_start < 0
-        or deepseek_json_byte(history_view, history_start) != 91
-        or deepseek_json_skip_ws(
-            history_view, history_end, Int64(history_view.len)
-        )
-        != Int64(history_view.len)
-        or call_id_start < 0
-        or deepseek_json_skip_ws(
-            call_id_view, call_id_end, Int64(call_id_view.len)
-        )
-        != Int64(call_id_view.len)
-        or deepseek_json_byte(call_id_view, call_id_start) != 34
-    ):
-        return deepseek_put_literal(writer, StringSlice("false"))
-
-    var history_index = history_start + 1
-    while history_index < history_end:
-        history_index = deepseek_json_skip_ws(
-            history_view, history_index, history_end
-        )
-        if history_index < 0:
-            return False
-        if (
-            history_index >= history_end
-            or deepseek_json_byte(history_view, history_index) == 93
-        ):
-            break
-        var message_end = deepseek_json_value_end(
-            history_view, history_index, history_end, 0
-        )
-        if message_end <= history_index or message_end > history_end:
-            return False
-        if deepseek_json_byte(history_view, history_index) == 123:
-            var message = Array[Int64, 2](fill=-1)
-            message[0] = history_index
-            message[1] = message_end
-            var tool_calls = deepseek_raw_member(
-                history_view, message, StringSlice("tool_calls")
-            )
-            if (
-                deepseek_raw_present(tool_calls)
-                and deepseek_json_byte(history_view, tool_calls[0]) == 91
-            ):
-                var index = tool_calls[0] + 1
-                while index < tool_calls[1]:
-                    index = deepseek_json_skip_ws(
-                        history_view, index, tool_calls[1]
-                    )
-                    if index < 0:
-                        return False
-                    if (
-                        index >= tool_calls[1]
-                        or deepseek_json_byte(history_view, index) == 93
-                    ):
-                        break
-                    var item_end = deepseek_json_value_end(
-                        history_view, index, tool_calls[1], 0
-                    )
-                    if item_end <= index or item_end > tool_calls[1]:
-                        return False
-                    if deepseek_json_byte(history_view, index) == 123:
-                        var item = Array[Int64, 2](fill=-1)
-                        item[0] = index
-                        item[1] = item_end
-                        var id = deepseek_raw_member(
-                            history_view, item, StringSlice("id")
-                        )
-                        if deepseek_raw_present(id) and id[1] - id[0] == Int64(
-                            call_id_view.len
-                        ):
-                            var history_ptr = rich_view_ptr(history_view)
-                            var call_id_ptr = rich_view_ptr(call_id_view)
-                            var equal = True
-                            for offset in range(Int64(call_id_view.len)):
-                                if (
-                                    history_ptr[unsafe_offset=id[0] + offset]
-                                    != call_id_ptr[unsafe_offset=offset]
-                                ):
-                                    equal = False
-                                    break
-                            if equal:
-                                return deepseek_put_literal(
-                                    writer, StringSlice("true")
-                                )
-
-                    index = deepseek_json_skip_ws(
-                        history_view, item_end, tool_calls[1]
-                    )
-                    if index < 0:
-                        return False
-                    if (
-                        index < tool_calls[1]
-                        and deepseek_json_byte(history_view, index) == 44
-                    ):
-                        index += 1
-                    elif (
-                        index < tool_calls[1]
-                        and deepseek_json_byte(history_view, index) == 93
-                    ):
-                        break
-                    else:
-                        return False
-
-        history_index = deepseek_json_skip_ws(
-            history_view, message_end, history_end
-        )
-        if history_index < 0:
-            return False
-        if (
-            history_index < history_end
-            and deepseek_json_byte(history_view, history_index) == 44
-        ):
-            history_index += 1
-        elif (
-            history_index < history_end
-            and deepseek_json_byte(history_view, history_index) == 93
-        ):
-            break
-        else:
-            return False
-    return deepseek_put_literal(writer, StringSlice("false"))
 # The Responses request planner owns the issue code; this compiled owner also
 # provides its exact stable user-facing rejection text. Rust only carries the
 # diagnostic, never mirrors the issue-to-message policy.
