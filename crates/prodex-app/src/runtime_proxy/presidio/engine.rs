@@ -57,15 +57,16 @@ impl RuntimePresidioFailClosedPolicy {
         tenant_detector_enabled: bool,
         explicit_fail_closed: Option<bool>,
     ) -> Self {
-        let closed = prodex_mojo_core::redaction::presidio_fail_closed(
-            matches!(rollout, prodex_config::GovernanceRolloutMode::Enforce),
-            governance_mode.is_enforcing(),
-            legacy_local_enabled,
-            tenant_detector_enabled,
-            explicit_fail_closed == Some(true),
-        )
-        .expect("Mojo Presidio fail-closed policy returned invalid output");
-        if closed { Self::Closed } else { Self::Open }
+        if matches!(rollout, prodex_config::GovernanceRolloutMode::Enforce)
+            || governance_mode.is_enforcing()
+            || legacy_local_enabled
+            || tenant_detector_enabled
+            || explicit_fail_closed == Some(true)
+        {
+            Self::Closed
+        } else {
+            Self::Open
+        }
     }
 
     pub(super) const fn is_closed(self) -> bool {
@@ -73,11 +74,7 @@ impl RuntimePresidioFailClosedPolicy {
     }
 
     pub(super) fn denies_external_coverage(self, coverage: InspectionCoverage) -> bool {
-        prodex_mojo_core::redaction::presidio_external_coverage_denied(
-            self.is_closed(),
-            matches!(coverage, InspectionCoverage::Full),
-        )
-        .expect("Mojo Presidio coverage policy returned invalid output")
+        self.is_closed() && !matches!(coverage, InspectionCoverage::Full)
     }
 }
 
@@ -87,13 +84,10 @@ pub(super) fn runtime_local_inspection_required(
     legacy_local_enabled: bool,
     configured_detector_enabled: bool,
 ) -> bool {
-    prodex_mojo_core::redaction::presidio_local_inspection_required(
-        matches!(rollout, prodex_config::GovernanceRolloutMode::Off),
-        governance_mode.is_enforcing(),
-        legacy_local_enabled,
-        configured_detector_enabled,
-    )
-    .expect("Mojo Presidio local-inspection policy returned invalid output")
+    !matches!(rollout, prodex_config::GovernanceRolloutMode::Off)
+        || governance_mode.is_enforcing()
+        || legacy_local_enabled
+        || configured_detector_enabled
 }
 
 pub(super) async fn runtime_presidio_redact_body(

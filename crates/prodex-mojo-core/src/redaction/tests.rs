@@ -1,21 +1,6 @@
 use super::*;
 
 #[test]
-fn presidio_transport_policy_contract_is_mojo_authoritative() {
-    assert!(!presidio_fail_closed(false, false, false, false, false).unwrap());
-    assert!(presidio_fail_closed(true, false, false, false, false).unwrap());
-    assert!(presidio_fail_closed(false, true, false, false, false).unwrap());
-    assert!(presidio_fail_closed(false, false, true, false, false).unwrap());
-    assert!(presidio_fail_closed(false, false, false, true, false).unwrap());
-    assert!(presidio_fail_closed(false, false, false, false, true).unwrap());
-    assert!(!presidio_local_inspection_required(true, false, false, false).unwrap());
-    assert!(presidio_local_inspection_required(false, false, false, false).unwrap());
-    assert!(presidio_external_coverage_denied(true, false).unwrap());
-    assert!(!presidio_external_coverage_denied(true, true).unwrap());
-    assert!(!presidio_external_coverage_denied(false, false).unwrap());
-}
-
-#[test]
 fn redaction_kernel_smoke() {
     assert_eq!(
         redact_secret_like_text("Authorization: Bearer synthetic-token").unwrap(),
