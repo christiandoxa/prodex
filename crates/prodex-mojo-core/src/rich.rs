@@ -255,9 +255,6 @@ pub use runtime_doctor_binding_display::{
 #[path = "rich/super_expose.rs"]
 mod super_expose;
 pub use super_expose::*;
-#[path = "rich/ping_protocol.rs"]
-mod ping_protocol;
-pub use ping_protocol::*;
 
 const RICH_STATUS_INVALID: i64 = 1;
 const RICH_STATUS_UTF8: i64 = 2;

@@ -201,6 +201,18 @@ fn incomplete_turn_has_structured_protocol_detail() {
 }
 
 #[test]
+fn ping_rejects_malformed_json_in_unused_event_fields() {
+    let result = validate_ping_output(&output(
+        r#"{"type":"thread.started","thread_id":"t","extra":garbage}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"agent_message","text":"Hello"}}
+{"type":"turn.completed"}"#,
+        true,
+    ));
+    assert_eq!(result.unwrap_err().status, PingStatus::ProtocolFailed);
+}
+
+#[test]
 fn tool_activity_is_rejected_even_with_a_model_response() {
     let result = validate_ping_output(&output(
         r#"{"type":"thread.started","thread_id":"t"}

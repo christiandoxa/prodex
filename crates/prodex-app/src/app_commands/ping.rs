@@ -15,6 +15,8 @@ use super::{AppPaths, AppState, AppStateIoExt, ProfileProvider};
 mod ping_output;
 #[path = "ping_process.rs"]
 mod ping_process;
+#[path = "ping_protocol.rs"]
+mod ping_protocol;
 #[path = "ping_workers.rs"]
 mod ping_workers;
 use ping_output::{render_ping_result, render_ping_summary};
@@ -324,33 +326,9 @@ fn ping_result_from_output(
     }
 }
 
-fn ping_status_from_mojo(value: i64) -> PingStatus {
-    use prodex_mojo_core::rich::*;
-    match value {
-        PING_STATUS_OK => PingStatus::Pass,
-        PING_STATUS_PROTOCOL_FAILED => PingStatus::ProtocolFailed,
-        PING_STATUS_UNEXPECTED_RESPONSE => PingStatus::UnexpectedResponse,
-        PING_STATUS_TURN_FAILED => PingStatus::TurnFailed,
-        PING_STATUS_AUTH_FAILED => PingStatus::AuthFailed,
-        PING_STATUS_DNS_FAILED => PingStatus::DnsFailed,
-        PING_STATUS_TLS_FAILED => PingStatus::TlsFailed,
-        PING_STATUS_TIMEOUT => PingStatus::Timeout,
-        PING_STATUS_RATE_LIMITED => PingStatus::RateLimited,
-        PING_STATUS_QUOTA_EXHAUSTED => PingStatus::QuotaExhausted,
-        PING_STATUS_UPSTREAM_OVERLOADED => PingStatus::UpstreamOverloaded,
-        PING_STATUS_MODEL_UNAVAILABLE => PingStatus::ModelUnavailable,
-        PING_STATUS_PROCESS_FAILED => PingStatus::ProcessFailed,
-        PING_STATUS_SPAWN_FAILED => PingStatus::SpawnFailed,
-        PING_STATUS_CANCELLED => PingStatus::Cancelled,
-        _ => PingStatus::ProtocolFailed,
-    }
-}
-
 fn validate_ping_output(output: &Output) -> std::result::Result<(), PingValidationFailure> {
     let text = String::from_utf8_lossy(&output.stdout);
-    let status_value = prodex_mojo_core::rich::ping_validate_jsonl(&text)
-        .expect("Mojo ping protocol validator returned invalid output");
-    let status = ping_status_from_mojo(status_value);
+    let status = ping_protocol::validate_ping_jsonl(&text);
     if status == PingStatus::Pass {
         return Ok(());
     }
