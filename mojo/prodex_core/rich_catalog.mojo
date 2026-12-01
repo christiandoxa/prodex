@@ -671,48 +671,6 @@ def prodex_mojo_rich_catalog_resolve_exact_v1(
     return RICH_STATUS_OK
 
 
-@export("prodex_mojo_rich_catalog_provider_indices_v1")
-def prodex_mojo_rich_catalog_provider_indices_v1(
-    abi_version: Int64,
-    provider_ids_address: UInt,
-    provider_count: Int64,
-    provider_id: Int64,
-    output_indices_address: UInt,
-    output_capacity: Int64,
-    output_count_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != PRODEX_RICH_ABI_VERSION:
-        return RICH_STATUS_ABI
-    if (
-        provider_count < 0
-        or provider_count > CATALOG_MAX_MODELS
-        or output_capacity < 0
-        or output_capacity > provider_count
-        or output_count_address == 0
-        or provider_count > 0 and provider_ids_address == 0
-        or output_capacity > 0 and output_indices_address == 0
-    ):
-        return RICH_STATUS_INVALID
-    var provider_ids = Pointer[mut=False, Int64, ImmUntrackedOrigin](
-        unsafe_from_address=Int(provider_ids_address)
-    )
-    var output_indices = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_indices_address)
-    )
-    var output_count = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_count_address)
-    )
-    output_count[] = 0
-    for index in range(provider_count):
-        if provider_ids[unsafe_offset=index] != provider_id:
-            continue
-        if output_count[] >= output_capacity:
-            return RICH_STATUS_CAPACITY
-        output_indices[unsafe_offset=output_count[]] = index
-        output_count[] += 1
-    return RICH_STATUS_OK
-
-
 @export("prodex_mojo_rich_catalog_choices_v1")
 def prodex_mojo_rich_catalog_choices_v1(
     abi_version: Int64,
@@ -2069,57 +2027,3 @@ def prodex_mojo_rich_catalog_merge_v1(
     )
     output_count[] = merged.count
     return merged.status
-
-
-
-
-# Main model-choice insertion placement, reused by the live interactive
-# catalog for remembered models and bundled OpenAI catalog entries.
-# Host owns original choices and text; Mojo chooses insertion index.
-comptime CATALOG_INSERT_CURRENT_BEFORE_CUSTOM: Int64 = 0
-comptime CATALOG_INSERT_BUNDLED_AFTER_DEFAULT: Int64 = 1
-
-
-@export("prodex_mojo_rich_catalog_insertion_index_v1")
-def prodex_mojo_rich_catalog_insertion_index_v1(
-    abi_version: Int64, operation: Int64,
-    tags_address: UInt, tag_count: Int64,
-    result_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != PRODEX_RICH_ABI_VERSION:
-        return RICH_STATUS_ABI
-    if (
-        operation < CATALOG_INSERT_CURRENT_BEFORE_CUSTOM
-        or operation > CATALOG_INSERT_BUNDLED_AFTER_DEFAULT
-        or tag_count < 0 or tag_count > CATALOG_MAX_INPUT_MODELS
-        or (tag_count > 0 and (tags_address == 0 or tags_address % 8 != 0))
-        or result_address == 0 or result_address % 8 != 0
-    ):
-        return RICH_STATUS_INVALID
-    var tags = Pointer[mut=False, Int64, ImmUntrackedOrigin](
-        unsafe_from_address=Int(tags_address)
-    )
-    for i in range(tag_count):
-        var value = tags[unsafe_offset=i]
-        if (
-            value != CHOICE_PROVIDER_DEFAULT
-            and value != CHOICE_CATALOG
-            and value != CHOICE_CUSTOM
-        ):
-            return RICH_STATUS_INVALID
-    var selected = Int64(0)
-    if operation == CATALOG_INSERT_CURRENT_BEFORE_CUSTOM:
-        selected = tag_count
-        for i in range(tag_count):
-            if tags[unsafe_offset=i] == CHOICE_CUSTOM:
-                selected = i
-                break
-    else:
-        for i in range(tag_count):
-            if tags[unsafe_offset=i] == CHOICE_PROVIDER_DEFAULT:
-                selected = i + 1
-                break
-    Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(result_address)
-    )[] = selected
-    return RICH_STATUS_OK

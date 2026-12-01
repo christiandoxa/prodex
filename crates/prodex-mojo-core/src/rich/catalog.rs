@@ -25,105 +25,10 @@ const CATALOG_CHOICE_CONFIGURED: i64 = 2;
 const CATALOG_CHOICE_CURRENT: i64 = 3;
 const CATALOG_CHOICE_CUSTOM: i64 = 4;
 
-/// Borrowed model-choice shape tags for the compiled main picker planner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i64)]
-pub enum CatalogInsertionChoice {
-    ProviderDefault = 0,
-    Model = 1,
-    Custom = 4,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i64)]
-pub enum CatalogInsertionPlacement {
-    CurrentBeforeCustom = 0,
-    BundledAfterDefault = 1,
-}
-
-/// Return the original insertion position chosen by compiled Mojo, without
-/// restoring a first-match search in Rust.
-pub fn catalog_insertion_index(
-    choices: &[CatalogInsertionChoice],
-    placement: CatalogInsertionPlacement,
-) -> Result<usize, MojoError> {
-    ensure_rich_abi()?;
-    if choices.len() > CATALOG_MAX_INPUT_MODELS {
-        return Err(MojoError::InvalidInput);
-    }
-    let tags = choices
-        .iter()
-        .map(|choice| *choice as i64)
-        .collect::<Vec<_>>();
-    let mut index = -1_i64;
-    status(unsafe {
-        prodex_mojo_rich_catalog_insertion_index_v1(
-            RICH_ABI_VERSION,
-            placement as i64,
-            tags.as_ptr() as usize as u64,
-            i64::try_from(tags.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut index as *mut i64) as usize as u64,
-        )
-    })?;
-    let index = usize::try_from(index).map_err(|_| MojoError::InvalidOutput)?;
-    if index > choices.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(index)
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct CatalogModel<'a> {
     pub id: &'a str,
     pub aliases: &'a [&'a str],
-}
-
-impl CatalogModel<'_> {
-    /// Selects provider-scoped catalog rows while preserving their source order.
-    pub fn provider_indices(
-        provider_ids: &[i64],
-        provider_id: i64,
-    ) -> Result<Vec<usize>, MojoError> {
-        ensure_rich_abi()?;
-        if provider_ids.len() > CATALOG_MAX_MODELS {
-            return Err(MojoError::InvalidInput);
-        }
-        let mut indices = vec![-1_i64; provider_ids.len().max(1)];
-        let mut count = 0_i64;
-        status(unsafe {
-            prodex_mojo_rich_catalog_provider_indices_v1(
-                RICH_ABI_VERSION,
-                address(provider_ids),
-                i64::try_from(provider_ids.len()).map_err(|_| MojoError::InvalidInput)?,
-                provider_id,
-                mojo_mut_pointer_address(indices.as_mut_ptr()),
-                i64::try_from(provider_ids.len()).map_err(|_| MojoError::InvalidInput)?,
-                count_address(&mut count),
-            )
-        })?;
-        let count = usize::try_from(count).map_err(|_| MojoError::InvalidOutput)?;
-        if count > provider_ids.len() {
-            return Err(MojoError::InvalidOutput);
-        }
-        indices[..count]
-            .iter()
-            .try_fold(
-                (Vec::with_capacity(count), None),
-                |(mut selected, previous), raw| {
-                    let index = usize::try_from(*raw)
-                        .ok()
-                        .filter(|index| {
-                            *index < provider_ids.len()
-                                && provider_ids[*index] == provider_id
-                                && previous.is_none_or(|previous| *index > previous)
-                        })
-                        .ok_or(MojoError::InvalidOutput)?;
-                    selected.push(index);
-                    Ok((selected, Some(index)))
-                },
-            )
-            .map(|(selected, _)| selected)
-    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -154,18 +59,7 @@ pub enum CatalogChoice {
     Custom,
 }
 
-#[cfg(test)]
-#[path = "catalog_provider_tests.rs"]
-mod provider_tests;
-
 unsafe extern "C" {
-    fn prodex_mojo_rich_catalog_insertion_index_v1(
-        abi_version: i64,
-        operation: i64,
-        tags_address: u64,
-        count: i64,
-        result_address: u64,
-    ) -> i64;
     fn prodex_mojo_rich_catalog_resolve_v1(
         abi_version: i64,
         model_ids: u64,
@@ -185,15 +79,6 @@ unsafe extern "C" {
         alias_count: i64,
         query: u64,
         output_index: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_catalog_provider_indices_v1(
-        abi_version: i64,
-        provider_ids: u64,
-        provider_count: i64,
-        provider_id: i64,
-        output_indices: u64,
-        output_capacity: i64,
-        output_count: u64,
     ) -> i64;
     fn prodex_mojo_rich_catalog_choices_v1(
         abi_version: i64,
@@ -676,7 +561,3 @@ pub fn resolve_catalog_reasoning(
         default_effort: read_slice(result.default_effort)?,
     })
 }
-
-#[cfg(test)]
-#[path = "../../tests/src/rich/catalog/compiled_main_model_insertion_tests.rs"]
-mod compiled_main_model_insertion_tests;

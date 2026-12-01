@@ -3,8 +3,7 @@ use crate::{canonical_sub_agent_efforts, effective_provider_model_catalog, provi
 use prodex_cli::SubAgentReasoningEffort;
 
 use prodex_mojo_core::rich::{
-    CatalogChoicesPlan, CatalogInsertionChoice, CatalogInsertionPlacement, CatalogModel,
-    CatalogPlanModel, ascii_casefold_equal_exact, catalog_insertion_index, plan_dynamic_catalog,
+    CatalogChoicesPlan, CatalogModel, CatalogPlanModel, plan_dynamic_catalog,
     resolve_catalog_model_exact,
 };
 use prodex_provider_core::{MainCatalogModel as DynamicCatalogModel, project_main_catalog_models};
@@ -53,16 +52,12 @@ pub(super) fn main_model_choices(
             allowed.iter().any(|choice| {
                 matches!(choice,
                 prodex_provider_core::ProviderModelChoice::Model(id)
-                    if ascii_casefold_equal_exact(id, canonical)
-                        .expect("compiled current-model identity matching failed"))
+                    if id.eq_ignore_ascii_case(canonical))
             })
         })
         .filter(|model| !main_model_choice_is_selectable(&choices, model))
     {
-        let insert_at = main_model_choice_insertion_index(
-            &choices,
-            CatalogInsertionPlacement::CurrentBeforeCustom,
-        );
+        let insert_at = current_model_choice_index(&choices);
         let efforts = (provider == prodex_provider_core::ProviderId::OpenAi).then(|| {
             canonical_sub_agent_efforts(provider, Some(model))
                 .into_iter()
@@ -83,24 +78,16 @@ pub(super) fn main_model_choices(
     choices
 }
 
-/// Convert host model-choice variants to compiled catalog shape tags.
-/// Placement and first-match precedence are Mojo-owned.
-fn main_model_choice_insertion_index(
-    choices: &[MainModelChoice],
-    placement: CatalogInsertionPlacement,
-) -> usize {
-    let kinds = choices
+fn current_model_choice_index(choices: &[MainModelChoice]) -> usize {
+    choices
         .iter()
-        .map(|choice| match choice.choice {
-            prodex_provider_core::ProviderModelChoice::ProviderDefault => {
-                CatalogInsertionChoice::ProviderDefault
-            }
-            prodex_provider_core::ProviderModelChoice::Model(_) => CatalogInsertionChoice::Model,
-            prodex_provider_core::ProviderModelChoice::Custom => CatalogInsertionChoice::Custom,
+        .position(|choice| {
+            matches!(
+                choice.choice,
+                prodex_provider_core::ProviderModelChoice::Custom
+            )
         })
-        .collect::<Vec<_>>();
-    catalog_insertion_index(&kinds, placement)
-        .expect("compiled Mojo main model picker insertion index invalid")
+        .unwrap_or(choices.len())
 }
 
 fn main_model_choice_from_provider(
@@ -341,10 +328,7 @@ pub(super) fn main_model_efforts(
                 return None;
             };
             model
-                .is_some_and(|model| {
-                    ascii_casefold_equal_exact(candidate, model)
-                        .expect("Mojo main-model effort lookup comparison failed")
-                })
+                .is_some_and(|model| candidate.eq_ignore_ascii_case(model))
                 .then_some(choice.efforts.as_deref().unwrap_or_default())
         })
     {
@@ -420,10 +404,11 @@ mod tests {
 }
 
 #[cfg(test)]
-mod compiled_main_catalog_insertion_caller_tests {
+mod current_model_insertion_tests {
     use super::*;
+    use prodex_provider_core::ProviderModelChoice;
 
-    fn choice(kind: prodex_provider_core::ProviderModelChoice) -> MainModelChoice {
+    fn choice(kind: ProviderModelChoice) -> MainModelChoice {
         MainModelChoice {
             choice: kind,
             label: "fixture".into(),
@@ -434,76 +419,15 @@ mod compiled_main_catalog_insertion_caller_tests {
     }
 
     #[test]
-    fn compiled_main_catalog_positions_remembered_model_before_custom() {
-        let choices = vec![
-            choice(prodex_provider_core::ProviderModelChoice::ProviderDefault),
-            choice(prodex_provider_core::ProviderModelChoice::Model(
-                "雪-model".into(),
-            )),
-            choice(prodex_provider_core::ProviderModelChoice::Custom),
+    fn remembered_model_appears_before_the_first_custom_choice() {
+        let choices = [
+            choice(ProviderModelChoice::ProviderDefault),
+            choice(ProviderModelChoice::Model("雪-model".into())),
+            choice(ProviderModelChoice::Custom),
+            choice(ProviderModelChoice::Custom),
         ];
-        assert_eq!(
-            main_model_choice_insertion_index(
-                &choices,
-                CatalogInsertionPlacement::CurrentBeforeCustom,
-            ),
-            2,
-        );
-        assert_eq!(
-            main_model_choice_insertion_index(
-                &choices,
-                CatalogInsertionPlacement::BundledAfterDefault,
-            ),
-            1,
-        );
-        let no_custom = vec![
-            choice(prodex_provider_core::ProviderModelChoice::ProviderDefault),
-            choice(prodex_provider_core::ProviderModelChoice::Model("a".into())),
-        ];
-        assert_eq!(
-            main_model_choice_insertion_index(
-                &no_custom,
-                CatalogInsertionPlacement::CurrentBeforeCustom,
-            ),
-            2,
-        );
-    }
-
-    #[test]
-    fn compiled_main_catalog_places_bundled_models_after_first_provider_default() {
-        let choices = vec![
-            choice(prodex_provider_core::ProviderModelChoice::Model(
-                "first".into(),
-            )),
-            choice(prodex_provider_core::ProviderModelChoice::ProviderDefault),
-            choice(prodex_provider_core::ProviderModelChoice::Model(
-                "second".into(),
-            )),
-            choice(prodex_provider_core::ProviderModelChoice::Custom),
-        ];
-        assert_eq!(
-            main_model_choice_insertion_index(
-                &choices,
-                CatalogInsertionPlacement::BundledAfterDefault,
-            ),
-            2,
-        );
-        let no_default = choices
-            .into_iter()
-            .filter(|choice| {
-                !matches!(
-                    choice.choice,
-                    prodex_provider_core::ProviderModelChoice::ProviderDefault
-                )
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            main_model_choice_insertion_index(
-                &no_default,
-                CatalogInsertionPlacement::BundledAfterDefault,
-            ),
-            0,
-        );
+        assert_eq!(current_model_choice_index(&choices), 2);
+        assert_eq!(current_model_choice_index(&choices[..2]), 2);
     }
 }
 
