@@ -312,10 +312,14 @@ PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
 
 PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
   cargo test --locked -p prodex-provider-core --features mojo -- --test-threads=1
-PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo test --locked -p prodex-runtime-policy --features mojo -- --test-threads=1
 
 target/debug/prodex doctor --runtime --json
+```
+
+The core filesystem and runtime-policy suites run with Cargo alone.
+
+```bash
+cargo test --locked -p prodex-core -p prodex-runtime-policy
 ```
 
 The context/core strict suites execute real string-view records, Unicode and embedded-nul text,
