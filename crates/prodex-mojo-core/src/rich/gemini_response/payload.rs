@@ -1,7 +1,7 @@
 use crate::MojoError;
 use crate::json_scan::{
     output::JsonOutput,
-    raw::{array_entries, nonblank_string, object_members, string_body, trim_start},
+    raw::{array_entries, last_members, nonblank_string, string_body, trim_start},
     root_value_span, scan_value, skip_whitespace,
 };
 
@@ -30,26 +30,6 @@ pub(super) fn first_candidate(candidates: &str) -> Option<&str> {
     array_entries(candidates, 0).ok()?.next()?.ok()
 }
 
-pub(super) fn fields<'a, const N: usize>(
-    object: &'a str,
-    names: [&str; N],
-) -> [Option<&'a str>; N] {
-    let mut selected = [None; N];
-    let Ok(members) = object_members(object, 0) else {
-        return selected;
-    };
-    for member in members {
-        let Ok((key, value)) = member else {
-            return [None; N];
-        };
-        let key = string_body(key).unwrap_or_default();
-        if let Some(index) = names.iter().position(|name| *name == key) {
-            selected[index] = Some(value);
-        }
-    }
-    selected
-}
-
 pub(super) fn write_raw_usage(
     output: &mut JsonOutput,
     input: GeminiResponseKernelInput<'_>,
@@ -58,7 +38,7 @@ pub(super) fn write_raw_usage(
 }
 
 fn write_usage(output: &mut JsonOutput, raw: &str) -> Result<(), MojoError> {
-    let [prompt, completion, total, cached, thoughts, tools] = fields(
+    let [prompt, completion, total, cached, thoughts, tools] = last_members(
         raw,
         [
             "promptTokenCount",
@@ -95,7 +75,7 @@ fn write_usage(output: &mut JsonOutput, raw: &str) -> Result<(), MojoError> {
 
 fn candidate_fields(candidates: Option<&str>) -> [Option<&str>; CANDIDATE_FIELDS.len()] {
     let candidate = candidates.and_then(first_candidate).unwrap_or_default();
-    fields(candidate, CANDIDATE_FIELDS)
+    last_members(candidate, CANDIDATE_FIELDS)
 }
 
 pub(super) fn write_raw_metadata(
@@ -104,7 +84,7 @@ pub(super) fn write_raw_metadata(
 ) -> Result<(), MojoError> {
     let root = root_object(input.response.unwrap_or_default()).unwrap_or_default();
     let [feedback, usage, candidates] =
-        fields(root, ["promptFeedback", "usageMetadata", "candidates"]);
+        last_members(root, ["promptFeedback", "usageMetadata", "candidates"]);
     write_metadata(output, feedback, usage, candidate_fields(candidates))
 }
 
@@ -159,7 +139,7 @@ pub(super) fn write_stream_response_id(
         return output.append(b"null");
     }
     let root = root_object(input.response.unwrap_or_default()).unwrap_or_default();
-    let [response_id, id] = fields(root, ["responseId", "id"]);
+    let [response_id, id] = last_members(root, ["responseId", "id"]);
     output.append(string_or_null(response_id.or(id)).as_bytes())
 }
 
@@ -168,7 +148,7 @@ pub(super) fn write_stream_model(
     input: GeminiResponseKernelInput<'_>,
 ) -> Result<(), MojoError> {
     let root = root_object(input.response.unwrap_or_default()).unwrap_or_default();
-    let [model_version, model] = fields(root, ["modelVersion", "model"]);
+    let [model_version, model] = last_members(root, ["modelVersion", "model"]);
     output.append(string_or_null(model_version.or(model)).as_bytes())
 }
 
@@ -185,7 +165,7 @@ pub(super) fn write_chunk_metadata(
         usage,
         feedback,
         candidates,
-    ] = fields(
+    ] = last_members(
         root,
         [
             "responseId",

@@ -1,6 +1,8 @@
 #[path = "deepseek/input_item_issue.rs"]
 mod input_item_issue;
 pub use input_item_issue::deepseek_input_item_issue_message;
+#[path = "deepseek/stream_projection.rs"]
+mod stream_projection;
 #[path = "deepseek/tool_shape_issue.rs"]
 mod tool_shape_issue;
 pub use tool_shape_issue::deepseek_tool_shape_issue_message;
@@ -16,6 +18,7 @@ use super::{
     mojo_mut_pointer_address, mojo_pointer_address, view,
 };
 use crate::json::{JsonKernel, JsonNode, transform_json_with_scratch};
+use crate::json_scan::output::JsonOutput;
 
 /// Deterministic DeepSeek request, response, and stream JSON shapes.
 #[repr(i64)]
@@ -290,62 +293,6 @@ fn kernel_view(value: Option<&str>) -> RichStringView {
     value.map(view).unwrap_or_default()
 }
 
-fn operation_code(operation: DeepSeekKernelOperation) -> i64 {
-    match operation {
-        DeepSeekKernelOperation::RequestBody => 1,
-        DeepSeekKernelOperation::SystemMessage => 2,
-        DeepSeekKernelOperation::UserMessage => 3,
-        DeepSeekKernelOperation::Message => 4,
-        DeepSeekKernelOperation::ToolCallMessage => 5,
-        DeepSeekKernelOperation::ToolMessage => 6,
-        DeepSeekKernelOperation::ResponseValue => 7,
-        DeepSeekKernelOperation::BufferedResponse => 8,
-        DeepSeekKernelOperation::ResponseCreatedEvent => 9,
-        DeepSeekKernelOperation::ResponseCompletedEvent => 10,
-        DeepSeekKernelOperation::OutputItemAddedEvent => 11,
-        DeepSeekKernelOperation::OutputItemDoneEvent => 12,
-        DeepSeekKernelOperation::FunctionCallArgumentsDeltaEvent => 13,
-        DeepSeekKernelOperation::OutputTextDeltaEvent => 14,
-        DeepSeekKernelOperation::OutputTextItem => 15,
-        DeepSeekKernelOperation::StreamResponseValue => 16,
-        DeepSeekKernelOperation::StreamAssistantMessage => 17,
-        DeepSeekKernelOperation::FunctionCallItem => 18,
-        DeepSeekKernelOperation::AddedFunctionCallItem => 19,
-        DeepSeekKernelOperation::ToolSearchItem => 20,
-        DeepSeekKernelOperation::CustomToolCallItem => 21,
-        DeepSeekKernelOperation::FunctionCallArgumentsDeltaSource => 22,
-        DeepSeekKernelOperation::TextDeltaSource => 23,
-        DeepSeekKernelOperation::SseFunctionCallDelta => 24,
-        DeepSeekKernelOperation::SseTextDelta => 25,
-        DeepSeekKernelOperation::ResponseMetadata => 26,
-        DeepSeekKernelOperation::StrictFunctionSchema => 27,
-        DeepSeekKernelOperation::PrimitiveRequestFields => 28,
-        DeepSeekKernelOperation::ReasoningParameters => 29,
-        DeepSeekKernelOperation::ResponseFormat => 30,
-        DeepSeekKernelOperation::UserId => 31,
-        DeepSeekKernelOperation::StreamToolCallDelta => 32,
-        DeepSeekKernelOperation::StreamChunkMetadata => 33,
-        DeepSeekKernelOperation::StreamChoiceMetadata => 34,
-        DeepSeekKernelOperation::StreamChoiceDelta => 35,
-        DeepSeekKernelOperation::StreamResponseMetadata => 36,
-        DeepSeekKernelOperation::RawCommonRequest => 37,
-        DeepSeekKernelOperation::RequestMetadata => 38,
-        DeepSeekKernelOperation::RawBridgeInputItem => 39,
-        DeepSeekKernelOperation::ResponseToolCallItem => 40,
-        DeepSeekKernelOperation::ResponsesHistoryCallId => 42,
-        DeepSeekKernelOperation::ResponsesHistoryContainsCallId => 43,
-        DeepSeekKernelOperation::ResponseUsage => 44,
-        DeepSeekKernelOperation::ResponsesHistorySummary => 45,
-        DeepSeekKernelOperation::ResponsesContentText => 46,
-        DeepSeekKernelOperation::ChatRole => 47,
-        DeepSeekKernelOperation::InputItemValidation => 48,
-        DeepSeekKernelOperation::ChatAssistantMessages => 49,
-        DeepSeekKernelOperation::StreamErrorClassification => 50,
-        DeepSeekKernelOperation::BufferedOutputTextItem => 51,
-        DeepSeekKernelOperation::StandaloneContextOutput => 52,
-    }
-}
-
 fn input_bytes(input: &DeepSeekKernelInput<'_>) -> Result<usize, MojoError> {
     let views = [
         input.response_id,
@@ -536,10 +483,23 @@ pub fn deepseek_request_issue_message(issue: i64, detail: &str) -> Result<String
     String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
 }
 
+type StreamProjectionWriter = fn(&mut JsonOutput, DeepSeekKernelInput<'_>) -> Result<(), MojoError>;
+
 /// Runs one bounded DeepSeek request, response, or stream JSON builder.
 pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
-    let strict_schema = input.operation == DeepSeekKernelOperation::StrictFunctionSchema;
-    if !strict_schema {
+    use DeepSeekKernelOperation::*;
+
+    let project: Option<StreamProjectionWriter> = match input.operation {
+        StreamToolCallDelta => Some(stream_projection::write_tool_call_delta),
+        StreamChunkMetadata => Some(stream_projection::write_chunk_metadata),
+        StreamChoiceMetadata => Some(stream_projection::write_choice_metadata),
+        StreamChoiceDelta => Some(stream_projection::write_choice_delta),
+        StreamResponseMetadata => Some(stream_projection::write_response_metadata),
+        StreamErrorClassification => Some(stream_projection::write_error),
+        _ => None,
+    };
+    let strict_schema = input.operation == StrictFunctionSchema;
+    if !strict_schema && project.is_none() {
         ensure_rich_abi()?;
     }
     let input_bytes = input_bytes(&input)?;
@@ -553,8 +513,13 @@ pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoEr
             capacity,
         );
     }
+    if let Some(project) = project {
+        let mut output = JsonOutput::new(capacity);
+        let result = project(&mut output, input);
+        return output.finish(result);
+    }
     let ffi_input = DeepSeekKernelFfiInput {
-        operation: operation_code(input.operation),
+        operation: input.operation as i64,
         sequence_number: input.sequence_number,
         created_at: input.created_at,
         stream: i64::from(input.stream),

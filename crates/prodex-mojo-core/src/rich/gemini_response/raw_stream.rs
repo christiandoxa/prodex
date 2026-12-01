@@ -1,7 +1,7 @@
 use crate::MojoError;
 use crate::json_scan::{
     output::JsonOutput,
-    raw::{last_member, object_members, string_body},
+    raw::{last_member, last_members, object_members, string_body},
 };
 
 use super::{GeminiResponseKernelInput, payload};
@@ -32,9 +32,9 @@ pub(super) fn write_transform(
     let Some(part) = first_part(root) else {
         return output.append(br#"{"status":"unsupported"}"#);
     };
-    let [call, text, thought] = payload::fields(part, ["functionCall", "text", "thought"]);
+    let [call, text, thought] = last_members(part, ["functionCall", "text", "thought"]);
     if let Some(call) = call {
-        let [call_id, arguments] = payload::fields(call, ["id", "args"]);
+        let [call_id, arguments] = last_members(call, ["id", "args"]);
         event_prefix(output, FUNCTION_DELTA)?;
         if let Some(call_id) = call_id.filter(|id| string_body(id).is_some()) {
             output.append(br#","call_id":"#)?;

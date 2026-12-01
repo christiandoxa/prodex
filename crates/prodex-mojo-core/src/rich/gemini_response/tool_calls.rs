@@ -2,7 +2,7 @@ use crate::MojoError;
 use crate::json::chat_tool_names::split_gemini_namespace;
 use crate::json_scan::{
     output::JsonOutput,
-    raw::{nonblank_string, string_body},
+    raw::{last_members, nonblank_string, string_body},
 };
 
 use super::{
@@ -131,7 +131,7 @@ pub(super) fn write_function_delta(
 ) -> Result<(), MojoError> {
     let root =
         payload::root_object(input.response.unwrap_or_default()).ok_or(MojoError::InvalidInput)?;
-    let [name, arguments, call_id] = payload::fields(root, ["name", "args", "id"]);
+    let [name, arguments, call_id] = last_members(root, ["name", "args", "id"]);
     output.append(b"{")?;
     if let Some(call_id) = call_id.filter(|call_id| nonblank_string(call_id)) {
         output.append(br#""explicit_call_id":"#)?;

@@ -50,3 +50,18 @@ fn stream_error_classification_keeps_defaults_and_absence() {
         br#"{"code":"provider_stream_error","message":"Provider stream returned an embedded error"}"#.to_vec()
     );
 }
+
+#[test]
+fn stream_error_classification_distinguishes_raw_presence_and_trailing_space() {
+    assert_eq!(classify(Some(r#" {"type":"raw"} "#)), b"null");
+    assert_eq!(
+        classify(Some(r#"{"type":"old","type":null,"code":"ignored","message":null,"detail":"ignored"}"#)),
+        br#"{"code":"provider_stream_error","message":"Provider stream returned an embedded error"}"#,
+    );
+    assert_eq!(
+        classify(Some(
+            r#"{"co\u0064e":"ignored","type":-0007,"detail":"\u0041"}"#
+        )),
+        br#"{"code":"-0007","message":"\u0041"}"#,
+    );
+}

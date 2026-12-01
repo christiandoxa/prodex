@@ -93,6 +93,28 @@ pub(crate) fn string_body(token: &str) -> Option<&str> {
     token.strip_prefix('"')?.strip_suffix('"')
 }
 
+/// Match original key spellings and keep the last value for each requested field.
+#[cfg(feature = "mojo-rich")]
+pub(crate) fn last_members<'a, const N: usize>(
+    object: &'a str,
+    names: [&str; N],
+) -> [Option<&'a str>; N] {
+    let mut selected = [None; N];
+    let Ok(members) = object_members(object, 0) else {
+        return selected;
+    };
+    for member in members {
+        let Ok((key, value)) = member else {
+            return [None; N];
+        };
+        let key = string_body(key).unwrap_or_default();
+        if let Some(index) = names.iter().position(|name| *name == key) {
+            selected[index] = Some(value);
+        }
+    }
+    selected
+}
+
 /// Match the original key spelling and select the last duplicate.
 pub(crate) fn last_member_span(object: &[u8], key: &[u8]) -> Option<Range<usize>> {
     let mut selected = None;
