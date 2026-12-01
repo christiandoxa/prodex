@@ -261,26 +261,33 @@ pub fn format_info_runway_display(
     estimate: Option<InfoRunwayEstimateDisplay<'_>>,
     now: i64,
 ) -> String {
-    use prodex_mojo_core::info_render::{
-        InfoStatusReset, InfoStatusRunway, InfoStatusRunwayEstimate,
+    if profiles_with_data == 0 {
+        return "Unavailable".to_string();
+    }
+    if current_remaining <= 0 {
+        return "Exhausted".to_string();
+    }
+    let Some(estimate) = estimate else {
+        return "Unavailable (no recent quota decay observed in active runtime logs)".to_string();
     };
-    prodex_mojo_core::info_render::format_info_runway(InfoStatusRunway {
-        profiles_with_data,
-        current_remaining,
-        earliest_reset: earliest_reset.map(|reset| InfoStatusReset {
-            timestamp: reset.reset_at,
-            text: reset.reset_text,
-        }),
-        estimate: estimate.map(|estimate| InfoStatusRunwayEstimate {
-            burn_per_hour: estimate.burn_per_hour,
-            observed_profiles: estimate.observed_profiles,
-            observed_span_seconds: estimate.observed_span_seconds,
-            exhaust_at: estimate.exhaust_at,
-            exhaust_text: estimate.exhaust_text,
-        }),
-        now,
-    })
-    .expect("Mojo info runway renderer returned invalid output")
+
+    let observed = format_relative_duration(estimate.observed_span_seconds);
+    let exhaust_in = format_relative_duration(estimate.exhaust_at.saturating_sub(now));
+    let burn = format!("{:.1}", estimate.burn_per_hour);
+    let profiles = estimate.observed_profiles;
+    if let Some(reset) = earliest_reset
+        && reset.reset_at <= estimate.exhaust_at
+    {
+        return format!(
+            "Earliest reset {} arrives before the no-reset runway (~{exhaust_in} at {burn} aggregated-%/h, {profiles} profile(s), observed over {observed})",
+            reset.reset_text
+        );
+    }
+
+    format!(
+        "{} (~{exhaust_in}) at {burn} aggregated-%/h from {profiles} profile(s), observed over {observed}, no-reset estimate",
+        estimate.exhaust_text
+    )
 }
 
 pub fn format_relative_duration(seconds: i64) -> String {

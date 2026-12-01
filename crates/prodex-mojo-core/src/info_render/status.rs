@@ -4,7 +4,6 @@ use super::{
 
 const STATUS_RUNTIME_PROFILE: i64 = 22;
 const STATUS_RUNWAY: i64 = 23;
-const INFO_RUNWAY: i64 = 34;
 const STATUS_FIELDS: i64 = 24;
 const STATUS_RESOURCE_METRICS: i64 = 25;
 const STATUS_RESOURCE_HISTORY: i64 = 26;
@@ -64,7 +63,7 @@ pub struct InfoStatusRunwayEstimate<'a> {
     pub exhaust_text: &'a str,
 }
 
-/// Shared inputs for the info and status quota runway formatters.
+/// Inputs for the status quota runway formatter.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InfoStatusRunway<'a> {
     pub profiles_with_data: usize,
@@ -374,15 +373,6 @@ pub fn status_profile_choice(
 
 /// Format the quota runway text shown by the status command.
 pub fn format_status_runway(input: InfoStatusRunway<'_>) -> Result<String, MojoError> {
-    render_runway(STATUS_RUNWAY, input)
-}
-
-/// Render info's runway with its full IEEE fixed-one-decimal compatibility.
-pub fn format_info_runway(input: InfoStatusRunway<'_>) -> Result<String, MojoError> {
-    render_runway(INFO_RUNWAY, input)
-}
-
-fn render_runway(operation: i64, input: InfoStatusRunway<'_>) -> Result<String, MojoError> {
     let (reset_at, reset_text) = input
         .earliest_reset
         .map_or((0, ""), |reset| (reset.timestamp, reset.text));
@@ -402,7 +392,7 @@ fn render_runway(operation: i64, input: InfoStatusRunway<'_>) -> Result<String, 
         burn.to_bits(),
     ];
     render(
-        operation,
+        STATUS_RUNWAY,
         &[
             input.current_remaining,
             reset_at,

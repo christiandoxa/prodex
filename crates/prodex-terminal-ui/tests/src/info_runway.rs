@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn info_runway_display_routes_exact_decimal_and_reset_policy_through_mojo() {
+fn info_runway_display_preserves_exact_decimal_and_reset_policy() {
     let estimate = Some(InfoRunwayEstimateDisplay {
         burn_per_hour: 1.25,
         observed_profiles: 2,
@@ -34,6 +34,36 @@ fn info_runway_display_routes_exact_decimal_and_reset_policy_through_mojo() {
         format_info_runway_display(3, 0, None, estimate, 0),
         "Exhausted"
     );
+    assert_eq!(
+        format_info_runway_display(3, 1, None, None, 0),
+        "Unavailable (no recent quota decay observed in active runtime logs)"
+    );
+}
+
+#[test]
+fn info_runway_display_keeps_one_decimal_for_finite_and_nonfinite_rates() {
+    for (burn_per_hour, expected) in [
+        (-1.25, "-1.2"),
+        (1.15, "1.1"),
+        (f64::from_bits(1), "0.0"),
+        (f64::INFINITY, "inf"),
+        (f64::NEG_INFINITY, "-inf"),
+        (f64::from_bits(0xfff8_0000_0000_0001), "NaN"),
+    ] {
+        let estimate = Some(InfoRunwayEstimateDisplay {
+            burn_per_hour,
+            observed_profiles: 1,
+            observed_span_seconds: 0,
+            exhaust_at: 0,
+            exhaust_text: "now",
+        });
+        assert_eq!(
+            format_info_runway_display(1, 1, None, estimate, 0),
+            format!(
+                "now (~now) at {expected} aggregated-%/h from 1 profile(s), observed over now, no-reset estimate"
+            )
+        );
+    }
 }
 
 #[test]
