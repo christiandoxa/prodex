@@ -18,14 +18,6 @@ pub(super) fn resolve_main_model_and_effort(
     provider: prodex_provider_core::ProviderId,
     prompt_model_and_effort: bool,
 ) -> anyhow::Result<(Option<String>, Option<String>)> {
-    resolve_main_model_and_effort_mojo(args, provider, prompt_model_and_effort)
-}
-
-fn resolve_main_model_and_effort_mojo(
-    args: &SuperArgs,
-    provider: prodex_provider_core::ProviderId,
-    prompt_model_and_effort: bool,
-) -> anyhow::Result<(Option<String>, Option<String>)> {
     let explicit_model = args
         .local_model
         .clone()
@@ -36,54 +28,43 @@ fn resolve_main_model_and_effort_mojo(
         catalog::main_model_choice_is_selectable(&main_model_choices(provider, Some(model)), model)
     });
     let choices = main_model_choices(provider, None);
-    let owned_models = choices
+    let models = choices
         .iter()
         .filter_map(|choice| match &choice.choice {
             prodex_provider_core::ProviderModelChoice::Model(model) => Some((
-                model.clone(),
-                choice.label.clone(),
-                choice.efforts.clone().unwrap_or_default(),
+                model.as_str(),
+                choice,
+                choice
+                    .efforts
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>(),
             )),
             _ => None,
         })
         .collect::<Vec<_>>();
     // The projected choice already carries its compiled, validated account or
     // offline default. Re-reading API defaults here would overwrite account metadata.
-    let defaults = choices
+    let catalog_default = models
+        .first()
+        .filter(|_| provider == prodex_provider_core::ProviderId::OpenAi)
+        .map(|(model, _, _)| *model);
+    let model_inputs = models
         .iter()
-        .filter(|choice| {
-            matches!(
-                &choice.choice,
-                prodex_provider_core::ProviderModelChoice::Model(_)
-            )
-        })
-        .map(|choice| choice.default_effort.clone())
-        .collect::<Vec<_>>();
-    let effort_views = owned_models
-        .iter()
-        .map(|(_, _, efforts)| efforts.iter().map(String::as_str).collect::<Vec<_>>())
-        .collect::<Vec<_>>();
-    let catalog_default = (provider == prodex_provider_core::ProviderId::OpenAi)
-        .then(|| owned_models.first().map(|(model, _, _)| model.as_str()))
-        .flatten();
-    let model_inputs = owned_models
-        .iter()
-        .zip(&effort_views)
-        .zip(&defaults)
         .enumerate()
-        .map(
-            |(index, (((model, label, _), efforts), default_effort))| CatalogPlanModel {
-                id: model.as_str(),
-                aliases: &[],
-                label: label.as_str(),
-                priority: index as u64,
-                supported: true,
-                hidden: false,
-                listed: true,
-                efforts,
-                default_effort: default_effort.as_deref(),
-            },
-        )
+        .map(|(index, (model, choice, efforts))| CatalogPlanModel {
+            id: model,
+            aliases: &[],
+            label: &choice.label,
+            priority: index as u64,
+            supported: true,
+            hidden: false,
+            listed: true,
+            efforts,
+            default_effort: choice.default_effort.as_deref(),
+        })
         .collect::<Vec<_>>();
     let provider_default = default_main_model(provider);
     let remembered_model = remembered_selection
@@ -154,12 +135,10 @@ fn resolve_main_model_and_effort_mojo(
     let remembered_effort =
         remembered_effort_for_model(remembered_selection.as_ref(), model.as_deref()).filter(
             |effort| {
-                main_model_efforts(provider, model.as_deref())
-                    .iter()
-                    .any(|candidate| {
-                        ascii_casefold_equal_exact(candidate, effort)
-                            .expect("Mojo remembered-effort comparison failed")
-                    })
+                validation_fallback_efforts.iter().any(|candidate| {
+                    ascii_casefold_equal_exact(candidate, effort)
+                        .expect("Mojo remembered-effort comparison failed")
+                })
             },
         );
     let effort = prompt_main_reasoning_effort(

@@ -79,9 +79,6 @@ def marker_ends_with[literal: StaticString](
         return False
     return marker_range_equals[literal](address, end - n, end)
 
-def marker_ascii_ws(value: UInt8) -> Bool:
-    return value == 9 or value == 10 or value == 11 or value == 12 or value == 13 or value == 32
-
 def marker_trim_punctuation(value: UInt8) -> Bool:
     return (
         value == 34 or value == 39 or value == 96
@@ -469,10 +466,7 @@ def prodex_smart_context_markers_v1(
         return MARKER_OK
 
     if operation == OP_FILE_LOCATION_TOKEN:
-        meta[unsafe_offset=0] = 0
-        if marker_file_location(address, length, meta):
-            meta[unsafe_offset=0] = meta[unsafe_offset=0]
-        else:
+        if not marker_file_location(address, length, meta):
             meta[unsafe_offset=0] = U64_NONE
         return MARKER_OK
 

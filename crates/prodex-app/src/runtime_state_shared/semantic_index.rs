@@ -3,18 +3,25 @@ use super::{
     RuntimeSmartContextArtifactSemanticLineRange,
 };
 
-#[path = "semantic_index/markers.rs"]
-mod markers;
 #[path = "semantic_index/ranges.rs"]
 mod ranges;
-#[path = "semantic_index/types.rs"]
-mod types;
 #[path = "semantic_index/util.rs"]
 mod util;
 
 pub(super) use ranges::*;
-pub(super) use types::*;
 pub(super) use util::*;
+
+#[derive(Default)]
+pub(super) struct RuntimeSmartContextArtifactSemanticLineIndexParts {
+    pub(super) file_location_ranges: Vec<RuntimeSmartContextArtifactSemanticLineRange>,
+    pub(super) diff_hunk_ranges: Vec<RuntimeSmartContextArtifactSemanticLineRange>,
+    pub(super) test_failure_ranges: Vec<RuntimeSmartContextArtifactSemanticLineRange>,
+    pub(super) error_ranges: Vec<RuntimeSmartContextArtifactSemanticLineRange>,
+    pub(super) symbol_ranges: Vec<RuntimeSmartContextArtifactSemanticLineRange>,
+    pub(super) command_kind: Option<String>,
+    pub(super) complete: bool,
+    pub(super) symbol_complete: bool,
+}
 
 pub(super) fn runtime_smart_context_artifact_semantic_line_index(
     text: &str,
@@ -48,8 +55,9 @@ pub(super) fn runtime_smart_context_artifact_semantic_line_index(
     };
 
     for plan in semantic.ranges {
-        let range = runtime_smart_context_materialize_semantic_range(lines, &plan);
-        match plan.kind {
+        let kind = plan.kind;
+        let range = runtime_smart_context_materialize_semantic_range(lines, plan);
+        match kind {
             prodex_mojo_core::smart_context_markers::SemanticRangeKind::FileLocation => {
                 parts.file_location_ranges.push(range)
             }

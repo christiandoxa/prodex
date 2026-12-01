@@ -1134,7 +1134,6 @@ const PROMOTED_FILES = [
   PROFILE_ROUTE_CIRCUIT_TEST_FILE,
   "crates/prodex-mojo-core/src/smart_context_markers.rs",
   "mojo/prodex_core/smart_context_markers.mojo",
-  "crates/prodex-app/src/runtime_state_shared/semantic_index/markers.rs",
   SMART_CONTEXT_SYMBOLS_CONSUMER_FILE,
   SMART_CONTEXT_SYMBOLS_ADAPTER_FILE,
   SMART_CONTEXT_SYMBOLS_MOJO_FILE,
@@ -1627,7 +1626,6 @@ const UNCONDITIONAL_MOJO_FILES = new Set([
   "crates/prodex-runtime-tuning/src/lib.rs",
   "crates/prodex-app/src/runtime_proxy/lineage/remember.rs",
   "crates/prodex-mojo-core/src/smart_context_markers.rs",
-  "crates/prodex-app/src/runtime_state_shared/semantic_index/markers.rs",
   SMART_CONTEXT_SYMBOLS_CONSUMER_FILE,
   SMART_CONTEXT_SYMBOLS_ADAPTER_FILE,
   "crates/prodex-mojo-core/src/smart_context_artifact_ref.rs",
@@ -12236,43 +12234,20 @@ export function findViolations(files) {
         : [`${filePath}: semantic-index planning must use the Mojo batch planner`];
       for (const restored of [
         "runtime_smart_context_parse_file_location(",
+        "runtime_smart_context_parse_file_location_token(",
+        "runtime_smart_context_parse_diff_file_path(",
         "runtime_smart_context_parse_diff_hunk(",
+        "runtime_smart_context_parse_diff_span(",
         "runtime_smart_context_diff_hunk_end(",
         "runtime_smart_context_is_test_failure_line(",
+        "runtime_smart_context_parse_test_symbol(",
         "runtime_smart_context_parse_error_code(",
         "runtime_smart_context_infer_command_kind(",
         "runtime_smart_context_push_semantic_range(",
+        "semantic_index/markers.rs",
       ]) {
         if (production.includes(restored)) {
           violations.push(`${filePath}: contains restored Rust semantic-index planning ${restored}`);
-        }
-      }
-      return violations;
-    }
-    if (filePath === "crates/prodex-app/src/runtime_state_shared/semantic_index/markers.rs") {
-      const required = [
-        "prodex_mojo_core::smart_context_markers::parse_file_location_token(",
-        "prodex_mojo_core::smart_context_markers::normalize_diff_file_path_token(",
-        "prodex_mojo_core::smart_context_markers::parse_diff_span(",
-        "prodex_mojo_core::smart_context_markers::is_test_failure_line(",
-        "prodex_mojo_core::smart_context_markers::test_symbol_span(",
-        "prodex_mojo_core::smart_context_markers::error_code(",
-      ];
-      const violations = required
-        .filter((call) => !contents.includes(call))
-        .map((call) => filePath + ": semantic-marker migration must retain Mojo call " + call);
-      for (const restored of [
-        "fn runtime_smart_context_parse_file_location_token",
-        "fn runtime_smart_context_path_looks_like_file",
-        "fn runtime_smart_context_parse_diff_span",
-        "fn runtime_smart_context_is_test_failure_line",
-        "fn runtime_smart_context_parse_test_symbol",
-        "fn runtime_smart_context_parse_error_code",
-        "fn runtime_smart_context_parse_bracketed_error_code",
-      ]) {
-        if (contents.includes(restored) && !contents.includes("prodex_mojo_core::smart_context_markers")) {
-          violations.push(filePath + ": contains restored Rust smart-context marker semantics");
-          break;
         }
       }
       return violations;
@@ -12298,6 +12273,7 @@ export function findViolations(files) {
     }
     if (filePath === "mojo/prodex_core/smart_context_markers.mojo") {
       const required = [
+        '@export("prodex_smart_context_markers_v1")',
         '@export("prodex_smart_context_semantic_index_v1")',
         "def semantic_emit_range(",
         "def semantic_diff_hunk_end(",

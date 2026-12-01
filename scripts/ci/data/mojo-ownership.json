@@ -2977,6 +2977,7 @@
     ]
   },
   "supporting_operations": [
+    "smart_context_semantic_marker_policy",
     "quota_aggregation_kernel",
     "runtime_policy_numeric_kernel",
     "runtime_profile_schedule_kernel",
@@ -6297,29 +6298,6 @@
       "rust_adapter_scope": "text tokenization, JSON traversal, alias-map aggregation, artifact DTO mapping and marker/string materialization remain Rust"
     },
     {
-      "name": "smart_context_semantic_marker_policy",
-      "domain": "smart-context/semantic-markers",
-      "introduced_in": "0.432.3",
-      "baseline_state": "candidate",
-      "final_state": "authoritative",
-      "mojo_entry": "prodex_smart_context_markers_v1",
-      "mojo_abi_version": 1,
-      "mojo_source": "mojo/prodex_core/smart_context_markers.mojo",
-      "consumer": "crates/prodex-app/src/runtime_state_shared/semantic_index/markers.rs",
-      "consumer_marker": "prodex_mojo_core::smart_context_markers::parse_file_location_token",
-      "production_consumers": [
-        "crates/prodex-app/src/runtime_state_shared/semantic_index/markers.rs"
-      ],
-      "production_reachability_test": "crates/prodex-mojo-core/src/smart_context_markers.rs",
-      "rust_owner_before": "file-location/path classification, diff path/span parsing, test-failure/symbol classification, error-code extraction and per-line command-kind classification",
-      "rust_state_after": "adapter-only",
-      "rust_test_oracle": "deleted; direct ABI fixtures plus semantic-index artifact tests cover file locations, diff hunks, test failures, bracketed errors, Unicode whitespace codes and command-kind precedence",
-      "production_fallback": false,
-      "duplicate_production_owner": false,
-      "platform_fallback": false,
-      "rust_adapter_scope": "line/token iteration, diff-hunk end scanning, DTO/string materialization and semantic-range storage remain Rust; command-kind aggregation precedence is owned by the batch semantic-index planner"
-    },
-    {
       "name": "smart_context_semantic_index_planning",
       "domain": "smart-context/semantic-index",
       "introduced_in": "0.436.1",
@@ -6340,7 +6318,7 @@
       "production_fallback": false,
       "duplicate_production_owner": false,
       "platform_fallback": false,
-      "rust_adapter_scope": "borrowed line-span preparation, validated ABI record decoding, UTF-8/string/hash materialization, and semantic-range DTO storage"
+      "rust_adapter_scope": "borrowed line-span preparation, validated ABI record decoding, UTF-8/string/hash materialization, and semantic-range DTO storage; the batch calls the same Mojo classifiers as the retained scalar marker ABI"
     },
     {
       "domain": "runtime-proxy/route-decision",
@@ -13284,10 +13262,10 @@
           "start": 18,
           "end": 98
         },
-        "release_symbol": "pub(super) fn resolve_main_model_and_effort",
-        "release_marker": "resolve_main_model_and_effort_mojo("
+        "release_symbol": "let fallback_effort_views = fallback_efforts",
+        "release_marker": "plan_catalog_configuration(CatalogConfigurationInput"
       },
-      "cleanup_evidence": "The public Rust entry now delegates unconditionally to the Mojo-backed configuration adapter; the feature-off Rust precedence resolver was deleted."
+      "cleanup_evidence": "The Rust entry prepares borrowed catalog data and calls the compiled Mojo planner directly; the feature-off Rust precedence resolver was deleted."
     },
     {
       "file": "crates/prodex-runtime-policy/src/types.rs",

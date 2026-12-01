@@ -437,6 +437,10 @@ mod tests {
         assert_eq!(location.line, 22);
         assert_eq!(location.column, Some(5));
 
+        let bare_location = parse_file_location_token("src/main.rs:1").unwrap().unwrap();
+        assert_eq!(bare_location.path_start, 0);
+        assert_eq!(parse_file_location_token("src/main.rs").unwrap(), None);
+
         let path = normalize_diff_file_path_token("a/src/main.rs")
             .unwrap()
             .unwrap();
