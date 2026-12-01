@@ -74,3 +74,33 @@ fn route_affinity_owner_messages_preserve_followup_and_session_sources() {
         ]
     );
 }
+
+#[test]
+fn route_affinity_owner_messages_preserve_duplicates_and_absence() {
+    let context = RuntimeResponseRouteAffinityLogContext {
+        request_id: 5,
+        ..Default::default()
+    };
+    let messages = runtime_response_route_affinity_compact_followup_owner_log_messages(
+        context,
+        RuntimeResponseRouteAffinityLogState {
+            compact_followup_profile: Some(("test-profile", "session_id")),
+            compact_session_profile: Some("test-profile"),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        messages,
+        vec![
+            "request=5 transport=http compact_followup_owner profile=test-profile source=session_id";
+            2
+        ],
+    );
+    assert!(
+        runtime_response_route_affinity_compact_followup_owner_log_messages(
+            context,
+            Default::default()
+        )
+        .is_empty()
+    );
+}

@@ -1,51 +1,8 @@
 #![cfg(feature = "mojo-rich")]
 
 use prodex_mojo_core::log::{
-    CHAIN_LOG_DEAD_UPSTREAM, CHAIN_LOG_RETRIED_OWNER, ChainLogRenderInput,
-    ROUTE_AFFINITY_LOG_RECOMPUTE, RouteAffinityLogRenderInput, render_chain_log,
-    render_route_affinity_log, render_route_affinity_owner_logs,
+    CHAIN_LOG_DEAD_UPSTREAM, CHAIN_LOG_RETRIED_OWNER, ChainLogRenderInput, render_chain_log,
 };
-
-#[test]
-fn route_affinity_mojo_abi_preserves_http_flags_and_owner_order() {
-    let input = RouteAffinityLogRenderInput {
-        request_id: 42,
-        websocket_session: None,
-        reason: "request_start",
-        previous_response_id_present: true,
-        request_turn_state_present: false,
-        request_session_id_present: true,
-        explicit_request_session_id_present: false,
-        bound_session_profile_debug: "",
-        compact_followup_profile_debug: "",
-        compact_session_profile_debug: "",
-        session_profile_debug: "",
-        pinned_profile_debug: "",
-        compact_followup_profile: None,
-        compact_session_profile: None,
-    };
-    assert_eq!(
-        render_route_affinity_log(ROUTE_AFFINITY_LOG_RECOMPUTE, input).unwrap(),
-        "request=42 transport=http route_affinity_recompute reason=request_start previous_response_id_present=true request_turn_state_present=false request_session_id_present=true explicit_session_id_present=false"
-    );
-
-    let owners = render_route_affinity_owner_logs(RouteAffinityLogRenderInput {
-        request_id: 12,
-        websocket_session: Some(5),
-        compact_followup_profile: Some(("beta", "turn_state")),
-        compact_session_profile: Some("gamma"),
-        ..input
-    })
-    .unwrap();
-    assert_eq!(
-        owners,
-        [
-            "request=12 websocket_session=5 compact_followup_owner profile=beta source=turn_state",
-            "request=12 websocket_session=5 compact_followup_owner profile=gamma source=session_id",
-        ]
-    );
-    assert!(render_route_affinity_owner_logs(input).unwrap().is_empty());
-}
 
 #[test]
 fn chain_mojo_abi_preserves_retry_and_missing_value_branches() {
