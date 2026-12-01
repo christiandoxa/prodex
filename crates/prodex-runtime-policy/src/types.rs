@@ -1,7 +1,3 @@
-use prodex_mojo_core::runtime::{
-    RuntimeLogFormatClass, RuntimeProxyPresetClass, runtime_log_format_class,
-    runtime_proxy_preset_class,
-};
 use serde::{Deserialize, Deserializer, de};
 use std::path::PathBuf;
 
@@ -28,13 +24,10 @@ impl RuntimeLogFormat {
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        match runtime_log_format_class(value)
-            .expect("Mojo runtime log-format classification failed")
-        {
-            Some(RuntimeLogFormatClass::Text) => Some(Self::Text),
-            Some(RuntimeLogFormatClass::Json) => Some(Self::Json),
-            None => None,
-        }
+        let value = value.trim();
+        [Self::Text, Self::Json]
+            .into_iter()
+            .find(|format| value.eq_ignore_ascii_case(format.as_str()))
     }
 }
 
@@ -87,36 +80,17 @@ impl RuntimePolicyProxyPreset {
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        runtime_proxy_preset_class(value)
-            .expect("Mojo runtime proxy-preset classification failed")
-            .map(Self::from_mojo)
-    }
-
-    pub(super) fn to_mojo(self) -> RuntimeProxyPresetClass {
-        match self {
-            Self::Low => RuntimeProxyPresetClass::Low,
-            Self::Default => RuntimeProxyPresetClass::Default,
-            Self::ManyTerminals => RuntimeProxyPresetClass::ManyTerminals,
-            Self::Aggressive => RuntimeProxyPresetClass::Aggressive,
+        if value.eq_ignore_ascii_case("many_terminals") {
+            return Some(Self::ManyTerminals);
         }
-    }
-
-    pub(super) fn from_mojo(preset: RuntimeProxyPresetClass) -> Self {
-        match preset {
-            RuntimeProxyPresetClass::Low => Self::Low,
-            RuntimeProxyPresetClass::Default => Self::Default,
-            RuntimeProxyPresetClass::ManyTerminals => Self::ManyTerminals,
-            RuntimeProxyPresetClass::Aggressive => Self::Aggressive,
-        }
-    }
-}
-
-impl RuntimePolicyProxySettings {
-    pub fn with_effective_preset(
-        self,
-        env_preset: Option<RuntimePolicyProxyPreset>,
-    ) -> RuntimePolicyProxySettings {
-        runtime_proxy_preset::RuntimePolicyProxySettings::resolve_effective_preset(self, env_preset)
+        [
+            Self::Low,
+            Self::Default,
+            Self::ManyTerminals,
+            Self::Aggressive,
+        ]
+        .into_iter()
+        .find(|preset| value.eq_ignore_ascii_case(preset.as_str()))
     }
 }
 
@@ -175,9 +149,9 @@ mod scalar_policy_tests {
     use super::*;
 
     #[test]
-    fn runtime_policy_scalar_parsers_use_mojo() {
+    fn runtime_policy_scalar_parsers_keep_distinct_whitespace_rules() {
         assert_eq!(
-            RuntimeLogFormat::parse(" JSON "),
+            RuntimeLogFormat::parse("\u{2003}JSON\u{2003}"),
             Some(RuntimeLogFormat::Json)
         );
         assert_eq!(

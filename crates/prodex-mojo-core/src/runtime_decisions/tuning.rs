@@ -8,20 +8,6 @@ pub use self::scalar_config::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuntimeLogFormatClass {
-    Text,
-    Json,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuntimeProxyPresetClass {
-    Low,
-    Default,
-    ManyTerminals,
-    Aggressive,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeWebSearchModeClass {
     Disabled,
     Cached,
@@ -43,32 +29,6 @@ fn classify<T, const COUNT: usize>(value: &str, choices: [(&str, T); COUNT]) -> 
 
 pub fn runtime_log_recording_enabled_value(value: &str) -> Result<bool, crate::MojoError> {
     Ok(scalar_config::boolean_value(value.trim()) == Some(true))
-}
-
-pub fn runtime_log_format_class(
-    value: &str,
-) -> Result<Option<RuntimeLogFormatClass>, crate::MojoError> {
-    use RuntimeLogFormatClass as Class;
-    Ok(classify(
-        value.trim(),
-        [("text", Class::Text), ("json", Class::Json)],
-    ))
-}
-
-pub fn runtime_proxy_preset_class(
-    value: &str,
-) -> Result<Option<RuntimeProxyPresetClass>, crate::MojoError> {
-    use RuntimeProxyPresetClass as Class;
-    Ok(classify(
-        value,
-        [
-            ("low", Class::Low),
-            ("default", Class::Default),
-            ("many-terminals", Class::ManyTerminals),
-            ("many_terminals", Class::ManyTerminals),
-            ("aggressive", Class::Aggressive),
-        ],
-    ))
 }
 
 pub fn runtime_web_search_mode_class(
@@ -106,18 +66,6 @@ mod scalar_config_tests {
 
     #[test]
     fn runtime_scalar_config_policy_preserves_caller_whitespace_contracts() {
-        assert_eq!(
-            runtime_log_format_class("\u{2003}JSON\u{2003}").unwrap(),
-            Some(RuntimeLogFormatClass::Json)
-        );
-        assert_eq!(
-            runtime_proxy_preset_class("Many_Terminals").unwrap(),
-            Some(RuntimeProxyPresetClass::ManyTerminals)
-        );
-        assert_eq!(
-            runtime_proxy_preset_class(" many-terminals ").unwrap(),
-            None
-        );
         assert_eq!(
             runtime_web_search_mode_class("LiVe").unwrap(),
             Some(RuntimeWebSearchModeClass::Live)

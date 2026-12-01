@@ -10,14 +10,9 @@ repository.workspace = true
 name = "prodex_runtime_policy"
 path = "src/lib.rs"
 
-[features]
-default = []
-mojo = ["prodex_mojo_core/mojo-rich"]
-
 [dependencies]
 anyhow = { workspace = true }
 prodex_core = { workspace = true }
-prodex_mojo_core = { workspace = true, features = ["mojo-runtime"] }
 secret_store = { workspace = true }
 serde = { workspace = true }
 toml = { workspace = true }

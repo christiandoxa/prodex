@@ -2673,7 +2673,6 @@ version = "0.172.2"
 dependencies = [
  "anyhow",
  "prodex-core",
- "prodex-mojo-core",
  "prodex-secret-store",
  "serde",
  "toml",

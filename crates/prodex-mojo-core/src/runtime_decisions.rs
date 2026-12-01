@@ -15,26 +15,21 @@ pub use rewrite_safety::{
 mod rehydrate;
 pub use rehydrate::{rehydrate_plan_self_test, smart_context_rehydrate_plan_batch};
 mod calibration;
-mod preset;
 mod smart_context_policy;
 mod tuning;
 pub use calibration::{
     SmartContextCalibrationBucket, SmartContextCalibrationSample, SmartContextCalibrationUsage,
     smart_context_calibration_models_match, smart_context_calibration_observed_input,
 };
-pub use preset::{
-    RuntimeTuningProxyPresetPlan, RuntimeTuningProxyPresetValues, runtime_tuning_proxy_preset_plan,
-};
 pub use smart_context_policy::*;
 pub use tuning::{
     RuntimeClockSourceClass, RuntimeConfigScalarInput, RuntimeConfigScalarStatus,
-    RuntimeLogFormatClass, RuntimeProxyPresetClass, RuntimeWebSearchModeClass,
-    runtime_clock_source_class, runtime_config_scalar_bool,
+    RuntimeWebSearchModeClass, runtime_clock_source_class, runtime_config_scalar_bool,
     runtime_config_scalar_compat_bool_default_true, runtime_config_scalar_compat_flag,
     runtime_config_scalar_compat_u64, runtime_config_scalar_positive_i64,
-    runtime_config_scalar_positive_u64, runtime_config_scalar_unsigned, runtime_log_format_class,
+    runtime_config_scalar_positive_u64, runtime_config_scalar_unsigned,
     runtime_log_recording_enabled_value, runtime_model_provider_is_openai,
-    runtime_proxy_preset_class, runtime_web_search_mode_class,
+    runtime_web_search_mode_class,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

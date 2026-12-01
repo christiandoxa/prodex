@@ -138,7 +138,7 @@ mod tests {
     }
 
     #[test]
-    fn runtime_policy_proxy_caller_uses_mojo_preset_plan() {
+    fn runtime_policy_proxy_overrides_preset_and_retains_explicit_values() {
         let root = TestPolicyRoot::new(
             r#"
 version = 1
@@ -187,5 +187,28 @@ responses_critical_floor_percent = -5
                 ..RuntimePolicyProxySettings::default()
             }
         );
+    }
+
+    #[test]
+    fn runtime_policy_proxy_presets_supply_expected_capacity() {
+        use RuntimePolicyProxyPreset::{Aggressive, Default, Low, ManyTerminals};
+        for (preset, capacity) in [
+            (Low, (Some(4), Some(48), Some(8))),
+            (Default, (None, None, None)),
+            (ManyTerminals, (Some(12), Some(160), Some(32))),
+            (Aggressive, (Some(24), Some(384), Some(96))),
+        ] {
+            let settings =
+                RuntimePolicyProxySettings::default().with_effective_preset(Some(preset));
+            assert_eq!(settings.preset(), Some(preset));
+            assert_eq!(
+                (
+                    settings.worker_count,
+                    settings.active_request_limit,
+                    settings.websocket_active_limit
+                ),
+                capacity
+            );
+        }
     }
 }
