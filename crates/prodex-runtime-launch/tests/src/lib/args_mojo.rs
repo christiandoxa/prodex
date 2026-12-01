@@ -25,6 +25,12 @@ fn launch_plans_preserve_non_utf8_arguments_byte_for_byte() {
     use std::os::unix::ffi::OsStringExt;
 
     let opaque = OsString::from_vec(vec![b'm', 0xff, 0x80]);
+    assert!(!is_codex_exec_invocation(&[opaque.clone(), "exec".into()]));
+    assert!(is_codex_exec_invocation(&[
+        "-m".into(),
+        opaque.clone(),
+        "exec".into()
+    ]));
     let (args, include_code_review) = prepare_codex_launch_args(
         &[
             "exec".into(),

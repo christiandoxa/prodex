@@ -1,9 +1,5 @@
 //! Versioned, caller-owned Codex argument plans. No native OS string or heap
 //! object crosses the boundary; opaque non-UTF-8 values remain Rust-owned.
-#[path = "launch/inspection.rs"]
-mod inspection;
-pub use inspection::{LaunchArgumentInspection, inspect_launch_arguments};
-
 #[path = "launch/runtime_feature_plan.rs"]
 mod runtime_feature_plan;
 pub use runtime_feature_plan::{
@@ -299,14 +295,6 @@ pub(super) fn index(value: i64, count: usize) -> Result<usize, MojoError> {
         .ok()
         .filter(|&value| value < count)
         .ok_or(MojoError::InvalidOutput)
-}
-
-fn optional_index(value: i64, count: usize) -> Result<Option<usize>, MojoError> {
-    if value == -1 {
-        Ok(None)
-    } else {
-        index(value, count).map(Some)
-    }
 }
 
 pub(super) fn boolean(value: i64) -> Result<bool, MojoError> {

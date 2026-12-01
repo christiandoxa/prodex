@@ -4,11 +4,11 @@
 use prodex_mojo_core::launch::{
     LaunchArgument, LaunchArgumentOperation, SuperPromptChoiceKey, SuperPromptLabelKind,
     SuperPromptTextAction, SuperPromptTextKey, SuperProviderAlias, codex_command_server_subcommand,
-    default_cli_invocation_to_run, find_super_expose_alias_index, inspect_launch_arguments,
-    plan_launch_arguments, positioned_super_provider_alias, super_choice_initial_index,
-    super_compat_provider_alias, super_literal_boundary, super_prompt_choice_event_plan,
-    super_prompt_choice_index, super_prompt_format_label, super_prompt_text_event_plan,
-    super_prompt_text_prefix_length, super_prompt_value_index,
+    default_cli_invocation_to_run, find_super_expose_alias_index, plan_launch_arguments,
+    positioned_super_provider_alias, super_choice_initial_index, super_compat_provider_alias,
+    super_literal_boundary, super_prompt_choice_event_plan, super_prompt_choice_index,
+    super_prompt_format_label, super_prompt_text_event_plan, super_prompt_text_prefix_length,
+    super_prompt_value_index,
 };
 
 #[test]
@@ -261,10 +261,6 @@ fn launch_boundary_accepts_empty_and_opaque_records() {
         plan.arguments,
         vec![LaunchArgument::Original(0), LaunchArgument::Original(1)]
     );
-    assert_eq!(
-        inspect_launch_arguments(&opaque).unwrap().first_positional,
-        Some(0)
-    );
 }
 
 #[test]
@@ -317,7 +313,7 @@ fn launch_boundary_rejects_bad_abi_tags_utf8_and_capacities_without_writes() {
         let status = unsafe {
             prodex_mojo_launch_args_v1(
                 1,
-                0,
+                1,
                 0,
                 &invalid as *const View as u64,
                 1,
@@ -328,26 +324,6 @@ fn launch_boundary_rejects_bad_abi_tags_utf8_and_capacities_without_writes() {
             )
         };
         assert_eq!(status, 1);
-    }
-}
-
-#[test]
-fn launch_model_whitespace_matches_rust_not_python_classification() {
-    for text in ["\u{001c}", "\u{001d}", "\u{001e}", "\u{001f}"] {
-        assert_eq!(
-            inspect_launch_arguments(&[Some("-m"), Some(text)])
-                .unwrap()
-                .model,
-            Some(text)
-        );
-    }
-    for text in ["", "\u{0085}", "\u{00a0}", "\u{2007}", "\u{3000}"] {
-        assert_eq!(
-            inspect_launch_arguments(&[Some("-m"), Some(text)])
-                .unwrap()
-                .model,
-            None
-        );
     }
 }
 

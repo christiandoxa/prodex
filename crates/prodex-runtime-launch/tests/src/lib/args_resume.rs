@@ -118,6 +118,7 @@ fn codex_resume_detection_skips_thread_source_option_values() {
 
     assert!(codex_resume_requested(&args));
     assert_eq!(codex_resume_session_id(&args), Some(session_id));
+    assert_eq!(codex_resume_session_argument(&args), Some((4, session_id)));
 }
 
 #[test]

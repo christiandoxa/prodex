@@ -13,6 +13,19 @@ fn runtime_launch_cli_model_accepts_inline_and_short_forms() {
 }
 
 #[test]
+fn model_inspection_uses_unicode_whitespace_and_keeps_the_selected_bytes() {
+    for model in ["\u{001c}", "\u{001d}", "\u{001e}", "\u{001f}", " model "] {
+        assert_eq!(
+            runtime_launch_cli_model(&["-m".into(), model.into()]).as_deref(),
+            Some(model)
+        );
+    }
+    for blank in ["", "\u{0085}", "\u{00a0}", "\u{2007}", "\u{3000}"] {
+        assert_eq!(runtime_launch_cli_model(&["-m".into(), blank.into()]), None);
+    }
+}
+
+#[test]
 fn runtime_proxy_codex_args_keep_workspace_bootstrap_codex_owned() {
     let args = runtime_proxy_codex_args(
         "127.0.0.1:4455".parse().expect("socket addr"),

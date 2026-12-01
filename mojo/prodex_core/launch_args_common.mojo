@@ -1,8 +1,8 @@
 from std.memory import Pointer
 
 from rich_text import (
-    rich_codepoint, rich_codepoint_width, rich_view_matches_literal,
-    rich_view_prefix, rich_view_ptr, rich_view_valid,
+    rich_view_matches_literal,
+    rich_view_prefix, rich_view_ptr,
 )
 from rich_types import ProdexRichStringView
 
@@ -162,98 +162,3 @@ def launch_rust_space(codepoint: Int64) -> Bool:
         or codepoint == 0x2028 or codepoint == 0x2029 or codepoint == 0x202F
         or codepoint == 0x205F or codepoint == 0x3000
     )
-
-
-def launch_nonblank(arg: LaunchArgView, start: Int64) -> Bool:
-    var ptr = rich_view_ptr(launch_view(arg))
-    var index = start
-    while index < Int64(arg.length):
-        var width = rich_codepoint_width(ptr[unsafe_offset=index])
-        if not launch_rust_space(rich_codepoint(ptr, index, width)):
-            return True
-        index += width
-    return False
-
-
-def launch_resume(arguments: UInt64, plan: UInt64, count: Int64) -> Int64:
-    var first = launch_first(arguments, plan, 0, count)
-    if first < 0:
-        return -1
-    var arg = launch_arg(arguments, plan, first)
-    if launch_is["resume"](arg):
-        return first
-    if launch_is["exec"](arg):
-        var nested = launch_first(arguments, plan, first + 1, count)
-        if nested >= 0 and launch_is["resume"](launch_arg(arguments, plan, nested)):
-            return nested
-    return -1
-
-
-def launch_inspect(arguments: UInt64, count: Int64, metadata: Pointer[mut=True, Int64, _]):
-    var first = launch_first(arguments, 0, 0, count)
-    var resume = launch_resume(arguments, 0, count)
-    metadata[unsafe_offset=0] = first
-    metadata[unsafe_offset=1] = resume
-    var session: Int64 = -1
-    if resume >= 0:
-        session = launch_first(arguments, 0, resume + 1, count)
-        if session >= 0:
-            if launch_arg(arguments, 0, session).valid_utf8 == 0:
-                session = -1
-            else:
-                for index in range(resume + 1, session):
-                    if launch_is["--last"](launch_arg(arguments, 0, index)):
-                        session = -1
-                        break
-    metadata[unsafe_offset=2] = session
-    metadata[unsafe_offset=3] = first if first >= 0 else launch_separator(arguments, 0, 0, count)
-    var governed = first if first >= 0 else count
-    var is_exec = False
-    if first >= 0:
-        var command = launch_arg(arguments, 0, first)
-        is_exec = launch_is["exec"](command)
-        if is_exec or launch_is["resume"](command):
-            governed = launch_first(arguments, 0, first + 1, count)
-            if governed < 0:
-                governed = count
-            elif is_exec and launch_is["resume"](launch_arg(arguments, 0, governed)):
-                governed = launch_first(arguments, 0, governed + 1, count)
-                if governed < 0:
-                    governed = count
-    metadata[unsafe_offset=4] = governed
-    metadata[unsafe_offset=5] = Int64(is_exec)
-    metadata[unsafe_offset=6] = 0
-    metadata[unsafe_offset=7] = 0
-    for index in range(launch_separator(arguments, 0, 0, count)):
-        var arg = launch_arg(arguments, 0, index)
-        if launch_is["review"](arg):
-            metadata[unsafe_offset=6] = 1
-        if launch_is["--dry-run"](arg):
-            metadata[unsafe_offset=7] = 1
-    metadata[unsafe_offset=8] = -1
-    metadata[unsafe_offset=9] = 0
-    metadata[unsafe_offset=10] = 0
-    var index: Int64 = 0
-    while index < count:
-        var arg = launch_arg(arguments, 0, index)
-        var offset: Int64 = -1
-        if launch_is["--model"](arg) or launch_is["-m"](arg):
-            index += 1
-            if index >= count:
-                break
-            arg = launch_arg(arguments, 0, index)
-            if arg.valid_utf8 == 1:
-                offset = 0
-        elif launch_prefix["--model="](arg):
-            offset = 8
-        elif launch_prefix["-m"](arg) and arg.length > 2:
-            offset = 2
-            var ptr = rich_view_ptr(launch_view(arg))
-            while offset < Int64(arg.length) and ptr[unsafe_offset=offset] == 61:
-                offset += 1
-        if offset >= 0 and launch_nonblank(arg, offset):
-            metadata[unsafe_offset=8] = index
-            metadata[unsafe_offset=9] = offset
-            metadata[unsafe_offset=10] = Int64(arg.length) - offset
-            break
-        index += 1

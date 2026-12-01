@@ -13,7 +13,6 @@ from launch_args_common import (
     launch_arg,
     launch_first,
     launch_inline_config,
-    launch_inspect,
     launch_is,
     launch_piece,
     launch_prefix,
@@ -26,7 +25,6 @@ from rich_text import rich_codepoint, rich_codepoint_width
 from rich_types import ProdexRichStringView
 
 comptime LAUNCH_ARGS_ABI_VERSION: Int64 = 1
-comptime LAUNCH_INSPECT: Int64 = 0
 comptime LAUNCH_NORMALIZE_RUN: Int64 = 1
 comptime LAUNCH_RETARGET_TUI: Int64 = 2
 comptime LAUNCH_RETARGET_EXEC: Int64 = 3
@@ -615,7 +613,7 @@ def prodex_mojo_launch_args_v1(
         return 4
     # Lengths are bounded by caller-owned storage and signed address arithmetic.
     if (
-        operation < LAUNCH_INSPECT
+        operation < LAUNCH_NORMALIZE_RUN
         or operation > LAUNCH_CODEX_COMMAND_SERVER
         or operation == 4
         or operation == 5
@@ -675,9 +673,6 @@ def prodex_mojo_launch_args_v1(
         return 0
     if operation == LAUNCH_CODEX_COMMAND_SERVER:
         launch_codex_command_server_policy(arguments, count, metadata)
-        return 0
-    if operation == LAUNCH_INSPECT:
-        launch_inspect(arguments, count, metadata)
         return 0
     if (
         capacity < count + 3

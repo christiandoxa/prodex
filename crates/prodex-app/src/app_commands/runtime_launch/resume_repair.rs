@@ -33,9 +33,7 @@ fn normalize_super_resume_root_in_home(
     if transport.remote || prodex_runtime_launch::is_codex_exec_invocation(&normalized) {
         return Ok(None);
     }
-    let inspection = prodex_mojo_core::launch::inspect_launch_arguments(&views)
-        .map_err(|error| anyhow::anyhow!("failed to inspect resume arguments: {error:?}"))?;
-    let (Some(id), Some(index)) = (inspection.resume_session, inspection.resume_session_index)
+    let Some((index, id)) = prodex_runtime_launch::codex_resume_session_argument(&normalized)
     else {
         return Ok(None);
     };

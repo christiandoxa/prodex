@@ -1,14 +1,6 @@
 //! Native OS-string ownership and validated plan reconstruction only.
-use prodex_mojo_core::launch::{
-    self, LaunchArgument, LaunchArgumentInspection, LaunchArgumentOperation,
-};
+use prodex_mojo_core::launch::{self, LaunchArgument, LaunchArgumentOperation};
 use std::ffi::OsString;
-
-pub(super) fn inspect(args: &[OsString]) -> LaunchArgumentInspection<'_> {
-    let views = args.iter().map(|arg| arg.to_str()).collect::<Vec<_>>();
-    launch::inspect_launch_arguments(&views)
-        .expect("Mojo Codex argument inspection returned invalid output")
-}
 
 pub(super) fn plan(
     args: &[OsString],
