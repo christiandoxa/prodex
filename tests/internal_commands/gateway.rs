@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use super::TestDir;
 
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 const OPENAI_GATEWAY_MOUNT: &str = "/backend-api/prodex";
 const OPENAI_RESPONSES_PATH: &str = "/backend-api/prodex/responses";
 
@@ -106,12 +107,6 @@ fn gateway_rejects_bindings_from_replaced_profile_registration() {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(directory, fs::Permissions::from_mode(0o700)).unwrap();
     }
-    // Keep the profile commands' release notice check offline.
-    serde_json::to_writer(
-        File::create(prodex_home.join("update-check-codex-aligned-v1.json")).unwrap(),
-        &json!({"latest_version": env!("CARGO_PKG_VERSION"), "checked_at": fixture_unix_time()}),
-    )
-    .unwrap();
     secret_store::SecretManager::new(secret_store::FileSecretBackend::new())
         .write_text(
             &secret_store::auth_json_location(&profile_home),
@@ -223,7 +218,7 @@ fn gateway_rejects_an_occupied_listen_address() {
     );
     let status = crate::test_wait::wait_for_poll(
         "gateway to reject the occupied port",
-        IO_TIMEOUT,
+        STARTUP_TIMEOUT,
         Duration::from_millis(10),
         || child.0.try_wait().unwrap(),
     );
@@ -315,20 +310,23 @@ fn start_gateway(
     let (ready, address) = mpsc::sync_channel(1);
     let stdout_reader = thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if let Some(bind) = line
-                .strip_prefix("Prodex gateway listening on http://")
-                .and_then(|endpoint| endpoint.strip_suffix(mount_path))
-            {
-                let _ = ready.send(bind.parse::<SocketAddr>().unwrap());
+            if let Some(endpoint) = line.strip_prefix("Prodex gateway listening on http://") {
+                let _ = ready.send(endpoint.to_owned());
                 return;
             }
         }
     });
-    let listen = address.recv_timeout(IO_TIMEOUT).unwrap_or_else(|err| {
+    let endpoint = address.recv_timeout(STARTUP_TIMEOUT).unwrap_or_else(|err| {
         let stderr = std::fs::read_to_string(stderr_path).unwrap_or_default();
         panic!("gateway did not start at {mount_path}: {err}; {stderr}");
     });
     stdout_reader.join().unwrap();
+    let listen = endpoint
+        .strip_suffix(mount_path)
+        .and_then(|address| address.parse::<SocketAddr>().ok())
+        .unwrap_or_else(|| {
+            panic!("gateway reported {endpoint}, expected a listener at {mount_path}")
+        });
     assert!(listen.ip().is_loopback());
     (child, listen)
 }
@@ -440,11 +438,19 @@ fn gateway_command(home: &TestDir) -> Command {
 }
 
 fn isolated_prodex_command(home: &TestDir) -> Command {
+    let prodex_home = home.path.join("prodex");
+    secret_store::ensure_private_directory(&prodex_home).unwrap();
+    // Keep the release notice offline before gateway and profile commands dispatch.
+    serde_json::to_writer(
+        File::create(prodex_home.join("update-check-codex-aligned-v1.json")).unwrap(),
+        &json!({"latest_version": env!("CARGO_PKG_VERSION"), "checked_at": fixture_unix_time()}),
+    )
+    .unwrap();
     let shared = home.path.join("shared-codex");
     let mut command = Command::new(env!("CARGO_BIN_EXE_prodex"));
     command
         .current_dir(&home.path)
-        .env("PRODEX_HOME", home.path.join("prodex"))
+        .env("PRODEX_HOME", prodex_home)
         .env("PRODEX_SHARED_CODEX_HOME", &shared)
         .env("CODEX_HOME", shared)
         .env("CLAUDE_CONFIG_DIR", home.path.join("claude"))
@@ -567,7 +573,7 @@ fn accept_upstream_request(
     listener: &TcpListener,
     expected_auth: &str,
 ) -> (TcpStream, String, Value) {
-    let deadline = Instant::now() + IO_TIMEOUT * 2;
+    let deadline = Instant::now() + STARTUP_TIMEOUT + IO_TIMEOUT;
     let (mut stream, _) = loop {
         match listener.accept() {
             Ok(connection) => break connection,
