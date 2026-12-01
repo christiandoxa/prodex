@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
+const FIXTURE_USER_AGENT: &str = "codex-fixture/0.1";
+
 #[test]
 fn translated_provider_remote_compact_uses_local_emulation() {
     let parts = runtime_gemini_local_compact_response_parts(
@@ -61,6 +63,7 @@ fn gemini_chat_stream_uses_only_chat_conformance() {
             "stream": true,
         }),
     );
+    let headers = upstream.headers_rx.try_recv().unwrap();
     let log = crate::read_runtime_proxy_test_log(&proxy.log_path);
     drop(proxy);
     std::fs::remove_dir_all(&paths.root).unwrap();
@@ -69,6 +72,12 @@ fn gemini_chat_stream_uses_only_chat_conformance() {
     assert!(response.contains("event: response.completed"));
     assert!(log.contains("local_rewrite_gemini_openai_compatible"));
     assert!(!log.contains("local_rewrite_provider_conformance_stream"));
+    let user_agents: Vec<_> = headers
+        .iter()
+        .filter(|(name, _)| name == "user-agent")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(user_agents, [FIXTURE_USER_AGENT]);
 }
 
 #[test]
@@ -173,6 +182,7 @@ fn read_responses_stream(proxy: &RuntimeRotationProxy, body: &Value) -> String {
         .build()
         .unwrap()
         .post(format!("http://{}/v1/responses", proxy.listen_addr))
+        .header(reqwest::header::USER_AGENT, FIXTURE_USER_AGENT)
         .json(body)
         .send()
         .unwrap()

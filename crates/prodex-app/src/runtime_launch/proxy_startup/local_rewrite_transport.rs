@@ -10,7 +10,6 @@ use super::provider_bridge::{
 };
 use crate::{RuntimeProxyRequest, runtime_proxy_log};
 use anyhow::{Context, Result};
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
 use runtime_proxy_crate::{
     path_without_query, runtime_proxy_log_field, runtime_proxy_structured_log_message,
 };
@@ -194,13 +193,11 @@ fn runtime_local_rewrite_apply_prepared_auth(
         RuntimeLocalRewritePreparedAuth::Anthropic {
             auth,
             native_messages,
-        } => runtime_local_rewrite_apply_anthropic_auth(
+        } => Ok(runtime_local_rewrite_apply_anthropic_auth(
             upstream_request,
-            request,
-            shared,
             auth,
             native_messages,
-        ),
+        )),
         RuntimeLocalRewritePreparedAuth::Copilot { api_key } => {
             runtime_local_rewrite_apply_copilot_auth(
                 upstream_request,
@@ -226,23 +223,12 @@ fn runtime_local_rewrite_apply_prepared_auth(
         RuntimeLocalRewritePreparedAuth::DeepSeek {
             api_key,
             native_messages,
-        } => runtime_local_rewrite_apply_deepseek_auth(
-            upstream_request,
-            request,
-            shared,
-            api_key,
-            native_messages,
+        } => runtime_local_rewrite_apply_deepseek_auth(upstream_request, api_key, native_messages),
+        RuntimeLocalRewritePreparedAuth::Gemini { auth } => Ok(
+            runtime_local_rewrite_apply_gemini_auth(upstream_request, auth),
         ),
-        RuntimeLocalRewritePreparedAuth::Gemini { auth } => {
-            runtime_local_rewrite_apply_gemini_auth(upstream_request, request, shared, auth)
-        }
         RuntimeLocalRewritePreparedAuth::GeminiOpenAi { api_key } => {
-            runtime_local_rewrite_apply_gemini_openai_auth(
-                upstream_request,
-                request,
-                shared,
-                api_key,
-            )
+            runtime_local_rewrite_apply_gemini_openai_auth(upstream_request, api_key)
         }
     }
 }
@@ -278,22 +264,14 @@ fn runtime_local_rewrite_provider_headers(
 
 fn runtime_local_rewrite_apply_anthropic_auth(
     upstream_request: reqwest::RequestBuilder,
-    request: &RuntimeProxyRequest,
-    shared: &RuntimeLocalRewriteProxyShared,
     auth: &RuntimeAnthropicAuth,
     native_messages: bool,
-) -> Result<reqwest::RequestBuilder> {
+) -> reqwest::RequestBuilder {
     let mut upstream_request = runtime_local_rewrite_provider_headers(upstream_request);
     if native_messages {
         upstream_request = upstream_request.header("anthropic-version", ANTHROPIC_API_VERSION);
     }
-    upstream_request =
-        runtime_local_rewrite_apply_direct_anthropic_auth(upstream_request, auth, native_messages);
-    if let Some(user_agent) = runtime_local_rewrite_header_if_allowed(request, shared, "user-agent")
-    {
-        upstream_request = upstream_request.header(reqwest::header::USER_AGENT, user_agent);
-    }
-    Ok(upstream_request)
+    runtime_local_rewrite_apply_direct_anthropic_auth(upstream_request, auth, native_messages)
 }
 
 fn runtime_local_rewrite_apply_copilot_auth(
@@ -365,8 +343,6 @@ fn runtime_local_rewrite_apply_openai_auth(
 
 fn runtime_local_rewrite_apply_deepseek_auth(
     upstream_request: reqwest::RequestBuilder,
-    request: &RuntimeProxyRequest,
-    shared: &RuntimeLocalRewriteProxyShared,
     api_key: Option<&str>,
     native_messages: bool,
 ) -> Result<reqwest::RequestBuilder> {
@@ -381,7 +357,7 @@ fn runtime_local_rewrite_apply_deepseek_auth(
         upstream_request = upstream_request.header("anthropic-version", ANTHROPIC_API_VERSION);
     }
     let api_key = api_key.context("DeepSeek API credential is unavailable")?;
-    upstream_request = match auth_shape {
+    Ok(match auth_shape {
         prodex_mojo_core::provider_upstream::ProviderAuthShape::XApiKey
         | prodex_mojo_core::provider_upstream::ProviderAuthShape::Bearer => {
             runtime_local_rewrite_apply_direct_api_key_auth(
@@ -391,21 +367,14 @@ fn runtime_local_rewrite_apply_deepseek_auth(
             )
         }
         _ => unreachable!("validated Mojo DeepSeek auth shape"),
-    };
-    if let Some(user_agent) = runtime_local_rewrite_header_if_allowed(request, shared, "user-agent")
-    {
-        upstream_request = upstream_request.header(reqwest::header::USER_AGENT, user_agent);
-    }
-    Ok(upstream_request)
+    })
 }
 
 fn runtime_local_rewrite_apply_gemini_auth(
     upstream_request: reqwest::RequestBuilder,
-    request: &RuntimeProxyRequest,
-    shared: &RuntimeLocalRewriteProxyShared,
     auth: &RuntimeGeminiAuth,
-) -> Result<reqwest::RequestBuilder> {
-    let mut upstream_request = runtime_local_rewrite_provider_headers(upstream_request);
+) -> reqwest::RequestBuilder {
+    let upstream_request = runtime_local_rewrite_provider_headers(upstream_request);
     match auth {
         RuntimeGeminiAuth::ApiKey { api_key } => {
             let auth_shape = runtime_local_rewrite_mojo_auth_shape(
@@ -414,12 +383,12 @@ fn runtime_local_rewrite_apply_gemini_auth(
                 false,
                 false,
             );
-            upstream_request = match auth_shape {
+            match auth_shape {
                 prodex_mojo_core::provider_upstream::ProviderAuthShape::GoogleApiKey => {
                     upstream_request.header("x-goog-api-key", api_key)
                 }
                 _ => unreachable!("validated Mojo Gemini API-key auth shape"),
-            };
+            }
         }
         RuntimeGeminiAuth::OAuth { access_token, .. } => {
             let auth_shape = runtime_local_rewrite_mojo_auth_shape(
@@ -428,42 +397,30 @@ fn runtime_local_rewrite_apply_gemini_auth(
                 false,
                 false,
             );
-            upstream_request = match auth_shape {
+            match auth_shape {
                 prodex_mojo_core::provider_upstream::ProviderAuthShape::Bearer => {
                     upstream_request.bearer_auth(access_token)
                 }
                 _ => unreachable!("validated Mojo Gemini OAuth auth shape"),
-            };
+            }
         }
     }
-    if let Some(user_agent) = runtime_local_rewrite_header_if_allowed(request, shared, "user-agent")
-    {
-        upstream_request = upstream_request.header(reqwest::header::USER_AGENT, user_agent);
-    }
-    Ok(upstream_request)
 }
 
 fn runtime_local_rewrite_apply_gemini_openai_auth(
     upstream_request: reqwest::RequestBuilder,
-    request: &RuntimeProxyRequest,
-    shared: &RuntimeLocalRewriteProxyShared,
     api_key: Option<&str>,
 ) -> Result<reqwest::RequestBuilder> {
-    let mut upstream_request = runtime_local_rewrite_provider_headers(upstream_request);
+    let upstream_request = runtime_local_rewrite_provider_headers(upstream_request);
     let api_key = api_key.context("Gemini API credential is unavailable")?;
     let auth_shape =
         runtime_local_rewrite_mojo_auth_shape(RuntimeProviderBridgeKind::Gemini, true, false, true);
-    upstream_request = match auth_shape {
+    Ok(match auth_shape {
         prodex_mojo_core::provider_upstream::ProviderAuthShape::Bearer => {
             upstream_request.bearer_auth(api_key)
         }
         _ => unreachable!("validated Mojo Gemini OpenAI auth shape"),
-    };
-    if let Some(user_agent) = runtime_local_rewrite_header_if_allowed(request, shared, "user-agent")
-    {
-        upstream_request = upstream_request.header(reqwest::header::USER_AGENT, user_agent);
-    }
-    Ok(upstream_request)
+    })
 }
 
 fn runtime_local_rewrite_apply_direct_anthropic_auth(
@@ -699,28 +656,6 @@ pub(super) fn runtime_local_rewrite_anthropic_auth_attempts(
                 .collect()
         }
     }
-}
-
-fn runtime_local_rewrite_header<'a>(
-    request: &'a RuntimeProxyRequest,
-    expected_name: &str,
-) -> Option<&'a str> {
-    request
-        .headers
-        .iter()
-        .find(|(name, _)| {
-            ascii_casefold_equal_exact(name, expected_name)
-                .expect("Mojo runtime header-name comparison failed")
-        })
-        .map(|(_, value)| value.as_str())
-}
-
-fn runtime_local_rewrite_header_if_allowed<'a>(
-    request: &'a RuntimeProxyRequest,
-    _shared: &RuntimeLocalRewriteProxyShared,
-    expected_name: &str,
-) -> Option<&'a str> {
-    runtime_local_rewrite_header(request, expected_name)
 }
 
 #[cfg(test)]
