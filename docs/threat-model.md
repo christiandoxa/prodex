@@ -2,15 +2,15 @@
 
 ## Scope
 
-This threat model covers the implemented enterprise architecture for Prodex as a
-multi-tenant, multi-replica platform. It focuses on the gateway data plane,
-control plane, provider boundary, storage backends, identity integration,
-configuration publication, audit trail, and production deployment artifacts.
+This threat model records the requirements of the former multi-tenant,
+multi-replica Prodex enterprise service. The current CLI surface and its provider
+bridge are described in [Architecture](architecture.md) and
+[Runtime Policy](runtime-policy.md). The status of the original service and
+deployment artifacts is documented in [Deployment](deployment.md).
 
-Upstream and legacy compatibility mechanics remain explicit composition-adapter
-responsibilities. Authorization, governance mutations, storage decisions, and
-runtime policy enforcement cross the typed boundary crates and retain
-characterization coverage.
+The enterprise design assigns upstream compatibility to composition adapters.
+Authorization, governance mutations, storage decisions, and runtime policy
+enforcement cross typed boundaries in that design.
 
 This document states required controls and test targets. It does not by itself
 prove that a deployment has immutable retention, break-glass evidence, backup

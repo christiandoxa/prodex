@@ -1,6 +1,9 @@
-# Prodex Gateway SDK
+# Archived Prodex Enterprise Gateway SDK
 
-JavaScript client for `prodex gateway`.
+This private JavaScript package preserves the former enterprise gateway client
+contract. Its administration, billing, and SCIM examples require the retired
+service. See the repository [gateway documentation](../../README.md#supported-providers)
+for the provider bridge shipped with the current CLI.
 
 ```js
 import { ProdexGatewayClient } from "@christiandoxa/prodex-gateway-sdk";

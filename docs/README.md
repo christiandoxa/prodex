@@ -25,7 +25,7 @@ not retained here; Git history is the record for obsolete material.
 | Document | Scope |
 | --- | --- |
 | [Threat model](threat-model.md) | Trust boundaries, controls, and negative tests |
-| [Security test matrix](security-test-matrix.md) | Canonical control-to-test evidence |
+| [Security test matrix](security-test-matrix.md) | Historical control-to-test evidence |
 | [Testing](testing.md) | Test commands and evidence levels |
 | [Supply chain](supply-chain.md) | Pins, provenance, and release gates |
 | [Release targets](release-targets.md) | Supported target archives, linking, and installer verification |

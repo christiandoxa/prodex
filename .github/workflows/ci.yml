@@ -2316,16 +2316,21 @@ jobs:
             "$@" >"${log_dir}/${label}.log" 2>&1 &
             pids+=("$!")
           }
-          run_test gateway-constraints cargo test --locked -q -p prodex-app --features mojo-core --lib resolved_gateway_request_constraints -- --test-threads=1
+          run_test provider-bridge-routing cargo test --locked -q -p prodex-app --features mojo-core --lib provider_route_kind_normalizes_bridge_surface_paths -- --test-threads=1
           run_test smart-context-rehydrate cargo test --locked -q -p prodex-app --features mojo-core --lib smart_context_auto_rehydrate_plan_defers_over_budget_refs -- --test-threads=1
           run_test mojo-cli cargo test --locked -q -p prodex-cli --features mojo-core -- --test-threads=1
           run_test mojo-core cargo test --locked -q -p prodex-mojo-core --features mojo-core -- --test-threads=1
 
           status=0
           for index in "${!pids[@]}"; do
+            test_log="${log_dir}/${labels[index]}.log"
             if ! wait "${pids[index]}"; then
               status=1
             fi
-            cat "${log_dir}/${labels[index]}.log"
+            cat "${test_log}"
+            if ! grep -Eq '^running [1-9][0-9]* tests?$' "${test_log}"; then
+              echo "${labels[index]} matched no tests" >&2
+              status=1
+            fi
           done
           exit "${status}"

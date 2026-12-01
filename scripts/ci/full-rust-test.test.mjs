@@ -181,13 +181,16 @@ test("slow independent CI phases fan out without dropping their gates", () => {
     "run_test runtime-tuning cargo test --locked -q -p prodex-runtime-tuning --features mojo -- --test-threads=1",
     "run_test context cargo test --locked -q -p prodex-context --features mojo -- --test-threads=1",
     "run_test runtime-policy cargo test --locked -q -p prodex-runtime-policy --features mojo -- --test-threads=1",
-    "run_test gateway-constraints cargo test --locked -q -p prodex-app --features mojo-core --lib resolved_gateway_request_constraints -- --test-threads=1",
+    "run_test provider-bridge-routing cargo test --locked -q -p prodex-app --features mojo-core --lib provider_route_kind_normalizes_bridge_surface_paths -- --test-threads=1",
     "run_test smart-context-rehydrate cargo test --locked -q -p prodex-app --features mojo-core --lib smart_context_auto_rehydrate_plan_defers_over_budget_refs -- --test-threads=1",
     "run_test mojo-core cargo test --locked -q -p prodex-mojo-core --features mojo-core -- --test-threads=1",
   ]) {
     assert.ok(mojo.includes(command));
   }
   assert.match(mojo, /wait "\$\{pids\[index\]\}"/);
+  const appParity = mojo.slice(mojo.indexOf("Run app and Mojo-core parity tests in parallel"));
+  assert.doesNotMatch(appParity, /resolved_gateway_request_constraints/);
+  assert.ok(appParity.includes("grep -Eq '^running [1-9][0-9]* tests?$'"));
 });
 
 test("push CI reuses the disjoint prodex-app library partitions", () => {

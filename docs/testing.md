@@ -397,9 +397,6 @@ node scripts/ci/runtime-hotpath-guard.mjs --self-test && node scripts/ci/runtime
 node scripts/ci/crate-boundary-guard.mjs --self-test && node scripts/ci/crate-boundary-guard.mjs
 node scripts/ci/enterprise-docs-guard.mjs --self-test && node scripts/ci/enterprise-docs-guard.mjs
 node scripts/ci/enterprise-id-boundary-guard.mjs --self-test && node scripts/ci/enterprise-id-boundary-guard.mjs
-node scripts/ci/config-boundary-guard.mjs --self-test && node scripts/ci/config-boundary-guard.mjs
-node scripts/ci/observability-boundary-guard.mjs --self-test && node scripts/ci/observability-boundary-guard.mjs
-node scripts/ci/provider-spi-boundary-guard.mjs --self-test && node scripts/ci/provider-spi-boundary-guard.mjs
 node scripts/ci/churn-hygiene.mjs
 npm run release:prepare
 node scripts/npm/changelog.mjs --check
@@ -423,9 +420,9 @@ cargo test -q --workspace --all-features -- --test-threads=1
 ```
 
 `enterprise-docs-guard` and `enterprise-id-boundary-guard` are current CI
-checks. The enterprise binary, application/auth, control-plane, storage,
-database-proof, gateway, and deployment-security scripts are retained design
-and security evidence; current CI does not run them as implementation gates.
+checks. The former enterprise binary, application/auth, configuration,
+control-plane, observability, provider-SPI, storage, database-proof, gateway,
+and deployment-security scripts are retained design and security evidence.
 The former `gateway_admin_auth` and `gateway_usage` test filters are not current
 `prodex-app` suites.
 

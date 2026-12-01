@@ -11,8 +11,8 @@
   },
   {
     "file": "crates/prodex-app/tests/src/app_commands/runtime_launch.rs",
-    "maxLines": 1928,
-    "reason": "Runtime launch command tests are ratcheted after native provider routing and forced-proxy rejection coverage moved to its focused sibling module."
+    "maxLines": 1923,
+    "reason": "Detached runtime launch fixtures remain capped while cases for the current CLI move to registered owners."
   },
   {
     "file": "crates/prodex-app/tests/support/main_internal/runtime_proxy_continuations/http_tool_and_compact.rs",

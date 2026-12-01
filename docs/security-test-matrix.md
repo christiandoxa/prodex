@@ -1,17 +1,21 @@
 # Security Test Matrix
 
-This is the canonical control-to-test map for current production behavior.
+This matrix records validation evidence collected for the former enterprise
+gateway and expose implementations. The status labels describe the source
+versions reviewed at the time. Maintained coverage is documented in the
+[testing guide](testing.md) and the [surviving governance matrix](enterprise-governance/test-matrix.json).
 
 Status meanings:
 
-- `pass`: authoritative current test evidence proves the control;
+- `pass`: recorded test evidence proved the control;
 - `partial`: some control exists, but the stated requirement is not proven end to end;
-- `missing`: current code contradicts the requirement or no proof exists;
-- `pending`: evidence collection is incomplete.
+- `missing`: the reviewed code contradicted the requirement or lacked proof;
+- `pending`: evidence collection was incomplete;
+- `historical`: the cited implementation and its tests have been retired.
 
 ## Phase 1 Mandatory Controls
 
-| Threat | Required control | Test/evidence | File(s) | Current status |
+| Threat | Required control | Test/evidence | File(s) | Recorded status |
 | --- | --- | --- | --- | --- |
 | Remote shell exposed implicitly | tunnel opt-in, loopback-only local server, prominent warning | CLI default/limit tests; `expose_connection_flood_keeps_fixed_worker_count` | `crates/prodex-cli/tests/src/expose.rs`; `crates/prodex-app/src/expose/tests.rs` | pass |
 | Capability leaks through URL/logs | one-time fragment bootstrap; header exchange; opaque redacted session | URL, status, `Debug`, and tunnel-error sentinels | `crates/prodex-app/src/expose/tests.rs` | pass |
@@ -35,7 +39,7 @@ Status meanings:
 
 ## ChatGPT Expose Controls
 
-| Threat | Required control | Test/evidence | File(s) | Current status |
+| Threat | Required control | Test/evidence | File(s) | Recorded status |
 | --- | --- | --- | --- | --- |
 | Public MCP route exposes browser shell | exact public Host plus exact capability path; browser routes return 404 | loopback/public route matrix and cross-host negatives | `crates/prodex-app/src/expose/mcp_tests.rs` | pass |
 | Expose capability is guessed or replayed | 32-byte OS CSPRNG token, unpadded URL-safe encoding, in-memory digest, constant-time comparison, process-local revocation | entropy, encoding, digest, wrong-token, shutdown, and redacted-Debug tests | `crates/prodex-app/src/expose/session.rs`; `crates/prodex-app/src/expose/tests.rs`; `crates/prodex-app/src/expose/mcp.rs` | pass |
@@ -55,7 +59,7 @@ HTTP metadata that can reach a valid typed runtime snapshot.
 | Threat | Required proof | Test/evidence | File(s) | Status |
 | --- | --- | --- | --- | --- |
 | Credential-scope bypass | production canonical authn/application gate for every credential kind | evidence-backed principal/OIDC scope negatives, per-plane route tests, and production guard | `crates/prodex-application/src/request_context.rs`; `crates/prodex-authn/src/evidence.rs`; `crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_tests/gateway_auth_evidence.rs`; `scripts/ci/production-boundary-guard.mjs` | pass: production derives required scope from the canonical route and authenticates verified principal/OIDC evidence through the typed application boundary; compatibility planners are guard-rejected |
-| Control-plane transport or maker-checker collapses to one credential | native mTLS on the dedicated listener plus distinct projected admin credentials for one explicit tenant | transport-only policy validation, duplicate resolved-token rejection, HTTPS mTLS probe guard, and maker/checker deployment assertions | `crates/prodex-runtime-policy/tests/src/validate.rs`; `crates/prodex-app/tests/src/app_commands/runtime_launch.rs`; `src/enterprise_serve.rs`; `scripts/ci/deployment-security-guard.mjs` | pass: the dedicated control plane requires client certificates at the native listener, probes the real application endpoints over mTLS, and cannot configure two names backed by one resolved bearer credential |
+| Control-plane transport or maker-checker collapses to one credential | native mTLS on the dedicated listener plus distinct projected admin credentials for one explicit tenant | former transport-policy, credential-isolation, and mTLS probe tests | Git history for the retired dedicated control plane | historical: the former listener validated client certificates and distinct resolved admin credentials |
 | Cross-tenant access | authoritative application authz plus storage-adapter negatives | tenant/scope matrices, deterministic in-transaction foreign-preimage no-write test, and two-proxy file/SQLite foreign-replacement tests | `crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_gateway_admin_auth/admin.rs`; `crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_gateway_admin_keys.rs`; `crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_gateway_admin_scim.rs`; `crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_tests/gateway_admin_toctou.rs`; `scripts/ci/production-boundary-guard.mjs` | pass: application-owned governance scope is rechecked against authoritative key/SCIM pre-images and planned post-images inside each backend lock/transaction before mutation; scope denial is a stable audited 403 with no write |
 | Control-plane replay or duplicate mutation | principal-scoped hashed keys and a durable duplicate check before side effects | missing-key, duplicate, restart/backend, and no-secret-persistence tests | `crates/prodex-domain/src/idempotency.rs`; `crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_gateway_admin_execution.rs`; `crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_gateway_admin_store_mutation/atomic.rs`; `crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_tests/gateway_admin_crud.rs` | pass: duplicates return one stable 409 with no second mutation, audit event, response body, or token stored |
 | Concurrent control-plane writes fork audit or partially commit | mutation projection, completed idempotency marker, and canonical audit link share one backend lock/transaction | bounded file history, terminal-head digest, rollback, SQLite transaction, and backend adapter tests | `crates/prodex-domain/src/audit/digest.rs`; `crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_gateway_admin_store_mutation/atomic.rs`; `crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_gateway_admin_store_mutation/atomic/postgres.rs` | pass: file, SQLite, PostgreSQL, and Redis compute/commit one chain link inside the authoritative atomic boundary |

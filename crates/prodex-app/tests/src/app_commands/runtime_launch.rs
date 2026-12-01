@@ -1,6 +1,5 @@
+// Detached test root retained for the launch cases awaiting migration.
 use super::*;
-#[path = "runtime_launch/admin_tokens.rs"]
-mod admin_tokens;
 #[path = "runtime_launch/arg0_cleanup.rs"]
 mod arg0_cleanup;
 #[path = "runtime_launch/force_proxy.rs"]
@@ -9,14 +8,10 @@ mod force_proxy;
 mod native_provider;
 #[path = "runtime_launch/openai_model_context.rs"]
 mod openai_model_context;
-#[path = "runtime_launch/postgres_tls.rs"]
-mod postgres_tls;
 #[path = "runtime_launch/preflight.rs"]
 mod preflight;
 #[path = "runtime_launch/profile_selection.rs"]
 mod profile_selection;
-#[path = "runtime_launch/projected_secrets.rs"]
-mod projected_secrets;
 #[path = "runtime_launch/provider_rewrite.rs"]
 mod provider_rewrite;
 #[path = "runtime_launch/proxy_state.rs"]

@@ -1,9 +1,8 @@
 # Enterprise Governance Implementation Ledger
 
-This ledger describes controls implemented by the current Prodex source. It is
-not a claim that a particular customer environment has met its SLO, legal,
-pager, PKI, IdP, SIEM, disaster-recovery, or network-connectivity acceptance
-criteria. Those are deployment acceptance responsibilities.
+This ledger records validation of the former enterprise gateway and control
+plane. Deployment owners verify SLO, legal, pager, PKI, IdP, SIEM,
+disaster-recovery, and network-connectivity acceptance in the target environment.
 
 Status values are:
 
@@ -72,8 +71,8 @@ Status values are:
   checked-in telemetry from environment-specific SLO acceptance.
 - [`22-rollout-rollback-and-deprecation.md`](22-rollout-rollback-and-deprecation.md)
   defines safe rollout and rollback.
-- [`../security-test-matrix.md`](../security-test-matrix.md) is the concise
-  source-level security matrix.
+- [`../security-test-matrix.md`](../security-test-matrix.md) records the
+  source-level security evidence for the former gateway and expose implementations.
 
 The source release is complete only when its mandatory release gates pass. A
 deployment is accepted only after its owners separately verify external
