@@ -226,8 +226,9 @@ release_manifest_row() {
   awk -F '\t' -v target_name="$target_name" '$1 == target_name { print; exit }' "$manifest_path"
 }
 
-verify_staged_implementation() {
-  expected_implementation="$1"
+verify_binary_implementation() {
+  binary_path="$1"
+  expected_implementation="$2"
   case "$expected_implementation" in
     rust | mojo-compiled-in) ;;
     mojo-bundled-runtime)
@@ -249,10 +250,10 @@ verify_staged_implementation() {
       ;;
   esac
 
-  diagnostics="$(PRODEX_HOME="$tmp_dir/verify-home" "$staged_path" doctor --runtime --json 2>/dev/null || true)"
-  implementation="$(printf '%s\n' "$diagnostics" | awk -F '"' '/"implementation"[[:space:]]*:/ { print $4; exit }')"
-  if [ "$implementation" != "$expected_implementation" ]; then
-    echo "Downloaded Prodex implementation $implementation did not match manifest $expected_implementation." >&2
+  diagnostics="$(PRODEX_HOME="$tmp_dir/verify-home" "$binary_path" doctor --runtime --json 2>/dev/null || true)"
+  actual_implementation="$(printf '%s\n' "$diagnostics" | awk -F '"' '/"implementation"[[:space:]]*:/ { print $4; exit }')"
+  if [ "$actual_implementation" != "$expected_implementation" ]; then
+    echo "Prodex implementation $actual_implementation did not match manifest $expected_implementation." >&2
     exit 1
   fi
   if [ "$expected_implementation" = "mojo-compiled-in" ]; then
@@ -381,22 +382,25 @@ else
       ;;
   esac
 fi
+expected_digest="$(awk -v asset="$asset" '$2 == asset && length($1) == 64 { print tolower($1); exit }' "$checksums_path")"
+if ! printf '%s\n' "$expected_digest" | grep -Eq '^[0-9a-f]{64}$'; then
+  echo "Could not find a valid checksum for $asset." >&2
+  exit 1
+fi
 case "$MIGRATE" in
   1 | [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss])
-    if [ -x "$BIN_PATH" ]; then
-      installed_version_before="$($BIN_PATH --version 2>/dev/null || true)"
+    if [ "$manifest_available" = "true" ] &&
+      [ -x "$BIN_PATH" ] &&
+      [ "$(file_sha256 "$BIN_PATH")" = "$expected_digest" ]; then
+      installed_version_before="$("$BIN_PATH" --version 2>/dev/null || true)"
       if [ "$installed_version_before" = "prodex $manifest_version" ]; then
+        verify_binary_implementation "$BIN_PATH" "$implementation"
         step "Prodex $manifest_version is already up to date."
         exit 0
       fi
     fi
     ;;
 esac
-expected_digest="$(awk -v asset="$asset" '$2 == asset && length($1) == 64 { print tolower($1); exit }' "$checksums_path")"
-if ! printf '%s\n' "$expected_digest" | grep -Eq '^[0-9a-f]{64}$'; then
-  echo "Could not find a valid checksum for $asset." >&2
-  exit 1
-fi
 download_file "$base_url/$asset" "$download_path"
 actual_digest="$(file_sha256 "$download_path")"
 if [ "$actual_digest" != "$expected_digest" ]; then
@@ -434,7 +438,7 @@ if [ "$manifest_available" = "true" ]; then
       exit 1
     }
   fi
-  verify_staged_implementation "$implementation"
+  verify_binary_implementation "$staged_path" "$implementation"
 fi
 
 existing_path="$(existing_prodex_path)"

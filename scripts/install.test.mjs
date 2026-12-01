@@ -215,13 +215,36 @@ test("installer verifies and installs the host release binary", async (t) => {
 });
 
 test("updater skips the same release before downloading its asset", async (t) => {
-  const state = await fixture(t, { manifestImplementation: "rust", existingVersion: version });
+  const state = await fixture(t, { manifestImplementation: "mojo-compiled-in" });
   if (!state) return;
-  const result = await runInstaller(state, { PRODEX_MIGRATE: "1" });
+  const installed = await runInstaller(state);
+  assert.equal(installed.code, 0, installed.stderr);
+  state.requests.length = 0;
+  const result = await runInstaller(state, { PRODEX_MIGRATE: "1", PRODEX_INSTALL_REQUIRE_MOJO: "1" });
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /already up to date/);
   assert.equal(state.requests.filter((request) => request === `/release/${state.asset}`).length, 0);
   assert.equal((await run(path.join(state.binDir, "prodex"), ["--version"])).stdout, `prodex ${version}\n`);
+});
+
+test("updater replaces a same-version binary that does not match the release checksum", async (t) => {
+  const state = await fixture(t, { manifestImplementation: "mojo-compiled-in", existingVersion: version });
+  if (!state) return;
+  const result = await runInstaller(state, { PRODEX_MIGRATE: "1", PRODEX_INSTALL_REQUIRE_MOJO: "1" });
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(state.requests.includes(`/release/${state.asset}`));
+  const diagnostics = await run(path.join(state.binDir, "prodex"), ["doctor", "--runtime", "--json"]);
+  assert.equal(JSON.parse(diagnostics.stdout).implementation, "mojo-compiled-in");
+});
+
+test("updater still enforces require-Mojo for an identical Rust release", async (t) => {
+  const state = await fixture(t, { manifestImplementation: "rust" });
+  if (!state) return;
+  const installed = await runInstaller(state);
+  assert.equal(installed.code, 0, installed.stderr);
+  const result = await runInstaller(state, { PRODEX_MIGRATE: "1", PRODEX_INSTALL_REQUIRE_MOJO: "1" });
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /no Mojo-enabled artifact/);
 });
 
 test("installer selects and verifies a compiled-in Mojo release from the manifest", async (t) => {

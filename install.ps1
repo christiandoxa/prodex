@@ -163,7 +163,7 @@ function Get-ReleaseManifestRow {
     throw "Prodex release manifest has no entry for $TargetName."
 }
 
-function Verify-StagedImplementation {
+function Confirm-BinaryImplementation {
     param(
         [string]$BinaryPath,
         [string]$ExpectedImplementation,
@@ -375,15 +375,19 @@ try {
         $Implementation = "rust"
         Write-Step "Legacy release without Mojo capability metadata"
     }
+    $ExpectedDigest = Get-ExpectedDigest -ManifestPath $ChecksumsPath -AssetName $Asset
+    $ExistingBinary = Join-Path $BinDir "prodex.exe"
+    $VerifyHome = Join-Path $TempDir "verify-home"
     if ($Migrate -and $ManifestAvailable -and
-        (Test-Path -LiteralPath (Join-Path $BinDir "prodex.exe"))) {
-        $installedVersionBefore = Get-ProdexVersion -BinaryPath (Join-Path $BinDir "prodex.exe")
+        (Test-Path -LiteralPath $ExistingBinary -PathType Leaf) -and
+        (Get-Sha256Digest -Path $ExistingBinary) -ceq $ExpectedDigest) {
+        $installedVersionBefore = Get-ProdexVersion -BinaryPath $ExistingBinary
         if ($installedVersionBefore -ceq $ManifestVersion) {
+            Confirm-BinaryImplementation -BinaryPath $ExistingBinary -ExpectedImplementation $Implementation -VerifyHome $VerifyHome
             Write-Step "Prodex $ManifestVersion is already up to date."
             return
         }
     }
-    $ExpectedDigest = Get-ExpectedDigest -ManifestPath $ChecksumsPath -AssetName $Asset
     Copy-Download -Source (Join-DownloadSource -Base $BaseUrl -Leaf $Asset) -Destination $DownloadPath
     $ActualDigest = Get-Sha256Digest -Path $DownloadPath
     if ($ActualDigest -ne $ExpectedDigest) {
@@ -399,7 +403,7 @@ try {
             ($Release -ne "latest" -and $Release -cne $ManifestVersion)) {
             throw "Downloaded asset version did not match the release manifest."
         }
-        Verify-StagedImplementation -BinaryPath $DownloadPath -ExpectedImplementation $Implementation -VerifyHome (Join-Path $TempDir "verify-home")
+        Confirm-BinaryImplementation -BinaryPath $DownloadPath -ExpectedImplementation $Implementation -VerifyHome $VerifyHome
     } elseif ($RequireMojo) {
         throw "Release $Release has no Mojo capability metadata."
     }
