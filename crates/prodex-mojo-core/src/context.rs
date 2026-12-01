@@ -66,13 +66,6 @@ unsafe extern "C" {
         key_indices: *mut i64,
         result: *mut ContextTextRowsResult,
     ) -> i64;
-    fn prodex_context_signal_diff(
-        before: *const i64,
-        after: *const i64,
-        lost: *mut i64,
-        gained: *mut i64,
-    ) -> i64;
-    fn prodex_context_signal_total_v1(values: *const i64, output: *mut i64) -> i64;
     fn prodex_context_lost_line_ranges_batch(
         before_rows: *const i64,
         after_available: *mut i64,
@@ -140,16 +133,6 @@ fn counters_to_i64(
     let mut converted = [0_i64; CRITICAL_SIGNAL_COUNTER_COUNT];
     for (slot, value) in converted.iter_mut().zip(values) {
         *slot = i64::try_from(*value).map_err(|_| crate::MojoError::InvalidInput)?;
-    }
-    Ok(converted)
-}
-
-fn counters_from_i64(
-    values: [i64; CRITICAL_SIGNAL_COUNTER_COUNT],
-) -> Result<[usize; CRITICAL_SIGNAL_COUNTER_COUNT], crate::MojoError> {
-    let mut converted = [0_usize; CRITICAL_SIGNAL_COUNTER_COUNT];
-    for (slot, value) in converted.iter_mut().zip(values) {
-        *slot = usize::try_from(value).map_err(|_| crate::MojoError::InvalidOutput)?;
     }
     Ok(converted)
 }
@@ -326,42 +309,6 @@ fn validate_signal_rows(
     Ok(())
 }
 
-pub fn signal_diff(
-    before: &[usize; 7],
-    after: &[usize; 7],
-) -> Result<([usize; 7], [usize; 7]), crate::MojoError> {
-    let before = counters_to_i64(before)?;
-    let after = counters_to_i64(after)?;
-    let mut lost = [0_i64; 7];
-    let mut gained = [0_i64; 7];
-    let status = unsafe {
-        prodex_context_signal_diff(
-            before.as_ptr(),
-            after.as_ptr(),
-            lost.as_mut_ptr(),
-            gained.as_mut_ptr(),
-        )
-    };
-    if status != 0 || lost.iter().any(|value| *value < 0) || gained.iter().any(|value| *value < 0) {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    let lost = counters_from_i64(lost)?;
-    let gained = counters_from_i64(gained)?;
-    Ok((lost, gained))
-}
-
-pub fn signal_total(
-    values: &[usize; CRITICAL_SIGNAL_COUNTER_COUNT],
-) -> Result<usize, crate::MojoError> {
-    let values = counters_to_i64(values)?;
-    let mut output = 0_i64;
-    let status = unsafe { prodex_context_signal_total_v1(values.as_ptr(), &mut output) };
-    if status != 0 {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    usize::try_from(output).map_err(|_| crate::MojoError::InvalidOutput)
-}
-
 pub fn lost_line_ranges_batch(
     before_rows: &[i64],
     after_available: &mut [i64],
@@ -457,42 +404,21 @@ pub fn self_test() -> bool {
                     .eq([0, 0, -1])
         });
     text_ok
-        && signal_diff(&[3, 0, 4, 1, 0, 2, 8], &[1, 2, 4, 0, 3, 0, 9]).is_ok_and(
-            |(lost, gained)| {
-                lost == [2, 0, 0, 1, 0, 2, 0]
-                    && gained == [0, 2, 0, 0, 3, 0, 1]
-                    && lost_line_ranges_batch(
-                        &[0, 1, 0, 0, 0, 0, 0, 0],
-                        &mut after_available,
-                        &[1, 0, 0, 0, 0, 0, 0],
-                        1,
-                        0,
-                        1,
-                        1,
-                    ) == Ok(vec![(1, 1)])
-            },
-        )
+        && lost_line_ranges_batch(
+            &[0, 1, 0, 0, 0, 0, 0, 0],
+            &mut after_available,
+            &[1, 0, 0, 0, 0, 0, 0],
+            1,
+            0,
+            1,
+            1,
+        ) == Ok(vec![(1, 1)])
 }
 
 #[cfg(all(test, feature = "mojo-runtime"))]
 #[test]
-fn signal_diff_self_test_passes() {
+fn required_context_kernel_self_test_passes() {
     assert!(self_test());
-}
-
-#[cfg(all(test, feature = "mojo-runtime"))]
-#[test]
-fn signal_total_is_owned_by_required_mojo_abi() {
-    assert_eq!(signal_total(&[0; CRITICAL_SIGNAL_COUNTER_COUNT]), Ok(0));
-    assert_eq!(signal_total(&[2, 3, 5, 7, 11, 13, 17]), Ok(58));
-    assert_eq!(
-        signal_total(&[i64::MAX as usize, 0, 0, 0, 0, 0, 0]),
-        Ok(i64::MAX as usize)
-    );
-    assert_eq!(
-        signal_total(&[i64::MAX as usize, 1, 0, 0, 0, 0, 0]),
-        Err(crate::MojoError::InvalidInput)
-    );
 }
 
 #[cfg(all(test, feature = "mojo-runtime"))]

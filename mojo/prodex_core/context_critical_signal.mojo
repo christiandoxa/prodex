@@ -192,40 +192,6 @@ def prodex_context_lost_line_ranges_batch(
     output_count[unsafe_offset=0] = emitted
     return 0
 
-@export("prodex_context_signal_diff")
-def prodex_context_signal_diff(
-    before: Pointer[mut=False, Int64, _],
-    after: Pointer[mut=False, Int64, _],
-    lost: Pointer[mut=True, Int64, _],
-    gained: Pointer[mut=True, Int64, _],
-) abi("C") -> Int64:
-    for index in range(7):
-        var before_value = before[unsafe_offset=index]
-        var after_value = after[unsafe_offset=index]
-        if before_value < 0 or after_value < 0:
-            return 1
-        if before_value > after_value:
-            lost[unsafe_offset=index] = before_value - after_value
-            gained[unsafe_offset=index] = 0
-        else:
-            lost[unsafe_offset=index] = 0
-            gained[unsafe_offset=index] = after_value - before_value
-    return 0
-
-
-@export("prodex_context_signal_total_v1")
-def prodex_context_signal_total_v1(
-    values: Pointer[mut=False, Int64, _], output: Pointer[mut=True, Int64, _]
-) abi("C") -> Int64:
-    var total: Int64 = 0
-    for index in range(CONTEXT_SIGNAL_COUNTER_COUNT):
-        var value = values[unsafe_offset=index]
-        if value < 0 or value > 9223372036854775807 - total:
-            return 1
-        total += value
-    output[] = total
-    return 0
-
 
 @export("prodex_context_prepare_signal_rows_v1")
 def prodex_context_prepare_signal_rows_v1(

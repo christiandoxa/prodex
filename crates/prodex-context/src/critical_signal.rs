@@ -13,8 +13,11 @@ pub struct CriticalSignalCounts {
 
 impl CriticalSignalCounts {
     pub fn total(self) -> usize {
-        prodex_mojo_core::context::signal_total(&self.values())
-            .expect("Mojo critical-signal total returned invalid output")
+        self.values()
+            .into_iter()
+            .try_fold(0_usize, usize::checked_add)
+            .filter(|total| i64::try_from(*total).is_ok())
+            .expect("critical signal total exceeds supported range")
     }
 
     pub fn is_empty(self) -> bool {
@@ -109,8 +112,12 @@ pub fn count_critical_signals(input: &str) -> CriticalSignalCounts {
 pub fn critical_signal_self_check(before: &str, after: &str) -> CriticalSignalSelfCheck {
     let before = count_critical_signals(before);
     let after = count_critical_signals(after);
-    let (lost, gained) = prodex_mojo_core::context::signal_diff(&before.values(), &after.values())
-        .expect("Mojo critical-signal diff returned invalid output");
+    let before_values = before.values();
+    let after_values = after.values();
+    let lost =
+        std::array::from_fn(|index| before_values[index].saturating_sub(after_values[index]));
+    let gained =
+        std::array::from_fn(|index| after_values[index].saturating_sub(before_values[index]));
     CriticalSignalSelfCheck {
         before,
         after,
@@ -270,6 +277,15 @@ mod tests {
         let check = critical_signal_self_check(before, after);
         assert_eq!(check, expected);
         assert!(check.has_loss());
+        assert_eq!(
+            critical_signal_self_check(after, before),
+            CriticalSignalSelfCheck {
+                before: expected_after,
+                after: expected_before,
+                lost: CriticalSignalCounts::default(),
+                gained: expected.lost,
+            }
+        );
     }
 
     #[test]
@@ -295,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_total_covers_every_signal_category_and_empty_input() {
+    fn total_covers_every_signal_category_and_empty_input() {
         let counts = CriticalSignalCounts {
             errors: 2,
             file_locations: 3,
@@ -308,5 +324,24 @@ mod tests {
         assert_eq!(counts.total(), 58);
         assert!(!counts.is_empty());
         assert!(CriticalSignalCounts::default().is_empty());
+        assert_eq!(
+            CriticalSignalCounts {
+                errors: i64::MAX as usize,
+                ..CriticalSignalCounts::default()
+            }
+            .total(),
+            i64::MAX as usize
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "critical signal total exceeds supported range")]
+    fn total_rejects_counters_over_the_signed_range() {
+        CriticalSignalCounts {
+            errors: i64::MAX as usize,
+            file_locations: 1,
+            ..CriticalSignalCounts::default()
+        }
+        .total();
     }
 }
