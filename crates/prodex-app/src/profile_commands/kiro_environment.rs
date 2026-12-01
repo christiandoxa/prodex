@@ -1,10 +1,5 @@
 use anyhow::{Context, Result};
 use dirs::{data_local_dir, home_dir};
-use prodex_mojo_core::kiro_environment::{
-    KiroMcpDisabledToolsState, KiroMcpNormalizationAction, KiroMcpServerFacts,
-    plan_mcp_normalization,
-};
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
 use serde_json::Value;
 use std::env;
 use std::ffi::OsString;
@@ -12,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const KIRO_MCP_CONFIG_MAX_BYTES: u64 = 1024 * 1024;
+const KIRO_MCP_CONFIG_MAX_SERVERS: usize = 65_536;
 const KIRO_CODEBASE_MEMORY_INCOMPATIBLE_TOOL: &str = "check_index_coverage";
 
 pub(super) fn discover_kiro_database_path() -> Result<PathBuf> {
@@ -78,60 +74,6 @@ pub(crate) fn ensure_kiro_codebase_memory_compatibility() -> Result<()> {
     Ok(())
 }
 
-fn kiro_mcp_server_facts(name: &str, server: &Value) -> Result<KiroMcpServerFacts> {
-    let Some(server) = server.as_object() else {
-        return Ok(KiroMcpServerFacts::default());
-    };
-    let server_name_matches = ascii_casefold_equal_exact(name, "codebase-memory-mcp")
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro MCP name comparison failed: {error:?}"))?;
-    let disabled_tools_state = match server.get("disabledTools") {
-        None => KiroMcpDisabledToolsState::Missing,
-        Some(Value::Null) => KiroMcpDisabledToolsState::Null,
-        Some(Value::Array(_)) => KiroMcpDisabledToolsState::Array,
-        Some(_) => KiroMcpDisabledToolsState::Invalid,
-    };
-    let incompatible_tool_present = server
-        .get("disabledTools")
-        .and_then(Value::as_array)
-        .is_some_and(|disabled| {
-            disabled
-                .iter()
-                .any(|tool| tool.as_str() == Some(KIRO_CODEBASE_MEMORY_INCOMPATIBLE_TOOL))
-        });
-    let command_name_matches = server
-        .get("command")
-        .and_then(Value::as_str)
-        .and_then(|command| Path::new(command).file_name())
-        .and_then(|name| name.to_str())
-        .map(|name| {
-            ascii_casefold_equal_exact(name, "codebase-memory-mcp")
-                .map_err(|error| {
-                    anyhow::anyhow!("Mojo Kiro MCP executable comparison failed: {error:?}")
-                })
-                .and_then(|matches| {
-                    if matches {
-                        Ok(true)
-                    } else {
-                        ascii_casefold_equal_exact(name, "codebase-memory-mcp.exe").map_err(
-                            |error| {
-                                anyhow::anyhow!(
-                                    "Mojo Kiro MCP executable comparison failed: {error:?}"
-                                )
-                            },
-                        )
-                    }
-                })
-        })
-        .transpose()?
-        .unwrap_or(false);
-    Ok(KiroMcpServerFacts {
-        server_name_matches: i64::from(server_name_matches),
-        command_name_matches: i64::from(command_name_matches),
-        disabled_tools_state,
-        incompatible_tool_present: i64::from(incompatible_tool_present),
-    })
-}
-
 fn normalize_kiro_codebase_memory_config(path: &Path) -> Result<bool> {
     let metadata = match fs::metadata(path) {
         Ok(metadata) => metadata,
@@ -150,55 +92,46 @@ fn normalize_kiro_codebase_memory_config(path: &Path) -> Result<bool> {
     let Some(servers) = config.get_mut("mcpServers").and_then(Value::as_object_mut) else {
         return Ok(false);
     };
-    let facts = servers
-        .iter()
-        .map(|(name, server)| kiro_mcp_server_facts(name, server))
-        .collect::<Result<Vec<_>>>()?;
-    let actions = plan_mcp_normalization(&facts)
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro MCP normalization failed: {error:?}"))?;
+    anyhow::ensure!(
+        servers.len() <= KIRO_MCP_CONFIG_MAX_SERVERS,
+        "{} exceeds the {KIRO_MCP_CONFIG_MAX_SERVERS} Kiro MCP server limit",
+        path.display()
+    );
     let mut changed = false;
-    for ((name, server), action) in servers.iter_mut().zip(actions) {
+    for (name, server) in servers {
         let Some(server) = server.as_object_mut() else {
             continue;
         };
-        match action {
-            KiroMcpNormalizationAction::Keep => {}
-            KiroMcpNormalizationAction::InitializeDisabledTools => {
-                // Mojo's initialization action means the compatibility tool is the first entry.
-                server.insert(
-                    "disabledTools".to_owned(),
-                    Value::Array(vec![Value::String(
-                        KIRO_CODEBASE_MEMORY_INCOMPATIBLE_TOOL.to_string(),
-                    )]),
-                );
-                changed = true;
-            }
-            KiroMcpNormalizationAction::AppendIncompatibleTool => {
-                let disabled = server
-                    .get_mut("disabledTools")
-                    .and_then(Value::as_array_mut)
-                    .with_context(|| {
-                        format!(
-                            "{}.mcpServers.{name}.disabledTools must be an array",
-                            path.display()
-                        )
-                    })?;
-                disabled.push(Value::String(
-                    KIRO_CODEBASE_MEMORY_INCOMPATIBLE_TOOL.to_string(),
-                ));
-                changed = true;
-            }
-            KiroMcpNormalizationAction::InvalidDisabledTools => {
-                server
-                    .get_mut("disabledTools")
-                    .and_then(Value::as_array_mut)
-                    .with_context(|| {
-                        format!(
-                            "{}.mcpServers.{name}.disabledTools must be an array",
-                            path.display()
-                        )
-                    })?;
-            }
+        let command_matches = server
+            .get("command")
+            .and_then(Value::as_str)
+            .and_then(|command| Path::new(command).file_name())
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                name.eq_ignore_ascii_case("codebase-memory-mcp")
+                    || name.eq_ignore_ascii_case("codebase-memory-mcp.exe")
+            });
+        if !name.eq_ignore_ascii_case("codebase-memory-mcp") && !command_matches {
+            continue;
+        }
+        let disabled = server.entry("disabledTools").or_insert(Value::Null);
+        if disabled.is_null() {
+            *disabled = Value::Array(Vec::new());
+        }
+        let disabled = disabled.as_array_mut().with_context(|| {
+            format!(
+                "{}.mcpServers.{name}.disabledTools must be an array",
+                path.display()
+            )
+        })?;
+        if !disabled
+            .iter()
+            .any(|tool| tool.as_str() == Some(KIRO_CODEBASE_MEMORY_INCOMPATIBLE_TOOL))
+        {
+            disabled.push(Value::String(
+                KIRO_CODEBASE_MEMORY_INCOMPATIBLE_TOOL.to_string(),
+            ));
+            changed = true;
         }
     }
     if changed {
@@ -221,6 +154,7 @@ fn normalize_kiro_codebase_memory_config(path: &Path) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TestTempDir;
 
     #[test]
     fn data_dir_env_supports_current_and_legacy_clients() {
@@ -239,15 +173,8 @@ mod tests {
 
     #[test]
     fn kiro_codebase_memory_config_disables_only_bedrock_incompatible_schema() {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "prodex-kiro-mcp-compat-{}-{stamp}",
-            std::process::id()
-        ));
-        let path = root.join("settings").join("mcp.json");
+        let root = TestTempDir::new("prodex-kiro-mcp-compat");
+        let path = root.path().join("settings").join("mcp.json");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(
             &path,
@@ -280,29 +207,20 @@ mod tests {
             config["mcpServers"]["other"]["unknown"],
             serde_json::json!([1, 2, 3])
         );
-
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn kiro_codebase_memory_config_initializes_null_and_missing_disabled_tools() {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "prodex-kiro-mcp-shapes-{}-{stamp}",
-            std::process::id()
-        ));
-        let path = root.join("settings").join("mcp.json");
+        let root = TestTempDir::new("prodex-kiro-mcp-shapes");
+        let path = root.path().join("settings").join("mcp.json");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(
             &path,
             br#"{
   "mcpServers": {
-    "null-entry": {"command": "/opt/tools/codebase-memory-mcp", "disabledTools": null},
-    "missing-entry": {"command": "/opt/tools/codebase-memory-mcp.exe"},
-    "unrelated": {"command": "/opt/tools/other-mcp", "disabledTools": "preserve"}
+    "CODEBASE-MEMORY-MCP": {"command": "/opt/tools/other-mcp", "disabledTools": null},
+    "missing-entry": {"command": "/opt/tools/Codebase-Memory-MCP.EXE"},
+    "unrelated": {"command": "/opt/tools/codebase-memory-mcp.extra", "disabledTools": "preserve"}
   }
 }"#,
         )
@@ -311,7 +229,7 @@ mod tests {
         assert!(normalize_kiro_codebase_memory_config(&path).unwrap());
         let config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(
-            config["mcpServers"]["null-entry"]["disabledTools"],
+            config["mcpServers"]["CODEBASE-MEMORY-MCP"]["disabledTools"],
             serde_json::json!(["check_index_coverage"])
         );
         assert_eq!(
@@ -322,27 +240,15 @@ mod tests {
             config["mcpServers"]["unrelated"]["disabledTools"],
             serde_json::json!("preserve")
         );
-
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn kiro_codebase_memory_config_rejects_invalid_target_shape() {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "prodex-kiro-mcp-invalid-{}-{stamp}",
-            std::process::id()
-        ));
-        let path = root.join("settings").join("mcp.json");
+        let root = TestTempDir::new("prodex-kiro-mcp-invalid");
+        let path = root.path().join("settings").join("mcp.json");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(
-            &path,
-            br#"{"mcpServers":{"memory":{"command":"/opt/tools/codebase-memory-mcp","disabledTools":false}}}"#,
-        )
-        .unwrap();
+        let initial = br#"{"mcpServers":{"first":{"command":"/opt/tools/codebase-memory-mcp"},"memory":{"command":"/opt/tools/codebase-memory-mcp","disabledTools":false}}}"#;
+        fs::write(&path, initial).unwrap();
 
         let error = normalize_kiro_codebase_memory_config(&path).unwrap_err();
         assert!(
@@ -350,9 +256,28 @@ mod tests {
                 .to_string()
                 .contains("mcp.json.mcpServers.memory.disabledTools must be an array")
         );
-        let config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert_eq!(config["mcpServers"]["memory"]["disabledTools"], false);
+        assert_eq!(fs::read(&path).unwrap(), initial);
+    }
 
-        fs::remove_dir_all(root).unwrap();
+    #[test]
+    fn kiro_codebase_memory_config_preserves_server_limit() {
+        let root = TestTempDir::new("prodex-kiro-mcp-limit");
+        let path = root.path().join("mcp.json");
+        let mut servers = (0..65_536)
+            .map(|index| (index.to_string(), Value::Null))
+            .collect::<serde_json::Map<_, _>>();
+        fs::write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({ "mcpServers": servers })).unwrap(),
+        )
+        .unwrap();
+        assert!(!normalize_kiro_codebase_memory_config(&path).unwrap());
+
+        servers.insert("codebase-memory-mcp".to_owned(), serde_json::json!({}));
+        let over_limit = serde_json::to_vec(&serde_json::json!({ "mcpServers": servers })).unwrap();
+        fs::write(&path, &over_limit).unwrap();
+        let error = normalize_kiro_codebase_memory_config(&path).unwrap_err();
+        assert!(error.to_string().contains("65536 Kiro MCP server limit"));
+        assert_eq!(fs::read(&path).unwrap(), over_limit);
     }
 }

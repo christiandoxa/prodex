@@ -147,8 +147,6 @@ mod json_scan;
 #[cfg(feature = "mojo-rich")]
 pub mod kiro_acp_update_policy;
 #[cfg(feature = "mojo-runtime")]
-pub mod kiro_environment;
-#[cfg(feature = "mojo-runtime")]
 pub mod kiro_import_policy;
 #[cfg(feature = "mojo-runtime")]
 pub mod live_log_record;

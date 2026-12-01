@@ -397,7 +397,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/policy_validation.mojo");
         sources.push("../../mojo/prodex_core/profile_identity.mojo");
         sources.push("../../mojo/prodex_core/kiro_import_policy.mojo");
-        sources.push("../../mojo/prodex_core/kiro_environment.mojo");
         sources.push("../../mojo/prodex_core/profile_ui_policy.mojo");
         sources.push("../../mojo/prodex_core/sub_agent_policy.mojo");
         sources.push("../../mojo/prodex_core/super_provider_config.mojo");
