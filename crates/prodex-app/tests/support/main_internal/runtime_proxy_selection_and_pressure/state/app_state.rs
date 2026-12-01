@@ -308,7 +308,7 @@ fn app_state_housekeeping_prunes_stale_entries_on_save() {
 }
 
 #[test]
-fn app_state_load_compacts_stale_entries_in_memory() {
+fn app_state_load_compacts_in_memory_and_repair_persists_compaction() {
     let temp_dir = TestDir::isolated();
     let paths = AppPaths {
         root: temp_dir.path.join("prodex"),
@@ -337,6 +337,9 @@ fn app_state_load_compacts_stale_entries_in_memory() {
                 "email": "main@example.com"
             }
         },
+        "profile_registrations": {
+            "main": "test-registration"
+        },
         "last_run_selected_at": {
             "main": now,
             "ghost": stale_last_run
@@ -354,11 +357,8 @@ fn app_state_load_compacts_stale_entries_in_memory() {
             }
         }
     });
-    fs::write(
-        &paths.state_file,
-        serde_json::to_string_pretty(&raw).expect("raw json should serialize"),
-    )
-    .expect("raw state should write");
+    let raw_bytes = serde_json::to_vec_pretty(&raw).unwrap();
+    fs::write(&paths.state_file, &raw_bytes).unwrap();
 
     let loaded = AppState::load(&paths).expect("state should load");
     assert_eq!(loaded.active_profile.as_deref(), Some("main"));
@@ -366,6 +366,22 @@ fn app_state_load_compacts_stale_entries_in_memory() {
     assert!(!loaded.last_run_selected_at.contains_key("ghost"));
     assert!(loaded.response_profile_bindings.contains_key("resp-stale"));
     assert!(loaded.session_profile_bindings.is_empty());
+    assert_eq!(fs::read(&paths.state_file).unwrap(), raw_bytes);
+
+    let repaired = crate::app_state::load_registered_app_state_and_repair(&paths).unwrap();
+    assert_eq!(repaired.state, loaded);
+    assert_eq!(repaired.registrations["main"], "test-registration");
+    let repaired_bytes = fs::read(&paths.state_file).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<AppState>(&repaired_bytes).unwrap(),
+        loaded
+    );
+    assert_eq!(
+        fs::read(state_last_good_file_path(&paths)).unwrap(),
+        repaired_bytes
+    );
+    let registry = load_app_state_registry_read_only(&paths).unwrap().unwrap();
+    assert_eq!(registry.registrations, repaired.registrations);
 }
 
 #[test]

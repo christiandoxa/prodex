@@ -163,15 +163,23 @@ pub(crate) fn load_registered_app_state_and_repair(paths: &AppPaths) -> Result<R
         return Ok(RegisteredAppState::default());
     }
     let _lock = acquire_state_file_lock(paths)?;
-    let loaded = load_app_state_with_registry_unlocked(paths)?;
-    let (state, registry) = loaded.value;
+    let loaded = load_app_state_document(paths, load_json_file_with_backup_unlocked)?;
+    let Some(document) = loaded.value else {
+        return Ok(RegisteredAppState::default());
+    };
+    let (state, registrations) = document.into_state_and_registrations();
     let compacted = compact_app_state(state.clone(), Local::now().timestamp());
-    let repair = loaded.recovered_from_backup || compacted != state;
-    let registered = RegisteredAppState::from_state_and_registry(compacted, registry.as_ref());
-    if repair {
-        write_app_state(paths, &registered.state, registry)?;
+    if loaded.recovered_from_backup || compacted != state {
+        let registry = ProfileRegistry {
+            profiles: state.profiles,
+            registrations: registrations.clone(),
+        };
+        write_app_state(paths, &compacted, Some(registry))?;
     }
-    Ok(registered)
+    Ok(RegisteredAppState {
+        state: compacted,
+        registrations,
+    })
 }
 
 impl AppStateIoExt for AppState {
