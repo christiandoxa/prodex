@@ -173,34 +173,24 @@ fn inspection_result_ordering_uses_mojo_key_and_deduplicates() {
 }
 
 #[test]
-fn governance_order_plan_returns_sorted_original_indices() {
-    let findings = [
-        prodex_mojo_core::policy::GovernanceInspectionFindingOrderKey {
-            field_path: "$.input[1]",
-            start_byte: 4,
-            end_byte: 20,
-            kind: FindingKind::ApiKey as u8,
-            detector_id: "detector.b",
-            confidence_basis_points: 9_000,
-        },
-        prodex_mojo_core::policy::GovernanceInspectionFindingOrderKey {
-            field_path: "$.input[0]",
-            start_byte: 4,
-            end_byte: 20,
-            kind: FindingKind::EmailAddress as u8,
-            detector_id: "detector.a",
-            confidence_basis_points: 9_000,
-        },
-    ];
-    let tags = ["zeta", "alpha"];
-    let reason_codes = ["reason.z", "reason.a"];
-    let order =
-        prodex_mojo_core::policy::governance_inspection_order(&findings, &tags, &reason_codes)
-            .unwrap();
-
-    assert_eq!(order.finding_indices, [1, 0]);
-    assert_eq!(order.tag_indices, [1, 0]);
-    assert_eq!(order.reason_code_indices, [1, 0]);
+fn inspection_result_enforces_absolute_bounds_before_deduplication() {
+    let limits = InspectionLimits {
+        max_tags: usize::MAX,
+        ..InspectionLimits::default()
+    };
+    let tags = vec![InspectionTag::new("duplicate").unwrap(); 33];
+    assert_eq!(
+        InspectionResult::new(
+            InspectionCoverage::Full,
+            DataClassification::Public,
+            Vec::new(),
+            tags,
+            Vec::new(),
+            DetectorRevisionId::new("fixture.v1").unwrap(),
+            limits,
+        ),
+        Err(InspectionModelError::LimitExceeded)
+    );
 }
 
 #[test]
@@ -219,7 +209,7 @@ fn classification_and_coverage_only_move_conservatively() {
     );
 }
 #[test]
-fn finding_minimum_classifications_follow_the_mojo_policy() {
+fn finding_minimum_classifications_preserve_the_privacy_floor() {
     let expected = [
         DataClassification::Confidential,
         DataClassification::Confidential,

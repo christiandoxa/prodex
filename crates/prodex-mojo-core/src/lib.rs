@@ -72,7 +72,6 @@ pub fn self_test() -> bool {
     let provider_constraints_ok = provider_constraints::self_test();
     let provider_upstream_ok = provider_upstream::self_test();
     let local_rewrite_transport_ok = runtime_local_rewrite_transport::self_test();
-    let policy_validation_ok = policy::self_test();
     let deepseek_local_rewrite_ok = deepseek_local_rewrite::self_test();
     let context_ok = context::self_test();
     let tuning_defaults_ok = runtime_decisions::tuning_defaults_self_test();
@@ -92,7 +91,6 @@ pub fn self_test() -> bool {
         provider_constraints_ok,
         provider_upstream_ok,
         local_rewrite_transport_ok,
-        policy_validation_ok,
         deepseek_local_rewrite_ok,
         context_ok,
         tuning_defaults_ok,
@@ -147,9 +145,6 @@ pub mod deepseek_attempt_policy;
 pub mod deepseek_local_rewrite;
 #[cfg(feature = "mojo-rich")]
 pub mod deepseek_stream_policy;
-#[cfg(feature = "mojo-runtime")]
-#[cfg(feature = "mojo-runtime")]
-pub mod domain_error_policy;
 #[cfg(feature = "mojo-rich")]
 pub mod gemini_code_assist_policy;
 #[cfg(feature = "mojo-rich")]
@@ -181,8 +176,6 @@ pub mod observability;
 pub mod operational_metrics;
 #[cfg(feature = "mojo-runtime")]
 pub mod optional_tools_policy;
-#[cfg(feature = "mojo-runtime")]
-pub mod policy;
 #[cfg(all(feature = "mojo-runtime", feature = "mojo-rich"))]
 pub mod profile_export;
 #[cfg(feature = "mojo-runtime")]
@@ -260,7 +253,6 @@ pub mod runtime_sse_chunk;
 pub mod runtime_state;
 #[cfg(feature = "mojo-runtime")]
 pub mod runtime_state_quota;
-pub mod secret_policy;
 #[cfg(feature = "mojo-runtime")]
 pub mod session_cli_policy;
 #[cfg(feature = "mojo-runtime")]

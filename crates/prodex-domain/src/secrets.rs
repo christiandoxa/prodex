@@ -36,12 +36,12 @@ impl SecretRef {
     }
 
     pub fn is_well_formed(&self) -> bool {
-        prodex_mojo_core::secret_policy::secret_reference_is_well_formed(
-            &self.provider,
-            &self.name,
-            self.version.as_deref(),
-        )
-        .expect("Mojo secret-reference validator returned invalid output")
+        fn valid_part(value: &str) -> bool {
+            (1..=128).contains(&value.len()) && value.as_bytes().iter().all(u8::is_ascii_graphic)
+        }
+        valid_part(&self.provider)
+            && valid_part(&self.name)
+            && self.version.as_deref().is_none_or(valid_part)
     }
 }
 
@@ -218,22 +218,13 @@ impl SecretRotationPolicy {
     }
 
     pub fn validate(&self) -> Result<(), SecretRotationPolicyError> {
-        match prodex_mojo_core::secret_policy::secret_rotation_policy_decision(
-            self.max_age_seconds,
-            self.overlap_seconds,
-        )
-        .expect("Mojo secret rotation policy returned invalid output")
-        {
-            prodex_mojo_core::secret_policy::SecretRotationPolicyDecision::Valid => Ok(()),
-            prodex_mojo_core::secret_policy::SecretRotationPolicyDecision::ZeroMaxAge => {
-                Err(SecretRotationPolicyError::ZeroMaxAge)
-            }
-            prodex_mojo_core::secret_policy::SecretRotationPolicyDecision::
-                OverlapNotShorterThanMaxAge =>
-            {
-                Err(SecretRotationPolicyError::OverlapNotShorterThanMaxAge)
-            }
+        if self.max_age_seconds == 0 {
+            return Err(SecretRotationPolicyError::ZeroMaxAge);
         }
+        if self.overlap_seconds >= self.max_age_seconds {
+            return Err(SecretRotationPolicyError::OverlapNotShorterThanMaxAge);
+        }
+        Ok(())
     }
 }
 
@@ -262,31 +253,18 @@ pub struct SecretErrorResponsePlan {
     pub message: &'static str,
 }
 
-fn apply_compiled_secret_error_plan(
-    plan: prodex_mojo_core::domain_error_policy::DomainErrorPlan,
-) -> SecretErrorResponsePlan {
-    use prodex_mojo_core::domain_error_policy::DomainErrorStatus;
-    let status = match plan.status {
-        DomainErrorStatus::InvalidRequest => SecretErrorStatus::InvalidRequest,
-        DomainErrorStatus::Forbidden => SecretErrorStatus::Forbidden,
-        DomainErrorStatus::NotFound => SecretErrorStatus::NotFound,
-        DomainErrorStatus::ServiceUnavailable => SecretErrorStatus::ServiceUnavailable,
-        DomainErrorStatus::Conflict => SecretErrorStatus::Conflict,
-    };
-    SecretErrorResponsePlan {
-        status,
-        code: plan.code,
-        message: plan.message,
-    }
-}
-
 pub fn plan_secret_rotation_policy_error_response(
     error: &SecretRotationPolicyError,
 ) -> SecretErrorResponsePlan {
-    apply_compiled_secret_error_plan(
-        prodex_mojo_core::domain_error_policy::secret_rotation_error_plan(*error as i64)
-            .expect("compiled Mojo secret-rotation error plan returned invalid output"),
-    )
+    let code = match error {
+        SecretRotationPolicyError::ZeroMaxAge => "secret_rotation_max_age_invalid",
+        SecretRotationPolicyError::OverlapNotShorterThanMaxAge => "secret_rotation_overlap_invalid",
+    };
+    SecretErrorResponsePlan {
+        status: SecretErrorStatus::InvalidRequest,
+        code,
+        message: "secret rotation policy is invalid",
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -344,10 +322,28 @@ pub enum SecretResolutionError {
 pub fn plan_secret_resolution_error_response(
     error: &SecretResolutionError,
 ) -> SecretErrorResponsePlan {
-    apply_compiled_secret_error_plan(
-        prodex_mojo_core::domain_error_policy::secret_resolution_error_plan(*error as i64)
-            .expect("compiled Mojo secret-resolution error plan returned invalid output"),
-    )
+    match error {
+        SecretResolutionError::NotFound => SecretErrorResponsePlan {
+            status: SecretErrorStatus::NotFound,
+            code: "secret_not_found",
+            message: "secret could not be resolved",
+        },
+        SecretResolutionError::PermissionDenied => SecretErrorResponsePlan {
+            status: SecretErrorStatus::Forbidden,
+            code: "secret_permission_denied",
+            message: "secret could not be resolved",
+        },
+        SecretResolutionError::ProviderUnavailable => SecretErrorResponsePlan {
+            status: SecretErrorStatus::ServiceUnavailable,
+            code: "secret_provider_unavailable",
+            message: "secret provider is unavailable",
+        },
+        SecretResolutionError::StaleVersion => SecretErrorResponsePlan {
+            status: SecretErrorStatus::Conflict,
+            code: "secret_version_stale",
+            message: "secret version is stale",
+        },
+    }
 }
 
 pub trait SecretProvider {

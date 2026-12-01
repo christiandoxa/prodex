@@ -761,7 +761,6 @@ dependencies = [
 name = "prodex-domain"
 version = "0.172.2"
 dependencies = [
- "prodex-mojo-core",
  "serde",
  "uuid",
  "zeroize",

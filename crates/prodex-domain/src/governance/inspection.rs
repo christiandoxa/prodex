@@ -26,8 +26,12 @@ impl DataClassification {
     }
 
     pub fn as_str(self) -> &'static str {
-        prodex_mojo_core::policy::governance_classification_label(self as u8)
-            .expect("Mojo governance classification label returned invalid output")
+        match self {
+            Self::Public => "public",
+            Self::Internal => "internal",
+            Self::Confidential => "confidential",
+            Self::Restricted => "restricted",
+        }
     }
 }
 
@@ -42,19 +46,19 @@ pub enum InspectionCoverage {
 
 impl InspectionCoverage {
     pub fn combine(self, other: Self) -> Self {
-        match prodex_mojo_core::policy::governance_coverage_combine(self as u8, other as u8)
-            .expect("Mojo governance coverage combine returned invalid output")
-        {
-            0 => Self::Full,
-            1 => Self::Partial,
-            2 => Self::Unsupported,
-            _ => unreachable!("validated Mojo governance coverage tag"),
+        match (self, other) {
+            (Self::Full, Self::Full) => Self::Full,
+            (Self::Unsupported, Self::Unsupported) => Self::Unsupported,
+            _ => Self::Partial,
         }
     }
 
     pub fn as_str(self) -> &'static str {
-        prodex_mojo_core::policy::governance_coverage_label(self as u8)
-            .expect("Mojo governance coverage label returned invalid output")
+        match self {
+            Self::Full => "full",
+            Self::Partial => "partial",
+            Self::Unsupported => "unsupported",
+        }
     }
 }
 
@@ -93,23 +97,21 @@ impl FindingKind {
     ];
 
     pub fn minimum_classification(self) -> DataClassification {
-        let classification =
-            prodex_mojo_core::policy::governance_finding_minimum_classification(self as u8)
-                .expect("Mojo governance finding classification returned invalid output");
-        data_classification_from_tag(classification)
-            .expect("Mojo governance finding classification returned an unknown tag")
+        match self {
+            Self::EmailAddress
+            | Self::PhoneNumber
+            | Self::PersonName
+            | Self::PhysicalAddress
+            | Self::TenantSensitive => DataClassification::Confidential,
+            Self::GovernmentId
+            | Self::FinancialAccount
+            | Self::PaymentCard
+            | Self::AccessToken
+            | Self::ApiKey
+            | Self::PrivateKey
+            | Self::Password => DataClassification::Restricted,
+        }
     }
-}
-
-fn data_classification_from_tag(value: u8) -> Option<DataClassification> {
-    [
-        DataClassification::Public,
-        DataClassification::Internal,
-        DataClassification::Confidential,
-        DataClassification::Restricted,
-    ]
-    .get(usize::from(value))
-    .copied()
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -136,13 +138,8 @@ impl ContentLocation {
         end_byte: usize,
     ) -> Result<Self, InspectionModelError> {
         let field_path = field_path.into();
-        if !prodex_mojo_core::policy::governance_content_location_path_valid(&field_path)
-            .expect("Mojo governance content-location validation returned invalid output")
-        {
-            return Err(InspectionModelError::InvalidLocation);
-        }
-        if !prodex_mojo_core::policy::governance_content_location_range_valid(start_byte, end_byte)
-            .expect("Mojo governance content-location range policy returned invalid output")
+        if !valid_inspection_text(&field_path, MAX_CONTENT_LOCATION_PATH_BYTES, b"$._-*[]")
+            || end_byte < start_byte
         {
             return Err(InspectionModelError::InvalidLocation);
         }
@@ -174,7 +171,7 @@ macro_rules! inspection_token {
         impl $name {
             pub fn new(value: impl Into<String>) -> Result<Self, InspectionModelError> {
                 let value = value.into();
-                if !inspection_token_is_valid(&value) {
+                if !valid_inspection_text(&value, MAX_INSPECTION_TOKEN_BYTES, b"._-:/") {
                     return Err(InspectionModelError::InvalidToken);
                 }
                 Ok(Self(value))
@@ -200,9 +197,11 @@ inspection_token!(DetectorRevisionId);
 inspection_token!(InspectionTag);
 inspection_token!(InspectionReasonCode);
 
-fn inspection_token_is_valid(value: &str) -> bool {
-    prodex_mojo_core::policy::governance_inspection_token_valid(value)
-        .expect("Mojo governance inspection-token validation returned invalid output")
+fn valid_inspection_text(value: &str, max_len: usize, punctuation: &[u8]) -> bool {
+    (1..=max_len).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || punctuation.contains(&byte))
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -231,9 +230,7 @@ impl InspectionFinding {
         confidence_basis_points: u16,
         detector_id: DetectorId,
     ) -> Result<Self, InspectionModelError> {
-        if !prodex_mojo_core::policy::governance_finding_confidence_valid(confidence_basis_points)
-            .expect("Mojo governance confidence limit returned invalid output")
-        {
+        if confidence_basis_points > 10_000 {
             return Err(InspectionModelError::InvalidConfidence);
         }
         Ok(Self {
@@ -276,13 +273,10 @@ impl InspectionLimits {
         max_tags: usize,
         max_reason_codes: usize,
     ) -> Result<Self, InspectionModelError> {
-        if !prodex_mojo_core::policy::governance_inspection_limits_valid(
-            max_detectors,
-            max_findings,
-            max_tags,
-            max_reason_codes,
-        )
-        .expect("Mojo governance inspection-limits validation returned invalid output")
+        if !(1..=MAX_INSPECTION_DETECTORS).contains(&max_detectors)
+            || !(1..=MAX_INSPECTION_FINDINGS).contains(&max_findings)
+            || !(1..=MAX_INSPECTION_TAGS).contains(&max_tags)
+            || !(1..=MAX_INSPECTION_REASON_CODES).contains(&max_reason_codes)
         {
             return Err(InspectionModelError::InvalidLimits);
         }
@@ -333,66 +327,39 @@ impl InspectionResult {
     pub fn new(
         coverage: InspectionCoverage,
         classification: DataClassification,
-        findings: Vec<InspectionFinding>,
-        tags: Vec<InspectionTag>,
-        reason_codes: Vec<InspectionReasonCode>,
+        mut findings: Vec<InspectionFinding>,
+        mut tags: Vec<InspectionTag>,
+        mut reason_codes: Vec<InspectionReasonCode>,
         detector_revision: DetectorRevisionId,
         limits: InspectionLimits,
     ) -> Result<Self, InspectionModelError> {
-        if !prodex_mojo_core::policy::governance_inspection_result_counts_valid(
-            findings.len(),
-            tags.len(),
-            reason_codes.len(),
-            limits.max_findings,
-            limits.max_tags,
-            limits.max_reason_codes,
-        )
-        .expect("Mojo governance inspection result limits returned invalid output")
+        if findings.len() > limits.max_findings.min(MAX_INSPECTION_FINDINGS)
+            || tags.len() > limits.max_tags.min(MAX_INSPECTION_TAGS)
+            || reason_codes.len() > limits.max_reason_codes.min(MAX_INSPECTION_REASON_CODES)
         {
             return Err(InspectionModelError::LimitExceeded);
         }
-        let finding_kinds = findings
+        if findings
             .iter()
-            .map(|finding| finding.kind as u8)
-            .collect::<Vec<_>>();
-        let classification_too_low =
-            prodex_mojo_core::policy::governance_findings_exceed_classification(
-                &finding_kinds,
-                classification as u8,
-            )
-            .expect("Mojo governance finding classification returned invalid output");
-        if classification_too_low {
+            .any(|finding| classification < finding.kind.minimum_classification())
+        {
             return Err(InspectionModelError::ClassificationTooLow);
         }
 
-        let finding_keys = findings
-            .iter()
-            .map(|finding| {
-                let location = &finding.location;
-                prodex_mojo_core::policy::GovernanceInspectionFindingOrderKey {
-                    field_path: &location.field_path,
-                    start_byte: location.start_byte,
-                    end_byte: location.end_byte,
-                    kind: finding.kind as u8,
-                    detector_id: finding.detector_id.as_str(),
-                    confidence_basis_points: finding.confidence_basis_points,
-                }
-            })
-            .collect::<Vec<_>>();
-        let tag_values = tags.iter().map(InspectionTag::as_str).collect::<Vec<_>>();
-        let reason_code_values = reason_codes
-            .iter()
-            .map(InspectionReasonCode::as_str)
-            .collect::<Vec<_>>();
-        let order = prodex_mojo_core::policy::governance_inspection_order(
-            &finding_keys,
-            &tag_values,
-            &reason_code_values,
-        )
-        .expect("Mojo governance inspection ordering returned invalid output");
-        let findings = apply_mojo_order(findings, &order.finding_indices);
-        let tags = apply_mojo_order(tags, &order.tag_indices);
-        let reason_codes = apply_mojo_order(reason_codes, &order.reason_code_indices);
+        findings.sort_unstable_by(|left, right| {
+            left.location
+                .cmp(&right.location)
+                .then_with(|| left.kind.cmp(&right.kind))
+                .then_with(|| left.detector_id.cmp(&right.detector_id))
+                .then_with(|| {
+                    left.confidence_basis_points
+                        .cmp(&right.confidence_basis_points)
+                })
+        });
+        tags.sort_unstable();
+        tags.dedup();
+        reason_codes.sort_unstable();
+        reason_codes.dedup();
 
         Ok(Self {
             coverage,
@@ -427,18 +394,6 @@ impl InspectionResult {
     pub fn detector_revision(&self) -> &DetectorRevisionId {
         &self.detector_revision
     }
-}
-
-fn apply_mojo_order<T>(values: Vec<T>, order: &[usize]) -> Vec<T> {
-    let mut values = values.into_iter().map(Some).collect::<Vec<_>>();
-    order
-        .iter()
-        .map(|index| {
-            values[*index]
-                .take()
-                .expect("Mojo governance order indices are unique and in range")
-        })
-        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

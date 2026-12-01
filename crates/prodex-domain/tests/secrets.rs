@@ -56,47 +56,27 @@ fn secret_ref_well_formed_rejects_non_printable_or_overlong_parts() {
 }
 
 #[test]
-fn secret_ref_validation_reaches_real_mojo_abi() {
-    assert!(
-        prodex_mojo_core::secret_policy::secret_reference_is_well_formed(
-            "vault",
-            "providers/openai",
-            Some("v1"),
-        )
-        .expect("Mojo secret-reference ABI should accept valid reference metadata")
-    );
-    assert!(
-        !prodex_mojo_core::secret_policy::secret_reference_is_well_formed(
-            "vault",
-            "providers/openai key",
-            None,
-        )
-        .expect("Mojo secret-reference ABI should reject whitespace in reference metadata")
-    );
+fn secret_ref_validates_optional_version_metadata() {
+    assert!(SecretRef::new("vault", "providers/openai", Some("v1")).is_well_formed());
+    assert!(!SecretRef::new("vault", "providers/openai", Some("")).is_well_formed());
 }
 
 #[test]
-fn secret_rotation_policy_decision_reaches_real_mojo_abi() {
-    use prodex_mojo_core::secret_policy::{
-        SecretRotationPolicyDecision as Decision, secret_rotation_policy_decision,
-    };
-
-    assert_eq!(
-        secret_rotation_policy_decision(600, 60),
-        Ok(Decision::Valid)
-    );
-    assert_eq!(
-        secret_rotation_policy_decision(0, u64::MAX),
-        Ok(Decision::ZeroMaxAge)
-    );
-    assert_eq!(
-        secret_rotation_policy_decision(10, 10),
-        Ok(Decision::OverlapNotShorterThanMaxAge)
-    );
-    assert_eq!(
-        secret_rotation_policy_decision(u64::MAX, u64::MAX - 1),
-        Ok(Decision::Valid)
-    );
+fn secret_rotation_policy_handles_unsigned_limits_and_error_precedence() {
+    use SecretRotationPolicyError::{OverlapNotShorterThanMaxAge, ZeroMaxAge};
+    for (max_age_seconds, overlap_seconds, expected) in [
+        (600, 60, Ok(())),
+        (0, u64::MAX, Err(ZeroMaxAge)),
+        (10, 10, Err(OverlapNotShorterThanMaxAge)),
+        (u64::MAX, u64::MAX - 1, Ok(())),
+    ] {
+        let policy = SecretRotationPolicy {
+            max_age_seconds,
+            overlap_seconds,
+            requires_audit_event: true,
+        };
+        assert_eq!(policy.validate(), expected);
+    }
 }
 
 #[test]

@@ -3,8 +3,8 @@
 use anyhow::{Context, Result};
 use prodex_domain::{
     ContentLocation, DataClassification, DetectorId, DetectorRevisionId, FindingKind,
-    InspectionCoverage, InspectionFinding, InspectionLimits, InspectionReasonCode,
-    InspectionResult, InspectionTag,
+    InspectionCoverage, InspectionFinding, InspectionLimits, InspectionModelError,
+    InspectionReasonCode, InspectionResult, InspectionTag,
 };
 
 use super::json_body::PresidioJsonString;
@@ -116,76 +116,51 @@ pub(super) fn runtime_presidio_inspection_plan(
             anyhow::bail!("too many masked finding kinds");
         }
     }
-    let finding_kinds = sources
+    let mut finding_count = 0_usize;
+    let mut tag_count = 0_usize;
+    let mut reason_count = 0_usize;
+    for source in &sources {
+        finding_count = finding_count.saturating_add(source.findings.len());
+        tag_count = tag_count.saturating_add(source.tags.len());
+        reason_count = reason_count.saturating_add(source.reason_codes.len());
+    }
+    if finding_count > limits.max_findings
+        || tag_count > limits.max_tags
+        || reason_count > limits.max_reason_codes
+    {
+        return Err(InspectionModelError::LimitExceeded)
+            .context("failed to build inspection result");
+    }
+
+    let coverage = sources
         .iter()
-        .map(|source| {
-            source
-                .findings
-                .iter()
-                .map(|finding| finding.kind() as u8)
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>();
-    let masked_kinds = sources
-        .iter()
-        .map(|source| {
-            source
-                .masked_findings
-                .iter()
-                .map(|kind| *kind as u8)
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>();
-    let facts = sources
-        .iter()
-        .enumerate()
-        .map(
-            |(index, source)| prodex_mojo_core::policy::GovernanceInspectionSource {
-                coverage: source.coverage as u8,
-                finding_kinds: &finding_kinds[index],
-                masked_kinds: &masked_kinds[index],
-                tag_count: source.tags.len(),
-                reason_count: source.reason_codes.len(),
-            },
-        )
-        .collect::<Vec<_>>();
-    let aggregate = prodex_mojo_core::policy::governance_inspection_aggregate(
-        &facts,
-        default_classification as u8,
-    )
-    .map_err(|error| match error {
-        prodex_mojo_core::policy::GovernanceInspectionAggregationError::LimitExceeded => {
-            anyhow::Error::new(prodex_domain::InspectionModelError::LimitExceeded)
-                .context("failed to build inspection result")
-        }
-        prodex_mojo_core::policy::GovernanceInspectionAggregationError::Abi(error) => {
-            anyhow::anyhow!("compiled Mojo inspection aggregation failed: {error:?}")
-        }
-    })?;
-    let coverage = [
-        InspectionCoverage::Full,
-        InspectionCoverage::Partial,
-        InspectionCoverage::Unsupported,
-    ][usize::from(aggregate.coverage)];
-    let classification = [
-        DataClassification::Public,
-        DataClassification::Internal,
-        DataClassification::Confidential,
-        DataClassification::Restricted,
-    ][usize::from(aggregate.classification)];
-    let masked_findings = aggregate
-        .masked_kinds
-        .into_iter()
-        .map(|kind| FindingKind::ALL[usize::from(kind)])
-        .collect();
-    let mut findings = Vec::new();
-    let mut tags = Vec::new();
-    let mut reason_codes = Vec::new();
+        .map(|source| source.coverage)
+        .reduce(InspectionCoverage::combine)
+        .unwrap_or(InspectionCoverage::Unsupported);
+    let mut classification = default_classification;
+    let mut masked = [false; FindingKind::ALL.len()];
+    let mut findings = Vec::with_capacity(finding_count);
+    let mut tags = Vec::with_capacity(tag_count);
+    let mut reason_codes = Vec::with_capacity(reason_count);
     for source in sources {
+        let mut available = [false; FindingKind::ALL.len()];
+        for finding in &source.findings {
+            let kind = finding.kind();
+            classification = classification.raised_to(kind.minimum_classification());
+            available[kind as usize] = true;
+        }
+        for kind in source.masked_findings {
+            masked[kind as usize] |= available[kind as usize];
+        }
         findings.extend(source.findings);
         tags.extend(source.tags);
         reason_codes.extend(source.reason_codes);
     }
+    let masked_findings = FindingKind::ALL
+        .into_iter()
+        .filter(|kind| masked[*kind as usize])
+        .collect();
+
     let result = InspectionResult::new(
         coverage,
         classification,
