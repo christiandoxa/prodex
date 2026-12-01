@@ -420,7 +420,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/profile_export_policy.mojo");
         sources.push("../../mojo/prodex_core/profile_export_diagnostics.mojo");
         sources.push("../../mojo/prodex_core/profile_login_policy.mojo");
-        sources.push("../../mojo/prodex_core/runtime_state_background.mojo");
         sources.push("../../mojo/prodex_core/runtime_thread_index.mojo");
         sources.push("../../mojo/prodex_core/runtime_repo_map.mojo");
         sources.push("../../mojo/prodex_core/runtime_lineage.mojo");
@@ -460,7 +459,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/context_command_output.mojo");
         sources.push("../../mojo/prodex_core/context_command_output_search.mojo");
         sources.push("../../mojo/prodex_core/runtime_health.mojo");
-        sources.push("../../mojo/prodex_core/runtime_profile_route_circuit.mojo");
         sources.push("../../mojo/prodex_core/continuation_status.mojo");
         sources.push("../../mojo/prodex_core/compatibility_surface.mojo");
         sources.push("../../mojo/prodex_core/response_forwarding.mojo");

@@ -326,7 +326,7 @@ fn runtime_route_circuit_probe_uses_mojo_half_open_policy() {
 }
 
 #[test]
-fn runtime_route_circuit_reservation_uses_mojo_action_plan() {
+fn runtime_route_circuit_reservation_preserves_half_open_probe_policy() {
     let temp_dir = TestDir::isolated();
     let shared = RuntimeProxyFixtureBuilder::new().build_shared(&temp_dir);
     let route_kind = RuntimeRouteKind::Responses;

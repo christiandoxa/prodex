@@ -6,43 +6,24 @@ use prodex_mojo_core::runtime::{
 };
 
 #[test]
-fn required_mojo_route_circuit_action_matrix_is_authoritative() {
-    const { assert!(prodex_mojo_core::MOJO_REQUIRED) };
+fn route_circuit_admission_preserves_action_precedence() {
+    use RuntimeProfileRouteCircuitAction::*;
 
-    for (input, expected) in [
-        (
-            RuntimeProfileRouteCircuitActionInput {
-                circuit_present: false,
-                circuit_open: false,
-                health_score_zero: false,
-            },
-            RuntimeProfileRouteCircuitAction::AllowNoCircuit,
-        ),
-        (
-            RuntimeProfileRouteCircuitActionInput {
-                circuit_present: true,
-                circuit_open: true,
-                health_score_zero: true,
-            },
-            RuntimeProfileRouteCircuitAction::RejectOpen,
-        ),
-        (
-            RuntimeProfileRouteCircuitActionInput {
-                circuit_present: true,
-                circuit_open: false,
-                health_score_zero: true,
-            },
-            RuntimeProfileRouteCircuitAction::ClearAndAllow,
-        ),
-        (
-            RuntimeProfileRouteCircuitActionInput {
-                circuit_present: true,
-                circuit_open: false,
-                health_score_zero: false,
-            },
-            RuntimeProfileRouteCircuitAction::ReserveAndAllow,
-        ),
+    for (circuit_present, circuit_open, health_score_zero, expected) in [
+        (false, false, false, AllowNoCircuit),
+        (false, false, true, AllowNoCircuit),
+        (false, true, false, AllowNoCircuit),
+        (false, true, true, AllowNoCircuit),
+        (true, true, false, RejectOpen),
+        (true, true, true, RejectOpen),
+        (true, false, true, ClearAndAllow),
+        (true, false, false, ReserveAndAllow),
     ] {
+        let input = RuntimeProfileRouteCircuitActionInput {
+            circuit_present,
+            circuit_open,
+            health_score_zero,
+        };
         assert_eq!(runtime_profile_route_circuit_action(input), Ok(expected));
     }
 }

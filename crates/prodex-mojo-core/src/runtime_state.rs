@@ -3,8 +3,10 @@ use crate::MojoError;
 mod route;
 pub use route::*;
 
-const RUNTIME_PROXY_ADMISSION_ABI_VERSION: i64 = 1;
-const RUNTIME_PROXY_ADMISSION_AFFINITY_ABI_VERSION: i64 = 1;
+const ROUTE_RESPONSES: u8 = 0;
+const ROUTE_COMPACT: u8 = 1;
+const ROUTE_WEBSOCKET: u8 = 2;
+const ROUTE_STANDARD: u8 = 3;
 const RUNTIME_STATE_DUE_JOBS_MAX: usize = 65_536;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,32 +87,6 @@ pub struct RuntimeProxyAdmissionAffinity {
 pub struct RuntimeDueJobsPlan {
     pub due_indices: Vec<usize>,
     pub wait_nanos: Option<u64>,
-}
-
-unsafe extern "C" {
-    fn prodex_runtime_proxy_admission_policy_v1(
-        abi_version: i64,
-        route_kind: i64,
-        local_overload_pressure: i64,
-        background_queue_pressure: i64,
-        session_profile_present: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_runtime_proxy_admission_affinity_v1(
-        abi_version: i64,
-        route_kind: i64,
-        previous_response_binding: i64,
-        turn_state_binding: i64,
-        output_address: u64,
-    ) -> i64;
-}
-
-fn bool_output(value: u64) -> Result<bool, MojoError> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 fn checked_inflight_count(value: u64) -> Result<usize, MojoError> {
@@ -315,28 +291,19 @@ pub fn runtime_proxy_admission_policy(
     background_queue_pressure: bool,
     session_profile_present: bool,
 ) -> Result<RuntimeProxyAdmissionPolicy, MojoError> {
-    let mut output = [0_u64; 4];
-    let status = unsafe {
-        prodex_runtime_proxy_admission_policy_v1(
-            RUNTIME_PROXY_ADMISSION_ABI_VERSION,
-            i64::from(route_kind),
-            i64::from(local_overload_pressure),
-            i64::from(background_queue_pressure),
-            i64::from(session_profile_present),
-            output.as_mut_ptr() as usize as u64,
-        )
-    };
-    match status {
-        0 => Ok(RuntimeProxyAdmissionPolicy {
-            background_queue_pressure_affects_route: bool_output(output[0])?,
-            pressure_mode: bool_output(output[1])?,
-            lane_limit_marks_global_overload: bool_output(output[2])?,
-            shed_fresh_compact_request: bool_output(output[3])?,
-        }),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
+    if route_kind > ROUTE_STANDARD {
+        return Err(MojoError::InvalidInput);
     }
+    let background_queue_pressure_affects_route =
+        matches!(route_kind, ROUTE_COMPACT | ROUTE_STANDARD);
+    let pressure_mode = local_overload_pressure
+        || (background_queue_pressure_affects_route && background_queue_pressure);
+    Ok(RuntimeProxyAdmissionPolicy {
+        background_queue_pressure_affects_route,
+        pressure_mode,
+        lane_limit_marks_global_overload: route_kind == ROUTE_RESPONSES,
+        shed_fresh_compact_request: pressure_mode && !session_profile_present,
+    })
 }
 
 pub fn runtime_proxy_admission_affinity(
@@ -344,24 +311,13 @@ pub fn runtime_proxy_admission_affinity(
     previous_response_binding: bool,
     turn_state_binding: bool,
 ) -> Result<RuntimeProxyAdmissionAffinity, MojoError> {
-    let mut output = [0_u64; 1];
-    let status = unsafe {
-        prodex_runtime_proxy_admission_affinity_v1(
-            RUNTIME_PROXY_ADMISSION_AFFINITY_ABI_VERSION,
-            i64::from(route_kind),
-            i64::from(previous_response_binding),
-            i64::from(turn_state_binding),
-            output.as_mut_ptr() as usize as u64,
-        )
-    };
-    match status {
-        0 => Ok(RuntimeProxyAdmissionAffinity {
-            owned: bool_output(output[0])?,
-        }),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
+    if route_kind > ROUTE_STANDARD {
+        return Err(MojoError::InvalidInput);
     }
+    Ok(RuntimeProxyAdmissionAffinity {
+        owned: matches!(route_kind, ROUTE_RESPONSES | ROUTE_WEBSOCKET)
+            && (previous_response_binding || turn_state_binding),
+    })
 }
 
 /// Plan which scheduled jobs are ready, or the shortest wait for future jobs.
@@ -524,6 +480,34 @@ mod tests {
             !runtime_proxy_admission_policy(0, false, true, false)
                 .unwrap()
                 .pressure_mode
+        );
+    }
+
+    #[test]
+    fn admission_distinguishes_session_ownership_from_fresh_lane_pressure() {
+        assert_eq!(
+            runtime_proxy_admission_policy(ROUTE_COMPACT, false, true, true),
+            Ok(RuntimeProxyAdmissionPolicy {
+                background_queue_pressure_affects_route: true,
+                pressure_mode: true,
+                lane_limit_marks_global_overload: false,
+                shed_fresh_compact_request: false,
+            }),
+        );
+        for (route, owned) in [
+            (ROUTE_RESPONSES, true),
+            (ROUTE_COMPACT, false),
+            (ROUTE_WEBSOCKET, true),
+            (ROUTE_STANDARD, false),
+        ] {
+            assert_eq!(
+                runtime_proxy_admission_affinity(route, false, true),
+                Ok(RuntimeProxyAdmissionAffinity { owned }),
+            );
+        }
+        assert_eq!(
+            runtime_proxy_admission_policy(u8::MAX, false, false, false),
+            Err(MojoError::InvalidInput),
         );
     }
 
