@@ -210,7 +210,7 @@ test("trusted main archive cache preserves strict Mojo compile and ABI verificat
   assert.match(linux, /Validate cached or fresh Linux archive/);
   assert.match(platform, /Validate cached or fresh platform archive/);
   assert.match(linux, /prodex_runtime_candidate_plan_batch_v2/);
-  assert.match(platform, /prodex_runtime_quota_route_score_resolution_batch/);
+  assert.match(platform, /prodex_context_prepare_signal_rows_v1/);
   assert.match(linux, /KGEN_CompilerRT_/);
   assert.match(platform, /KGEN_CompilerRT_/);
   assert.match(platform, /MSVC Mojo archive contains duplicate weak static-string aliases/);
