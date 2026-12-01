@@ -1,9 +1,7 @@
-//! Checked caller-owned quota capacity ABI adapter.
-
 use super::{
-    QUOTA_CAPACITY_BATCH_MAX_COUNT, QUOTA_CAPACITY_FIELD_COUNT, QUOTA_CAPACITY_LANE_MAIN,
-    QUOTA_CAPACITY_LANE_MODEL_SPECIFIC, QUOTA_CAPACITY_LANE_UNKNOWN_ADDITIONAL, QuotaCapacityInput,
-    QuotaCapacityOutput, prodex_quota_capacity_batch_v2,
+    QUOTA_CAPACITY_BATCH_MAX_COUNT, QUOTA_CAPACITY_LANE_MAIN, QUOTA_CAPACITY_LANE_MODEL_SPECIFIC,
+    QUOTA_CAPACITY_LANE_UNKNOWN_ADDITIONAL, QuotaAdmissionValue, QuotaCapacityInput,
+    QuotaCapacityOutput, remaining_percent, window_status,
 };
 
 pub fn quota_capacity_batch(
@@ -21,147 +19,107 @@ pub fn quota_capacity_batch(
         return Err(crate::MojoError::InvalidInput);
     }
 
-    let mut fields = Vec::with_capacity(inputs.len() * QUOTA_CAPACITY_FIELD_COUNT);
-    for input in inputs {
-        fields.extend([
-            input.lane,
-            allowed_tag(input.pair_allowed),
-            allowed_tag(input.outer_allowed),
-            limit_reached_tag(input.pair_limit_reached),
-            limit_reached_tag(input.outer_limit_reached),
-            input.rate_limit_reached_type as i64,
-            input.camel_rate_limit_reached_type as i64,
-            input.spend_control_reached as i64,
-            input.camel_spend_control_reached as i64,
-            input.ordinary_usage_allowed as i64,
-            input.five_hour_used_percent,
-            i64::from(input.five_hour_has_value),
-            input.five_hour_reset_at,
-            input.weekly_used_percent,
-            i64::from(input.weekly_has_value),
-            input.weekly_reset_at,
-            input.primary_used_percent,
-            i64::from(input.primary_has_value),
-            input.secondary_used_percent,
-            i64::from(input.secondary_has_value),
-            input.scale_bps,
-            input.now,
-        ]);
-    }
+    let main_route = matches!(route_kind, 0 | 2);
+    Ok(inputs
+        .iter()
+        .map(|input| capacity(input, main_route))
+        .collect())
+}
 
-    let mut lane = vec![0_i64; inputs.len()];
-    let mut five_hour_remaining = vec![0_i64; inputs.len()];
-    let mut weekly_remaining = vec![0_i64; inputs.len()];
-    let mut five_hour_status = vec![0_i64; inputs.len()];
-    let mut weekly_status = vec![0_i64; inputs.len()];
-    let mut pressure_band = vec![0_i64; inputs.len()];
-    let mut admission_allowed = vec![0_i64; inputs.len()];
-    let mut pair_ready = vec![0_i64; inputs.len()];
-    let mut any_window_exhausted = vec![0_i64; inputs.len()];
-    let mut usable = vec![0_i64; inputs.len()];
-    let mut routing_eligible = vec![0_i64; inputs.len()];
-    let mut reserve_floor = vec![0_i64; inputs.len()];
-    let mut five_hour_pressure = vec![0_i64; inputs.len()];
-    let mut weekly_pressure = vec![0_i64; inputs.len()];
-    let mut total_pressure = vec![0_i64; inputs.len()];
-    let status = unsafe {
-        prodex_quota_capacity_batch_v2(
-            fields.as_ptr() as u64,
-            lane.as_mut_ptr() as u64,
-            five_hour_remaining.as_mut_ptr() as u64,
-            weekly_remaining.as_mut_ptr() as u64,
-            five_hour_status.as_mut_ptr() as u64,
-            weekly_status.as_mut_ptr() as u64,
-            pressure_band.as_mut_ptr() as u64,
-            admission_allowed.as_mut_ptr() as u64,
-            pair_ready.as_mut_ptr() as u64,
-            any_window_exhausted.as_mut_ptr() as u64,
-            usable.as_mut_ptr() as u64,
-            routing_eligible.as_mut_ptr() as u64,
-            reserve_floor.as_mut_ptr() as u64,
-            five_hour_pressure.as_mut_ptr() as u64,
-            weekly_pressure.as_mut_ptr() as u64,
-            total_pressure.as_mut_ptr() as u64,
-            route_kind,
-            i64::try_from(inputs.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-        )
+fn capacity(input: &QuotaCapacityInput, main_route: bool) -> QuotaCapacityOutput {
+    let five_hour = input
+        .five_hour_has_value
+        .then(|| remaining_percent(Some(input.five_hour_used_percent)));
+    let weekly = input
+        .weekly_has_value
+        .then(|| remaining_percent(Some(input.weekly_used_percent)));
+    let five_hour_remaining = five_hour.unwrap_or_default();
+    let weekly_remaining = weekly.unwrap_or_default();
+    let five_hour_pressure = window_pressure(five_hour, input.five_hour_reset_at, input.now);
+    let weekly_pressure = window_pressure(weekly, input.weekly_reset_at, input.now);
+    let pressure_band = match (five_hour, weekly, main_route) {
+        (None, None, _) => 4,
+        (five_hour, weekly, true) => window_band(five_hour, 10, 5).max(window_band(weekly, 20, 10)),
+        (five_hour, weekly, false) => window_band(five_hour, 5, 3).max(window_band(weekly, 10, 5)),
     };
-    if status != 0 {
-        return Err(if status == 1 {
-            crate::MojoError::InvalidInput
-        } else {
-            crate::MojoError::InvalidOutput
-        });
-    }
+    let reserve_bias: i64 = match pressure_band {
+        1 => 250_000,
+        2 => 1_000_000,
+        3 | 4 => i64::MAX / 4,
+        _ => 0,
+    };
+    let weekly_weight = if main_route { 10 } else { 8 };
+    let total_pressure = reserve_bias
+        .saturating_add(weekly_pressure.saturating_mul(weekly_weight))
+        .saturating_add(five_hour_pressure);
 
-    let mut outputs = Vec::with_capacity(inputs.len());
-    for index in 0..inputs.len() {
-        if lane[index] != inputs[index].lane
-            || !(0..=100).contains(&five_hour_remaining[index])
-            || !(0..=100).contains(&weekly_remaining[index])
-            || !(0..=4).contains(&five_hour_status[index])
-            || !(0..=4).contains(&weekly_status[index])
-            || !(0..=4).contains(&pressure_band[index])
-            || !matches!(
-                (
-                    admission_allowed[index],
-                    pair_ready[index],
-                    any_window_exhausted[index],
-                    usable[index],
-                    routing_eligible[index]
-                ),
-                (0 | 1, 0 | 1, 0 | 1, 0 | 1, 0 | 1)
-            )
-            || reserve_floor[index] < 0
-            || reserve_floor[index] > 100
-            || five_hour_pressure[index] < 0
-            || weekly_pressure[index] < 0
-            || total_pressure[index] < 0
-            || usable[index] != admission_allowed[index] * pair_ready[index]
-            || routing_eligible[index]
-                != i64::from(
-                    usable[index] == 1
-                        && matches!(
-                            inputs[index].lane,
-                            QUOTA_CAPACITY_LANE_MAIN | QUOTA_CAPACITY_LANE_MODEL_SPECIFIC
-                        ),
-                )
-        {
-            return Err(crate::MojoError::InvalidOutput);
-        }
-        outputs.push(QuotaCapacityOutput {
-            lane: lane[index],
-            five_hour_remaining: five_hour_remaining[index],
-            weekly_remaining: weekly_remaining[index],
-            five_hour_status: five_hour_status[index],
-            weekly_status: weekly_status[index],
-            pressure_band: pressure_band[index],
-            admission_allowed: admission_allowed[index] == 1,
-            pair_ready: pair_ready[index] == 1,
-            any_window_exhausted: any_window_exhausted[index] == 1,
-            usable: usable[index] == 1,
-            routing_eligible: routing_eligible[index] == 1,
-            reserve_floor: reserve_floor[index],
-            five_hour_pressure: five_hour_pressure[index],
-            weekly_pressure: weekly_pressure[index],
-            total_pressure: total_pressure[index],
-        });
-    }
-    Ok(outputs)
-}
+    let admission_allowed = admission_allowed(input);
+    let pair_ready =
+        (five_hour.is_some() || weekly.is_some()) && five_hour != Some(0) && weekly != Some(0);
+    let usable = admission_allowed && pair_ready;
 
-fn allowed_tag(value: Option<bool>) -> i64 {
-    match value {
-        None => 0,
-        Some(true) => 1,
-        Some(false) => 2,
+    QuotaCapacityOutput {
+        lane: input.lane,
+        five_hour_remaining,
+        weekly_remaining,
+        five_hour_status: window_status(five_hour_remaining, five_hour.is_some()),
+        weekly_status: window_status(weekly_remaining, weekly.is_some()),
+        pressure_band,
+        admission_allowed,
+        pair_ready,
+        any_window_exhausted: (input.primary_has_value && input.primary_used_percent >= 100)
+            || (input.secondary_has_value && input.secondary_used_percent >= 100),
+        usable,
+        routing_eligible: usable
+            && matches!(
+                input.lane,
+                QUOTA_CAPACITY_LANE_MAIN | QUOTA_CAPACITY_LANE_MODEL_SPECIFIC
+            ),
+        reserve_floor: five_hour_remaining.min(weekly_remaining),
+        five_hour_pressure: scale_pressure(five_hour_pressure, input.scale_bps),
+        weekly_pressure: scale_pressure(weekly_pressure, input.scale_bps),
+        total_pressure: scale_pressure(total_pressure, input.scale_bps),
     }
 }
 
-fn limit_reached_tag(value: Option<bool>) -> i64 {
-    match value {
+fn admission_allowed(input: &QuotaCapacityInput) -> bool {
+    use QuotaAdmissionValue::{Missing, Null, True};
+
+    input.pair_allowed != Some(false)
+        && input.outer_allowed != Some(false)
+        && input.pair_limit_reached != Some(true)
+        && input.outer_limit_reached != Some(true)
+        && matches!(input.rate_limit_reached_type, Missing | Null)
+        && matches!(input.camel_rate_limit_reached_type, Missing | Null)
+        && input.spend_control_reached != True
+        && input.camel_spend_control_reached != True
+        && matches!(input.ordinary_usage_allowed, Missing | True)
+}
+
+pub(super) fn window_pressure(remaining: Option<i64>, reset_at: i64, now: i64) -> i64 {
+    let Some(remaining) = remaining else {
+        return i64::MAX;
+    };
+    let seconds_until_reset = if reset_at == i64::MAX {
+        i64::MAX
+    } else {
+        reset_at.saturating_sub(now).max(0)
+    };
+    seconds_until_reset.saturating_mul(1_000) / remaining.max(1)
+}
+
+fn window_band(remaining: Option<i64>, thin: i64, critical: i64) -> i64 {
+    match remaining {
         None => 0,
-        Some(false) => 1,
-        Some(true) => 2,
+        Some(0) => 3,
+        Some(remaining) if remaining <= critical => 2,
+        Some(remaining) => i64::from(remaining <= thin),
     }
+}
+
+fn scale_pressure(pressure: i64, scale_bps: i64) -> i64 {
+    if pressure == i64::MAX {
+        return i64::MAX;
+    }
+    pressure.saturating_mul(scale_bps) / 10_000
 }

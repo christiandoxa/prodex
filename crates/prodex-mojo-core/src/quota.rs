@@ -9,7 +9,6 @@ pub use self_checks::self_test;
 mod capacity;
 pub use capacity::quota_capacity_batch;
 pub const QUOTA_CAPACITY_BATCH_MAX_COUNT: usize = 256;
-pub const QUOTA_CAPACITY_FIELD_COUNT: usize = 22;
 
 pub const QUOTA_CAPACITY_LANE_MAIN: i64 = 0;
 pub const QUOTA_CAPACITY_LANE_MODEL_SPECIFIC: i64 = 1;
@@ -83,30 +82,6 @@ pub struct QuotaCapacityOutput {
 }
 
 unsafe extern "C" {
-    fn prodex_quota_remaining_percent(used_percent: i64, has_value: i64) -> i64;
-    fn prodex_quota_window_status(remaining_percent: i64, has_window: i64) -> i64;
-    fn prodex_quota_pressure_band(five_hour_status: i64, weekly_status: i64) -> i64;
-    fn prodex_quota_capacity_batch_v2(
-        fields_address: u64,
-        lane_address: u64,
-        five_hour_remaining_address: u64,
-        weekly_remaining_address: u64,
-        five_hour_status_address: u64,
-        weekly_status_address: u64,
-        pressure_band_address: u64,
-        admission_allowed_address: u64,
-        pair_ready_address: u64,
-        any_window_exhausted_address: u64,
-        usable_address: u64,
-        routing_eligible_address: u64,
-        reserve_floor_address: u64,
-        five_hour_pressure_address: u64,
-        weekly_pressure_address: u64,
-        total_pressure_address: u64,
-        route_kind: i64,
-        count: i64,
-    ) -> i64;
-    fn prodex_quota_window_pressure(remaining_percent: i64, reset_at: i64, now: i64) -> i64;
     fn prodex_quota_openai_model_kind(address: u64, length: i64, present: i64) -> i64;
     fn prodex_quota_luna_reserve_identifier(
         model_slug_address: u64,
@@ -197,25 +172,32 @@ pub fn quota_window_pressure(
     if !(0..=100).contains(&remaining_percent) {
         return Err(crate::MojoError::InvalidInput);
     }
-    let pressure_score = unsafe { prodex_quota_window_pressure(remaining_percent, reset_at, now) };
-    if pressure_score < 0 {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    Ok(pressure_score)
+    Ok(capacity::window_pressure(
+        Some(remaining_percent),
+        reset_at,
+        now,
+    ))
 }
 
 pub fn remaining_percent(used_percent: Option<i64>) -> i64 {
-    unsafe {
-        prodex_quota_remaining_percent(used_percent.unwrap_or(0), i64::from(used_percent.is_some()))
-    }
+    used_percent.map_or(0, |used| 100 - used.clamp(0, 100))
 }
 
 pub fn window_status(remaining_percent: i64, has_window: bool) -> i64 {
-    unsafe { prodex_quota_window_status(remaining_percent, i64::from(has_window)) }
+    if !has_window {
+        return 4;
+    }
+    match remaining_percent {
+        0 => 3,
+        ..=5 => 2,
+        6..=15 => 1,
+        _ => 0,
+    }
 }
 
 pub fn pressure_band(five_hour_status: i64, weekly_status: i64) -> i64 {
-    unsafe { prodex_quota_pressure_band(five_hour_status, weekly_status) }
+    let band = |status| if (0..=3).contains(&status) { status } else { 4 };
+    band(five_hour_status).max(band(weekly_status))
 }
 
 #[cfg(all(test, feature = "mojo-quota"))]
