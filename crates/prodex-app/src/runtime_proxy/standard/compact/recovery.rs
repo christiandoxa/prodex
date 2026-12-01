@@ -94,11 +94,7 @@ pub(super) fn recover_runtime_compact_hard_affinity(
 
     let previous_response_owner = previous_response_profile == Some(profile_name);
     if previous_response_owner {
-        if !runtime_proxy_crate::runtime_full_context_retry_signal_eligible(
-            previous_response_id.is_some(),
-            request_session_id.is_some(),
-            true,
-        ) {
+        if previous_response_id.is_none() {
             return Ok(RuntimeCompactHardAffinityRecovery::Unchanged);
         }
         let released_affinity = release_runtime_retryable_failure_affinity(

@@ -296,33 +296,6 @@ unsafe extern "C" {
         reuse_stale_after_ms: u64,
         output: *mut i64,
     ) -> i64;
-    fn prodex_runtime_websocket_transport_failure_plan_v1(
-        committed: i64,
-        reuse_existing_session: i64,
-        precommit_transport_retry_allowed: i64,
-    ) -> i64;
-    fn prodex_runtime_websocket_failure_disposition_v1(
-        affinity_releasable: i64,
-        inflight_saturated: i64,
-        output: *mut i64,
-    ) -> i64;
-    fn prodex_runtime_websocket_invalid_previous_response_plan_v1(
-        previous_response_present: i64,
-        session_present: i64,
-        owner_matches: i64,
-        owner_generation_present: i64,
-        owner_generation_matches: i64,
-        output: *mut i64,
-    ) -> i64;
-    fn prodex_runtime_websocket_full_context_signal_v1(
-        previous_response_present: i64,
-        session_present: i64,
-        owner_matches: i64,
-    ) -> i64;
-    fn prodex_runtime_websocket_quota_fallback_plan_v1(
-        route_eligible_fallback: i64,
-        has_context_constraint: i64,
-    ) -> i64;
     fn prodex_runtime_websocket_response_plan_v1(
         reuse_existing_session: i64,
         request_previous_response_present: i64,

@@ -13,11 +13,8 @@ pub use websocket_failure::*;
 
 pub use prodex_mojo_core::runtime::{
     WebsocketChainReuseReason as RuntimeWebsocketChainReuseReason,
-    WebsocketFailureDispositionPlan as RuntimeWebsocketFailureDispositionPlan,
     WebsocketInvalidPreviousResponseAction as RuntimeWebsocketInvalidPreviousResponseAction,
     WebsocketInvalidPreviousResponsePlan as RuntimeWebsocketInvalidPreviousResponsePlan,
-    WebsocketQuotaFallbackPlan as RuntimeWebsocketQuotaFallbackPlan,
-    WebsocketTransportFailurePlan as RuntimeWebsocketTransportFailurePlan,
 };
 
 pub fn runtime_websocket_invalid_previous_response_recovery_plan(
@@ -649,81 +646,24 @@ pub fn runtime_soft_affinity_rejection_reason_checked(
     runtime_quota_policy_reason(result).ok_or(prodex_mojo_core::MojoError::InvalidOutput)
 }
 
-pub fn runtime_websocket_transport_failure_plan(
-    committed: bool,
-    reuse_existing_session: bool,
-    precommit_transport_retry_allowed: bool,
-) -> RuntimeWebsocketTransportFailurePlan {
-    prodex_mojo_core::runtime::websocket_transport_failure_plan(
-        committed,
-        reuse_existing_session,
-        precommit_transport_retry_allowed,
-    )
-    .expect("Mojo websocket transport-failure planner returned an invalid result")
-}
-
-pub fn runtime_websocket_failure_disposition(
-    affinity_releasable: bool,
-    inflight_saturated: bool,
-) -> RuntimeWebsocketFailureDispositionPlan {
-    prodex_mojo_core::runtime::websocket_failure_disposition_plan(
-        affinity_releasable,
-        inflight_saturated,
-    )
-    .expect("Mojo websocket failure disposition returned an invalid result")
-}
-
-pub fn runtime_websocket_invalid_previous_response_plan(
-    previous_response_present: bool,
-    session_present: bool,
-    owner_matches: bool,
-    owner_generation_present: bool,
-    owner_generation_matches: bool,
-) -> RuntimeWebsocketInvalidPreviousResponsePlan {
-    prodex_mojo_core::runtime::websocket_invalid_previous_response_plan(
-        previous_response_present,
-        session_present,
-        owner_matches,
-        owner_generation_present,
-        owner_generation_matches,
-    )
-    .expect("Mojo websocket invalid-previous-response policy returned invalid output")
-}
-
-pub fn runtime_full_context_retry_signal_eligible(
-    previous_response_present: bool,
-    session_present: bool,
-    owner_matches: bool,
-) -> bool {
-    prodex_mojo_core::runtime::websocket_full_context_signal_eligible(
-        previous_response_present,
-        session_present,
-        owner_matches,
-    )
-    .expect("Mojo full-context retry policy returned an invalid result")
-}
-
-pub fn runtime_websocket_full_context_signal_eligible(
-    previous_response_present: bool,
-    session_present: bool,
-    owner_matches: bool,
-) -> bool {
-    runtime_full_context_retry_signal_eligible(
-        previous_response_present,
-        session_present,
-        owner_matches,
-    )
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeWebsocketQuotaFallbackPlan {
+    Ready,
+    LastChance,
+    Unavailable,
 }
 
 pub fn runtime_websocket_quota_fallback_plan(
     route_eligible_fallback: bool,
     has_context_constraint: bool,
 ) -> RuntimeWebsocketQuotaFallbackPlan {
-    prodex_mojo_core::runtime::websocket_quota_fallback_plan(
-        route_eligible_fallback,
-        has_context_constraint,
-    )
-    .expect("Mojo websocket quota-fallback policy returned an invalid result")
+    if route_eligible_fallback {
+        RuntimeWebsocketQuotaFallbackPlan::Ready
+    } else if has_context_constraint {
+        RuntimeWebsocketQuotaFallbackPlan::Unavailable
+    } else {
+        RuntimeWebsocketQuotaFallbackPlan::LastChance
+    }
 }
 
 #[cfg(test)]

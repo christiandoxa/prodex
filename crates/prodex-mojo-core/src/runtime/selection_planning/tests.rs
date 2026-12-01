@@ -162,45 +162,6 @@ mod quota_selection_tests {
 }
 
 #[cfg(test)]
-mod websocket_invalid_previous_response_tests {
-    use super::super::*;
-
-    #[test]
-    fn websocket_invalid_previous_response_plan_preserves_recovery_precedence() {
-        let reconnect =
-            websocket_invalid_previous_response_plan(true, true, true, true, false).unwrap();
-        assert!(reconnect.recovery_signal);
-        assert!(reconnect.crossed_transport_generation);
-        assert_eq!(
-            reconnect.chain_reuse_reason,
-            WebsocketChainReuseReason::UpstreamReconnect
-        );
-        assert_eq!(
-            reconnect.action,
-            WebsocketInvalidPreviousResponseAction::FullContextRetry
-        );
-
-        let bound = websocket_invalid_previous_response_plan(true, true, true, true, true).unwrap();
-        assert_eq!(
-            bound.chain_reuse_reason,
-            WebsocketChainReuseReason::BoundProfileAffinity
-        );
-
-        let unbound =
-            websocket_invalid_previous_response_plan(true, true, false, false, false).unwrap();
-        assert!(!unbound.recovery_signal);
-        assert_eq!(
-            unbound.chain_reuse_reason,
-            WebsocketChainReuseReason::UnboundPreviousResponse
-        );
-        assert_eq!(
-            unbound.action,
-            WebsocketInvalidPreviousResponseAction::PassThrough
-        );
-    }
-}
-
-#[cfg(test)]
 mod noncompact_failure_plan_tests {
     use super::super::*;
 
