@@ -1,5 +1,6 @@
 use super::*;
-use crate::json::{JsonKind, ffi_nodes};
+use crate::MojoError;
+use crate::json::{JsonKind, JsonNode};
 
 fn node<'a>(
     kind: JsonKind,
@@ -48,7 +49,7 @@ fn compiled_guardrail_payload_preserves_presence_priority_empty_leaves_and_prefi
 }
 
 #[test]
-fn compiled_guardrail_payload_handles_large_strings_and_deep_flat_abi_trees() {
+fn guardrail_payload_handles_large_strings_and_deep_trees() {
     let text = "a".repeat(1_048_577);
     let mut nodes = vec![
         node(JsonKind::Object, "", "", None, Some(1), None),
@@ -80,48 +81,29 @@ fn compiled_guardrail_payload_handles_large_strings_and_deep_flat_abi_trees() {
 }
 
 #[test]
-fn compiled_guardrail_json_rejects_invalid_abi_and_scratch_before_output_writes() {
+fn guardrail_json_rejects_invalid_tree_links_and_raw_spans() {
     let nodes = [
         node(JsonKind::Object, "", "", None, Some(1), None),
-        node(
-            JsonKind::String,
-            "prefix",
-            "a long fixture prefix",
-            Some(0),
-            None,
-            None,
-        ),
+        node(JsonKind::String, "prefix", "test", Some(0), None, None),
     ];
-    let input = ffi_nodes(&nodes, "").unwrap();
-    let mut scratch = [0_u64; 16];
-    for (abi, operation, scratch_count, raw_length, measuring) in [
-        (2, 0, 8, 0, 1),
-        (1, 2, 8, 0, 1),
-        (1, 0, 1, 0, 1),
-        (1, 0, 8, 1, 1),
-        (1, 0, 8, 0, 2),
-    ] {
-        let mut metadata = [71_i64; 2];
-        let status = unsafe {
-            prodex_mojo_gemini_guardrail_conversation_v1(
-                abi,
-                operation,
-                0,
-                input.as_ptr() as u64,
-                2,
-                0,
-                raw_length,
-                scratch.as_mut_ptr() as u64,
-                scratch_count,
-                measuring,
-                0,
-                0,
-                metadata.as_mut_ptr() as u64,
-            )
-        };
-        assert_eq!(status, if abi == 2 { 4 } else { 1 });
-        assert_eq!(metadata, [71; 2]);
-    }
+    let operation = GeminiGuardrailJsonOperation::PayloadText;
+    assert_eq!(
+        gemini_guardrail_json(&[], "", operation),
+        Err(MojoError::InvalidInput)
+    );
+    let mut bad_link = nodes;
+    bad_link[1].next_sibling = Some(1);
+    assert_eq!(
+        gemini_guardrail_json(&bad_link, "", operation),
+        Err(MojoError::InvalidInput)
+    );
+    let mut bad_span = nodes;
+    bad_span[1].raw_start = 1;
+    bad_span[1].raw_length = 1;
+    assert_eq!(
+        gemini_guardrail_json(&bad_span, "é", operation),
+        Err(MojoError::InvalidInput)
+    );
 }
 
 #[test]
@@ -178,7 +160,7 @@ fn compiled_exact_output_selection_preserves_roles_command_extraction_and_unicod
 }
 
 #[test]
-fn compiled_exact_output_selection_rejects_invalid_shapes_before_metadata_write() {
+fn guardrail_json_rejects_missing_prefix_and_non_array_history() {
     let nodes = [
         node(JsonKind::Object, "", "", None, Some(1), None),
         node(
@@ -187,31 +169,25 @@ fn compiled_exact_output_selection_rejects_invalid_shapes_before_metadata_write(
             "not an array",
             Some(0),
             None,
+            Some(2),
+        ),
+        node(
+            JsonKind::String,
+            "text",
+            "everything is complete",
+            Some(0),
+            None,
             None,
         ),
     ];
-    let input = ffi_nodes(&nodes, "").unwrap();
-    let mut scratch = [0_u64; 16];
-    for (abi, operation, expected) in [(1, 2, 1), (1, 3, 1), (2, 2, 4)] {
-        let mut metadata = [99_i64; 2];
-        let status = unsafe {
-            prodex_mojo_gemini_guardrail_conversation_v1(
-                abi,
-                operation,
-                0,
-                input.as_ptr() as u64,
-                2,
-                0,
-                0,
-                scratch.as_mut_ptr() as u64,
-                16,
-                1,
-                0,
-                0,
-                metadata.as_mut_ptr() as u64,
-            )
-        };
-        assert_eq!(status, expected);
-        assert_eq!(metadata, [99; 2]);
+    for operation in [
+        GeminiGuardrailJsonOperation::PayloadText,
+        GeminiGuardrailJsonOperation::UnverifiedSuccessClaim,
+        GeminiGuardrailJsonOperation::ExactOutputSelection,
+    ] {
+        assert_eq!(
+            gemini_guardrail_json(&nodes, "", operation),
+            Err(MojoError::InvalidInput)
+        );
     }
 }
