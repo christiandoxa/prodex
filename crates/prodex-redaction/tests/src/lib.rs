@@ -199,6 +199,28 @@ fn redaction_env_values_mask_sensitive_keys_and_secret_like_values() {
 }
 
 #[test]
+fn sensitive_key_classification_preserves_normalization_and_priority() {
+    use SensitiveKeyKind::{AccessToken, ApiKey, Password, PrivateKey};
+
+    for (name, expected) in [
+        ("Private-Key API Key Token", Some(PrivateKey)),
+        ("A-PI💡KEY Token", Some(ApiKey)),
+        ("authorization", Some(AccessToken)),
+        ("proxy_authorization", Some(Password)),
+        ("data.token", Some(AccessToken)),
+        ("token_credential_value", Some(AccessToken)),
+        ("token_type", None),
+        ("X-Set-Cookie", Some(Password)),
+        ("github_login", Some(Password)),
+        ("Ｐassword", None),
+        ("my-model-name", None),
+    ] {
+        assert_eq!(redaction_sensitive_key_kind(name), expected, "{name}");
+        assert_eq!(redaction_key_looks_sensitive(name), expected.is_some());
+    }
+}
+
+#[test]
 fn redaction_mojo_boundary_matrix_preserves_exact_fail_closed_contracts() {
     for key in [
         "X-API-Key",

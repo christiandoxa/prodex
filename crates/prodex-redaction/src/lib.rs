@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 
 const REDACTED: &str = "<redacted>";
@@ -70,7 +71,64 @@ pub fn redaction_display_os(value: &OsStr) -> String {
 }
 
 pub fn redaction_key_looks_sensitive(name: &str) -> bool {
-    prodex_mojo_core::redaction::key_looks_sensitive(name).unwrap_or(true)
+    redaction_sensitive_key_kind(name).is_some()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SensitiveKeyKind {
+    PrivateKey,
+    ApiKey,
+    AccessToken,
+    Password,
+}
+
+/// Classifies sensitive field names using ASCII letters and digits, ignoring punctuation.
+pub fn redaction_sensitive_key_kind(name: &str) -> Option<SensitiveKeyKind> {
+    let normalized = if name
+        .bytes()
+        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+    {
+        Cow::Borrowed(name)
+    } else {
+        Cow::Owned(
+            name.bytes()
+                .filter(u8::is_ascii_alphanumeric)
+                .map(|byte| char::from(byte.to_ascii_lowercase()))
+                .collect(),
+        )
+    };
+    let key = normalized.as_ref();
+    if key.contains("privatekey") {
+        return Some(SensitiveKeyKind::PrivateKey);
+    }
+    if key.contains("apikey") {
+        return Some(SensitiveKeyKind::ApiKey);
+    }
+    if key == "authorization" || key.ends_with("token") {
+        return Some(SensitiveKeyKind::AccessToken);
+    }
+    if matches!(
+        key,
+        "authkey"
+            | "email"
+            | "githublogin"
+            | "profilearn"
+            | "profilenameupstream"
+            | "starturl"
+            | "accountid"
+            | "chatgptaccountid"
+            | "proxyauthorization"
+    ) || ["secret", "password", "cookie", "credential"]
+        .into_iter()
+        .any(|fragment| key.contains(fragment))
+    {
+        return Some(if key.contains("token") {
+            SensitiveKeyKind::AccessToken
+        } else {
+            SensitiveKeyKind::Password
+        });
+    }
+    None
 }
 
 fn redaction_redact_json_value(value: &mut serde_json::Value) {

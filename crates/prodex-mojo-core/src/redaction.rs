@@ -96,11 +96,6 @@ unsafe extern "C" {
         input_length: i64,
         output_address: u64,
     ) -> i64;
-    fn prodex_redaction_key_sensitive_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-    ) -> i64;
     fn prodex_redaction_secret_like_v1(
         abi_version: i64,
         input_address: u64,
@@ -447,21 +442,6 @@ pub fn presidio_external_coverage_denied(
     coverage_full: bool,
 ) -> Result<bool, MojoError> {
     presidio_transport_policy(2, [fail_closed, coverage_full, false, false, false])
-}
-
-pub fn key_looks_sensitive(value: &str) -> Result<bool, MojoError> {
-    let result = unsafe {
-        prodex_redaction_key_sensitive_v1(
-            REDACTION_ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-        )
-    };
-    match result {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 pub fn redact_secret_like_text(value: &str) -> Result<String, MojoError> {

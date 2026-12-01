@@ -17,7 +17,6 @@ fn presidio_transport_policy_contract_is_mojo_authoritative() {
 
 #[test]
 fn redaction_kernel_smoke() {
-    assert!(key_looks_sensitive("X-API-Key").unwrap());
     assert_eq!(
         json_field_plan("arguments").unwrap(),
         JsonFieldPlan {

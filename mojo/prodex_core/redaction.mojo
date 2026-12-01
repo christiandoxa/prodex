@@ -291,24 +291,6 @@ def reaction_key_sensitive_ptr(
     )
 
 
-@export("prodex_redaction_key_sensitive_v1")
-def prodex_redaction_key_sensitive_v1(
-    abi_version: Int64,
-    input_address: UInt,
-    input_length: Int64,
-) abi("C") -> Int64:
-    if (
-        abi_version != REACTION_ABI_VERSION
-        or input_length < 0
-        or (input_length > 0 and input_address == 0)
-    ):
-        return -1
-    var input = reaction_view(input_address, input_length)
-    if not rich_view_valid(input, input_length):
-        return -1
-    return Int64(reaction_key_sensitive_ptr(rich_view_ptr(input), input_length))
-
-
 # CLI argument masking is a pure policy over one already-decoded OsString.
 # The host handles argument iteration; Mojo alone decides when a sensitive
 # bare flag consumes and masks the following argument.
