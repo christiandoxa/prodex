@@ -176,14 +176,15 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
         websocket: runtime_config.tuning.lane_limits.websocket,
         standard: runtime_config.tuning.lane_limits.standard,
     });
-    let persisted_state = runtime_startup_recovery_or_default(
+    let persisted = runtime_startup_recovery_or_default(
         &log_path,
         "state",
-        AppState::load_with_recovery(paths),
+        crate::app_state::load_app_state_with_registration_recovery(paths),
         "provided_state",
-        state.clone(),
+        (state.clone(), BTreeMap::new()),
     );
-    let mut restored_state = merge_runtime_state_snapshot(state.clone(), &persisted_state.value);
+    let (persisted_state, profile_registrations) = persisted.value;
+    let mut restored_state = merge_runtime_state_snapshot(state.clone(), &persisted_state);
     let persisted_continuations = runtime_startup_recovery_or_default(
         &log_path,
         "continuations",
@@ -200,7 +201,7 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
     );
     let restored_continuations = continuation_restore::restore_session_continuations(
         state,
-        &persisted_state.value,
+        &persisted_state,
         &persisted_continuations.value,
         &continuation_journal.value.continuations,
         &restored_state.profiles,
@@ -333,7 +334,8 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
         })),
     };
     let marker_guard = RuntimeProxyMarkerGuard::new(&log_path);
-    register_runtime_proxy_persistence_mode(&log_path, persistence_enabled);
+    register_runtime_proxy_persistence_mode(&log_path, persistence_enabled)
+        .observe_profile_registrations(profile_registrations);
     register_runtime_smart_context_proxy_state(
         &shared,
         smart_context_enabled,
@@ -387,7 +389,7 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
             restored_route_scores_count,
             restored_bad_pairing_count,
             restored_success_streak_count,
-            persisted_state.recovered_from_backup,
+            persisted.recovered_from_backup,
             persisted_continuations.recovered_from_backup,
             persisted_profile_scores.recovered_from_backup,
             persisted_usage_snapshots.recovered_from_backup,

@@ -179,6 +179,7 @@ fn runtime_state_snapshot_save_preserves_concurrent_profiles() {
         save_runtime_state_snapshot_if_latest(RuntimeStateSnapshotSaveInput {
             paths: &paths,
             snapshot: &snapshot,
+            observed_profile_registrations: None,
             continuations: &runtime_continuation_store_from_app_state(&snapshot),
             profile_scores: &BTreeMap::new(),
             usage_snapshots: &BTreeMap::new(),
@@ -561,7 +562,7 @@ fn runtime_state_selected_snapshot_preserves_unselected_sections() {
     };
     let revision = AtomicU64::new(1);
     assert!(
-        save_runtime_state_selected_snapshot_if_latest(&selected, 1, &revision)
+        save_runtime_state_selected_snapshot_if_latest(&selected, 1, &revision, None)
             .expect("selected state save should succeed")
     );
 
@@ -696,6 +697,7 @@ fn runtime_state_snapshot_save_returns_error_on_injected_failure() {
     let err = save_runtime_state_snapshot_if_latest(RuntimeStateSnapshotSaveInput {
         paths: &paths,
         snapshot: &snapshot,
+        observed_profile_registrations: None,
         continuations: &runtime_continuation_store_from_app_state(&snapshot),
         profile_scores: &BTreeMap::new(),
         usage_snapshots: &BTreeMap::new(),

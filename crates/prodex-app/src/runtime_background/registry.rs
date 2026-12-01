@@ -41,6 +41,7 @@ struct RuntimeScheduledSaveScopeState {
     enabled: bool,
     outstanding: usize,
     owner_lock: Option<StateFileLock>,
+    profile_registrations: Option<Arc<BTreeMap<String, String>>>,
 }
 
 impl RuntimeScheduledSaveScope {
@@ -48,6 +49,14 @@ impl RuntimeScheduledSaveScope {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn observe_profile_registrations(&self, registrations: BTreeMap<String, String>) {
+        self.state().profile_registrations = Some(Arc::new(registrations));
+    }
+
+    pub(crate) fn profile_registrations(&self) -> Option<Arc<BTreeMap<String, String>>> {
+        self.state().profile_registrations.clone()
     }
 
     pub(crate) fn close(&self) -> bool {
@@ -85,6 +94,10 @@ impl RuntimeScheduledSaveScope {
 pub(crate) struct RuntimeScheduledSaveTicket(Arc<RuntimeScheduledSaveScope>);
 
 impl RuntimeScheduledSaveTicket {
+    pub(crate) fn profile_registrations(&self) -> Option<Arc<BTreeMap<String, String>>> {
+        self.0.profile_registrations()
+    }
+
     pub(crate) fn ready_at(&self, ready_at: Instant) -> Instant {
         if self.0.state().enabled {
             ready_at
@@ -117,15 +130,16 @@ fn runtime_persistence_mode_by_log_path()
     MODES.get_or_init(|| Mutex::new(BTreeMap::new()))
 }
 
-pub(crate) fn register_runtime_proxy_persistence_mode(log_path: &Path, enabled: bool) {
+pub(crate) fn register_runtime_proxy_persistence_mode(
+    log_path: &Path,
+    enabled: bool,
+) -> Arc<RuntimeScheduledSaveScope> {
     let mut modes = runtime_persistence_mode_by_log_path()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    modes
-        .entry(log_path.to_path_buf())
-        .or_default()
-        .state()
-        .enabled = enabled;
+    let scope = Arc::clone(modes.entry(log_path.to_path_buf()).or_default());
+    scope.state().enabled = enabled;
+    scope
 }
 
 pub(crate) fn unregister_runtime_proxy_persistence_mode(log_path: &Path) {

@@ -26,6 +26,86 @@ fn runtime_continuation_journal_late_writer_cannot_restore_removed_owner() {
 }
 
 #[test]
+fn runtime_continuation_journal_late_writer_cannot_bind_recreated_profile() {
+    use crate::app_state::load_app_state_registry_read_only;
+
+    let _env = TestEnvVarGuard::lock();
+    let temp_dir = TestDir::new();
+    let now = Local::now().timestamp();
+    let (paths, profiles, mut incoming) = journal_last_profile_save_fixture(&temp_dir, now);
+    let observed = load_app_state_registry_read_only(&paths)
+        .unwrap()
+        .unwrap()
+        .registrations;
+    let identity = prodex_provider_core::RuntimeProviderBindingIdentity::from_profile(
+        prodex_provider_core::ProviderId::OpenAi,
+        "main",
+        "https://example.com/v1",
+    )
+    .unwrap();
+    incoming
+        .response_profile_bindings
+        .get_mut("resp-local")
+        .unwrap()
+        .binding_identity = Some(identity);
+
+    let replacement = AppState {
+        active_profile: Some("main".to_owned()),
+        profiles: profiles.clone(),
+        ..AppState::default()
+    };
+    let competing_paths = paths.clone();
+    BEFORE_CONTINUATION_JOURNAL_WRITE.set(Some(Box::new(move || {
+        remove_last_journal_profile(&competing_paths);
+        replacement.save(&competing_paths).unwrap();
+    })));
+
+    save_runtime_continuation_journal_with_registrations(
+        &paths,
+        &incoming,
+        &profiles,
+        Some(&observed),
+        now,
+    )
+    .unwrap();
+    let durable = load_app_state_registry_read_only(&paths).unwrap().unwrap();
+    assert_eq!(durable.profiles, profiles);
+    let saved = load_runtime_continuation_journal_with_recovery(&paths, &profiles)
+        .unwrap()
+        .value;
+    assert!(
+        !saved
+            .continuations
+            .response_profile_bindings
+            .contains_key("resp-local"),
+        "a late save must not bind the old response to the recreated profile"
+    );
+
+    let binding = incoming
+        .response_profile_bindings
+        .remove("resp-local")
+        .unwrap();
+    incoming
+        .response_profile_bindings
+        .insert("resp-fresh".to_owned(), binding.clone());
+    save_runtime_continuation_journal_with_registrations(
+        &paths,
+        &incoming,
+        &profiles,
+        Some(&durable.registrations),
+        now,
+    )
+    .unwrap();
+    let fresh = load_runtime_continuation_journal_with_recovery(&paths, &profiles)
+        .unwrap()
+        .value;
+    assert_eq!(
+        fresh.continuations.response_profile_bindings["resp-fresh"],
+        binding
+    );
+}
+
+#[test]
 fn runtime_continuation_journal_preserves_recreated_generation_after_removal() {
     let _env = TestEnvVarGuard::lock();
     let temp_dir = TestDir::new();

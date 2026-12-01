@@ -7,11 +7,7 @@ pub(crate) fn runtime_state_save_worker_loop(queue: Arc<RuntimeStateSaveQueue>) 
         queue.active.as_ref(),
         |job| {
             let RuntimeStateSaveJob {
-                payload:
-                    RuntimeScheduledSavePayload {
-                        payload,
-                        ticket: _ticket,
-                    },
+                payload: RuntimeScheduledSavePayload { payload, ticket },
                 revision,
                 latest_revision,
                 log_path,
@@ -19,6 +15,7 @@ pub(crate) fn runtime_state_save_worker_loop(queue: Arc<RuntimeStateSaveQueue>) 
                 queued_at,
                 ready_at: _,
             } = job;
+            let profile_registrations = ticket.profile_registrations();
             let result = match payload {
                 RuntimeStateSavePayload::Snapshot(snapshot) => {
                     save_runtime_state_snapshot_if_latest(RuntimeStateSnapshotSaveInput {
@@ -28,6 +25,7 @@ pub(crate) fn runtime_state_save_worker_loop(queue: Arc<RuntimeStateSaveQueue>) 
                         profile_scores: &snapshot.profile_scores,
                         usage_snapshots: &snapshot.usage_snapshots,
                         backoffs: &snapshot.backoffs,
+                        observed_profile_registrations: profile_registrations.as_deref(),
                         revision,
                         latest_revision: &latest_revision,
                     })
@@ -39,6 +37,7 @@ pub(crate) fn runtime_state_save_worker_loop(queue: Arc<RuntimeStateSaveQueue>) 
                                 &snapshot,
                                 revision,
                                 &latest_revision,
+                                profile_registrations.as_deref(),
                             )
                         },
                     )
@@ -103,11 +102,7 @@ pub(crate) fn runtime_continuation_journal_save_worker_loop(
         queue.active.as_ref(),
         |job| {
             let RuntimeContinuationJournalSaveJob {
-                payload:
-                    RuntimeScheduledSavePayload {
-                        payload,
-                        ticket: _ticket,
-                    },
+                payload: RuntimeScheduledSavePayload { payload, ticket },
                 log_path,
                 reason,
                 saved_at,
@@ -120,11 +115,13 @@ pub(crate) fn runtime_continuation_journal_save_worker_loop(
                     runtime_continuation_journal_snapshot_from_shared(&shared)
                 }
             };
+            let profile_registrations = ticket.profile_registrations();
             match snapshot.and_then(|snapshot| {
-                save_runtime_continuation_journal_for_profiles(
+                save_runtime_continuation_journal_with_registrations(
                     &snapshot.paths,
                     &snapshot.continuations,
                     &snapshot.profiles,
+                    profile_registrations.as_deref(),
                     saved_at,
                 )
             }) {

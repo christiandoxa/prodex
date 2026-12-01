@@ -71,6 +71,7 @@ fn save_full_runtime_snapshot(paths: &AppPaths, snapshot: &AppState) {
         save_runtime_state_snapshot_if_latest(RuntimeStateSnapshotSaveInput {
             paths,
             snapshot,
+            observed_profile_registrations: None,
             continuations: &continuations,
             profile_scores: &BTreeMap::new(),
             usage_snapshots: &BTreeMap::new(),
@@ -202,7 +203,7 @@ fn selected_stale_runtime_snapshot_does_not_restore_a_deleted_profile() {
     };
     let revision = AtomicU64::new(1);
     assert!(
-        save_runtime_state_selected_snapshot_if_latest(&selected, 1, &revision)
+        save_runtime_state_selected_snapshot_if_latest(&selected, 1, &revision, None)
             .expect("selected runtime snapshot save should succeed")
     );
 
@@ -212,4 +213,146 @@ fn selected_stale_runtime_snapshot_does_not_restore_a_deleted_profile() {
         .expect("selected continuations should reload")
         .value;
     assert_no_profile_targets(&continuations, "main");
+}
+
+#[test]
+fn full_runtime_snapshot_save_keeps_recreated_registration_bindings() {
+    assert_recreated_profile_bindings_survive_stale_snapshot(
+        |paths, snapshot, continuations, observed| {
+            let revision = AtomicU64::new(1);
+            save_runtime_state_snapshot_if_latest(RuntimeStateSnapshotSaveInput {
+                paths,
+                snapshot,
+                observed_profile_registrations: Some(observed),
+                continuations,
+                profile_scores: &BTreeMap::new(),
+                usage_snapshots: &BTreeMap::new(),
+                backoffs: &RuntimeProfileBackoffs::default(),
+                revision: 1,
+                latest_revision: &revision,
+            })
+        },
+    );
+}
+
+#[test]
+fn selected_runtime_snapshot_save_keeps_recreated_registration_bindings() {
+    assert_recreated_profile_bindings_survive_stale_snapshot(
+        |paths, state, continuations, observed| {
+            let snapshot = RuntimeStateSaveSelectedSnapshot {
+                paths: paths.clone(),
+                state: Some(state.clone()),
+                profiles: None,
+                continuations: Some(continuations.clone()),
+                profile_scores: None,
+                usage_snapshots: None,
+                backoffs: None,
+            };
+            let revision = AtomicU64::new(1);
+            save_runtime_state_selected_snapshot_if_latest(&snapshot, 1, &revision, Some(observed))
+        },
+    );
+}
+
+fn assert_recreated_profile_bindings_survive_stale_snapshot(
+    save: impl FnOnce(
+        &AppPaths,
+        &AppState,
+        &RuntimeContinuationStore,
+        &BTreeMap<String, String>,
+    ) -> anyhow::Result<bool>,
+) {
+    let _env = TestEnvVarGuard::lock();
+    let temp_dir = TestDir::isolated();
+    let paths = test_paths(&temp_dir);
+    let now = Local::now().timestamp();
+    let mut stale = state_with_profiles(&temp_dir, &["main", "survivor"], now);
+    let mut current = AppState {
+        profiles: stale.profiles.clone(),
+        ..AppState::default()
+    };
+    current.save(&paths).unwrap();
+    let load_registrations = || {
+        crate::app_state::load_app_state_registry_read_only(&paths)
+            .unwrap()
+            .unwrap()
+            .registrations
+    };
+    let observed = load_registrations();
+    AppState::default()
+        .save_with_removed_profiles(&paths, &["main".to_string()])
+        .unwrap();
+
+    let stale_owner = stale.response_profile_bindings["response-main"].clone();
+    let shared_key = "response-shared".to_string();
+    let current_bindings = BTreeMap::from([(
+        shared_key.clone(),
+        ResponseProfileBinding {
+            bound_at: now - 1,
+            ..stale_owner.clone()
+        },
+    )]);
+    current.response_profile_bindings = current_bindings.clone();
+    current.session_profile_bindings = current_bindings.clone();
+    current.save(&paths).unwrap();
+    let registered = load_registrations();
+    assert_ne!(registered["main"], observed["main"]);
+    assert_eq!(registered["survivor"], observed["survivor"]);
+    save_runtime_continuations_for_profiles(
+        &paths,
+        &continuation_fixture(&current_bindings),
+        &current.profiles,
+    )
+    .unwrap();
+
+    stale
+        .response_profile_bindings
+        .insert(shared_key.clone(), stale_owner);
+    stale
+        .session_profile_bindings
+        .clone_from(&stale.response_profile_bindings);
+    let mut incoming = continuation_fixture(&stale.response_profile_bindings);
+    runtime_mark_continuation_status_dead(
+        &mut incoming.statuses,
+        RuntimeContinuationBindingKind::SessionId,
+        &shared_key,
+        now,
+    );
+    assert!(save(&paths, &stale, &incoming, &observed).unwrap());
+
+    let mut expected = current_bindings;
+    expected.insert(
+        "response-survivor".to_string(),
+        stale.response_profile_bindings["response-survivor"].clone(),
+    );
+    let saved = AppState::load(&paths).unwrap();
+    assert_eq!(saved.profiles, current.profiles);
+    assert_eq!(load_registrations(), registered);
+    assert_eq!(saved.response_profile_bindings, expected);
+    assert_eq!(saved.session_profile_bindings, expected);
+    let continuations = load_runtime_continuations_with_recovery(&paths, &saved.profiles)
+        .unwrap()
+        .value;
+    assert_eq!(continuations.response_profile_bindings, expected);
+    assert_eq!(continuations.session_profile_bindings, expected);
+    assert_eq!(continuations.turn_state_bindings, expected);
+    assert_eq!(continuations.session_id_bindings, expected);
+    assert!(
+        !continuations
+            .statuses
+            .session_release_epochs
+            .contains_key(&shared_key)
+    );
+}
+
+fn continuation_fixture(
+    bindings: &BTreeMap<String, ResponseProfileBinding>,
+) -> RuntimeContinuationStore {
+    RuntimeContinuationStore {
+        response_profile_bindings: bindings.clone(),
+        session_profile_bindings: bindings.clone(),
+        turn_state_bindings: bindings.clone(),
+        session_id_bindings: bindings.clone(),
+        ..RuntimeContinuationStore::default()
+    }
 }

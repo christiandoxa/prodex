@@ -47,6 +47,10 @@ The runtime proxy must preserve hard affinity:
 
 These bindings are authoritative for continuations. Fresh selection heuristics,
 transport backoff, profile health, and in-flight caps must not override them.
+Each new profile registration receives a durable identity. If a profile is
+removed and recreated under the same name, journal and snapshot saves discard
+incoming bindings recorded under the earlier registration. Existing state
+without registration identities remains readable.
 
 ## Quota And Health
 

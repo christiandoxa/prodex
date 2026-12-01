@@ -30,6 +30,7 @@ pub(super) use super::local_rewrite_upstream::{
     RuntimeLocalRewriteUpstreamResult,
 };
 use super::provider_bridge::runtime_provider_label;
+use super::recovery::runtime_startup_recovery_or_default;
 use crate::presidio_runtime::runtime_governed_presidio_redaction_config;
 use crate::proxy_config::{
     build_runtime_upstream_async_http_client, build_runtime_upstream_async_http_compact_client,
@@ -336,7 +337,17 @@ fn prepare_runtime_local_rewrite_application(
         })),
     };
     let marker_guard = RuntimeProxyMarkerGuard::new(&log_path);
-    register_runtime_proxy_persistence_mode(&log_path, true);
+    let profile_registrations = runtime_startup_recovery_or_default(
+        &log_path,
+        "profile_registry",
+        crate::app_state::load_app_state_with_registration_recovery(paths),
+        "empty",
+        (Default::default(), BTreeMap::new()),
+    )
+    .value
+    .1;
+    register_runtime_proxy_persistence_mode(&log_path, true)
+        .observe_profile_registrations(profile_registrations);
     register_runtime_smart_context_proxy_state(
         &runtime_shared,
         smart_context_enabled,

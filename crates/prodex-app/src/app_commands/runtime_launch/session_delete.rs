@@ -1,4 +1,5 @@
 use super::*;
+use crate::app_state::{load_app_state_with_registry_unlocked, serialize_app_state_for_save};
 use std::path::Path;
 
 pub(crate) fn maintain_shared_codex_sessions_after_child_exit(child: &ChildProcessPlan) {
@@ -45,7 +46,7 @@ pub(crate) fn maintain_shared_codex_session_after_child_exit(
 pub(crate) fn clear_codex_session_binding(session_id: &str) -> Result<()> {
     let paths = AppPaths::discover()?;
     let _lock = acquire_state_file_lock(&paths)?;
-    let mut state = AppState::load_with_recovery_unlocked(&paths)?.value;
+    let (mut state, registry) = load_app_state_with_registry_unlocked(&paths)?.value;
     let compact_key = prodex_runtime_store::runtime_compact_session_lineage_key(session_id);
     let now = chrono::Local::now().timestamp();
     clear_codex_session_continuation_sidecars(
@@ -61,8 +62,7 @@ pub(crate) fn clear_codex_session_binding(session_id: &str) -> Result<()> {
         .remove(&compact_key)
         .is_some();
     if removed_session || removed_compact {
-        let json =
-            serde_json::to_string_pretty(&state).context("failed to serialize prodex state")?;
+        let json = serialize_app_state_for_save(&state, registry)?;
         write_state_json_atomic(&paths, &json)?;
     }
     Ok(())

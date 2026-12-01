@@ -1,13 +1,14 @@
 use anyhow::{Context, Result};
 use chrono::Local;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::{
     AppPaths, AuthSummary, RecoveredLoad, acquire_state_file_lock, compact_app_state,
     load_json_file_with_backup, load_json_file_with_backup_read_only,
-    load_json_file_with_backup_unlocked, read_auth_summary, state_last_good_file_path,
-    write_state_json_atomic,
+    load_json_file_with_backup_unlocked, read_auth_summary, runtime_random_token,
+    state_last_good_file_path, write_state_json_atomic,
 };
 
 pub(crate) use prodex_state::{
@@ -49,45 +50,95 @@ impl ProfileProviderExt for ProfileProvider {
 
 pub(crate) trait AppStateIoExt: Sized {
     fn load_with_recovery(paths: &AppPaths) -> Result<RecoveredLoad<Self>>;
-    fn load_with_recovery_unlocked(paths: &AppPaths) -> Result<RecoveredLoad<Self>>;
     fn load(paths: &AppPaths) -> Result<Self>;
     fn load_and_repair(paths: &AppPaths) -> Result<Self>;
     fn save(&self, paths: &AppPaths) -> Result<()>;
     fn save_with_removed_profiles(&self, paths: &AppPaths, removed: &[String]) -> Result<()>;
 }
 
+#[derive(Serialize, Deserialize)]
+struct AppStateDocument<S> {
+    #[serde(flatten)]
+    state: S,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    profile_registrations: BTreeMap<String, String>,
+}
+
+impl AppStateDocument<AppState> {
+    fn into_state_and_registrations(mut self) -> (AppState, BTreeMap<String, String>) {
+        self.profile_registrations
+            .retain(|name, _| self.state.profiles.contains_key(name));
+        (self.state, self.profile_registrations)
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ProfileRegistry {
+    pub(crate) profiles: BTreeMap<String, ProfileEntry>,
+    pub(crate) registrations: BTreeMap<String, String>,
+}
+
+impl ProfileRegistry {
+    pub(crate) fn registration_changed(
+        &self,
+        name: &str,
+        observed: &BTreeMap<String, String>,
+    ) -> bool {
+        self.profiles.contains_key(name) && observed.get(name) != self.registrations.get(name)
+    }
+}
+
+pub(crate) fn load_app_state_with_registration_recovery(
+    paths: &AppPaths,
+) -> Result<RecoveredLoad<(AppState, BTreeMap<String, String>)>> {
+    let loaded = load_app_state_document(paths, load_json_file_with_backup)?;
+    let value = loaded
+        .value
+        .map(|document| {
+            let (state, registrations) = document.into_state_and_registrations();
+            (
+                compact_app_state(state, Local::now().timestamp()),
+                registrations,
+            )
+        })
+        .unwrap_or_default();
+    Ok(RecoveredLoad {
+        value,
+        recovered_from_backup: loaded.recovered_from_backup,
+    })
+}
+
+/// Loads the state and registry from one document while the caller holds the state file lock.
+pub(crate) fn load_app_state_with_registry_unlocked(
+    paths: &AppPaths,
+) -> Result<RecoveredLoad<(AppState, Option<ProfileRegistry>)>> {
+    let loaded = load_app_state_document(paths, load_json_file_with_backup_unlocked)?;
+    let value = loaded
+        .value
+        .map(|document| {
+            let (state, registrations) = document.into_state_and_registrations();
+            let registry = ProfileRegistry {
+                profiles: state.profiles.clone(),
+                registrations,
+            };
+            (
+                compact_app_state(state, Local::now().timestamp()),
+                Some(registry),
+            )
+        })
+        .unwrap_or_default();
+    Ok(RecoveredLoad {
+        value,
+        recovered_from_backup: loaded.recovered_from_backup,
+    })
+}
+
 impl AppStateIoExt for AppState {
     fn load_with_recovery(paths: &AppPaths) -> Result<RecoveredLoad<Self>> {
-        if !paths.state_file.exists() && !state_last_good_file_path(paths).exists() {
-            return Ok(RecoveredLoad {
-                value: Self::default(),
-                recovered_from_backup: false,
-            });
-        }
-        let loaded = load_json_file_with_backup::<Self>(
-            &paths.state_file,
-            &state_last_good_file_path(paths),
-        )?;
+        let loaded = load_app_state_with_registration_recovery(paths)?;
+        let (state, _) = loaded.value;
         Ok(RecoveredLoad {
-            value: compact_app_state(loaded.value, Local::now().timestamp()),
-            recovered_from_backup: loaded.recovered_from_backup,
-        })
-    }
-
-    fn load_with_recovery_unlocked(paths: &AppPaths) -> Result<RecoveredLoad<Self>> {
-        if !paths.state_file.exists() && !state_last_good_file_path(paths).exists() {
-            return Ok(RecoveredLoad {
-                value: Self::default(),
-                recovered_from_backup: false,
-            });
-        }
-
-        let loaded = load_json_file_with_backup_unlocked::<Self>(
-            &paths.state_file,
-            &state_last_good_file_path(paths),
-        )?;
-        Ok(RecoveredLoad {
-            value: compact_app_state(loaded.value, Local::now().timestamp()),
+            value: state,
             recovered_from_backup: loaded.recovered_from_backup,
         })
     }
@@ -97,14 +148,15 @@ impl AppStateIoExt for AppState {
     }
 
     fn load_and_repair(paths: &AppPaths) -> Result<Self> {
-        if !paths.state_file.exists() && !state_last_good_file_path(paths).exists() {
+        if !app_state_files_exist(&paths.state_file, &state_last_good_file_path(paths))? {
             return Ok(Self::default());
         }
         let _lock = acquire_state_file_lock(paths)?;
-        let loaded = Self::load_with_recovery_unlocked(paths)?;
-        let compacted = compact_app_state(loaded.value.clone(), Local::now().timestamp());
-        if loaded.recovered_from_backup || compacted != loaded.value {
-            write_app_state(paths, &compacted)?;
+        let loaded = load_app_state_with_registry_unlocked(paths)?;
+        let (state, registry) = loaded.value;
+        let compacted = compact_app_state(state.clone(), Local::now().timestamp());
+        if loaded.recovered_from_backup || compacted != state {
+            write_app_state(paths, &compacted, registry)?;
         }
         Ok(compacted)
     }
@@ -119,21 +171,49 @@ impl AppStateIoExt for AppState {
 }
 
 /// Reads the durable profile registry without locking or repairing the state file.
-pub(crate) fn load_app_state_profiles_read_only(
+pub(crate) fn load_app_state_registry_read_only(
     paths: &AppPaths,
-) -> Result<Option<BTreeMap<String, ProfileEntry>>> {
-    let backup_path = state_last_good_file_path(paths);
-    if !paths.state_file.exists() && !backup_path.exists() {
-        return Ok(None);
-    }
+) -> Result<Option<ProfileRegistry>> {
+    let loaded = load_app_state_document(paths, load_json_file_with_backup_read_only)?;
+    Ok(loaded.value.map(|document| {
+        let (state, registrations) = document.into_state_and_registrations();
+        ProfileRegistry {
+            profiles: state.profiles,
+            registrations,
+        }
+    }))
+}
 
-    let loaded = load_json_file_with_backup_read_only::<AppState>(&paths.state_file, &backup_path)?;
-    Ok(Some(loaded.value.profiles))
+fn load_app_state_document(
+    paths: &AppPaths,
+    load: impl FnOnce(&Path, &Path) -> Result<RecoveredLoad<AppStateDocument<AppState>>>,
+) -> Result<RecoveredLoad<Option<AppStateDocument<AppState>>>> {
+    let backup_path = state_last_good_file_path(paths);
+    if !app_state_files_exist(&paths.state_file, &backup_path)? {
+        return Ok(RecoveredLoad {
+            value: None,
+            recovered_from_backup: false,
+        });
+    }
+    let loaded = load(&paths.state_file, &backup_path)?;
+    Ok(RecoveredLoad {
+        value: Some(loaded.value),
+        recovered_from_backup: loaded.recovered_from_backup,
+    })
+}
+
+fn app_state_files_exist(path: &Path, backup_path: &Path) -> Result<bool> {
+    Ok(path
+        .try_exists()
+        .with_context(|| format!("failed to inspect {}", path.display()))?
+        || backup_path
+            .try_exists()
+            .with_context(|| format!("failed to inspect {}", backup_path.display()))?)
 }
 
 fn save_app_state(state: &AppState, paths: &AppPaths, removed: &[String]) -> Result<()> {
     let _lock = acquire_state_file_lock(paths)?;
-    let mut existing = AppState::load_with_recovery_unlocked(paths)?.value;
+    let (mut existing, registry) = load_app_state_with_registry_unlocked(paths)?.value;
     let mut desired = state.clone();
     for profile_name in removed {
         existing.profiles.remove(profile_name);
@@ -141,7 +221,7 @@ fn save_app_state(state: &AppState, paths: &AppPaths, removed: &[String]) -> Res
     }
     let merged = prodex_state::merge_app_state_for_save(existing, &desired);
     let merged = compact_app_state(merged, Local::now().timestamp());
-    write_app_state(paths, &merged)
+    write_app_state(paths, &merged, registry)
 }
 
 pub(crate) enum RuntimeLaunchProfileUpdate {
@@ -158,7 +238,7 @@ pub(crate) fn save_runtime_launch_profile_selection(
     update: RuntimeLaunchProfileUpdate,
 ) -> Result<Option<String>> {
     let _lock = acquire_state_file_lock(paths)?;
-    let mut current = AppState::load_with_recovery_unlocked(paths)?.value;
+    let (mut current, registry) = load_app_state_with_registry_unlocked(paths)?.value;
     // Quota preflight runs outside the lock, so its selected profile must still match.
     anyhow::ensure!(
         observed
@@ -188,14 +268,41 @@ pub(crate) fn save_runtime_launch_profile_selection(
         None
     };
     let current = compact_app_state(current, Local::now().timestamp());
-    write_app_state(paths, &current)?;
+    write_app_state(paths, &current, registry)?;
     *observed = current;
     Ok(activated_fallback)
 }
 
-fn write_app_state(paths: &AppPaths, state: &AppState) -> Result<()> {
-    let json = serde_json::to_string_pretty(state).context("failed to serialize prodex state")?;
+fn write_app_state(
+    paths: &AppPaths,
+    state: &AppState,
+    registry: Option<ProfileRegistry>,
+) -> Result<()> {
+    let json = serialize_app_state_for_save(state, registry)?;
     write_state_json_atomic(paths, &json)
+}
+
+/// Preserves registration identities from the registry read under the state file lock.
+pub(crate) fn serialize_app_state_for_save(
+    state: &AppState,
+    previous: Option<ProfileRegistry>,
+) -> Result<String> {
+    let mut previous = previous.unwrap_or_default();
+    previous
+        .registrations
+        .retain(|name, _| state.profiles.contains_key(name));
+    for name in state.profiles.keys() {
+        if !previous.profiles.contains_key(name) {
+            previous
+                .registrations
+                .insert(name.clone(), runtime_random_token("profile-registration")?);
+        }
+    }
+    serde_json::to_string_pretty(&AppStateDocument {
+        state,
+        profile_registrations: previous.registrations,
+    })
+    .context("failed to serialize prodex state")
 }
 
 pub(crate) fn repair_missing_active_profile(state: &mut AppState) -> Option<String> {

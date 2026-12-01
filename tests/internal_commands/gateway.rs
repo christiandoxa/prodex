@@ -6,11 +6,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::TestDir;
 
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const OPENAI_GATEWAY_MOUNT: &str = "/backend-api/prodex";
+const OPENAI_RESPONSES_PATH: &str = "/backend-api/prodex/responses";
 
 #[test]
 fn gemini_gateway_uses_bridge_without_profiles() {
@@ -89,6 +91,123 @@ fn gateway_processes_merge_affinity() {
 }
 
 #[test]
+fn gateway_rejects_bindings_from_replaced_profile_registration() {
+    const PROFILE: &str = "fixture-openai";
+    const OLD_RESPONSE: &str = "resp-fixture-stale-registration";
+    const NEW_RESPONSE: &str = "resp-fixture-new-registration";
+
+    let home = TestDir::new();
+    let prodex_home = home.path.join("prodex");
+    let profile_home = home.path.join("external-codex-home");
+    fs::create_dir(&prodex_home).unwrap();
+    fs::create_dir(&profile_home).unwrap();
+    #[cfg(unix)]
+    for directory in [&prodex_home, &profile_home] {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(directory, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    // Keep the profile commands' release notice check offline.
+    serde_json::to_writer(
+        File::create(prodex_home.join("update-check-codex-aligned-v1.json")).unwrap(),
+        &json!({"latest_version": env!("CARGO_PKG_VERSION"), "checked_at": fixture_unix_time()}),
+    )
+    .unwrap();
+    secret_store::SecretManager::new(secret_store::FileSecretBackend::new())
+        .write_text(
+            &secret_store::auth_json_location(&profile_home),
+            json!({"tokens": {"access_token": "fixture-openai-token", "account_id": "fixture-openai-account"}}).to_string(),
+        )
+        .unwrap();
+    let register_profile = || {
+        assert_profile_command(
+            isolated_prodex_command(&home)
+                .args(["profile", "add", PROFILE, "--activate", "--codex-home"])
+                .arg(&profile_home),
+        );
+    };
+    register_profile();
+
+    let upstream = gateway_upstream();
+    let log_dir = gateway_runtime_log_dir(&home, upstream.local_addr().unwrap());
+    let journal = prodex_home.join("runtime-continuation-journal.json");
+    let start = || {
+        start_gateway(
+            &home,
+            gateway_command(&home),
+            &upstream,
+            OPENAI_GATEWAY_MOUNT,
+            "/backend-api",
+        )
+    };
+    let body = json!({"model": "gpt-5.4", "input": "fixture request", "stream": false});
+
+    thread::scope(|scope| {
+        let (arrived, wait_for_request) = mpsc::sync_channel(1);
+        let (release, wait_for_release) = mpsc::sync_channel(1);
+        let first_upstream = &upstream;
+        scope.spawn(move || {
+            answer_openai_request(first_upstream, OLD_RESPONSE, || {
+                arrived.send(()).unwrap();
+                wait_for_release.recv_timeout(IO_TIMEOUT * 3).unwrap();
+            });
+        });
+        let (first, listen) = start();
+        let request = send_gateway_request(listen, OPENAI_RESPONSES_PATH, &body, &[]);
+        wait_for_request.recv_timeout(IO_TIMEOUT).unwrap();
+        assert_profile_command(isolated_prodex_command(&home).args(["profile", "remove", PROFILE]));
+        register_profile();
+        release.send(()).unwrap();
+        assert_eq!(read_gateway_response(request)["id"], OLD_RESPONSE);
+
+        crate::test_wait::wait_for_poll(
+            "the old gateway's response binding journal transaction",
+            IO_TIMEOUT,
+            Duration::from_millis(10),
+            || {
+                let markers = journal_save_markers(&log_dir)?;
+                markers
+                    .lines()
+                    .any(|line| {
+                        line.contains("continuation_journal_save_ok")
+                            && line.contains("reason=response_ids:fixture-openai")
+                    })
+                    .then_some(())
+            },
+        );
+        let old_journal: Value = serde_json::from_reader(File::open(&journal).unwrap()).unwrap();
+        assert!(
+            old_journal["value"]["continuations"]["response_profile_bindings"][OLD_RESPONSE]
+                .is_null()
+        );
+        drop(first);
+
+        scope.spawn(|| answer_openai_request(&upstream, NEW_RESPONSE, || {}));
+        let (_second, listen) = start();
+        let request = send_gateway_request(listen, OPENAI_RESPONSES_PATH, &body, &[]);
+        assert_eq!(read_gateway_response(request)["id"], NEW_RESPONSE);
+        wait_for_journal_bindings(
+            "replacement gateway",
+            &journal,
+            &[("response_profile_bindings", NEW_RESPONSE)],
+            std::slice::from_ref(&log_dir),
+        );
+        let journal: Value = serde_json::from_reader(File::open(&journal).unwrap()).unwrap();
+        let bindings = &journal["value"]["continuations"]["response_profile_bindings"];
+        assert_eq!(bindings[NEW_RESPONSE]["profile_name"], PROFILE);
+        assert!(bindings[OLD_RESPONSE].is_null());
+    });
+}
+
+fn assert_profile_command(command: &mut Command) {
+    let output = command.stdin(Stdio::null()).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn gateway_rejects_an_occupied_listen_address() {
     let home = TestDir::new();
     seed_openai_profile(&home);
@@ -151,18 +270,38 @@ fn assert_gemini_bridge(home: &TestDir) {
 }
 
 fn start_gemini_gateway(home: &TestDir) -> (GatewayChild, TcpListener, SocketAddr) {
+    let upstream = gateway_upstream();
+    let mut command = gateway_command(home);
+    command
+        .args(["--provider", "gemini"])
+        .env("GEMINI_API_KEY", "fixture-gemini-key");
+    let (child, listen) = start_gateway(home, command, &upstream, "/v1", "/v1beta");
+    (child, upstream, listen)
+}
+
+fn gateway_upstream() -> TcpListener {
     let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
     upstream.set_nonblocking(true).unwrap();
+    upstream
+}
+
+fn start_gateway(
+    home: &TestDir,
+    mut command: Command,
+    upstream: &TcpListener,
+    mount_path: &'static str,
+    upstream_mount_path: &str,
+) -> (GatewayChild, SocketAddr) {
     let upstream_addr = upstream.local_addr().unwrap();
-    let base_url = format!("http://{upstream_addr}/v1beta");
+    let base_url = format!("http://{upstream_addr}{upstream_mount_path}");
     let stderr_path = home
         .path
         .join(format!("gateway-{}.stderr", upstream_addr.port()));
     let mut child = GatewayChild(
-        gateway_command(home)
-            .args(["--provider", "gemini", "--base-url", &base_url])
-            .env("GEMINI_API_KEY", "fixture-gemini-key")
+        command
+            .args(["--base-url", &base_url])
             .env("PRODEX_RUNTIME_LOG_RECORD", "1")
+            .env("PRODEX_RUNTIME_LOG_FORMAT", "text")
             .env(
                 "PRODEX_RUNTIME_LOG_DIR",
                 gateway_runtime_log_dir(home, upstream_addr),
@@ -178,7 +317,7 @@ fn start_gemini_gateway(home: &TestDir) -> (GatewayChild, TcpListener, SocketAdd
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Some(bind) = line
                 .strip_prefix("Prodex gateway listening on http://")
-                .and_then(|endpoint| endpoint.strip_suffix("/v1"))
+                .and_then(|endpoint| endpoint.strip_suffix(mount_path))
             {
                 let _ = ready.send(bind.parse::<SocketAddr>().unwrap());
                 return;
@@ -187,11 +326,11 @@ fn start_gemini_gateway(home: &TestDir) -> (GatewayChild, TcpListener, SocketAdd
     });
     let listen = address.recv_timeout(IO_TIMEOUT).unwrap_or_else(|err| {
         let stderr = std::fs::read_to_string(stderr_path).unwrap_or_default();
-        panic!("Gemini gateway did not start: {err}; {stderr}");
+        panic!("gateway did not start at {mount_path}: {err}; {stderr}");
     });
     stdout_reader.join().unwrap();
     assert!(listen.ip().is_loopback());
-    (child, upstream, listen)
+    (child, listen)
 }
 
 fn gateway_runtime_log_dir(home: &TestDir, upstream: SocketAddr) -> PathBuf {
@@ -199,15 +338,27 @@ fn gateway_runtime_log_dir(home: &TestDir, upstream: SocketAddr) -> PathBuf {
 }
 
 fn post_gemini_response(listen: SocketAddr, extra_headers: &[(&str, &str)]) -> Value {
-    let body =
-        json!({"model": "gemini-2.5-pro", "input": "hello from the gateway", "stream": false})
-            .to_string();
+    read_gateway_response(send_gateway_request(
+        listen,
+        "/v1/responses",
+        &json!({"model": "gemini-2.5-pro", "input": "hello from the gateway", "stream": false}),
+        extra_headers,
+    ))
+}
+
+fn send_gateway_request(
+    listen: SocketAddr,
+    path: &str,
+    body: &Value,
+    extra_headers: &[(&str, &str)],
+) -> TcpStream {
+    let body = body.to_string();
     let mut connection = TcpStream::connect_timeout(&listen, IO_TIMEOUT).unwrap();
     connection.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
     connection.set_write_timeout(Some(IO_TIMEOUT)).unwrap();
     write!(
         connection,
-        "POST /v1/responses HTTP/1.1\r\nHost: {listen}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+        "POST {path} HTTP/1.1\r\nHost: {listen}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
         body.len()
     )
     .unwrap();
@@ -215,6 +366,10 @@ fn post_gemini_response(listen: SocketAddr, extra_headers: &[(&str, &str)]) -> V
         write!(connection, "{name}: {value}\r\n").unwrap();
     }
     write!(connection, "\r\n{body}").unwrap();
+    connection
+}
+
+fn read_gateway_response(mut connection: TcpStream) -> Value {
     let mut response = String::new();
     connection.read_to_string(&mut response).unwrap();
     let (headers, body) = response.split_once("\r\n\r\n").unwrap();
@@ -226,7 +381,7 @@ fn wait_for_journal_bindings(
     phase: &str,
     journal: &Path,
     expected: &[(&str, &str)],
-    log_dirs: &[PathBuf; 2],
+    log_dirs: &[PathBuf],
 ) {
     let result =
         crate::test_wait::wait_for_poll_result(IO_TIMEOUT, Duration::from_millis(10), || {
@@ -250,10 +405,11 @@ fn wait_for_journal_bindings(
         });
 
     if let Err(last_observation) = result {
-        for (child, log_dir) in ["First", "Second"].into_iter().zip(log_dirs) {
+        for (index, log_dir) in log_dirs.iter().enumerate() {
             let markers = journal_save_markers(log_dir);
             eprintln!(
-                "{child} gateway continuation journal saves:\n{}",
+                "Gateway {} continuation journal saves:\n{}",
+                index + 1,
                 markers.as_deref().unwrap_or("no save markers available")
             );
         }
@@ -278,6 +434,12 @@ fn journal_save_markers(log_dir: &Path) -> Option<String> {
 }
 
 fn gateway_command(home: &TestDir) -> Command {
+    let mut command = isolated_prodex_command(home);
+    command.arg("gateway");
+    command
+}
+
+fn isolated_prodex_command(home: &TestDir) -> Command {
     let shared = home.path.join("shared-codex");
     let mut command = Command::new(env!("CARGO_BIN_EXE_prodex"));
     command
@@ -292,8 +454,7 @@ fn gateway_command(home: &TestDir) -> Command {
         .env_remove("GEMINI_API_KEYS")
         .env_remove("GEMINI_API_KEY")
         .env_remove("GOOGLE_API_KEYS")
-        .env_remove("GOOGLE_API_KEY")
-        .arg("gateway");
+        .env_remove("GOOGLE_API_KEY");
     command
 }
 
@@ -330,28 +491,104 @@ impl Drop for GatewayChild {
 }
 
 fn answer_gemini_request(listener: TcpListener, response_id: &str, before_reply: impl FnOnce()) {
-    let deadline = Instant::now() + IO_TIMEOUT;
+    let (mut stream, line, body) = accept_upstream_request(&listener, "Bearer fixture-gemini-key");
+    assert_eq!(line, "POST /v1beta/openai/chat/completions HTTP/1.1\r\n");
+    assert_eq!(body["model"], "gemini-2.5-pro");
+    assert_eq!(body["stream"], false);
+    assert_eq!(
+        body["messages"],
+        json!([{"role": "user", "content": "hello from the gateway"}])
+    );
+
+    before_reply();
+    write_upstream_response(
+        &mut stream,
+        json!({
+            "id": response_id,
+            "object": "chat.completion",
+            "model": "gemini-2.5-pro",
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": "fixture reply"},
+                "finish_reason": "stop"
+            }],
+            "usage": {"prompt_tokens": 4, "completion_tokens": 2, "total_tokens": 6}
+        }),
+    );
+}
+
+fn answer_openai_request(listener: &TcpListener, response_id: &str, before_reply: impl FnOnce()) {
+    loop {
+        let (mut stream, line, body) =
+            accept_upstream_request(listener, "Bearer fixture-openai-token");
+        match line.as_str() {
+            "GET /backend-api/wham/usage HTTP/1.1\r\n" => {
+                let reset_at = fixture_unix_time();
+                write_upstream_response(
+                    &mut stream,
+                    json!({
+                        "email": "fixture@example.com",
+                        "plan_type": "plus",
+                        "rate_limit": {
+                            "primary_window": {"used_percent": 5, "reset_at": reset_at + 18_000, "limit_window_seconds": 18_000},
+                            "secondary_window": {"used_percent": 5, "reset_at": reset_at + 604_800, "limit_window_seconds": 604_800}
+                        }
+                    }),
+                );
+            }
+            "POST /backend-api/codex/responses HTTP/1.1\r\n" => {
+                assert_eq!(body["model"], "gpt-5.4");
+                assert_eq!(body["stream"], false);
+                before_reply();
+                write_upstream_response(
+                    &mut stream,
+                    json!({
+                        "object": "response",
+                        "id": response_id,
+                        "status": "completed",
+                        "output": [],
+                    }),
+                );
+                return;
+            }
+            _ => panic!("unexpected OpenAI fixture request: {line}"),
+        }
+    }
+}
+
+fn fixture_unix_time() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+fn accept_upstream_request(
+    listener: &TcpListener,
+    expected_auth: &str,
+) -> (TcpStream, String, Value) {
+    let deadline = Instant::now() + IO_TIMEOUT * 2;
     let (mut stream, _) = loop {
         match listener.accept() {
             Ok(connection) => break connection,
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                 assert!(
                     Instant::now() < deadline,
-                    "Gemini fixture received no request"
+                    "upstream fixture received no request"
                 );
                 thread::sleep(Duration::from_millis(10));
             }
-            Err(err) => panic!("Gemini fixture could not accept request: {err}"),
+            Err(err) => panic!("upstream fixture could not accept request: {err}"),
         }
     };
     stream.set_nonblocking(false).unwrap();
     stream.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
     stream.set_write_timeout(Some(IO_TIMEOUT)).unwrap();
     let mut request = BufReader::new(&mut stream);
+    let mut request_line = String::new();
+    request.read_line(&mut request_line).unwrap();
     let mut line = String::new();
-    request.read_line(&mut line).unwrap();
-    assert_eq!(line, "POST /v1beta/openai/chat/completions HTTP/1.1\r\n");
-    let mut content_length = None;
+    let mut content_length = 0;
     let mut has_fixture_key = false;
     loop {
         line.clear();
@@ -361,35 +598,24 @@ fn answer_gemini_request(listener: TcpListener, response_id: &str, before_reply:
         }
         let (name, value) = line.split_once(':').unwrap();
         if name.eq_ignore_ascii_case("content-length") {
-            content_length = Some(value.trim().parse().unwrap());
+            content_length = value.trim().parse().unwrap();
         } else if name.eq_ignore_ascii_case("authorization") {
-            has_fixture_key = value.trim() == "Bearer fixture-gemini-key";
+            has_fixture_key = value.trim() == expected_auth;
         }
     }
     assert!(has_fixture_key);
-    let mut body = vec![0; content_length.unwrap()];
+    let mut body = vec![0; content_length];
     request.read_exact(&mut body).unwrap();
-    let body: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(body["model"], "gemini-2.5-pro");
-    assert_eq!(body["stream"], false);
-    assert_eq!(
-        body["messages"],
-        json!([{"role": "user", "content": "hello from the gateway"}])
-    );
+    let body = if body.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&body).unwrap()
+    };
+    (stream, request_line, body)
+}
 
-    before_reply();
-    let body = json!({
-        "id": response_id,
-        "object": "chat.completion",
-        "model": "gemini-2.5-pro",
-        "choices": [{
-            "index": 0,
-            "message": {"role": "assistant", "content": "fixture reply"},
-            "finish_reason": "stop"
-        }],
-        "usage": {"prompt_tokens": 4, "completion_tokens": 2, "total_tokens": 6}
-    })
-    .to_string();
+fn write_upstream_response(stream: &mut TcpStream, body: Value) {
+    let body = body.to_string();
     write!(
         stream,
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

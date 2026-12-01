@@ -1,6 +1,66 @@
 use super::*;
 
 #[test]
+fn app_state_profile_registrations_survive_recovery_and_change_on_recreation() {
+    let _env = TestEnvVarGuard::lock();
+    let temp_dir = TestDir::new();
+    let paths = RuntimeProxyFixtureBuilder::new()
+        .build_runtime(&temp_dir)
+        .paths;
+    let mut state = AppState::default();
+    for name in ["legacy", "main"] {
+        state.profiles.insert(
+            name.to_owned(),
+            ProfileEntry {
+                codex_home: paths.managed_profiles_root.join(name),
+                managed: true,
+                email: None,
+                provider: ProfileProvider::Openai,
+            },
+        );
+    }
+    let main = state.profiles.remove("main").unwrap();
+    fs::create_dir_all(&paths.root).unwrap();
+    fs::write(&paths.state_file, serde_json::to_vec(&state).unwrap()).unwrap();
+    state.profiles.insert("main".to_owned(), main);
+    state.save(&paths).unwrap();
+    let original = load_app_state_registry_read_only(&paths).unwrap().unwrap();
+    assert_eq!(original.profiles, state.profiles);
+    assert!(original.registrations.contains_key("main"));
+    assert!(!original.registrations.contains_key("legacy"));
+
+    state.active_profile = Some("legacy".to_owned());
+    state.save(&paths).unwrap();
+    fs::write(&paths.state_file, b"{broken").unwrap();
+    let backup = load_app_state_registry_read_only(&paths).unwrap().unwrap();
+    assert_eq!(backup.registrations, original.registrations);
+    assert_eq!(fs::read(&paths.state_file).unwrap(), b"{broken");
+    let repaired = load_app_state_with_registration_recovery(&paths).unwrap();
+    assert!(repaired.recovered_from_backup);
+    assert_eq!(
+        repaired.value,
+        (state.clone(), original.registrations.clone())
+    );
+
+    state
+        .save_with_removed_profiles(&paths, &["main".to_owned()])
+        .unwrap();
+    let removed = load_app_state_registry_read_only(&paths).unwrap().unwrap();
+    assert!(!removed.profiles.contains_key("main"));
+    assert!(removed.registrations.is_empty());
+
+    state.save(&paths).unwrap();
+    let recreated = load_app_state_registry_read_only(&paths).unwrap().unwrap();
+    assert_eq!(recreated.profiles, original.profiles);
+    assert_ne!(
+        recreated.registrations["main"],
+        original.registrations["main"]
+    );
+    assert!(recreated.registration_changed("main", &original.registrations));
+    assert!(!recreated.registration_changed("legacy", &original.registrations));
+}
+
+#[test]
 fn runtime_continuation_journal_reads_backup_profiles_without_repairing_state() {
     let _env = TestEnvVarGuard::lock();
     let temp_dir = TestDir::new();

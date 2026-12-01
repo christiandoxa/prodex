@@ -2,7 +2,7 @@
 use super::{AppState, AppStateIoExt};
 use super::{
     ProfileEntry, RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT, RecoveredLoad, RecoveredVersionedLoad,
-    RuntimeContinuationJournal, RuntimeContinuationStore, load_app_state_profiles_read_only,
+    RuntimeContinuationJournal, RuntimeContinuationStore,
     read_versioned_json_file_with_backup_or_default, replace_versioned_json_file,
     runtime_continuation_compaction_policy, runtime_continuation_journal_file_path,
     runtime_continuation_journal_last_good_file_path, runtime_continuations_file_path,
@@ -10,6 +10,7 @@ use super::{
     runtime_take_fault_injection, save_versioned_json_file_at_generation,
     update_versioned_json_file_with_backup,
 };
+use crate::app_state::{ProfileRegistry, load_app_state_registry_read_only};
 use anyhow::{Result, bail};
 use chrono::Local;
 use prodex_core::AppPaths;
@@ -88,6 +89,65 @@ pub(crate) fn rewrite_unavailable_profile_bindings(
     ] {
         rewrite_unavailable_binding_owners(bindings, profiles);
     }
+}
+
+pub(super) fn discard_stale_profile_binding_owners(
+    bindings: &mut BTreeMap<String, ResponseProfileBinding>,
+    registry: &ProfileRegistry,
+    observed: Option<&BTreeMap<String, String>>,
+) {
+    if let Some(observed) = observed {
+        bindings.retain(|_, binding| {
+            binding_has_profileless_owner(binding)
+                || !registry.registration_changed(&binding.profile_name, observed)
+        });
+    }
+}
+
+pub(super) fn discard_stale_profile_continuations(
+    continuations: &mut RuntimeContinuationStore,
+    registry: &ProfileRegistry,
+    observed: Option<&BTreeMap<String, String>>,
+) {
+    let Some(observed) = observed else {
+        return;
+    };
+    let discard = |bindings: &mut BTreeMap<String, ResponseProfileBinding>,
+                   statuses: &mut BTreeMap<String, _>,
+                   mut release_epochs: Option<&mut BTreeMap<String, i64>>| {
+        bindings.retain(|key, binding| {
+            let current = binding_has_profileless_owner(binding)
+                || !registry.registration_changed(&binding.profile_name, observed);
+            if !current {
+                statuses.remove(key);
+                // An earlier registration cannot release a session owned by its replacement.
+                if let Some(epochs) = &mut release_epochs {
+                    epochs.remove(key);
+                }
+            }
+            current
+        });
+    };
+    discard(
+        &mut continuations.response_profile_bindings,
+        &mut continuations.statuses.response,
+        None,
+    );
+    discard(
+        &mut continuations.turn_state_bindings,
+        &mut continuations.statuses.turn_state,
+        None,
+    );
+    discard(
+        &mut continuations.session_id_bindings,
+        &mut continuations.statuses.session_id,
+        Some(&mut continuations.statuses.session_release_epochs),
+    );
+    discard(
+        &mut continuations.session_profile_bindings,
+        &mut continuations.statuses.session_id,
+        Some(&mut continuations.statuses.session_release_epochs),
+    );
 }
 
 pub(crate) fn load_runtime_continuations_with_recovery(
@@ -227,13 +287,30 @@ pub(crate) fn save_runtime_continuation_journal(
     save_runtime_continuation_journal_for_profiles(paths, continuations, &profiles, saved_at)
 }
 
+#[cfg(test)]
 pub(crate) fn save_runtime_continuation_journal_for_profiles(
     paths: &AppPaths,
     continuations: &RuntimeContinuationStore,
     profiles: &BTreeMap<String, ProfileEntry>,
     saved_at: i64,
 ) -> Result<()> {
-    update_runtime_continuation_journal(paths, profiles, |_| {
+    save_runtime_continuation_journal_with_registrations(
+        paths,
+        continuations,
+        profiles,
+        None,
+        saved_at,
+    )
+}
+
+pub(crate) fn save_runtime_continuation_journal_with_registrations(
+    paths: &AppPaths,
+    continuations: &RuntimeContinuationStore,
+    profiles: &BTreeMap<String, ProfileEntry>,
+    observed_profile_registrations: Option<&BTreeMap<String, String>>,
+    saved_at: i64,
+) -> Result<()> {
+    update_runtime_continuation_journal(paths, profiles, observed_profile_registrations, |_| {
         Some(RuntimeContinuationJournal {
             saved_at,
             continuations: continuations.clone(),
@@ -246,7 +323,7 @@ pub(crate) fn update_existing_runtime_continuation_journal(
     profiles: &BTreeMap<String, ProfileEntry>,
     update: impl FnOnce(&mut RuntimeContinuationJournal),
 ) -> Result<()> {
-    update_runtime_continuation_journal(paths, profiles, |existing| {
+    update_runtime_continuation_journal(paths, profiles, None, |existing| {
         let mut incoming = existing?.clone();
         incoming.continuations =
             compact_runtime_continuation_store(incoming.continuations, profiles);
@@ -258,6 +335,7 @@ pub(crate) fn update_existing_runtime_continuation_journal(
 fn update_runtime_continuation_journal(
     paths: &AppPaths,
     profiles: &BTreeMap<String, ProfileEntry>,
+    observed_profile_registrations: Option<&BTreeMap<String, String>>,
     prepare_incoming: impl FnOnce(
         Option<&RuntimeContinuationJournal>,
     ) -> Option<RuntimeContinuationJournal>,
@@ -271,13 +349,22 @@ fn update_runtime_continuation_journal(
         &runtime_continuation_journal_file_path(paths),
         &runtime_continuation_journal_last_good_file_path(paths),
         |existing| {
-            let Some(incoming) = prepare_incoming(existing.as_ref()) else {
+            let Some(mut incoming) = prepare_incoming(existing.as_ref()) else {
                 return Ok(None);
             };
             // Profile removal commits the registry before acquiring the journal lock.
             // Read it under the journal lock without taking the state lock used by session cleanup.
-            let durable_profiles = load_app_state_profiles_read_only(paths)?;
-            let profiles = durable_profiles.as_ref().unwrap_or(profiles);
+            let registry = load_app_state_registry_read_only(paths)?;
+            if let Some(registry) = &registry {
+                discard_stale_profile_continuations(
+                    &mut incoming.continuations,
+                    registry,
+                    observed_profile_registrations,
+                );
+            }
+            let profiles = registry
+                .as_ref()
+                .map_or(profiles, |registry| &registry.profiles);
             let prepare = |mut journal: RuntimeContinuationJournal| {
                 journal.continuations =
                     compact_runtime_continuation_store(journal.continuations, profiles);

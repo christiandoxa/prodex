@@ -66,10 +66,13 @@ pub(crate) fn schedule_runtime_continuation_journal_save(
             ),
         );
         let saved_at = Local::now().timestamp();
-        match save_runtime_continuation_journal_for_profiles(
+        let profile_registrations = runtime_scheduled_save_scope(&shared.log_path)
+            .and_then(|scope| scope.profile_registrations());
+        match save_runtime_continuation_journal_with_registrations(
             &paths,
             &continuations,
             &profiles,
+            profile_registrations.as_deref(),
             saved_at,
         ) {
             Ok(()) => runtime_proxy_log(

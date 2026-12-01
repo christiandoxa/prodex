@@ -1,4 +1,7 @@
 use super::*;
+use crate::app_state::{
+    ProfileRegistry, load_app_state_with_registry_unlocked, serialize_app_state_for_save,
+};
 
 struct PreparedRuntimeStateSnapshotSave {
     state: AppState,
@@ -18,61 +21,43 @@ struct PreparedRuntimeStateSelectedSnapshotSave {
     backoffs: Option<RecoveredVersionedLoad<RuntimeProfileBackoffs>>,
 }
 
-fn runtime_state_file_is_durable(paths: &AppPaths) -> bool {
-    paths.state_file.exists() || state_last_good_file_path(paths).exists()
-}
-
-fn rewrite_unavailable_state_bindings(
+fn prepare_runtime_snapshot_state(
     state: &mut AppState,
-    profiles: &BTreeMap<String, ProfileEntry>,
+    registry: &ProfileRegistry,
+    observed_profile_registrations: Option<&BTreeMap<String, String>>,
 ) {
     for bindings in [
         &mut state.response_profile_bindings,
         &mut state.session_profile_bindings,
     ] {
-        super::continuation_store::rewrite_unavailable_binding_owners(bindings, profiles);
+        discard_stale_profile_binding_owners(bindings, registry, observed_profile_registrations);
+        super::continuation_store::rewrite_unavailable_binding_owners(bindings, &registry.profiles);
     }
-}
-
-fn runtime_snapshot_for_save(
-    paths: &AppPaths,
-    existing: &AppState,
-    snapshot: &AppState,
-) -> AppState {
-    if !runtime_state_file_is_durable(paths) {
-        return snapshot.clone();
-    }
-
-    let mut snapshot = snapshot.clone();
-    rewrite_unavailable_state_bindings(&mut snapshot, &existing.profiles);
-    if existing.profiles.is_empty() {
-        snapshot.profiles.clear();
-    }
-    snapshot
+    state.profiles.clone_from(&registry.profiles);
 }
 
 fn runtime_selected_snapshot_for_save(
     snapshot: &RuntimeStateSaveSelectedSnapshot,
-    existing: Option<&AppState>,
-    state_is_durable: bool,
+    registry: Option<&ProfileRegistry>,
+    observed_profile_registrations: Option<&BTreeMap<String, String>>,
 ) -> RuntimeStateSaveSelectedSnapshot {
-    if !state_is_durable {
-        return snapshot.clone();
-    }
-
     let mut snapshot = snapshot.clone();
-    let Some(existing) = existing else {
+    let Some(registry) = registry else {
         return snapshot;
     };
     if let Some(state) = snapshot.state.as_mut() {
-        rewrite_unavailable_state_bindings(state, &existing.profiles);
-        state.profiles = existing.profiles.clone();
+        prepare_runtime_snapshot_state(state, registry, observed_profile_registrations);
     }
     if let Some(profiles) = snapshot.profiles.as_mut() {
-        *profiles = existing.profiles.clone();
+        profiles.clone_from(&registry.profiles);
     }
     if let Some(continuations) = snapshot.continuations.as_mut() {
-        rewrite_unavailable_profile_bindings(continuations, &existing.profiles);
+        discard_stale_profile_continuations(
+            continuations,
+            registry,
+            observed_profile_registrations,
+        );
+        rewrite_unavailable_profile_bindings(continuations, &registry.profiles);
     }
     snapshot
 }
@@ -80,6 +65,7 @@ fn runtime_selected_snapshot_for_save(
 pub(crate) struct RuntimeStateSnapshotSaveInput<'a> {
     pub(crate) paths: &'a AppPaths,
     pub(crate) snapshot: &'a AppState,
+    pub(crate) observed_profile_registrations: Option<&'a BTreeMap<String, String>>,
     pub(crate) continuations: &'a RuntimeContinuationStore,
     pub(crate) profile_scores: &'a BTreeMap<String, RuntimeProfileHealth>,
     pub(crate) usage_snapshots: &'a BTreeMap<String, RuntimeProfileUsageSnapshot>,
@@ -95,16 +81,7 @@ pub(crate) fn save_runtime_state_snapshot_if_latest(
         input.paths,
         input.revision,
         input.latest_revision,
-        || {
-            prepare_runtime_state_snapshot_save(
-                input.paths,
-                input.snapshot,
-                input.continuations,
-                input.profile_scores,
-                input.usage_snapshots,
-                input.backoffs,
-            )
-        },
+        || prepare_runtime_state_snapshot_save(&input),
         |prepared| persist_runtime_state_snapshot_save(input.paths, prepared),
     )
 }
@@ -113,12 +90,13 @@ pub(crate) fn save_runtime_state_selected_snapshot_if_latest(
     snapshot: &RuntimeStateSaveSelectedSnapshot,
     revision: u64,
     latest_revision: &AtomicU64,
+    observed_profile_registrations: Option<&BTreeMap<String, String>>,
 ) -> Result<bool> {
     save_latest_runtime_snapshot(
         &snapshot.paths,
         revision,
         latest_revision,
-        || prepare_runtime_state_selected_snapshot_save(snapshot),
+        || prepare_runtime_state_selected_snapshot_save(snapshot, observed_profile_registrations),
         |prepared| persist_runtime_state_selected_snapshot_save(&snapshot.paths, prepared),
     )
 }
@@ -165,21 +143,18 @@ fn save_latest_runtime_snapshot<T>(
 }
 
 fn prepare_runtime_state_snapshot_save(
-    paths: &AppPaths,
-    snapshot: &AppState,
-    continuations: &RuntimeContinuationStore,
-    profile_scores: &BTreeMap<String, RuntimeProfileHealth>,
-    usage_snapshots: &BTreeMap<String, RuntimeProfileUsageSnapshot>,
-    backoffs: &RuntimeProfileBackoffs,
+    input: &RuntimeStateSnapshotSaveInput<'_>,
 ) -> Result<PreparedRuntimeStateSnapshotSave> {
+    let paths = input.paths;
+    let (existing, registry) = load_app_state_with_registry_unlocked(paths)?.value;
     let (state, continuations) =
-        merge_runtime_state_and_continuations_for_save(paths, snapshot, continuations)?;
-    let json = serialize_runtime_state_snapshot_for_save(&state)?;
+        merge_runtime_state_and_continuations_for_save(input, existing, registry.as_ref())?;
+    let json = serialize_app_state_for_save(&state, registry)?;
     let profile_scores =
-        merge_runtime_profile_scores_for_save(paths, &state.profiles, profile_scores)?;
+        merge_runtime_profile_scores_for_save(paths, &state.profiles, input.profile_scores)?;
     let usage_snapshots =
-        prepare_runtime_usage_snapshot_save(paths, usage_snapshots, &state.profiles)?;
-    let backoffs = merge_runtime_backoffs_for_save(paths, &state.profiles, backoffs)?;
+        prepare_runtime_usage_snapshot_save(paths, input.usage_snapshots, &state.profiles)?;
+    let backoffs = merge_runtime_backoffs_for_save(paths, &state.profiles, input.backoffs)?;
 
     Ok(PreparedRuntimeStateSnapshotSave {
         state,
@@ -193,23 +168,24 @@ fn prepare_runtime_state_snapshot_save(
 
 fn prepare_runtime_state_selected_snapshot_save(
     snapshot: &RuntimeStateSaveSelectedSnapshot,
+    observed_profile_registrations: Option<&BTreeMap<String, String>>,
 ) -> Result<PreparedRuntimeStateSelectedSnapshotSave> {
     let now = Local::now().timestamp();
     let state_policy = app_state_compaction_policy();
     let continuation_policy = runtime_continuation_compaction_policy();
     let prepare_plan = prodex_runtime_store::runtime_state_selected_snapshot_prepare_plan(snapshot);
-    let state_is_durable = runtime_state_file_is_durable(&snapshot.paths);
-    let existing_state = if prepare_plan.load.needs_existing_state || state_is_durable {
-        Some(AppState::load_with_recovery_unlocked(&snapshot.paths)?.value)
-    } else {
-        None
-    };
-    let snapshot =
-        runtime_selected_snapshot_for_save(snapshot, existing_state.as_ref(), state_is_durable);
+    let (existing_state, registry) = load_app_state_with_registry_unlocked(&snapshot.paths)?.value;
+    let existing_state =
+        (prepare_plan.load.needs_existing_state || registry.is_some()).then_some(&existing_state);
+    let snapshot = runtime_selected_snapshot_for_save(
+        snapshot,
+        registry.as_ref(),
+        observed_profile_registrations,
+    );
     let profiles_for_continuation_load =
         prodex_runtime_store::runtime_state_selected_snapshot_profiles_for_merge(
             &snapshot,
-            existing_state.as_ref(),
+            existing_state,
             now,
             state_policy,
         )
@@ -230,7 +206,7 @@ fn prepare_runtime_state_selected_snapshot_save(
     }
     let merged = prodex_runtime_store::merge_runtime_state_selected_snapshot_sections(
         &snapshot,
-        existing_state.as_ref(),
+        existing_state,
         existing_continuations.as_ref().map(|loaded| &loaded.value),
         now,
         state_policy,
@@ -248,11 +224,12 @@ fn prepare_runtime_state_selected_snapshot_save(
     };
 
     let json = if prepare_plan.writes_state {
-        Some(serialize_runtime_state_snapshot_for_save(
+        Some(serialize_app_state_for_save(
             merged
                 .state
                 .as_ref()
                 .context("selected snapshot state section missing after merge")?,
+            registry,
         )?)
     } else {
         None
@@ -305,29 +282,29 @@ fn prepare_runtime_state_selected_snapshot_save(
 }
 
 fn merge_runtime_state_and_continuations_for_save(
-    paths: &AppPaths,
-    snapshot: &AppState,
-    continuations: &RuntimeContinuationStore,
+    input: &RuntimeStateSnapshotSaveInput<'_>,
+    existing: AppState,
+    registry: Option<&ProfileRegistry>,
 ) -> Result<(AppState, RecoveredVersionedLoad<RuntimeContinuationStore>)> {
-    let existing = AppState::load_with_recovery_unlocked(paths)?.value;
-    let state_is_durable = runtime_state_file_is_durable(paths);
-    let snapshot = runtime_snapshot_for_save(paths, &existing, snapshot);
+    let mut snapshot = input.snapshot.clone();
+    let mut continuations = input.continuations.clone();
+    if let Some(registry) = registry {
+        prepare_runtime_snapshot_state(
+            &mut snapshot,
+            registry,
+            input.observed_profile_registrations,
+        );
+        discard_stale_profile_continuations(
+            &mut continuations,
+            registry,
+            input.observed_profile_registrations,
+        );
+    }
+    let continuation_profiles = &snapshot.profiles;
     let now = Local::now().timestamp();
-    let state_for_profiles = prodex_runtime_store::merge_runtime_state_snapshot_for_save(
-        existing.clone(),
-        &snapshot,
-        now,
-        app_state_compaction_policy(),
-    );
-    let continuation_profiles = if state_is_durable {
-        &existing.profiles
-    } else {
-        &state_for_profiles.profiles
-    };
-    let mut continuations = continuations.clone();
     rewrite_unavailable_profile_bindings(&mut continuations, continuation_profiles);
     let mut existing_continuations =
-        load_versioned_runtime_continuations(paths, continuation_profiles)?;
+        load_versioned_runtime_continuations(input.paths, continuation_profiles)?;
     rewrite_unavailable_profile_bindings(&mut existing_continuations.value, continuation_profiles);
     let merged = prodex_runtime_store::merge_runtime_state_and_continuations_for_save(
         existing,
@@ -340,10 +317,6 @@ fn merge_runtime_state_and_continuations_for_save(
     );
     existing_continuations.value = merged.continuations;
     Ok((merged.state, existing_continuations))
-}
-
-fn serialize_runtime_state_snapshot_for_save(state: &AppState) -> Result<String> {
-    serde_json::to_string_pretty(state).context("failed to serialize prodex state")
 }
 
 fn merge_runtime_profile_scores_for_save(
@@ -440,8 +413,8 @@ fn persist_runtime_state_selected_snapshot_save(
 #[cfg(test)]
 mod local_resume_tests {
     use super::{
-        AppState, BTreeMap, ResponseProfileBinding, RuntimeContinuationStore,
-        rewrite_unavailable_profile_bindings, rewrite_unavailable_state_bindings,
+        AppState, BTreeMap, ProfileRegistry, ResponseProfileBinding, RuntimeContinuationStore,
+        prepare_runtime_snapshot_state, rewrite_unavailable_profile_bindings,
     };
     #[test]
     fn local_resume_snapshot_keeps_profileless_identity_but_not_deleted_named_profiles() {
@@ -458,11 +431,15 @@ mod local_resume_tests {
             bound_at: 1,
             binding_identity: Some(identity),
         };
+        let registry = ProfileRegistry {
+            profiles: BTreeMap::new(),
+            registrations: BTreeMap::new(),
+        };
         let mut state = AppState::default();
         state
             .session_profile_bindings
             .insert("session-fixture".into(), binding.clone());
-        rewrite_unavailable_state_bindings(&mut state, &BTreeMap::new());
+        prepare_runtime_snapshot_state(&mut state, &registry, None);
         assert_eq!(state.session_profile_bindings["session-fixture"], binding);
         let mut store = RuntimeContinuationStore::default();
         store
@@ -485,7 +462,7 @@ mod local_resume_tests {
             store
                 .session_profile_bindings
                 .insert("removed".into(), removed);
-            rewrite_unavailable_state_bindings(&mut state, &BTreeMap::new());
+            prepare_runtime_snapshot_state(&mut state, &registry, None);
             rewrite_unavailable_profile_bindings(&mut store, &BTreeMap::new());
             assert!(prodex_state::is_hard_binding_conflict_profile(
                 &state.session_profile_bindings["removed"].profile_name

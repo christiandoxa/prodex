@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+use crate::app_state::{load_app_state_with_registry_unlocked, serialize_app_state_for_save};
 use crate::{
     AppPaths, AppState, AppStateIoExt, ProfileEntry, runtime_random_token,
     state_last_good_file_path,
@@ -516,7 +517,7 @@ fn save_rolled_back_lifecycle_state(
     removed_profiles: &[String],
 ) -> Result<()> {
     let _lock = crate::acquire_state_file_lock(paths)?;
-    let existing = AppState::load_with_recovery_unlocked(paths)?.value;
+    let (existing, registry) = load_app_state_with_registry_unlocked(paths)?.value;
     let mut merged = prodex_state::merge_app_state_for_save(existing, state);
     for profile_name in removed_profiles {
         merged.profiles.remove(profile_name);
@@ -526,8 +527,7 @@ fn save_rolled_back_lifecycle_state(
         .clone()
         .filter(|profile_name| merged.profiles.contains_key(profile_name));
     let merged = prodex_state::compact_app_state(merged, Local::now().timestamp());
-    let json = serde_json::to_string_pretty(&merged)
-        .context("failed to serialize rolled-back profile lifecycle state")?;
+    let json = serialize_app_state_for_save(&merged, registry)?;
     crate::write_state_json_atomic(paths, &json)
 }
 

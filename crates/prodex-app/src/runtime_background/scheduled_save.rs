@@ -81,6 +81,8 @@ pub(crate) fn schedule_runtime_state_save_request(
                 ],
             ),
         );
+        let profile_registrations = runtime_scheduled_save_scope(&shared.log_path)
+            .and_then(|scope| scope.profile_registrations());
         match save_runtime_state_snapshot_if_latest(RuntimeStateSnapshotSaveInput {
             paths: &request.paths,
             snapshot: &request.state,
@@ -88,6 +90,7 @@ pub(crate) fn schedule_runtime_state_save_request(
             profile_scores: &request.profile_scores,
             usage_snapshots: &request.usage_snapshots,
             backoffs: &request.backoffs,
+            observed_profile_registrations: profile_registrations.as_deref(),
             revision,
             latest_revision: &shared.state_save_revision,
         }) {

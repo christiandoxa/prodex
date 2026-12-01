@@ -934,6 +934,18 @@ export const RUNTIME_CI_TEST_CASES = [
     tags: CONTINUATION_TAGS,
   },
   {
+    name: "runtime_continuation_journal_late_writer_cannot_bind_recreated_profile",
+    tags: CONTINUATION_TAGS,
+  },
+  {
+    name: "full_runtime_snapshot_save_keeps_recreated_registration_bindings",
+    tags: CONTINUATION_TAGS,
+  },
+  {
+    name: "selected_runtime_snapshot_save_keeps_recreated_registration_bindings",
+    tags: CONTINUATION_TAGS,
+  },
+  {
     name: "runtime_continuation_journal_preserves_recreated_generation_after_removal",
     tags: CONTINUATION_TAGS,
   },

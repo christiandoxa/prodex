@@ -350,6 +350,7 @@ fn runtime_state_snapshot_save_retries_stale_continuation_generation() {
         save_runtime_state_snapshot_if_latest(RuntimeStateSnapshotSaveInput {
             paths: &paths,
             snapshot: &snapshot,
+            observed_profile_registrations: None,
             continuations: &runtime_continuation_store_from_app_state(&snapshot),
             profile_scores: &BTreeMap::new(),
             usage_snapshots: &BTreeMap::new(),
@@ -456,6 +457,7 @@ fn runtime_state_snapshot_retry_does_not_resurrect_released_response_binding() {
         save_runtime_state_snapshot_if_latest(RuntimeStateSnapshotSaveInput {
             paths: &paths,
             snapshot: &snapshot,
+            observed_profile_registrations: None,
             continuations: &runtime_continuation_store_from_app_state(&snapshot),
             profile_scores: &BTreeMap::new(),
             usage_snapshots: &BTreeMap::new(),
