@@ -4,6 +4,7 @@ mod content;
 mod events;
 #[path = "deepseek/history.rs"]
 mod history;
+pub use super::deepseek_request_diagnostic::deepseek_request_issue_message;
 #[path = "deepseek/input_item_issue.rs"]
 mod input_item_issue;
 pub use input_item_issue::deepseek_input_item_issue_message;
@@ -217,15 +218,6 @@ struct DeepSeekKernelFfiInput {
 const _: () = assert!(std::mem::size_of::<DeepSeekKernelFfiInput>() == 608);
 
 unsafe extern "C" {
-    fn prodex_deepseek_request_issue_message_v1(
-        abi_version: i64,
-        issue: i64,
-        detail_address: u64,
-        detail_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
     fn prodex_mojo_deepseek_kernel_v2(
         abi_version: i64,
         input: u64,
@@ -403,37 +395,6 @@ pub fn deepseek_responses_request_transform(
         1,
     )?
     .ok_or(MojoError::InvalidOutput)
-}
-
-/// Render the stable DeepSeek request rejection returned by its compiled
-/// issue classifier. Rust does not duplicate any issue-to-reason mapping.
-pub fn deepseek_request_issue_message(issue: i64, detail: &str) -> Result<String, MojoError> {
-    let capacity = detail.len().checked_add(256).ok_or(MojoError::Capacity)?;
-    let mut output = vec![0_u8; capacity];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_deepseek_request_issue_message_v1(
-            1,
-            issue,
-            detail.as_ptr() as usize as u64,
-            i64::try_from(detail.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(capacity).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
 }
 
 type KernelWriter = fn(&mut JsonOutput, DeepSeekKernelInput<'_>) -> Result<(), MojoError>;
@@ -683,57 +644,13 @@ mod request_issue_message_tests {
     }
 
     #[test]
-    fn deepseek_issue_message_abi_rejects_invalid_modes_and_buffers_before_output() {
-        let detail = b"json_schema";
-        let source = detail.as_ptr() as usize as u64;
-        let mut output = [81_u8; 128];
-        let mut written = 91_i64;
-        let target = output.as_mut_ptr() as usize as u64;
-        let count = (&mut written as *mut i64) as usize as u64;
-        let call = |version, issue, source_ptr, length, out, capacity, count_ptr| unsafe {
-            prodex_deepseek_request_issue_message_v1(
-                version, issue, source_ptr, length, out, capacity, count_ptr,
-            )
-        };
-        assert_eq!(call(2, 1, source, 11, target, 128, count), 4);
-        assert_eq!(call(1, 0, source, 11, target, 128, count), 1);
-        assert_eq!(call(1, 22, source, 11, target, 128, count), 1);
-        assert_eq!(call(1, 2, 0, 11, target, 128, count), 1);
-        assert_eq!(call(1, 2, source, -1, target, 128, count), 1);
-        assert_eq!(call(1, 2, source, 11, 0, 128, count), 1);
-        assert_eq!(call(1, 2, source, 11, target, 128, 0), 1);
-        let invalid = [0xff_u8];
-        assert_eq!(
-            call(
-                1,
-                2,
-                invalid.as_ptr() as usize as u64,
-                1,
-                target,
-                128,
-                count
-            ),
-            1
-        );
-        assert_eq!(output, [81; 128]);
-        assert_eq!(written, 91);
-        assert_eq!(
-            deepseek_request_issue_message(0, ""),
-            Err(MojoError::InvalidInput)
-        );
-        let mut tiny = [0_u8; 1];
-        assert_eq!(
-            call(
-                1,
-                1,
-                source,
-                11,
-                tiny.as_mut_ptr() as usize as u64,
-                1,
-                count
-            ),
-            3
-        );
+    fn deepseek_issue_message_rejects_unknown_tags() {
+        for tag in [i64::MIN, -1, 0, 22, i64::MAX] {
+            assert_eq!(
+                deepseek_request_issue_message(tag, "unknown"),
+                Err(MojoError::InvalidInput),
+            );
+        }
     }
 }
 

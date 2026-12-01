@@ -108,7 +108,10 @@ pub fn deepseek_request_diagnostic(
         _ => return Err(MojoError::InvalidInput),
     };
 
-    let segments = [provider_label, " ", prefix, detail, suffix];
+    render_message([provider_label, " ", prefix, detail, suffix]).map(Some)
+}
+
+pub(super) fn render_message<const N: usize>(segments: [&str; N]) -> Result<String, MojoError> {
     let capacity = segments
         .iter()
         .try_fold(0_usize, |length, part| length.checked_add(part.len()))
@@ -120,7 +123,30 @@ pub fn deepseek_request_diagnostic(
     for segment in segments {
         message.push_str(segment);
     }
-    Ok(Some(message))
+    Ok(message)
+}
+
+/// Renders a DeepSeek Responses request rejection using the matching policy diagnostic.
+pub fn deepseek_request_issue_message(issue: i64, detail: &str) -> Result<String, MojoError> {
+    use DeepSeekRequestPolicyOperation::*;
+
+    let (operation, tag) = match issue {
+        1 => (RequestFields, 30),
+        2 => (ResponseFormatShape, 4),
+        3 => return render_message(["DeepSeek user_id must be a string"]),
+        4 => {
+            return render_message([
+                "DeepSeek user_id must use only letters, numbers, underscores, or dashes and be at most 512 bytes",
+            ]);
+        }
+        5..=8 => (ReasoningShape, issue - 4),
+        9 => return render_message(["DeepSeek reasoning effort is not supported"]),
+        10..=15 => (PrimitiveCore, issue - 9),
+        16..=18 => (TopLogprobs, issue - 15),
+        19..=21 => (Stop, issue - 18),
+        _ => return Err(MojoError::InvalidInput),
+    };
+    deepseek_request_diagnostic(operation, tag, "DeepSeek", detail)?.ok_or(MojoError::InvalidOutput)
 }
 
 #[cfg(test)]
