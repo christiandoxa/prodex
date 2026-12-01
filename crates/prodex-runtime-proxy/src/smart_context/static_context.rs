@@ -1,6 +1,9 @@
 use super::*;
 use std::collections::BTreeMap;
 
+#[path = "static_item_order.rs"]
+mod static_item_order;
+
 pub const SMART_CONTEXT_STATIC_CONTEXT_FINGERPRINT_MAX_ITEMS: usize = 128;
 pub const SMART_CONTEXT_STATIC_CONTEXT_FINGERPRINT_MAX_ITEM_BYTES: usize = 256 * 1024;
 
@@ -160,7 +163,7 @@ fn smart_context_stabilize_static_context_items_bounded(
 
         stable.push(candidate);
         if stable.len() == SMART_CONTEXT_STATIC_CONTEXT_FINGERPRINT_MAX_ITEMS + 16 {
-            stable = smart_context_reduce_static_context_items_mojo(
+            stable = smart_context_reduce_static_context_items(
                 stable,
                 &mut overflow_digest,
                 SMART_CONTEXT_STATIC_CONTEXT_FINGERPRINT_MAX_ITEMS,
@@ -173,8 +176,7 @@ fn smart_context_stabilize_static_context_items_bounded(
         .len()
         .min(SMART_CONTEXT_STATIC_CONTEXT_FINGERPRINT_MAX_ITEMS);
     truncated |= stable.len() > maximum_items;
-    stable =
-        smart_context_reduce_static_context_items_mojo(stable, &mut overflow_digest, maximum_items);
+    stable = smart_context_reduce_static_context_items(stable, &mut overflow_digest, maximum_items);
     (
         stable,
         item_count,
@@ -185,34 +187,22 @@ fn smart_context_stabilize_static_context_items_bounded(
     )
 }
 
-fn smart_context_reduce_static_context_items_mojo(
+fn smart_context_reduce_static_context_items(
     items: Vec<SmartContextStableStaticContextItem>,
     overflow_digest: &mut [u8; 32],
     maximum_items: usize,
 ) -> Vec<SmartContextStableStaticContextItem> {
-    let inputs = items
-        .iter()
-        .map(
-            |item| prodex_mojo_core::runtime::SmartContextStaticItemPlanInput {
-                id: &item.id,
-                content_hash: &item.content_hash,
-                canonical_text: &item.canonical_text,
-                byte_len: item.byte_len as u64,
-            },
-        )
-        .collect::<Vec<_>>();
-    let plan = prodex_mojo_core::runtime::smart_context_static_item_plan(&inputs, maximum_items)
-        .expect("Mojo Smart Context static item plan returned invalid output");
+    let selected = static_item_order::selected_static_context_indices(&items, maximum_items);
     let mut items = items.into_iter().map(Some).collect::<Vec<_>>();
-    let selected = plan
-        .selected_indices
+    let retained = selected
         .into_iter()
-        .map(|index| items[index].take().expect("Mojo indices are unique"))
-        .collect::<Vec<_>>();
+        .filter_map(|index| items[index].take())
+        .collect();
+    // Hash excluded items in their original input order.
     for overflow in items.into_iter().flatten() {
         smart_context_add_static_context_overflow_digest(overflow_digest, &overflow);
     }
-    selected
+    retained
 }
 
 fn smart_context_add_static_context_overflow_digest(
