@@ -307,8 +307,6 @@ fn mojo_core_json_value() -> serde_json::Value {
     let runtime_candidate_plan = real_mojo && prodex_mojo_core::runtime::candidate_plan_self_test();
     let smart_context_rehydrate =
         real_mojo && prodex_mojo_core::runtime_decisions::rehydrate_plan_self_test();
-    let runtime_tuning =
-        real_mojo && prodex_mojo_core::runtime_decisions::tuning_defaults_self_test();
     let provider_constraints = real_mojo && prodex_mojo_core::provider_constraints::self_test();
     let runtime_profile_order = runtime_quota;
     let context_signal_diff = real_mojo && prodex_mojo_core::context::self_test();
@@ -360,7 +358,6 @@ fn mojo_core_json_value() -> serde_json::Value {
             "rich_provider_routing": rich_domain,
             "rich_context_planner": rich_domain,
             "log_semantics": log_semantics,
-            "runtime_tuning": runtime_tuning,
         },
     })
 }

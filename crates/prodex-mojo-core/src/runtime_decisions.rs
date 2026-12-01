@@ -28,15 +28,13 @@ pub use preset::{
 pub use smart_context_policy::*;
 pub use tuning::{
     RuntimeClockSourceClass, RuntimeConfigScalarInput, RuntimeConfigScalarStatus,
-    RuntimeFaultBudgetAction, RuntimeLogFormatClass, RuntimeProxyPresetClass,
-    RuntimeTuningCapacityDefaults, RuntimeTuningDefaults, RuntimeWebSearchModeClass,
+    RuntimeLogFormatClass, RuntimeProxyPresetClass, RuntimeWebSearchModeClass,
     runtime_clock_source_class, runtime_config_scalar_bool,
     runtime_config_scalar_compat_bool_default_true, runtime_config_scalar_compat_flag,
     runtime_config_scalar_compat_u64, runtime_config_scalar_positive_i64,
-    runtime_config_scalar_positive_u64, runtime_config_scalar_unsigned, runtime_fault_budget_step,
-    runtime_log_format_class, runtime_log_recording_enabled_value,
-    runtime_model_provider_is_openai, runtime_proxy_preset_class, runtime_tuning_capacity_default,
-    runtime_tuning_capacity_defaults, runtime_tuning_defaults, runtime_web_search_mode_class,
+    runtime_config_scalar_positive_u64, runtime_config_scalar_unsigned, runtime_log_format_class,
+    runtime_log_recording_enabled_value, runtime_model_provider_is_openai,
+    runtime_proxy_preset_class, runtime_web_search_mode_class,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -352,16 +350,6 @@ unsafe extern "C" {
         decision: *mut i64,
         count: i64,
     ) -> i64;
-}
-
-pub fn tuning_defaults_self_test() -> bool {
-    runtime_tuning_defaults(8).is_ok_and(|defaults| {
-        defaults.worker_count == 8
-            && defaults.long_lived_worker_count == 16
-            && defaults.log_queue_capacity == 2_048
-            && defaults.websocket_connect_worker_count == 8
-            && defaults.websocket_dns_worker_count == 8
-    })
 }
 
 pub fn smart_context_token_usage_summary_batch(

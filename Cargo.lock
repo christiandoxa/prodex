@@ -2734,9 +2734,6 @@ dependencies = [
 [[package]]
 name = "prodex-runtime-tuning"
 version = "0.172.2"
-dependencies = [
- "prodex-mojo-core",
-]
 
 [[package]]
 name = "prodex-secret-store"

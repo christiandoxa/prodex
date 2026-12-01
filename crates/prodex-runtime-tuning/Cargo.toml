@@ -10,12 +10,5 @@ repository.workspace = true
 name = "prodex_runtime_tuning"
 path = "src/lib.rs"
 
-[features]
-default = []
-mojo = []
-
-[dependencies]
-prodex_mojo_core = { workspace = true, features = ["mojo-runtime"] }
-
 [lints]
 workspace = true

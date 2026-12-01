@@ -4,7 +4,6 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 mod capacity;
-mod mojo;
 pub use capacity::{
     RuntimeProxyLaneLimitOverrides, runtime_probe_refresh_worker_count_default,
     runtime_proxy_active_request_limit_default, runtime_proxy_async_worker_count_default,
@@ -19,7 +18,7 @@ pub use capacity::{
 };
 #[derive(Debug, Clone)]
 struct RuntimeFaultBudget {
-    raw_value: String,
+    configured: usize,
     remaining: usize,
 }
 
@@ -116,10 +115,29 @@ pub fn runtime_tuning_snapshot_from_input(
     input.into_snapshot()
 }
 
-pub use prodex_mojo_core::runtime::RuntimeTuningDefaults;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuntimeTuningDefaults {
+    pub worker_count: usize,
+    pub long_lived_worker_count: usize,
+    pub probe_refresh_worker_count: usize,
+    pub async_worker_count: usize,
+    pub log_queue_capacity: usize,
+    pub websocket_connect_worker_count: usize,
+    pub websocket_dns_worker_count: usize,
+}
 
 pub fn runtime_tuning_defaults(parallelism: usize) -> RuntimeTuningDefaults {
-    mojo::runtime_tuning_defaults(parallelism)
+    RuntimeTuningDefaults {
+        worker_count: runtime_proxy_worker_count_default(parallelism),
+        long_lived_worker_count: runtime_proxy_long_lived_worker_count_default(parallelism),
+        probe_refresh_worker_count: runtime_probe_refresh_worker_count_default(parallelism),
+        async_worker_count: runtime_proxy_async_worker_count_default(parallelism),
+        log_queue_capacity: runtime_proxy_log_queue_capacity_default(parallelism),
+        websocket_connect_worker_count: runtime_websocket_tcp_connect_worker_count_default(
+            parallelism,
+        ),
+        websocket_dns_worker_count: runtime_websocket_dns_resolve_worker_count_default(parallelism),
+    }
 }
 
 impl RuntimeTuningSnapshotInput {
@@ -178,37 +196,28 @@ pub fn runtime_take_fault_injection(env_key: &str) -> bool {
 }
 
 pub fn runtime_take_fault_injection_budget(env_key: &str, configured: usize) -> bool {
-    use prodex_mojo_core::runtime::RuntimeFaultBudgetAction;
-
-    let raw_value = configured.to_string();
     let Ok(mut counters) = runtime_fault_counters().lock() else {
         return false;
     };
-    let (previous_remaining, changed) = counters.get(env_key).map_or((0, true), |counter| {
-        (counter.remaining, counter.raw_value != raw_value)
-    });
-    let Some(action) = mojo::runtime_fault_budget_step(configured, previous_remaining, changed)
-    else {
-        // No Rust fallback: an unavailable Mojo decision disables fault injection.
+    if configured == 0 {
+        counters.remove(env_key);
         return false;
-    };
-    match action {
-        RuntimeFaultBudgetAction::Clear => {
-            counters.remove(env_key);
-            false
-        }
-        RuntimeFaultBudgetAction::Skip => false,
-        RuntimeFaultBudgetAction::Consume { remaining } => {
-            counters.insert(
-                env_key.to_owned(),
-                RuntimeFaultBudget {
-                    raw_value,
-                    remaining,
-                },
-            );
-            true
-        }
     }
+    let counter = counters
+        .entry(env_key.to_owned())
+        .or_insert(RuntimeFaultBudget {
+            configured,
+            remaining: configured,
+        });
+    if counter.configured != configured {
+        counter.configured = configured;
+        counter.remaining = configured;
+    }
+    if counter.remaining == 0 {
+        return false;
+    }
+    counter.remaining -= 1;
+    true
 }
 
 #[cfg(test)]

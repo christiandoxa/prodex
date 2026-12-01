@@ -74,7 +74,6 @@ pub fn self_test() -> bool {
     let local_rewrite_transport_ok = runtime_local_rewrite_transport::self_test();
     let deepseek_local_rewrite_ok = deepseek_local_rewrite::self_test();
     let context_ok = context::self_test();
-    let tuning_defaults_ok = runtime_decisions::tuning_defaults_self_test();
     let smart_context_usage_ok = runtime_decisions::smart_context_token_usage_summary_self_test();
     let smart_context_policy_ok = runtime_decisions::smart_context_policy_self_test();
     let rich_ok = rich::rich_self_test();
@@ -93,7 +92,6 @@ pub fn self_test() -> bool {
         local_rewrite_transport_ok,
         deepseek_local_rewrite_ok,
         context_ok,
-        tuning_defaults_ok,
         smart_context_usage_ok,
         smart_context_policy_ok,
         rich_ok,

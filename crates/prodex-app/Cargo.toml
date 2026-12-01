@@ -31,7 +31,6 @@ mojo-core = [
     "prodex_observability/mojo",
     "prodex_provider_core/mojo",
     "prodex_runtime_store/mojo",
-    "prodex_runtime_tuning/mojo",
     "prodex_mojo_core/mojo-core",
     "prodex_cli/mojo-core",
     "prodex_runtime_quota/mojo",
