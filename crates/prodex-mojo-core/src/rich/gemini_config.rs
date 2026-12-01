@@ -1,7 +1,8 @@
-use super::{
-    MojoError, MojoIssue, RICH_ABI_VERSION, RichStringView, ensure_rich_abi,
-    mojo_mut_pointer_address, mojo_pointer_address, view,
-};
+use std::fmt::Write;
+
+use crate::MojoError;
+use crate::json::tree::JsonOutput;
+use crate::json_scan::skip_whitespace;
 
 /// Deterministic Gemini request-configuration transformations.
 #[repr(i64)]
@@ -40,51 +41,7 @@ impl<'a> GeminiConfigKernelInput<'a> {
     }
 }
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-struct GeminiConfigKernelFfiInput {
-    operation: i64,
-    number: u64,
-    number_present: i64,
-    primary_present: i64,
-    secondary_present: i64,
-    tertiary_present: i64,
-    quaternary_present: i64,
-    primary: RichStringView,
-    secondary: RichStringView,
-    tertiary: RichStringView,
-    quaternary: RichStringView,
-}
-
-const _: () = assert!(std::mem::size_of::<GeminiConfigKernelFfiInput>() == 120);
-
-unsafe extern "C" {
-    fn prodex_mojo_gemini_config_kernel_v1(
-        abi_version: i64,
-        input: u64,
-        output: u64,
-        output_capacity: i64,
-        written: u64,
-    ) -> i64;
-}
-
 const GEMINI_CONFIG_KERNEL_MAX_BYTES: usize = 4 * 1024 * 1024;
-
-fn kernel_view(value: Option<&str>) -> RichStringView {
-    value.map(view).unwrap_or_default()
-}
-
-fn operation_code(operation: GeminiConfigKernelOperation) -> i64 {
-    match operation {
-        GeminiConfigKernelOperation::ModelUsesThinkingLevel => 1,
-        GeminiConfigKernelOperation::ThinkingConfig => 2,
-        GeminiConfigKernelOperation::TextFormat => 3,
-        GeminiConfigKernelOperation::ResponseFormat => 4,
-        GeminiConfigKernelOperation::ContinuationMetadata => 5,
-        GeminiConfigKernelOperation::ToolCallSignatures => 6,
-        GeminiConfigKernelOperation::ValidateCandidateCount => 7,
-    }
-}
 
 fn input_bytes(input: &GeminiConfigKernelInput<'_>) -> Result<usize, MojoError> {
     [
@@ -102,62 +59,216 @@ fn input_bytes(input: &GeminiConfigKernelInput<'_>) -> Result<usize, MojoError> 
     })
 }
 
-/// Runs one bounded Gemini configuration transformation in compiled Mojo.
+// Configuration fields are read from raw fragments. Delimiters are matched
+// independently of JSON validity so schema bytes can be copied verbatim.
+fn quoted_tail(raw: &[u8]) -> Option<&[u8]> {
+    let mut tail = raw.strip_prefix(b"\"")?;
+    while let Some((&byte, rest)) = tail.split_first() {
+        match byte {
+            b'\\' => tail = rest.split_first()?.1,
+            b'"' => return Some(rest),
+            _ => tail = rest,
+        }
+    }
+    None
+}
+
+fn value_len(raw: &[u8]) -> Option<usize> {
+    let &opening = raw.first()?;
+    if opening == b'"' {
+        return Some(raw.len() - quoted_tail(raw)?.len());
+    }
+    let closing = match opening {
+        b'{' => b'}',
+        b'[' => b']',
+        _ => {
+            let end = raw
+                .iter()
+                .position(|&byte| matches!(byte, b',' | b'}'))
+                .unwrap_or(raw.len());
+            return Some(
+                raw[..end]
+                    .iter()
+                    .rposition(|&byte| !matches!(byte, b' ' | b'\n' | b'\r' | b'\t'))
+                    .map_or(0, |index| index + 1),
+            );
+        }
+    };
+    let mut depth = 0;
+    let mut tail = raw;
+    while let Some((&byte, rest)) = tail.split_first() {
+        if byte == b'"' {
+            tail = quoted_tail(tail)?;
+            continue;
+        }
+        if byte == opening {
+            depth += 1;
+        } else if byte == closing {
+            depth -= 1;
+            if depth == 0 {
+                return Some(raw.len() - rest.len());
+            }
+        }
+        tail = rest;
+    }
+    None
+}
+
+fn raw_field<'a>(raw: &'a str, key: &str) -> Option<&'a str> {
+    let mut tail = raw.as_bytes();
+    let mut depth = 0;
+    while let Some((&byte, rest)) = tail.split_first() {
+        match byte {
+            b'"' => {
+                let after = quoted_tail(tail)?;
+                let end = tail.len() - after.len() - 1;
+                if depth == 1
+                    && &tail[1..end] == key.as_bytes()
+                    && let Some(value) = skip_whitespace(after).strip_prefix(b":")
+                {
+                    let value = skip_whitespace(value);
+                    if let Some(length) = value_len(value) {
+                        let start = raw.len() - value.len();
+                        return raw.get(start..start + length);
+                    }
+                }
+                tail = after;
+                continue;
+            }
+            b'{' => depth += 1,
+            b'}' => depth -= 1,
+            _ => {}
+        }
+        tail = rest;
+    }
+    None
+}
+
+fn uses_thinking_level(lowercase_model: &str) -> bool {
+    ["gemini-4", "gemini-3", "gemma-3", "gemma-4"]
+        .iter()
+        .any(|marker| lowercase_model.contains(marker))
+}
+
+fn thinking(input: GeminiConfigKernelInput<'_>) -> Vec<u8> {
+    let effort = input.secondary.unwrap_or_default();
+    if ["none", "minimal"]
+        .iter()
+        .any(|level| effort.eq_ignore_ascii_case(level))
+    {
+        return br#"{"includeThoughts":false,"thinkingBudget":0}"#.to_vec();
+    }
+    let model = input.primary.unwrap_or_default().to_ascii_lowercase();
+    if uses_thinking_level(&model) {
+        let level = if effort.eq_ignore_ascii_case("low") {
+            "LOW"
+        } else if effort.eq_ignore_ascii_case("medium")
+            || (effort.is_empty() && model.contains("gemini-4-argon"))
+        {
+            "MEDIUM"
+        } else {
+            "HIGH"
+        };
+        return format!(r#"{{"includeThoughts":true,"thinkingLevel":"{level}"}}"#).into_bytes();
+    }
+
+    let budget = match input.number {
+        Some(budget) => budget,
+        None if effort.eq_ignore_ascii_case("low") => 1_024,
+        None if effort.eq_ignore_ascii_case("xhigh") => 24_576,
+        None => 8_192,
+    };
+    format!(r#"{{"includeThoughts":true,"thinkingBudget":{budget}}}"#).into_bytes()
+}
+
+fn text_format(raw: &str) -> Result<Vec<u8>, MojoError> {
+    const JSON_MIME: &[u8] = br#"{"responseMimeType":"application/json"}"#;
+    match raw_field(raw, "type") {
+        Some(r#""json_object""#) => Ok(JSON_MIME.to_vec()),
+        Some(r#""json_schema""#) => {
+            if let Some(schema) = raw_field(raw, "schema").or_else(|| raw_field(raw, "json_schema"))
+            {
+                let mut output = JsonOutput::default();
+                write!(
+                    output,
+                    r#"{{"responseMimeType":"application/json","responseJsonSchema":{schema}}}"#
+                )
+                .map_err(|_| MojoError::Capacity)?;
+                Ok(output.into_bytes())
+            } else {
+                Ok(JSON_MIME.to_vec())
+            }
+        }
+        _ => Ok(b"{}".to_vec()),
+    }
+}
+
+fn candidate_count(raw: &str) -> &'static [u8] {
+    let [snake, camel] = ["candidate_count", "candidateCount"].map(|key| {
+        raw_field(raw, key).filter(|value| !(value.len() == 4 && value.starts_with('n')))
+    });
+    if matches!((snake, camel), (Some(left), Some(right)) if left != right) {
+        br#"{"conflict":true}"#
+    } else if snake.is_some_and(|value| value != "1") {
+        br#"{"invalidField":"candidate_count"}"#
+    } else if camel.is_some_and(|value| value != "1") {
+        br#"{"invalidField":"candidateCount"}"#
+    } else {
+        b"{}"
+    }
+}
+
+/// Runs one bounded Gemini configuration transformation.
 pub fn gemini_config_kernel(input: GeminiConfigKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
-    ensure_rich_abi()?;
-    let input_bytes = input_bytes(&input)?;
-    if input_bytes > GEMINI_CONFIG_KERNEL_MAX_BYTES {
+    use GeminiConfigKernelOperation as Operation;
+
+    if input_bytes(&input)? > GEMINI_CONFIG_KERNEL_MAX_BYTES {
         return Err(MojoError::InvalidInput);
     }
-    let capacity = input_bytes
-        .checked_mul(8)
-        .and_then(|value| value.checked_add(4096))
-        .ok_or(MojoError::InvalidInput)?;
-    let ffi_input = GeminiConfigKernelFfiInput {
-        operation: operation_code(input.operation),
-        number: input.number.unwrap_or_default(),
-        number_present: i64::from(input.number.is_some()),
-        primary_present: i64::from(input.primary.is_some()),
-        secondary_present: i64::from(input.secondary.is_some()),
-        tertiary_present: i64::from(input.tertiary.is_some()),
-        quaternary_present: i64::from(input.quaternary.is_some()),
-        primary: kernel_view(input.primary),
-        secondary: kernel_view(input.secondary),
-        tertiary: kernel_view(input.tertiary),
-        quaternary: kernel_view(input.quaternary),
-    };
-    let mut output = vec![0_u8; capacity];
-    let mut written = 0_i64;
-    let status = unsafe {
-        prodex_mojo_gemini_config_kernel_v1(
-            RICH_ABI_VERSION,
-            mojo_pointer_address(&ffi_input),
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut written),
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            2 => MojoError::Structured(MojoIssue {
-                domain: 9,
-                kind: 1,
-                field: 0,
-                object_index: -1,
-                byte_offset: 0,
-                byte_length: 1,
-                expected: 0,
-            }),
-            3 => MojoError::Capacity,
-            4 => MojoError::AbiMismatch,
-            1 => MojoError::InvalidInput,
-            _ => MojoError::InvalidOutput,
-        });
+    let primary = input.primary.unwrap_or_default();
+    match input.operation {
+        Operation::ModelUsesThinkingLevel => Ok(uses_thinking_level(&primary.to_ascii_lowercase())
+            .to_string()
+            .into_bytes()),
+        Operation::ThinkingConfig => Ok(thinking(input)),
+        Operation::TextFormat => text_format(primary),
+        Operation::ValidateCandidateCount => Ok(candidate_count(primary).to_vec()),
+        Operation::ResponseFormat
+        | Operation::ContinuationMetadata
+        | Operation::ToolCallSignatures => Err(MojoError::InvalidInput),
     }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_format_keeps_the_first_schema_span_verbatim() {
+        let mut input = GeminiConfigKernelInput::new(GeminiConfigKernelOperation::TextFormat);
+        input.primary = Some(
+            r#"{"type":"json_schema","schema":[ {"name":"🚀]"} ],"schema":{},"json_schema":null}"#,
+        );
+        assert_eq!(
+            gemini_config_kernel(input).unwrap(),
+            r#"{"responseMimeType":"application/json","responseJsonSchema":[ {"name":"🚀]"} ]}"#
+                .as_bytes()
+        );
     }
-    output.truncate(written);
-    Ok(output)
+
+    #[test]
+    fn candidate_count_compares_aliases_before_validating_each_value() {
+        let mut input =
+            GeminiConfigKernelInput::new(GeminiConfigKernelOperation::ValidateCandidateCount);
+        input.primary = Some(r#"{"candidate_count":1,"candidateCount":1.0}"#);
+        assert_eq!(
+            gemini_config_kernel(input).unwrap(),
+            br#"{"conflict":true}"#
+        );
+        input.primary = Some(r#"{"candidate_count":null,"candidateCount":1.0}"#);
+        assert_eq!(
+            gemini_config_kernel(input).unwrap(),
+            br#"{"invalidField":"candidateCount"}"#
+        );
+    }
 }
