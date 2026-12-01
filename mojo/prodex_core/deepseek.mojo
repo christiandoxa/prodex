@@ -61,12 +61,6 @@ comptime DEEPSEEK_TRANSLATION_DEGRADED: Int64 = 1
 comptime DEEPSEEK_TRANSLATION_REJECTED: Int64 = 2
 comptime DEEPSEEK_TRANSLATION_UNSUPPORTED: Int64 = 3
 
-comptime DEEPSEEK_REQUEST_BODY: Int64 = 1
-comptime DEEPSEEK_SYSTEM_MESSAGE: Int64 = 2
-comptime DEEPSEEK_USER_MESSAGE: Int64 = 3
-comptime DEEPSEEK_MESSAGE: Int64 = 4
-comptime DEEPSEEK_TOOL_CALL_MESSAGE: Int64 = 5
-comptime DEEPSEEK_TOOL_MESSAGE: Int64 = 6
 comptime DEEPSEEK_RESPONSE_METADATA: Int64 = 26
 comptime DEEPSEEK_PRIMITIVE_REQUEST_FIELDS: Int64 = 28
 comptime DEEPSEEK_REASONING_PARAMETERS: Int64 = 29
@@ -265,42 +259,6 @@ def deepseek_put_u64(
         remaining %= divisor
         divisor /= 10
     return True
-
-
-def deepseek_put_optional_string(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    key: StringSlice,
-    present: Int64,
-    view: ProdexRichStringView,
-) -> Bool:
-    if present == 0:
-        return True
-    return deepseek_put_literal(writer, key) and deepseek_put_json_string(writer, view)
-
-
-def deepseek_put_optional_view(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    key: StringSlice,
-    present: Int64,
-    view: ProdexRichStringView,
-) -> Bool:
-    if present == 0:
-        return True
-    return deepseek_put_literal(writer, key) and deepseek_put_view(writer, view)
-
-
-def deepseek_put_extra_fields(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    present: Int64,
-    view: ProdexRichStringView,
-) -> Bool:
-    if present == 0:
-        return True
-    if view.len < 2:
-        return False
-    if view.len == 2:
-        return True
-    return deepseek_put_byte(writer, 44) and deepseek_put_view_range(writer, view, 1, Int64(view.len) - 1)
 
 
 def deepseek_put_view_range(
@@ -2574,74 +2532,6 @@ def deepseek_write_operation(
         return deepseek_put_response_format(writer, input)
     if operation == DEEPSEEK_USER_ID:
         return deepseek_put_user_id(writer, input)
-    if operation == DEEPSEEK_REQUEST_BODY:
-        if not deepseek_put_literal(writer, StringSlice('{"model":')) or not deepseek_put_json_string(writer, input.model):
-            return False
-        if not deepseek_put_literal(writer, StringSlice(',"stream":')):
-            return False
-        if input.stream == 1:
-            if not deepseek_put_literal(writer, StringSlice("true")):
-                return False
-        else:
-            if not deepseek_put_literal(writer, StringSlice("false")):
-                return False
-        if not deepseek_put_literal(writer, StringSlice(',"messages":')) or not deepseek_put_view(writer, input.messages):
-            return False
-        if not deepseek_put_optional_view(writer, StringSlice(',"tools":'), input.tools_present, input.tools):
-            return False
-        if not deepseek_put_optional_view(writer, StringSlice(',"tool_choice":'), input.tool_choice_present, input.tool_choice):
-            return False
-        if not deepseek_put_extra_fields(writer, input.extra_present, input.extra):
-            return False
-        return deepseek_put_byte(writer, 125)
-    if operation == DEEPSEEK_SYSTEM_MESSAGE or operation == DEEPSEEK_USER_MESSAGE:
-        var role = StringSlice("user")
-        if operation == DEEPSEEK_SYSTEM_MESSAGE:
-            role = StringSlice("system")
-        return (
-            deepseek_put_literal(writer, StringSlice('{"role":"'))
-            and deepseek_put_literal(writer, role)
-            and deepseek_put_literal(writer, StringSlice('","content":'))
-            and deepseek_put_json_string(writer, input.content)
-            and deepseek_put_byte(writer, 125)
-        )
-    if operation == DEEPSEEK_MESSAGE:
-        if not deepseek_put_literal(writer, StringSlice('{"role":')) or not deepseek_put_json_string(writer, input.role):
-            return False
-        if not deepseek_put_literal(writer, StringSlice(',"content":')) or not deepseek_put_json_string(writer, input.content):
-            return False
-        if input.call_id_present == 1:
-            if not deepseek_put_literal(writer, StringSlice(',"tool_call_id":')) or not deepseek_put_json_string(writer, input.call_id):
-                return False
-        if not deepseek_put_optional_view(writer, StringSlice(',"tool_calls":'), input.tool_calls_present, input.tool_calls):
-            return False
-        return deepseek_put_byte(writer, 125)
-    if operation == DEEPSEEK_TOOL_CALL_MESSAGE:
-        if not deepseek_put_literal(writer, StringSlice('{"role":"assistant","content":"","tool_calls":[{')):
-            return False
-        if not deepseek_put_literal(writer, StringSlice('"id":')) or not deepseek_put_json_string(writer, input.call_id):
-            return False
-        if not deepseek_put_literal(writer, StringSlice(',"type":"function","function":{"name":')) or not deepseek_put_json_string(writer, input.name):
-            return False
-        if not deepseek_put_literal(writer, StringSlice(',"arguments":')) or not deepseek_put_json_string(writer, input.arguments):
-            return False
-        if not deepseek_put_literal(writer, StringSlice("}")):
-            return False
-        if input.signature_present == 1:
-            if not deepseek_put_literal(writer, StringSlice(',"gemini_thought_signature":')) or not deepseek_put_json_string(writer, input.signature):
-                return False
-        return deepseek_put_literal(writer, StringSlice("}]}"))
-    if operation == DEEPSEEK_TOOL_MESSAGE:
-        if not deepseek_put_literal(writer, StringSlice('{"role":"tool","tool_call_id":')):
-            return False
-        if not deepseek_put_json_string(writer, input.call_id) or not deepseek_put_literal(writer, StringSlice(',"content":')):
-            return False
-        if input.input_present == 1:
-            if not deepseek_put_view(writer, input.input):
-                return False
-        elif not deepseek_put_json_string(writer, input.content):
-            return False
-        return deepseek_put_byte(writer, 125)
     if operation == DEEPSEEK_RESPONSE_METADATA:
         return deepseek_put_response_metadata(writer, input)
     if operation == DEEPSEEK_RESPONSE_USAGE:
@@ -2655,7 +2545,7 @@ def deepseek_flag_valid(value: Int64) -> Bool:
 
 def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
     return (
-        input.operation >= DEEPSEEK_REQUEST_BODY
+        input.operation >= DEEPSEEK_RESPONSE_METADATA
         and input.operation <= DEEPSEEK_STANDALONE_CONTEXT_OUTPUT
         and
         deepseek_flag_valid(input.stream)

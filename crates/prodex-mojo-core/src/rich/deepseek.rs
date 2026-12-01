@@ -3,6 +3,8 @@ mod events;
 #[path = "deepseek/input_item_issue.rs"]
 mod input_item_issue;
 pub use input_item_issue::deepseek_input_item_issue_message;
+#[path = "deepseek/request.rs"]
+mod request;
 #[path = "deepseek/response.rs"]
 mod response;
 #[path = "deepseek/stream_projection.rs"]
@@ -30,12 +32,8 @@ use crate::json_scan::output::JsonOutput;
 #[repr(i64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeepSeekKernelOperation {
-    RequestBody = 1,
     SystemMessage = 2,
     UserMessage = 3,
-    Message = 4,
-    ToolCallMessage = 5,
-    ToolMessage = 6,
     BufferedResponse = 8,
     ResponseCreatedEvent = 9,
     ResponseCompletedEvent = 10,
@@ -537,6 +535,7 @@ pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoEr
             Some(tool_items::write_stream_item)
         }
         ResponseToolCallItem => Some(tool_items::write_response_item),
+        SystemMessage | UserMessage => Some(request::write_prompt_message),
         _ => None,
     };
     let strict_schema = input.operation == StrictFunctionSchema;
