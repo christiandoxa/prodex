@@ -6,14 +6,14 @@ use prodex_mojo_core::deepseek_attempt_policy::{
 };
 
 #[test]
-fn compiled_mojo_owns_first_event_budget_and_commit_boundary() {
+fn first_event_policy_enforces_retry_budget_and_commit_boundary() {
     assert!(first_event_retry_allowed(0, false).unwrap());
     assert!(!first_event_retry_allowed(1, false).unwrap());
     assert!(!first_event_retry_allowed(0, true).unwrap());
 }
 
 #[test]
-fn compiled_mojo_prioritizes_model_then_credential_for_native_first_event() {
+fn native_first_event_prefers_model_then_credential_before_commit() {
     let next_model = attempt_action(DeepSeekAttemptInput {
         kind: DeepSeekAttemptKind::NativeFirstEvent,
         attempted_first_event_retries: 0,
@@ -42,23 +42,25 @@ fn compiled_mojo_prioritizes_model_then_credential_for_native_first_event() {
     .unwrap();
     assert_eq!(next_credential, DeepSeekAttemptAction::NextCredential);
 
-    let terminal = attempt_action(DeepSeekAttemptInput {
-        kind: DeepSeekAttemptKind::NativeFirstEvent,
-        attempted_first_event_retries: 1,
-        first_event_committed: false,
-        model_index: 0,
-        model_count: 2,
-        credential_index: 0,
-        credential_count: 2,
-        model_retry_allowed: true,
-        credential_retry_allowed: true,
-    })
-    .unwrap();
-    assert_eq!(terminal, DeepSeekAttemptAction::Return);
+    for (attempted_first_event_retries, first_event_committed) in [(1, false), (0, true)] {
+        let terminal = attempt_action(DeepSeekAttemptInput {
+            kind: DeepSeekAttemptKind::NativeFirstEvent,
+            attempted_first_event_retries,
+            first_event_committed,
+            model_index: 0,
+            model_count: 2,
+            credential_index: 0,
+            credential_count: 2,
+            model_retry_allowed: true,
+            credential_retry_allowed: true,
+        })
+        .unwrap();
+        assert_eq!(terminal, DeepSeekAttemptAction::Return);
+    }
 }
 
 #[test]
-fn compiled_mojo_keeps_error_precedence_independent_of_first_event_budget() {
+fn error_precedence_is_independent_of_first_event_budget() {
     assert_eq!(
         attempt_action(DeepSeekAttemptInput {
             kind: DeepSeekAttemptKind::Error,

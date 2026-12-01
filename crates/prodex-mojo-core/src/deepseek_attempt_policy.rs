@@ -1,28 +1,6 @@
-//! Mojo-owned DeepSeek pre-commit attempt precedence.
+//! DeepSeek pre-commit attempt precedence.
 
 use crate::MojoError;
-
-const ABI_VERSION: i64 = 1;
-
-unsafe extern "C" {
-    fn prodex_deepseek_first_event_retry_allowed_v1(
-        abi_version: i64,
-        attempted_retries: i64,
-        first_event_committed: i64,
-    ) -> i64;
-    fn prodex_deepseek_attempt_action_v1(
-        abi_version: i64,
-        attempt_kind: i64,
-        attempted_first_event_retries: i64,
-        first_event_committed: i64,
-        model_index: i64,
-        model_count: i64,
-        credential_index: i64,
-        credential_count: i64,
-        model_retry_allowed: i64,
-        credential_retry_allowed: i64,
-    ) -> i64;
-}
 
 /// The phase of the bounded DeepSeek attempt decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,51 +37,35 @@ pub fn first_event_retry_allowed(
     attempted_retries: u8,
     first_event_committed: bool,
 ) -> Result<bool, MojoError> {
-    let result = unsafe {
-        prodex_deepseek_first_event_retry_allowed_v1(
-            ABI_VERSION,
-            i64::from(attempted_retries),
-            i64::from(first_event_committed),
-        )
-    };
-    match result {
-        0 => Ok(false),
-        1 => Ok(true),
-        -1 => Err(MojoError::InvalidInput),
-        -4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(attempted_retries == 0 && !first_event_committed)
 }
 
 /// Select model-before-credential recovery precedence from bounded attempt facts.
 pub fn attempt_action(input: DeepSeekAttemptInput) -> Result<DeepSeekAttemptAction, MojoError> {
-    let model_index = i64::try_from(input.model_index).map_err(|_| MojoError::InvalidInput)?;
-    let model_count = i64::try_from(input.model_count).map_err(|_| MojoError::InvalidInput)?;
-    let credential_index =
-        i64::try_from(input.credential_index).map_err(|_| MojoError::InvalidInput)?;
-    let credential_count =
-        i64::try_from(input.credential_count).map_err(|_| MojoError::InvalidInput)?;
-    let result = unsafe {
-        prodex_deepseek_attempt_action_v1(
-            ABI_VERSION,
-            input.kind as i64,
-            i64::from(input.attempted_first_event_retries),
-            i64::from(input.first_event_committed),
-            model_index,
-            model_count,
-            credential_index,
-            credential_count,
-            i64::from(input.model_retry_allowed),
-            i64::from(input.credential_retry_allowed),
-        )
-    };
-    match result {
-        0 => Ok(DeepSeekAttemptAction::Return),
-        1 => Ok(DeepSeekAttemptAction::NextModel),
-        2 => Ok(DeepSeekAttemptAction::NextCredential),
-        -1 => Err(MojoError::InvalidInput),
-        -4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
+    if input.model_count > i64::MAX as usize
+        || input.credential_count > i64::MAX as usize
+        || input.model_index >= input.model_count
+        || input.credential_index >= input.credential_count
+    {
+        return Err(MojoError::InvalidInput);
+    }
+
+    use DeepSeekAttemptAction::*;
+    if input.kind == DeepSeekAttemptKind::NativeFirstEvent
+        && !first_event_retry_allowed(
+            input.attempted_first_event_retries,
+            input.first_event_committed,
+        )?
+    {
+        return Ok(Return);
+    }
+    if input.model_retry_allowed && input.model_index + 1 < input.model_count {
+        Ok(NextModel)
+    } else if input.credential_retry_allowed && input.credential_index + 1 < input.credential_count
+    {
+        Ok(NextCredential)
+    } else {
+        Ok(Return)
     }
 }
 
@@ -202,14 +164,37 @@ mod tests {
     }
 
     #[test]
-    fn invalid_shape_and_abi_fail_closed() {
-        assert_eq!(
-            unsafe { prodex_deepseek_first_event_retry_allowed_v1(0, 0, 0) },
-            -4
-        );
-        assert_eq!(
-            unsafe { prodex_deepseek_attempt_action_v1(ABI_VERSION, 0, 0, 0, 2, 2, 0, 1, 1, 1) },
-            -1
-        );
+    fn invalid_attempt_shape_fails_closed() {
+        let input = DeepSeekAttemptInput {
+            kind: DeepSeekAttemptKind::NativeFirstEvent,
+            attempted_first_event_retries: 0,
+            first_event_committed: false,
+            model_index: 0,
+            model_count: 1,
+            credential_index: 0,
+            credential_count: 1,
+            model_retry_allowed: true,
+            credential_retry_allowed: true,
+        };
+        for invalid in [
+            DeepSeekAttemptInput {
+                model_index: 1,
+                ..input
+            },
+            DeepSeekAttemptInput {
+                model_count: 0,
+                ..input
+            },
+            DeepSeekAttemptInput {
+                credential_index: 1,
+                ..input
+            },
+            DeepSeekAttemptInput {
+                credential_count: 0,
+                ..input
+            },
+        ] {
+            assert_eq!(attempt_action(invalid), Err(MojoError::InvalidInput));
+        }
     }
 }
