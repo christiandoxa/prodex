@@ -26,6 +26,7 @@ import { workspacePackagesFromCargoMetadata } from "./workspace-metadata.mjs";
 
 const execFileAsync = promisify(execFile);
 const SCRIPT_PATH = new URL("./ci-impact.mjs", import.meta.url).pathname;
+const CHANGED_TESTS_SCRIPT_PATH = new URL("./changed-tests.mjs", import.meta.url).pathname;
 const RUNTIME_HOTPATH_GUARD_SCRIPT_PATH = new URL(
   "./runtime-hotpath-guard.mjs",
   import.meta.url,
@@ -237,6 +238,51 @@ test("changed-tests runs focused prodex-app tests for CLI and runtime proxy path
     "runtime_proxy::",
   );
   assert.ok(runtimeSteps.some(({ label }) => label === "runtime-hotpath-guard"));
+});
+
+test("changed-tests follows active app test modules and covers unmapped shared code", async () => {
+  for (const [module, file] of [
+    ["profile_commands", "remove.rs"],
+    ["runtime_persistence", "snapshot_save.rs"],
+    ["super_expose", "exec.rs"],
+  ]) {
+    const steps = await buildSteps([`crates/prodex-app/src/${module}/${file}`]);
+    const label = `cargo:prodex-app:${module.replaceAll("_", "-")}`;
+    const cargoSteps = steps.filter(({ command }) => command === "cargo");
+    assert.equal(cargoSteps.length, 1);
+    assertSerialAppTestStep(cargoSteps[0], label, `${module}::`);
+  }
+
+  const steps = await buildSteps(["crates/prodex-app/src/app_state.rs"]);
+  assert.deepEqual(steps.filter(({ command }) => command === "cargo"), [{
+    label: "cargo:prodex-app",
+    command: "cargo",
+    args: ["test", "--locked", "-p", "prodex-app", "--lib", "--", "--test-threads=1"],
+    failOnZeroTests: true,
+  }]);
+});
+
+test("changed-tests runs the compiled bridge suite for a Mojo helper change", async () => {
+  const file = "mojo/prodex_core/session_prompt_write_json.mojo";
+  const steps = await buildSteps([file, "crates/prodex-mojo-core/build.rs"]);
+  assert.deepEqual(steps.filter(({ command }) => command === "cargo"), [{
+    label: "cargo:prodex-mojo-core",
+    command: "cargo",
+    args: ["test", "--locked", "-q", "-p", "prodex-mojo-core", "--features", "mojo-core"],
+  }]);
+  assert.ok((await buildSteps([file])).some(({ label }) => label === "cargo:prodex-mojo-core"));
+});
+
+test("changed-tests rejects a missing explicitly selected revision", async () => {
+  for (const option of ["--base", "--head"]) {
+    await assert.rejects(execFileAsync(process.execPath, [
+      CHANGED_TESTS_SCRIPT_PATH,
+      option,
+      "refs/heads/prodex-nonexistent-fixture-revision",
+      "--no-worktree",
+      "--dry-run",
+    ]), { code: 1, stderr: /changed-tests: git.*exited with code/ });
+  }
 });
 
 test("changed-tests selects Smart Context lib tests with the nonzero guard", async () => {

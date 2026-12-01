@@ -211,7 +211,7 @@ creating/editing a release. It may verify the current already-published version:
 ```bash
 gh workflow run standalone-release.yml --ref main \
   -f target_sha="$(git rev-parse HEAD)" \
-  -f version="$(node -p 'require("./package.json").version')" \
+  -f version="$(node -p 'require("./npm/prodex/package.json").version')" \
   -f publish=false
 ```
 

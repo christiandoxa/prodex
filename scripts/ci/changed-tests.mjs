@@ -35,6 +35,16 @@ const ENTERPRISE_ID_BOUNDARY_CRATES = new Set([
   "prodex-storage-sqlite",
 ]);
 
+const APP_TEST_MODULES = new Set([
+  "app_commands",
+  "profile_commands",
+  "runtime_config",
+  "runtime_launch",
+  "runtime_persistence",
+  "runtime_proxy",
+  "super_expose",
+]);
+
 function parseArgs(argv) {
   const args = {
     dryRun: false,
@@ -123,11 +133,8 @@ async function mergeBase(left, right) {
 }
 
 async function diffNameOnly(args) {
-  const result = await tryGit(["diff", "--name-only", ...args]);
-  return (result?.stdout ?? "")
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map(normalizeGitPath);
+  const { stdout } = await git(["diff", "--name-only", "-z", ...args, "--"], { cwd: repoRoot });
+  return stdout.split("\0").filter(Boolean).map(normalizeGitPath);
 }
 
 async function upstreamMergeBase(head) {
@@ -162,9 +169,12 @@ async function selectedBase(args) {
 
 async function changedPaths(args) {
   const paths = new Set();
+  if (args.head !== "HEAD") {
+    await git(["rev-parse", "--verify", "--end-of-options", `${args.head}^{commit}`], { cwd: repoRoot });
+  }
   const base = await selectedBase(args);
   if (base) {
-    for (const filePath of await diffNameOnly([base.base, args.head])) {
+    for (const filePath of await diffNameOnly(["--end-of-options", base.base, args.head])) {
       paths.add(filePath);
     }
   }
@@ -179,8 +189,8 @@ async function changedPaths(args) {
   }
 
   if (args.includeUntracked) {
-    const result = await tryGit(["ls-files", "--others", "--exclude-standard"]);
-    for (const filePath of (result?.stdout ?? "").split(/\r?\n/).filter(Boolean).map(normalizeGitPath)) {
+    const { stdout } = await git(["ls-files", "--others", "--exclude-standard", "-z"], { cwd: repoRoot });
+    for (const filePath of stdout.split("\0").filter(Boolean).map(normalizeGitPath)) {
       paths.add(filePath);
     }
   }
@@ -355,6 +365,26 @@ function rootRustTouched(filePath) {
   return pathMatchesGroup(filePath, PATH_GROUP_NAMES.rootRust);
 }
 
+function addAppCargoSteps(steps, paths) {
+  const modules = new Set(paths.map((filePath) =>
+    filePath.match(/^crates\/prodex-app\/src\/([\w]+)(?:\/|\.rs$)/u)?.[1],
+  ));
+  // Shared code and tests may reach modules that do not follow the source path.
+  if ([...modules].some((module) => !APP_TEST_MODULES.has(module))) {
+    addStep(steps, "cargo:prodex-app", {
+      label: "cargo:prodex-app",
+      command: "cargo",
+      args: ["test", "--locked", "-p", "prodex-app", "--lib", "--", "--test-threads=1"],
+      failOnZeroTests: true,
+    });
+    return;
+  }
+  for (const module of modules) {
+    const label = `cargo:prodex-app:${module.replaceAll("_", "-")}`;
+    addStep(steps, label, cargoTestStep(label, `${module}::`));
+  }
+}
+
 async function addCargoSteps(steps, paths) {
   const crateDirs = new Set();
   let contextTouched = false;
@@ -369,6 +399,10 @@ async function addCargoSteps(steps, paths) {
       continue;
     }
 
+    if (filePath.startsWith("mojo/prodex_core/") && filePath.endsWith(".mojo")) {
+      crateDirs.add("crates/prodex-mojo-core");
+      continue;
+    }
     const crateDir = crateDirForPath(filePath);
     if (crateDir) {
       crateDirs.add(crateDir);
@@ -398,17 +432,17 @@ async function addCargoSteps(steps, paths) {
     }
     const packageName = await packageNameForCrateDir(crateDir);
     if (packageName === "prodex-app") {
-      addStep(
-        steps,
-        "cargo:prodex-app:app-commands",
-        cargoTestStep("cargo:prodex-app:app-commands", "app_commands::"),
+      const appPaths = paths.filter((filePath) =>
+        filePath.startsWith(`${crateDir}/`) && !isSmartContextPath(filePath),
       );
+      addAppCargoSteps(steps, appPaths);
       continue;
     }
+    const features = packageName === "prodex-mojo-core" ? ["--features", "mojo-core"] : [];
     addStep(steps, `cargo:${packageName}`, {
       label: `cargo:${packageName}`,
       command: "cargo",
-      args: ["test", "--locked", "-q", "-p", packageName],
+      args: ["test", "--locked", "-q", "-p", packageName, ...features],
     });
   }
 
