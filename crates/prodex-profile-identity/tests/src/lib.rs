@@ -180,7 +180,7 @@ fn normalizes_email_and_account_id() {
 }
 
 #[test]
-fn profile_identity_presence_uses_mojo_unicode_trim() {
+fn profile_identity_presence_distinguishes_absent_and_populated_fields() {
     let blank = ProfileIdentity {
         email: Some("\u{2003}\u{3000}".to_string()),
         account_id: Some("\u{00a0}\u{202f}".to_string()),

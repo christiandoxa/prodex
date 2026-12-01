@@ -37,17 +37,6 @@ fn profile_identity_kernel_smoke() {
         AddProfileSourcePlan::CopyCurrent
     );
     assert!(should_activate_profile(false, false).unwrap());
-    assert!(trimmed_equal(" GitHub.COM ", "GitHub.COM").unwrap());
-    assert!(!trimmed_equal("GitHub.COM", "github.com").unwrap());
-    assert!(trimmed_casefold_equal(" User@Example.COM ", "user@example.com").unwrap());
-    assert!(!is_trimmed_nonempty(" \u{2003}\u{3000}").unwrap());
-    assert!(is_trimmed_nonempty("\u{2003}user@example.com\u{3000}").unwrap());
-    assert!(optional_trimmed_casefold_equal(Some(" ACCT "), Some("acct")).unwrap());
-    assert!(!optional_trimmed_casefold_equal(Some(""), None).unwrap());
-    assert!(optional_trimmed_casefold_wildcard(None, Some("oauth")).unwrap());
-    assert!(optional_trimmed_casefold_wildcard(Some(" OAuth "), Some("oauth")).unwrap());
-    assert!(optional_nonempty_trimmed_casefold_equal(Some("  "), None).unwrap());
-    assert!(!optional_nonempty_trimmed_casefold_equal(Some("arn:a"), None).unwrap());
     assert_eq!(
         first_present_identity_source(&[false, true, true]).unwrap(),
         Some(1)

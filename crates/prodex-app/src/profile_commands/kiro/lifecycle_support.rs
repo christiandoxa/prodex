@@ -19,9 +19,8 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use prodex_mojo_core::profile_identity::{
-    ProfileNameValidation, first_present_identity_source, is_trimmed_nonempty,
-    optional_nonempty_trimmed_casefold_equal, profile_name_candidate, profile_name_from_email,
-    should_activate_profile, trimmed_equal, validate_profile_name,
+    ProfileNameValidation, first_present_identity_source, profile_name_candidate,
+    profile_name_from_email, should_activate_profile, validate_profile_name,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::Value;
@@ -99,58 +98,36 @@ fn find_kiro_profile_by_identity(
     if state.profiles.len() > 65_536 {
         bail!("Kiro identity matching supports at most 65536 profiles");
     }
-    let mut matched = None;
-    for (name, profile) in &state.profiles {
-        let ProfileProvider::Kiro {
-            auth_key,
-            profile_arn,
-            profile_name,
-            ..
-        } = &profile.provider
-        else {
-            continue;
-        };
-        let auth_key_matches = trimmed_equal(auth_key, &context.auth_key)
-            .map_err(|error| anyhow::anyhow!("Mojo Kiro auth-key match failed: {error:?}"))?;
-        let profile_arn_matches = optional_nonempty_trimmed_casefold_equal(
-            profile_arn.as_deref(),
-            context.profile_arn.as_deref(),
-        )
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro ARN match failed: {error:?}"))?;
-        let profile_name_matches = optional_nonempty_trimmed_casefold_equal(
-            profile_name.as_deref(),
-            context.profile_name.as_deref(),
-        )
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro profile-name match failed: {error:?}"))?;
-        if auth_key_matches && profile_arn_matches && profile_name_matches {
-            matched.get_or_insert(name);
-        }
-    }
-    Ok(matched.cloned())
+    Ok(state
+        .profiles
+        .iter()
+        .find(|(_, profile)| {
+            profile.provider.kiro_matches(
+                &context.auth_key,
+                context.profile_arn.as_deref(),
+                context.profile_name.as_deref(),
+            )
+        })
+        .map(|(name, _)| name.clone()))
 }
 
 fn validate_kiro_import_name<'a>(
     existing_name: Option<&str>,
     requested_name: Option<&'a str>,
 ) -> Result<Option<&'a str>> {
-    let Some(requested_name) = requested_name else {
+    let Some(requested_name) = requested_name
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    else {
         return Ok(None);
     };
-    let present = is_trimmed_nonempty(requested_name)
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro profile-name presence failed: {error:?}"))?;
-    if !present {
-        return Ok(None);
-    }
-    let requested_name = requested_name.trim();
     let valid = validate_profile_name(requested_name)
         .map_err(|error| anyhow::anyhow!("Mojo Kiro profile-name validation failed: {error:?}"))?;
     if valid != ProfileNameValidation::Valid {
         bail!("Kiro profile name is invalid");
     }
     if let Some(existing_name) = existing_name
-        && !trimmed_equal(requested_name, existing_name).map_err(|error| {
-            anyhow::anyhow!("Mojo Kiro profile-name comparison failed: {error:?}")
-        })?
+        && requested_name != existing_name.trim()
     {
         bail!(
             "Kiro identity is already imported as profile '{}'",
@@ -192,12 +169,7 @@ fn resolve_kiro_import_context() -> Result<KiroImportContext> {
         .map(str::to_string);
     let start_url = first_kiro_value([state_start_url, token_start_url])?;
     let region = first_kiro_value([state_region, token_region])?;
-    let start_url_is_builder = match start_url.as_deref() {
-        Some(value) => trimmed_equal(value, KIRO_BUILDER_START_URL).map_err(|error| {
-            anyhow::anyhow!("Mojo Kiro start URL classification failed: {error:?}")
-        })?,
-        None => false,
-    };
+    let start_url_is_builder = start_url.as_deref() == Some(KIRO_BUILDER_START_URL);
     let auth_kind = match auth_source {
         Some(KiroAuthKeySource::Social) => "social",
         Some(KiroAuthKeySource::ExternalIdp) => "external-idp",
@@ -547,11 +519,11 @@ mod tests {
     }
 
     #[test]
-    fn kiro_import_identity_match_rejects_conflicting_profile_facts() {
-        let state = AppState {
+    fn kiro_import_identity_match_keeps_the_first_matching_profile() {
+        let mut state = AppState {
             profiles: std::collections::BTreeMap::from([
                 (
-                    "wrong-arn".to_string(),
+                    "a-wrong-arn".to_string(),
                     ProfileEntry {
                         codex_home: PathBuf::from("/home/test-user/wrong"),
                         managed: true,
@@ -585,6 +557,8 @@ mod tests {
             ]),
             ..AppState::default()
         };
+        let later_match = state.profiles["matching"].clone();
+        state.profiles.insert("z-matching".into(), later_match);
         let context = KiroImportContext {
             auth_key: "same-key".to_string(),
             auth_kind: "builder-id".to_string(),

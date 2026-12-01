@@ -4,7 +4,6 @@ use super::{
 };
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, FixedOffset};
-use prodex_mojo_core::profile_identity::is_trimmed_nonempty;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -215,22 +214,15 @@ fn ensure_private_kiro_data_dir(data_dir: &Path) -> Result<()> {
 }
 
 fn kiro_profile_state_json(secret: &KiroAuthSecret) -> Result<Option<String>> {
-    let Some(arn) = secret.profile_arn.as_deref() else {
+    let Some(arn) = secret.profile_arn.as_deref().map(str::trim) else {
         return Ok(None);
     };
-    let Some(profile_name) = secret.profile_name.as_deref() else {
+    let Some(profile_name) = secret.profile_name.as_deref().map(str::trim) else {
         return Ok(None);
     };
-    if !is_trimmed_nonempty(arn)
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro ARN presence check failed: {error:?}"))?
-        || !is_trimmed_nonempty(profile_name).map_err(|error| {
-            anyhow::anyhow!("Mojo Kiro profile-name presence check failed: {error:?}")
-        })?
-    {
+    if arn.is_empty() || profile_name.is_empty() {
         return Ok(None);
     }
-    let arn = arn.trim();
-    let profile_name = profile_name.trim();
     serde_json::to_string(&serde_json::json!({
         "arn": arn,
         "profile_name": profile_name,
@@ -241,16 +233,7 @@ fn kiro_profile_state_json(secret: &KiroAuthSecret) -> Result<Option<String>> {
 }
 
 fn write_kiro_state_entry(connection: &Connection, key: &str, value: Option<&str>) -> Result<()> {
-    let present = value
-        .map(is_trimmed_nonempty)
-        .transpose()
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro state presence check failed: {error:?}"))?
-        .unwrap_or(false);
-    if present {
-        let Some(value) = value else {
-            bail!("Mojo Kiro state presence disagreed with its value");
-        };
-        let value = value.trim();
+    if let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) {
         connection.execute(
             "INSERT OR REPLACE INTO state(key, value) VALUES(?1, ?2)",
             params![key, value],

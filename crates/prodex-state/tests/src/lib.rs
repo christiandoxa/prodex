@@ -393,7 +393,7 @@ fn explicit_profile_activation_survives_merge_against_older_active_profile() {
 }
 
 #[test]
-fn profile_provider_identity_matches_use_mojo_semantics() {
+fn profile_provider_identity_matches_preserve_case_and_presence_rules() {
     let copilot = ProfileProvider::Copilot {
         host: " GitHub.COM ".to_string(),
         login: "octo".to_string(),
@@ -405,10 +405,11 @@ fn profile_provider_identity_matches_use_mojo_semantics() {
     assert!(!copilot.copilot_matches("github.com", "octo"));
 
     let gemini = ProfileProvider::Gemini {
-        email: " User-ID ".to_string(),
+        email: "\u{2003}ÜSER-ID\u{3000}".to_string(),
         project_id: None,
     };
-    assert!(gemini.gemini_matches("user-id"));
+    assert!(gemini.gemini_matches("Üser-id"));
+    assert!(!gemini.gemini_matches("üser-id"));
 
     let anthropic = ProfileProvider::Anthropic {
         account: Some(" Acct ".to_string()),
@@ -422,6 +423,7 @@ fn profile_provider_identity_matches_use_mojo_semantics() {
         auth_method: None,
     };
     assert!(!empty_account.anthropic_matches(None, None));
+    assert!(empty_account.anthropic_matches(Some(" "), Some("oauth")));
 
     let kiro = ProfileProvider::Kiro {
         auth_key: "key ".to_string(),
@@ -432,5 +434,7 @@ fn profile_provider_identity_matches_use_mojo_semantics() {
         region: None,
     };
     assert!(kiro.kiro_matches("key", Some("arn:example"), None));
+    assert!(kiro.kiro_matches("key", Some("arn:example"), Some("\u{2003}")));
+    assert!(!kiro.kiro_matches("KEY", Some("arn:example"), None));
     assert!(!kiro.kiro_matches("key", None, None));
 }

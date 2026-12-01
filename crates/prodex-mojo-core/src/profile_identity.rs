@@ -22,15 +22,9 @@ enum ProfileIdentityOperation {
     RemoveTargets = 9,
     DeleteHome = 10,
     SanitizeSlug = 11,
-    TrimmedEqual = 12,
-    TrimmedCasefoldEqual = 13,
-    OptionalCasefoldEqual = 14,
-    OptionalCasefoldWildcard = 15,
-    OptionalNonemptyCasefoldEqual = 16,
     FirstPresentSource = 17,
     RemovedActiveChoice = 18,
     NameCandidate = 19,
-    TrimmedNonempty = 20,
     DefaultApiKeyName = 22,
 }
 
@@ -413,85 +407,6 @@ pub fn find_matching_profile_identity(
     (index < records.len())
         .then_some(Some(index))
         .ok_or(MojoError::InvalidOutput)
-}
-
-fn profile_identity_relation(
-    operation: ProfileIdentityOperation,
-    left: Option<&str>,
-    right: Option<&str>,
-) -> Result<bool, MojoError> {
-    let left_value = left.unwrap_or_default();
-    let right_value = right.unwrap_or_default();
-    let flags = optional_flag(left, PROFILE_PRIMARY_PRESENT)
-        | optional_flag(right, PROFILE_SECONDARY_PRESENT);
-    let result = call_kernel(operation, left_value, right_value, flags, 0, 0, 1)?;
-    match result.result {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn trimmed_equal(left: &str, right: &str) -> Result<bool, MojoError> {
-    profile_identity_relation(
-        ProfileIdentityOperation::TrimmedEqual,
-        Some(left),
-        Some(right),
-    )
-}
-
-pub fn trimmed_casefold_equal(left: &str, right: &str) -> Result<bool, MojoError> {
-    profile_identity_relation(
-        ProfileIdentityOperation::TrimmedCasefoldEqual,
-        Some(left),
-        Some(right),
-    )
-}
-
-pub fn is_trimmed_nonempty(value: &str) -> Result<bool, MojoError> {
-    let result = call_kernel(
-        ProfileIdentityOperation::TrimmedNonempty,
-        value,
-        "",
-        0,
-        0,
-        0,
-        1,
-    )?;
-    match result.result {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn optional_trimmed_casefold_equal(
-    left: Option<&str>,
-    right: Option<&str>,
-) -> Result<bool, MojoError> {
-    profile_identity_relation(ProfileIdentityOperation::OptionalCasefoldEqual, left, right)
-}
-
-pub fn optional_trimmed_casefold_wildcard(
-    left: Option<&str>,
-    right: Option<&str>,
-) -> Result<bool, MojoError> {
-    profile_identity_relation(
-        ProfileIdentityOperation::OptionalCasefoldWildcard,
-        left,
-        right,
-    )
-}
-
-pub fn optional_nonempty_trimmed_casefold_equal(
-    left: Option<&str>,
-    right: Option<&str>,
-) -> Result<bool, MojoError> {
-    profile_identity_relation(
-        ProfileIdentityOperation::OptionalNonemptyCasefoldEqual,
-        left,
-        right,
-    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,7 +1,3 @@
-use prodex_mojo_core::profile_identity::{
-    optional_nonempty_trimmed_casefold_equal, optional_trimmed_casefold_equal,
-    optional_trimmed_casefold_wildcard, trimmed_casefold_equal, trimmed_equal,
-};
 use prodex_provider_core::RuntimeProviderBindingIdentity;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -125,12 +121,7 @@ impl ProfileProvider {
                 host: stored_host,
                 login: stored_login,
                 ..
-            } => {
-                trimmed_equal(stored_host, host)
-                    .expect("Mojo Copilot host identity comparison failed")
-                    && trimmed_equal(stored_login, login)
-                        .expect("Mojo Copilot login identity comparison failed")
-            }
+            } => stored_host.trim() == host.trim() && stored_login.trim() == login.trim(),
             Self::Openai
             | Self::Gemini { .. }
             | Self::Anthropic { .. }
@@ -152,18 +143,15 @@ impl ProfileProvider {
                 profile_name: stored_profile_name,
                 ..
             } => {
-                trimmed_equal(stored_auth_key, auth_key)
-                    .expect("Mojo Kiro auth-key identity comparison failed")
-                    && optional_nonempty_trimmed_casefold_equal(
-                        stored_profile_arn.as_deref(),
-                        profile_arn,
+                stored_auth_key.trim() == auth_key.trim()
+                    && optional_eq_ignore_ascii_case(
+                        trimmed_nonempty(stored_profile_arn.as_deref()),
+                        trimmed_nonempty(profile_arn),
                     )
-                    .expect("Mojo Kiro profile-ARN identity comparison failed")
-                    && optional_nonempty_trimmed_casefold_equal(
-                        stored_profile_name.as_deref(),
-                        profile_name,
+                    && optional_eq_ignore_ascii_case(
+                        trimmed_nonempty(stored_profile_name.as_deref()),
+                        trimmed_nonempty(profile_name),
                     )
-                    .expect("Mojo Kiro profile-name identity comparison failed")
             }
             Self::Openai
             | Self::Gemini { .. }
@@ -178,8 +166,7 @@ impl ProfileProvider {
             Self::Gemini {
                 email: stored_email,
                 ..
-            } => trimmed_casefold_equal(stored_email, email)
-                .expect("Mojo Gemini email identity comparison failed"),
+            } => stored_email.trim().eq_ignore_ascii_case(email.trim()),
             Self::Openai
             | Self::Anthropic { .. }
             | Self::Copilot { .. }
@@ -194,13 +181,12 @@ impl ProfileProvider {
                 account: stored_account,
                 auth_method: stored_auth_method,
             } => {
-                optional_trimmed_casefold_equal(stored_account.as_deref(), account)
-                    .expect("Mojo Anthropic account identity comparison failed")
-                    && optional_trimmed_casefold_wildcard(
-                        stored_auth_method.as_deref(),
-                        auth_method,
-                    )
-                    .expect("Mojo Anthropic auth-method identity comparison failed")
+                optional_eq_ignore_ascii_case(
+                    stored_account.as_deref().map(str::trim),
+                    account.map(str::trim),
+                ) && stored_auth_method.as_deref().zip(auth_method).is_none_or(
+                    |(stored, requested)| stored.trim().eq_ignore_ascii_case(requested.trim()),
+                )
             }
             Self::Openai
             | Self::Gemini { .. }
@@ -209,6 +195,18 @@ impl ProfileProvider {
             | Self::Agy { .. } => false,
         }
     }
+}
+
+fn optional_eq_ignore_ascii_case(left: Option<&str>, right: Option<&str>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => left.eq_ignore_ascii_case(right),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn trimmed_nonempty(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|value| !value.is_empty())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

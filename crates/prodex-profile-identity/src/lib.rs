@@ -14,13 +14,15 @@ pub struct ProfileIdentity {
 
 impl ProfileIdentity {
     pub fn has_email(&self) -> bool {
-        mojo_profile_identity::is_trimmed_nonempty(self.email.as_deref().unwrap_or_default())
-            .expect("Mojo profile email presence check returned invalid output")
+        self.email
+            .as_deref()
+            .is_some_and(|email| !email.trim().is_empty())
     }
 
     pub fn has_account_id(&self) -> bool {
-        mojo_profile_identity::is_trimmed_nonempty(self.account_id.as_deref().unwrap_or_default())
-            .expect("Mojo profile account presence check returned invalid output")
+        self.account_id
+            .as_deref()
+            .is_some_and(|account| !account.trim().is_empty())
     }
 }
 
