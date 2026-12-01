@@ -8,7 +8,7 @@ use crate::{
     extract_runtime_turn_state_from_value, runtime_proxy_stale_continuation_message,
     runtime_response_event_type_from_value,
 };
-use prodex_mojo_core::runtime::{WebsocketStaleFrameAction, websocket_stale_frame_plan};
+use prodex_mojo_core::MojoError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeBufferedWebsocketTextFrame {
@@ -132,85 +132,59 @@ pub fn runtime_translate_invalid_previous_response_websocket_error(
     let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else {
         return RuntimeWebsocketErrorPayload::Text(text);
     };
-    let exact_invalid_id = crate::runtime_proxy_value_is_invalid_previous_response_id(&value);
-    let error = value.get("error").and_then(serde_json::Value::as_object);
-    let patch = prodex_mojo_core::runtime::websocket_invalid_id_code_patch(
-        exact_invalid_id,
-        error.is_some(),
-        error.is_some_and(|error| error.contains_key("code")),
-    )
-    .expect("Mojo WebSocket invalid previous-response code plan returned invalid output");
-    if !patch {
+    if !crate::runtime_proxy_value_is_invalid_previous_response_id(&value) {
         return RuntimeWebsocketErrorPayload::Text(text);
     }
-    let error = value
+    let Some(error) = value
         .get_mut("error")
         .and_then(serde_json::Value::as_object_mut)
-        .expect("Mojo validated nested JSON error object for code insertion");
-    error.insert(
-        "code".to_string(),
-        serde_json::Value::String("previous_response_not_found".to_string()),
-    );
+    else {
+        return RuntimeWebsocketErrorPayload::Text(text);
+    };
+    let serde_json::map::Entry::Vacant(entry) = error.entry("code") else {
+        return RuntimeWebsocketErrorPayload::Text(text);
+    };
+    entry.insert(serde_json::Value::String(
+        "previous_response_not_found".to_string(),
+    ));
     RuntimeWebsocketErrorPayload::Text(value.to_string())
 }
 
 pub fn runtime_translate_precommit_previous_response_websocket_text_frame(payload: &str) -> String {
-    let message = runtime_proxy_stale_continuation_message();
     let previous_response_message_present =
         extract_runtime_proxy_previous_response_message(payload.as_bytes()).is_some();
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
-        return match websocket_stale_frame_plan(
-            previous_response_message_present,
-            false,
-            false,
-            false,
-        )
-        .expect("Mojo stale-frame plan returned an invalid result")
-        {
-            WebsocketStaleFrameAction::Forward => payload.to_string(),
-            WebsocketStaleFrameAction::GenericError
-            | WebsocketStaleFrameAction::FailedError
-            | WebsocketStaleFrameAction::FailedResponseError => {
-                runtime_proxy_websocket_error_payload_text(409, "stale_continuation", message)
-            }
-        };
+    let failed_response = serde_json::from_str::<serde_json::Value>(payload)
+        .ok()
+        .filter(|value| {
+            runtime_response_event_type_from_value(value).as_deref() == Some("response.failed")
+        });
+    if !previous_response_message_present {
+        return payload.to_string();
+    }
+    let message = runtime_proxy_stale_continuation_message();
+    let Some(value) = failed_response else {
+        return runtime_proxy_websocket_error_payload_text(409, "stale_continuation", message);
     };
-
-    let response_failed =
-        runtime_response_event_type_from_value(&value).as_deref() == Some("response.failed");
-    let response_object_present = value.get("response").is_some();
-    match websocket_stale_frame_plan(
-        previous_response_message_present,
-        true,
-        response_failed,
-        response_object_present,
-    )
-    .expect("Mojo stale-frame plan returned an invalid result")
-    {
-        WebsocketStaleFrameAction::Forward => payload.to_string(),
-        WebsocketStaleFrameAction::GenericError => {
-            runtime_proxy_websocket_error_payload_text(409, "stale_continuation", message)
-        }
-        WebsocketStaleFrameAction::FailedError => serde_json::json!({
-            "type": "response.failed",
-            "status": 409,
-            "error": {
-                "code": "stale_continuation",
-                "message": message,
-            }
-        })
-        .to_string(),
-        WebsocketStaleFrameAction::FailedResponseError => serde_json::json!({
+    let error = serde_json::json!({
+        "code": "stale_continuation",
+        "message": message,
+    });
+    if value.get("response").is_some() {
+        serde_json::json!({
             "type": "response.failed",
             "status": 409,
             "response": {
-                "error": {
-                    "code": "stale_continuation",
-                    "message": message,
-                }
+                "error": error,
             }
         })
-        .to_string(),
+        .to_string()
+    } else {
+        serde_json::json!({
+            "type": "response.failed",
+            "status": 409,
+            "error": error,
+        })
+        .to_string()
     }
 }
 
@@ -233,7 +207,7 @@ pub fn inspect_runtime_websocket_text_frame_with_phase(
 pub fn inspect_runtime_websocket_text_frame_with_phase_checked(
     payload: &str,
     phase: RuntimeHttpErrorPhase,
-) -> Result<RuntimeInspectedWebsocketTextFrame, prodex_mojo_core::MojoError> {
+) -> Result<RuntimeInspectedWebsocketTextFrame, MojoError> {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
         return Ok(RuntimeInspectedWebsocketTextFrame::default());
     };
@@ -241,7 +215,7 @@ pub fn inspect_runtime_websocket_text_frame_with_phase_checked(
     let event_type = runtime_response_event_type_from_value(&value);
     let error_policy =
         crate::error_policy::runtime_stream_error_policy_from_value_checked(&value, phase)?;
-    let terminal_frame_plan = runtime_websocket_terminal_frame_plan(&value)?;
+    let terminal_frame_plan = runtime_websocket_terminal_frame_plan(&value, event_type.as_deref())?;
     let retry_kind = match crate::runtime_websocket_failure_frame_classification(
         error_policy.class as i64,
         error_policy.action as i64,
@@ -255,7 +229,7 @@ pub fn inspect_runtime_websocket_text_frame_with_phase_checked(
         3 => Some(RuntimeWebsocketRetryInspectionKind::RateLimited),
         4 => Some(RuntimeWebsocketRetryInspectionKind::Overloaded),
         5 => Some(RuntimeWebsocketRetryInspectionKind::PreviousResponseNotFound),
-        _ => return Err(prodex_mojo_core::MojoError::InvalidOutput),
+        _ => return Err(MojoError::InvalidOutput),
     };
     let precommit_hold = event_type
         .as_deref()
@@ -277,31 +251,44 @@ pub fn inspect_runtime_websocket_text_frame_with_phase_checked(
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct WebsocketTerminalFramePlan {
+    connection_limit: bool,
+    terminal: bool,
+}
+
 fn runtime_websocket_terminal_frame_plan(
     value: &serde_json::Value,
-) -> Result<prodex_mojo_core::runtime::WebsocketTerminalFramePlan, prodex_mojo_core::MojoError> {
+    event_type: Option<&str>,
+) -> Result<WebsocketTerminalFramePlan, MojoError> {
+    const MAX_TERMINAL_TEXT_BYTES: usize = 262_144;
+    let nested_code = value
+        .get("error")
+        .and_then(|error| error.get("code"))
+        .and_then(serde_json::Value::as_str);
+    let top_code = value.get("code").and_then(serde_json::Value::as_str);
+    if [event_type, nested_code, top_code]
+        .into_iter()
+        .flatten()
+        .any(|text| text.len() > MAX_TERMINAL_TEXT_BYTES)
+    {
+        return Err(MojoError::InvalidInput);
+    }
+    let connection_limit = [nested_code, top_code]
+        .into_iter()
+        .flatten()
+        .any(|code| code.eq_ignore_ascii_case("websocket_connection_limit_reached"));
+    // An explicit status field owns precedence, including null or invalid values.
     let status = value
         .get("status")
+        .or_else(|| value.get("status_code"))
         .and_then(serde_json::Value::as_u64)
         .and_then(|status| u16::try_from(status).ok());
-    let status_code = if value.get("status").is_some() {
-        None
-    } else {
-        value
-            .get("status_code")
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|status| u16::try_from(status).ok())
-    };
-    prodex_mojo_core::runtime::websocket_terminal_frame_plan(
-        runtime_response_event_type_from_value(value).as_deref(),
-        value
-            .get("error")
-            .and_then(|error| error.get("code"))
-            .and_then(serde_json::Value::as_str),
-        value.get("code").and_then(serde_json::Value::as_str),
-        status,
-        status_code,
-    )
+    Ok(WebsocketTerminalFramePlan {
+        connection_limit,
+        terminal: event_type == Some("error")
+            && (connection_limit || status.is_some_and(|status| status >= 400)),
+    })
 }
 
 pub fn runtime_proxy_precommit_hold_event_kind(kind: &str) -> bool {
@@ -326,11 +313,12 @@ pub(crate) fn is_runtime_terminal_event(payload: &str) -> bool {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
         return false;
     };
-    runtime_response_event_type_from_value(&value)
+    let event_type = runtime_response_event_type_from_value(&value);
+    event_type
         .as_deref()
         .is_some_and(runtime_responses_websocket_terminal_event_kind)
-        || runtime_websocket_terminal_frame_plan(&value)
-            .expect("Mojo websocket terminal-frame plan returned invalid output")
+        || runtime_websocket_terminal_frame_plan(&value, event_type.as_deref())
+            .expect("websocket terminal-frame input exceeds text limits")
             .terminal
 }
 

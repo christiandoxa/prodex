@@ -141,11 +141,9 @@ pub use smart_context_pressure::smart_context_pressure_snapshot;
 pub use websocket_failure::{
     WebsocketFailureAction, WebsocketFailureClass, WebsocketFailureDecisionInput,
     WebsocketFailureDecisionPlan, WebsocketFailureKind, WebsocketFailureStatePlan,
-    WebsocketStaleFrameAction, WebsocketTerminalFramePlan, websocket_context_constraint,
-    websocket_failure_decision, websocket_failure_frame_classification,
-    websocket_failure_state_plan, websocket_invalid_id_code_patch,
-    websocket_invalid_previous_response_recovery_plan, websocket_stale_frame_plan,
-    websocket_terminal_frame_plan, websocket_turn_state_replay_candidate,
+    websocket_context_constraint, websocket_failure_decision,
+    websocket_failure_frame_classification, websocket_failure_state_plan,
+    websocket_invalid_previous_response_recovery_plan, websocket_turn_state_replay_candidate,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

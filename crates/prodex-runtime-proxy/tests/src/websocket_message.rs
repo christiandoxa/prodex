@@ -164,6 +164,37 @@ fn websocket_direct_previous_response_frame_is_forwarded_without_translation() {
 }
 
 #[test]
+fn websocket_invalid_previous_id_code_only_fills_a_vacant_error_field() {
+    for (payload, expected_code) in [
+        (
+            r#"{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"Invalid `previous_response_id`."}}"#,
+            Some("previous_response_not_found"),
+        ),
+        (
+            r#" { "type":"error","status":400,"error": { "type":"invalid_request_error","message":"Invalid `previous_response_id`.","code":null } } "#,
+            None,
+        ),
+        (
+            r#"{"error":{"type":"invalid_request_error","message":"Unrelated input."}}"#,
+            None,
+        ),
+    ] {
+        let original = RuntimeWebsocketErrorPayload::Text(payload.to_string());
+        let translated =
+            runtime_translate_invalid_previous_response_websocket_error(original.clone());
+        if let Some(code) = expected_code {
+            let RuntimeWebsocketErrorPayload::Text(text) = translated else {
+                panic!("expected a WebSocket text frame");
+            };
+            let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(value["error"]["code"], code);
+        } else {
+            assert_eq!(translated, original);
+        }
+    }
+}
+
+#[test]
 fn websocket_precommit_previous_response_plain_text_translation_uses_proxy_error_shape() {
     let translated = runtime_translate_precommit_previous_response_websocket_text_frame(
         "previous_response_not_found: Previous response with id 'resp-123' not found.",
@@ -210,6 +241,21 @@ fn websocket_precommit_stale_translation_preserves_failed_response_and_generic_s
             .and_then(serde_json::Value::as_str),
         Some("stale_continuation")
     );
+    let mut payload: serde_json::Value = serde_json::from_str(&response_payload).unwrap();
+    payload["response"] = serde_json::Value::Null;
+    let null_response: serde_json::Value = serde_json::from_str(
+        &runtime_translate_precommit_previous_response_websocket_text_frame(&payload.to_string()),
+    )
+    .unwrap();
+    assert_eq!(null_response, response_value);
+
+    payload.as_object_mut().unwrap().remove("response");
+    let flat_response: serde_json::Value = serde_json::from_str(
+        &runtime_translate_precommit_previous_response_websocket_text_frame(&payload.to_string()),
+    )
+    .unwrap();
+    assert_eq!(flat_response["type"], "response.failed");
+    assert_eq!(flat_response["error"]["code"], "stale_continuation");
 
     let generic_payload = serde_json::json!({
         "type": "error",
@@ -438,7 +484,7 @@ fn websocket_text_frame_inspection_classifies_connection_limit() {
 }
 
 #[test]
-fn websocket_terminal_frame_plan_preserves_mojo_code_and_status_precedence() {
+fn websocket_terminal_frame_plan_preserves_code_and_status_precedence() {
     let casefolded = serde_json::json!({
         "type": "error",
         "error": {"code": "WEBSOCKET_CONNECTION_LIMIT_REACHED"},
@@ -476,6 +522,32 @@ fn websocket_terminal_frame_plan_preserves_mojo_code_and_status_precedence() {
     })
     .to_string();
     assert!(!inspect_runtime_websocket_text_frame(&invalid_status_precedence).terminal_event);
+}
+
+#[test]
+fn websocket_terminal_frame_plan_preserves_all_three_text_limits() {
+    let at_limit = "x".repeat(262_144);
+    assert_eq!(
+        runtime_websocket_terminal_frame_plan(&serde_json::Value::Null, Some(&at_limit)),
+        Ok(WebsocketTerminalFramePlan {
+            connection_limit: false,
+            terminal: false,
+        })
+    );
+    let oversized = format!("{at_limit}x");
+    for (event, value) in [
+        (Some(oversized.as_str()), serde_json::Value::Null),
+        (
+            Some("error"),
+            serde_json::json!({"error": {"code": oversized}}),
+        ),
+        (None, serde_json::json!({"code": oversized})),
+    ] {
+        assert_eq!(
+            runtime_websocket_terminal_frame_plan(&value, event),
+            Err(MojoError::InvalidInput)
+        );
+    }
 }
 
 #[test]

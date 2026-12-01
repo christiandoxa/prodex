@@ -12,8 +12,6 @@ const WEBSOCKET_FAILURE_RECOVERY_ABI_VERSION: i64 = 1;
 const WEBSOCKET_FAILURE_DECISION_FIELD_COUNT: usize = 12;
 
 const WEBSOCKET_FAILURE_PLAN_FIELD_COUNT: usize = 5;
-const WEBSOCKET_STALE_FRAME_ABI_VERSION: i64 = 1;
-const WEBSOCKET_TERMINAL_FRAME_ABI_VERSION: i64 = 1;
 
 /// Failure class whose pre-commit state transition is planned by Mojo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,15 +91,6 @@ pub struct WebsocketFailureDecisionInput {
     pub reset_retry_index: bool,
 }
 
-/// Selects the stale-continuation WebSocket wire shape after Rust parses JSON.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WebsocketStaleFrameAction {
-    Forward,
-    GenericError,
-    FailedError,
-    FailedResponseError,
-}
-
 unsafe extern "C" {
     fn prodex_runtime_websocket_turn_state_replay_candidate_v1(
         abi_version: i64,
@@ -147,35 +136,6 @@ unsafe extern "C" {
         connection_limit: i64,
         previous_response_not_found: i64,
         stream_committed: i64,
-    ) -> i64;
-    fn prodex_runtime_websocket_invalid_id_code_patch_v1(
-        abi_version: i64,
-        exact_invalid: i64,
-        error_object_present: i64,
-        error_code_present: i64,
-    ) -> i64;
-    fn prodex_runtime_websocket_stale_frame_plan_v1(
-        abi_version: i64,
-        previous_response_message_present: i64,
-        json_valid: i64,
-        response_failed: i64,
-        response_object_present: i64,
-    ) -> i64;
-    fn prodex_runtime_websocket_terminal_frame_plan_v1(
-        abi_version: i64,
-        event_address: u64,
-        event_length: i64,
-        event_present: i64,
-        nested_code_address: u64,
-        nested_code_length: i64,
-        nested_code_present: i64,
-        top_code_address: u64,
-        top_code_length: i64,
-        top_code_present: i64,
-        status_present: i64,
-        status: i64,
-        status_code_present: i64,
-        status_code: i64,
     ) -> i64;
 }
 
@@ -311,117 +271,6 @@ pub fn websocket_failure_frame_classification(
     };
     match result {
         0..=5 => Ok(result),
-        -4 => Err(MojoError::AbiMismatch),
-        -1 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Facts needed to decide WebSocket error-frame retry precedence and terminality.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WebsocketTerminalFramePlan {
-    pub connection_limit: bool,
-    pub terminal: bool,
-}
-
-fn websocket_terminal_text_parts(value: Option<&str>) -> Result<(u64, i64, i64), MojoError> {
-    let Some(value) = value else {
-        return Ok((0, 0, 0));
-    };
-    Ok((
-        value.as_ptr() as usize as u64,
-        i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-        1,
-    ))
-}
-
-/// Plans connection-limit retry precedence and wrapped error terminality.
-pub fn websocket_terminal_frame_plan(
-    event_type: Option<&str>,
-    nested_error_code: Option<&str>,
-    top_level_code: Option<&str>,
-    status: Option<u16>,
-    status_code: Option<u16>,
-) -> Result<WebsocketTerminalFramePlan, MojoError> {
-    let (event_address, event_length, event_present) = websocket_terminal_text_parts(event_type)?;
-    let (nested_code_address, nested_code_length, nested_code_present) =
-        websocket_terminal_text_parts(nested_error_code)?;
-    let (top_code_address, top_code_length, top_code_present) =
-        websocket_terminal_text_parts(top_level_code)?;
-    let result = unsafe {
-        prodex_runtime_websocket_terminal_frame_plan_v1(
-            WEBSOCKET_TERMINAL_FRAME_ABI_VERSION,
-            event_address,
-            event_length,
-            event_present,
-            nested_code_address,
-            nested_code_length,
-            nested_code_present,
-            top_code_address,
-            top_code_length,
-            top_code_present,
-            i64::from(status.is_some()),
-            i64::from(status.unwrap_or_default()),
-            i64::from(status_code.is_some()),
-            i64::from(status_code.unwrap_or_default()),
-        )
-    };
-    match result {
-        0..=3 => Ok(WebsocketTerminalFramePlan {
-            connection_limit: result & 1 != 0,
-            terminal: result & 2 != 0,
-        }),
-        -4 => Err(MojoError::AbiMismatch),
-        -1 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// The only WebSocket invalid-ID error-code normalization policy.
-/// Rust remains the serde_json mutation adapter and never recomputes it.
-pub fn websocket_invalid_id_code_patch(
-    exact_invalid: bool,
-    error_object_present: bool,
-    error_code_present: bool,
-) -> Result<bool, MojoError> {
-    let result = unsafe {
-        prodex_runtime_websocket_invalid_id_code_patch_v1(
-            1,
-            i64::from(exact_invalid),
-            i64::from(error_object_present),
-            i64::from(error_code_present),
-        )
-    };
-    match result {
-        0 => Ok(false),
-        1 => Ok(true),
-        -4 => Err(MojoError::AbiMismatch),
-        -1 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Plans stale-continuation framing without crossing the ABI with JSON values.
-pub fn websocket_stale_frame_plan(
-    previous_response_message_present: bool,
-    json_valid: bool,
-    response_failed: bool,
-    response_object_present: bool,
-) -> Result<WebsocketStaleFrameAction, MojoError> {
-    let result = unsafe {
-        prodex_runtime_websocket_stale_frame_plan_v1(
-            WEBSOCKET_STALE_FRAME_ABI_VERSION,
-            i64::from(previous_response_message_present),
-            i64::from(json_valid),
-            i64::from(response_failed),
-            i64::from(response_object_present),
-        )
-    };
-    match result {
-        0 => Ok(WebsocketStaleFrameAction::Forward),
-        1 => Ok(WebsocketStaleFrameAction::GenericError),
-        2 => Ok(WebsocketStaleFrameAction::FailedError),
-        3 => Ok(WebsocketStaleFrameAction::FailedResponseError),
         -4 => Err(MojoError::AbiMismatch),
         -1 => Err(MojoError::InvalidInput),
         _ => Err(MojoError::InvalidOutput),
