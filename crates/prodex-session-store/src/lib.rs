@@ -100,12 +100,7 @@ pub fn collect_session_reports_with_filter(
     filter: SessionReportFilter<'_>,
     state: &AppState,
 ) -> Result<Vec<SessionReport>> {
-    let mut session_paths = Vec::new();
-    collect_session_paths(&shared_codex_root.join(SESSIONS_DIR), &mut session_paths)?;
-    collect_session_paths(
-        &shared_codex_root.join(ARCHIVED_SESSIONS_DIR),
-        &mut session_paths,
-    )?;
+    let mut session_paths = collect_session_paths(shared_codex_root, None)?;
     session_paths.sort();
 
     let mut reports = Vec::new();
@@ -390,21 +385,17 @@ fn resolve_exact_session_reports_by_id_in_store(
     state: &AppState,
     selector: &str,
 ) -> std::result::Result<Vec<SessionReport>, SessionResolveError> {
-    let mut session_paths = Vec::new();
-    collect_exact_session_paths_for_selector(shared_codex_root, selector, &mut session_paths)
-        .map_err(|_| SessionResolveError::Missing {
-            selector: selector.to_string(),
-        })?;
+    let missing = || SessionResolveError::Missing {
+        selector: selector.to_string(),
+    };
+    let mut session_paths = collect_exact_session_paths_for_selector(shared_codex_root, selector)
+        .map_err(|_| missing())?;
     session_paths.sort();
     session_paths.dedup();
 
     let mut matches = Vec::new();
     for path in session_paths {
-        let Some(report) =
-            read_session_report(&path, state).map_err(|_| SessionResolveError::Missing {
-                selector: selector.to_string(),
-            })?
-        else {
+        let Some(report) = read_session_report(&path, state).map_err(|_| missing())? else {
             continue;
         };
         if session_id_matches_selector(&report.id, selector, true) {
@@ -414,43 +405,17 @@ fn resolve_exact_session_reports_by_id_in_store(
     Ok(matches)
 }
 
-fn collect_session_paths(root: &Path, paths: &mut Vec<PathBuf>) -> Result<()> {
-    if !root.exists() {
-        return Ok(());
+fn collect_session_paths(root: &Path, exact_selector: Option<&str>) -> Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for directory in [SESSIONS_DIR, ARCHIVED_SESSIONS_DIR] {
+        collect_session_paths_in_directory(&root.join(directory), exact_selector, &mut paths)?;
     }
-
-    for entry in fs::read_dir(root).with_context(|| format!("failed to read {}", root.display()))? {
-        let entry = entry.with_context(|| format!("failed to read entry in {}", root.display()))?;
-        let path = entry.path();
-        let file_type = entry
-            .file_type()
-            .with_context(|| format!("failed to inspect {}", path.display()))?;
-        if file_type.is_dir() {
-            collect_session_paths(&path, paths)?;
-        } else if file_type.is_file() && is_session_metadata_file(&path) {
-            paths.push(path);
-        }
-    }
-
-    Ok(())
+    Ok(paths)
 }
 
-fn collect_exact_session_paths_for_selector(
+fn collect_session_paths_in_directory(
     root: &Path,
-    selector: &str,
-    paths: &mut Vec<PathBuf>,
-) -> Result<()> {
-    collect_exact_session_paths(&root.join(SESSIONS_DIR), selector, paths)?;
-    collect_exact_session_paths(&root.join(ARCHIVED_SESSIONS_DIR), selector, paths)?;
-    let mut state_db_paths = Vec::new();
-    collect_state_db_rollout_paths(root, selector, &mut state_db_paths);
-    paths.extend(state_db_paths.into_iter().map(|candidate| candidate.path));
-    Ok(())
-}
-
-fn collect_exact_session_paths(
-    root: &Path,
-    selector: &str,
+    exact_selector: Option<&str>,
     paths: &mut Vec<PathBuf>,
 ) -> Result<()> {
     if !root.exists() {
@@ -464,10 +429,11 @@ fn collect_exact_session_paths(
             .file_type()
             .with_context(|| format!("failed to inspect {}", path.display()))?;
         if file_type.is_dir() {
-            collect_exact_session_paths(&path, selector, paths)?;
+            collect_session_paths_in_directory(&path, exact_selector, paths)?;
         } else if file_type.is_file()
             && is_session_metadata_file(&path)
-            && session_path_id_matches_selector(&path, selector, true)
+            && exact_selector
+                .is_none_or(|selector| session_path_id_matches_selector(&path, selector, true))
         {
             paths.push(path);
         }
@@ -476,46 +442,34 @@ fn collect_exact_session_paths(
     Ok(())
 }
 
+fn collect_exact_session_paths_for_selector(root: &Path, selector: &str) -> Result<Vec<PathBuf>> {
+    let mut paths = collect_session_paths(root, Some(selector))?;
+    let mut state_db_paths = Vec::new();
+    collect_state_db_rollout_paths(root, selector, &mut state_db_paths);
+    paths.extend(state_db_paths.into_iter().map(|candidate| candidate.path));
+    Ok(paths)
+}
+
 fn collect_resume_repair_candidate_paths(
     root: &Path,
     selector: &str,
 ) -> Result<Vec<SessionRepairCandidate>> {
-    let mut paths = Vec::new();
-    let mut session_paths = Vec::new();
-    let selector_is_full = full_codex_session_id(selector).is_some();
-    if selector_is_full {
-        collect_exact_session_paths(&root.join(SESSIONS_DIR), selector, &mut session_paths)?;
-        collect_exact_session_paths(
-            &root.join(ARCHIVED_SESSIONS_DIR),
-            selector,
-            &mut session_paths,
-        )?;
-    } else {
-        collect_session_paths(&root.join(SESSIONS_DIR), &mut session_paths)?;
-        collect_session_paths(&root.join(ARCHIVED_SESSIONS_DIR), &mut session_paths)?;
-    }
-    paths.extend(
-        session_paths
-            .into_iter()
-            .map(|path| SessionRepairCandidate {
-                path,
-                state_db_match_kind: None,
-                resolved_session_id: None,
-            }),
-    );
+    let exact_selector = full_codex_session_id(selector);
+    let from_path = |path| SessionRepairCandidate {
+        path,
+        state_db_match_kind: None,
+        resolved_session_id: None,
+    };
+    let mut paths: Vec<_> = collect_session_paths(root, exact_selector)?
+        .into_iter()
+        .map(from_path)
+        .collect();
     collect_state_db_rollout_paths(root, selector, &mut paths);
-    if selector_is_full && paths.is_empty() {
-        let mut fallback_paths = Vec::new();
-        collect_session_paths(&root.join(SESSIONS_DIR), &mut fallback_paths)?;
-        collect_session_paths(&root.join(ARCHIVED_SESSIONS_DIR), &mut fallback_paths)?;
+    if exact_selector.is_some() && paths.is_empty() {
         paths.extend(
-            fallback_paths
+            collect_session_paths(root, None)?
                 .into_iter()
-                .map(|path| SessionRepairCandidate {
-                    path,
-                    state_db_match_kind: None,
-                    resolved_session_id: None,
-                }),
+                .map(from_path),
         );
     }
     paths.sort_by(|left, right| left.path.cmp(&right.path));

@@ -22,17 +22,15 @@ pub fn resolve_resume_launch_report(
     let missing = || SessionResolveError::Missing {
         selector: selector.into(),
     };
-    let mut paths = Vec::new();
-    if full_codex_session_id(selector).is_some() {
-        collect_exact_session_paths_for_selector(root, selector, &mut paths)
-            .map_err(|_| missing())?;
-    }
+    let mut paths = if full_codex_session_id(selector).is_some() {
+        collect_exact_session_paths_for_selector(root, selector).map_err(|_| missing())?
+    } else {
+        Vec::new()
+    };
     // Older stores can use generic filenames without a native index. Their headers,
     // not their transcript bodies, remain the authority for UUID resolution.
     if paths.is_empty() {
-        collect_session_paths(&root.join(SESSIONS_DIR), &mut paths).map_err(|_| missing())?;
-        collect_session_paths(&root.join(ARCHIVED_SESSIONS_DIR), &mut paths)
-            .map_err(|_| missing())?;
+        paths = collect_session_paths(root, None).map_err(|_| missing())?;
     }
     paths.sort();
     paths.dedup();
@@ -49,9 +47,7 @@ pub fn collect_resume_launch_reports(
     filter: SessionReportFilter<'_>,
     state: &AppState,
 ) -> Result<Vec<SessionReport>> {
-    let mut paths = Vec::new();
-    collect_session_paths(&root.join(SESSIONS_DIR), &mut paths)?;
-    collect_session_paths(&root.join(ARCHIVED_SESSIONS_DIR), &mut paths)?;
+    let paths = collect_session_paths(root, None)?;
     let mut reports = Vec::new();
     for path in paths {
         if let Some(report) = read_launch_report(&path, state)?

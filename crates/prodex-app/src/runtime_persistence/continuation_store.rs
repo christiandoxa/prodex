@@ -11,6 +11,7 @@ use super::{
 use anyhow::{Result, bail};
 use chrono::Local;
 use prodex_core::AppPaths;
+use prodex_state::{HARD_BINDING_CONFLICT_PROFILE, ResponseProfileBinding};
 use std::collections::BTreeMap;
 
 pub(crate) use prodex_runtime_store::runtime_continuation_store_from_app_state;
@@ -44,14 +45,27 @@ pub(crate) fn merge_runtime_continuation_store(
 /// Profileless adapters are not entries in the user-managed profile registry.
 /// Only the reserved adapter label with an explicitly profileless identity qualifies;
 /// a deleted named profile (including one named `local`) must remain unavailable.
-pub(super) fn binding_has_profileless_owner(
-    binding: &prodex_state::ResponseProfileBinding,
-) -> bool {
+fn binding_has_profileless_owner(binding: &ResponseProfileBinding) -> bool {
     binding.profile_name == "local"
         && binding
             .binding_identity
             .as_ref()
             .is_some_and(|identity| identity.profile().is_none())
+}
+
+pub(super) fn rewrite_unavailable_binding_owners(
+    bindings: &mut BTreeMap<String, ResponseProfileBinding>,
+    profiles: &BTreeMap<String, ProfileEntry>,
+) {
+    for binding in bindings.values_mut() {
+        if !profiles.contains_key(&binding.profile_name)
+            && !binding_has_profileless_owner(binding)
+            && !prodex_state::is_hard_binding_conflict_profile(&binding.profile_name)
+        {
+            binding.profile_name = HARD_BINDING_CONFLICT_PROFILE.to_string();
+            binding.binding_identity = None;
+        }
+    }
 }
 
 pub(crate) fn rewrite_unavailable_profile_bindings(
@@ -64,17 +78,7 @@ pub(crate) fn rewrite_unavailable_profile_bindings(
         &mut continuations.turn_state_bindings,
         &mut continuations.session_id_bindings,
     ] {
-        for binding in bindings.values_mut() {
-            if !profiles.contains_key(&binding.profile_name)
-                && !binding_has_profileless_owner(binding)
-                && binding.profile_name
-                    != prodex_runtime_state::RUNTIME_HARD_BINDING_CONFLICT_PROFILE
-            {
-                binding.profile_name =
-                    prodex_runtime_state::RUNTIME_HARD_BINDING_CONFLICT_PROFILE.to_string();
-                binding.binding_identity = None;
-            }
-        }
+        rewrite_unavailable_binding_owners(bindings, profiles);
     }
 }
 

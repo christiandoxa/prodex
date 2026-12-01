@@ -349,23 +349,14 @@ pub fn merge_hard_profile_bindings(
     incoming: &BTreeMap<String, ResponseProfileBinding>,
     profiles: &BTreeMap<String, ProfileEntry>,
 ) -> BTreeMap<String, ResponseProfileBinding> {
-    let mut merged = BTreeMap::new();
-    let keys = existing
-        .keys()
-        .chain(incoming.keys())
-        .cloned()
-        .collect::<std::collections::BTreeSet<_>>();
-
-    for key in keys {
-        let binding = match (existing.get(&key), incoming.get(&key)) {
-            (Some(left), Some(right)) => merge_response_profile_binding(left, right),
-            (Some(binding), None) | (None, Some(binding)) => binding.clone(),
-            (None, None) => continue,
-        };
-        if state_policy_binding_keep(&binding, profiles, 0, 0, false) {
-            merged.insert(key, binding);
-        }
+    let mut merged = existing.clone();
+    for (key, binding) in incoming {
+        merged
+            .entry(key.clone())
+            .and_modify(|current| *current = merge_response_profile_binding(current, binding))
+            .or_insert_with(|| binding.clone());
     }
+    merged.retain(|_, binding| state_policy_binding_keep(binding, profiles, 0, 0, false));
     merged
 }
 
@@ -467,27 +458,7 @@ pub fn merge_app_state_for_save_with_policy(
 ) -> AppState {
     let mut profiles = existing.profiles.clone();
     profiles.extend(desired.profiles.clone());
-    let active_profile = merge_active_profile(&existing, desired, &profiles);
-    let merged = AppState {
-        active_profile,
-        profiles: profiles.clone(),
-        last_run_selected_at: merge_last_run_selection(
-            &existing.last_run_selected_at,
-            &desired.last_run_selected_at,
-            &profiles,
-        ),
-        response_profile_bindings: merge_hard_profile_bindings(
-            &existing.response_profile_bindings,
-            &desired.response_profile_bindings,
-            &profiles,
-        ),
-        session_profile_bindings: merge_hard_profile_bindings(
-            &existing.session_profile_bindings,
-            &desired.session_profile_bindings,
-            &profiles,
-        ),
-    };
-    compact_app_state_with_policy(merged, now, policy)
+    merge_state_with_profiles(&existing, desired, profiles, now, policy)
 }
 
 pub fn merge_runtime_state_snapshot(existing: AppState, snapshot: &AppState) -> AppState {
@@ -510,26 +481,34 @@ pub fn merge_runtime_state_snapshot_with_policy(
     } else {
         existing.profiles.clone()
     };
-    let active_profile = merge_active_profile(&existing, snapshot, &profiles);
+    merge_state_with_profiles(&existing, snapshot, profiles, now, policy)
+}
 
+fn merge_state_with_profiles(
+    existing: &AppState,
+    incoming: &AppState,
+    profiles: BTreeMap<String, ProfileEntry>,
+    now: i64,
+    policy: AppStateCompactionPolicy,
+) -> AppState {
     let merged = AppState {
-        active_profile,
-        profiles: profiles.clone(),
+        active_profile: merge_active_profile(existing, incoming, &profiles),
         last_run_selected_at: merge_last_run_selection(
             &existing.last_run_selected_at,
-            &snapshot.last_run_selected_at,
+            &incoming.last_run_selected_at,
             &profiles,
         ),
         response_profile_bindings: merge_hard_profile_bindings(
             &existing.response_profile_bindings,
-            &snapshot.response_profile_bindings,
+            &incoming.response_profile_bindings,
             &profiles,
         ),
         session_profile_bindings: merge_hard_profile_bindings(
             &existing.session_profile_bindings,
-            &snapshot.session_profile_bindings,
+            &incoming.session_profile_bindings,
             &profiles,
         ),
+        profiles,
     };
     compact_app_state_with_policy(merged, now, policy)
 }

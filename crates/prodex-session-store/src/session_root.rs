@@ -93,8 +93,7 @@ fn resolve_root(
 }
 
 fn read_identity(home: &Path, id: &str) -> Result<Option<SessionIdentity>> {
-    let mut paths = Vec::new();
-    collect_exact_session_paths_for_selector(home, id, &mut paths)?;
+    let mut paths = collect_exact_session_paths_for_selector(home, id)?;
     paths.sort();
     paths.dedup();
     let mut identity = None;

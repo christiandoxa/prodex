@@ -30,15 +30,7 @@ fn rewrite_unavailable_state_bindings(
         &mut state.response_profile_bindings,
         &mut state.session_profile_bindings,
     ] {
-        for binding in bindings.values_mut() {
-            if !profiles.contains_key(&binding.profile_name)
-                && !super::continuation_store::binding_has_profileless_owner(binding)
-                && !prodex_state::is_hard_binding_conflict_profile(&binding.profile_name)
-            {
-                binding.profile_name = prodex_state::HARD_BINDING_CONFLICT_PROFILE.to_string();
-                binding.binding_identity = None;
-            }
-        }
+        super::continuation_store::rewrite_unavailable_binding_owners(bindings, profiles);
     }
 }
 

@@ -3,9 +3,8 @@ use prodex_mojo_core::json::SessionRecentWorkspaceCandidate;
 use std::path::{Path, PathBuf};
 
 use super::{
-    ARCHIVED_SESSIONS_DIR, SESSIONS_DIR, SessionReport, apply_session_json_line,
-    collect_session_paths, file_modified_epoch, read_json_session_report,
-    session_line_starts_resume_metadata, visit_session_lines,
+    SessionReport, apply_session_json_line, collect_session_paths, file_modified_epoch,
+    read_json_session_report, session_line_starts_resume_metadata, visit_session_lines,
 };
 
 #[derive(Debug)]
@@ -51,14 +50,8 @@ fn select_recent_workspace_candidates(
 fn collect_recent_workspace_candidates(
     shared_codex_root: &Path,
 ) -> Result<Vec<RecentWorkspaceCandidate>> {
-    let mut session_paths = Vec::new();
-    collect_session_paths(&shared_codex_root.join(SESSIONS_DIR), &mut session_paths)?;
-    collect_session_paths(
-        &shared_codex_root.join(ARCHIVED_SESSIONS_DIR),
-        &mut session_paths,
-    )?;
     let mut candidates = Vec::new();
-    for path in session_paths {
+    for path in collect_session_paths(shared_codex_root, None)? {
         let Ok(Some(workspace)) = session_initial_cwd_from_path(&path) else {
             continue;
         };
