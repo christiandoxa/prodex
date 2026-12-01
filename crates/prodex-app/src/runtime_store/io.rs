@@ -355,7 +355,7 @@ pub(crate) fn save_versioned_json_file_with_fence<T>(
 where
     T: Serialize + for<'de> Deserialize<'de>,
 {
-    save_versioned_json_file(path, backup_path, value, None)
+    save_versioned_json_file(path, backup_path, value, RuntimeSidecarSave::Cached)
 }
 
 pub(crate) fn save_versioned_json_file_at_generation<T>(
@@ -367,14 +367,36 @@ pub(crate) fn save_versioned_json_file_at_generation<T>(
 where
     T: Serialize + for<'de> Deserialize<'de>,
 {
-    save_versioned_json_file(path, backup_path, value, Some(observed_generation))
+    save_versioned_json_file(
+        path,
+        backup_path,
+        value,
+        RuntimeSidecarSave::Observed(observed_generation),
+    )
+}
+
+pub(crate) fn replace_versioned_json_file<T>(
+    path: &Path,
+    backup_path: &Path,
+    value: &T,
+) -> Result<()>
+where
+    T: Serialize + for<'de> Deserialize<'de>,
+{
+    save_versioned_json_file(path, backup_path, value, RuntimeSidecarSave::Replace)
+}
+
+enum RuntimeSidecarSave {
+    Cached,
+    Observed(u64),
+    Replace,
 }
 
 fn save_versioned_json_file<T>(
     path: &Path,
     backup_path: &Path,
     value: &T,
-    observed_generation: Option<u64>,
+    operation: RuntimeSidecarSave,
 ) -> Result<()>
 where
     T: Serialize + for<'de> Deserialize<'de>,
@@ -384,14 +406,17 @@ where
             .with_context(|| format!("failed to create {}", parent.display()))?;
     }
     let _lock = acquire_json_file_lock(path)?;
-    let expected_generation =
-        observed_generation.or_else(|| runtime_sidecar_cached_generation(path));
+    let expected_generation = match operation {
+        RuntimeSidecarSave::Cached => runtime_sidecar_cached_generation(path),
+        RuntimeSidecarSave::Observed(generation) => Some(generation),
+        RuntimeSidecarSave::Replace => None,
+    };
     let current_generation = runtime_sidecar_generation_from_disk(path, backup_path)?;
     if let Some(expected_generation) = expected_generation
         && current_generation != expected_generation
     {
         if current_generation == 0
-            && observed_generation.is_none()
+            && matches!(operation, RuntimeSidecarSave::Cached)
             && !path.exists()
             && !backup_path.exists()
         {
@@ -407,7 +432,7 @@ where
     }
     let next_generation = current_generation.saturating_add(1);
     write_versioned_json_file_with_backup(path, backup_path, next_generation, value)?;
-    if observed_generation.is_none() {
+    if matches!(operation, RuntimeSidecarSave::Cached) {
         remember_runtime_sidecar_generation(path, next_generation);
     }
     Ok(())

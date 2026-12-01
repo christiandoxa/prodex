@@ -500,6 +500,22 @@ fn remove_all_profiles_clears_state_and_continuation_sidecars() {
     save_runtime_continuation_journal_for_profiles(&paths, &continuations, &state.profiles, now)
         .expect("continuation journal should save");
 
+    let continuations_path = runtime_continuations_file_path(&paths);
+    let continuations_backup = runtime_continuations_last_good_file_path(&paths);
+    let saved = read_versioned_json_file_with_backup::<RuntimeContinuationStore>(
+        &continuations_path,
+        &continuations_backup,
+    )
+    .expect("initial continuations should load");
+    let competing_generation = saved.generation + 1;
+    // A separate process can advance the disk generation after the cached save.
+    write_versioned_runtime_sidecar(
+        &continuations_path,
+        &continuations_backup,
+        competing_generation,
+        &saved.value,
+    );
+
     handle_remove_profile(RemoveProfileArgs {
         name: None,
         all: true,
@@ -537,25 +553,17 @@ fn remove_all_profiles_clears_state_and_continuation_sidecars() {
         "external profile home should remain without --delete-home"
     );
 
-    let restored_continuations =
-        load_runtime_continuations_with_recovery(&paths, &reloaded.profiles)
-            .expect("continuations should load")
-            .value;
-    assert!(
-        restored_continuations.response_profile_bindings.is_empty(),
-        "response continuation bindings should be cleared"
-    );
-    assert!(
-        restored_continuations.session_profile_bindings.is_empty(),
-        "session continuation bindings should be cleared"
-    );
-    assert!(
-        restored_continuations.turn_state_bindings.is_empty(),
-        "turn state bindings should be cleared"
-    );
-    assert!(
-        restored_continuations.session_id_bindings.is_empty(),
-        "session id bindings should be cleared"
+    let reset = read_versioned_json_file_with_backup::<RuntimeContinuationStore>(
+        &continuations_path,
+        &continuations_backup,
+    )
+    .expect("reset continuations should load");
+    assert!(!reset.recovered_from_backup);
+    assert_eq!(reset.generation, competing_generation + 1);
+    assert_eq!(reset.value, RuntimeContinuationStore::default());
+    assert_eq!(
+        fs::read(&continuations_path).unwrap(),
+        fs::read(&continuations_backup).unwrap()
     );
 
     let restored_journal =

@@ -4,11 +4,11 @@ use super::{
     ProfileEntry, RUNTIME_SIDECAR_STALE_SAVE_RETRY_LIMIT, RecoveredLoad, RecoveredVersionedLoad,
     RuntimeContinuationJournal, RuntimeContinuationStore, load_app_state_profiles_read_only,
     read_versioned_json_file_with_backup, remember_runtime_sidecar_generation,
-    runtime_continuation_compaction_policy, runtime_continuation_journal_file_path,
-    runtime_continuation_journal_last_good_file_path, runtime_continuations_file_path,
-    runtime_continuations_last_good_file_path, runtime_sidecar_generation_error_is_stale,
-    runtime_take_fault_injection, save_versioned_json_file_at_generation,
-    save_versioned_json_file_with_fence,
+    replace_versioned_json_file, runtime_continuation_compaction_policy,
+    runtime_continuation_journal_file_path, runtime_continuation_journal_last_good_file_path,
+    runtime_continuations_file_path, runtime_continuations_last_good_file_path,
+    runtime_sidecar_generation_error_is_stale, runtime_take_fault_injection,
+    save_versioned_json_file_at_generation, save_versioned_json_file_with_fence,
 };
 use anyhow::{Result, bail};
 use chrono::Local;
@@ -119,16 +119,29 @@ pub(crate) fn save_runtime_continuations_for_profiles(
     continuations: &RuntimeContinuationStore,
     profiles: &BTreeMap<String, ProfileEntry>,
 ) -> Result<()> {
-    if runtime_take_fault_injection("PRODEX_RUNTIME_FAULT_CONTINUATIONS_SAVE_ERROR_ONCE") {
-        bail!("injected runtime continuations save failure");
-    }
+    check_runtime_continuations_save_fault()?;
     let path = runtime_continuations_file_path(paths);
     let compacted = compact_runtime_continuation_store(continuations.clone(), profiles);
     save_versioned_json_file_with_fence(
         &path,
         &runtime_continuations_last_good_file_path(paths),
         &compacted,
-    )?;
+    )
+}
+
+pub(crate) fn reset_runtime_continuations(paths: &AppPaths) -> Result<()> {
+    check_runtime_continuations_save_fault()?;
+    replace_versioned_json_file(
+        &runtime_continuations_file_path(paths),
+        &runtime_continuations_last_good_file_path(paths),
+        &RuntimeContinuationStore::default(),
+    )
+}
+
+fn check_runtime_continuations_save_fault() -> Result<()> {
+    if runtime_take_fault_injection("PRODEX_RUNTIME_FAULT_CONTINUATIONS_SAVE_ERROR_ONCE") {
+        bail!("injected runtime continuations save failure");
+    }
     Ok(())
 }
 

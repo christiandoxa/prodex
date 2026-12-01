@@ -4,8 +4,8 @@ use crate::load_runtime_usage_snapshots;
 use crate::{
     AppPaths, AppState, AppStateIoExt, ProfileEntry, RuntimeProfileUsageSnapshot,
     last_good_file_path, persist_runtime_usage_snapshot_save, prepare_runtime_usage_snapshot_save,
-    read_versioned_json_file_with_backup, runtime_sidecar_generation_error_is_stale,
-    save_versioned_json_file_with_fence,
+    read_versioned_json_file_with_backup, replace_versioned_json_file,
+    runtime_sidecar_generation_error_is_stale,
 };
 use chrono::Local;
 use serde::{Deserialize, Serialize};
@@ -59,7 +59,7 @@ pub(crate) fn save_quota_watch_runtime_usage_cache(
         snapshots,
     };
     let path = quota_watch_runtime_usage_cache_path(paths);
-    let _ = save_versioned_json_file_with_fence(&path, &last_good_file_path(&path), &cache);
+    let _ = replace_versioned_json_file(&path, &last_good_file_path(&path), &cache);
 }
 
 pub(crate) fn save_openai_quota_runtime_usage_snapshots(
@@ -306,7 +306,7 @@ mod tests {
             snapshots,
         };
         let path = quota_watch_runtime_usage_cache_path(&paths);
-        save_versioned_json_file_with_fence(&path, &last_good_file_path(&path), &cache).unwrap();
+        replace_versioned_json_file(&path, &last_good_file_path(&path), &cache).unwrap();
 
         let profiles = BTreeMap::from([("main".to_string(), profile(&paths))]);
         let live = load_live_quota_watch_runtime_usage_cache(&paths, &profiles, 5).unwrap();
@@ -314,5 +314,36 @@ mod tests {
         assert!(live.snapshots.contains_key("main"));
         assert!(!live.snapshots.contains_key("other"));
         assert!(load_live_quota_watch_runtime_usage_cache(&paths, &profiles, 21).is_none());
+    }
+
+    #[test]
+    fn quota_watch_can_refresh_after_another_process_writes() {
+        let paths = test_paths();
+        let path = quota_watch_runtime_usage_cache_path(&paths);
+        let backup = last_good_file_path(&path);
+        save_quota_watch_runtime_usage_cache(&paths, &[], Duration::from_secs(5));
+        let initial =
+            read_versioned_json_file_with_backup::<QuotaWatchRuntimeUsageCache>(&path, &backup)
+                .unwrap();
+
+        let mut peer = initial.value;
+        peer.alive_until = i64::MAX;
+        crate::write_versioned_json_file_with_backup(&path, &backup, initial.generation + 1, &peer)
+            .unwrap();
+
+        let refresh_interval = Duration::from_secs(60);
+        save_quota_watch_runtime_usage_cache(&paths, &[], refresh_interval);
+        let saved =
+            read_versioned_json_file_with_backup::<QuotaWatchRuntimeUsageCache>(&path, &backup)
+                .unwrap();
+        let _ = fs::remove_dir_all(paths.root);
+
+        assert_eq!(saved.generation, initial.generation + 2);
+        let expected_alive_until = prodex_mojo_core::quota_watch_policy::cache_alive_until(
+            saved.value.updated_at,
+            refresh_interval.as_secs(),
+        )
+        .unwrap();
+        assert_eq!(saved.value.alive_until, expected_alive_until);
     }
 }
