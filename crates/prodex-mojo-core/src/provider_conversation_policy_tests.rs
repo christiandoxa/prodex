@@ -11,7 +11,7 @@ fn entry(key: &str, sequence: u64, estimated_bytes: usize) -> ConversationEntry<
 }
 
 #[test]
-fn compiled_history_isolates_scopes_and_preserves_predicate_order_and_latest_ties() {
+fn history_isolates_scopes_and_preserves_predicate_order_and_latest_ties() {
     let rows = [
         entry("\0prodex:1:a:a", 9, 1),
         entry("\0prodex:1:a:z", 9, 1),
@@ -56,7 +56,7 @@ fn compiled_history_isolates_scopes_and_preserves_predicate_order_and_latest_tie
 }
 
 #[test]
-fn compiled_replacement_and_oversize_rejection_account_exactly() {
+fn replacement_and_oversize_rejection_account_exactly() {
     let rows = [entry("a", 1, 10), entry("b", 2, 20)];
     assert_eq!(
         retention_plan(&rows, None, "a", 30, 2).unwrap(),
@@ -85,7 +85,7 @@ fn compiled_replacement_and_oversize_rejection_account_exactly() {
 }
 
 #[test]
-fn compiled_scope_limit_and_saturated_sequence_use_lexical_oldest_ties() {
+fn scope_limit_and_saturated_sequence_use_lexical_oldest_ties() {
     let keys = (0..256)
         .map(|index| format!("b-{index:04}"))
         .collect::<Vec<_>>();
@@ -109,7 +109,7 @@ fn compiled_scope_limit_and_saturated_sequence_use_lexical_oldest_ties() {
 }
 
 #[test]
-fn compiled_global_entry_and_memory_limits_evict_oldest_across_scopes() {
+fn global_entry_and_memory_limits_evict_oldest_across_scopes() {
     let keys = (0..2048)
         .map(|index| format!("\0prodex:4:{index:04}:a"))
         .collect::<Vec<_>>();
@@ -136,7 +136,7 @@ fn compiled_global_entry_and_memory_limits_evict_oldest_across_scopes() {
 }
 
 #[test]
-fn compiled_boundary_rejects_invalid_rows_before_mutating_outputs() {
+fn boundary_rejects_invalid_rows_before_visiting_entries() {
     let rows = [entry("b", 1, 1), entry("a", 1, 1)];
     assert_eq!(
         retention_plan(&rows, None, "c", 1, 1),
@@ -154,28 +154,25 @@ fn compiled_boundary_rejects_invalid_rows_before_mutating_outputs() {
         retention_plan(&[entry("a", 1, BYTE_LIMIT + 1)], None, "b", 1, 1),
         Err(MojoError::InvalidInput)
     );
-    let rows = [Row::from(&entry("a", 0, 1))];
-    let mut keep = [7_u8];
-    let mut scratch = [99_i64];
-    let mut output = [99_u64; 2];
-    let mut call = |version, capacity| unsafe {
-        prodex_provider_conversation_retention_v1(
-            version,
-            0,
-            0,
-            0,
-            rows.as_ptr() as u64,
-            0,
-            keep.as_mut_ptr() as u64,
-            capacity,
-            scratch.as_mut_ptr() as u64,
-            1,
-            output.as_mut_ptr() as u64,
-        )
-    };
-    assert_eq!(call(2, 1), 4);
-    assert_eq!(call(1, 0), 3);
-    assert_eq!(keep, [7]);
-    assert_eq!(scratch, [99]);
-    assert_eq!(output, [99; 2]);
+    assert_eq!(
+        latest_matching(&[entry("a", 1, 1), entry("a", 2, 1)], None, |_| {
+            panic!("duplicate keys")
+        }),
+        Err(MojoError::InvalidInput)
+    );
+}
+
+#[test]
+fn scope_eviction_precedes_global_byte_eviction() {
+    let keys = (0..MAX_SCOPE_ENTRIES)
+        .map(|index| format!("scope:{index:04}"))
+        .collect::<Vec<_>>();
+    let mut rows = keys.iter().map(|key| entry(key, 1, 1)).collect::<Vec<_>>();
+    rows.push(entry("unrelated", 0, BYTE_LIMIT - MAX_SCOPE_ENTRIES));
+
+    let plan = retention_plan(&rows, Some("scope:"), "scope:new", 1, 1).unwrap();
+    assert!(!plan.keep[0]);
+    assert!(plan.keep[1..].iter().all(|keep| *keep));
+    assert!(plan.keep_incoming);
+    assert_eq!(plan.estimated_bytes, BYTE_LIMIT);
 }

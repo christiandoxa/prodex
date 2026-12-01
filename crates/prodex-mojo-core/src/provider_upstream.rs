@@ -1,44 +1,9 @@
-//! Required-Mojo policy for local provider dispatch and upstream request shape.
+//! Local provider dispatch and upstream request shape policy.
 
 use crate::MojoError;
 
-const ABI_VERSION: i64 = 1;
-const OP_DISPATCH: i64 = 0;
-const OP_ROUTE_KIND: i64 = 1;
-const OP_STANDARD_PATH: i64 = 2;
-const OP_AUTH_SHAPE: i64 = 3;
-const OP_ATTEMPT_INDEX: i64 = 4;
-#[cfg(test)]
 const MAX_ATTEMPTS: usize = 256;
-
-unsafe extern "C" {
-    fn prodex_provider_upstream_policy_v1(
-        abi_version: i64,
-        operation: i64,
-        a: i64,
-        b: i64,
-        c: i64,
-        d: i64,
-        e: i64,
-        f: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_provider_upstream_suffix_plan_v1(
-        abi_version: i64,
-        mode: i64,
-        address: u64,
-        length: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_provider_upstream_attempt_label_v1(
-        abi_version: i64,
-        candidate_count: i64,
-        candidate_index: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-}
+const MAX_BASE_PATH_BYTES: usize = 4_096;
 
 #[repr(i64)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,64 +34,34 @@ pub enum ProviderAuthShape {
     GoogleApiKey = 4,
 }
 
-fn policy(operation: i64, values: [i64; 6]) -> Result<i64, MojoError> {
-    let mut output = -1_i64;
-    let status = unsafe {
-        prodex_provider_upstream_policy_v1(
-            ABI_VERSION,
-            operation,
-            values[0],
-            values[1],
-            values[2],
-            values[3],
-            values[4],
-            values[5],
-            (&mut output as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => Ok(output),
-        1 => Err(MojoError::InvalidInput),
-        2 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 pub fn provider_dispatch_plan(
     provider: i64,
     configured_provider: i64,
     endpoint: i64,
-    streaming: bool,
+    _streaming: bool,
 ) -> Result<ProviderDispatchKind, MojoError> {
-    match policy(
-        OP_DISPATCH,
-        [
-            provider,
-            configured_provider,
-            endpoint,
-            i64::from(streaming),
-            0,
-            0,
-        ],
-    )? {
-        0 => Ok(ProviderDispatchKind::OpenAi),
-        1 => Ok(ProviderDispatchKind::Anthropic),
-        2 => Ok(ProviderDispatchKind::Copilot),
-        3 => Ok(ProviderDispatchKind::DeepSeek),
-        4 => Ok(ProviderDispatchKind::Gemini),
-        5 => Ok(ProviderDispatchKind::Kiro),
-        -1 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
+    if provider != configured_provider || !(0..=10).contains(&endpoint) {
+        return Err(MojoError::InvalidInput);
+    }
+    use ProviderDispatchKind::*;
+    match provider {
+        0 => Ok(OpenAi),
+        1 => Ok(Anthropic),
+        2 => Ok(Copilot),
+        3 => Ok(DeepSeek),
+        4 => Ok(Gemini),
+        5 => Ok(Kiro),
+        _ => Err(MojoError::InvalidInput),
     }
 }
 
 pub fn provider_route_kind(endpoint: i64) -> Result<ProviderUpstreamRouteKind, MojoError> {
-    match policy(OP_ROUTE_KIND, [endpoint, 0, 0, 0, 0, 0])? {
-        0 => Ok(ProviderUpstreamRouteKind::Responses),
-        1 => Ok(ProviderUpstreamRouteKind::Compact),
-        3 => Ok(ProviderUpstreamRouteKind::Standard),
-        _ => Err(MojoError::InvalidOutput),
+    use ProviderUpstreamRouteKind::*;
+    match endpoint {
+        0 | 2 => Ok(Responses),
+        1 => Ok(Compact),
+        3..=10 => Ok(Standard),
+        _ => Err(MojoError::InvalidInput),
     }
 }
 
@@ -134,14 +69,10 @@ pub fn standard_path_uses_chat(
     wire_format: i64,
     path_is_responses: bool,
 ) -> Result<bool, MojoError> {
-    match policy(
-        OP_STANDARD_PATH,
-        [wire_format, i64::from(path_is_responses), 0, 0, 0, 0],
-    )? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
+    if !(0..=4).contains(&wire_format) {
+        return Err(MojoError::InvalidInput);
     }
+    Ok(wire_format == 1 && path_is_responses)
 }
 
 pub fn provider_auth_shape(
@@ -150,24 +81,17 @@ pub fn provider_auth_shape(
     native_messages: bool,
     openai_compatible: bool,
 ) -> Result<ProviderAuthShape, MojoError> {
-    match policy(
-        OP_AUTH_SHAPE,
-        [
-            provider,
-            i64::from(credential_present),
-            i64::from(native_messages),
-            i64::from(openai_compatible),
-            0,
-            0,
-        ],
-    )? {
-        0 => Ok(ProviderAuthShape::Preserve),
-        1 => Ok(ProviderAuthShape::Bearer),
-        2 => Ok(ProviderAuthShape::AnthropicBetaBearer),
-        3 => Ok(ProviderAuthShape::XApiKey),
-        4 => Ok(ProviderAuthShape::GoogleApiKey),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    use ProviderAuthShape::*;
+    Ok(match provider {
+        0 if credential_present => Bearer,
+        0 => Preserve,
+        1 if credential_present => AnthropicBetaBearer,
+        1 | 3 if native_messages => XApiKey,
+        1..=3 => Bearer,
+        4 if openai_compatible || credential_present => Bearer,
+        4 => GoogleApiKey,
+        _ => return Err(MojoError::InvalidInput),
+    })
 }
 
 pub fn provider_attempt_index(
@@ -175,73 +99,38 @@ pub fn provider_attempt_index(
     start: usize,
     offset: usize,
 ) -> Result<usize, MojoError> {
-    let output = policy(
-        OP_ATTEMPT_INDEX,
-        [
-            i64::try_from(candidate_count).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(start).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(offset).map_err(|_| MojoError::InvalidInput)?,
-            0,
-            0,
-            0,
-        ],
-    )?;
-    usize::try_from(output)
-        .ok()
-        .filter(|index| *index < candidate_count)
-        .ok_or(MojoError::InvalidOutput)
+    if candidate_count > MAX_ATTEMPTS || start >= candidate_count || offset >= candidate_count {
+        return Err(MojoError::InvalidInput);
+    }
+    Ok((start + offset) % candidate_count)
 }
 
 pub fn provider_attempt_label(
     candidate_count: usize,
     candidate_index: usize,
 ) -> Result<String, MojoError> {
-    let candidate_count = i64::try_from(candidate_count).map_err(|_| MojoError::InvalidInput)?;
-    let candidate_index = i64::try_from(candidate_index).map_err(|_| MojoError::InvalidInput)?;
-    let mut output = [0_u8; 32];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_provider_upstream_attempt_label_v1(
-            ABI_VERSION,
-            candidate_count,
-            candidate_index,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        2 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
+    if candidate_count > MAX_ATTEMPTS || candidate_index >= candidate_count {
+        return Err(MojoError::InvalidInput);
     }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
+    Ok(if candidate_count == 1 {
+        "api-key".to_owned()
+    } else {
+        format!("api-key-{}", candidate_index + 1)
+    })
 }
 
 pub fn provider_suffix_plan(mode: i64, value: &str) -> Result<i64, MojoError> {
-    let length = i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?;
-    let mut output = -1_i64;
-    let status = unsafe {
-        prodex_provider_upstream_suffix_plan_v1(
-            ABI_VERSION,
-            mode,
-            value.as_ptr() as usize as u64,
-            length,
-            (&mut output as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => Ok(output),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
+    if value.len() > MAX_BASE_PATH_BYTES {
+        return Err(MojoError::InvalidInput);
     }
+    Ok(match mode {
+        1 => i64::from(!value.ends_with("/openai")),
+        0 if value.ends_with("/anthropic/v1") => 0,
+        0 if value.ends_with("/anthropic") => 1,
+        0 if value.ends_with("/v1") || value.ends_with("/beta") => 2,
+        0 => 3,
+        _ => return Err(MojoError::InvalidInput),
+    })
 }
 
 pub fn self_test() -> bool {
@@ -260,7 +149,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn required_mojo_dispatch_and_route_abi_covers_all_branches() {
+    fn dispatch_and_route_covers_all_branches() {
         for provider in 0..=5 {
             assert_eq!(
                 provider_dispatch_plan(provider, provider, 0, false).unwrap() as i64,
@@ -291,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn required_mojo_auth_and_path_abi_covers_precedence_boundaries() {
+    fn auth_and_path_covers_precedence_boundaries() {
         assert_eq!(
             provider_auth_shape(0, false, false, false).unwrap(),
             ProviderAuthShape::Preserve
@@ -362,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn required_mojo_attempt_abi_rejects_bad_inputs() {
+    fn attempt_plan_rejects_bad_inputs() {
         assert_eq!(provider_attempt_index(1, 0, 0).unwrap(), 0);
         assert_eq!(provider_attempt_index(3, 2, 1).unwrap(), 0);
         assert_eq!(provider_attempt_label(1, 0).unwrap(), "api-key");
