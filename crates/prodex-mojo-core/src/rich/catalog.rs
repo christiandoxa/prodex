@@ -60,26 +60,6 @@ pub enum CatalogChoice {
 }
 
 unsafe extern "C" {
-    fn prodex_mojo_rich_catalog_resolve_v1(
-        abi_version: i64,
-        model_ids: u64,
-        model_count: i64,
-        aliases: u64,
-        alias_models: u64,
-        alias_count: i64,
-        query: u64,
-        output_index: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_catalog_resolve_exact_v1(
-        abi_version: i64,
-        model_ids: u64,
-        model_count: i64,
-        aliases: u64,
-        alias_models: u64,
-        alias_count: i64,
-        query: u64,
-        output_index: u64,
-    ) -> i64;
     fn prodex_mojo_rich_catalog_choices_v1(
         abi_version: i64,
         model_ids: u64,
@@ -149,24 +129,15 @@ type ReasoningViews = (
     Vec<RichStringView>,
 );
 
-fn views(models: &[CatalogModel<'_>]) -> Result<CatalogViews, MojoError> {
+fn validate_catalog_models(models: &[CatalogModel<'_>]) -> Result<usize, MojoError> {
     if models.len() > CATALOG_MAX_MODELS {
         return Err(MojoError::InvalidInput);
     }
-    let alias_count = models
-        .iter()
-        .try_fold(0_usize, |count, model| {
-            count.checked_add(model.aliases.len())
-        })
-        .ok_or(MojoError::InvalidInput)?;
-    if alias_count > CATALOG_MAX_INPUT_MODELS {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut model_ids = Vec::with_capacity(models.len());
-    let mut aliases = Vec::with_capacity(alias_count);
-    let mut alias_models = Vec::with_capacity(alias_count);
-    for (model_index, model) in models.iter().enumerate() {
-        if model.id.len() > CATALOG_MAX_IDENTIFIER_BYTES
+    let mut alias_count = 0_usize;
+    for model in models {
+        alias_count = alias_count.saturating_add(model.aliases.len());
+        if alias_count > CATALOG_MAX_INPUT_MODELS
+            || model.id.len() > CATALOG_MAX_IDENTIFIER_BYTES
             || model
                 .aliases
                 .iter()
@@ -174,10 +145,20 @@ fn views(models: &[CatalogModel<'_>]) -> Result<CatalogViews, MojoError> {
         {
             return Err(MojoError::InvalidInput);
         }
+    }
+    Ok(alias_count)
+}
+
+fn views(models: &[CatalogModel<'_>]) -> Result<CatalogViews, MojoError> {
+    let alias_count = validate_catalog_models(models)?;
+    let mut model_ids = Vec::with_capacity(models.len());
+    let mut aliases = Vec::with_capacity(alias_count);
+    let mut alias_models = Vec::with_capacity(alias_count);
+    for (model_index, model) in models.iter().enumerate() {
         model_ids.push(view(model.id));
         for alias in model.aliases {
             aliases.push(view(alias));
-            alias_models.push(i64::try_from(model_index).map_err(|_| MojoError::InvalidInput)?);
+            alias_models.push(model_index as i64);
         }
     }
     Ok(CatalogViews {
@@ -250,68 +231,33 @@ pub fn resolve_catalog_model(
     models: &[CatalogModel<'_>],
     model: &str,
 ) -> Result<Option<usize>, MojoError> {
-    ensure_rich_abi()?;
     if model.len() > CATALOG_MAX_IDENTIFIER_BYTES {
         return Ok(None);
     }
-    let views = views(models)?;
-    let query = view(model);
-    let mut output_index = -1_i64;
-    status(unsafe {
-        prodex_mojo_rich_catalog_resolve_v1(
-            RICH_ABI_VERSION,
-            address(&views.model_ids),
-            i64::try_from(views.model_ids.len()).map_err(|_| MojoError::InvalidInput)?,
-            address(&views.aliases),
-            address(&views.alias_models),
-            i64::try_from(views.aliases.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_pointer_address(&query),
-            count_address(&mut output_index),
-        )
-    })?;
-    match output_index {
-        -1 => Ok(None),
-        index if index >= 0 => usize::try_from(index)
-            .ok()
-            .filter(|index| *index < models.len())
-            .map(Some)
-            .ok_or(MojoError::InvalidOutput),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    resolve_catalog_model_exact(models, model.trim())
 }
 
 pub fn resolve_catalog_model_exact(
     models: &[CatalogModel<'_>],
     model: &str,
 ) -> Result<Option<usize>, MojoError> {
-    ensure_rich_abi()?;
     if model.len() > CATALOG_MAX_IDENTIFIER_BYTES {
         return Ok(None);
     }
-    let views = views(models)?;
-    let query = view(model);
-    let mut output_index = -1_i64;
-    status(unsafe {
-        prodex_mojo_rich_catalog_resolve_exact_v1(
-            RICH_ABI_VERSION,
-            address(&views.model_ids),
-            i64::try_from(views.model_ids.len()).map_err(|_| MojoError::InvalidInput)?,
-            address(&views.aliases),
-            address(&views.alias_models),
-            i64::try_from(views.aliases.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_pointer_address(&query),
-            count_address(&mut output_index),
-        )
-    })?;
-    match output_index {
-        -1 => Ok(None),
-        index if index >= 0 => usize::try_from(index)
-            .ok()
-            .filter(|index| *index < models.len())
-            .map(Some)
-            .ok_or(MojoError::InvalidOutput),
-        _ => Err(MojoError::InvalidOutput),
+    validate_catalog_models(models)?;
+    if models.iter().any(|entry| entry.id.is_empty()) {
+        return Err(status_error(RICH_STATUS_UTF8, 6, 0, 0, 0));
     }
+    if model.is_empty() {
+        return Ok(None);
+    }
+    Ok(models.iter().position(|entry| {
+        entry.id.eq_ignore_ascii_case(model)
+            || entry
+                .aliases
+                .iter()
+                .any(|alias| alias.eq_ignore_ascii_case(model))
+    }))
 }
 
 pub fn plan_catalog_choices(

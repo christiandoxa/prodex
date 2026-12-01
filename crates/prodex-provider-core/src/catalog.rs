@@ -243,25 +243,18 @@ pub fn provider_catalog_entry(
     provider: ProviderId,
     model: &str,
 ) -> Option<&'static ProviderCatalogEntry> {
-    let entries = provider_catalog_entries_static()
-        .iter()
-        .filter(|entry| entry.provider == provider)
-        .collect::<Vec<_>>();
-    let aliases = entries
-        .iter()
-        .map(|entry| entry.aliases.iter().map(String::as_str).collect::<Vec<_>>())
-        .collect::<Vec<_>>();
-    let catalog = entries
-        .iter()
-        .zip(&aliases)
-        .map(|(entry, aliases)| prodex_mojo_core::rich::CatalogModel {
-            id: entry.id.as_str(),
-            aliases,
-        })
-        .collect::<Vec<_>>();
-    prodex_mojo_core::rich::resolve_catalog_model(&catalog, model.trim())
-        .expect("Mojo catalog lookup returned an invalid structured result")
-        .and_then(|index| entries.get(index).copied())
+    let model = model.trim();
+    if model.is_empty() || model.len() > 4_096 {
+        return None;
+    }
+    provider_catalog_entries_static().iter().find(|entry| {
+        entry.provider == provider
+            && (entry.id.eq_ignore_ascii_case(model)
+                || entry
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.eq_ignore_ascii_case(model)))
+    })
 }
 
 #[cfg(test)]

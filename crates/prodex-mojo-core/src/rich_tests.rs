@@ -110,6 +110,22 @@ fn rich_catalog_exact_resolver_preserves_untrimmed_identity() {
         None
     );
     assert_eq!(resolve_catalog_model_exact(&models, "").unwrap(), None);
+
+    let aliases = [
+        CatalogModel {
+            id: "first",
+            aliases: &["shared"],
+        },
+        CatalogModel {
+            id: "shared",
+            aliases: &[],
+        },
+    ];
+    assert_eq!(resolve_catalog_model_exact(&aliases, "SHARED"), Ok(Some(0)));
+    assert_eq!(
+        resolve_catalog_model(&aliases, " \u{2003}SHARED"),
+        Ok(Some(0))
+    );
 }
 
 #[test]
