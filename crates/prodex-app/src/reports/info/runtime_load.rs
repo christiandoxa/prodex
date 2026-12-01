@@ -1,5 +1,6 @@
 //! Runtime-load parsing and summaries.
 
+use anyhow::{Result, ensure};
 use runtime_proxy_crate::parse_plain_log_envelope;
 
 use super::{
@@ -146,36 +147,84 @@ pub fn estimate_info_runway(
     current_remaining: i64,
     now: i64,
     min_span_seconds: i64,
-) -> Option<InfoRunwayEstimate> {
-    let observations = observations
-        .iter()
-        .map(
-            |observation| prodex_mojo_core::info_render::InfoRunwayObservation {
-                timestamp: observation.timestamp,
-                profile: observation.profile.as_str(),
-                five_hour_remaining: observation.five_hour_remaining,
-                weekly_remaining: observation.weekly_remaining,
-            },
-        )
-        .collect::<Vec<_>>();
-    let window = match window {
-        InfoQuotaWindow::FiveHour => 0,
-        InfoQuotaWindow::Weekly => 1,
+) -> Result<Option<InfoRunwayEstimate>> {
+    const MAX_RUNWAY_OBSERVATIONS: usize = 4096;
+    const MAX_PROFILE_BYTES: usize = 65_536;
+    ensure!(
+        min_span_seconds >= 0,
+        "invalid quota runway observation span"
+    );
+    ensure!(
+        observations.len() <= MAX_RUNWAY_OBSERVATIONS,
+        "too many quota runway observations"
+    );
+    ensure!(
+        observations
+            .iter()
+            .all(|observation| observation.profile.len() <= MAX_PROFILE_BYTES),
+        "quota runway profile name exceeds {MAX_PROFILE_BYTES} bytes"
+    );
+    if current_remaining <= 0 {
+        return Ok(Some(InfoRunwayEstimate {
+            burn_per_hour: 0.0,
+            observed_profiles: 0,
+            observed_span_seconds: 0,
+            exhaust_at: now,
+        }));
+    }
+
+    let remaining = |observation: &InfoRuntimeQuotaObservation| match window {
+        InfoQuotaWindow::FiveHour => observation.five_hour_remaining,
+        InfoQuotaWindow::Weekly => observation.weekly_remaining,
     };
-    prodex_mojo_core::info_render::estimate_info_runway(
-        &observations,
-        window,
-        current_remaining,
-        now,
-        min_span_seconds,
-    )
-    .unwrap_or_else(|error| panic!("Mojo info runway estimator failed: {error:?}"))
-    .map(|estimate| InfoRunwayEstimate {
-        burn_per_hour: estimate.burn_per_hour,
-        observed_profiles: estimate.observed_profiles,
-        observed_span_seconds: estimate.observed_span_seconds,
-        exhaust_at: estimate.exhaust_at,
-    })
+    let mut ordered = observations.iter().collect::<Vec<_>>();
+    // Equal timestamps retain input order, including observations made across a quota reset.
+    ordered.sort_by(|left, right| {
+        left.profile
+            .cmp(&right.profile)
+            .then(left.timestamp.cmp(&right.timestamp))
+    });
+    let mut burn_per_hour = 0.0;
+    let mut observed_profiles = 0;
+    let mut earliest_timestamp = i64::MAX;
+    let mut latest_timestamp = i64::MIN;
+    for group in ordered.chunk_by(|left, right| left.profile == right.profile) {
+        let [prior @ .., latest] = group else {
+            continue;
+        };
+        let latest_remaining = remaining(latest);
+        let mut earliest = *latest;
+        let mut earliest_remaining = latest_remaining;
+        // Stop at the most recent reset. Older windows do not contribute to the rate.
+        for &observation in prior.iter().rev() {
+            let candidate = remaining(observation);
+            if candidate < earliest_remaining {
+                break;
+            }
+            earliest = observation;
+            earliest_remaining = candidate;
+        }
+        let burned = earliest_remaining.saturating_sub(latest_remaining);
+        let span_seconds = latest.timestamp.saturating_sub(earliest.timestamp);
+        if burned > 0 && span_seconds >= min_span_seconds {
+            burn_per_hour += burned as f64 * 3600.0 / span_seconds as f64;
+            observed_profiles += 1;
+            earliest_timestamp = earliest_timestamp.min(earliest.timestamp);
+            latest_timestamp = latest_timestamp.max(latest.timestamp);
+        }
+    }
+
+    if observed_profiles == 0 {
+        return Ok(None);
+    }
+    ensure!(burn_per_hour.is_finite(), "invalid quota runway burn rate");
+    let seconds = (current_remaining as f64 / burn_per_hour * 3600.0).ceil() as i64;
+    Ok(Some(InfoRunwayEstimate {
+        burn_per_hour,
+        observed_profiles,
+        observed_span_seconds: latest_timestamp.saturating_sub(earliest_timestamp),
+        exhaust_at: now.saturating_add(seconds),
+    }))
 }
 
 #[cfg(test)]

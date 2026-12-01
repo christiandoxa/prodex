@@ -365,7 +365,6 @@ fn selected_sources() -> Vec<&'static str> {
     {
         sources.push("../../mojo/prodex_core/smart_context_rehydrate.mojo");
         sources.push("../../mojo/prodex_core/shared_attachment_policy.mojo");
-        sources.push("../../mojo/prodex_core/info_render.mojo");
         sources.push("../../mojo/prodex_core/launch_args.mojo");
         sources.push("../../mojo/prodex_core/launch_config.mojo");
         sources.push("../../mojo/prodex_core/smart_context.mojo");

@@ -204,10 +204,63 @@ fn runway_uses_the_latest_declining_quota_segment_after_a_reset() {
     );
 
     let estimate = estimate_info_runway(&observations, InfoQuotaWindow::FiveHour, 140, now, 900)
+        .unwrap()
         .expect("estimate should use the post-reset observations");
 
     assert_eq!(estimate.observed_profiles, 2);
     assert_eq!(estimate.observed_span_seconds, 1_800);
     assert_eq!(estimate.burn_per_hour, 100.0);
     assert_eq!(estimate.exhaust_at, now + 5_040);
+}
+
+#[test]
+fn weekly_runway_retains_observation_order_at_equal_timestamps() {
+    let observations =
+        [(300, 90), (100, 10), (250, 100), (300, 70), (200, 100)].map(|(timestamp, remaining)| {
+            InfoRuntimeQuotaObservation {
+                timestamp,
+                profile: "alpha".to_owned(),
+                five_hour_remaining: 100,
+                weekly_remaining: remaining,
+            }
+        });
+    let estimate = estimate_info_runway(&observations, InfoQuotaWindow::Weekly, 30, 900, 10)
+        .unwrap()
+        .expect("latest quota segment should yield an estimate");
+    assert_eq!(estimate.burn_per_hour, 1_080.0);
+    assert_eq!(estimate.observed_profiles, 1);
+    assert_eq!(estimate.observed_span_seconds, 100);
+    assert_eq!(estimate.exhaust_at, 1_000);
+}
+
+#[test]
+fn runway_rejects_nonfinite_burn_and_oversized_profile_names() {
+    let observations = [100, 50].map(|remaining| InfoRuntimeQuotaObservation {
+        timestamp: 0,
+        profile: "alpha".to_owned(),
+        five_hour_remaining: remaining,
+        weekly_remaining: 0,
+    });
+    let error =
+        estimate_info_runway(&observations, InfoQuotaWindow::FiveHour, 50, 100, 0).unwrap_err();
+    assert_eq!(error.to_string(), "invalid quota runway burn rate");
+
+    let invalid = InfoRuntimeQuotaObservation {
+        profile: "x".repeat(65_537),
+        ..observations[0].clone()
+    };
+    let error = estimate_info_runway(&[invalid], InfoQuotaWindow::FiveHour, 0, 100, 1).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "quota runway profile name exceeds 65536 bytes"
+    );
+}
+
+#[test]
+fn runway_reports_exhaustion_without_observations() {
+    let estimate = estimate_info_runway(&[], InfoQuotaWindow::Weekly, 0, 77, 60)
+        .unwrap()
+        .expect("exhausted quota is a valid estimate");
+    assert_eq!(estimate.exhaust_at, 77);
+    assert_eq!(estimate.observed_profiles, 0);
 }

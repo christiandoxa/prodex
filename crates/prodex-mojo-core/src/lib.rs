@@ -127,8 +127,6 @@ pub mod gemini_internal_instruction;
 mod gemini_tool_response_order;
 #[cfg(feature = "mojo-rich")]
 pub mod gemini_tooling_policy;
-#[cfg(feature = "mojo-runtime")]
-pub mod info_render;
 #[cfg(any(feature = "mojo-runtime", feature = "mojo-provider-constraints"))]
 mod json_scan;
 #[cfg(feature = "mojo-runtime")]

@@ -16,12 +16,7 @@ pub(crate) fn collect_info_quota_aggregate(
     state: &AppState,
     now: i64,
 ) -> InfoQuotaAggregate {
-    let codex_runtime_profiles = state
-        .profiles
-        .iter()
-        .filter(|(_, profile)| profile.provider.supports_codex_runtime())
-        .map(|(name, _)| name.clone())
-        .collect::<Vec<_>>();
+    let codex_runtime_profiles = codex_runtime_profile_names(state);
 
     if codex_runtime_profiles.is_empty() {
         return InfoQuotaAggregate {
@@ -42,6 +37,15 @@ pub(crate) fn collect_info_quota_aggregate(
         load_runtime_usage_snapshots(paths, &state.profiles).unwrap_or_default();
     let reports = collect_run_profile_reports(state, codex_runtime_profiles, None, false);
     build_info_quota_aggregate(&reports, &persisted_usage_snapshots, now)
+}
+
+pub(super) fn codex_runtime_profile_names(state: &AppState) -> Vec<String> {
+    state
+        .profiles
+        .iter()
+        .filter(|(_, profile)| profile.provider.supports_codex_runtime())
+        .map(|(name, _)| name.clone())
+        .collect()
 }
 
 pub(crate) fn format_info_provider_summary(profiles: &BTreeMap<String, ProfileEntry>) -> String {
@@ -259,6 +263,7 @@ pub(crate) fn estimate_info_runway(
         now,
         INFO_FORECAST_MIN_SPAN_SECONDS,
     )
+    .expect("invalid quota runway observations")
 }
 
 pub(crate) fn format_info_load_summary(

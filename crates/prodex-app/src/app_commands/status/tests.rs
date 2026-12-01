@@ -445,12 +445,7 @@ fn status_fields_keep_quota_token_and_resource_output_contract() {
     assert_eq!(value("Updated"), "now");
 
     overview.quota.five_hour.total_remaining = 0;
-    overview.five_hour_runway = Some(InfoRunwayEstimate {
-        burn_per_hour: 0.0,
-        observed_profiles: 0,
-        observed_span_seconds: 0,
-        exhaust_at: 0,
-    });
+    overview.five_hour_runway = estimate_info_runway(&[], InfoQuotaWindow::FiveHour, 0, 0);
     let fields = status_fields(&overview, &resources).unwrap();
     assert_eq!(
         fields
@@ -569,7 +564,7 @@ fn network_queue_parser_filters_prodex_socket_inodes() {
 }
 
 #[test]
-fn token_history_is_chronological_and_bounded() {
+fn token_history_orders_events_arriving_in_file_order() {
     let event = |timestamp: &str, input_tokens| InfoTokenUsageEvent {
         timestamp: timestamp.to_string(),
         profile: "main".to_string(),
@@ -577,8 +572,8 @@ fn token_history_is_chronological_and_bounded() {
         output_tokens: 5,
         ..InfoTokenUsageEvent::default()
     };
-    let events = vec![event("1", 10), event("2", 20), event("3", 30)];
-    let history = status_token_history(&events).unwrap();
+    let mut events = [event("3", 30), event("2", 20), event("1", 10)];
+    let history = status_token_history(&mut events);
     assert_eq!(history.history, vec![15, 25, 35]);
     assert_eq!(history.first_at.as_deref(), Some("1"));
     assert_eq!(history.last_at.as_deref(), Some("3"));
@@ -586,8 +581,30 @@ fn token_history_is_chronological_and_bounded() {
 }
 
 #[test]
-fn token_history_drops_oldest_event_at_mojo_bound() {
-    let events = (0..65)
+fn token_history_preserves_request_profile_and_input_order_ties() {
+    let mut events = [
+        (Some(2), "alpha", u64::MAX),
+        (None, "alpha", 10),
+        (Some(1), "beta", 30),
+        (Some(1), "alpha", 20),
+        (Some(1), "alpha", 25),
+    ]
+    .map(|(request, profile, total)| InfoTokenUsageEvent {
+        timestamp: "1".to_owned(),
+        request,
+        profile: profile.to_owned(),
+        input_tokens: total,
+        output_tokens: 1,
+        ..InfoTokenUsageEvent::default()
+    });
+    let history = status_token_history(&mut events);
+    assert_eq!(history.history, [11, 21, 26, 31, u64::MAX]);
+    assert_eq!(history.latest_profile.as_deref(), Some("alpha"));
+}
+
+#[test]
+fn token_history_drops_oldest_event_when_full() {
+    let mut events = (0..65)
         .map(|index| InfoTokenUsageEvent {
             timestamp: format!("{index:02}"),
             profile: "main".to_string(),
@@ -595,55 +612,60 @@ fn token_history_drops_oldest_event_at_mojo_bound() {
             ..InfoTokenUsageEvent::default()
         })
         .collect::<Vec<_>>();
-    let history = status_token_history(&events).unwrap();
+    let history = status_token_history(&mut events);
     assert_eq!(history.history.len(), 64);
     assert_eq!(history.history.first(), Some(&1));
     assert_eq!(history.history.last(), Some(&64));
 }
 
 #[test]
-fn status_profile_filter_preserves_input_order_through_mojo() {
-    assert_eq!(
-        status_profile_indices(&[false, true, true, false]).unwrap(),
-        [1, 2]
-    );
-    assert!(status_profile_indices(&[]).unwrap().is_empty());
+fn status_and_info_select_codex_runtime_profiles_in_state_order() {
+    use prodex_state::{ProfileEntry, ProfileProvider};
+    let entry = |provider| ProfileEntry {
+        codex_home: PathBuf::from("/home/test-user"),
+        managed: false,
+        email: None,
+        provider,
+    };
+    let state = AppState {
+        profiles: BTreeMap::from([
+            ("gamma".to_owned(), entry(ProfileProvider::Openai)),
+            (
+                "beta".to_owned(),
+                entry(ProfileProvider::Agy { account: None }),
+            ),
+            ("alpha".to_owned(), entry(ProfileProvider::Openai)),
+        ]),
+        ..AppState::default()
+    };
+    assert_eq!(codex_runtime_profile_names(&state), ["alpha", "gamma"]);
+    assert!(codex_runtime_profile_names(&AppState::default()).is_empty());
 }
 
 #[test]
-fn status_runtime_profile_precedence_uses_mojo_callpath() {
-    use prodex_mojo_core::info_render::InfoStatusRuntimeCandidate;
-
-    let candidates = [
-        InfoStatusRuntimeCandidate {
-            timestamp: 10,
-            profile: "old",
-        },
-        InfoStatusRuntimeCandidate {
-            timestamp: 20,
-            profile: "tie-first",
-        },
-        InfoStatusRuntimeCandidate {
-            timestamp: 20,
-            profile: "tie-last",
-        },
-    ];
+fn status_runtime_profile_precedence_keeps_the_last_timestamp_tie() {
+    let candidates =
+        [(10, "old"), (20, "tie-first"), (20, "tie-last")].map(|(timestamp, profile)| {
+            InfoRuntimeQuotaObservation {
+                timestamp,
+                profile: profile.to_owned(),
+                five_hour_remaining: 0,
+                weekly_remaining: 0,
+            }
+        });
     assert_eq!(
-        status_runtime_profile(0, "active", Some("token"), &candidates).unwrap(),
+        status_runtime_profile(0, "active", Some("token"), &candidates),
         "active"
     );
     assert_eq!(
-        status_runtime_profile(1, "active", Some("token"), &candidates).unwrap(),
+        status_runtime_profile(1, "active", Some("token"), &candidates),
         "tie-last"
     );
     assert_eq!(
-        status_runtime_profile(1, "active", Some("token"), &[]).unwrap(),
+        status_runtime_profile(1, "active", Some("token"), &[]),
         "token"
     );
-    assert_eq!(
-        status_runtime_profile(1, "active", None, &[]).unwrap(),
-        "active"
-    );
+    assert_eq!(status_runtime_profile(1, "active", None, &[]), "active");
 }
 
 #[test]

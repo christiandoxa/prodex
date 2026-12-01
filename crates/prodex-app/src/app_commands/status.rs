@@ -1,4 +1,4 @@
-use super::log_tui::LogTuiTerminal;
+use super::{info::codex_runtime_profile_names, log_tui::LogTuiTerminal};
 use crate::reports::{
     InfoTokenUsageEvent, InfoTokenUsageSummary, collect_info_token_usage_summary_from_texts,
     info_token_usage_event_from_line,
@@ -10,6 +10,7 @@ use prodex_quota::StatusQuotaSummary;
 #[cfg(test)]
 use prodex_quota::StatusQuotaWindowAggregation as StatusQuotaWindow;
 use prodex_runtime_doctor::read_runtime_log_tail;
+use prodex_shared_types::InfoRuntimeQuotaObservation;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
@@ -36,6 +37,7 @@ use resource::{collect_status_resource_counters, status_resource_snapshot};
 const STATUS_OVERVIEW_REFRESH: Duration = Duration::from_secs(5);
 const STATUS_INPUT_POLL: Duration = Duration::from_millis(100);
 const STATUS_HISTORY_POINTS: usize = 60;
+const STATUS_TOKEN_HISTORY_POINTS: usize = 64;
 
 struct StatusOverview {
     updated_at: String,
@@ -348,24 +350,16 @@ fn collect_status_overview(paths: &AppPaths) -> Result<StatusOverview> {
         quota.weekly.total_remaining,
         now,
     );
-    let token_data = collect_status_token_data(&collect_recent_runtime_log_paths(8))?;
+    let (token_summary, token_history) =
+        collect_status_token_data(&collect_recent_runtime_log_paths(8));
     let active_profile = state.active_profile.unwrap_or_else(|| "-".to_string());
-    let runtime_candidates = runtime_load
-        .observations
-        .iter()
-        .map(
-            |observation| prodex_mojo_core::info_render::InfoStatusRuntimeCandidate {
-                timestamp: observation.timestamp,
-                profile: &observation.profile,
-            },
-        )
-        .collect::<Vec<_>>();
     let runtime_profile = status_runtime_profile(
         runtime_process_count,
         &active_profile,
-        token_data.latest_profile.as_deref(),
-        &runtime_candidates,
-    )?;
+        token_history.latest_profile.as_deref(),
+        &runtime_load.observations,
+    )
+    .to_owned();
 
     Ok(StatusOverview {
         updated_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
@@ -375,10 +369,10 @@ fn collect_status_overview(paths: &AppPaths) -> Result<StatusOverview> {
         quota,
         five_hour_runway,
         weekly_runway,
-        token_summary: token_data.summary,
-        token_history: token_data.history,
-        token_first_at: token_data.first_at,
-        token_last_at: token_data.last_at,
+        token_summary,
+        token_history: token_history.history,
+        token_first_at: token_history.first_at,
+        token_last_at: token_history.last_at,
         runtime_load,
         runtime_process_count,
     })
@@ -389,16 +383,7 @@ fn collect_status_quota(
     state: &AppState,
     now: i64,
 ) -> Result<StatusQuotaSummary> {
-    let profiles = state.profiles.iter().collect::<Vec<_>>();
-    let eligible = profiles
-        .iter()
-        .map(|(_, profile)| profile.provider.supports_codex_runtime())
-        .collect::<Vec<_>>();
-    let profile_indices = status_profile_indices(&eligible)?;
-    let profile_names = profile_indices
-        .into_iter()
-        .map(|index| profiles[index].0.clone())
-        .collect::<Vec<_>>();
+    let profile_names = codex_runtime_profile_names(state);
     let snapshots = load_runtime_usage_snapshots(paths, &state.profiles).unwrap_or_default();
     let reports = collect_run_profile_reports(state, profile_names, None, false);
     status_quota_from_reports(&reports, &snapshots, now)
@@ -418,46 +403,21 @@ fn status_quota_from_reports(
     .context("Failed to summarize status quota")
 }
 
-fn status_profile_indices(eligible: &[bool]) -> Result<Vec<usize>> {
-    prodex_mojo_core::info_render::status_profile_indices(eligible)
-        .map_err(|error| anyhow::anyhow!("Mojo status profile filter failed: {error:?}"))
-}
-
-fn status_runtime_profile(
+fn status_runtime_profile<'a>(
     runtime_process_count: usize,
-    active_profile: &str,
-    token_profile: Option<&str>,
-    runtime_candidates: &[prodex_mojo_core::info_render::InfoStatusRuntimeCandidate<'_>],
-) -> Result<String> {
-    let choice = prodex_mojo_core::info_render::status_profile_choice(
-        runtime_process_count,
-        active_profile,
-        token_profile,
-        runtime_candidates,
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo status profile selection failed: {error:?}"))?;
-    match choice {
-        prodex_mojo_core::info_render::InfoStatusProfileChoice::Active => {
-            Ok(active_profile.to_string())
-        }
-        prodex_mojo_core::info_render::InfoStatusProfileChoice::Token => token_profile
-            .map(str::to_string)
-            .context("Mojo status profile selection chose a missing token profile"),
-        prodex_mojo_core::info_render::InfoStatusProfileChoice::Runtime(index) => {
-            runtime_candidates
-                .get(index)
-                .map(|candidate| candidate.profile.to_string())
-                .context("Mojo status profile selection returned an invalid runtime index")
-        }
+    active_profile: &'a str,
+    token_profile: Option<&'a str>,
+    runtime_candidates: &'a [InfoRuntimeQuotaObservation],
+) -> &'a str {
+    if runtime_process_count == 0 {
+        return active_profile;
     }
-}
-
-struct StatusTokenData {
-    summary: InfoTokenUsageSummary,
-    history: Vec<u64>,
-    first_at: Option<String>,
-    last_at: Option<String>,
-    latest_profile: Option<String>,
+    runtime_candidates
+        .iter()
+        .max_by_key(|candidate| candidate.timestamp)
+        .map(|candidate| candidate.profile.as_str())
+        .or(token_profile)
+        .unwrap_or(active_profile)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -468,40 +428,28 @@ struct StatusTokenHistory {
     latest_profile: Option<String>,
 }
 
-fn status_token_history(events: &[InfoTokenUsageEvent]) -> Result<StatusTokenHistory> {
-    let mojo_events = events
-        .iter()
-        .map(
-            |event| prodex_mojo_core::info_render::InfoStatusTokenEvent {
-                timestamp: &event.timestamp,
-                request: event.request,
-                profile: &event.profile,
-                input_tokens: event.input_tokens,
-                output_tokens: event.output_tokens,
-            },
-        )
-        .collect::<Vec<_>>();
-    let plan = prodex_mojo_core::info_render::status_token_plan(&mojo_events)
-        .map_err(|error| anyhow::anyhow!("Mojo status token plan failed: {error:?}"))?;
-    let event_at = |index: usize| {
-        events
-            .get(index)
-            .ok_or_else(|| anyhow::anyhow!("Mojo status token plan returned an invalid index"))
-    };
-    let first_at = plan
-        .first_index
-        .map(|index| event_at(index).map(|event| event.timestamp.clone()))
-        .transpose()?;
-    let last_event = plan.latest_index.map(event_at).transpose()?;
-    Ok(StatusTokenHistory {
-        history: plan.history,
-        first_at,
+fn status_token_history(events: &mut [InfoTokenUsageEvent]) -> StatusTokenHistory {
+    // Log tails arrive in file order. Keep their order when all event keys match.
+    events.sort_by(|left, right| {
+        left.timestamp
+            .cmp(&right.timestamp)
+            .then_with(|| left.request.cmp(&right.request))
+            .then_with(|| left.profile.cmp(&right.profile))
+    });
+    let history_start = events.len().saturating_sub(STATUS_TOKEN_HISTORY_POINTS);
+    let last_event = events.last();
+    StatusTokenHistory {
+        history: events[history_start..]
+            .iter()
+            .map(|event| event.input_tokens.saturating_add(event.output_tokens))
+            .collect(),
+        first_at: events.first().map(|event| event.timestamp.clone()),
         last_at: last_event.map(|event| event.timestamp.clone()),
         latest_profile: last_event.map(|event| event.profile.clone()),
-    })
+    }
 }
 
-fn collect_status_token_data(log_paths: &[PathBuf]) -> Result<StatusTokenData> {
+fn collect_status_token_data(log_paths: &[PathBuf]) -> (InfoTokenUsageSummary, StatusTokenHistory) {
     let tails = log_paths
         .iter()
         .filter_map(|path| {
@@ -511,18 +459,11 @@ fn collect_status_token_data(log_paths: &[PathBuf]) -> Result<StatusTokenData> {
         })
         .collect::<Vec<_>>();
     let summary = collect_info_token_usage_summary_from_texts(log_paths.len(), &tails);
-    let events = tails
+    let mut events = tails
         .iter()
         .flat_map(|tail| tail.lines().filter_map(info_token_usage_event_from_line))
         .collect::<Vec<_>>();
-    let history = status_token_history(&events)?;
-    Ok(StatusTokenData {
-        summary,
-        history: history.history,
-        first_at: history.first_at,
-        last_at: history.last_at,
-        latest_profile: history.latest_profile,
-    })
+    (summary, status_token_history(&mut events))
 }
 
 #[cfg(test)]
