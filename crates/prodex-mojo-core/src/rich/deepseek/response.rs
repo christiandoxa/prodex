@@ -8,7 +8,11 @@ use crate::{
     },
 };
 
-use super::{super::response_items, DeepSeekKernelInput};
+use super::{
+    super::response_items,
+    DeepSeekKernelInput,
+    raw_projection::{append_members, exact_object},
+};
 
 fn write_usage_metadata(
     output: &mut JsonOutput,
@@ -135,12 +139,8 @@ pub(super) fn write_response_metadata(
     output: &mut JsonOutput,
     input: DeepSeekKernelInput<'_>,
 ) -> Result<(), MojoError> {
-    let source = input.response.ok_or(MojoError::InvalidInput)?;
-    let span = root_value_span(source.as_bytes()).ok_or(MojoError::InvalidInput)?;
-    if span.end != source.len() || !source[span.start..].starts_with('{') {
-        return Err(MojoError::InvalidInput);
-    }
-    let [choices, fingerprint] = last_members(&source[span], ["choices", "system_fingerprint"]);
+    let source = exact_object(input.response)?;
+    let [choices, fingerprint] = last_members(source, ["choices", "system_fingerprint"]);
     let choice = choices
         .and_then(|choices| array_entries(choices, 0).ok()?.next()?.ok())
         .unwrap_or_default();
@@ -150,39 +150,28 @@ pub(super) fn write_response_metadata(
         message.unwrap_or_default(),
         ["annotations", "reasoning_content", "refusal"],
     );
-    let fields = [
-        (
-            "annotations",
-            annotations.filter(|value| value.starts_with('[') && value.len() > 2),
-        ),
-        (
-            "finish_reason",
-            finish.filter(|value| string_body(value).is_some()),
-        ),
-        ("logprobs", logprobs.filter(|value| *value != "null")),
-        (
-            "reasoning_content",
-            reasoning.filter(|value| metadata_nonblank(value)),
-        ),
-        ("refusal", refusal.filter(|value| metadata_nonblank(value))),
-        (
-            "system_fingerprint",
-            fingerprint.filter(|value| metadata_nonblank(value)),
-        ),
+    let keys = [
+        "annotations",
+        "finish_reason",
+        "logprobs",
+        "reasoning_content",
+        "refusal",
+        "system_fingerprint",
     ];
-    if fields.iter().all(|(_, value)| value.is_none()) {
+    let values = [
+        annotations.filter(|value| value.starts_with('[') && value.len() > 2),
+        finish.filter(|value| string_body(value).is_some()),
+        logprobs.filter(|value| *value != "null"),
+        reasoning.filter(|value| metadata_nonblank(value)),
+        refusal.filter(|value| metadata_nonblank(value)),
+        fingerprint.filter(|value| metadata_nonblank(value)),
+    ];
+    if values.iter().all(Option::is_none) {
         return output.append(b"null");
     }
     output.append(br#"{"deepseek":{"#)?;
     let start = output.position();
-    for (key, value) in fields {
-        if let Some(value) = value {
-            output.separator(start)?;
-            output.quoted(key)?;
-            output.append(b":")?;
-            output.append(value.as_bytes())?;
-        }
-    }
+    append_members(output, start, keys, values)?;
     output.append(b"}}")
 }
 

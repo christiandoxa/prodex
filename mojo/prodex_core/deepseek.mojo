@@ -61,10 +61,6 @@ comptime DEEPSEEK_TRANSLATION_DEGRADED: Int64 = 1
 comptime DEEPSEEK_TRANSLATION_REJECTED: Int64 = 2
 comptime DEEPSEEK_TRANSLATION_UNSUPPORTED: Int64 = 3
 
-comptime DEEPSEEK_PRIMITIVE_REQUEST_FIELDS: Int64 = 28
-comptime DEEPSEEK_REASONING_PARAMETERS: Int64 = 29
-comptime DEEPSEEK_RESPONSE_FORMAT: Int64 = 30
-comptime DEEPSEEK_USER_ID: Int64 = 31
 comptime DEEPSEEK_RAW_COMMON_REQUEST: Int64 = 37
 comptime DEEPSEEK_REQUEST_METADATA: Int64 = 38
 comptime DEEPSEEK_RAW_BRIDGE_INPUT_ITEM: Int64 = 39
@@ -274,31 +270,6 @@ def deepseek_put_view_range(
 
 
 
-def deepseek_put_raw_json_member(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    key: StringSlice,
-    view: ProdexRichStringView,
-    start: Int64,
-    end: Int64,
-) -> Bool:
-    return deepseek_put_literal(writer, key) and deepseek_put_view_range(writer, view, start, end)
-
-
-def deepseek_put_request_raw_member(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    key: StringSlice,
-    view: ProdexRichStringView,
-    bounds: Array[Int64, 2],
-    first: Pointer[mut=True, Bool, _],
-) -> Bool:
-    if bounds[0] < 0 or bounds[1] < bounds[0]:
-        return True
-    if not first[] and not deepseek_put_byte(writer, 44):
-        return False
-    first[] = False
-    return deepseek_put_raw_json_member(writer, key, view, bounds[0], bounds[1])
-
-
 def deepseek_input_object_bounds(input: ProdexRichStringView) -> Array[Int64, 2]:
     var result = Array[Int64, 2](fill=-1)
     if not deepseek_json_fragment_valid(input):
@@ -309,45 +280,6 @@ def deepseek_input_object_bounds(input: ProdexRichStringView) -> Array[Int64, 2]
         result[0] = start
         result[1] = end
     return result^
-
-
-def deepseek_put_primitive_request_fields(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.input_present != 1 or not deepseek_json_fragment_valid(input.input):
-        return False
-    var source = input.input.copy()
-    var source_start = deepseek_json_skip_ws(source, 0, Int64(source.len))
-    var source_end = deepseek_json_value_end(source, source_start, Int64(source.len), 0)
-    if source_end != Int64(source.len) or source_start < 0 or deepseek_json_byte(source, source_start) != 123:
-        return False
-    var temperature = deepseek_json_object_member(source, source_start, source_end, StringSlice("temperature"))
-    var top_p = deepseek_json_object_member(source, source_start, source_end, StringSlice("top_p"))
-    var logprobs = deepseek_json_object_member(source, source_start, source_end, StringSlice("logprobs"))
-    var max_start: Int64 = -1
-    var max_end: Int64 = -1
-    for key in [StringSlice("max_output_tokens"), StringSlice("max_tokens"), StringSlice("max_completion_tokens")]:
-        var bounds = deepseek_json_object_member(source, source_start, source_end, key)
-        if bounds[0] >= 0:
-            max_start = bounds[0]
-            max_end = bounds[1]
-    if not deepseek_put_byte(writer, 123):
-        return False
-    var first = True
-    var first_ptr = Pointer(to=first)
-    if not deepseek_put_request_raw_member(writer, StringSlice('"temperature":'), source, temperature, first_ptr):
-        return False
-    if not deepseek_put_request_raw_member(writer, StringSlice('"top_p":'), source, top_p, first_ptr):
-        return False
-    var max_bounds = Array[Int64, 2](fill=-1)
-    max_bounds[0] = max_start
-    max_bounds[1] = max_end
-    if not deepseek_put_request_raw_member(writer, StringSlice('"max_tokens":'), source, max_bounds, first_ptr):
-        return False
-    if not deepseek_put_request_raw_member(writer, StringSlice('"logprobs":'), source, logprobs, first_ptr):
-        return False
-    return deepseek_put_byte(writer, 125)
 
 
 def deepseek_trimmed_effort_equals(
@@ -404,40 +336,6 @@ def deepseek_reasoning_mode(effort: ProdexRichStringView, gemini_compat: Bool) -
     return 0
 
 
-def deepseek_write_reasoning_parameters(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _], mode: Int64
-) -> Bool:
-    if mode == 1:
-        return deepseek_put_literal(writer, StringSlice('{"reasoning_effort":"high"}'))
-    if mode == 2:
-        return deepseek_put_literal(writer, StringSlice('{"reasoning_effort":"medium"}'))
-    if mode == 3:
-        return deepseek_put_literal(writer, StringSlice('{"reasoning_effort":"low"}'))
-    if mode == 4:
-        return deepseek_put_literal(writer, StringSlice('{"reasoning_effort":"minimal"}'))
-    if mode == 5:
-        return deepseek_put_literal(writer, StringSlice('{"reasoning_effort":"none"}'))
-    if mode == 6:
-        return deepseek_put_literal(writer, StringSlice('{"thinking":{"type":"enabled"},"reasoning_effort":"max"}'))
-    if mode == 7:
-        return deepseek_put_literal(writer, StringSlice('{"thinking":{"type":"enabled"},"reasoning_effort":"high"}'))
-    if mode == 9:
-        return deepseek_put_literal(writer, StringSlice('{"thinking":{"type":"enabled"},"reasoning_effort":"low"}'))
-    if mode == 8:
-        return deepseek_put_literal(writer, StringSlice('{"thinking":{"type":"disabled"}}'))
-    return False
-
-
-def deepseek_put_reasoning_parameters(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.reasoning_content_present != 1 or input.reasoning_content.len == 0:
-        return False
-    var mode = deepseek_reasoning_mode(input.reasoning_content, input.stream == 1)
-    return mode != 0 and deepseek_write_reasoning_parameters(writer, mode)
-
-
 def deepseek_put_request_reasoning_fields(
     writer: Pointer[mut=True, DeepSeekResponseWriter, _], mode: Int64
 ) -> Bool:
@@ -460,15 +358,6 @@ def deepseek_put_request_reasoning_fields(
     return mode == 0
 
 
-def deepseek_put_response_format(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.role_present != 1 or input.role.len == 0:
-        return False
-    return deepseek_put_literal(writer, StringSlice('{"type":"json_object"}'))
-
-
 def deepseek_user_id_plan(view: ProdexRichStringView) -> Array[Int64, 3]:
     var bounds = Array[Int64, 3](fill=-1)
     var trimmed = rich_trim_bounds(view)
@@ -488,18 +377,6 @@ def deepseek_user_id_plan(view: ProdexRichStringView) -> Array[Int64, 3]:
             return bounds.copy()
     bounds[0] = 1
     return bounds.copy()
-
-
-def deepseek_put_user_id(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.input_present != 1:
-        return False
-    var bounds = deepseek_user_id_plan(input.input)
-    if bounds[0] != 1:
-        return deepseek_put_literal(writer, StringSlice("null"))
-    return deepseek_put_json_string_range(writer, input.input, bounds[1], bounds[2])
 
 
 # Request-policy operation ids are intentionally separate from JSON-shaping ids.
@@ -2342,14 +2219,6 @@ def deepseek_write_operation(
         return deepseek_chat_assistant_messages(writer, input)
     if operation == DEEPSEEK_REQUEST_METADATA:
         return deepseek_put_request_metadata(writer, input)
-    if operation == DEEPSEEK_PRIMITIVE_REQUEST_FIELDS:
-        return deepseek_put_primitive_request_fields(writer, input)
-    if operation == DEEPSEEK_REASONING_PARAMETERS:
-        return deepseek_put_reasoning_parameters(writer, input)
-    if operation == DEEPSEEK_RESPONSE_FORMAT:
-        return deepseek_put_response_format(writer, input)
-    if operation == DEEPSEEK_USER_ID:
-        return deepseek_put_user_id(writer, input)
     return False
 
 
@@ -2359,7 +2228,7 @@ def deepseek_flag_valid(value: Int64) -> Bool:
 
 def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
     return (
-        input.operation >= DEEPSEEK_PRIMITIVE_REQUEST_FIELDS
+        input.operation >= DEEPSEEK_RAW_COMMON_REQUEST
         and input.operation <= DEEPSEEK_STANDALONE_CONTEXT_OUTPUT
         and
         deepseek_flag_valid(input.stream)

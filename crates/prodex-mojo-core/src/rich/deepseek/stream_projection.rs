@@ -7,33 +7,10 @@ use crate::{
     },
 };
 
-use super::DeepSeekKernelInput;
-
-fn exact_object(input: Option<&str>) -> Result<&str, MojoError> {
-    let input = input.ok_or(MojoError::InvalidInput)?;
-    let span = root_value_span(input.as_bytes()).ok_or(MojoError::InvalidInput)?;
-    if span.end != input.len() || !input[span.start..].starts_with('{') {
-        return Err(MojoError::InvalidInput);
-    }
-    Ok(&input[span])
-}
-
-fn append_members<const N: usize>(
-    output: &mut JsonOutput,
-    start: usize,
-    keys: [&str; N],
-    values: [Option<&str>; N],
-) -> Result<(), MojoError> {
-    for (key, value) in keys.into_iter().zip(values) {
-        if let Some(value) = value {
-            output.separator(start)?;
-            output.quoted(key)?;
-            output.append(b":")?;
-            output.append(value.as_bytes())?;
-        }
-    }
-    Ok(())
-}
+use super::{
+    DeepSeekKernelInput,
+    raw_projection::{append_members, exact_object, write_object},
+};
 
 pub(super) fn write_tool_call_delta(
     output: &mut JsonOutput,
@@ -55,17 +32,6 @@ pub(super) fn write_tool_call_delta(
         ["index", "id", "name", "arguments", "thought_signature"],
         [Some(index.unwrap_or("0")), id, name, arguments, signature],
     )?;
-    output.append(b"}")
-}
-
-fn write_object<const N: usize>(
-    output: &mut JsonOutput,
-    keys: [&str; N],
-    values: [Option<&str>; N],
-) -> Result<(), MojoError> {
-    output.append(b"{")?;
-    let start = output.position();
-    append_members(output, start, keys, values)?;
     output.append(b"}")
 }
 
