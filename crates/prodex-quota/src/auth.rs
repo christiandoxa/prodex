@@ -66,13 +66,7 @@ enum StoredKeyAuth {
 }
 
 fn auth_mode_matches(raw: Option<&str>, expected: &str) -> bool {
-    raw.is_some_and(|mode| {
-        mode.trim()
-            .bytes()
-            .filter(|byte| !matches!(byte, b' ' | b'-' | b'_'))
-            .map(|byte| byte.to_ascii_lowercase())
-            .eq(expected.bytes())
-    })
+    raw.is_some_and(|mode| super::quota_identifier_bytes(mode).eq(expected.bytes()))
 }
 
 fn stored_key_auth(stored_auth: &StoredAuth) -> Option<StoredKeyAuth> {

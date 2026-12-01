@@ -266,13 +266,20 @@ pub fn usage_plan_capacity_pressure_scale_bps(usage: &UsageResponse) -> i64 {
 }
 
 pub fn plan_capacity_pressure_scale_bps(plan_type: &str) -> i64 {
-    prodex_mojo_core::quota::plan_capacity_pressure_scale_bps(plan_type)
-        .expect("Mojo plan capacity pressure scale returned invalid output")
+    let plan = super::quota_identifier_bytes(plan_type).collect::<Vec<_>>();
+    match plan.as_slice() {
+        b"pro20x" | b"pro20" | b"20x" | b"ultra" | b"max" => 2_000,
+        b"pro" | b"prolite" | b"pro5x" | b"5x" => 5_000,
+        b"free" | b"basic" => 12_000,
+        _ => 10_000,
+    }
 }
 
 pub fn scale_quota_pressure_for_plan(pressure: i64, scale_bps: i64) -> i64 {
-    prodex_mojo_core::quota::scale_quota_pressure_for_plan(pressure, scale_bps)
-        .expect("Mojo quota pressure scaling returned invalid output")
+    if pressure == i64::MAX {
+        return i64::MAX;
+    }
+    pressure.saturating_mul(scale_bps.max(0)) / 10_000
 }
 
 #[derive(Serialize, Deserialize)]

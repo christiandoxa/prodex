@@ -69,7 +69,7 @@ fn quota_auth_filter_matches_labels_and_compatibility() {
 }
 
 #[test]
-fn quota_model_policy_mojo_preserves_boundaries_and_unicode() {
+fn quota_plan_scales_and_filter_preserve_boundaries_and_unicode() {
     assert_eq!(
         plan_capacity_pressure_scale_bps("\u{2003}PRO_20 X\u{3000}"),
         2_000

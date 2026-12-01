@@ -234,17 +234,6 @@ pub fn pressure_band(five_hour_status: i64, weekly_status: i64) -> i64 {
 const QUOTA_MODEL_POLICY_ABI_VERSION: i64 = 1;
 
 unsafe extern "C" {
-    fn prodex_quota_plan_capacity_pressure_scale_bps_v1(
-        abi_version: i64,
-        plan_address: u64,
-        plan_length: i64,
-    ) -> i64;
-    fn prodex_quota_scale_pressure_for_plan_v1(
-        abi_version: i64,
-        pressure: i64,
-        scale_bps: i64,
-        output_address: u64,
-    ) -> i64;
     fn prodex_quota_report_compare_v1(
         abi_version: i64,
         sort: i64,
@@ -281,36 +270,6 @@ fn quota_model_policy_status(status: i64) -> Result<(), crate::MojoError> {
         4 => Err(crate::MojoError::AbiMismatch),
         _ => Err(crate::MojoError::InvalidOutput),
     }
-}
-
-pub fn plan_capacity_pressure_scale_bps(plan: &str) -> Result<i64, crate::MojoError> {
-    let value = unsafe {
-        prodex_quota_plan_capacity_pressure_scale_bps_v1(
-            QUOTA_MODEL_POLICY_ABI_VERSION,
-            plan.as_ptr() as usize as u64,
-            i64::try_from(plan.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-        )
-    };
-    (value >= 0)
-        .then_some(value)
-        .ok_or(crate::MojoError::InvalidOutput)
-}
-
-pub fn scale_quota_pressure_for_plan(
-    pressure: i64,
-    scale_bps: i64,
-) -> Result<i64, crate::MojoError> {
-    let mut output = 0_i64;
-    let status = unsafe {
-        prodex_quota_scale_pressure_for_plan_v1(
-            QUOTA_MODEL_POLICY_ABI_VERSION,
-            pressure,
-            scale_bps,
-            (&mut output as *mut i64) as usize as u64,
-        )
-    };
-    quota_model_policy_status(status)?;
-    Ok(output)
 }
 
 #[cfg(all(test, feature = "mojo-quota"))]

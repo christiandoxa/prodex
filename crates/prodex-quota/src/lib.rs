@@ -8,6 +8,13 @@ pub use self::auth::*;
 pub use self::models::*;
 pub use self::render::*;
 
+fn quota_identifier_bytes(raw: &str) -> impl Iterator<Item = u8> + '_ {
+    raw.trim()
+        .bytes()
+        .filter(|byte| !matches!(byte, b' ' | b'-' | b'_'))
+        .map(|byte| byte.to_ascii_lowercase())
+}
+
 pub fn usage_url(base_url: &str) -> String {
     quota_endpoint_url(base_url, "usage")
 }
