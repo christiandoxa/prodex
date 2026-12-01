@@ -2,7 +2,7 @@
 
 use crate::MojoError;
 
-mod arguments_json;
+use crate::json_scan::{skip_whitespace, strict::DEEPSEEK_ARGUMENTS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeepSeekSseToolEventPlan {
@@ -118,7 +118,11 @@ pub fn stream_tool_arguments_policy(
     use DeepSeekStreamToolArgumentsPlan::*;
     Ok(if name.is_none_or(|name| name.trim().is_empty()) {
         MissingName
-    } else if arguments.trim().is_empty() || arguments_json::is_valid(arguments) {
+    } else if arguments.trim().is_empty()
+        || DEEPSEEK_ARGUMENTS
+            .consume_value(arguments.as_bytes(), 0)
+            .is_some_and(|remaining| skip_whitespace(remaining).is_empty())
+    {
         Valid
     } else {
         InvalidArguments

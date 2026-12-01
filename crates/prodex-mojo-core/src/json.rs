@@ -2,6 +2,13 @@
 //! parsing and compatibility serialization remain outside the Mojo bridge.
 mod anthropic_chat_request;
 pub use anthropic_chat_request::{AnthropicChatRequestTransform, transform_anthropic_chat_request};
+pub(crate) mod chat_tool_names;
+mod openai_chat_response;
+pub use openai_chat_response::{
+    transform_chat_bridge_metadata, transform_chat_bridge_response, transform_chat_bridge_usage,
+    transform_deepseek_chat_stream_event, transform_openai_chat_response,
+    transform_openai_chat_stream_event,
+};
 mod openai_chat_request;
 pub use openai_chat_request::{
     OpenAiChatRequestTransform, chat_compatible_request_shape_error, transform_openai_chat_request,
@@ -248,21 +255,6 @@ unsafe extern "C" {
         metadata: u64,
     ) -> i64;
     fn prodex_mojo_openai_chat_request_v1(
-        abi: i64,
-        operation: i64,
-        flag: i64,
-        nodes: u64,
-        count: i64,
-        raw: u64,
-        raw_length: i64,
-        scratch: u64,
-        scratch_count: i64,
-        measuring: i64,
-        output: u64,
-        capacity: i64,
-        metadata: u64,
-    ) -> i64;
-    fn prodex_mojo_openai_chat_response_v1(
         abi: i64,
         operation: i64,
         flag: i64,
@@ -669,59 +661,6 @@ fn transform_json_with_views(
 pub fn provider_error_codes_json(nodes: &[JsonNode<'_>], raw: &str) -> Result<Vec<u8>, MojoError> {
     transform_json(nodes, raw, 0, false, prodex_mojo_provider_error_codes_v1)?
         .ok_or(MojoError::InvalidOutput)
-}
-
-/// Convert a parsed chat completion response to the Responses JSON body.
-pub fn transform_openai_chat_response(
-    nodes: &[JsonNode<'_>],
-    raw: &str,
-) -> Result<Vec<u8>, MojoError> {
-    transform_json(nodes, raw, 0, false, prodex_mojo_openai_chat_response_v1)?
-        .ok_or(MojoError::InvalidOutput)
-}
-
-/// Extract the chat-compatibility bridge metadata from its raw response context.
-pub fn transform_chat_bridge_metadata(
-    nodes: &[JsonNode<'_>],
-    raw: &str,
-) -> Result<Vec<u8>, MojoError> {
-    transform_json(nodes, raw, 3, false, prodex_mojo_openai_chat_response_v1)?
-        .ok_or(MojoError::InvalidOutput)
-}
-
-/// Map bridge usage from a borrowed [usage, provider-metadata-key] array.
-pub fn transform_chat_bridge_usage(
-    nodes: &[JsonNode<'_>],
-    raw: &str,
-) -> Result<Vec<u8>, MojoError> {
-    transform_json(nodes, raw, 4, false, prodex_mojo_openai_chat_response_v1)?
-        .ok_or(MojoError::InvalidOutput)
-}
-
-/// Convert one buffered chat-compatible response, including its prepared tool calls,
-/// to the Responses envelope. Serde still owns input acquisition and error details.
-pub fn transform_chat_bridge_response(
-    nodes: &[JsonNode<'_>],
-    raw: &str,
-) -> Result<Vec<u8>, MojoError> {
-    transform_json(nodes, raw, 5, false, prodex_mojo_openai_chat_response_v1)?
-        .ok_or(MojoError::InvalidOutput)
-}
-
-/// Convert one parsed chat completion SSE event to a Responses event.
-pub fn transform_openai_chat_stream_event(
-    nodes: &[JsonNode<'_>],
-    raw: &str,
-) -> Result<Option<Vec<u8>>, MojoError> {
-    transform_json(nodes, raw, 1, false, prodex_mojo_openai_chat_response_v1)
-}
-
-/// Convert one parsed DeepSeek chat-completion SSE event to a Responses event.
-pub fn transform_deepseek_chat_stream_event(
-    nodes: &[JsonNode<'_>],
-    raw: &str,
-) -> Result<Option<Vec<u8>>, MojoError> {
-    transform_json(nodes, raw, 2, false, prodex_mojo_openai_chat_response_v1)
 }
 
 #[cfg(test)]
