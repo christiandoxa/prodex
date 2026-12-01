@@ -12,7 +12,7 @@ const DOMAIN_SRC_DIR = "crates/prodex-domain/src";
 const DOMAIN_HEALTH = "crates/prodex-domain/src/health.rs";
 const DOMAIN_SECRETS = "crates/prodex-domain/src/secrets.rs";
 const DOMAIN_LIB = "crates/prodex-domain/src/lib.rs";
-const ALLOWED_DEPENDENCIES = new Set(["prodex_mojo_core", "serde", "sha2", "uuid", "zeroize"]);
+const ALLOWED_DEPENDENCIES = new Set(["serde", "sha2", "uuid", "zeroize"]);
 const ALLOWED_DEV_DEPENDENCIES = new Set(["serde_json"]);
 const FORBIDDEN_DEPENDENCIES = new Set([
   "anyhow",
@@ -47,7 +47,6 @@ const REQUIRED_HEALTH_SNIPPETS = Object.freeze([
 const REQUIRED_SECRET_SNIPPETS = Object.freeze([
   "pub struct SecretRef",
   "pub fn is_well_formed(&self) -> bool",
-  "prodex_mojo_core::secret_policy::secret_reference_is_well_formed(",
   'f.write_str("<redacted-secret-ref>")',
 ]);
 const REQUIRED_LIB_SNIPPETS = Object.freeze([
@@ -176,13 +175,15 @@ serde_json = { workspace = true }
     "forbidden runtime dependency accepted",
   );
 
-  const validMojoBridge = valid.replace(
+  const invalidMojoBridge = valid.replace(
     "[dev-dependencies]",
     'prodex_mojo_core = { workspace = true, features = ["mojo-runtime"] }\n\n[dev-dependencies]',
   );
   assertSelfTest(
-    validateDomainManifest(validMojoBridge, "valid-mojo/Cargo.toml").length === 0,
-    "deterministic Mojo semantic dependency rejected",
+    validateDomainManifest(invalidMojoBridge, "invalid-mojo/Cargo.toml").some((error) =>
+      error.includes("prodex_mojo_core"),
+    ),
+    "Mojo compiler bridge dependency accepted in the domain crate",
   );
 
   const invalidTarget = `${valid}\n[target.'cfg(unix)'.dependencies]\ntokio = "1"\n`;
@@ -233,7 +234,7 @@ pub fn plan_health_probe_response(snapshot: HealthSnapshot) -> HealthProbeRespon
 pub struct SecretRef {}
 impl SecretRef {
     pub fn is_well_formed(&self) -> bool {
-        prodex_mojo_core::secret_policy::secret_reference_is_well_formed("", "", None).unwrap()
+        self.name.as_bytes().iter().all(u8::is_ascii_graphic)
     }
 }
 impl fmt::Display for SecretRef {
