@@ -63,7 +63,7 @@ impl OpenAiCompatKernelOperation {
     }
 }
 
-fn render(
+pub(super) fn render(
     write: impl FnOnce(&mut JsonOutput) -> fmt::Result,
 ) -> Result<Vec<u8>, OpenAiCompatError> {
     let mut output = JsonOutput::default();

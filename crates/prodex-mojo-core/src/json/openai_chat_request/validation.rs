@@ -1,4 +1,5 @@
 use super::{JsonKind, JsonTree, field_text, text};
+use crate::json::openai_mapping_issue::MappingIssue;
 use crate::json::tree::unsigned;
 
 pub(super) fn shape_issue(tree: &JsonTree<'_>) -> Option<&'static str> {
@@ -38,21 +39,12 @@ pub(super) fn shape_issue(tree: &JsonTree<'_>) -> Option<&'static str> {
 pub(super) fn mapping_issue(tree: &JsonTree<'_>, request: usize) -> Option<&'static str> {
     let field = |keys: &[&str]| tree.field(request, keys);
     for (key, issue) in [
-        (
-            "messages",
-            " Responses chat-compat expects Responses input, not raw chat-completions messages",
-        ),
-        (
-            "response_format",
-            " Responses chat-compat does not translate response_format controls",
-        ),
-        (
-            "reasoning",
-            " Responses chat-compat does not map Responses reasoning controls",
-        ),
+        ("messages", MappingIssue::Messages.reason()),
+        ("response_format", MappingIssue::ResponseFormat.reason()),
+        ("reasoning", MappingIssue::Reasoning.reason()),
         (
             "previous_response_id",
-            " Responses chat-compat does not map previous_response_id continuation state",
+            MappingIssue::PreviousResponse.reason(),
         ),
     ] {
         if field(&[key]).is_some() {
@@ -63,25 +55,17 @@ pub(super) fn mapping_issue(tree: &JsonTree<'_>, request: usize) -> Option<&'sta
         .and_then(|index| tree.field(index, &["format"]))
         .is_some()
     {
-        return Some(" Responses chat-compat does not translate text.format controls");
+        return Some(MappingIssue::TextFormat.reason());
     }
     if unsigned(tree, field(&["n"])).is_some_and(|count| count > 1) {
-        return Some(
-            " Responses chat-compat returns only the first choice and does not support n>1",
-        );
+        return Some(MappingIssue::MultipleChoices.reason());
     }
     for (key, issue) in [
-        (
-            "metadata",
-            " Responses chat-compat does not translate request metadata",
-        ),
-        (
-            "safety_identifier",
-            " Responses chat-compat does not translate safety_identifier",
-        ),
+        ("metadata", MappingIssue::Metadata.reason()),
+        ("safety_identifier", MappingIssue::SafetyIdentifier.reason()),
         (
             "web_search_options",
-            " Responses chat-compat does not translate web_search_options",
+            MappingIssue::WebSearchOptions.reason(),
         ),
     ] {
         if field(&[key]).is_some() {
@@ -94,35 +78,31 @@ pub(super) fn mapping_issue(tree: &JsonTree<'_>, request: usize) -> Option<&'sta
             .children(tools)
             .any(|tool| field_text(tree, tool, &["type"]) != Some("function"))
     {
-        return Some(" Responses chat-compat only forwards function tools");
+        return Some(MappingIssue::NonFunctionTools.reason());
     }
     if let Some(choice) = field(&["tool_choice"])
         && !matches!(text(tree, Some(choice)), Some("auto" | "none" | "required"))
         && field_text(tree, choice, &["type"]) != Some("function")
     {
-        return Some(" Responses chat-compat only forwards function tool_choice controls");
+        return Some(MappingIssue::ToolChoice.reason());
     }
     if field(&["parallel_tool_calls"])
         .is_some_and(|index| matches!(tree.nodes[index].kind, JsonKind::False))
     {
-        return Some(
-            " Responses chat-compat does not prove a compatible parallel_tool_calls=false control",
-        );
+        return Some(MappingIssue::ParallelToolsDisabled.reason());
     }
     if field(&["logprobs", "top_logprobs"]).is_some() {
-        return Some(" Responses chat-compat does not translate logprobs controls");
+        return Some(MappingIssue::Logprobs.reason());
     }
     if field(&["stop_sequences"]).is_some() {
-        return Some(" Responses chat-compat does not translate stop_sequences");
+        return Some(MappingIssue::StopSequences.reason());
     }
     if let Some(input) = field(&["input"]) {
         if input_has_issue(tree, input, InputIssue::CustomTool) {
-            return Some(
-                " Responses chat-compat only translates message/function-call history items",
-            );
+            return Some(MappingIssue::InputCustomTool.reason());
         }
         if input_has_issue(tree, input, InputIssue::NonText) {
-            return Some(" Responses chat-compat currently translates only text input content");
+            return Some(MappingIssue::InputNonText.reason());
         }
     }
     None

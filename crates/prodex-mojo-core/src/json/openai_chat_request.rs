@@ -2,6 +2,7 @@
 
 use std::fmt::{self, Write};
 
+use super::openai_mapping_issue::diagnostic;
 use super::tree::{JsonOutput, JsonTree};
 use super::{JsonKind, JsonNode};
 use crate::MojoError;
@@ -55,20 +56,6 @@ pub fn chat_compatible_request_shape_error(
     validation::shape_issue(&tree)
         .map(|issue| diagnostic(provider, issue))
         .transpose()
-}
-
-fn diagnostic(provider: &str, issue: &str) -> Result<String, MojoError> {
-    let length = provider
-        .len()
-        .checked_add(issue.len())
-        .ok_or(MojoError::Capacity)?;
-    let mut message = String::new();
-    message
-        .try_reserve_exact(length)
-        .map_err(|_| MojoError::Capacity)?;
-    message.push_str(provider);
-    message.push_str(issue);
-    Ok(message)
 }
 
 fn write_body<'a>(
