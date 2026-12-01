@@ -86,9 +86,11 @@ jobs:
             --github-output
 
       - name: Report CI impact
+        env:
+          CI_IMPACT_HEAVY: ${{ steps.impact.outputs.heavy }}
+          CI_IMPACT_REASON: ${{ steps.impact.outputs.reason }}
         run: |
-          echo "heavy=${{ steps.impact.outputs.heavy }}"
-          echo "reason=${{ steps.impact.outputs.reason }}"
+          printf '%s\n' "heavy=$CI_IMPACT_HEAVY" "reason=$CI_IMPACT_REASON"
 
       - name: Generate runtime proxy shard matrix
         id: runtime-matrix

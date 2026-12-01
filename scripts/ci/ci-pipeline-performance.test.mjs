@@ -18,6 +18,18 @@ function workflowJob(source, name) {
   return source.slice(start, next < 0 ? source.length : start + 1 + next);
 }
 
+test("CI impact logging passes classifier output as data", () => {
+  const report = workflowJob(ci, "changes")
+    .match(/- name: Report CI impact\n([\s\S]+?)(?=\n      - name:)/)?.[1];
+  assert.ok(report, "missing CI impact report step");
+  const [configuration, command] = report.split("        run: |\n");
+  assert.ok(command, "missing CI impact report command");
+  assert.doesNotMatch(command, /\$\{\{/);
+  assert.match(configuration, /CI_IMPACT_HEAVY: \$\{\{ steps\.impact\.outputs\.heavy \}\}/);
+  assert.match(configuration, /CI_IMPACT_REASON: \$\{\{ steps\.impact\.outputs\.reason \}\}/);
+  assert.match(command, /"heavy=\$CI_IMPACT_HEAVY" "reason=\$CI_IMPACT_REASON"/);
+});
+
 test("Mojo parity fans out without dropping production tests", () => {
   const lint = workflowJob(ci, "real-mojo", "real-mojo-parity");
   const parity = workflowJob(ci, "real-mojo-parity");
