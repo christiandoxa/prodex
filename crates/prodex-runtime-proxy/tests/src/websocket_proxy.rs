@@ -40,6 +40,37 @@ fn no_proxy_pattern_respects_ports_and_ipv6_brackets() {
         runtime_websocket_no_proxy_pattern_host_port("[::1]:8080"),
         ("::1", Some(8080))
     );
+    assert_eq!(
+        runtime_websocket_no_proxy_pattern_host_port("example.com:+443"),
+        ("example.com", Some(443))
+    );
+    assert_eq!(
+        runtime_websocket_no_proxy_pattern_host_port("example.com:65536"),
+        ("example.com:65536", None)
+    );
+    assert_eq!(
+        runtime_websocket_no_proxy_pattern_host_port("[::1]:65536"),
+        ("::1", None)
+    );
+}
+
+#[test]
+fn no_proxy_list_trims_unicode_and_matches_ascii_case_on_label_boundaries() {
+    assert!(runtime_websocket_no_proxy_value_matches(
+        "\u{2003}.ExAmPlE.cOm:443\u{00a0}, [::1]:80",
+        "api.EXAMPLE.COM",
+        443
+    ));
+    assert!(!runtime_websocket_no_proxy_pattern_matches(
+        ".example.com",
+        "notexample.com",
+        443
+    ));
+    assert!(!runtime_websocket_no_proxy_pattern_matches(
+        "é.example.com",
+        "É.EXAMPLE.COM",
+        443
+    ));
 }
 
 #[test]
@@ -69,20 +100,16 @@ fn target_parts_normalize_host_port_and_authority() {
             authority: "[::1]:8080".to_string(),
         }
     );
+    assert_eq!(
+        runtime_websocket_target_from_parts("example.com", None, Some("WSS")).port,
+        80
+    );
 }
 
 #[test]
-fn proxy_env_keys_match_scheme_and_proxy_url_candidates_are_normalized() {
+fn proxy_url_candidates_are_normalized() {
     assert_eq!(
-        runtime_websocket_proxy_env_keys("wss").first().copied(),
-        Some("HTTPS_PROXY")
-    );
-    assert_eq!(
-        runtime_websocket_proxy_env_keys("ws").first().copied(),
-        Some("HTTP_PROXY")
-    );
-    assert_eq!(
-        runtime_websocket_proxy_url_candidate("127.0.0.1:1080").as_deref(),
+        runtime_websocket_proxy_url_candidate("\u{2003}127.0.0.1:1080\u{00a0}").as_deref(),
         Some("http://127.0.0.1:1080")
     );
     assert_eq!(
@@ -90,6 +117,15 @@ fn proxy_env_keys_match_scheme_and_proxy_url_candidates_are_normalized() {
         Some("socks5://proxy.test:1080")
     );
     assert!(runtime_websocket_proxy_url_candidate("  ").is_none());
+}
+
+#[test]
+#[should_panic(expected = "websocket proxy input exceeds 65536 bytes")]
+fn no_proxy_wildcard_still_checks_the_host_size_bound() {
+    let mut host = "x".repeat(MAX_PROXY_TEXT_BYTES);
+    assert!(runtime_websocket_no_proxy_pattern_matches("*", &host, 443));
+    host.push('x');
+    runtime_websocket_no_proxy_pattern_matches("*", &host, 443);
 }
 
 #[test]

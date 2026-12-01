@@ -250,8 +250,6 @@ pub mod sub_agent_policy;
 pub mod super_provider_config;
 #[cfg(feature = "mojo-runtime")]
 pub mod update_notice_policy;
-#[cfg(feature = "mojo-runtime")]
-pub mod websocket_proxy_policy;
 
 #[cfg(feature = "mojo-runtime")]
 pub mod launch;

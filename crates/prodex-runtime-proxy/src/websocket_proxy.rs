@@ -1,27 +1,9 @@
 use base64::Engine;
-use prodex_mojo_core::websocket_proxy_policy as mojo_websocket_proxy;
 use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::net::SocketAddr;
 
-#[cfg(test)]
-const HTTPS_PROXY_KEYS: [&str; 6] = [
-    "HTTPS_PROXY",
-    "https_proxy",
-    "ALL_PROXY",
-    "all_proxy",
-    "PROXY",
-    "proxy",
-];
-#[cfg(test)]
-const HTTP_PROXY_KEYS: [&str; 6] = [
-    "HTTP_PROXY",
-    "http_proxy",
-    "ALL_PROXY",
-    "all_proxy",
-    "PROXY",
-    "proxy",
-];
+const MAX_PROXY_TEXT_BYTES: usize = 65_536;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeWebsocketTarget {
@@ -63,8 +45,16 @@ pub fn runtime_websocket_target_from_parts(
 ) -> RuntimeWebsocketTarget {
     let host = runtime_websocket_normalize_host(host);
     let port = port.unwrap_or_else(|| {
-        mojo_websocket_proxy::default_port(scheme)
-            .expect("Mojo websocket proxy default-port policy returned invalid output")
+        let scheme = scheme.unwrap_or_default();
+        assert!(
+            scheme.len() <= 64,
+            "websocket proxy scheme exceeds 64 bytes"
+        );
+        if matches!(scheme, "wss" | "https") {
+            443
+        } else {
+            80
+        }
     });
     let authority = runtime_websocket_authority(&host, port);
     RuntimeWebsocketTarget {
@@ -74,23 +64,25 @@ pub fn runtime_websocket_target_from_parts(
     }
 }
 
-#[cfg(test)]
-pub(crate) fn runtime_websocket_proxy_env_keys(scheme: &str) -> &'static [&'static str] {
-    if matches!(scheme, "wss" | "https") {
-        HTTPS_PROXY_KEYS.as_slice()
+pub fn runtime_websocket_proxy_url_candidate(value: &str) -> Option<String> {
+    check_proxy_text_bound(value);
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else if trimmed.contains("://") {
+        Some(trimmed.to_owned())
     } else {
-        HTTP_PROXY_KEYS.as_slice()
+        Some(format!("http://{trimmed}"))
     }
 }
 
-pub fn runtime_websocket_proxy_url_candidate(value: &str) -> Option<String> {
-    mojo_websocket_proxy::proxy_url_candidate(value)
-        .expect("Mojo websocket proxy URL policy returned invalid output")
-}
-
 pub fn runtime_websocket_no_proxy_value_matches(value: &str, host: &str, port: u16) -> bool {
-    mojo_websocket_proxy::value_matches(value, host, port)
-        .expect("Mojo websocket NO_PROXY value policy returned invalid output")
+    check_proxy_text_bound(value);
+    check_proxy_text_bound(host);
+    let host = trim_host_brackets(host);
+    value
+        .split(',')
+        .any(|pattern| no_proxy_pattern_matches(pattern, host, port))
 }
 
 pub fn runtime_websocket_http_connect_request(
@@ -176,24 +168,81 @@ pub fn runtime_websocket_read_http_connect_response(
 }
 
 pub fn runtime_websocket_no_proxy_pattern_matches(pattern: &str, host: &str, port: u16) -> bool {
-    mojo_websocket_proxy::pattern_matches(pattern, host, port)
-        .expect("Mojo websocket NO_PROXY pattern policy returned invalid output")
+    check_proxy_text_bound(pattern);
+    check_proxy_text_bound(host);
+    no_proxy_pattern_matches(pattern, trim_host_brackets(host), port)
 }
 
 pub fn runtime_websocket_no_proxy_pattern_host_port(pattern: &str) -> (&str, Option<u16>) {
-    let plan = mojo_websocket_proxy::pattern_host_port(pattern)
-        .expect("Mojo websocket NO_PROXY host/port parser returned invalid output");
-    (&pattern[plan.host_start..plan.host_end], plan.port)
+    check_proxy_text_bound(pattern);
+    no_proxy_pattern_host_port(pattern)
 }
 
 pub fn runtime_websocket_normalize_host(host: &str) -> String {
-    mojo_websocket_proxy::normalize_host(host)
-        .expect("Mojo websocket host normalization returned invalid output")
+    check_proxy_text_bound(host);
+    trim_host_brackets(host).to_owned()
 }
 
 pub fn runtime_websocket_authority(host: &str, port: u16) -> String {
-    mojo_websocket_proxy::authority(host, port)
-        .expect("Mojo websocket authority rendering returned invalid output")
+    check_proxy_text_bound(host);
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+#[track_caller]
+fn check_proxy_text_bound(text: &str) {
+    assert!(
+        text.len() <= MAX_PROXY_TEXT_BYTES,
+        "websocket proxy input exceeds 65536 bytes"
+    );
+}
+
+fn trim_host_brackets(host: &str) -> &str {
+    host.trim_matches(['[', ']'])
+}
+
+fn no_proxy_pattern_host_port(pattern: &str) -> (&str, Option<u16>) {
+    if let Some(stripped) = pattern.strip_prefix('[')
+        && let Some((host, rest)) = stripped.split_once(']')
+    {
+        let port = rest.strip_prefix(':').and_then(|value| value.parse().ok());
+        return (host, port);
+    }
+    if let Some((host, port)) = pattern.split_once(':')
+        && let Ok(port) = port.parse()
+    {
+        return (host, Some(port));
+    }
+    (pattern, None)
+}
+
+fn no_proxy_pattern_matches(pattern: &str, normalized_host: &str, port: u16) -> bool {
+    let pattern = pattern.trim();
+    if pattern.is_empty() {
+        return false;
+    }
+    if pattern == "*" {
+        return true;
+    }
+    let (pattern_host, pattern_port) = no_proxy_pattern_host_port(pattern);
+    if pattern_port.is_some_and(|expected| expected != port) {
+        return false;
+    }
+    let pattern_host = trim_host_brackets(pattern_host)
+        .trim_start_matches('.')
+        .as_bytes();
+    let host = normalized_host.as_bytes();
+    // A suffix must follow a DNS label separator and comparison folds ASCII only.
+    host.eq_ignore_ascii_case(pattern_host)
+        || host
+            .len()
+            .checked_sub(pattern_host.len() + 1)
+            .is_some_and(|dot| {
+                host[dot] == b'.' && host[dot + 1..].eq_ignore_ascii_case(pattern_host)
+            })
 }
 
 #[cfg(test)]
