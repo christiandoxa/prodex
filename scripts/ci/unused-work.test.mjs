@@ -67,6 +67,14 @@ test("fast app and runtime launch lanes do not execute nested launch cases twice
   }
 });
 
+test("fast tests reject conflicting phase selectors", () => {
+  const result = spawnSync(process.execPath, [
+    "scripts/ci/test-fast.mjs", "--checks-only", "--tests-only", "--dry-run",
+  ], { encoding: "utf8" });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /--checks-only and --tests-only cannot be combined/u);
+});
+
 
 test("native macOS CI and both release targets avoid the retiring runner pool", () => {
   for (const name of ["macos-workspace", "macos-native-regressions"]) {

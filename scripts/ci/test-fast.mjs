@@ -159,6 +159,9 @@ function parseArgs(argv) {
     throw new Error(`unknown argument: ${value}`);
   }
 
+  if (!args.checks && !args.tests) {
+    throw new Error("--checks-only and --tests-only cannot be combined");
+  }
   return args;
 }
 
