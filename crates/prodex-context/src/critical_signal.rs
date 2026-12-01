@@ -146,28 +146,112 @@ pub fn critical_signal_lost_line_ranges_with_options(
 
     let (before_rows, mut after_available, line_count) =
         critical_signal_rows(before, after).expect("critical-signal rows fit the Mojo ABI");
-    prodex_mojo_core::context::lost_line_ranges_batch(
+    select_lost_line_ranges(
         &before_rows,
         &mut after_available,
-        &check.lost.values(),
+        check.lost.values(),
         line_count,
-        options.context_lines,
-        options.max_ranges,
-        options.max_range_lines,
+        options,
     )
     .unwrap_or_else(|error| {
         panic!(
-            "Mojo critical-signal range selection returned invalid output: {error:?}; before_rows={} after_available={} line_count={} lost={:?} options={:?}",
+            "critical signal range selection failed: {error:?}; before_rows={} after_available={} line_count={} lost={:?} options={options:?}",
             before_rows.len(),
             after_available.len(),
             line_count,
             check.lost.values(),
-            options,
         )
     })
-    .into_iter()
-    .map(|(start, end)| CriticalSignalLineRange { start, end })
-    .collect()
+}
+
+fn select_lost_line_ranges(
+    before_rows: &[i64],
+    after_available: &mut [i64],
+    mut remaining: [usize; 7],
+    line_count: usize,
+    options: CriticalSignalLineRangeOptions,
+) -> Result<Vec<CriticalSignalLineRange>, prodex_mojo_core::MojoError> {
+    use prodex_mojo_core::MojoError;
+
+    const MAX_LINES: usize = 65_536;
+    const MAX_KEYS: usize = 65_536;
+    const MAX_RANGES: usize = 1_024;
+
+    let (rows, unaligned) = before_rows.as_chunks::<8>();
+    if line_count > MAX_LINES
+        || after_available.len() > MAX_KEYS
+        || options.max_ranges > MAX_RANGES
+        || options.context_lines > MAX_LINES
+        || options.max_range_lines > MAX_LINES
+        || rows.len() != line_count
+        || !unaligned.is_empty()
+        || rows
+            .iter()
+            .any(|[key, counts @ ..]| *key < -1 || counts.iter().any(|count| *count < 0))
+        || after_available.iter().any(|count| *count < 0)
+    {
+        return Err(MojoError::InvalidInput);
+    }
+    if options.max_ranges == 0 {
+        return Ok(Vec::new());
+    }
+    if remaining.iter().any(|count| i64::try_from(*count).is_err()) {
+        return Err(MojoError::InvalidInput);
+    }
+
+    let mut ranges: Vec<CriticalSignalLineRange> = Vec::new();
+    for (index, [key, counts @ ..]) in rows.iter().enumerate() {
+        if remaining.iter().all(|count| *count == 0) {
+            break;
+        }
+        if *key == -1 {
+            continue;
+        }
+        let available = usize::try_from(*key)
+            .ok()
+            .and_then(|key| after_available.get_mut(key))
+            .ok_or(MojoError::InvalidOutput)?;
+        if *available > 0 {
+            *available -= 1;
+            continue;
+        }
+        if !remaining
+            .iter()
+            .zip(counts)
+            .any(|(lost, count)| *lost > 0 && *count > 0)
+        {
+            continue;
+        }
+
+        let line = index + 1;
+        let context_budget = options.max_range_lines.max(1) - 1;
+        let right = options.context_lines.min(line_count - line);
+        // Equal context on both sides loses the later line first.
+        let left = options
+            .context_lines
+            .min(line - 1)
+            .min(context_budget - right.min(context_budget / 2));
+        let right = right.min(context_budget - left);
+        let range = CriticalSignalLineRange {
+            start: line - left,
+            end: line + right,
+        };
+        if let Some(previous) = ranges
+            .last_mut()
+            .filter(|previous| range.start < previous.end)
+        {
+            previous.end = previous.end.max(range.end);
+        } else if ranges.len() < options.max_ranges {
+            ranges.push(range);
+        } else {
+            break;
+        }
+
+        for (lost, count) in remaining.iter_mut().zip(counts) {
+            *lost = lost.saturating_sub(usize::try_from(*count).unwrap_or(usize::MAX));
+        }
+    }
+    Ok(ranges)
 }
 
 fn critical_signal_rows(
@@ -302,6 +386,44 @@ mod tests {
             },
         );
         assert_eq!(ranges, [CriticalSignalLineRange { start: 5, end: 7 }]);
+    }
+
+    #[test]
+    fn range_selection_preserves_ties_and_merges_only_strict_overlaps() {
+        let options = CriticalSignalLineRangeOptions {
+            context_lines: 2,
+            max_ranges: 2,
+            max_range_lines: 4,
+        };
+        let signal = [0, 1, 0, 0, 0, 0, 0, 0];
+        let noise = [-1, 0, 0, 0, 0, 0, 0, 0];
+        let mut rows = [noise; 8];
+        rows[3] = signal;
+        rows[6] = signal;
+        let select = |rows: &[[i64; 8]; 8]| {
+            select_lost_line_ranges(
+                rows.as_flattened(),
+                &mut [0],
+                [2, 0, 0, 0, 0, 0, 0],
+                rows.len(),
+                options,
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            select(&rows),
+            [
+                CriticalSignalLineRange { start: 2, end: 5 },
+                CriticalSignalLineRange { start: 5, end: 8 },
+            ]
+        );
+
+        rows[6] = noise;
+        rows[5] = signal;
+        assert_eq!(
+            select(&rows),
+            [CriticalSignalLineRange { start: 2, end: 7 }]
+        );
     }
 
     #[test]

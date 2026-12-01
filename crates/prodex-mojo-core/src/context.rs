@@ -66,25 +66,12 @@ unsafe extern "C" {
         key_indices: *mut i64,
         result: *mut ContextTextRowsResult,
     ) -> i64;
-    fn prodex_context_lost_line_ranges_batch(
-        before_rows: *const i64,
-        after_available: *mut i64,
-        initial_loss: *const i64,
-        output_ranges: *mut i64,
-        output_count: *mut i64,
-        line_count: i64,
-        key_count: i64,
-        context_lines: i64,
-        max_ranges: i64,
-        max_range_lines: i64,
-    ) -> i64;
 }
 
 const CRITICAL_SIGNAL_COUNTER_COUNT: usize = 7;
 const CRITICAL_SIGNAL_ROW_WIDTH: usize = 8;
 const CRITICAL_SIGNAL_MAX_LINES: usize = 65_536;
 const CRITICAL_SIGNAL_MAX_KEYS: usize = 65_536;
-const CRITICAL_SIGNAL_MAX_RANGES: usize = 1_024;
 pub const CONTEXT_METADATA_MAX_BYTES: usize = 16_384;
 pub const CONTEXT_TEXT_ABI_VERSION: i64 = 1;
 pub const CONTEXT_GIT_SEARCH_MAX_BYTES: usize = i64::MAX as usize;
@@ -309,80 +296,7 @@ fn validate_signal_rows(
     Ok(())
 }
 
-pub fn lost_line_ranges_batch(
-    before_rows: &[i64],
-    after_available: &mut [i64],
-    initial_loss: &[usize; CRITICAL_SIGNAL_COUNTER_COUNT],
-    line_count: usize,
-    context_lines: usize,
-    max_ranges: usize,
-    max_range_lines: usize,
-) -> Result<Vec<(usize, usize)>, crate::MojoError> {
-    if line_count > CRITICAL_SIGNAL_MAX_LINES
-        || after_available.len() > CRITICAL_SIGNAL_MAX_KEYS
-        || max_ranges > CRITICAL_SIGNAL_MAX_RANGES
-        || context_lines > CRITICAL_SIGNAL_MAX_LINES
-        || max_range_lines > CRITICAL_SIGNAL_MAX_LINES
-        || before_rows.len()
-            != line_count
-                .checked_mul(CRITICAL_SIGNAL_ROW_WIDTH)
-                .ok_or(crate::MojoError::InvalidInput)?
-        || before_rows
-            .as_chunks::<CRITICAL_SIGNAL_ROW_WIDTH>()
-            .0
-            .iter()
-            .any(|row| row[0] < -1 || row[1..].iter().any(|value| *value < 0))
-        || after_available.iter().any(|value| *value < 0)
-    {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    if max_ranges == 0 {
-        return Ok(Vec::new());
-    }
-
-    let initial_loss = counters_to_i64(initial_loss)?;
-    let mut output_ranges = vec![
-        0_i64;
-        max_ranges
-            .checked_mul(2)
-            .ok_or(crate::MojoError::InvalidInput)?
-    ];
-    let mut output_count = 0_i64;
-    let status = unsafe {
-        prodex_context_lost_line_ranges_batch(
-            before_rows.as_ptr(),
-            after_available.as_mut_ptr(),
-            initial_loss.as_ptr(),
-            output_ranges.as_mut_ptr(),
-            &mut output_count,
-            i64::try_from(line_count).map_err(|_| crate::MojoError::InvalidInput)?,
-            i64::try_from(after_available.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            i64::try_from(context_lines).map_err(|_| crate::MojoError::InvalidInput)?,
-            i64::try_from(max_ranges).map_err(|_| crate::MojoError::InvalidInput)?,
-            i64::try_from(max_range_lines).map_err(|_| crate::MojoError::InvalidInput)?,
-        )
-    };
-    if status != 0 || output_count < 0 || output_count as usize > max_ranges {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    let output_len = usize::try_from(output_count)
-        .ok()
-        .and_then(|count| count.checked_mul(2))
-        .ok_or(crate::MojoError::InvalidOutput)?;
-    let mut ranges = Vec::with_capacity(output_len / 2);
-    for pair in output_ranges[..output_len].as_chunks::<2>().0 {
-        let start = usize::try_from(pair[0]).map_err(|_| crate::MojoError::InvalidOutput)?;
-        let end = usize::try_from(pair[1]).map_err(|_| crate::MojoError::InvalidOutput)?;
-        if start == 0 || start > line_count || end < start || end > line_count {
-            return Err(crate::MojoError::InvalidOutput);
-        }
-        ranges.push((start, end));
-    }
-    Ok(ranges)
-}
-
 pub fn self_test() -> bool {
-    let mut after_available = [0_i64];
     let signal = ContextSignalLine {
         text: "error: 火\0🔥",
         counts: [1, 0, 0, 0, 0, 0, 0],
@@ -391,7 +305,7 @@ pub fn self_test() -> bool {
         text: "noise🙂",
         counts: [0; 7],
     };
-    let text_ok = text_abi_version() == Ok(CONTEXT_TEXT_ABI_VERSION)
+    text_abi_version() == Ok(CONTEXT_TEXT_ABI_VERSION)
         && text_abi_layout_matches()
         && prepare_signal_rows(&[signal, signal, noise], &[signal]).is_ok_and(|rows| {
             rows.after_available == [1]
@@ -402,17 +316,7 @@ pub fn self_test() -> bool {
                     .iter()
                     .map(|row| row[0])
                     .eq([0, 0, -1])
-        });
-    text_ok
-        && lost_line_ranges_batch(
-            &[0, 1, 0, 0, 0, 0, 0, 0],
-            &mut after_available,
-            &[1, 0, 0, 0, 0, 0, 0],
-            1,
-            0,
-            1,
-            1,
-        ) == Ok(vec![(1, 1)])
+        })
 }
 
 #[cfg(all(test, feature = "mojo-runtime"))]
