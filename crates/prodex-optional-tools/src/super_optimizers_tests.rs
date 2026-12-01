@@ -295,7 +295,7 @@ enabled = true
 }
 
 #[test]
-fn compiled_required_playwright_contract_rejects_unsafe_inherited_mcp_config() {
+fn required_playwright_contract_rejects_unsafe_inherited_mcp_config() {
     let package = PLAYWRIGHT_MCP_PACKAGE;
     let baseline_args = format!(
         "[\"--prefer-offline\", \"--no-install\", \"{package}\", \"--headless\", \"--isolated\"]"
@@ -485,7 +485,7 @@ fn optimizer_preflight_rejects_wrong_shapes_before_mutation() -> Result<()> {
 }
 
 #[test]
-fn optimizer_preflight_compiled_mojo_prioritizes_ponytail_root_then_mcp_children() -> Result<()> {
+fn optimizer_preflight_prioritizes_ponytail_root_then_mcp_children() -> Result<()> {
     let home = temp_dir("optimizer-preflight-precedence");
     fs::create_dir_all(&home)?;
     let cases = [

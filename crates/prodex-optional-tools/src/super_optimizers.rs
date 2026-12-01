@@ -10,11 +10,6 @@ use crate::{
     OptionalToolId, OptionalToolSet, PLAYWRIGHT_MCP_PACKAGE, ToolActivation, ToolActivationPlan,
     resolve_optional_tools,
 };
-use prodex_mojo_core::optional_tools_policy::{
-    OptionalToolConfigShapeIssue, RequiredMcpConfigIssue, RequiredMcpEnabled,
-    optional_tool_config_shape_preflight, optional_tool_required_mcp_contract,
-};
-
 mod ponytail;
 
 pub fn configure_super_optimizer_codex_home(codex_home: &Path) -> Result<()> {
@@ -101,58 +96,41 @@ fn validate_optimizer_config_shapes(
         _ => bail!("{} did not parse as a TOML table", config_path.display()),
     };
 
-    // The host acquires TOML types only. Mojo alone decides which
-    // activated subtrees must be tables and which error takes precedence.
-    let shape = |value: Option<&toml::Value>| match value {
-        None => 0_i64,
-        Some(toml::Value::Table(_)) => 1_i64,
-        Some(_) => 2_i64,
-    };
-    let marketplaces = table.get("marketplaces").and_then(toml::Value::as_table);
-    let plugins = table.get("plugins").and_then(toml::Value::as_table);
-    let mcp_servers = table.get("mcp_servers").and_then(toml::Value::as_table);
-    let shapes = [
-        shape(table.get("features")),
-        shape(table.get("marketplaces")),
-        shape(table.get("plugins")),
-        shape(marketplaces.and_then(|section| section.get("ponytail"))),
-        shape(plugins.and_then(|section| section.get("ponytail@ponytail"))),
-        shape(table.get("mcp_servers")),
-        shape(mcp_servers.and_then(|section| section.get("codebase-memory-mcp"))),
-        shape(mcp_servers.and_then(|section| section.get("playwright"))),
-    ];
-    let selected_mask = u8::from(validate_ponytail)
-        | (u8::from(validate_codebase_memory) << 1)
-        | (u8::from(validate_playwright) << 2);
-    let issue = optional_tool_config_shape_preflight(selected_mask, shapes).map_err(|error| {
-        anyhow::anyhow!("compiled Mojo optional-tool config preflight failed: {error:?}")
-    })?;
-    if let Some(issue) = issue {
-        let message = match issue {
-            OptionalToolConfigShapeIssue::Features => {
-                "configuration entry `features` must be a TOML table"
+    let is_non_table = |value: Option<&toml::Value>| value.is_some_and(|value| !value.is_table());
+    if validate_ponytail {
+        for key in ["features", "marketplaces", "plugins"] {
+            if is_non_table(table.get(key)) {
+                bail!("configuration entry `{key}` must be a TOML table");
             }
-            OptionalToolConfigShapeIssue::Marketplaces => {
-                "configuration entry `marketplaces` must be a TOML table"
+        }
+        for (section, key) in [
+            ("marketplaces", "ponytail"),
+            ("plugins", "ponytail@ponytail"),
+        ] {
+            let child = table
+                .get(section)
+                .and_then(toml::Value::as_table)
+                .and_then(|table| table.get(key));
+            if is_non_table(child) {
+                bail!("configuration entry `{key}` must be a TOML table");
             }
-            OptionalToolConfigShapeIssue::Plugins => {
-                "configuration entry `plugins` must be a TOML table"
-            }
-            OptionalToolConfigShapeIssue::PonytailMarketplace => {
-                "configuration entry `ponytail` must be a TOML table"
-            }
-            OptionalToolConfigShapeIssue::PonytailPlugin => {
-                "configuration entry `ponytail@ponytail` must be a TOML table"
-            }
-            OptionalToolConfigShapeIssue::McpServers => "mcp_servers must be a TOML table",
-            OptionalToolConfigShapeIssue::CodebaseMemoryMcp => {
-                "mcp_servers.codebase-memory-mcp must be a TOML table"
-            }
-            OptionalToolConfigShapeIssue::Playwright => {
-                "mcp_servers.playwright must be a TOML table"
-            }
+        }
+    }
+
+    if (validate_codebase_memory || validate_playwright)
+        && let Some(servers) = table.get("mcp_servers")
+    {
+        let Some(servers) = servers.as_table() else {
+            bail!("mcp_servers must be a TOML table");
         };
-        bail!("{message}");
+        for (required, name) in [
+            (validate_codebase_memory, "codebase-memory-mcp"),
+            (validate_playwright, "playwright"),
+        ] {
+            if required && is_non_table(servers.get(name)) {
+                bail!("mcp_servers.{name} must be a TOML table");
+            }
+        }
     }
     Ok(Some(table))
 }
@@ -235,62 +213,32 @@ fn validate_required_mcp_server(
     let Some(server) = value.as_table() else {
         bail!("mcp_servers.{name} must be a TOML table");
     };
-    let enabled = match server.get("enabled") {
-        None => RequiredMcpEnabled::Absent,
-        Some(toml::Value::Boolean(true)) => RequiredMcpEnabled::True,
-        Some(toml::Value::Boolean(false)) => RequiredMcpEnabled::False,
-        Some(_) => RequiredMcpEnabled::Invalid,
-    };
-    let emit_issue = |issue: RequiredMcpConfigIssue| -> Result<()> {
-        match issue {
-            RequiredMcpConfigIssue::Disabled => bail!(
-                "required MCP server `mcp_servers.{name}` is disabled (`enabled = false`); refusing to override user configuration"
-            ),
-            RequiredMcpConfigIssue::EnabledNotBoolean => bail!(
-                "required MCP server `mcp_servers.{name}` cannot be safely verified: `enabled` must be a boolean"
-            ),
-            RequiredMcpConfigIssue::CommandOrArgsMismatch => bail!(
-                "required MCP server `mcp_servers.{name}` cannot be safely verified: inherited configuration is custom or incomplete; refusing to replace user configuration"
-            ),
-        }
-    };
-    // Preserve enabled=false/nonboolean precedence before obtaining the
-    // required command, which can itself fail to resolve on the host.
-    let initial =
-        optional_tool_required_mcp_contract(enabled, None, None, "", &[]).map_err(|error| {
-            anyhow::anyhow!("compiled Mojo required MCP preflight failed: {error:?}")
-        })?;
-    if let Some(
-        issue @ (RequiredMcpConfigIssue::Disabled | RequiredMcpConfigIssue::EnabledNotBoolean),
-    ) = initial
-    {
-        return emit_issue(issue);
+    match server.get("enabled") {
+        None | Some(toml::Value::Boolean(true)) => {}
+        Some(toml::Value::Boolean(false)) => bail!(
+            "required MCP server `mcp_servers.{name}` is disabled (`enabled = false`); refusing to override user configuration"
+        ),
+        Some(_) => bail!(
+            "required MCP server `mcp_servers.{name}` cannot be safely verified: `enabled` must be a boolean"
+        ),
     }
 
     let (command, args) = expected_command()?;
-    let expected_command = command.display().to_string();
+    let expected_command = command.to_string_lossy();
     let actual_command = server.get("command").and_then(toml::Value::as_str);
-    let actual_args = server
-        .get("args")
-        .and_then(toml::Value::as_array)
-        .and_then(|values| {
-            values
-                .iter()
-                .map(toml::Value::as_str)
-                .collect::<Option<Vec<_>>>()
-        });
-    let issue = optional_tool_required_mcp_contract(
-        enabled,
-        actual_command,
-        actual_args.as_deref(),
-        &expected_command,
-        &args,
-    )
-    .map_err(|error| {
-        anyhow::anyhow!("compiled Mojo required MCP verification failed: {error:?}")
-    })?;
-    if let Some(issue) = issue {
-        return emit_issue(issue);
+    let actual_args = server.get("args").and_then(toml::Value::as_array);
+    if actual_command != Some(expected_command.as_ref())
+        || !actual_args.is_some_and(|actual| {
+            actual.len() == args.len()
+                && actual
+                    .iter()
+                    .zip(&args)
+                    .all(|(value, expected)| value.as_str() == Some(expected.as_str()))
+        })
+    {
+        bail!(
+            "required MCP server `mcp_servers.{name}` cannot be safely verified: inherited configuration is custom or incomplete; refusing to replace user configuration"
+        );
     }
     Ok(())
 }
