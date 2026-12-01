@@ -17,6 +17,7 @@ pub(crate) fn render_measured_string(
 }
 
 /// Shared caller-owned allocation and status validation for measured text ABIs.
+#[cfg(any(feature = "mojo-rich", test))]
 pub(crate) fn render_measured_text(
     mut invoke: impl FnMut(i64, u64, i64, u64) -> i64,
 ) -> Result<String, MojoError> {
