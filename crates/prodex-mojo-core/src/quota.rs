@@ -44,9 +44,8 @@ pub use window_display::{
 };
 mod display;
 pub use display::{
-    CopilotQuotaDisplay, GeminiQuotaDisplay, quota_copilot_display, quota_copilot_feature_key,
-    quota_copilot_main_remaining_percent, quota_gemini_bucket_label, quota_gemini_bucket_summary,
-    quota_gemini_display, quota_info_pool_remaining, quota_ready_pool_remaining,
+    GeminiQuotaDisplay, quota_gemini_bucket_label, quota_gemini_bucket_summary,
+    quota_gemini_display,
 };
 pub const QUOTA_GEMINI_BUCKET_BATCH_MAX_COUNT: usize = 1_024;
 pub const QUOTA_CAPACITY_BATCH_MAX_COUNT: usize = 256;
@@ -361,66 +360,6 @@ unsafe extern "C" {
         auth_address: u64,
         auth_length: i64,
         quota_compatible: i64,
-    ) -> i64;
-    fn prodex_quota_copilot_feature_key_v1(
-        abi_version: i64,
-        index: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_quota_copilot_display_v1(
-        abi_version: i64,
-        chat_remaining_present: i64,
-        chat_remaining: i64,
-        chat_total_present: i64,
-        chat_total: i64,
-        completions_remaining_present: i64,
-        completions_remaining: i64,
-        completions_total_present: i64,
-        completions_total: i64,
-        status_output_address: u64,
-        status_output_capacity: i64,
-        status_written_address: u64,
-        main_output_address: u64,
-        main_output_capacity: i64,
-        main_written_address: u64,
-        ready_address: u64,
-    ) -> i64;
-    fn prodex_quota_copilot_main_remaining_percent_v1(
-        abi_version: i64,
-        chat_remaining_present: i64,
-        chat_remaining: i64,
-        chat_total_present: i64,
-        chat_total: i64,
-        completions_remaining_present: i64,
-        completions_remaining: i64,
-        completions_total_present: i64,
-        completions_total: i64,
-        percent_address: u64,
-        percent_present_address: u64,
-    ) -> i64;
-    fn prodex_quota_ready_pool_remaining_v1(
-        abi_version: i64,
-        five_hour_remaining: i64,
-        weekly_remaining: i64,
-        ready_profiles: i64,
-        five_hour_profiles: i64,
-        weekly_profiles: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_quota_info_pool_remaining_v1(
-        abi_version: i64,
-        total_remaining: i64,
-        profiles_with_data: i64,
-        reset_address: u64,
-        reset_length: i64,
-        reset_present: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
     ) -> i64;
     fn prodex_quota_gemini_bucket_label_v1(
         abi_version: i64,

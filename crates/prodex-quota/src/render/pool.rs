@@ -261,14 +261,16 @@ fn format_ready_pool_remaining(
     five_hour_profiles: usize,
     weekly_profiles: usize,
 ) -> String {
-    prodex_mojo_core::quota::quota_ready_pool_remaining(
-        five_hour_remaining,
-        weekly_remaining,
-        ready_profiles,
-        five_hour_profiles,
-        weekly_profiles,
-    )
-    .expect("Mojo ready quota-pool rendering returned invalid output")
+    if ready_profiles == 0 {
+        return "Unavailable".to_owned();
+    }
+    let windows = match (five_hour_profiles > 0, weekly_profiles > 0) {
+        (true, true) => format!("5h {five_hour_remaining}% | weekly {weekly_remaining}%"),
+        (true, false) => format!("5h {five_hour_remaining}%"),
+        (false, true) => format!("weekly {weekly_remaining}%"),
+        (false, false) => String::new(),
+    };
+    format!("{windows} across {ready_profiles} ready profile(s)")
 }
 
 pub fn format_info_pool_remaining(
@@ -276,13 +278,15 @@ pub fn format_info_pool_remaining(
     profiles_with_data: usize,
     earliest_reset_at: Option<i64>,
 ) -> String {
-    let reset = earliest_reset_at.map(|reset_at| format_precise_reset_time(Some(reset_at)));
-    prodex_mojo_core::quota::quota_info_pool_remaining(
-        total_remaining,
-        profiles_with_data,
-        reset.as_deref(),
-    )
-    .expect("Mojo quota-pool remaining rendering returned invalid output")
+    if profiles_with_data == 0 {
+        return "Unavailable".to_owned();
+    }
+    let mut output = format!("{total_remaining}% across {profiles_with_data} profile(s)");
+    if earliest_reset_at.is_some() {
+        output.push_str("; earliest reset ");
+        output.push_str(&format_precise_reset_time(earliest_reset_at));
+    }
+    output
 }
 
 #[cfg(test)]
