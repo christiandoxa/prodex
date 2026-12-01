@@ -7,6 +7,7 @@ use super::{
 use anyhow::{Context, Result};
 use prodex_runtime_broker::{RuntimeBrokerHealth, RuntimeBrokerMetadata};
 use std::io::Read;
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use tiny_http::{Header as TinyHeader, Response as TinyResponse};
@@ -164,40 +165,21 @@ fn runtime_broker_health_response(
     Some(build_runtime_proxy_json_response(200, body))
 }
 
-fn runtime_broker_log_snapshot_query(
-    request: &tiny_http::Request,
-) -> std::result::Result<(u64, usize), tiny_http::ResponseBox> {
-    runtime_broker_log_snapshot_query_url(request.url())
-}
-
 fn runtime_broker_log_snapshot_query_url(
     url: &str,
 ) -> std::result::Result<(u64, usize), tiny_http::ResponseBox> {
-    use prodex_mojo_core::runtime_broker_admin::RuntimeBrokerSnapshotQuery as Q;
-    let plan = prodex_mojo_core::runtime_broker_admin::log_snapshot_query(
-        url,
-        runtime_log::DEFAULT_RUNTIME_LIVE_LOG_MAX_ENTRIES,
-    )
-    .expect("compiled Mojo runtime broker snapshot query returned invalid output");
-    let message = match plan {
-        Q::Query { after, limit } => return Ok((after, limit)),
-        Q::Malformed => "runtime log snapshot query is malformed",
-        Q::InvalidCursor => "runtime log snapshot cursor is invalid",
-        Q::InvalidLimit => "runtime log snapshot limit is invalid",
-        Q::LimitOutOfBounds => "runtime log snapshot limit is outside the supported bound",
-    };
-    Err(build_runtime_proxy_json_error_response(
-        400,
-        "invalid_request",
-        message,
-    ))
+    const MAX_ENTRIES: NonZeroUsize =
+        NonZeroUsize::new(runtime_log::DEFAULT_RUNTIME_LIVE_LOG_MAX_ENTRIES)
+            .expect("runtime log snapshot limit is positive");
+    prodex_runtime_broker::runtime_broker_parse_log_snapshot_query(url, MAX_ENTRIES)
+        .map_err(runtime_broker_admin_error_response)
 }
 
 fn runtime_broker_log_snapshot_response(
     request: &tiny_http::Request,
     shared: &RuntimeRotationProxyShared,
 ) -> Option<tiny_http::ResponseBox> {
-    let (after, limit) = match runtime_broker_log_snapshot_query(request) {
+    let (after, limit) = match runtime_broker_log_snapshot_query_url(request.url()) {
         Ok(query) => query,
         Err(response) => return Some(response),
     };
@@ -478,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_runtime_broker_snapshot_query_preserves_http_errors() {
+    fn runtime_broker_snapshot_query_preserves_http_errors() {
         for (query, message) in [
             ("broken", "runtime log snapshot query is malformed"),
             ("after=nope", "runtime log snapshot cursor is invalid"),

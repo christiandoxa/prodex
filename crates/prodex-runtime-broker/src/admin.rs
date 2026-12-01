@@ -1,4 +1,5 @@
 use super::*;
+use std::num::NonZeroUsize;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeBrokerAdminError {
@@ -58,12 +59,7 @@ pub fn runtime_broker_validate_admin_token(
 pub fn runtime_broker_validate_activation_method(
     method: &str,
 ) -> Result<(), RuntimeBrokerAdminError> {
-    if prodex_mojo_core::runtime_broker_admin::method_is_post(
-        prodex_mojo_core::runtime_broker_admin::RuntimeBrokerAdminOperation::Activate,
-        method,
-    )
-    .unwrap_or(false)
-    {
+    if method == "POST" {
         Ok(())
     } else {
         Err(RuntimeBrokerAdminError::new(
@@ -77,12 +73,7 @@ pub fn runtime_broker_validate_activation_method(
 pub fn runtime_broker_validate_session_affinity_release_method(
     method: &str,
 ) -> Result<(), RuntimeBrokerAdminError> {
-    if prodex_mojo_core::runtime_broker_admin::method_is_post(
-        prodex_mojo_core::runtime_broker_admin::RuntimeBrokerAdminOperation::ReleaseSessionAffinity,
-        method,
-    )
-    .unwrap_or(false)
-    {
+    if method == "POST" {
         Ok(())
     } else {
         Err(RuntimeBrokerAdminError::new(
@@ -96,28 +87,10 @@ pub fn runtime_broker_validate_session_affinity_release_method(
 pub fn runtime_broker_validate_session_affinity_release_id(
     session_id: Option<&str>,
 ) -> Result<String, RuntimeBrokerAdminError> {
-    let Some(session_id) = session_id else {
-        return Err(RuntimeBrokerAdminError::new(
-            400,
-            "invalid_request",
-            "runtime broker session affinity release requires a valid session_id",
-        ));
-    };
-    let Some((start, end)) = prodex_mojo_core::runtime_broker_admin::value_span(
-        prodex_mojo_core::runtime_broker_admin::RuntimeBrokerAdminValueKind::SessionId,
-        session_id,
-    )
-    .ok()
-    .flatten() else {
-        return Err(RuntimeBrokerAdminError::new(
-            400,
-            "invalid_request",
-            "runtime broker session affinity release requires a valid session_id",
-        ));
-    };
     session_id
-        .get(start..end)
-        .map(str::to_string)
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && value.len() <= 256)
+        .map(str::to_owned)
         .ok_or_else(|| {
             RuntimeBrokerAdminError::new(
                 400,
@@ -130,28 +103,10 @@ pub fn runtime_broker_validate_session_affinity_release_id(
 pub fn runtime_broker_validate_activation_profile(
     current_profile: Option<&str>,
 ) -> Result<String, RuntimeBrokerAdminError> {
-    let Some(current_profile) = current_profile else {
-        return Err(RuntimeBrokerAdminError::new(
-            400,
-            "invalid_request",
-            "runtime broker activation requires a non-empty current_profile",
-        ));
-    };
-    let Some((start, end)) = prodex_mojo_core::runtime_broker_admin::value_span(
-        prodex_mojo_core::runtime_broker_admin::RuntimeBrokerAdminValueKind::ActivationProfile,
-        current_profile,
-    )
-    .ok()
-    .flatten() else {
-        return Err(RuntimeBrokerAdminError::new(
-            400,
-            "invalid_request",
-            "runtime broker activation requires a non-empty current_profile",
-        ));
-    };
     current_profile
-        .get(start..end)
-        .map(str::to_string)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
         .ok_or_else(|| {
             RuntimeBrokerAdminError::new(
                 400,
@@ -159,6 +114,51 @@ pub fn runtime_broker_validate_activation_profile(
                 "runtime broker activation requires a non-empty current_profile",
             )
         })
+}
+
+/// Parse a broker log snapshot cursor and limit from the raw URL query.
+/// The first error wins, and subsequent valid duplicates replace earlier values.
+pub fn runtime_broker_parse_log_snapshot_query(
+    url: &str,
+    max_entries: NonZeroUsize,
+) -> Result<(u64, usize), RuntimeBrokerAdminError> {
+    let max_entries = max_entries.get();
+    let mut after = 0;
+    let mut limit = max_entries;
+    let Some((_, query)) = url.split_once('?') else {
+        return Ok((after, limit));
+    };
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+        let (name, value) = pair
+            .split_once('=')
+            .ok_or_else(|| invalid_snapshot_query("runtime log snapshot query is malformed"))?;
+        match name {
+            "after" => {
+                after = value.parse().map_err(|_| {
+                    invalid_snapshot_query("runtime log snapshot cursor is invalid")
+                })?;
+            }
+            "limit" => {
+                let number = value
+                    .parse::<u64>()
+                    .map_err(|_| invalid_snapshot_query("runtime log snapshot limit is invalid"))?;
+                limit = usize::try_from(number)
+                    .ok()
+                    .filter(|value| (1..=max_entries).contains(value))
+                    .ok_or_else(|| {
+                        invalid_snapshot_query(
+                            "runtime log snapshot limit is outside the supported bound",
+                        )
+                    })?;
+            }
+            _ => {}
+        }
+    }
+    Ok((after, limit))
+}
+
+fn invalid_snapshot_query(message: &'static str) -> RuntimeBrokerAdminError {
+    RuntimeBrokerAdminError::new(400, "invalid_request", message)
 }
 
 pub fn runtime_broker_activation_success(

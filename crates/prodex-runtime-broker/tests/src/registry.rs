@@ -1,4 +1,5 @@
 use super::*;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 #[test]
@@ -176,6 +177,99 @@ fn admin_helpers_validate_session_affinity_release() {
         runtime_broker_session_affinity_release_success(),
         RuntimeBrokerSessionAffinityReleaseSuccess { ok: true }
     );
+}
+
+#[test]
+fn admin_post_methods_and_trimmed_session_byte_bound_are_exact() {
+    for (method, allowed) in [
+        ("POST", true),
+        ("post", false),
+        (" POST", false),
+        ("POST ", false),
+        ("POST\0", false),
+    ] {
+        assert_eq!(
+            runtime_broker_validate_activation_method(method).is_ok(),
+            allowed
+        );
+        assert_eq!(
+            runtime_broker_validate_session_affinity_release_method(method).is_ok(),
+            allowed
+        );
+    }
+
+    let session_id = "\u{e9}".repeat(128);
+    let padded = format!("\u{2003}{session_id}\u{00a0}");
+    assert_eq!(
+        runtime_broker_validate_session_affinity_release_id(Some(&padded)),
+        Ok(session_id.clone())
+    );
+    let oversized = format!("{session_id}x");
+    assert_eq!(
+        runtime_broker_validate_session_affinity_release_id(Some(&oversized)),
+        Err(RuntimeBrokerAdminError::new(
+            400,
+            "invalid_request",
+            "runtime broker session affinity release requires a valid session_id",
+        ))
+    );
+}
+
+#[test]
+fn snapshot_query_preserves_defaults_duplicates_and_unsigned_numbers() {
+    let maximum = NonZeroUsize::new(64).unwrap();
+    for (url, after, limit) in [
+        ("/snapshot", 0, 64),
+        ("/snapshot?", 0, 64),
+        ("/snapshot?&&unknown=a=b&&", 0, 64),
+        ("/snapshot?after=17&limit=12", 17, 12),
+        ("/snapshot?after=1&after=2&limit=3&limit=4", 2, 4),
+        ("/snapshot?after=+0007&limit=+064", 7, 64),
+        ("/snapshot?after=18446744073709551615", u64::MAX, 64),
+        ("/snapshot?AFTER=9&Limit=7&unused=%31", 0, 64),
+    ] {
+        assert_eq!(
+            runtime_broker_parse_log_snapshot_query(url, maximum),
+            Ok((after, limit)),
+            "{url}"
+        );
+    }
+}
+
+#[test]
+fn snapshot_query_retains_first_error_and_exact_query_text() {
+    const MALFORMED: &str = "runtime log snapshot query is malformed";
+    const CURSOR: &str = "runtime log snapshot cursor is invalid";
+    const LIMIT: &str = "runtime log snapshot limit is invalid";
+    const BOUND: &str = "runtime log snapshot limit is outside the supported bound";
+    let maximum = NonZeroUsize::new(64).unwrap();
+    for (url, message) in [
+        ("/snapshot?unknown", MALFORMED),
+        ("/snapshot?after=1&broken&after=2", MALFORMED),
+        ("/snapshot?after=", CURSOR),
+        ("/snapshot?after=+", CURSOR),
+        ("/snapshot?after=-1", CURSOR),
+        ("/snapshot?after= 1", CURSOR),
+        ("/snapshot?after=18446744073709551616", CURSOR),
+        ("/snapshot?after=%31", CURSOR),
+        ("/snapshot?after=\u{ff11}", CURSOR),
+        ("/snapshot?limit=1=2", LIMIT),
+        ("/snapshot?limit=18446744073709551616", LIMIT),
+        ("/snapshot?limit=0", BOUND),
+        ("/snapshot?limit=65", BOUND),
+        ("/snapshot?limit=0&after=nope", BOUND),
+        ("/snapshot?after=nope&limit=0", CURSOR),
+    ] {
+        assert_eq!(
+            runtime_broker_parse_log_snapshot_query(url, maximum),
+            Err(RuntimeBrokerAdminError::new(
+                400,
+                "invalid_request",
+                message
+            )),
+            "{url}"
+        );
+    }
 }
 
 #[test]
