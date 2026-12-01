@@ -1,10 +1,6 @@
 //! Provider reasoning, prompt limits, and boolean tokens.
 
-use crate::provider_boolean_token::classify_boolean_token;
-
-const PROVIDER_SCALAR_POLICY_ABI_VERSION: i64 = 1;
-const PROVIDER_SCALAR_POLICY_REASONING_EFFORT: i64 = 0;
-const PROVIDER_SCALAR_POLICY_COPILOT_PROMPT_LIMIT: i64 = 1;
+use crate::{MojoError, provider_boolean_token::classify_boolean_token};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderReasoningEffortClass {
@@ -19,122 +15,80 @@ pub enum ProviderReasoningEffortClass {
     Unknown,
 }
 
-unsafe extern "C" {
-    fn prodex_provider_reasoning_effort_label_v1(
-        abi_version: i64,
-        effort: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_provider_scalar_policy_v1(
-        abi_version: i64,
-        operation: i64,
-        address: u64,
-        length: i64,
-    ) -> i64;
-}
+const REASONING_EFFORTS: [(ProviderReasoningEffortClass, &str); 8] = [
+    (ProviderReasoningEffortClass::None, "none"),
+    (ProviderReasoningEffortClass::Minimal, "minimal"),
+    (ProviderReasoningEffortClass::Low, "low"),
+    (ProviderReasoningEffortClass::Medium, "medium"),
+    (ProviderReasoningEffortClass::High, "high"),
+    (ProviderReasoningEffortClass::XHigh, "xhigh"),
+    (ProviderReasoningEffortClass::Max, "max"),
+    (ProviderReasoningEffortClass::Ultra, "ultra"),
+];
 
-fn provider_scalar_policy(operation: i64, value: &str) -> Result<i64, crate::MojoError> {
-    let length = i64::try_from(value.len()).map_err(|_| crate::MojoError::InvalidInput)?;
-    let result = unsafe {
-        prodex_provider_scalar_policy_v1(
-            PROVIDER_SCALAR_POLICY_ABI_VERSION,
-            operation,
-            value.as_ptr() as usize as u64,
-            length,
-        )
-    };
-    match result {
-        -3 => Err(crate::MojoError::AbiMismatch),
-        -2 => Err(crate::MojoError::InvalidInput),
-        value => Ok(value),
-    }
-}
-
-fn load_provider_reasoning_effort_label(effort: i64) -> Result<Option<String>, crate::MojoError> {
-    let mut output = [0_u8; 16];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_provider_reasoning_effort_label_v1(
-            PROVIDER_SCALAR_POLICY_ABI_VERSION,
-            effort,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        -4 => return Err(crate::MojoError::AbiMismatch),
-        -2 => return Err(crate::MojoError::Capacity),
-        -1 => return Err(crate::MojoError::InvalidInput),
-        _ => return Err(crate::MojoError::InvalidOutput),
-    }
-    let written = usize::try_from(written).map_err(|_| crate::MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    if written == 0 {
+pub fn provider_reasoning_effort_label(effort: i64) -> Result<Option<&'static str>, MojoError> {
+    if effort == REASONING_EFFORTS.len() as i64 {
         return Ok(None);
     }
-    String::from_utf8(output[..written].to_vec())
-        .map(Some)
-        .map_err(|_| crate::MojoError::InvalidOutput)
-}
-
-pub fn provider_reasoning_effort_label(
-    effort: i64,
-) -> Result<Option<&'static str>, crate::MojoError> {
-    use std::sync::OnceLock;
-
-    static LABELS: OnceLock<Result<Vec<Option<String>>, crate::MojoError>> = OnceLock::new();
-    let effort_index = usize::try_from(effort)
+    usize::try_from(effort)
         .ok()
-        .filter(|value| *value <= 8)
-        .ok_or(crate::MojoError::InvalidInput)?;
-    match LABELS.get_or_init(|| {
-        (0_i64..=8)
-            .map(load_provider_reasoning_effort_label)
-            .collect()
-    }) {
-        Ok(labels) => Ok(labels
-            .get(effort_index)
-            .ok_or(crate::MojoError::InvalidOutput)?
-            .as_deref()),
-        Err(error) => Err(*error),
-    }
+        .and_then(|index| REASONING_EFFORTS.get(index))
+        .map(|&(_, label)| Some(label))
+        .ok_or(MojoError::InvalidInput)
 }
 
 pub fn provider_reasoning_effort_class(
     value: &str,
-) -> Result<ProviderReasoningEffortClass, crate::MojoError> {
-    Ok(
-        match provider_scalar_policy(PROVIDER_SCALAR_POLICY_REASONING_EFFORT, value)? {
-            0 => ProviderReasoningEffortClass::None,
-            1 => ProviderReasoningEffortClass::Minimal,
-            2 => ProviderReasoningEffortClass::Low,
-            3 => ProviderReasoningEffortClass::Medium,
-            4 => ProviderReasoningEffortClass::High,
-            5 => ProviderReasoningEffortClass::XHigh,
-            6 => ProviderReasoningEffortClass::Max,
-            7 => ProviderReasoningEffortClass::Ultra,
-            8 => ProviderReasoningEffortClass::Unknown,
-            _ => return Err(crate::MojoError::InvalidOutput),
-        },
-    )
+) -> Result<ProviderReasoningEffortClass, MojoError> {
+    let value = value.trim();
+    Ok(REASONING_EFFORTS
+        .iter()
+        .find(|(_, label)| value.eq_ignore_ascii_case(label))
+        .map_or(ProviderReasoningEffortClass::Unknown, |&(class, _)| class))
 }
 
-pub fn provider_boolean_token(value: &str) -> Result<Option<bool>, crate::MojoError> {
+pub fn provider_boolean_token(value: &str) -> Result<Option<bool>, MojoError> {
     Ok(classify_boolean_token(value.trim()))
 }
 
-pub fn provider_copilot_prompt_token_limit(model: &str) -> Result<Option<usize>, crate::MojoError> {
-    match provider_scalar_policy(PROVIDER_SCALAR_POLICY_COPILOT_PROMPT_LIMIT, model)? {
-        -1 => Ok(None),
-        value if value > 0 => usize::try_from(value)
-            .map(Some)
-            .map_err(|_| crate::MojoError::InvalidOutput),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+const COPILOT_PROMPT_LIMITS: &[(usize, &[&str])] = &[
+    (
+        272_000,
+        &[
+            "auto",
+            "codex",
+            "gpt-5.6-sol",
+            "gpt-5.6-terra",
+            "gpt-5.3-codex",
+            "gpt-5.1-codex",
+            "gpt-5.1-codex-max",
+            "gpt-5.1-codex-mini",
+        ],
+    ),
+    (922_000, &["gpt-5.5", "gpt-5.4"]),
+    (
+        936_000,
+        &[
+            "claude-sonnet-4.6",
+            "claude-opus-4.8",
+            "claude-opus-4.7",
+            "claude-opus-4.6",
+            "gemini-3.1-pro-preview",
+            "gemini-3.5-flash",
+        ],
+    ),
+    (
+        128_000,
+        &["gpt-5-mini", "gpt-5.4-mini", "gpt-5.4-nano", "raptor-mini"],
+    ),
+];
+
+pub fn provider_copilot_prompt_token_limit(model: &str) -> Result<Option<usize>, MojoError> {
+    let model = model.trim();
+    Ok(COPILOT_PROMPT_LIMITS.iter().find_map(|&(limit, names)| {
+        names
+            .iter()
+            .any(|name| model.eq_ignore_ascii_case(name))
+            .then_some(limit)
+    }))
 }
