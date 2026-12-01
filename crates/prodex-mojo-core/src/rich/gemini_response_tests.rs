@@ -57,7 +57,7 @@ fn stream_completed_tool_call_item_emits_exact_mojo_bytes_for_each_branch() {
 }
 
 #[test]
-fn buffered_response_uses_mojo_part_presence_for_text_precedence() {
+fn buffered_response_uses_part_presence_for_text_precedence() {
     let call = r#"[{"type":"function_call","call_id":"call_1","name":"tool","arguments":"{}"}]"#;
     let mut suppressed =
         GeminiResponseKernelInput::new(GeminiResponseKernelOperation::BufferedResponse);
@@ -335,5 +335,42 @@ fn source_shapes_preserve_raw_arguments_optional_fields_and_empty_text() {
     assert_eq!(
         gemini_response_kernel(input).unwrap(),
         br#"{"id":"","output":[{ "id": 1 }],"model":"","metadata":{ "m": false }}"#,
+    );
+}
+
+#[test]
+fn buffered_response_preserves_suppression_and_validation_order() {
+    let mut input = GeminiResponseKernelInput::new(GeminiResponseKernelOperation::BufferedResponse);
+    input.delta = Some("hidden");
+    input.content = Some("[]");
+    input.output = Some("[]");
+    input.response = Some("01");
+    input.reason_present = true;
+    assert_eq!(
+        gemini_buffered_response_kernel(input).unwrap(),
+        br#"{"id":"","object":"response","model":"","output":[{"type":"message","role":"assistant","content":[]}],"status":"failed","error":{"code":"gemini_empty_response","message":"Gemini returned no visible response content."}}"#,
+    );
+
+    input.response = Some("0x");
+    input.output = Some("malformed");
+    assert_eq!(
+        gemini_buffered_response_kernel(input),
+        Err(GeminiBufferedResponseError::Kernel(MojoError::Structured(
+            MojoIssue {
+                domain: 7,
+                kind: 1,
+                field: 0,
+                object_index: -1,
+                byte_offset: 0,
+                byte_length: 1,
+                expected: 0,
+            }
+        ))),
+    );
+
+    input.response = Some("0");
+    assert_eq!(
+        gemini_buffered_response_kernel(input),
+        Err(GeminiBufferedResponseError::Kernel(MojoError::InvalidInput)),
     );
 }

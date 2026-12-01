@@ -6,6 +6,8 @@ use crate::json_scan::output::JsonOutput;
 
 #[path = "gemini_chat_assistant.rs"]
 mod chat_assistant;
+#[path = "gemini_response/containers.rs"]
+mod containers;
 #[path = "gemini_response/envelope.rs"]
 mod envelope;
 #[path = "gemini_response/events.rs"]
@@ -202,20 +204,12 @@ struct GeminiResponseKernelFfiInput {
 
 const _: () = assert!(std::mem::size_of::<GeminiResponseKernelFfiInput>() == 448);
 
-/// Input limit for the versioned buffered-response kernel.
+/// Input limit for the buffered-response writer.
 pub const GEMINI_BUFFERED_RESPONSE_MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 const GEMINI_RAW_RESPONSE_MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
-const GEMINI_BUFFERED_RESPONSE_ABI_VERSION: i64 = 2;
 
 unsafe extern "C" {
     fn prodex_mojo_gemini_response_kernel_v1(
-        abi_version: i64,
-        input: u64,
-        output: u64,
-        output_capacity: i64,
-        written: u64,
-    ) -> i64;
-    fn prodex_mojo_gemini_buffered_response_kernel_v2(
         abi_version: i64,
         input: u64,
         output: u64,
@@ -228,61 +222,6 @@ const GEMINI_KERNEL_MAX_BYTES: usize = 4 * 1024 * 1024;
 
 fn gemini_kernel_view(value: Option<&str>) -> RichStringView {
     value.map(view).unwrap_or_default()
-}
-
-fn gemini_kernel_operation(operation: GeminiResponseKernelOperation) -> i64 {
-    match operation {
-        GeminiResponseKernelOperation::ResponseCreated => 1,
-        GeminiResponseKernelOperation::ResponseCompleted => 2,
-        GeminiResponseKernelOperation::ResponseIncomplete => 3,
-        GeminiResponseKernelOperation::ResponseMetadata => 4,
-        GeminiResponseKernelOperation::OutputItemAdded => 5,
-        GeminiResponseKernelOperation::OutputItemDone => 6,
-        GeminiResponseKernelOperation::FunctionCallArgumentsDelta => 7,
-        GeminiResponseKernelOperation::OutputTextDelta => 8,
-        GeminiResponseKernelOperation::ReasoningSummaryPartAdded => 9,
-        GeminiResponseKernelOperation::ReasoningSummaryTextDelta => 10,
-        GeminiResponseKernelOperation::TextSource => 11,
-        GeminiResponseKernelOperation::ReasoningSource => 12,
-        GeminiResponseKernelOperation::FunctionCallSource => 13,
-        GeminiResponseKernelOperation::OutputTextContent => 14,
-        GeminiResponseKernelOperation::MessageItem => 15,
-        GeminiResponseKernelOperation::OutputMessageItem => 16,
-        GeminiResponseKernelOperation::ResponseValue => 17,
-        GeminiResponseKernelOperation::FunctionCallItem => 18,
-        GeminiResponseKernelOperation::RawFunctionCallItem => 19,
-        GeminiResponseKernelOperation::AddedFunctionCallItem => 20,
-        GeminiResponseKernelOperation::ChatFunctionCallItem => 21,
-        GeminiResponseKernelOperation::BufferedResponse => 26,
-        GeminiResponseKernelOperation::StreamAssistantMessage => 29,
-        GeminiResponseKernelOperation::StreamOutputItems => 30,
-        GeminiResponseKernelOperation::ToolSearchCallItem => 31,
-        GeminiResponseKernelOperation::CustomToolCallItem => 32,
-        GeminiResponseKernelOperation::FinishReasonFailure => 33,
-        GeminiResponseKernelOperation::FinishReasonIncomplete => 34,
-        GeminiResponseKernelOperation::PromptFeedbackFailure => 35,
-        GeminiResponseKernelOperation::StreamFunctionCallDelta => 36,
-        GeminiResponseKernelOperation::StreamToolCall => 37,
-        GeminiResponseKernelOperation::StreamOutputTextItemId => 38,
-        GeminiResponseKernelOperation::StreamMediaItemId => 39,
-        GeminiResponseKernelOperation::StreamCitationItemId => 40,
-        GeminiResponseKernelOperation::StreamFallbackResponseId => 41,
-        GeminiResponseKernelOperation::StreamFallbackToolCallId => 42,
-        GeminiResponseKernelOperation::StreamShouldEmitArgumentsDelta => 43,
-        GeminiResponseKernelOperation::StreamResponseId => 44,
-        GeminiResponseKernelOperation::StreamEventTransform => 46,
-        GeminiResponseKernelOperation::StreamCompletedToolCallItem => 47,
-        GeminiResponseKernelOperation::RawResponseUsage => 49,
-        GeminiResponseKernelOperation::RawResponseMetadata => 50,
-        GeminiResponseKernelOperation::StreamModel => 51,
-        GeminiResponseKernelOperation::StreamToolCallIds => 52,
-        GeminiResponseKernelOperation::StreamAddedToolCallItem => 53,
-        GeminiResponseKernelOperation::StreamChunkMetadata => 54,
-        GeminiResponseKernelOperation::RawFinishReason => 55,
-        GeminiResponseKernelOperation::FunctionCallArgumentsDeltaWithThoughtSignature => 48,
-        GeminiResponseKernelOperation::ConformancePreservesResponseIds => 56,
-        GeminiResponseKernelOperation::NormalizeResponseEnvelope => 57,
-    }
 }
 
 fn gemini_kernel_input_bytes(input: &GeminiResponseKernelInput<'_>) -> Result<usize, MojoError> {
@@ -319,34 +258,41 @@ pub enum GeminiBufferedResponseError {
     Kernel(MojoError),
 }
 
-/// Assembles a buffered Gemini response with the version 2 Mojo ABI.
+/// Assembles a bounded buffered Gemini response.
 pub fn gemini_buffered_response_kernel(
     input: GeminiResponseKernelInput<'_>,
 ) -> Result<Vec<u8>, GeminiBufferedResponseError> {
     if input.operation != GeminiResponseKernelOperation::BufferedResponse {
         return Err(GeminiBufferedResponseError::Kernel(MojoError::InvalidInput));
     }
-    ensure_rich_abi().map_err(GeminiBufferedResponseError::Kernel)?;
     let input_bytes =
         gemini_kernel_input_bytes(&input).map_err(GeminiBufferedResponseError::Kernel)?;
     if input_bytes > GEMINI_BUFFERED_RESPONSE_MAX_INPUT_BYTES {
         return Err(GeminiBufferedResponseError::InputTooLarge);
     }
-    let capacity = input_bytes
-        .checked_mul(6)
-        .and_then(|value| value.checked_add(512))
-        .ok_or(GeminiBufferedResponseError::Kernel(MojoError::InvalidInput))?;
-    gemini_kernel_run(
-        input,
-        capacity,
-        GEMINI_BUFFERED_RESPONSE_ABI_VERSION,
-        prodex_mojo_gemini_buffered_response_kernel_v2,
-    )
-    .map_err(GeminiBufferedResponseError::Kernel)
+    run_native_response(input, input_bytes * 6 + 512, containers::write_buffered)
+        .map_err(GeminiBufferedResponseError::Kernel)
 }
 
 type NativeResponseWriter =
     fn(&mut JsonOutput, GeminiResponseKernelInput<'_>) -> Result<(), MojoError>;
+
+fn run_native_response(
+    input: GeminiResponseKernelInput<'_>,
+    capacity: usize,
+    write: NativeResponseWriter,
+) -> Result<Vec<u8>, MojoError> {
+    let invalid_buffered_flags = input.operation == GeminiResponseKernelOperation::BufferedResponse
+        && input
+            .response
+            .is_some_and(|flags| flags.bytes().any(|flag| !matches!(flag, b'0' | b'1')));
+    if !matches!(input.total_token_count_present, 0 | 1) || invalid_buffered_flags {
+        return Err(super::issue(7, 1, 0, -1, 0, 1));
+    }
+    let mut output = JsonOutput::new(capacity);
+    let result = write(&mut output, input);
+    output.finish(result)
+}
 
 /// Runs one bounded Gemini response or stream JSON builder.
 pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
@@ -382,6 +328,9 @@ pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Ve
         OutputTextContent => Some(shapes::write_output_text),
         MessageItem | OutputMessageItem => Some(shapes::write_message_item),
         ResponseValue => Some(shapes::write_response_value),
+        BufferedResponse => Some(containers::write_buffered),
+        StreamAssistantMessage => Some(containers::write_stream_assistant),
+        StreamOutputItems => Some(containers::write_stream_output_items),
         _ => None,
     };
     if let Some(write) = native {
@@ -398,24 +347,14 @@ pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Ve
         } else {
             return Err(MojoError::InvalidInput);
         };
-        if !matches!(input.total_token_count_present, 0 | 1) {
-            return Err(super::issue(7, 1, 0, -1, 0, 1));
-        }
-        let mut output = JsonOutput::new(capacity);
-        let result = write(&mut output, input);
-        return output.finish(result);
+        return run_native_response(input, capacity, write);
     }
     ensure_rich_abi()?;
     let input_bytes = gemini_kernel_input_bytes(&input)?;
     if input_bytes > GEMINI_KERNEL_MAX_BYTES {
         return Err(MojoError::InvalidInput);
     }
-    gemini_kernel_run(
-        input,
-        input_bytes * 6 + 512,
-        RICH_ABI_VERSION,
-        prodex_mojo_gemini_response_kernel_v1,
-    )
+    gemini_kernel_run(input, input_bytes * 6 + 512)
 }
 
 /// Checks whether a normalized Gemini response keeps the response and tool-call IDs needed by
@@ -444,17 +383,13 @@ pub fn gemini_response_normalize_response_envelope(raw: &str) -> Result<Vec<u8>,
 #[path = "gemini_response_tests.rs"]
 mod tests;
 
-type GeminiKernelEntry = unsafe extern "C" fn(i64, u64, u64, i64, u64) -> i64;
-
 fn gemini_kernel_run(
     input: GeminiResponseKernelInput<'_>,
     capacity: usize,
-    abi_version: i64,
-    entry: GeminiKernelEntry,
 ) -> Result<Vec<u8>, MojoError> {
     let mut output = vec![0_u8; capacity];
     let ffi_input = GeminiResponseKernelFfiInput {
-        operation: gemini_kernel_operation(input.operation),
+        operation: input.operation as i64,
         sequence_number: input.sequence_number,
         created_at: input.created_at,
         summary_index: input.summary_index,
@@ -496,8 +431,8 @@ fn gemini_kernel_run(
     };
     let mut written = 0_i64;
     let status = unsafe {
-        entry(
-            abi_version,
+        prodex_mojo_gemini_response_kernel_v1(
+            RICH_ABI_VERSION,
             mojo_pointer_address(&ffi_input),
             mojo_mut_pointer_address(output.as_mut_ptr()),
             i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,

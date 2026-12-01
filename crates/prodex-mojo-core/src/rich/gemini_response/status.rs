@@ -11,20 +11,8 @@ pub(super) fn write_failure(
     input: GeminiResponseKernelInput<'_>,
 ) -> Result<(), MojoError> {
     let reason = input.reason.unwrap_or_default();
-    let code = match reason {
-        "MALFORMED_FUNCTION_CALL" => "gemini_malformed_function_call",
-        "UNEXPECTED_TOOL_CALL" => "gemini_unexpected_tool_call",
-        "OTHER" => "gemini_finish_other",
-        "NO_IMAGE" => "gemini_no_image",
-        "SAFETY"
-        | "RECITATION"
-        | "LANGUAGE"
-        | "BLOCKLIST"
-        | "PROHIBITED_CONTENT"
-        | "SPII"
-        | "IMAGE_SAFETY"
-        | "IMAGE_PROHIBITED_CONTENT" => "invalid_prompt",
-        _ => return output.append(b"null"),
+    let Some(code) = finish_failure_code(reason) else {
+        return output.append(b"null");
     };
     write_pair(
         output,
@@ -32,6 +20,24 @@ pub(super) fn write_failure(
         "Gemini ended the stream with finishReason=",
         reason,
     )
+}
+
+pub(super) fn finish_failure_code(reason: &str) -> Option<&'static str> {
+    match reason {
+        "MALFORMED_FUNCTION_CALL" => Some("gemini_malformed_function_call"),
+        "UNEXPECTED_TOOL_CALL" => Some("gemini_unexpected_tool_call"),
+        "OTHER" => Some("gemini_finish_other"),
+        "NO_IMAGE" => Some("gemini_no_image"),
+        "SAFETY"
+        | "RECITATION"
+        | "LANGUAGE"
+        | "BLOCKLIST"
+        | "PROHIBITED_CONTENT"
+        | "SPII"
+        | "IMAGE_SAFETY"
+        | "IMAGE_PROHIBITED_CONTENT" => Some("invalid_prompt"),
+        _ => None,
+    }
 }
 
 pub(super) fn write_incomplete(

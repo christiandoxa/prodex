@@ -33,8 +33,6 @@ from rich_types import ProdexRichStringView, rich_view_ptr
 comptime PRODEX_RICH_ABI_VERSION: Int64 = 6
 
 comptime GEMINI_KERNEL_MAX_BYTES: Int64 = 4_194_304
-comptime GEMINI_BUFFERED_RESPONSE_ABI_VERSION: Int64 = 2
-comptime GEMINI_BUFFERED_RESPONSE_MAX_BYTES: Int64 = 16_777_216
 comptime GEMINI_KERNEL_STATUS_OK: Int64 = 0
 comptime GEMINI_KERNEL_STATUS_INVALID: Int64 = 1
 comptime GEMINI_KERNEL_STATUS_UTF8: Int64 = 2
@@ -45,9 +43,6 @@ comptime GEMINI_FUNCTION_CALL_ITEM: Int64 = 18
 comptime GEMINI_RAW_FUNCTION_CALL_ITEM: Int64 = 19
 comptime GEMINI_ADDED_FUNCTION_CALL_ITEM: Int64 = 20
 comptime GEMINI_CHAT_FUNCTION_CALL_ITEM: Int64 = 21
-comptime GEMINI_BUFFERED_RESPONSE: Int64 = 26
-comptime GEMINI_STREAM_ASSISTANT_MESSAGE: Int64 = 29
-comptime GEMINI_STREAM_OUTPUT_ITEMS: Int64 = 30
 comptime GEMINI_TOOL_SEARCH_CALL_ITEM: Int64 = 31
 comptime GEMINI_CUSTOM_TOOL_CALL_ITEM: Int64 = 32
 comptime GEMINI_STREAM_FUNCTION_CALL_DELTA: Int64 = 36
@@ -248,18 +243,6 @@ def gemini_put_view_range(
     return True
 
 
-def gemini_put_array_items(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    view: ProdexRichStringView,
-) -> Bool:
-    if view.len < 2:
-        return False
-    var ptr = rich_view_ptr(view)
-    if ptr[unsafe_offset=0] != 91 or ptr[unsafe_offset=Int64(view.len) - 1] != 93:
-        return False
-    return gemini_put_view_range(writer, view, 1, Int64(view.len) - 1)
-
-
 def gemini_put_u64(
     writer: Pointer[mut=True, GeminiResponseWriter, _], value: UInt64
 ) -> Bool:
@@ -324,21 +307,7 @@ def gemini_views_valid(
         and rich_view_valid(input.namespace, maximum_bytes)
         and rich_view_valid(input.arguments, maximum_bytes)
         and rich_view_valid(input.citations, maximum_bytes)
-        and (input.operation != GEMINI_BUFFERED_RESPONSE or gemini_buffered_response_flags_valid(input.response))
     )
-
-
-def gemini_buffered_response_flags_valid(flags: ProdexRichStringView) -> Bool:
-    if flags.len == 0:
-        return True
-    if flags.ptr == 0:
-        return False
-    var ptr = rich_view_ptr(flags)
-    for index in range(Int64(flags.len)):
-        var value = ptr[unsafe_offset=index]
-        if value != 48 and value != 49:
-            return False
-    return True
 
 
 def gemini_tool_name_split(view: ProdexRichStringView) -> Array[Int64, 2]:
@@ -398,37 +367,6 @@ def gemini_view_starts_with(view: ProdexRichStringView, prefix: StringSlice) -> 
         if actual[unsafe_offset=index] != expected[unsafe_offset=index]:
             return False
     return True
-
-
-def gemini_finish_reason_failure_code(reason: ProdexRichStringView) -> Int64:
-    var code: Int64 = 0
-    if gemini_view_equals(reason, StringSlice("MALFORMED_FUNCTION_CALL")):
-        code = 1
-    elif gemini_view_equals(reason, StringSlice("UNEXPECTED_TOOL_CALL")):
-        code = 2
-    elif gemini_view_equals(reason, StringSlice("OTHER")):
-        code = 3
-    elif gemini_view_equals(reason, StringSlice("NO_IMAGE")):
-        code = 4
-    elif gemini_view_equals(reason, StringSlice("SAFETY")) or gemini_view_equals(reason, StringSlice("RECITATION")) or gemini_view_equals(reason, StringSlice("LANGUAGE")) or gemini_view_equals(reason, StringSlice("BLOCKLIST")) or gemini_view_equals(reason, StringSlice("PROHIBITED_CONTENT")) or gemini_view_equals(reason, StringSlice("SPII")) or gemini_view_equals(reason, StringSlice("IMAGE_SAFETY")) or gemini_view_equals(reason, StringSlice("IMAGE_PROHIBITED_CONTENT")):
-        code = 5
-    return code
-
-
-def gemini_put_finish_reason_code(
-    writer: Pointer[mut=True, GeminiResponseWriter, _], code: Int64
-) -> Bool:
-    if code == 1:
-        return gemini_put_literal(writer, StringSlice("gemini_malformed_function_call"))
-    if code == 2:
-        return gemini_put_literal(writer, StringSlice("gemini_unexpected_tool_call"))
-    if code == 3:
-        return gemini_put_literal(writer, StringSlice("gemini_finish_other"))
-    if code == 4:
-        return gemini_put_literal(writer, StringSlice("gemini_no_image"))
-    if code == 5:
-        return gemini_put_literal(writer, StringSlice("invalid_prompt"))
-    return False
 
 
 def gemini_put_tool_name(
@@ -524,170 +462,6 @@ def gemini_put_stream_completed_tool_call_item(
         custom_tool_input.arguments = input.response.copy()
         return gemini_put_custom_tool_item(writer, custom_tool_input)
     return gemini_put_tool_item(writer, input)
-
-
-def gemini_put_buffered_message(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-    suppress_visible_text: Bool,
-) -> Bool:
-    if not gemini_put_literal(writer, StringSlice('{"type":"message","role":"assistant","content":[')):
-        return False
-    var first = True
-    if input.delta.len > 0 and not suppress_visible_text:
-        if not gemini_put_literal(writer, StringSlice('{"type":"output_text","text":')) or not gemini_put_json_string(writer, input.delta) or not gemini_put_byte(writer, 125):
-            return False
-        first = False
-    if input.content.len > 0:
-        if not first and not gemini_put_byte(writer, 44):
-            return False
-        if not gemini_put_array_items(writer, input.content):
-            return False
-    return gemini_put_literal(writer, StringSlice("]}"))
-
-
-def gemini_response_has_visible_output(
-    input: ProdexGeminiResponseKernelInput, suppress_visible_text: Bool
-) -> Bool:
-    return (
-        (input.delta.len > 0 and not suppress_visible_text)
-        or input.content.len > 2
-        or input.output.len > 2
-        or input.citations.len > 0
-    )
-
-
-def gemini_buffered_response_suppresses_visible_text(
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    if input.reason_present != 1:
-        return False
-    var flags = rich_view_ptr(input.response)
-    for index in range(Int64(input.response.len)):
-        if flags[unsafe_offset=index] == 49:
-            return True
-    return False
-
-
-def gemini_put_buffered_failure(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    code: StringSlice,
-    prefix: StringSlice,
-    reason: ProdexRichStringView,
-) -> Bool:
-    return (
-        gemini_put_literal(writer, StringSlice(',"status":"failed","error":{"code":"'))
-        and gemini_put_literal(writer, code)
-        and gemini_put_literal(writer, StringSlice('","message":"'))
-        and gemini_put_literal(writer, prefix)
-        and gemini_put_json_escaped(writer, reason)
-        and gemini_put_literal(writer, StringSlice('"}'))
-    )
-
-
-def gemini_put_buffered_finish_reason_failure(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    reason: ProdexRichStringView,
-    code: Int64,
-) -> Bool:
-    return (
-        gemini_put_literal(writer, StringSlice(',"status":"failed","error":{"code":"'))
-        and gemini_put_finish_reason_code(writer, code)
-        and gemini_put_literal(writer, StringSlice('","message":"Gemini ended the stream with finishReason='))
-        and gemini_put_json_escaped(writer, reason)
-        and gemini_put_literal(writer, StringSlice('"}'))
-    )
-
-
-def gemini_put_buffered_status(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-    has_visible_output: Bool,
-) -> Bool:
-    var block_reason_bounds = rich_trim_bounds(input.message)
-    if block_reason_bounds[1] > block_reason_bounds[0]:
-        return gemini_put_buffered_failure(
-            writer,
-            StringSlice("gemini_prompt_blocked"),
-            StringSlice("Gemini blocked the prompt: "),
-            input.message,
-        )
-
-    if gemini_view_equals(input.reason, StringSlice("MAX_TOKENS")):
-        return gemini_put_literal(
-            writer,
-            StringSlice(',"status":"incomplete","incomplete_details":{"reason":"max_output_tokens","message":"Gemini stopped because it reached the maximum output token limit."}'),
-        )
-
-    var finish_reason_bounds = rich_trim_bounds(input.reason)
-    if finish_reason_bounds[1] > finish_reason_bounds[0]:
-        var code = gemini_finish_reason_failure_code(input.reason)
-        if code > 0:
-            return gemini_put_buffered_finish_reason_failure(writer, input.reason, code)
-
-    if has_visible_output:
-        return True
-    if not gemini_put_literal(
-        writer,
-        StringSlice(',"status":"failed","error":{"code":"gemini_empty_response","message":"Gemini returned no visible response content.'),
-    ):
-        return False
-    if finish_reason_bounds[1] > finish_reason_bounds[0]:
-        if not gemini_put_literal(writer, StringSlice(" finishReason=")):
-            return False
-        if not gemini_put_json_escaped(writer, input.reason):
-            return False
-    return gemini_put_literal(writer, StringSlice('"}'))
-
-
-def gemini_put_buffered_response(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    var suppress_visible_text = gemini_buffered_response_suppresses_visible_text(input)
-    if not gemini_put_literal(writer, StringSlice('{"id":')) or not gemini_put_json_string(writer, input.response_id):
-        return False
-    if not gemini_put_literal(writer, StringSlice(',"object":"response","model":')) or not gemini_put_json_string(writer, input.model):
-        return False
-    if not gemini_put_literal(writer, StringSlice(',"output":[')):
-        return False
-    var has_message = (input.delta.len > 0 and not suppress_visible_text) or input.content.len > 0
-    var output_has_items = input.output.len > 2
-    if has_message:
-        if not gemini_put_buffered_message(writer, input, suppress_visible_text):
-            return False
-        if output_has_items and not gemini_put_byte(writer, 44):
-            return False
-    if not gemini_put_array_items(writer, input.output):
-        return False
-    if input.citations.len > 0:
-        if (has_message or output_has_items) and not gemini_put_byte(writer, 44):
-            return False
-        if not gemini_put_literal(writer, StringSlice('{"type":"message","role":"assistant","content":[{"type":"output_text","text":')):
-            return False
-        if not gemini_put_json_string(writer, input.citations) or not gemini_put_literal(writer, StringSlice("}]}")):
-            return False
-    if not gemini_put_byte(writer, 93):
-        return False
-    if input.created_at_present == 1:
-        if not gemini_put_literal(writer, StringSlice(',"created_at":')) or not gemini_put_u64(writer, input.created_at):
-            return False
-    if input.usage.len > 0:
-        if not gemini_put_literal(writer, StringSlice(',"usage":')) or not gemini_put_view(writer, input.usage):
-            return False
-    elif input.include_empty_usage == 1 and not gemini_put_literal(writer, StringSlice(',"usage":{}')):
-        return False
-    if input.metadata.len > 0:
-        if not gemini_put_literal(writer, StringSlice(',"metadata":')) or not gemini_put_view(writer, input.metadata):
-            return False
-    elif input.include_empty_metadata == 1 and not gemini_put_literal(writer, StringSlice(',"metadata":{}')):
-        return False
-    if not gemini_put_buffered_status(
-        writer, input, gemini_response_has_visible_output(input, suppress_visible_text)
-    ):
-        return False
-    return gemini_put_byte(writer, 125)
-
 
 
 def gemini_grounding_first_candidate(tree: ParsedJson) -> Int64:
@@ -1139,92 +913,6 @@ def gemini_put_grounding_web_search_call(
     return True
 
 
-def gemini_put_stream_assistant_message(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    if not gemini_put_literal(writer, StringSlice('{"role":"assistant","content":')):
-        return False
-    if input.delta.len > 0:
-        if not gemini_put_json_string(writer, input.delta):
-            return False
-    elif input.arguments.len > 0:
-        if not gemini_put_literal(writer, StringSlice('""')):
-            return False
-    elif not gemini_put_literal(writer, StringSlice("null")):
-        return False
-    if input.reason.len > 0:
-        if not gemini_put_literal(writer, StringSlice(',"reasoning_content":')) or not gemini_put_json_string(writer, input.reason):
-            return False
-    if input.content.len > 0:
-        if not gemini_put_literal(writer, StringSlice(',"gemini_media_content":')) or not gemini_put_view(writer, input.content):
-            return False
-    if input.item.len > 0:
-        if not gemini_put_literal(writer, StringSlice(',"gemini_native_parts":')) or not gemini_put_view(writer, input.item):
-            return False
-    if input.output.len > 0:
-        if not gemini_put_literal(writer, StringSlice(',"gemini_image_generation":')) or not gemini_put_view(writer, input.output):
-            return False
-    if input.metadata.len > 0:
-        if not gemini_put_literal(writer, StringSlice(',"gemini_metadata":')) or not gemini_put_view(writer, input.metadata):
-            return False
-    if input.arguments.len > 0:
-        if not gemini_put_literal(writer, StringSlice(',"tool_calls":')) or not gemini_put_view(writer, input.arguments):
-            return False
-    return gemini_put_byte(writer, 125)
-
-
-def gemini_put_stream_output_items(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    if not gemini_put_byte(writer, 91):
-        return False
-    var first = True
-    if input.response.len > 0:
-        if not gemini_put_view(writer, input.response):
-            return False
-        first = False
-    if input.output.len > 2:
-        if not first and not gemini_put_byte(writer, 44):
-            return False
-        if not gemini_put_array_items(writer, input.output):
-            return False
-        first = False
-    if input.delta.len > 0 or input.content.len > 0:
-        if not first and not gemini_put_byte(writer, 44):
-            return False
-        if not gemini_put_literal(writer, StringSlice('{"type":"message","role":"assistant","content":[')):
-            return False
-        var content_first = True
-        if input.delta.len > 0:
-            if not gemini_put_literal(writer, StringSlice('{"type":"output_text","text":')) or not gemini_put_json_string(writer, input.delta) or not gemini_put_byte(writer, 125):
-                return False
-            content_first = False
-        if input.content.len > 0:
-            if not content_first and not gemini_put_byte(writer, 44):
-                return False
-            if not gemini_put_array_items(writer, input.content):
-                return False
-        if not gemini_put_literal(writer, StringSlice("]}")):
-            return False
-        first = False
-    if input.reason_present == 1:
-        if not first and not gemini_put_byte(writer, 44):
-            return False
-        if not gemini_put_literal(writer, StringSlice('{"type":"message","role":"assistant","content":[{"type":"output_text","text":')):
-            return False
-        if not gemini_put_json_string(writer, input.reason) or not gemini_put_literal(writer, StringSlice("}]}")):
-            return False
-        first = False
-    if input.arguments.len > 2:
-        if not first and not gemini_put_byte(writer, 44):
-            return False
-        if not gemini_put_array_items(writer, input.arguments):
-            return False
-    return gemini_put_byte(writer, 93)
-
-
 def gemini_put_stream_identifier(
     writer: Pointer[mut=True, GeminiResponseWriter, _],
     prefix: StringSlice,
@@ -1641,12 +1329,6 @@ def gemini_write_operation(
     input: ProdexGeminiResponseKernelInput,
 ) -> Bool:
     var operation = input.operation
-    if operation == GEMINI_BUFFERED_RESPONSE:
-        return gemini_put_buffered_response(writer, input)
-    if operation == GEMINI_STREAM_ASSISTANT_MESSAGE:
-        return gemini_put_stream_assistant_message(writer, input)
-    if operation == GEMINI_STREAM_OUTPUT_ITEMS:
-        return gemini_put_stream_output_items(writer, input)
     if operation == GEMINI_FUNCTION_CALL_ITEM:
         return gemini_put_tool_item(writer, input)
     if operation == GEMINI_RAW_FUNCTION_CALL_ITEM:
@@ -1792,42 +1474,6 @@ def gemini_response_kernel_v1(
     var writer = GeminiResponseWriter(output, output_capacity, 0)
     var writer_ptr = Pointer(to=writer)
     if not gemini_write_operation(writer_ptr, input[].copy()):
-        if writer.written >= output_capacity:
-            written[] = writer.written
-            return GEMINI_KERNEL_STATUS_CAPACITY
-        return GEMINI_KERNEL_STATUS_INVALID
-    written[] = writer.written
-    return GEMINI_KERNEL_STATUS_OK
-
-
-def gemini_buffered_response_kernel_v2(
-    abi_version: Int64,
-    input_address: UInt,
-    output_address: UInt,
-    output_capacity: Int64,
-    written_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != GEMINI_BUFFERED_RESPONSE_ABI_VERSION:
-        return GEMINI_KERNEL_STATUS_ABI
-    if input_address == 0 or output_address == 0 or written_address == 0 or output_capacity <= 0:
-        return GEMINI_KERNEL_STATUS_INVALID
-    var input = Pointer[
-        mut=False, ProdexGeminiResponseKernelInput, ImmUntrackedOrigin
-    ](unsafe_from_address=Int(input_address))
-    var written = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(written_address)
-    )
-    written[] = 0
-    if input[].operation != GEMINI_BUFFERED_RESPONSE:
-        return GEMINI_KERNEL_STATUS_INVALID
-    if not gemini_views_valid(input[].copy(), GEMINI_BUFFERED_RESPONSE_MAX_BYTES):
-        return GEMINI_KERNEL_STATUS_UTF8
-    var output = Pointer[mut=True, UInt8, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var writer = GeminiResponseWriter(output, output_capacity, 0)
-    var writer_ptr = Pointer(to=writer)
-    if not gemini_put_buffered_response(writer_ptr, input[].copy()):
         if writer.written >= output_capacity:
             written[] = writer.written
             return GEMINI_KERNEL_STATUS_CAPACITY
