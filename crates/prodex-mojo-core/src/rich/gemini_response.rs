@@ -6,6 +6,8 @@ use crate::json_scan::output::JsonOutput;
 
 #[path = "gemini_chat_assistant.rs"]
 mod chat_assistant;
+#[path = "gemini_response/payload.rs"]
+mod payload;
 #[path = "gemini_response/status.rs"]
 mod status;
 pub use chat_assistant::{
@@ -350,25 +352,31 @@ type NativeResponseWriter =
 
 /// Runs one bounded Gemini response or stream JSON builder.
 pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
-    use GeminiResponseKernelOperation::{
-        FinishReasonFailure, FinishReasonIncomplete, PromptFeedbackFailure, RawFinishReason,
-    };
+    use GeminiResponseKernelOperation::*;
 
     let native: Option<NativeResponseWriter> = match input.operation {
         FinishReasonFailure => Some(status::write_failure),
         FinishReasonIncomplete => Some(status::write_incomplete),
         PromptFeedbackFailure => Some(status::write_prompt_feedback),
         RawFinishReason => Some(status::write_raw_finish_reason),
+        RawResponseUsage => Some(payload::write_raw_usage),
+        RawResponseMetadata => Some(payload::write_raw_metadata),
+        StreamResponseId => Some(payload::write_stream_response_id),
+        StreamModel => Some(payload::write_stream_model),
+        StreamToolCallIds => Some(payload::write_tool_call_ids),
+        StreamChunkMetadata => Some(payload::write_chunk_metadata),
         _ => None,
     };
     if let Some(write) = native {
         let input_bytes = gemini_kernel_input_bytes(&input)?;
         let capacity = if input_bytes <= GEMINI_KERNEL_MAX_BYTES {
             input_bytes * 6 + 512
-        } else if input.operation == RawFinishReason
-            && input_bytes <= GEMINI_RAW_RESPONSE_MAX_INPUT_BYTES
-        {
-            4 * 1024
+        } else if input_bytes <= GEMINI_RAW_RESPONSE_MAX_INPUT_BYTES {
+            match input.operation {
+                RawFinishReason | RawResponseUsage => 4 * 1024,
+                RawResponseMetadata => input_bytes + 512,
+                _ => return Err(MojoError::InvalidInput),
+            }
         } else {
             return Err(MojoError::InvalidInput);
         };
@@ -390,28 +398,13 @@ pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Ve
         );
     }
     if input_bytes > GEMINI_RAW_RESPONSE_MAX_INPUT_BYTES
-        || !matches!(
-            input.operation,
-            GeminiResponseKernelOperation::RawResponseUsage
-                | GeminiResponseKernelOperation::RawResponseMetadata
-                | GeminiResponseKernelOperation::NormalizeResponseEnvelope
-        )
+        || input.operation != NormalizeResponseEnvelope
     {
         return Err(MojoError::InvalidInput);
     }
-    let capacity = match input.operation {
-        GeminiResponseKernelOperation::RawResponseUsage => 4 * 1024,
-        GeminiResponseKernelOperation::NormalizeResponseEnvelope => {
-            input_bytes.checked_add(64).ok_or(MojoError::InvalidInput)?
-        }
-        GeminiResponseKernelOperation::RawResponseMetadata => input_bytes
-            .checked_add(512)
-            .ok_or(MojoError::InvalidInput)?,
-        _ => unreachable!("validated raw-response operation"),
-    };
     gemini_kernel_run(
         input,
-        capacity,
+        input_bytes + 64,
         GEMINI_BUFFERED_RESPONSE_ABI_VERSION,
         prodex_mojo_gemini_buffered_response_kernel_v2,
     )

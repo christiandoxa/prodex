@@ -1,11 +1,10 @@
 use crate::MojoError;
 use crate::json_scan::{
     output::JsonOutput,
-    raw::{array_entries, last_member, nonblank_string},
-    root_value_span,
+    raw::{last_member, nonblank_string},
 };
 
-use super::GeminiResponseKernelInput;
+use super::{GeminiResponseKernelInput, payload};
 
 pub(super) fn write_failure(
     output: &mut JsonOutput,
@@ -82,8 +81,8 @@ pub(super) fn write_raw_finish_reason(
 }
 
 fn first_finish_reason(response: &str) -> Option<&str> {
-    let root = response.get(root_value_span(response.as_bytes())?)?;
+    let root = payload::root_object(response)?;
     let candidates = last_member(root, "candidates")?;
-    let first = array_entries(candidates, 0).ok()?.next()?.ok()?;
+    let first = payload::first_candidate(candidates)?;
     last_member(first, "finishReason").filter(|reason| nonblank_string(reason))
 }

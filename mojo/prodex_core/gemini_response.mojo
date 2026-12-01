@@ -80,24 +80,17 @@ comptime GEMINI_STREAM_CITATION_ITEM_ID: Int64 = 40
 comptime GEMINI_STREAM_FALLBACK_RESPONSE_ID: Int64 = 41
 comptime GEMINI_STREAM_FALLBACK_TOOL_CALL_ID: Int64 = 42
 comptime GEMINI_STREAM_SHOULD_EMIT_ARGUMENTS_DELTA: Int64 = 43
-comptime GEMINI_STREAM_RESPONSE_ID: Int64 = 44
 comptime GEMINI_RAW_TEXT_RESPONSE: Int64 = 45
 comptime GEMINI_STREAM_EVENT_TRANSFORM: Int64 = 46
 comptime GEMINI_STREAM_COMPLETED_TOOL_CALL_ITEM: Int64 = 47
 comptime GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE: Int64 = 48
 
 
-comptime GEMINI_RAW_RESPONSE_USAGE: Int64 = 49
 
-comptime GEMINI_RAW_RESPONSE_METADATA: Int64 = 50
 
-comptime GEMINI_STREAM_MODEL: Int64 = 51
 
-comptime GEMINI_STREAM_TOOL_CALL_IDS: Int64 = 52
 
 comptime GEMINI_STREAM_ADDED_TOOL_CALL_ITEM: Int64 = 53
-comptime GEMINI_STREAM_CHUNK_METADATA: Int64 = 54
-comptime GEMINI_RAW_FINISH_REASON: Int64 = 55
 comptime GEMINI_CONFORMANCE_PRESERVES_RESPONSE_IDS: Int64 = 56
 comptime GEMINI_NORMALIZE_RESPONSE_ENVELOPE: Int64 = 57
 
@@ -2397,77 +2390,12 @@ def gemini_write_operation(
         if gemini_view_equals(input.name, StringSlice("tool_search")) or gemini_view_equals(input.name, StringSlice("apply_patch")):
             return gemini_put_literal(writer, StringSlice("false"))
         return gemini_put_literal(writer, StringSlice("true"))
-    if operation == GEMINI_RAW_RESPONSE_USAGE:
-        var source = input.response.copy()
-        var start = deepseek_json_skip_ws(source, 0, Int64(source.len))
-        var bounds = Array[Int64, 2](fill=-1)
-        bounds[0] = start
-        bounds[1] = Int64(source.len)
-        return gemini_raw_put_usage(writer, source, bounds)
-    if operation == GEMINI_RAW_RESPONSE_METADATA:
-        return gemini_put_response_metadata_fields(writer, input.response)
-    if operation == GEMINI_RAW_FINISH_REASON:
-        var source = input.response.copy()
-        var root = gemini_raw_root(source)
-        var candidate = gemini_raw_first_array_item(source, gemini_raw_member(source, root, StringSlice("candidates")))
-        var reason = gemini_raw_member(source, candidate, StringSlice("finishReason"))
-        if kiro_raw_string_nonblank(source, reason):
-            return gemini_put_view_range(writer, source, reason[0], reason[1])
-        return gemini_put_literal(writer, StringSlice("null"))
     if operation == GEMINI_CONFORMANCE_PRESERVES_RESPONSE_IDS:
         if gemini_conformance_preserves_response_ids(input.response):
             return gemini_put_literal(writer, StringSlice("true"))
         return gemini_put_literal(writer, StringSlice("false"))
     if operation == GEMINI_NORMALIZE_RESPONSE_ENVELOPE:
         return gemini_put_normalized_response_envelope(writer, input.response)
-    if operation == GEMINI_STREAM_CHUNK_METADATA:
-        var field_input = input.copy()
-        if not gemini_put_literal(writer, StringSlice('{"response_id":')):
-            return False
-        field_input.operation = GEMINI_STREAM_RESPONSE_ID
-        if not gemini_write_operation(writer, field_input) or not gemini_put_literal(writer, StringSlice(',"model":')):
-            return False
-        field_input.operation = GEMINI_STREAM_MODEL
-        if not gemini_write_operation(writer, field_input) or not gemini_put_literal(writer, StringSlice(',"usage":')):
-            return False
-        var source = input.response.copy()
-        var root = gemini_raw_root(source)
-        var usage = gemini_raw_member(source, root, StringSlice("usageMetadata"))
-        if gemini_raw_bounds_present(usage):
-            if not gemini_raw_put_usage(writer, source, usage):
-                return False
-        elif not gemini_put_literal(writer, StringSlice("null")):
-            return False
-        if not gemini_put_literal(writer, StringSlice(',"response_metadata":')) or not gemini_put_response_metadata_fields(writer, source):
-            return False
-        field_input.operation = GEMINI_RAW_FINISH_REASON
-        return (
-            gemini_put_literal(writer, StringSlice(',"finish_reason":'))
-            and gemini_write_operation(writer, field_input)
-            and gemini_put_byte(writer, 125)
-        )
-    if operation == GEMINI_STREAM_MODEL:
-        var source = input.response.copy()
-        var root = gemini_raw_root(source)
-        var model = gemini_raw_member(source, root, StringSlice("modelVersion"))
-        if not gemini_raw_bounds_present(model):
-            model = gemini_raw_member(source, root, StringSlice("model"))
-        if gemini_raw_string_present(source, model):
-            return gemini_put_view_range(writer, source, model[0], model[1])
-        return gemini_put_literal(writer, StringSlice("null"))
-    if operation == GEMINI_STREAM_TOOL_CALL_IDS:
-        return gemini_put_stream_call_ids(writer, input.response)
-    if operation == GEMINI_STREAM_RESPONSE_ID:
-        if input.response.len == 0 or not gemini_view_starts_with(input.response_id, StringSlice("resp_gemini_")):
-            return gemini_put_literal(writer, StringSlice("null"))
-        var source = input.response.copy()
-        var root = gemini_raw_root(source)
-        var candidate = gemini_raw_member(source, root, StringSlice("responseId"))
-        if not gemini_raw_bounds_present(candidate):
-            candidate = gemini_raw_member(source, root, StringSlice("id"))
-        if gemini_raw_string_present(source, candidate):
-            return gemini_put_view_range(writer, source, candidate[0], candidate[1])
-        return gemini_put_literal(writer, StringSlice("null"))
     if operation == GEMINI_RAW_TEXT_RESPONSE:
         return gemini_put_raw_text_response(writer, input)
     if operation == GEMINI_STREAM_EVENT_TRANSFORM:
@@ -2603,8 +2531,6 @@ def gemini_buffered_response_kernel_v2(
     var operation = input[].operation
     if (
         operation != GEMINI_BUFFERED_RESPONSE
-        and operation != GEMINI_RAW_RESPONSE_USAGE
-        and operation != GEMINI_RAW_RESPONSE_METADATA
         and operation != GEMINI_NORMALIZE_RESPONSE_ENVELOPE
     ):
         return GEMINI_KERNEL_STATUS_INVALID
@@ -2632,61 +2558,3 @@ def gemini_buffered_response_kernel_v2(
         return GEMINI_KERNEL_STATUS_INVALID
     written[] = writer.written
     return GEMINI_KERNEL_STATUS_OK
-
-
-# Serde supplies canonical JSON; Mojo owns field selection and null filtering.
-def gemini_put_response_metadata_fields(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    source: ProdexRichStringView,
-) -> Bool:
-    var root = gemini_raw_root(source)
-    var candidate = gemini_raw_first_array_item(source, gemini_raw_member(source, root, StringSlice("candidates")))
-    var first = True
-    for key in [StringSlice("promptFeedback"), StringSlice("usageMetadata"),
-        StringSlice("finishReason"), StringSlice("finishMessage"), StringSlice("safetyRatings"),
-        StringSlice("citationMetadata"), StringSlice("groundingMetadata"), StringSlice("urlContextMetadata"),
-        StringSlice("avgLogprobs"), StringSlice("logprobsResult")]:
-        var owner = candidate.copy()
-        if key == StringSlice("promptFeedback") or key == StringSlice("usageMetadata"):
-            owner = root.copy()
-        var field = gemini_raw_member(source, owner, key)
-        if not gemini_raw_bounds_present(field) or deepseek_json_byte(source, field[0]) == 110:
-            continue
-        if first:
-            if not gemini_put_literal(writer, StringSlice('{"gemini":{')):
-                return False
-            first = False
-        elif not gemini_put_byte(writer, 44):
-            return False
-        if not gemini_put_byte(writer, 34) or not gemini_put_literal(writer, key) or not gemini_put_literal(writer, StringSlice('":')) or not gemini_put_view_range(writer, source, field[0], field[1]):
-            return False
-    if first:
-        return gemini_put_literal(writer, StringSlice("null"))
-    return gemini_put_literal(writer, StringSlice("}}"))
-
-
-def gemini_put_stream_call_ids(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    source: ProdexRichStringView,
-) -> Bool:
-    if not gemini_put_byte(writer, 91):
-        return False
-    var cursor = deepseek_json_skip_ws(source, 1, Int64(source.len) - 1)
-    var first = True
-    while cursor < Int64(source.len) - 1:
-        var end = deepseek_json_value_end(source, cursor, Int64(source.len) - 1, 0)
-        if end < 0:
-            return False
-        var bounds = Array[Int64, 2](fill=-1)
-        bounds[0] = cursor
-        bounds[1] = end
-        if kiro_raw_string_nonblank(source, bounds):
-            if not first and not gemini_put_byte(writer, 44):
-                return False
-            if not gemini_put_view_range(writer, source, cursor, end):
-                return False
-            first = False
-        cursor = deepseek_json_skip_ws(source, end, Int64(source.len) - 1)
-        if cursor < Int64(source.len) - 1 and deepseek_json_byte(source, cursor) == 44:
-            cursor = deepseek_json_skip_ws(source, cursor + 1, Int64(source.len) - 1)
-    return gemini_put_byte(writer, 93)

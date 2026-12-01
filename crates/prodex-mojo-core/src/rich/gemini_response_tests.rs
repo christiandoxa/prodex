@@ -155,3 +155,43 @@ fn large_raw_finish_reason_keeps_its_fixed_output_limit() {
     input.response = Some(&over);
     assert_eq!(gemini_response_kernel(input), Err(MojoError::Capacity));
 }
+
+#[test]
+fn chunk_metadata_preserves_optional_aliases_and_raw_field_order() {
+    let mut input =
+        GeminiResponseKernelInput::new(GeminiResponseKernelOperation::StreamChunkMetadata);
+    input.response_id = Some("resp_gemini_local");
+    input.response = Some(
+        r#" {"responseId":null,"id":"later","modelVersion":"","model":"later","usageMetadata":false,"promptFeedback":null,"candidates":[{"finishReason":"\u3000","finishMessage":"detail","safetyRatings":[]},{"finishReason":"STOP"}]} "#,
+    );
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#"{"response_id":null,"model":"","usage":{"input_tokens":0,"input_tokens_details":{"cached_tokens":0,"tool_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":0},"response_metadata":{"gemini":{"usageMetadata":false,"finishReason":"\u3000","finishMessage":"detail","safetyRatings":[]}},"finish_reason":null}"#,
+    );
+}
+
+#[test]
+fn raw_usage_keeps_last_counter_and_saturates_legacy_unsigned_tokens() {
+    let mut input = GeminiResponseKernelInput::new(GeminiResponseKernelOperation::RawResponseUsage);
+    input.response = Some(
+        r#" {"promptTokenCount":1,"promptTokenCount":18446744073709551615,"candidatesTokenCount":02,"totalTokenCount":18446744073709551616,"toolUsePromptTokenCount":7,}"#,
+    );
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#"{"input_tokens":18446744073709551615,"input_tokens_details":{"cached_tokens":0,"tool_tokens":7},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":18446744073709551615}"#,
+    );
+}
+
+#[test]
+fn stream_tool_ids_keep_order_and_legacy_framing() {
+    let mut input =
+        GeminiResponseKernelInput::new(GeminiResponseKernelOperation::StreamToolCallIds);
+    input.response = Some(r#"("one" "two", " \u3000", "\q", "one", "\u0061")"#);
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#"["one","two","one","\u0061"]"#,
+    );
+
+    input.response = Some(r#"["one", }]"#);
+    assert_eq!(gemini_response_kernel(input), Err(MojoError::InvalidInput));
+}
