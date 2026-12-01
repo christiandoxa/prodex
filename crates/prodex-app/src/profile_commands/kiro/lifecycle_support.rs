@@ -9,8 +9,8 @@ use super::read_kiro_auth_secret;
 use super::{
     KIRO_AUTH_KEY_PRIORITY, KIRO_BUILDER_START_URL, KIRO_CREDENTIALS_FILE, KIRO_PROFILE_STATE_KEY,
     KIRO_REGION_STATE_KEY, KIRO_START_URL_STATE_KEY, KiroAuthSecret, KiroImportContext,
-    discover_kiro_database_path, read_kiro_whoami_json, refresh_kiro_model_catalog_snapshot,
-    render_kiro_import_result, write_kiro_auth_secret,
+    discover_kiro_database_path, read_kiro_whoami_json, render_kiro_import_result,
+    write_kiro_auth_secret, write_kiro_model_catalog_snapshot,
 };
 use crate::{
     AppPaths, AppState, AppStateIoExt, ImportProfileArgs, ProfileEntry, ProfileProvider,
@@ -478,7 +478,7 @@ pub(crate) fn handle_import_kiro_profile(args: &ImportProfileArgs) -> Result<()>
             }
             state.save(&paths)?;
             let model_catalog_refreshed =
-                refresh_kiro_model_catalog_snapshot(&profile_home, &auth_secret).is_ok();
+                write_kiro_model_catalog_snapshot(&profile_home, &auth_secret).is_ok();
             cleanup_profile_lifecycle_and_auth_journal(&lifecycle_path, &auth_journal_path)?;
             render_kiro_import_result(
                 &state,
@@ -549,7 +549,7 @@ pub(crate) fn handle_import_kiro_profile(args: &ImportProfileArgs) -> Result<()>
     }
     state.save(&paths)?;
     let model_catalog_refreshed =
-        refresh_kiro_model_catalog_snapshot(&codex_home, &auth_secret).is_ok();
+        write_kiro_model_catalog_snapshot(&codex_home, &auth_secret).is_ok();
     render_kiro_import_result(
         &state,
         &profile_name,

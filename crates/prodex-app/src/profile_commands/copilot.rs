@@ -70,7 +70,7 @@ pub(super) fn is_copilot_import_source(path: &Path) -> bool {
 
 pub(crate) fn handle_import_copilot_profile(args: &ImportProfileArgs) -> Result<()> {
     let context = resolve_copilot_import_context()?;
-    let user_info = fetch_copilot_user_info(&context)?;
+    let user_info = fetch_copilot_user_info_with_token(&context.host, &context.token)?;
     let import_plan = plan_copilot_profile_import(&context.host, &context.login, &user_info);
     let provider = ProfileProvider::Copilot {
         host: import_plan.host.clone(),
@@ -348,10 +348,6 @@ fn resolve_copilot_account_token_from_config(
 pub(crate) fn resolve_copilot_account_token(host: &str, login: &str) -> Result<String> {
     let config = read_copilot_config()?;
     resolve_copilot_account_token_from_config(&config, host, login)
-}
-
-fn fetch_copilot_user_info(context: &CopilotImportContext) -> Result<CopilotUserInfo> {
-    fetch_copilot_user_info_with_token(&context.host, &context.token)
 }
 
 pub(crate) fn fetch_copilot_user_info_for_account(

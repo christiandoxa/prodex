@@ -233,14 +233,7 @@ fn write_kiro_auth_secret(codex_home: &Path, secret: &KiroAuthSecret) -> Result<
     )
 }
 
-fn refresh_kiro_model_catalog_snapshot(codex_home: &Path, secret: &KiroAuthSecret) -> Result<()> {
-    write_kiro_model_catalog_snapshot(codex_home, secret)
-}
-
-pub(crate) fn write_kiro_model_catalog_snapshot(
-    codex_home: &Path,
-    secret: &KiroAuthSecret,
-) -> Result<()> {
+fn write_kiro_model_catalog_snapshot(codex_home: &Path, secret: &KiroAuthSecret) -> Result<()> {
     write_kiro_model_catalog_snapshot_with_command(codex_home, secret, &kiro_bin())
 }
 

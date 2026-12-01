@@ -41,18 +41,13 @@ impl ProfileImportProgressTui {
             self.disabled = true;
             anyhow::bail!("stderr is not an inline-capable terminal");
         };
-        if let Err(err) = render_profile_import_progress_tui(terminal, message) {
+        if let Err(err) =
+            draw_status_panel_terminal(terminal, "Profile Import", "progress", "Status", message)
+        {
             self.disabled = true;
             anyhow::bail!(err);
         }
         let _ = terminal.show_cursor();
         Ok(())
     }
-}
-
-fn render_profile_import_progress_tui(
-    terminal: &mut Terminal<CrosstermBackend<io::Stderr>>,
-    message: &str,
-) -> Result<()> {
-    draw_status_panel_terminal(terminal, "Profile Import", "progress", "Status", message)
 }

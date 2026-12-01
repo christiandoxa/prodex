@@ -5,6 +5,7 @@ use super::super::kiro::{
 use super::super::manage::print_profile_panel;
 use super::passwords::{resolve_export_password, resolve_export_password_mode};
 use super::*;
+use crate::runtime_claude_auth::{claude_credentials_path, parse_claude_oauth_secret_text};
 use crate::secret_store_support::secret_file_read_error;
 use zeroize::Zeroizing;
 
@@ -70,9 +71,7 @@ pub(in crate::profile_commands) fn build_profile_export_payload(
         let auth_json = match &profile.provider {
             ProfileProvider::Openai => {
                 let auth_path = secret_store::auth_json_path(&profile.codex_home);
-                let auth_json = read_auth_json_text(&profile.codex_home)
-                    .with_context(|| format!("failed to read {}", auth_path.display()))?
-                    .with_context(|| format!("failed to read {}", auth_path.display()))?;
+                let auth_json = required_auth_json_text(&profile.codex_home)?;
                 let _: StoredAuth = serde_json::from_str(&auth_json)
                     .with_context(|| format!("failed to parse {}", auth_path.display()))?;
                 auth_json
@@ -141,11 +140,12 @@ fn exported_provider_secret_files(
             Ok(vec![secret_file])
         }
         ProfileProvider::Anthropic { .. } => {
-            read_claude_oauth_secret(&profile.codex_home)?;
-            Ok(vec![read_exported_secret_file(
-                &profile.codex_home,
-                CLAUDE_CREDENTIALS_FILE,
-            )?])
+            let path = claude_credentials_path(&profile.codex_home);
+            let secret_file =
+                read_exported_secret_file(&profile.codex_home, CLAUDE_CREDENTIALS_FILE)?;
+            parse_claude_oauth_secret_text(&secret_file.text)
+                .with_context(|| format!("failed to parse {}", path.display()))?;
+            Ok(vec![secret_file])
         }
     }
 }
@@ -193,34 +193,20 @@ fn write_implicit_profile_export_bundle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TestTempDir;
     use std::collections::BTreeSet;
     use std::sync::{Arc, Barrier};
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn implicit_export_writes_concurrent_bundles_without_replacement() {
-        let root = env::temp_dir().join(format!(
-            "prodex-profile-export-path-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir_all(&root).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-
-            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        let root = TestTempDir::new("prodex-profile-export-path");
         let stem = "prodex-profiles-20260803-120000";
         let barrier = Arc::new(Barrier::new(4));
         let paths = std::thread::scope(|scope| {
             let handles = (0..4)
                 .map(|index| {
                     let barrier = Arc::clone(&barrier);
-                    let root = &root;
+                    let root = root.path();
                     scope.spawn(move || {
                         barrier.wait();
                         write_implicit_profile_export_bundle(
@@ -246,7 +232,5 @@ mod tests {
                 .collect::<BTreeSet<_>>(),
             (0..4).map(|index| format!("bundle-{index}")).collect()
         );
-
-        let _ = fs::remove_dir_all(root);
     }
 }
