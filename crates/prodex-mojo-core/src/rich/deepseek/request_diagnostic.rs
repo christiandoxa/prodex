@@ -1,25 +1,9 @@
-//! Provider-labelled diagnostics for compiled DeepSeek request-policy plans.
+//! Provider-labelled diagnostics for DeepSeek request-policy plans.
 
 use super::DeepSeekRequestPolicyOperation;
 use crate::MojoError;
 
-unsafe extern "C" {
-    fn prodex_deepseek_request_diagnostic_v1(
-        abi: i64,
-        operation: i64,
-        tag: i64,
-        provider_address: u64,
-        provider_length: i64,
-        detail_address: u64,
-        detail_length: i64,
-        output_address: u64,
-        capacity: i64,
-        metadata_address: u64,
-        metadata_count: i64,
-    ) -> i64;
-}
-
-/// Returns the Mojo-owned rejection message, or `None` for a successful plan.
+/// Returns a rejection message, or `None` for a successful plan.
 /// Unsupported operations and unknown plan tags fail explicitly.
 pub fn deepseek_request_diagnostic(
     operation: DeepSeekRequestPolicyOperation,
@@ -27,49 +11,116 @@ pub fn deepseek_request_diagnostic(
     provider_label: &str,
     detail: &str,
 ) -> Result<Option<String>, MojoError> {
-    let capacity = provider_label
-        .len()
-        .checked_add(detail.len())
-        .and_then(|length| length.checked_add(256))
-        .ok_or(MojoError::Capacity)?;
-    // Successful plans should not allocate an error-message buffer on request paths.
-    let mut inline = [0_u8; 512];
-    let mut overflow = (capacity > inline.len()).then(|| vec![0_u8; capacity]);
-    let output = overflow.as_deref_mut().unwrap_or(&mut inline);
-    let mut metadata = [-1_i64; 2];
-    let status = unsafe {
-        prodex_deepseek_request_diagnostic_v1(
-            1,
-            operation as i64,
-            tag,
-            provider_label.as_ptr() as usize as u64,
-            i64::try_from(provider_label.len()).map_err(|_| MojoError::InvalidInput)?,
-            detail.as_ptr() as usize as u64,
-            i64::try_from(detail.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::Capacity)?,
-            metadata.as_mut_ptr() as usize as u64,
-            metadata.len() as i64,
+    use DeepSeekRequestPolicyOperation::*;
+
+    const UNSUPPORTED: &str = " is not supported by this Responses adapter";
+    let plain = |text| [text, "", ""];
+    let [prefix, detail, suffix] = match (operation, tag) {
+        (
+            RequestFields | BetaFields | ReasoningShape | PrimitiveCore | TopLogprobs | Stop
+            | ToolChoice | ResponseFormatShape | MetadataShape,
+            0,
         )
+        | (ReasoningShape, 10)
+        | (ResponseFormatShape, 1 | 2)
+        | (MetadataShape, 256) => return Ok(None),
+        (RequestFields, 1) => {
+            plain("frequency_penalty is deprecated and is not forwarded by Prodex")
+        }
+        (RequestFields, 2) => {
+            plain("presence_penalty is deprecated and is not forwarded by Prodex")
+        }
+        (RequestFields, 10..=16) => {
+            let field = [
+                "n",
+                "seed",
+                "service_tier",
+                "prediction",
+                "logit_bias",
+                "functions",
+                "function_call",
+            ][(tag - 10) as usize];
+            [field, "", UNSUPPORTED]
+        }
+        (RequestFields, 20) => plain("include must be an array"),
+        (RequestFields, 21) => plain("store must be a boolean"),
+        (RequestFields, 22) => {
+            plain("background responses are not supported by this Responses adapter")
+        }
+        (RequestFields, 23) => plain("background must be a boolean"),
+        (RequestFields, 24) => plain("truncation=auto is not supported by this Responses adapter"),
+        (RequestFields, 25) => ["truncation `", detail, "` is not supported"],
+        (RequestFields, 26) => plain("truncation must be a string"),
+        (RequestFields, 27) => plain("max_tool_calls is not supported by this Responses adapter"),
+        (RequestFields, 28) => plain("text must be an object"),
+        (RequestFields, 29) => ["text.", detail, UNSUPPORTED],
+        (RequestFields, 30) => {
+            plain("does not expose a compatible parallel_tool_calls=false control")
+        }
+        (RequestFields, 31) => plain("parallel_tool_calls must be a boolean"),
+        (RequestFields, 32) => plain("stream_options must be an object"),
+        (RequestFields, 33) => plain("stream_options requires stream=true"),
+        (RequestFields, 34) => ["stream_options.", detail, " is not supported"],
+        (RequestFields, 35) => {
+            plain("streaming adapter requires stream_options.include_usage=true")
+        }
+        (RequestFields, 36) => plain("stream_options.include_usage must be a boolean"),
+        (RequestFields, 37) => plain("modalities must be an array"),
+        (RequestFields, 38) => plain(
+            "Responses adapter only supports text modality; audio/image/video modalities are not supported",
+        ),
+        (RequestFields, 39) => plain("Responses adapter does not support audio output"),
+        (BetaFields, 1) => plain(
+            "chat prefix completion requires the beta chat endpoint, which is outside this Responses adapter",
+        ),
+        (BetaFields, 2) => plain(
+            "FIM suffix completion requires the beta /completions endpoint, which is outside this Responses adapter",
+        ),
+        (BetaFields, 3) => plain(
+            "prompt completions require the beta /completions endpoint, which is outside this Responses adapter",
+        ),
+        (ReasoningShape, 1) => plain("reasoning must be an object"),
+        (ReasoningShape, 2) => ["reasoning.", detail, UNSUPPORTED],
+        (ReasoningShape, 3) => plain("reasoning.effort must be a string"),
+        (ReasoningShape, 4) => plain("reasoning_effort must be a string"),
+        (PrimitiveCore, 1) => plain("temperature must be a number"),
+        (PrimitiveCore, 2) => plain("top_p must be a number"),
+        (PrimitiveCore, 3) => plain("max_output_tokens must be a positive integer"),
+        (PrimitiveCore, 4) => plain("max_tokens must be a positive integer"),
+        (PrimitiveCore, 5) => plain("max_completion_tokens must be a positive integer"),
+        (PrimitiveCore, 6) => plain("logprobs must be a boolean"),
+        (TopLogprobs, 1) => plain("top_logprobs must be an integer"),
+        (TopLogprobs, 2) => plain("top_logprobs must be <= 20"),
+        (TopLogprobs, 3) => plain("top_logprobs requires logprobs=true"),
+        (Stop, 1) => plain("stop must be a string or array of strings"),
+        (Stop, 2) => plain("supports at most 16 stop sequences"),
+        (Stop, 3) => plain("stop sequences must be strings"),
+        (ToolChoice, 1) => ["tool_choice string `", detail, "` is not supported"],
+        (ToolChoice, 2) => plain("tool_choice must be a string or object"),
+        (ToolChoice, 3) => plain("named tool_choice requires a function name"),
+        (ToolChoice, 4) => ["tool_choice type `", detail, "` is not supported"],
+        (ResponseFormatShape, 3) => plain("response_format must include a type"),
+        (ResponseFormatShape, 4) => ["response_format type `", detail, "` is not supported"],
+        (MetadataShape, 1) => plain("request metadata must be an object"),
+        (MetadataShape, 2) => plain("client_metadata must be an object"),
+        (MetadataShape, 3) => plain("prompt_cache_key must be a string"),
+        (MetadataShape, 4) => plain("prompt_cache_retention must be a string"),
+        _ => return Err(MojoError::InvalidInput),
     };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
+
+    let segments = [provider_label, " ", prefix, detail, suffix];
+    let capacity = segments
+        .iter()
+        .try_fold(0_usize, |length, part| length.checked_add(part.len()))
+        .ok_or(MojoError::Capacity)?;
+    let mut message = String::new();
+    message
+        .try_reserve_exact(capacity)
+        .map_err(|_| MojoError::Capacity)?;
+    for segment in segments {
+        message.push_str(segment);
     }
-    let written = usize::try_from(metadata[1]).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    match (metadata[0], written) {
-        (0, 0) => Ok(None),
-        (1, _) => String::from_utf8(output[..written].to_vec())
-            .map(Some)
-            .map_err(|_| MojoError::InvalidOutput),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(Some(message))
 }
 
 #[cfg(test)]
