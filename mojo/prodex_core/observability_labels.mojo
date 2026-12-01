@@ -24,38 +24,6 @@ def observability_copy_view_label(label: ProdexRichStringView, output: Pointer[m
 def observability_copy_label(label: StringSlice, output: Pointer[mut=True, UInt8, _], capacity: Int64, output_length: Pointer[mut=True, Int64, _]) -> Int64:
     return observability_copy_view_label(pj_literal(label), output, capacity, output_length)
 
-@export("prodex_mojo_observability_label_v1")
-def prodex_mojo_observability_label_v1(
-    abi_version: Int64,
-    kind: Int64,
-    value: Int64,
-    output_address: UInt,
-    output_capacity: Int64,
-    output_length_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != OBSERVABILITY_LABEL_ABI_VERSION:
-        return OBSERVABILITY_STATUS_ABI
-    if output_address == 0 or output_length_address == 0 or output_capacity < 0:
-        return OBSERVABILITY_STATUS_INVALID
-    var output = Pointer[mut=True, UInt8, MutUntrackedOrigin](unsafe_from_address=Int(output_address))
-    var output_length = Pointer[mut=True, Int64, MutUntrackedOrigin](unsafe_from_address=Int(output_length_address))
-    var label = StringSlice("")
-    if kind == 167:
-        if value == 0:
-            label = StringSlice("compact_followup")
-        elif value == 1:
-            label = StringSlice("pinned")
-        elif value == 2:
-            label = StringSlice("turn_state")
-        elif value == 3:
-            label = StringSlice("session")
-        else:
-            return OBSERVABILITY_STATUS_INVALID
-    else:
-        return OBSERVABILITY_STATUS_INVALID
-    return observability_copy_label(label, output, output_capacity, output_length)
-
-
 comptime OPERATIONAL_EVENT_SOURCE_NONE: Int64 = 0
 comptime OPERATIONAL_EVENT_SOURCE_REQUEST: Int64 = 1
 comptime OPERATIONAL_EVENT_SOURCE_MCP: Int64 = 2
