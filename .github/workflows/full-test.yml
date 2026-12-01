@@ -96,7 +96,7 @@ jobs:
           for symbol in \
             prodex_runtime_thread_index_protocol_v1 \
             prodex_mojo_abi_version \
-            prodex_redaction_local_inspection_v1 \
+            prodex_runtime_repo_duplicate_groups_v1 \
             prodex_mojo_rich_runtime_error_policy_v1; do
             nm -g "${archive}" | grep -F "${symbol}"
           done

@@ -1,5 +1,7 @@
 //! Mask email tokens and long digit groups in gateway diagnostic text.
 
+use std::ops::Range;
+
 use super::{REDACTED, redaction_redact_secret_like_text};
 
 pub(super) fn redact(value: &str) -> String {
@@ -10,9 +12,18 @@ pub(super) fn redact(value: &str) -> String {
 
 fn redact_email_tokens(value: &str) -> String {
     let mut output = String::with_capacity(value.len());
-    let bytes = value.as_bytes();
-    let mut cursor = 0;
     let mut copied = 0;
+    while let Some(range) = next_email(value, copied) {
+        output.push_str(&value[copied..range.start]);
+        output.push_str(REDACTED);
+        copied = range.end;
+    }
+    output.push_str(&value[copied..]);
+    output
+}
+
+pub(super) fn next_email(value: &str, mut cursor: usize) -> Option<Range<usize>> {
+    let bytes = value.as_bytes();
     while cursor < bytes.len() {
         if !email_token_byte(bytes[cursor]) {
             cursor += 1;
@@ -29,13 +40,10 @@ fn redact_email_tokens(value: &str) -> String {
                 && domain.contains('.')
                 && domain.split('.').all(|part| !part.is_empty())
         }) {
-            output.push_str(&value[copied..start]);
-            output.push_str(REDACTED);
-            copied = cursor;
+            return Some(start..cursor);
         }
     }
-    output.push_str(&value[copied..]);
-    output
+    None
 }
 
 fn email_token_byte(byte: u8) -> bool {

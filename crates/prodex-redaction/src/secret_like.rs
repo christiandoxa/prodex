@@ -78,6 +78,12 @@ fn field_name(value: &str, index: usize) -> Option<(&str, usize)> {
         let end = closing_quote(bytes, start, first)?;
         return Some((&value[start..end], end + 1));
     }
+    let end = unquoted_field_end(bytes, index)?;
+    Some((&value[index..end], end))
+}
+
+pub(super) fn unquoted_field_end(bytes: &[u8], index: usize) -> Option<usize> {
+    let first = *bytes.get(index)?;
     if !first.is_ascii_alphabetic() && !matches!(first, b'_' | b'-') {
         return None;
     }
@@ -88,7 +94,7 @@ fn field_name(value: &str, index: usize) -> Option<(&str, usize)> {
     {
         end += 1;
     }
-    Some((&value[index..end], end))
+    Some(end)
 }
 
 fn redact_field_value(
@@ -171,18 +177,13 @@ fn redact_authorization(value: &str, limit: usize) -> Option<String> {
 }
 
 fn redact_api_keys(value: &str, limit: usize) -> Option<String> {
-    const PREFIXES: [&str; 7] = [
-        "sk-proj-", "sk-ant-", "sk-live-", "sk_test_", "sk_live_", "sk-", "sk_",
-    ];
     let bytes = value.as_bytes();
     let mut output = RedactedText::new(bytes.len(), limit)?;
     let mut copied = 0;
     let mut cursor = 0;
     while cursor < bytes.len() {
         if ascii_boundary_before(bytes, cursor)
-            && let Some(prefix) = PREFIXES
-                .into_iter()
-                .find(|prefix| starts_with_ascii_case(bytes, cursor, prefix))
+            && let Some(prefix) = api_key_prefix(bytes, cursor)
         {
             let end = secret_token_end(bytes, cursor);
             if end - cursor >= prefix.len() + 8 {
@@ -199,20 +200,30 @@ fn redact_api_keys(value: &str, limit: usize) -> Option<String> {
     output.finish(&value[copied..])
 }
 
+pub(super) fn api_key_prefix(bytes: &[u8], index: usize) -> Option<&'static str> {
+    const PREFIXES: [&str; 7] = [
+        "sk-proj-", "sk-ant-", "sk-live-", "sk_test_", "sk_live_", "sk-", "sk_",
+    ];
+
+    PREFIXES
+        .into_iter()
+        .find(|prefix| starts_with_ascii_case(bytes, index, prefix))
+}
+
 fn authorization_scheme(bytes: &[u8], index: usize) -> Option<&'static str> {
     ["Bearer", "Basic", "Token"]
         .into_iter()
         .find(|scheme| starts_with_ascii_case(bytes, index, scheme))
 }
 
-fn starts_with_ascii_case(bytes: &[u8], index: usize, prefix: &str) -> bool {
+pub(super) fn starts_with_ascii_case(bytes: &[u8], index: usize, prefix: &str) -> bool {
     bytes
         .get(index..)
         .and_then(|suffix| suffix.get(..prefix.len()))
         .is_some_and(|candidate| candidate.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
-fn ascii_boundary_before(bytes: &[u8], index: usize) -> bool {
+pub(super) fn ascii_boundary_before(bytes: &[u8], index: usize) -> bool {
     index == 0 || !bytes[index - 1].is_ascii_alphanumeric()
 }
 
@@ -220,7 +231,7 @@ fn ascii_whitespace(byte: u8) -> bool {
     byte.is_ascii_whitespace() || byte == 0x0b
 }
 
-fn skip_ascii_whitespace(bytes: &[u8], mut cursor: usize) -> usize {
+pub(super) fn skip_ascii_whitespace(bytes: &[u8], mut cursor: usize) -> usize {
     while bytes
         .get(cursor)
         .is_some_and(|&byte| ascii_whitespace(byte))
@@ -230,7 +241,7 @@ fn skip_ascii_whitespace(bytes: &[u8], mut cursor: usize) -> usize {
     cursor
 }
 
-fn secret_token_end(bytes: &[u8], mut cursor: usize) -> usize {
+pub(super) fn secret_token_end(bytes: &[u8], mut cursor: usize) -> usize {
     while let Some(&byte) = bytes.get(cursor) {
         if ascii_whitespace(byte)
             || matches!(byte, b'"' | b'\'' | b',' | b'}' | b']' | b')' | b';' | b'&')

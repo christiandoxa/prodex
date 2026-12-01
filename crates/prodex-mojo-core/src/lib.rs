@@ -148,8 +148,6 @@ pub mod provider_registry;
 pub mod provider_upstream;
 #[cfg(feature = "mojo-provider-constraints")]
 pub mod provider_usage;
-#[cfg(feature = "mojo-runtime")]
-pub mod redaction;
 #[cfg(feature = "mojo-rich")]
 pub mod rich;
 #[cfg(feature = "mojo-routing")]

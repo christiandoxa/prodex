@@ -2585,6 +2585,7 @@ dependencies = [
 name = "prodex-redaction"
 version = "0.172.2"
 dependencies = [
+ "prodex-domain",
  "serde_json",
 ]
 

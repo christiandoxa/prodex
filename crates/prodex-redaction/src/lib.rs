@@ -2,7 +2,12 @@ use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 
 mod gateway;
+mod local_inspection;
 mod secret_like;
+
+pub use local_inspection::{
+    LocalInspectionLimit, LocalInspectionMatch, LocalInspectionResult, inspect_local,
+};
 
 const REDACTED: &str = "<redacted>";
 pub fn redaction_text_snippet(text: &str, max_chars: usize) -> String {

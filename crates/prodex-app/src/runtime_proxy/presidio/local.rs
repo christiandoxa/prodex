@@ -4,10 +4,9 @@ use super::json_body::{
 };
 use anyhow::{Context, Result, anyhow};
 use prodex_domain::{
-    ContentLocation, DetectorId, FindingKind, InspectionCoverage, InspectionFinding,
-    MAX_INSPECTION_FINDINGS, TenantId,
+    ContentLocation, DetectorId, InspectionCoverage, InspectionFinding, MAX_INSPECTION_FINDINGS,
+    TenantId,
 };
-use prodex_mojo_core::{MojoError, redaction::LocalInspectionFindingKind};
 
 const LOCAL_DETECTOR_ID: &str = "local-bounded-v1";
 
@@ -130,50 +129,14 @@ fn inspect_and_mask_value(
     value: &PresidioJsonString,
     max_matches: usize,
 ) -> Result<(String, Vec<InspectionFinding>)> {
-    let sensitive_kind = value.sensitive_kind.map(|kind| match kind {
-        FindingKind::EmailAddress => LocalInspectionFindingKind::EmailAddress,
-        FindingKind::PhoneNumber => LocalInspectionFindingKind::PhoneNumber,
-        FindingKind::PersonName => LocalInspectionFindingKind::PersonName,
-        FindingKind::PhysicalAddress => LocalInspectionFindingKind::PhysicalAddress,
-        FindingKind::GovernmentId => LocalInspectionFindingKind::GovernmentId,
-        FindingKind::FinancialAccount => LocalInspectionFindingKind::FinancialAccount,
-        FindingKind::PaymentCard => LocalInspectionFindingKind::PaymentCard,
-        FindingKind::AccessToken => LocalInspectionFindingKind::AccessToken,
-        FindingKind::ApiKey => LocalInspectionFindingKind::ApiKey,
-        FindingKind::PrivateKey => LocalInspectionFindingKind::PrivateKey,
-        FindingKind::Password => LocalInspectionFindingKind::Password,
-        FindingKind::TenantSensitive => LocalInspectionFindingKind::TenantSensitive,
-    });
-    let redaction = prodex_mojo_core::redaction::local_inspect_and_redact(
-        &value.text,
-        sensitive_kind,
-        max_matches,
-    )
-    .map_err(|error| match error {
-        MojoError::Capacity => anyhow!("local inspection finding count exceeded safe limit"),
-        error => anyhow!("{error:?}").context("Mojo local inspection failed"),
-    })?;
+    let redaction = redaction::inspect_local(&value.text, value.sensitive_kind, max_matches)?;
     let detector_id = DetectorId::new(LOCAL_DETECTOR_ID)?;
     let findings = redaction
         .matches
         .iter()
         .map(|finding| {
-            let kind = match finding.kind {
-                LocalInspectionFindingKind::EmailAddress => FindingKind::EmailAddress,
-                LocalInspectionFindingKind::PhoneNumber => FindingKind::PhoneNumber,
-                LocalInspectionFindingKind::PersonName => FindingKind::PersonName,
-                LocalInspectionFindingKind::PhysicalAddress => FindingKind::PhysicalAddress,
-                LocalInspectionFindingKind::GovernmentId => FindingKind::GovernmentId,
-                LocalInspectionFindingKind::FinancialAccount => FindingKind::FinancialAccount,
-                LocalInspectionFindingKind::PaymentCard => FindingKind::PaymentCard,
-                LocalInspectionFindingKind::AccessToken => FindingKind::AccessToken,
-                LocalInspectionFindingKind::ApiKey => FindingKind::ApiKey,
-                LocalInspectionFindingKind::PrivateKey => FindingKind::PrivateKey,
-                LocalInspectionFindingKind::Password => FindingKind::Password,
-                LocalInspectionFindingKind::TenantSensitive => FindingKind::TenantSensitive,
-            };
             InspectionFinding::new(
-                kind,
+                finding.kind,
                 ContentLocation::new(&value.path, finding.start, finding.end)?,
                 10_000,
                 detector_id.clone(),
@@ -188,6 +151,7 @@ fn inspect_and_mask_value(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prodex_domain::FindingKind;
 
     #[test]
     fn local_inspection_masks_supported_nested_content_and_preserves_structure() {

@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "local_inspection.rs"]
+mod local_detection;
+
 fn fake_secret(parts: &[&str]) -> String {
     parts.concat()
 }
