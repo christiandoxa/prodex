@@ -143,8 +143,7 @@ pub(super) fn handle_runtime_proxy_backend_responses_route(
                     "HTTP/1.1 200 OK",
                     "text/event-stream",
                     concat!(
-                        "event: response.failed\r\n",
-                        "data: {\"type\":\"error\",\"status\":400,\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Invalid `previous_response_id`.\"}}\r\n",
+                        "\u{feff}data: {\"type\":\"error\",\"status\":400,\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Invalid `previous_response_id`.\"}}\r\n",
                         "\r\n"
                     )
                     .to_string(),

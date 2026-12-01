@@ -68,7 +68,12 @@ pub(super) fn runtime_gemini_peek_stream_for_retry(
             continue;
         }
 
-        match runtime_gemini_precommit_process_line(&line, &mut data_lines, &mut probe) {
+        match runtime_gemini_precommit_process_line(
+            &line,
+            prefix.len(),
+            &mut data_lines,
+            &mut probe,
+        ) {
             RuntimeGeminiPrecommitDecision::Commit => {
                 return Ok(RuntimeGeminiPrecommitPeek::Committed { response, prefix });
             }
@@ -94,7 +99,7 @@ fn runtime_gemini_precommit_eof_decision(
 ) -> Result<RuntimeGeminiPrecommitPeek> {
     if !line.is_empty()
         && let RuntimeGeminiPrecommitDecision::RetryableInvalid(reason) =
-            runtime_gemini_precommit_process_line(&line, &mut data_lines, probe)
+            runtime_gemini_precommit_process_line(&line, prefix.len(), &mut data_lines, probe)
     {
         return Ok(RuntimeGeminiPrecommitPeek::RetryableInvalid {
             response,
@@ -129,9 +134,16 @@ fn runtime_gemini_precommit_eof_decision(
 
 fn runtime_gemini_precommit_process_line(
     line: &[u8],
+    prefix_bytes: usize,
     data_lines: &mut Vec<String>,
     probe: &mut RuntimeGeminiPrecommitProbe,
 ) -> RuntimeGeminiPrecommitDecision {
+    // Only the first physical line starts at the beginning of the raw prefix.
+    let line = if prefix_bytes == line.len() {
+        runtime_proxy_crate::runtime_sse_without_initial_bom(line)
+    } else {
+        line
+    };
     let line = String::from_utf8_lossy(line);
     let line = line.trim_end_matches(['\r', '\n']);
     if line.trim().is_empty() {

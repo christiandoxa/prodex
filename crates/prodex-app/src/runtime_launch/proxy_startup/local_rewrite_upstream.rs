@@ -309,8 +309,7 @@ pub(super) fn runtime_local_rewrite_precommit_native_first_event(
     let mut prefetch = live.take_sse_prefetch(Some(permit))?;
     let deadline = std::time::Instant::now() + Duration::from_millis(lookahead_timeout_ms);
     let mut prefix = Vec::new();
-    let mut line = Vec::new();
-    let mut data_lines = Vec::new();
+    let mut event_stream = runtime_proxy_crate::RuntimeSseEventStream::default();
     let mut event_start = 0;
 
     loop {
@@ -329,8 +328,7 @@ pub(super) fn runtime_local_rewrite_precommit_native_first_event(
                 if let Some(decision) = runtime_local_rewrite_inspect_native_chunk(
                     &mut prefetch,
                     &mut prefix,
-                    &mut line,
-                    &mut data_lines,
+                    &mut event_stream,
                     &mut event_start,
                     chunk,
                 )? {
@@ -375,8 +373,7 @@ pub(super) fn runtime_local_rewrite_precommit_native_first_event(
 fn runtime_local_rewrite_inspect_native_chunk(
     prefetch: &mut RuntimeLocalRewriteSsePrefetch,
     prefix: &mut Vec<u8>,
-    line: &mut Vec<u8>,
-    data_lines: &mut Vec<String>,
+    event_stream: &mut runtime_proxy_crate::RuntimeSseEventStream,
     event_start: &mut usize,
     chunk: Vec<u8>,
 ) -> Result<Option<RuntimeLocalRewriteNativeFirstEvent>> {
@@ -386,12 +383,7 @@ fn runtime_local_rewrite_inspect_native_chunk(
     let mut appended_until = 0;
     for (index, byte) in chunk[..inspect_len].iter().enumerate() {
         let mut event = None;
-        runtime_proxy_crate::runtime_sse_consume_chunk(
-            line,
-            data_lines,
-            std::slice::from_ref(byte),
-            |parsed| event = Some(parsed),
-        );
+        event_stream.consume_chunk(std::slice::from_ref(byte), |parsed| event = Some(parsed));
         let Some(event) = event else {
             continue;
         };
@@ -402,9 +394,10 @@ fn runtime_local_rewrite_inspect_native_chunk(
             *event_start = prefix.len();
             continue;
         }
-        let decision = runtime_local_rewrite_native_first_event_error_class(event_body)?
-            .map(RuntimeLocalRewriteNativeFirstEvent::Retry)
-            .unwrap_or(RuntimeLocalRewriteNativeFirstEvent::Commit);
+        let decision =
+            runtime_local_rewrite_native_first_event_error_class(event_body, *event_start == 0)?
+                .map(RuntimeLocalRewriteNativeFirstEvent::Retry)
+                .unwrap_or(RuntimeLocalRewriteNativeFirstEvent::Commit);
         if appended_until < chunk.len() {
             prefetch.push_backlog(RuntimeLocalRewritePrefetchChunk::Data(
                 chunk[appended_until..].to_vec(),
@@ -1214,7 +1207,7 @@ pub(super) fn runtime_local_rewrite_route_kind(endpoint: ProviderEndpoint) -> Ru
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
 
     use super::error_class::runtime_local_rewrite_native_first_event_error_class;
     use super::{
@@ -1313,7 +1306,7 @@ mod tests {
         )
     }
 
-    fn mock_async_sse_response(
+    pub(in crate::runtime_launch::proxy_startup) fn mock_async_sse_response(
         chunks: Vec<(Duration, Vec<u8>)>,
         stream_idle_timeout_ms: u64,
         hold_open: bool,
@@ -1739,11 +1732,13 @@ mod tests {
     #[test]
     fn native_first_event_malformed_and_oversized_inputs_fail_closed() {
         assert_eq!(
-            runtime_local_rewrite_native_first_event_error_class(b"data: {not-json}\n\n").unwrap(),
+            runtime_local_rewrite_native_first_event_error_class(b"data: {not-json}\n\n", true)
+                .unwrap(),
             None
         );
         assert_eq!(
-            runtime_local_rewrite_native_first_event_error_class(&vec![b'x'; 65_537]).unwrap(),
+            runtime_local_rewrite_native_first_event_error_class(&vec![b'x'; 65_537], true)
+                .unwrap(),
             None
         );
     }
@@ -1800,15 +1795,12 @@ data: {"type":"error","error":{"type":"overloaded_error"}}
 
     #[test]
     fn native_first_event_preserves_exact_bytes_when_retry_is_returned() {
-        let body = br#"data: {"type":"error","error":{"type":"rate_limit_error"}}
-
-data: {"type":"message_start","message":{"id":"msg_example"}}
-
-"#
-        .to_vec();
-        let expected = body.clone();
+        let first = b"\xef\xbb\xbfdata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\"}}\r\n\r\n";
+        let next =
+            b"data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_example\"}}\r\n\r\n";
+        let expected = [first.as_slice(), next.as_slice()].concat();
         let (response, runtime, server, _) =
-            mock_async_sse_response(vec![(Duration::ZERO, body)], 100, false);
+            mock_async_sse_response(vec![(Duration::ZERO, expected.clone())], 500, false);
         let mut live = RuntimeLocalRewriteLiveResponse::with_native_anthropic_messages(response);
         let outcome = runtime_local_rewrite_precommit_native_first_event(
             &mut live,
@@ -1820,6 +1812,7 @@ data: {"type":"message_start","message":{"id":"msg_example"}}
             outcome,
             RuntimeLocalRewriteNativeFirstEvent::Retry(ProviderErrorClass::RateLimit)
         ));
+        assert_eq!(live.prefix, first);
         assert_eq!(
             read_live_body(live).expect("native body should remain readable"),
             expected

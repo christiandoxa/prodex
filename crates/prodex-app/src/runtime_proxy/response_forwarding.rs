@@ -336,7 +336,7 @@ pub(crate) async fn prepare_runtime_proxy_responses_success(
                 runtime_proxy_crate::runtime_sse_consume_chunk(
                     &mut line,
                     &mut data,
-                    &prelude,
+                    runtime_proxy_crate::runtime_sse_without_initial_bom(&prelude),
                     &mut observe,
                 );
                 runtime_proxy_crate::runtime_sse_finish_pending(&mut line, &mut data, observe);

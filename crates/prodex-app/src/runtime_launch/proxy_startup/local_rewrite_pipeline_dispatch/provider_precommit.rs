@@ -28,6 +28,7 @@ use prodex_mojo_core::{
     rich::ascii_casefold_contains,
 };
 use prodex_provider_core::ProviderErrorClass;
+use runtime_proxy_crate::RuntimeSseEventStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -229,6 +230,7 @@ pub(super) fn runtime_local_rewrite_precommit_live_provider_response(
     let mut prefetch = live.take_sse_prefetch(Some(slot))?;
     let deadline = Instant::now() + Duration::from_millis(sse_lookahead_timeout_ms);
     let mut prefix = Vec::new();
+    let mut event_stream = RuntimeSseEventStream::default();
     let mut reached_upstream_end = false;
     while prefix.len() < crate::RUNTIME_PROXY_SSE_LOOKAHEAD_BYTES {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -240,6 +242,7 @@ pub(super) fn runtime_local_rewrite_precommit_live_provider_response(
             prefetch.recv_timeout(remaining),
             &mut prefetch,
             &mut prefix,
+            &mut event_stream,
             remaining_bytes,
         )? {
             RuntimeProviderPrefetchControl::Continue => {}
@@ -264,11 +267,18 @@ fn runtime_local_rewrite_process_prefetch_chunk(
     result: Result<RuntimeLocalRewritePrefetchChunk, std::sync::mpsc::RecvTimeoutError>,
     prefetch: &mut RuntimeLocalRewriteSsePrefetch,
     prefix: &mut Vec<u8>,
+    event_stream: &mut RuntimeSseEventStream,
     remaining_bytes: usize,
 ) -> anyhow::Result<RuntimeProviderPrefetchControl> {
     match result {
         Ok(RuntimeLocalRewritePrefetchChunk::Data(chunk)) => {
-            runtime_local_rewrite_process_prefetch_data(prefetch, prefix, remaining_bytes, chunk)
+            runtime_local_rewrite_process_prefetch_data(
+                prefetch,
+                prefix,
+                event_stream,
+                remaining_bytes,
+                chunk,
+            )
         }
         Ok(RuntimeLocalRewritePrefetchChunk::End) => {
             prefetch.push_backlog(RuntimeLocalRewritePrefetchChunk::End);
@@ -296,11 +306,12 @@ fn runtime_local_rewrite_process_prefetch_chunk(
 fn runtime_local_rewrite_process_prefetch_data(
     prefetch: &mut RuntimeLocalRewriteSsePrefetch,
     prefix: &mut Vec<u8>,
+    event_stream: &mut RuntimeSseEventStream,
     remaining_bytes: usize,
     chunk: Vec<u8>,
 ) -> anyhow::Result<RuntimeProviderPrefetchControl> {
     let inspect_len = chunk.len().min(remaining_bytes);
-    let progress = runtime_local_rewrite_sse_chunk_progress(prefix, &chunk[..inspect_len]);
+    let progress = runtime_local_rewrite_sse_chunk_progress(event_stream, &chunk[..inspect_len]);
     let consumed = progress
         .as_ref()
         .map_or(inspect_len, |(_, consumed)| *consumed);
@@ -389,25 +400,44 @@ fn runtime_local_rewrite_sse_event_progress(
 }
 
 fn runtime_local_rewrite_sse_chunk_progress(
-    prefix: &[u8],
+    event_stream: &mut RuntimeSseEventStream,
     chunk: &[u8],
 ) -> Option<(runtime_proxy_crate::RuntimeSseInspectionProgress, usize)> {
-    let mut line = Vec::new();
-    let mut data_lines = Vec::new();
-    runtime_proxy_crate::runtime_sse_consume_chunk(&mut line, &mut data_lines, prefix, |_| {});
     for (index, byte) in chunk.iter().enumerate() {
         let mut progress = None;
-        runtime_proxy_crate::runtime_sse_consume_chunk(
-            &mut line,
-            &mut data_lines,
-            std::slice::from_ref(byte),
-            |event| {
-                progress = runtime_local_rewrite_sse_event_progress(event);
-            },
-        );
+        // Only inspect through the first decisive event so the remainder can be replayed.
+        event_stream.consume_chunk(std::slice::from_ref(byte), |event| {
+            progress = runtime_local_rewrite_sse_event_progress(event);
+        });
         if let Some(progress) = progress {
             return Some((progress, index + 1));
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runtime_proxy_crate::RuntimeSseInspectionProgress;
+
+    #[test]
+    fn provider_sse_precommit_keeps_raw_boundary_after_split_bom() {
+        let first = b"\xef\xbb\xbfdata: {\"error\":{\"code\":\"server_is_overloaded\"}}\r\n\r\n";
+        let next = b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"fixture\"}\r\n\r\n";
+        let raw = [first.as_slice(), next.as_slice()].concat();
+        let mut event_stream = RuntimeSseEventStream::default();
+
+        for chunk in raw[..2].chunks(1) {
+            assert!(runtime_local_rewrite_sse_chunk_progress(&mut event_stream, chunk).is_none());
+        }
+        let (progress, consumed) =
+            runtime_local_rewrite_sse_chunk_progress(&mut event_stream, &raw[2..])
+                .expect("the first overload frame should end precommit inspection");
+
+        assert_eq!(progress, RuntimeSseInspectionProgress::Overloaded);
+        assert_eq!(consumed, first.len() - 2);
+        assert_eq!(&raw[..2 + consumed], first);
+        assert_eq!(&raw[2 + consumed..], next);
+    }
 }

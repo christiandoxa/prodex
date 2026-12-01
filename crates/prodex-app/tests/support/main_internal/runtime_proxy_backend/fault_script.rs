@@ -36,12 +36,8 @@ impl RuntimeProxyBackendFaultStep {
         self
     }
 
-    pub(crate) fn with_sse_retry_after(mut self, seconds: u64) -> Self {
-        self.body = format!("data: {}\r\n\r\n", serde_json::json!({
-            "type": "response.failed",
-            "response": {"error": {"code": "server_is_overloaded", "message": "Server is overloaded",
-                "headers": {"retry-after": seconds.to_string()}}}
-        }));
+    pub(crate) fn with_body(mut self, body: &str) -> Self {
+        self.body = body.to_owned();
         self
     }
 

@@ -23,7 +23,7 @@ pub(super) fn runtime_copilot_remember_bindings_from_responses_body(
 pub(super) struct RuntimeCopilotResponsesSseBindingReader<R> {
     reader: BufReader<R>,
     pending: VecDeque<u8>,
-    event_name: String,
+    at_stream_start: bool,
     data: String,
     binding_recorder: Option<RuntimeCopilotBindingRecorder>,
     seen_response_ids: BTreeSet<String>,
@@ -35,7 +35,7 @@ impl<R: Read> RuntimeCopilotResponsesSseBindingReader<R> {
         Self {
             reader: BufReader::new(reader),
             pending: VecDeque::new(),
-            event_name: String::new(),
+            at_stream_start: true,
             data: String::new(),
             binding_recorder,
             seen_response_ids: BTreeSet::new(),
@@ -53,7 +53,12 @@ impl<R: Read> RuntimeCopilotResponsesSseBindingReader<R> {
             }
             return Ok(false);
         }
-        self.observe_sse_line(&line);
+        let parser_line = if std::mem::take(&mut self.at_stream_start) {
+            runtime_proxy_crate::runtime_sse_without_initial_bom(&line)
+        } else {
+            line.as_slice()
+        };
+        self.observe_sse_line(parser_line);
         self.pending.extend(line);
         Ok(true)
     }
@@ -67,10 +72,6 @@ impl<R: Read> RuntimeCopilotResponsesSseBindingReader<R> {
             self.dispatch_event();
             return;
         }
-        if let Some(event_name) = text.strip_prefix("event:") {
-            self.event_name = event_name.trim().to_string();
-            return;
-        }
         if let Some(data) = text.strip_prefix("data:") {
             if !self.data.is_empty() {
                 self.data.push('\n');
@@ -81,7 +82,6 @@ impl<R: Read> RuntimeCopilotResponsesSseBindingReader<R> {
 
     fn dispatch_event(&mut self) {
         let data = std::mem::take(&mut self.data);
-        self.event_name.clear();
         if data.trim().is_empty() || data.trim() == "[DONE]" {
             return;
         }

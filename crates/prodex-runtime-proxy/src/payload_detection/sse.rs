@@ -15,6 +15,11 @@ use std::time::Duration;
 
 const RUNTIME_SSE_INVALID_DATA_MARKER: &str = "\u{0}prodex-invalid-sse-data";
 
+/// Skips one UTF-8 BOM at offset zero. Forward the original bytes to the client.
+pub fn runtime_sse_without_initial_bom(stream: &[u8]) -> &[u8] {
+    stream.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(stream)
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RuntimeParsedSseEvent {
     pub quota_blocked: bool,
@@ -182,13 +187,8 @@ fn runtime_sse_inspection_step(
     (output[0], output[1] == 1)
 }
 
-type RuntimeSseEventParser = fn(&[String]) -> RuntimeParsedSseEvent;
-
-fn runtime_sse_emit_event<F>(
-    data_lines: &mut Vec<String>,
-    parse_event: RuntimeSseEventParser,
-    on_event: &mut F,
-) where
+fn runtime_sse_emit_event<F>(data_lines: &mut Vec<String>, on_event: &mut F)
+where
     F: FnMut(RuntimeParsedSseEvent),
 {
     match sse_event_state_action(data_lines, SseEventStateOperation::Emit, true)
@@ -197,24 +197,20 @@ fn runtime_sse_emit_event<F>(
         SseEventStateAction::Empty => {}
         SseEventStateAction::Discard => data_lines.clear(),
         SseEventStateAction::Emit => {
-            on_event(parse_event(data_lines));
+            on_event(parse_runtime_sse_event(data_lines));
             data_lines.clear();
         }
         _ => unreachable!("validated Mojo SSE emission state"),
     }
 }
 
-fn runtime_sse_finish_line<F>(
-    line: &mut Vec<u8>,
-    data_lines: &mut Vec<String>,
-    parse_event: RuntimeSseEventParser,
-    on_event: &mut F,
-) where
+fn runtime_sse_finish_line<F>(line: &[u8], data_lines: &mut Vec<String>, on_event: &mut F)
+where
     F: FnMut(RuntimeParsedSseEvent),
 {
     let plan = runtime_sse_line_plan(line);
     if plan.kind == RuntimeSseLineKind::Blank {
-        runtime_sse_emit_event(data_lines, parse_event, on_event);
+        runtime_sse_emit_event(data_lines, on_event);
     } else if plan.kind == RuntimeSseLineKind::Data {
         let text = std::str::from_utf8(&line[plan.value_start..plan.value_end]);
         match sse_event_state_action(
@@ -238,14 +234,49 @@ fn runtime_sse_finish_line<F>(
             _ => unreachable!("validated Mojo SSE incoming-data state"),
         }
     }
-    line.clear();
 }
-fn runtime_sse_consume_chunk_with_parser<F>(
+
+/// Parses an SSE stream incrementally, including a BOM split across input chunks.
+#[derive(Default)]
+pub struct RuntimeSseEventStream {
+    line: Vec<u8>,
+    data_lines: Vec<String>,
+    first_line_finished: bool,
+}
+
+impl RuntimeSseEventStream {
+    pub fn consume_chunk<F>(&mut self, chunk: &[u8], on_event: F)
+    where
+        F: FnMut(RuntimeParsedSseEvent),
+    {
+        runtime_sse_consume_lines(
+            &mut self.line,
+            &mut self.data_lines,
+            &mut self.first_line_finished,
+            chunk,
+            on_event,
+        );
+    }
+}
+
+pub fn runtime_sse_consume_chunk<F>(
     line: &mut Vec<u8>,
     data_lines: &mut Vec<String>,
     chunk: &[u8],
-    parser: RuntimeSseEventParser,
-    on_event: &mut F,
+    on_event: F,
+) where
+    F: FnMut(RuntimeParsedSseEvent),
+{
+    let mut first_line_finished = true;
+    runtime_sse_consume_lines(line, data_lines, &mut first_line_finished, chunk, on_event);
+}
+
+fn runtime_sse_consume_lines<F>(
+    line: &mut Vec<u8>,
+    data_lines: &mut Vec<String>,
+    first_line_finished: &mut bool,
+    chunk: &[u8],
+    mut on_event: F,
 ) where
     F: FnMut(RuntimeParsedSseEvent),
 {
@@ -257,29 +288,18 @@ fn runtime_sse_consume_chunk_with_parser<F>(
         let mut start = 0;
         for end in plan.newlines {
             line.extend_from_slice(&chunk[cursor + start..cursor + end + 1]);
-            runtime_sse_finish_line(line, data_lines, parser, on_event);
+            let parser_line = if std::mem::replace(first_line_finished, true) {
+                line.as_slice()
+            } else {
+                runtime_sse_without_initial_bom(line)
+            };
+            runtime_sse_finish_line(parser_line, data_lines, &mut on_event);
+            line.clear();
             start = end + 1;
         }
         line.extend_from_slice(&chunk[cursor + start..cursor + consumed]);
         cursor += consumed;
     }
-}
-
-pub fn runtime_sse_consume_chunk<F>(
-    line: &mut Vec<u8>,
-    data_lines: &mut Vec<String>,
-    chunk: &[u8],
-    mut on_event: F,
-) where
-    F: FnMut(RuntimeParsedSseEvent),
-{
-    runtime_sse_consume_chunk_with_parser(
-        line,
-        data_lines,
-        chunk,
-        parse_runtime_sse_event,
-        &mut on_event,
-    );
 }
 
 pub fn runtime_sse_finish_pending<F>(
@@ -289,43 +309,11 @@ pub fn runtime_sse_finish_pending<F>(
 ) where
     F: FnMut(RuntimeParsedSseEvent),
 {
-    runtime_sse_finish_pending_with_parser(
-        line,
-        data_lines,
-        parse_runtime_sse_event,
-        &mut on_event,
-    );
-}
-
-fn runtime_sse_finish_pending_with_parser<F>(
-    line: &mut Vec<u8>,
-    data_lines: &mut Vec<String>,
-    parse_event: RuntimeSseEventParser,
-    on_event: &mut F,
-) where
-    F: FnMut(RuntimeParsedSseEvent),
-{
     if !line.is_empty() {
-        runtime_sse_finish_line(line, data_lines, parse_event, on_event);
+        runtime_sse_finish_line(line, data_lines, &mut on_event);
+        line.clear();
     }
-    runtime_sse_emit_event(data_lines, parse_event, on_event);
-}
-
-fn runtime_sse_consume_inspection_buffer<F>(
-    line: &mut Vec<u8>,
-    data_lines: &mut Vec<String>,
-    chunk: &[u8],
-    mut on_event: F,
-) where
-    F: FnMut(RuntimeParsedSseEvent),
-{
-    runtime_sse_consume_chunk_with_parser(
-        line,
-        data_lines,
-        chunk,
-        runtime_sse_inspection_event,
-        &mut on_event,
-    );
+    runtime_sse_emit_event(data_lines, &mut on_event);
 }
 
 pub fn inspect_runtime_sse_buffer(buffered: &[u8]) -> RuntimeSseInspectionProgress {
@@ -344,18 +332,16 @@ fn inspect_runtime_sse_buffer_with_eof(
     let mut data_lines = Vec::new();
     let mut state = RuntimeSseInspectionState::default();
     let mut terminal = None;
-    runtime_sse_consume_inspection_buffer(&mut line, &mut data_lines, buffered, |event| {
-        record_runtime_sse_inspection_event(&mut state, &mut terminal, event);
-    });
+    runtime_sse_consume_chunk(
+        &mut line,
+        &mut data_lines,
+        runtime_sse_without_initial_bom(buffered),
+        |event| record_runtime_sse_inspection_event(&mut state, &mut terminal, event),
+    );
     if at_eof && terminal.is_none() {
-        runtime_sse_finish_pending_with_parser(
-            &mut line,
-            &mut data_lines,
-            runtime_sse_inspection_event,
-            &mut |event| {
-                record_runtime_sse_inspection_event(&mut state, &mut terminal, event);
-            },
-        );
+        runtime_sse_finish_pending(&mut line, &mut data_lines, |event| {
+            record_runtime_sse_inspection_event(&mut state, &mut terminal, event);
+        });
     }
     terminal.unwrap_or_else(|| state.progress())
 }
@@ -442,10 +428,6 @@ fn record_runtime_sse_inspection_event(
     }
 }
 
-fn runtime_sse_inspection_event(data_lines: &[String]) -> RuntimeParsedSseEvent {
-    parse_runtime_sse_event(data_lines)
-}
-
 pub fn parse_runtime_sse_payload(data_lines: &[String]) -> Option<serde_json::Value> {
     if sse_event_state_action(data_lines, SseEventStateOperation::ParsePayload, true)
         .expect("compiled Mojo SSE payload gate returned invalid output")
@@ -509,9 +491,12 @@ pub fn runtime_sse_body_is_invalid_previous_response_id(body: &[u8]) -> bool {
     let mut line = Vec::new();
     let mut data_lines = Vec::new();
     let mut invalid = false;
-    runtime_sse_consume_chunk(&mut line, &mut data_lines, body, |event| {
-        invalid |= event.invalid_previous_response_id;
-    });
+    runtime_sse_consume_chunk(
+        &mut line,
+        &mut data_lines,
+        runtime_sse_without_initial_bom(body),
+        |event| invalid |= event.invalid_previous_response_id,
+    );
     runtime_sse_finish_pending(&mut line, &mut data_lines, |event| {
         invalid |= event.invalid_previous_response_id;
     });

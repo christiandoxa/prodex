@@ -1,7 +1,39 @@
+use super::super::local_rewrite_upstream::tests::mock_async_sse_response;
+use super::local_rewrite_gemini_precommit::{
+    RuntimeGeminiPrecommitPeek, runtime_gemini_peek_stream_for_retry,
+};
 use super::{
     RuntimeGeminiPrecommitDecision, RuntimeGeminiPrecommitProbe,
     runtime_gemini_precommit_decision_for_data_lines,
 };
+use std::io::Read;
+use std::time::Duration;
+
+#[test]
+fn gemini_precommit_commits_first_text_event_with_leading_bom() {
+    let first = concat!(
+        "\u{feff}data: {\"responseId\":\"resp_gemini_fixture\",",
+        "\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"fixture reply\"}]},",
+        "\"finishReason\":\"STOP\"}]}\r\n\r\n",
+    );
+    let next = "data: [DONE]\r\n\r\n";
+    let body = [first, next].concat().into_bytes();
+    let (response, _runtime, server, _) =
+        mock_async_sse_response(vec![(Duration::ZERO, body)], 500, false);
+
+    let RuntimeGeminiPrecommitPeek::Committed {
+        mut response,
+        prefix,
+    } = runtime_gemini_peek_stream_for_retry(response, &[]).unwrap()
+    else {
+        panic!("the first visible Gemini event should commit");
+    };
+    assert_eq!(prefix, first.as_bytes());
+    let mut remaining = Vec::new();
+    response.read_to_end(&mut remaining).unwrap();
+    assert_eq!(remaining, next.as_bytes());
+    server.join().unwrap();
+}
 
 #[test]
 fn gemini_precommit_retries_malformed_stream_before_visible_output() {

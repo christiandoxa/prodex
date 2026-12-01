@@ -191,9 +191,14 @@ fn missing_content_type_persistent_capacity_has_bounded_same_owner_retries() {
 
 #[test]
 fn missing_content_type_capacity_preserves_retry_after_beyond_local_budget() {
+    let upstream_body = concat!(
+        "\u{feff}data: ",
+        r#"{"type":"response.failed","response":{"error":{"code":"server_is_overloaded","headers":{"retry-after":"300"}}}}"#,
+        "\r\n\r\n",
+    );
     let backend = RuntimeProxyBackend::start_with_fault_script(RuntimeProxyBackendFaultScript::new([
         RuntimeProxyBackendFaultStep::sse_overloaded(RuntimeProxyBackendFaultRoute::Responses, "main-account")
-            .with_sse_retry_after(300).without_content_type(),
+            .with_body(upstream_body).without_content_type(),
     ]));
     let harness = ready_harness(&backend);
     let attempt = attempt_runtime_responses_request(
@@ -201,8 +206,12 @@ fn missing_content_type_capacity_preserves_retry_after_beyond_local_budget() {
         RuntimeResponsesAttemptOptions { turn_state_override: None, prompt_cache_key: None,
             hard_affinity: true, selection_attempt: 1 },
     ).unwrap();
-    let RuntimeResponsesAttempt::Overloaded { retry_after, .. } = attempt else { panic!("long provider retry advice must not become local success"); };
+    let RuntimeResponsesAttempt::Overloaded { retry_after, response, .. } = attempt else { panic!("the stream BOM must not hide upstream overload"); };
     assert_eq!(retry_after, Some(Duration::from_secs(300)));
+    let RuntimeResponsesReply::Streaming(mut response) = response else { panic!("upstream overload must remain a stream"); };
+    let mut replayed_body = Vec::new();
+    response.body.read_to_end(&mut replayed_body).unwrap();
+    assert_eq!(replayed_body, upstream_body.as_bytes());
     assert_eq!(backend.responses_accounts(), ["main-account"], "never shorten Retry-After to fit a local budget");
     assert_eq!(harness.shared().lane_admission.profile_inflight_count("main"), 0);
 }

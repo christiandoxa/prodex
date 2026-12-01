@@ -679,11 +679,9 @@ fn copilot_sse_binding_reader_preserves_bytes_and_records_response_id() {
         captured_for_recorder.lock().unwrap().push(response_id);
     });
     let stream = concat!(
-        "event: response.created\n",
-        "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}\n\n",
-        "event: response.output_text.delta\n",
-        "data: {\"type\":\"response.output_text.delta\",\"response_id\":\"resp_1\",\"delta\":\"hi\"}\n\n",
-        "data: [DONE]\n\n",
+        "\u{feff}data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}\r\n\r\n",
+        ": keepalive\r\n\r\n",
+        "data: [DONE]\r\n\r\n",
     );
     let mut reader =
         RuntimeCopilotResponsesSseBindingReader::new(Cursor::new(stream), Some(recorder));

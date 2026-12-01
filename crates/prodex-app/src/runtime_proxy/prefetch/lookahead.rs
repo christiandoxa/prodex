@@ -289,4 +289,19 @@ mod tests {
             RuntimeSseInspectionProgress::QuotaBlocked
         ));
     }
+
+    #[test]
+    fn split_initial_bom_does_not_change_sse_event_boundaries() {
+        let buffered = [b"\xEF\xBB\xBF".as_slice(), PARTIAL_QUOTA_EVENT].concat();
+        for length in [1, 2, 3, buffered.len()] {
+            assert!(matches!(
+                runtime_sse_lookahead_boundary_progress(&buffered[..length], false),
+                RuntimeSseInspectionProgress::Hold { .. }
+            ));
+        }
+        assert_eq!(
+            runtime_sse_lookahead_boundary_progress(&buffered, true),
+            RuntimeSseInspectionProgress::QuotaBlocked,
+        );
+    }
 }
