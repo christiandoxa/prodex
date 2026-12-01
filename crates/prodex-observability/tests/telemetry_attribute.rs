@@ -66,6 +66,12 @@ fn metric_label_limits_and_ascii_rules_have_exact_boundaries() {
         TelemetryAttribute::metric_label(&key, "safe").as_metric_label(),
         Ok((key.as_str(), "safe"))
     );
+    let ending = "Principal.ID";
+    let bounded_sensitive_key = format!("{}{ending}", "x".repeat(128 - ending.len()));
+    assert_eq!(
+        TelemetryAttribute::metric_label(bounded_sensitive_key, "safe").as_metric_label(),
+        Err(TelemetryAttributeError::InvalidKey)
+    );
     let key = "a".repeat(129);
     assert_eq!(
         TelemetryAttribute::metric_label(&key, "safe").as_metric_label(),
@@ -90,7 +96,12 @@ fn metric_label_limits_and_ascii_rules_have_exact_boundaries() {
             "invalid key should be rejected: {key:?}"
         );
     }
-    for value in ["contains space", "contains\nnewline", "non-ascii-é"] {
+    for value in [
+        "contains space",
+        "contains\nnewline",
+        "non-ascii-é",
+        "del\u{7f}",
+    ] {
         assert_eq!(
             TelemetryAttribute::metric_label("provider", value).as_metric_label(),
             Err(TelemetryAttributeError::InvalidValue),

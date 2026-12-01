@@ -2,7 +2,6 @@ from std.memory import Pointer
 from rich_types import ProdexRichStringView
 from rich_text import rich_view_valid, rich_view_compare
 from index_order import index_order_sort
-from telemetry_label import TELEMETRY_LABEL_MAX_BYTES
 
 comptime OPERATIONAL_METRICS_ABI_VERSION: Int64 = 1
 comptime OPERATIONAL_METRICS_STATUS_OK: Int64 = 0
@@ -10,6 +9,7 @@ comptime OPERATIONAL_METRICS_STATUS_INVALID: Int64 = 1
 comptime OPERATIONAL_METRICS_STATUS_CAPACITY: Int64 = 2
 comptime OPERATIONAL_METRICS_STATUS_ABI: Int64 = 4
 comptime OPERATIONAL_METRICS_MAX_NAME_BYTES: Int64 = 128
+comptime OPERATIONAL_METRICS_MAX_LABEL_BYTES: Int64 = 128
 
 
 def operational_metric_label_compare(data: UInt, width: Int64, left: Int64, right: Int64) -> Int64:
@@ -33,7 +33,7 @@ def prodex_mojo_operational_metric_label_order_v1(
         return OPERATIONAL_METRICS_STATUS_INVALID
     var fields = Pointer[mut=False, ProdexRichStringView, ImmUntrackedOrigin](unsafe_from_address=Int(fields_address))
     for index in range(label_count * 2):
-        if not rich_view_valid(fields[unsafe_offset=index], TELEMETRY_LABEL_MAX_BYTES):
+        if not rich_view_valid(fields[unsafe_offset=index], OPERATIONAL_METRICS_MAX_LABEL_BYTES):
             return OPERATIONAL_METRICS_STATUS_INVALID
     if indices_capacity < label_count:
         return OPERATIONAL_METRICS_STATUS_CAPACITY
