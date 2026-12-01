@@ -532,52 +532,6 @@ def catalog_plan_find(
     return -1
 
 
-def catalog_plan_id_less_trimmed(
-    left: ProdexRichStringView, right: ProdexRichStringView
-) -> Bool:
-    var left_bounds = rich_trim_bounds(left)
-    var right_bounds = rich_trim_bounds(right)
-    var left_ptr = rich_view_ptr(left)
-    var right_ptr = rich_view_ptr(right)
-    var shared = left_bounds[1] - left_bounds[0]
-    var right_length = right_bounds[1] - right_bounds[0]
-    if right_length < shared:
-        shared = right_length
-    for index in range(shared):
-        var left_byte = left_ptr[unsafe_offset=left_bounds[0] + index]
-        var right_byte = right_ptr[unsafe_offset=right_bounds[0] + index]
-        if left_byte < right_byte:
-            return True
-        if left_byte > right_byte:
-            return False
-    return left_bounds[1] - left_bounds[0] < right_length
-
-
-def catalog_plan_model_less(
-    left: ProdexRichCatalogPlanModel,
-    right: ProdexRichCatalogPlanModel,
-) -> Bool:
-    if left.priority != right.priority:
-        return left.priority < right.priority
-    return catalog_plan_id_less_trimmed(left.id, right.id)
-
-
-def catalog_plan_model_matches(
-    left: ProdexRichCatalogPlanModel,
-    right: ProdexRichCatalogPlanModel,
-) -> Bool:
-    var left_bounds = rich_trim_bounds(left.id)
-    var right_bounds = rich_trim_bounds(right.id)
-    return catalog_view_equal_range(
-        left.id,
-        left_bounds[0],
-        left_bounds[1],
-        right.id,
-        right_bounds[0],
-        right_bounds[1],
-    )
-
-
 def catalog_plan_validate_models(
     models: Pointer[mut=False, ProdexRichCatalogPlanModel, _],
     model_count: Int64,
