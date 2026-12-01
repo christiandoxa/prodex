@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
+use crate::upstream::runtime_connection_value_tokens;
 use crate::{
     RuntimeHttpErrorAction, RuntimeHttpErrorClass, RuntimeSseEventStream, RuntimeTokenUsage,
 };
@@ -12,13 +13,6 @@ unsafe extern "C" {
         length: i64,
         present: i64,
         numeric: u64,
-    ) -> i64;
-    fn prodex_runtime_response_forwarding_header_v1(
-        name_address: u64,
-        name_length: i64,
-        value_address: u64,
-        value_length: i64,
-        value_present: i64,
     ) -> i64;
     fn prodex_runtime_response_forwarding_attempt_v1(
         status: i64,
@@ -32,11 +26,6 @@ unsafe extern "C" {
 
 const RESPONSE_FORWARDING_PRECOMMIT_ATTEMPT: i64 = 9;
 const RESPONSE_FORWARDING_TAP_PLAN: i64 = 10;
-
-const RESPONSE_FORWARDING_HEADER_FORWARD: i64 = 0;
-const RESPONSE_FORWARDING_HEADER_SKIP: i64 = 1;
-const RESPONSE_FORWARDING_HEADER_CONNECTION_TOKEN: i64 = 2;
-const RESPONSE_FORWARDING_HEADER_CONNECTION: i64 = 3;
 
 const RESPONSE_FORWARDING_ATTEMPT_SUCCESS: i64 = 0;
 const RESPONSE_FORWARDING_ATTEMPT_AUTH_FAILED: i64 = 1;
@@ -92,35 +81,6 @@ fn response_forwarding_mojo_tag(operation: i64, numeric: u64) -> i64 {
         "Mojo response-forwarding planner returned invalid output"
     );
     result
-}
-
-fn runtime_response_forwarding_header_action(name: &str, value: Option<&[u8]>) -> i64 {
-    let present = value.is_some();
-    let value = value.unwrap_or_default();
-    let result = unsafe {
-        prodex_runtime_response_forwarding_header_v1(
-            name.as_ptr() as usize as u64,
-            i64::try_from(name.len()).unwrap_or(i64::MAX),
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).unwrap_or(i64::MAX),
-            i64::from(present),
-        )
-    };
-    assert!(
-        matches!(
-            result,
-            RESPONSE_FORWARDING_HEADER_FORWARD
-                | RESPONSE_FORWARDING_HEADER_SKIP
-                | RESPONSE_FORWARDING_HEADER_CONNECTION_TOKEN
-                | RESPONSE_FORWARDING_HEADER_CONNECTION
-        ),
-        "Mojo response-forwarding header planner returned invalid output"
-    );
-    result
-}
-
-fn runtime_response_forwarding_header_is_connection(name: &str) -> bool {
-    runtime_response_forwarding_header_action(name, None) == RESPONSE_FORWARDING_HEADER_CONNECTION
 }
 
 /// Mojo-owned pre-commit response outcome; Rust applies the returned effect.
@@ -268,7 +228,20 @@ pub struct RuntimeSseForwardingCommitDetail {
 }
 
 pub fn should_skip_runtime_response_header(name: &str) -> bool {
-    runtime_response_forwarding_header_action(name, None) != RESPONSE_FORWARDING_HEADER_FORWARD
+    let name = name.trim();
+    [
+        "connection",
+        "content-length",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+    ]
+    .iter()
+    .any(|header| name.eq_ignore_ascii_case(header))
 }
 
 pub fn runtime_forward_text_response_header(name: &str, value: &str) -> Option<(String, String)> {
@@ -286,19 +259,18 @@ pub fn runtime_forward_text_response_headers<'a>(
     headers: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Vec<(String, String)> {
     let headers = headers.into_iter().collect::<Vec<_>>();
-    let connection_values = headers
+    let connection_tokens = headers
         .iter()
-        .filter(|(name, _)| runtime_response_forwarding_header_is_connection(name))
-        .map(|(_, value)| value.as_bytes())
+        .filter(|(name, _)| name.trim().eq_ignore_ascii_case("connection"))
+        .flat_map(|(_, value)| runtime_connection_value_tokens(value))
         .collect::<Vec<_>>();
     headers
         .into_iter()
         .filter(|(name, _)| {
-            prodex_mojo_core::runtime_response_header_policy::should_forward(
-                name,
-                &connection_values,
-            )
-            .expect("Mojo HTTP response Connection token policy returned invalid output")
+            !should_skip_runtime_response_header(name)
+                && !connection_tokens
+                    .iter()
+                    .any(|token| token.eq_ignore_ascii_case(name.trim()))
         })
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .collect()
@@ -308,19 +280,19 @@ pub fn runtime_forward_binary_response_headers<'a>(
     headers: impl IntoIterator<Item = (&'a str, &'a [u8])>,
 ) -> Vec<(String, Vec<u8>)> {
     let headers = headers.into_iter().collect::<Vec<_>>();
-    let connection_values = headers
+    let connection_tokens = headers
         .iter()
-        .filter(|(name, _)| runtime_response_forwarding_header_is_connection(name))
-        .map(|(_, value)| *value)
+        .filter(|(name, _)| name.trim().eq_ignore_ascii_case("connection"))
+        .filter_map(|(_, value)| std::str::from_utf8(value).ok())
+        .flat_map(runtime_connection_value_tokens)
         .collect::<Vec<_>>();
     headers
         .into_iter()
         .filter(|(name, _)| {
-            prodex_mojo_core::runtime_response_header_policy::should_forward(
-                name,
-                &connection_values,
-            )
-            .expect("Mojo binary HTTP response Connection token policy returned invalid output")
+            !should_skip_runtime_response_header(name)
+                && !connection_tokens
+                    .iter()
+                    .any(|token| token.eq_ignore_ascii_case(name.trim()))
         })
         .map(|(name, value)| (name.to_owned(), value.to_vec()))
         .collect()
@@ -329,26 +301,12 @@ pub fn runtime_forward_binary_response_headers<'a>(
 pub fn runtime_response_content_type_from_binary_headers<'a>(
     headers: impl IntoIterator<Item = (&'a str, &'a [u8])>,
 ) -> Option<&'a str> {
-    use prodex_mojo_core::runtime_response_forwarding::{
-        RuntimeResponseHeaderInput, RuntimeResponseHeaderOperation, response_header_selection,
-    };
-    let original = headers.into_iter().collect::<Vec<_>>();
-    let inputs = original
-        .iter()
-        .map(|(name, value)| RuntimeResponseHeaderInput { name, value })
-        .collect::<Vec<_>>();
-    let plan = response_header_selection(
-        &inputs,
-        RuntimeResponseHeaderOperation::FirstBinaryContentType,
-        None,
-    )
-    .expect("compiled Mojo binary Content-Type header selection failed");
-    let index = plan.index?;
-    let value = original[index].1;
-    Some(
-        std::str::from_utf8(&value[plan.start..plan.end])
-            .expect("compiled Mojo selected a valid UTF-8 Content-Type span"),
-    )
+    headers
+        .into_iter()
+        .filter(|(name, _)| name.trim().eq_ignore_ascii_case("content-type"))
+        .filter_map(|(_, value)| std::str::from_utf8(value).ok())
+        .map(str::trim)
+        .find(|value| !value.is_empty())
 }
 
 pub fn runtime_response_forwarding_body_kind(
@@ -378,46 +336,25 @@ pub fn runtime_response_header_value<'a>(
     headers: impl IntoIterator<Item = (&'a str, &'a str)>,
     name: &str,
 ) -> Option<String> {
-    use prodex_mojo_core::runtime_response_forwarding::{
-        RuntimeResponseHeaderInput, RuntimeResponseHeaderOperation, response_header_selection,
-    };
-    let original = headers.into_iter().collect::<Vec<_>>();
-    let inputs = original
-        .iter()
-        .map(|(name, value)| RuntimeResponseHeaderInput {
-            name,
-            value: value.as_bytes(),
-        })
-        .collect::<Vec<_>>();
-    let plan = response_header_selection(
-        &inputs,
-        RuntimeResponseHeaderOperation::FirstValue,
-        Some(name),
-    )
-    .expect("compiled Mojo first response header selection failed");
-    plan.index.map(|index| {
-        let value = original[index].1;
-        value[plan.start..plan.end].to_string()
-    })
+    headers
+        .into_iter()
+        .find(|(header, _)| header.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
 }
 
 pub fn runtime_stream_response_should_flush_each_chunk<'a>(
     headers: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> bool {
-    use prodex_mojo_core::runtime_response_forwarding::{
-        RuntimeResponseHeaderInput, RuntimeResponseHeaderOperation, response_header_selection,
-    };
-    let inputs = headers
-        .into_iter()
-        .map(|(name, value)| RuntimeResponseHeaderInput {
-            name,
-            value: value.as_bytes(),
-        })
-        .collect::<Vec<_>>();
-    response_header_selection(&inputs, RuntimeResponseHeaderOperation::SseChunkFlush, None)
-        .expect("compiled Mojo SSE Content-Type selection failed")
-        .index
-        .is_some()
+    const SSE_MIME: &[u8] = b"text/event-stream";
+    headers.into_iter().any(|(name, value)| {
+        name.eq_ignore_ascii_case("content-type")
+            && value
+                .as_bytes()
+                .windows(SSE_MIME.len())
+                .any(|part| part.eq_ignore_ascii_case(SSE_MIME))
+    })
 }
 
 pub fn runtime_buffered_response_metadata<'a>(

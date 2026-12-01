@@ -4,7 +4,6 @@ from rich_text import rich_trim_bounds, rich_utf8_valid
 from rich_types import ProdexRichStringView
 
 
-comptime RESPONSE_FORWARDING_SKIP_HEADER: Int64 = 0
 comptime RESPONSE_FORWARDING_CONTENT_TYPE_SSE: Int64 = 1
 comptime RESPONSE_FORWARDING_USAGE_EVENT_LOGGABLE: Int64 = 2
 comptime RESPONSE_FORWARDING_GENERATION_START: Int64 = 3
@@ -16,11 +15,6 @@ comptime RESPONSE_FORWARDING_USAGE_EVENT_LIVE: Int64 = 8
 comptime RESPONSE_FORWARDING_PRECOMMIT_ATTEMPT: Int64 = 9
 comptime RESPONSE_FORWARDING_TAP_PLAN: Int64 = 10
 comptime RESPONSE_FORWARDING_RESPONSES_STREAM: Int64 = 11
-
-comptime RESPONSE_FORWARDING_HEADER_FORWARD: Int64 = 0
-comptime RESPONSE_FORWARDING_HEADER_SKIP: Int64 = 1
-comptime RESPONSE_FORWARDING_HEADER_CONNECTION_TOKEN: Int64 = 2
-comptime RESPONSE_FORWARDING_HEADER_CONNECTION: Int64 = 3
 
 comptime RESPONSE_FORWARDING_ATTEMPT_SUCCESS: Int64 = 0
 comptime RESPONSE_FORWARDING_ATTEMPT_AUTH_FAILED: Int64 = 1
@@ -66,27 +60,6 @@ def response_equals(
     var target = literal.unsafe_ptr()
     for index in range(length):
         if source[unsafe_offset=index] != target[unsafe_offset=index]:
-            return False
-    return True
-
-
-def response_equals_ci_range(
-    address: UInt,
-    start: Int64,
-    end: Int64,
-    literal: StringSlice,
-) -> Bool:
-    var expected = Int64(literal.byte_length())
-    if end - start != expected:
-        return False
-    if expected == 0:
-        return True
-    if address == 0:
-        return False
-    var source = response_text_ptr(address)
-    var target = literal.unsafe_ptr()
-    for offset in range(expected):
-        if response_ascii_lower(source[unsafe_offset=start + offset]) != target[unsafe_offset=offset]:
             return False
     return True
 
@@ -150,246 +123,6 @@ def response_generation_start(address: UInt, length: Int64) -> Bool:
         or response_equals(
             address, length, StringSlice("response.custom_tool_call_input.delta")
         )
-    )
-
-
-def response_is_hop_header(address: UInt, length: Int64) -> Bool:
-    if length > 0 and not rich_utf8_valid(response_text_ptr(address), length):
-        return False
-    var bounds = rich_trim_bounds(ProdexRichStringView(address, UInt(length)))
-    var start = bounds[0]
-    var end = bounds[1]
-    return (
-        response_equals_ci_range(address, start, end, StringSlice("connection"))
-        or response_equals_ci_range(address, start, end, StringSlice("content-length"))
-        or response_equals_ci_range(address, start, end, StringSlice("keep-alive"))
-        or response_equals_ci_range(
-            address, start, end, StringSlice("proxy-authenticate")
-        )
-        or response_equals_ci_range(
-            address, start, end, StringSlice("proxy-authorization")
-        )
-        or response_equals_ci_range(address, start, end, StringSlice("te"))
-        or response_equals_ci_range(address, start, end, StringSlice("trailer"))
-        or response_equals_ci_range(
-            address, start, end, StringSlice("transfer-encoding")
-        )
-        or response_equals_ci_range(address, start, end, StringSlice("upgrade"))
-    )
-
-
-def response_is_connection_header(address: UInt, length: Int64) -> Bool:
-    if length > 0 and not rich_utf8_valid(response_text_ptr(address), length):
-        return False
-    var bounds = rich_trim_bounds(ProdexRichStringView(address, UInt(length)))
-    return response_equals_ci_range(
-        address,
-        bounds[0],
-        bounds[1],
-        StringSlice("connection"),
-    )
-
-
-def response_is_tchar(value: UInt8) -> Bool:
-    return (
-        (value >= 48 and value <= 57)
-        or (value >= 65 and value <= 90)
-        or (value >= 97 and value <= 122)
-        or value == 33
-        or value == 35
-        or value == 36
-        or value == 37
-        or value == 38
-        or value == 39
-        or value == 42
-        or value == 43
-        or value == 45
-        or value == 46
-        or value == 94
-        or value == 95
-        or value == 96
-        or value == 124
-        or value == 126
-    )
-
-
-def response_ranges_equal_ci(
-    left_address: UInt,
-    left_start: Int64,
-    left_end: Int64,
-    right_address: UInt,
-    right_start: Int64,
-    right_end: Int64,
-) -> Bool:
-    if left_end - left_start != right_end - right_start:
-        return False
-    var left = response_text_ptr(left_address)
-    var right = response_text_ptr(right_address)
-    for offset in range(left_end - left_start):
-        if response_ascii_lower(left[unsafe_offset=left_start + offset]) != response_ascii_lower(
-            right[unsafe_offset=right_start + offset]
-        ):
-            return False
-    return True
-
-
-def response_connection_value_matches_name(
-    name_address: UInt,
-    name_length: Int64,
-    value_address: UInt,
-    value_length: Int64,
-) -> Bool:
-    if value_length == 0 or not rich_utf8_valid(response_text_ptr(value_address), value_length):
-        return False
-    var value = response_text_ptr(value_address)
-    var name_bounds = rich_trim_bounds(ProdexRichStringView(name_address, UInt(name_length)))
-    var token_start: Int64 = 0
-    while token_start <= value_length:
-        var token_end = token_start
-        while token_end < value_length and value[unsafe_offset=token_end] != 44:
-            token_end += 1
-        var bounds = rich_trim_bounds(
-            ProdexRichStringView(
-                value_address + UInt(token_start),
-                UInt(token_end - token_start),
-            )
-        )
-        var start = token_start + bounds[0]
-        var end = token_start + bounds[1]
-        var valid = start < end
-        for offset in range(start, end):
-            if not response_is_tchar(value[unsafe_offset=offset]):
-                valid = False
-                break
-        if valid and response_ranges_equal_ci(
-            name_address,
-            name_bounds[0],
-            name_bounds[1],
-            value_address,
-            start,
-            end,
-        ):
-            return True
-        if token_end == value_length:
-            break
-        token_start = token_end + 1
-    return False
-
-
-@export("prodex_runtime_response_forwarding_header_v1")
-def prodex_runtime_response_forwarding_header_v1(
-    name_address: UInt,
-    name_length: Int64,
-    value_address: UInt,
-    value_length: Int64,
-    value_present: Int64,
-) abi("C") -> Int64:
-    if (
-        name_length < 0
-        or value_length < 0
-        or value_present < 0
-        or value_present > 1
-        or (name_length > 0 and name_address == 0)
-        or (value_present == 1 and value_length > 0 and value_address == 0)
-    ):
-        return -1
-    if name_length > 0 and not rich_utf8_valid(response_text_ptr(name_address), name_length):
-        return -1
-    if response_is_connection_header(name_address, name_length):
-        return RESPONSE_FORWARDING_HEADER_CONNECTION
-    if response_is_hop_header(name_address, name_length):
-        return RESPONSE_FORWARDING_HEADER_SKIP
-    if value_present == 1 and value_length > 0:
-        if not rich_utf8_valid(response_text_ptr(value_address), value_length):
-            return RESPONSE_FORWARDING_HEADER_FORWARD
-        if response_connection_value_matches_name(
-            name_address,
-            name_length,
-            value_address,
-            value_length,
-        ):
-            return RESPONSE_FORWARDING_HEADER_CONNECTION_TOKEN
-    return RESPONSE_FORWARDING_HEADER_FORWARD
-
-
-# Authoritative hop-by-hop header decision across all Connection values.
-# The host provides borrowed binary values. Compiled Mojo owns both
-# header-name classification and case-insensitive Connection token matching.
-@export("prodex_runtime_response_forwarding_header_batch_v1")
-def prodex_runtime_response_forwarding_header_batch_v1(
-    abi_version: Int64,
-    name_address: UInt,
-    name_length: Int64,
-    values_address: UInt,
-    value_count: Int64,
-) abi("C") -> Int64:
-    if abi_version != 1:
-        return -4
-    if (
-        name_length < 0
-        or (name_length > 0 and name_address == 0)
-        or value_count < 0
-        or (value_count > 0 and values_address == 0)
-    ):
-        return -1
-    if name_length > 0 and not rich_utf8_valid(
-        response_text_ptr(name_address), name_length
-    ):
-        return -1
-    if response_is_connection_header(name_address, name_length):
-        return RESPONSE_FORWARDING_HEADER_CONNECTION
-    if response_is_hop_header(name_address, name_length):
-        return RESPONSE_FORWARDING_HEADER_SKIP
-
-    var spans = Pointer[mut=False, UInt64, ImmUntrackedOrigin](
-        unsafe_from_address=Int(values_address)
-    )
-    for index in range(value_count):
-        var address = spans[unsafe_offset=index * 2]
-        var length = spans[unsafe_offset=index * 2 + 1]
-        if length > UInt64(9223372036854775807):
-            return -1
-        if length > 0 and address == 0:
-            return -1
-        if length == 0:
-            continue
-        if not rich_utf8_valid(response_text_ptr(UInt(address)), Int64(length)):
-            continue
-        if response_connection_value_matches_name(
-            name_address, name_length, UInt(address), Int64(length)
-        ):
-            return RESPONSE_FORWARDING_HEADER_CONNECTION_TOKEN
-    return RESPONSE_FORWARDING_HEADER_FORWARD
-
-
-@export("prodex_runtime_response_forwarding_content_type_v1")
-def prodex_runtime_response_forwarding_content_type_v1(
-    name_address: UInt,
-    name_length: Int64,
-    value_address: UInt,
-    value_length: Int64,
-) abi("C") -> Int64:
-    if (
-        name_length < 0
-        or value_length < 0
-        or (name_length > 0 and name_address == 0)
-        or (value_length > 0 and value_address == 0)
-    ):
-        return -1
-    if name_length > 0 and not rich_utf8_valid(response_text_ptr(name_address), name_length):
-        return -1
-    if value_length == 0 or not rich_utf8_valid(response_text_ptr(value_address), value_length):
-        return 0
-    var name_bounds = rich_trim_bounds(ProdexRichStringView(name_address, UInt(name_length)))
-    var value_bounds = rich_trim_bounds(ProdexRichStringView(value_address, UInt(value_length)))
-    return Int64(
-        response_equals_ci_range(
-            name_address,
-            name_bounds[0],
-            name_bounds[1],
-            StringSlice("content-type"),
-        )
-        and value_bounds[0] < value_bounds[1]
     )
 
 
@@ -495,7 +228,7 @@ def prodex_runtime_response_forwarding_classify_v1(
     _numeric: UInt64,
 ) abi("C") -> Int64:
     if (
-        operation < RESPONSE_FORWARDING_SKIP_HEADER
+        operation < RESPONSE_FORWARDING_CONTENT_TYPE_SSE
         or operation > RESPONSE_FORWARDING_RESPONSES_STREAM
         or present < 0
         or present > 1
@@ -503,13 +236,6 @@ def prodex_runtime_response_forwarding_classify_v1(
         or (present == 1 and length > 0 and address == 0)
     ):
         return -1
-
-    if operation == RESPONSE_FORWARDING_SKIP_HEADER:
-        if present == 0:
-            return 0
-        if length > 0 and not rich_utf8_valid(response_text_ptr(address), length):
-            return -1
-        return Int64(response_is_hop_header(address, length))
 
     if operation == RESPONSE_FORWARDING_RESPONSES_STREAM:
         if _numeric > 1:
@@ -593,94 +319,3 @@ def prodex_runtime_response_forwarding_classify_v1(
         and _numeric > 0
         and response_generation_start(address, length)
     )
-
-
-# Compiled first-match and content-type selection over borrowed HTTP headers.
-# Each row has name-address/length and binary-value-address/length. Host
-# retains the original buffers and applies only the validated index/span.
-comptime RESPONSE_HEADER_SELECTION_ABI: Int64 = 1
-comptime RESPONSE_HEADER_SELECTION_VALUE: Int64 = 0
-comptime RESPONSE_HEADER_SELECTION_BINARY_CONTENT_TYPE: Int64 = 1
-comptime RESPONSE_HEADER_SELECTION_SSE_FLUSH: Int64 = 2
-comptime RESPONSE_HEADER_SELECTION_MAX_ROWS: Int64 = 1_048_576
-
-
-@export("prodex_runtime_response_header_select_v1")
-def prodex_runtime_response_header_select_v1(
-    abi_version: Int64, operation: Int64,
-    rows_address: UInt, row_count: Int64,
-    query_address: UInt, query_length: Int64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != RESPONSE_HEADER_SELECTION_ABI:
-        return 4
-    if (
-        operation < 0 or operation > RESPONSE_HEADER_SELECTION_SSE_FLUSH
-        or row_count < 0 or row_count > RESPONSE_HEADER_SELECTION_MAX_ROWS
-        or (row_count > 0 and (rows_address == 0 or rows_address % 8 != 0))
-        or query_length < 0 or (query_length > 0 and query_address == 0)
-        or (operation != RESPONSE_HEADER_SELECTION_VALUE and (query_address != 0 or query_length != 0))
-        or output_address == 0 or output_address % 8 != 0
-    ):
-        return 1
-    var rows = Pointer[mut=False, UInt64, ImmUntrackedOrigin](
-        unsafe_from_address=Int(rows_address)
-    )
-    for index in range(row_count):
-        var offset = index * 4
-        var name_addr = rows[unsafe_offset=offset]
-        var name_len = rows[unsafe_offset=offset + 1]
-        var value_addr = rows[unsafe_offset=offset + 2]
-        var value_len = rows[unsafe_offset=offset + 3]
-        if name_len > UInt64(9223372036854775807) or value_len > UInt64(9223372036854775807):
-            return 1
-        if (name_len > 0 and name_addr == 0) or (value_len > 0 and value_addr == 0):
-            return 1
-    var selected: Int64 = -1
-    var start: Int64 = 0
-    var end: Int64 = 0
-    for index in range(row_count):
-        var offset = index * 4
-        var name_addr = UInt(rows[unsafe_offset=offset])
-        var name_len = Int64(rows[unsafe_offset=offset + 1])
-        var value_addr = UInt(rows[unsafe_offset=offset + 2])
-        var value_len = Int64(rows[unsafe_offset=offset + 3])
-        if operation == RESPONSE_HEADER_SELECTION_VALUE:
-            if name_len != query_length or not response_ranges_equal_ci(
-                name_addr, 0, name_len, query_address, 0, query_length,
-            ):
-                continue
-            if value_len > 0 and not rich_utf8_valid(response_text_ptr(value_addr), value_len):
-                return 1
-            var bounds = rich_trim_bounds(ProdexRichStringView(value_addr, UInt(value_len)))
-            if bounds[0] < bounds[1]:
-                selected = index
-                start = bounds[0]
-                end = bounds[1]
-            # First name match blocks all later duplicate names, even when empty.
-            break
-        elif operation == RESPONSE_HEADER_SELECTION_BINARY_CONTENT_TYPE:
-            if prodex_runtime_response_forwarding_content_type_v1(
-                name_addr, name_len, value_addr, value_len,
-            ) != 1:
-                continue
-            var bounds = rich_trim_bounds(ProdexRichStringView(value_addr, UInt(value_len)))
-            selected = index
-            start = bounds[0]
-            end = bounds[1]
-            break
-        else:
-            if response_equals_ci_range(
-                name_addr, 0, name_len, StringSlice("content-type"),
-            ) and response_contains_ci(
-                value_addr, value_len, StringSlice("text/event-stream"),
-            ):
-                selected = index
-                break
-    var output = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    output[unsafe_offset=0] = selected
-    output[unsafe_offset=1] = start
-    output[unsafe_offset=2] = end
-    return 0

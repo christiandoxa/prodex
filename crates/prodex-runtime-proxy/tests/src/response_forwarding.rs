@@ -764,7 +764,7 @@ fn sse_tap_state_marks_generation_timing_only_after_output_begins() {
 }
 
 #[test]
-fn compiled_response_header_batch_preserves_first_duplicate_and_unicode_trim() {
+fn response_header_selection_preserves_first_duplicate_and_unicode_trim() {
     assert_eq!(
         runtime_response_header_value(
             [("x-visit", " \u{3000}\t "), ("X-VISIT", "later-valid"),],
@@ -788,7 +788,7 @@ fn compiled_response_header_batch_preserves_first_duplicate_and_unicode_trim() {
 }
 
 #[test]
-fn compiled_response_header_batch_skips_invalid_binary_values_then_selects_valid_content_type() {
+fn response_header_selection_skips_invalid_binary_values_then_selects_valid_content_type() {
     let invalid = [255_u8, 254];
     let inputs = [
         ("Content-Type", invalid.as_slice()),
@@ -814,7 +814,7 @@ fn compiled_response_header_batch_skips_invalid_binary_values_then_selects_valid
 }
 
 #[test]
-fn compiled_response_header_batch_sse_flush_requires_exact_header_name_and_any_sse_value() {
+fn response_header_selection_sse_flush_requires_exact_header_name_and_any_sse_value() {
     assert!(runtime_stream_response_should_flush_each_chunk([
         ("x-other", "text/event-stream"),
         ("CONTENT-TYPE", "application/json"),

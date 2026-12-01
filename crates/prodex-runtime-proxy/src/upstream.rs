@@ -103,16 +103,18 @@ pub fn runtime_connection_header_tokens<'a>(
     headers
         .into_iter()
         .filter(|(name, _)| name.eq_ignore_ascii_case("connection"))
-        .flat_map(|(_, value)| value.split(','))
-        .map(str::trim)
-        .filter(|token| {
-            !token.is_empty()
-                && token
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^`_|~".contains(&byte))
-        })
+        .flat_map(|(_, value)| runtime_connection_value_tokens(value))
         .map(str::to_owned)
         .collect()
+}
+
+pub(crate) fn runtime_connection_value_tokens(value: &str) -> impl Iterator<Item = &str> {
+    value.split(',').map(str::trim).filter(|token| {
+        !token.is_empty()
+            && token
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^`_|~".contains(&byte))
+    })
 }
 
 pub fn runtime_header_name_matches_connection_token(name: &str, tokens: &[String]) -> bool {

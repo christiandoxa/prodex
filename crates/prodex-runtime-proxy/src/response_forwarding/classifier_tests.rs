@@ -1,14 +1,5 @@
 use super::*;
 
-unsafe extern "C" {
-    fn prodex_runtime_response_forwarding_content_type_v1(
-        name_address: u64,
-        name_length: i64,
-        value_address: u64,
-        value_length: i64,
-    ) -> i64;
-}
-
 #[test]
 fn response_header_skip_expected_values_include_unicode_trimming() {
     for (name, expected) in [
@@ -36,75 +27,6 @@ fn response_header_skip_expected_values_include_unicode_trimming() {
     assert_eq!(
         runtime_forward_text_response_header("x-codex-turn-state", " turn-state "),
         Some(("x-codex-turn-state".to_string(), " turn-state ".to_string()))
-    );
-}
-
-#[test]
-fn response_header_classifier_rejects_invalid_utf8_at_abi_boundary() {
-    let malformed = [0xc3_u8, 0x28];
-    assert_eq!(
-        unsafe {
-            prodex_runtime_response_forwarding_classify_v1(
-                0,
-                malformed.as_ptr() as usize as u64,
-                malformed.len() as i64,
-                1,
-                0,
-            )
-        },
-        -1
-    );
-}
-
-#[test]
-fn required_mojo_header_and_content_type_abis_fail_closed_on_malformed_input() {
-    let malformed = [0xc3_u8, 0x28];
-    assert_eq!(
-        unsafe {
-            prodex_runtime_response_forwarding_header_v1(
-                malformed.as_ptr() as usize as u64,
-                malformed.len() as i64,
-                0,
-                0,
-                0,
-            )
-        },
-        -1
-    );
-    assert_eq!(
-        unsafe {
-            prodex_runtime_response_forwarding_content_type_v1(
-                b"Content-Type".as_ptr() as usize as u64,
-                12,
-                malformed.as_ptr() as usize as u64,
-                malformed.len() as i64,
-            )
-        },
-        0
-    );
-    assert_eq!(
-        unsafe {
-            prodex_runtime_response_forwarding_header_v1(
-                b"x-local-hop".as_ptr() as usize as u64,
-                b"x-local-hop".len() as i64,
-                b"keep-alive, X-LOCAL-HOP".as_ptr() as usize as u64,
-                b"keep-alive, X-LOCAL-HOP".len() as i64,
-                1,
-            )
-        },
-        2
-    );
-    assert_eq!(
-        unsafe {
-            prodex_runtime_response_forwarding_header_v1(
-                b" Content-Length ".as_ptr() as usize as u64,
-                b" Content-Length ".len() as i64,
-                0,
-                0,
-                0,
-            )
-        },
-        1
     );
 }
 
