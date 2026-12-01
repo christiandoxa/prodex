@@ -138,6 +138,53 @@ fn runtime_load_empty_logs_keep_absent_recent_timestamps() {
 }
 
 #[test]
+fn runtime_load_keeps_saturating_cutoffs_and_wrapping_inflight_totals() {
+    let text = format!(
+        "profile_inflight profile=alpha count={}\n[2026-06-01 00:08:00 +00:00] selection_pick profile=alpha five_hour_remaining=2 weekly_remaining=20",
+        usize::MAX
+    );
+    let logs = [text.as_str(), "profile_inflight profile=alpha count=3"];
+    let lower = collect_info_runtime_load_summary_from_texts(2, logs, i64::MIN, 1, 1);
+    let upper = collect_info_runtime_load_summary_from_texts(2, logs, i64::MAX, -1, -1);
+    assert_eq!(
+        (lower.active_inflight_units, upper.active_inflight_units),
+        (2, 2)
+    );
+    assert_eq!(lower.recent_selection_events, 1);
+    assert_eq!(lower.observations.len(), 1);
+    assert_eq!(upper.recent_selection_events, 0);
+    assert!(upper.observations.is_empty());
+}
+
+#[test]
+fn runtime_load_sorts_large_reverse_ordered_log() {
+    use chrono::TimeZone as _;
+    use std::fmt::Write as _;
+
+    let mut text = String::new();
+    for timestamp in (0..4096).rev() {
+        let timestamp = chrono::Utc.timestamp_opt(timestamp, 0).single().unwrap();
+        writeln!(
+            text,
+            "[{}] selection_pick profile=alpha five_hour_remaining=2 weekly_remaining=20",
+            timestamp.format("%Y-%m-%d %H:%M:%S +00:00")
+        )
+        .unwrap();
+    }
+    let summary = collect_info_runtime_load_summary_from_texts(1, [text], 4095, 4095, 4095);
+    assert_eq!(summary.recent_selection_events, 4096);
+    assert_eq!(summary.recent_first_timestamp, Some(0));
+    assert_eq!(summary.recent_last_timestamp, Some(4095));
+    assert!(
+        summary
+            .observations
+            .iter()
+            .map(|row| row.timestamp)
+            .eq(0..4096)
+    );
+}
+
+#[test]
 fn runway_uses_the_latest_declining_quota_segment_after_a_reset() {
     let now = 10_000;
     let observations = [

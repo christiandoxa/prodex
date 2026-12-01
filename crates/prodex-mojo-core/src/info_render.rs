@@ -5,11 +5,7 @@ mod panel;
 pub use panel::{InfoPanelValueColor, info_panel_field_visible, info_panel_value_color};
 mod launch_quota;
 mod provider;
-mod runtime_load;
 mod runway;
-pub use runtime_load::{
-    InfoRuntimeInflight, InfoRuntimeLoadConfig, InfoRuntimeLoadPlan, info_runtime_load_plan,
-};
 mod status;
 mod token_usage;
 pub use doctor::{InfoDoctorViewportPlan, doctor_value_color, doctor_viewport_plan};

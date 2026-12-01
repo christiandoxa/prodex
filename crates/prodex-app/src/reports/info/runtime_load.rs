@@ -1,6 +1,5 @@
 //! Runtime-load parsing and summaries.
 
-use prodex_mojo_core::info_render::InfoRuntimeLoadConfig;
 use prodex_mojo_core::rich::parse_plain_log_envelope;
 
 use super::{
@@ -19,58 +18,50 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    use prodex_mojo_core::info_render::{InfoRuntimeInflight, InfoRunwayObservation};
-    let mut observations = Vec::new();
-    let mut inflight_rows = Vec::new();
-    for (log, text) in texts.into_iter().enumerate() {
+    let recent_cutoff = now.saturating_sub(recent_window_seconds);
+    let lookback_cutoff = now.saturating_sub(lookback_seconds);
+    let mut summary = InfoRuntimeLoadSummary {
+        log_count,
+        ..InfoRuntimeLoadSummary::default()
+    };
+    for text in texts {
+        let mut latest_inflight_counts = BTreeMap::new();
         for line in text.as_ref().lines() {
             if let Some((profile, units)) = info_runtime_inflight_from_line(line) {
-                inflight_rows.push((log, profile, units));
+                latest_inflight_counts.insert(profile, units);
             }
-            if let Some(observation) = info_runtime_selection_observation_from_line(line) {
-                observations.push(observation);
+            let Some(observation) = info_runtime_selection_observation_from_line(line) else {
+                continue;
+            };
+            let timestamp = observation.timestamp;
+            if timestamp >= recent_cutoff {
+                summary.recent_selection_events += 1;
+                summary.recent_first_timestamp = Some(
+                    summary
+                        .recent_first_timestamp
+                        .map_or(timestamp, |first| first.min(timestamp)),
+                );
+                summary.recent_last_timestamp = Some(
+                    summary
+                        .recent_last_timestamp
+                        .map_or(timestamp, |last| last.max(timestamp)),
+                );
+            }
+            if timestamp >= lookback_cutoff {
+                summary.observations.push(observation);
             }
         }
+        // The report accumulates its unsigned counter with wrapping arithmetic.
+        summary.active_inflight_units = latest_inflight_counts
+            .into_values()
+            .fold(summary.active_inflight_units, usize::wrapping_add);
     }
-    let observation_facts = observations
-        .iter()
-        .map(|row| InfoRunwayObservation {
-            timestamp: row.timestamp,
-            profile: &row.profile,
-            five_hour_remaining: row.five_hour_remaining,
-            weekly_remaining: row.weekly_remaining,
-        })
-        .collect::<Vec<_>>();
-    let inflight_facts = inflight_rows
-        .iter()
-        .map(|(log, profile, units)| InfoRuntimeInflight {
-            log: *log,
-            profile,
-            units: *units,
-        })
-        .collect::<Vec<_>>();
-    let plan = prodex_mojo_core::info_render::info_runtime_load_plan(
-        &observation_facts,
-        &inflight_facts,
-        InfoRuntimeLoadConfig {
-            now,
-            recent_window_seconds,
-            lookback_seconds,
-        },
-    )
-    .expect("Mojo runtime-load summary policy returned invalid output");
-    InfoRuntimeLoadSummary {
-        log_count,
-        observations: plan
-            .observation_indices
-            .into_iter()
-            .map(|index| observations[index].clone())
-            .collect(),
-        active_inflight_units: plan.active_inflight_units,
-        recent_selection_events: plan.recent_selection_events,
-        recent_first_timestamp: plan.recent_first_timestamp,
-        recent_last_timestamp: plan.recent_last_timestamp,
-    }
+    summary.observations.sort_by(|left, right| {
+        left.timestamp
+            .cmp(&right.timestamp)
+            .then_with(|| left.profile.cmp(&right.profile))
+    });
+    summary
 }
 
 pub fn info_runtime_selection_observation_from_line(
