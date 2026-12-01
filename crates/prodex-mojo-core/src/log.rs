@@ -7,10 +7,6 @@ pub use follow_selection::{
 mod level;
 mod pointers;
 use pointers::{mutable_pointer_address, pointer_address};
-mod search;
-pub use search::log_contains_ignore_ascii_case;
-mod virtual_fields_search;
-pub use virtual_fields_search::log_virtual_fields_contains;
 mod latest_timestamp;
 pub use latest_timestamp::log_timestamp_should_replace;
 mod structured_message;

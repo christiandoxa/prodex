@@ -7,7 +7,8 @@ use super::log::{
 use super::log_format::{log_latest_timestamp_wins, render_log_block};
 use super::log_tui::{
     LOG_TUI_TITLE, LogTuiHeaderDetail, LogTuiInput, LogTuiState, LogTuiTerminal, OutputThroughput,
-    OutputThroughputDisplay, log_tui_header_detail, log_tui_header_next_refresh_at, visible_text,
+    OutputThroughputDisplay, log_fields_contain_ignore_ascii_case, log_tui_header_detail,
+    log_tui_header_next_refresh_at, visible_text,
 };
 use super::log_upstream_payload::{
     UpstreamPayloadEvent, render_upstream_payload_lines, upstream_payload_event_from_runtime_line,
@@ -394,8 +395,7 @@ fn matching_upstream_payload_events<'a>(
 }
 
 fn upstream_payload_event_matches(event: &UpstreamPayloadEvent, query: &str) -> bool {
-    // Rust owns the display scalar strings. Mojo searches their virtual
-    // space-joined stream without copying the potentially large payload.
+    // Match across field separators without copying the potentially large payload.
     let request = event
         .request
         .map(|value| value.to_string())
@@ -403,7 +403,7 @@ fn upstream_payload_event_matches(event: &UpstreamPayloadEvent, query: &str) -> 
     let bytes = event.bytes.to_string();
     let logged_bytes = event.logged_bytes.to_string();
     let truncated = event.truncated.to_string();
-    prodex_mojo_core::log::log_virtual_fields_contains(
+    log_fields_contain_ignore_ascii_case(
         &[
             &event.timestamp,
             &event.profile,
@@ -417,7 +417,6 @@ fn upstream_payload_event_matches(event: &UpstreamPayloadEvent, query: &str) -> 
         ],
         query,
     )
-    .expect("compiled Mojo upstream log virtual-field search failed")
 }
 
 pub(crate) fn latest_upstream_payload_event() -> Option<UpstreamPayloadEvent> {
@@ -509,7 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_upstream_log_search_keeps_cross_field_matches_and_unicode() {
+    fn upstream_log_search_keeps_cross_field_matches_and_unicode() {
         let event = UpstreamPayloadEvent {
             timestamp: "2026-10-21 12:34:56".into(),
             request: Some(7),

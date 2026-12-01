@@ -263,10 +263,9 @@ pub(super) fn visible_text(
     Text::from(lines.drain(visible).collect::<Vec<_>>())
 }
 
-pub(super) fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
-    prodex_mojo_core::log::log_contains_ignore_ascii_case(haystack, needle)
-        .expect("compiled Mojo log search policy returned invalid output")
-}
+#[path = "log_search.rs"]
+mod search;
+pub(super) use search::{contains_ignore_ascii_case, log_fields_contain_ignore_ascii_case};
 
 pub(super) fn log_tui_header_detail(preferred_profile: Option<&str>) -> Option<LogTuiHeaderDetail> {
     let paths = AppPaths::discover().ok();
@@ -439,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_log_tui_ascii_folded_search_preserves_real_query_semantics() {
+    fn log_tui_ascii_folded_search_preserves_real_query_semantics() {
         for (haystack, query, expected) in [
             ("", "", true),
             ("blocked Weekly; READY 5h", "ready 5H", true),

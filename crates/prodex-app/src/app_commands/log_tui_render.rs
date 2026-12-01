@@ -334,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_log_search_filters_ascii_case_without_folding_unicode() {
+    fn log_search_filters_ascii_case_without_folding_unicode() {
         let items = VecDeque::from([
             LogStreamItem::Transcript(TranscriptEvent {
                 timestamp: "2026-10-19 12:00:00".to_string(),

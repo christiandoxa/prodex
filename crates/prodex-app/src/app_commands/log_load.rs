@@ -1,4 +1,4 @@
-use super::super::log_tui::contains_ignore_ascii_case;
+use super::super::log_tui::{contains_ignore_ascii_case, log_fields_contain_ignore_ascii_case};
 use super::log_transcript::TranscriptEvent;
 use runtime_log::{InvalidLogLoadInput, LogLoadAggregateInput, LogLoadAggregatePlan};
 use std::collections::BTreeMap;
@@ -113,11 +113,7 @@ impl LogLoadAggregate {
 
     pub(crate) fn matches(&self, query: &str) -> bool {
         let event = self.as_transcript();
-        prodex_mojo_core::log::log_virtual_fields_contains(
-            &[&event.timestamp, &event.source, &event.text],
-            query,
-        )
-        .expect("compiled Mojo log-load virtual-field search returned invalid output")
+        log_fields_contain_ignore_ascii_case(&[&event.timestamp, &event.source, &event.text], query)
             || self
                 .unique_runs
                 .iter()
@@ -130,7 +126,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compiled_log_load_search_preserves_cross_field_and_run_id_matching() {
+    fn log_load_search_preserves_cross_field_and_run_id_matching() {
         let aggregate = LogLoadAggregate {
             event: TranscriptEvent {
                 timestamp: "2026-10-21".to_owned(),
