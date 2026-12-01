@@ -83,3 +83,39 @@ fn info_runway_display_preserves_large_source_labels_without_a_new_text_cap() {
         )
     );
 }
+
+#[test]
+fn info_runway_display_preserves_empty_labels_and_saturating_duration() {
+    let mut estimate = InfoRunwayEstimateDisplay {
+        burn_per_hour: f64::MAX,
+        observed_profiles: usize::MAX,
+        observed_span_seconds: 59,
+        exhaust_at: i64::MAX,
+        exhaust_text: "",
+    };
+    let reset = InfoRunwayResetDisplay {
+        reset_at: i64::MAX,
+        reset_text: "",
+    };
+    assert_eq!(
+        format_info_runway_display(1, 1, Some(reset), Some(estimate), i64::MIN),
+        format!(
+            "Earliest reset  arrives before the no-reset runway (~{} at {:.1} aggregated-%/h, {} profile(s), observed over <1m)",
+            format_relative_duration(i64::MAX),
+            f64::MAX,
+            usize::MAX,
+        )
+    );
+
+    estimate.burn_per_hour = 1.25;
+    estimate.observed_profiles = 2;
+    estimate.exhaust_at = 59;
+    let later_reset = InfoRunwayResetDisplay {
+        reset_at: 60,
+        reset_text: "later",
+    };
+    assert_eq!(
+        format_info_runway_display(1, 1, Some(later_reset), Some(estimate), 0),
+        " (~<1m) at 1.2 aggregated-%/h from 2 profile(s), observed over <1m, no-reset estimate"
+    );
+}
