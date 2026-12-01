@@ -93,14 +93,10 @@ pub use quota_decisions::{
     recovery_epoch_pending, recovery_watchdog_budget_ms,
 };
 pub use selection_planning::{
-    ADAPTIVE_PLAN_REASON_ADAPTIVE_ENABLED, ADAPTIVE_PLAN_REASON_ADAPTIVE_EXPLORATION,
-    ADAPTIVE_PLAN_REASON_INSUFFICIENT_SAMPLES, ADAPTIVE_PLAN_REASON_SHADOW_EXPLORATION,
-    ADAPTIVE_PLAN_REASON_SHADOW_ONLY, ADAPTIVE_ROUTING_MAX_COUNT, AdaptiveQualityInput,
-    AdaptiveRoutingPlan, AffinitySelectionInput, AffinitySelectionPlan, NoncompactFailureKind,
-    NoncompactFailurePlan, WaitableCandidateInput, WaitableCandidateMode,
-    WebsocketChainReuseReason, WebsocketInvalidPreviousResponseAction,
-    WebsocketInvalidPreviousResponsePlan, adaptive_routing_plan, affinity_selection_plan,
-    noncompact_failure_plan, waitable_candidate_eligible,
+    AffinitySelectionInput, AffinitySelectionPlan, NoncompactFailureKind, NoncompactFailurePlan,
+    WaitableCandidateInput, WaitableCandidateMode, WebsocketChainReuseReason,
+    WebsocketInvalidPreviousResponseAction, WebsocketInvalidPreviousResponsePlan,
+    affinity_selection_plan, noncompact_failure_plan, waitable_candidate_eligible,
 };
 pub use selection_planning::{
     LastChanceCandidateInput, last_chance_candidate_eligible,

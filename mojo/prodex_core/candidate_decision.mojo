@@ -1,14 +1,10 @@
 from std.memory import Pointer
 from rich_text import rich_view_valid, rich_views_equal
 from rich_types import ProdexRichStringView
-from runtime_math import INT64_MAX, INT64_MIN
 
 comptime RUNTIME_CANDIDATE_PLAN_FIELD_COUNT: Int64 = 24
-comptime RUNTIME_CANDIDATE_PLAN_MAX_COUNT: Int64 = 256
-comptime RUNTIME_CANDIDATE_DECISION_FIELD_COUNT_V1: Int64 = 5
 comptime RUNTIME_CANDIDATE_DECISION_FIELD_COUNT: Int64 = 6
 comptime RICH_MAX_IDENTIFIER_BYTES: Int64 = 4_096
-comptime UINT64_MAX: UInt64 = 18446744073709551615
 
 comptime RUNTIME_CANDIDATE_AVAILABILITY_READY: Int64 = 0
 comptime RUNTIME_CANDIDATE_AVAILABILITY_QUOTA_EXHAUSTED: Int64 = 1
@@ -388,7 +384,8 @@ def prodex_runtime_affinity_selection_plan_v2(
     return 0
 
 
-def runtime_candidate_plan_batch_impl(
+@export("prodex_runtime_candidate_plan_batch_v2")
+def prodex_runtime_candidate_plan_batch_v2(
     fields: Pointer[mut=False, Int64, _],
     excluded: Pointer[mut=False, Int64, _],
     decision_tags: Pointer[mut=True, Int64, _],
@@ -400,8 +397,7 @@ def runtime_candidate_plan_batch_impl(
     route_kind: Int64,
     inflight_soft_limit: Int64,
     responses_critical_floor_percent: Int64,
-    decision_field_count: Int64,
-) -> Int64:
+) abi("C") -> Int64:
     if count < 0:
         return 1
     if route_kind < 0 or route_kind > 3:
@@ -478,16 +474,15 @@ def runtime_candidate_plan_batch_impl(
             and inflight_soft_limited
         ):
             ready_skip_reason = RUNTIME_CANDIDATE_SKIP_INFLIGHT
-        var decision_offset = index * decision_field_count
+        var decision_offset = index * RUNTIME_CANDIDATE_DECISION_FIELD_COUNT
         decision_tags[unsafe_offset=decision_offset] = eligible
         decision_tags[unsafe_offset=decision_offset + 1] = availability
         decision_tags[unsafe_offset=decision_offset + 2] = quota_guard_reason
         decision_tags[unsafe_offset=decision_offset + 3] = ready_skip_reason
         decision_tags[unsafe_offset=decision_offset + 4] = fallback_skip_reason
-        if decision_field_count == RUNTIME_CANDIDATE_DECISION_FIELD_COUNT:
-            decision_tags[unsafe_offset=decision_offset + 5] = Int64(
-                inflight_soft_limited
-            )
+        decision_tags[unsafe_offset=decision_offset + 5] = Int64(
+            inflight_soft_limited
+        )
 
     var ready_len: Int64 = 0
     for index in range(count):
@@ -508,240 +503,4 @@ def runtime_candidate_plan_batch_impl(
 
     runtime_candidate_heap_sort(fields, ready_indices, ready_len, route_kind, False)
     runtime_candidate_heap_sort(fields, fallback_indices, fallback_len, route_kind, True)
-    return 0
-
-
-@export("prodex_runtime_candidate_plan_batch")
-def prodex_runtime_candidate_plan_batch(
-    fields: Pointer[mut=False, Int64, _],
-    excluded: Pointer[mut=False, Int64, _],
-    decision_tags: Pointer[mut=True, Int64, _],
-    ready_indices: Pointer[mut=True, Int64, _],
-    ready_count: Pointer[mut=True, Int64, _],
-    fallback_indices: Pointer[mut=True, Int64, _],
-    fallback_count: Pointer[mut=True, Int64, _],
-    count: Int64,
-    route_kind: Int64,
-    inflight_soft_limit: Int64,
-    responses_critical_floor_percent: Int64,
-) abi("C") -> Int64:
-    if count > RUNTIME_CANDIDATE_PLAN_MAX_COUNT:
-        return 1
-    return runtime_candidate_plan_batch_impl(
-        fields,
-        excluded,
-        decision_tags,
-        ready_indices,
-        ready_count,
-        fallback_indices,
-        fallback_count,
-        count,
-        route_kind,
-        inflight_soft_limit,
-        responses_critical_floor_percent,
-        RUNTIME_CANDIDATE_DECISION_FIELD_COUNT_V1,
-    )
-
-
-@export("prodex_runtime_candidate_plan_batch_v2")
-def prodex_runtime_candidate_plan_batch_v2(
-    fields: Pointer[mut=False, Int64, _],
-    excluded: Pointer[mut=False, Int64, _],
-    decision_tags: Pointer[mut=True, Int64, _],
-    ready_indices: Pointer[mut=True, Int64, _],
-    ready_count: Pointer[mut=True, Int64, _],
-    fallback_indices: Pointer[mut=True, Int64, _],
-    fallback_count: Pointer[mut=True, Int64, _],
-    count: Int64,
-    route_kind: Int64,
-    inflight_soft_limit: Int64,
-    responses_critical_floor_percent: Int64,
-) abi("C") -> Int64:
-    return runtime_candidate_plan_batch_impl(
-        fields,
-        excluded,
-        decision_tags,
-        ready_indices,
-        ready_count,
-        fallback_indices,
-        fallback_count,
-        count,
-        route_kind,
-        inflight_soft_limit,
-        responses_critical_floor_percent,
-        RUNTIME_CANDIDATE_DECISION_FIELD_COUNT,
-    )
-
-
-comptime RUNTIME_ADAPTIVE_QUALITY_FIELD_COUNT: Int64 = 9
-comptime RUNTIME_ADAPTIVE_ROUTING_MAX_COUNT: Int64 = 256
-comptime ADAPTIVE_PLAN_REASON_INSUFFICIENT_SAMPLES: Int64 = 0
-comptime ADAPTIVE_PLAN_REASON_SHADOW_ONLY: Int64 = 1
-comptime ADAPTIVE_PLAN_REASON_ADAPTIVE_ENABLED: Int64 = 2
-comptime ADAPTIVE_PLAN_REASON_SHADOW_EXPLORATION: Int64 = 3
-comptime ADAPTIVE_PLAN_REASON_ADAPTIVE_EXPLORATION: Int64 = 4
-
-
-def runtime_adaptive_saturating_add(left: UInt64, right: UInt64) -> UInt64:
-    if left > UINT64_MAX - right:
-        return UINT64_MAX
-    return left + right
-
-
-def runtime_adaptive_saturating_mul(left: UInt64, right: UInt64) -> UInt64:
-    if left == 0 or right == 0:
-        return 0
-    if left > UINT64_MAX / right:
-        return UINT64_MAX
-    return left * right
-
-
-def runtime_adaptive_quality_score(
-    samples: UInt64,
-    task_completed: UInt64,
-    corrective_user_messages: UInt64,
-    additional_turns: UInt64,
-    previous_response_not_found: UInt64,
-    invalid_tool_call_continuation: UInt64,
-    errors: UInt64,
-    token_savings: UInt64,
-    latency_ms_total: UInt64,
-) -> Int64:
-    var positive = runtime_adaptive_saturating_mul(task_completed, 1_000)
-    var savings = token_savings / 100
-    if savings > 2_000:
-        savings = 2_000
-    positive = runtime_adaptive_saturating_add(positive, savings)
-
-    var negative = runtime_adaptive_saturating_mul(
-        corrective_user_messages, 1_200
-    )
-    negative = runtime_adaptive_saturating_add(
-        negative, runtime_adaptive_saturating_mul(additional_turns, 200)
-    )
-    negative = runtime_adaptive_saturating_add(
-        negative,
-        runtime_adaptive_saturating_mul(previous_response_not_found, 2_000),
-    )
-    negative = runtime_adaptive_saturating_add(
-        negative,
-        runtime_adaptive_saturating_mul(invalid_tool_call_continuation, 2_000),
-    )
-    negative = runtime_adaptive_saturating_add(
-        negative, runtime_adaptive_saturating_mul(errors, 1_500)
-    )
-    var latency = latency_ms_total / 1_000
-    if latency > 2_000:
-        latency = 2_000
-    negative = runtime_adaptive_saturating_add(negative, latency)
-
-    if positive >= negative:
-        var difference = positive - negative
-        if difference > UInt64(INT64_MAX):
-            return INT64_MAX
-        return Int64(difference)
-    var difference = negative - positive
-    if difference >= UInt64(9223372036854775808):
-        return INT64_MIN
-    return -Int64(difference)
-
-
-def runtime_adaptive_quality_field(
-    fields: Pointer[mut=False, UInt64, _], index: Int64, field: Int64
-) -> UInt64:
-    return fields[
-        unsafe_offset=(index * RUNTIME_ADAPTIVE_QUALITY_FIELD_COUNT) + field
-    ]
-
-
-def runtime_adaptive_seed(value: UInt64) -> UInt64:
-    var mixed = value + UInt64(0x9e3779b97f4a7c15)
-    mixed = (mixed ^ (mixed >> 30)) * UInt64(0xbf58476d1ce4e5b9)
-    mixed = (mixed ^ (mixed >> 27)) * UInt64(0x94d049bb133111eb)
-    return mixed ^ (mixed >> 31)
-
-
-@export("prodex_runtime_gateway_adaptive_plan_v1")
-def prodex_runtime_gateway_adaptive_plan_v1(
-    quality_fields: Pointer[mut=False, UInt64, _],
-    window_present: Pointer[mut=False, Int64, _],
-    recommended_index: Pointer[mut=True, Int64, _],
-    quality_score_bps: Pointer[mut=True, Int64, _],
-    quality_score_present: Pointer[mut=True, Int64, _],
-    reason: Pointer[mut=True, Int64, _],
-    count: Int64,
-    actual_index: Int64,
-    shadow_mode: Int64,
-    min_samples: UInt64,
-    exploration_rate_bps: Int64,
-    diagnostic_seed: UInt64,
-) abi("C") -> Int64:
-    if (
-        count < 0
-        or count > RUNTIME_ADAPTIVE_ROUTING_MAX_COUNT
-        or actual_index < -1
-        or actual_index >= count
-        or shadow_mode < 0
-        or shadow_mode > 1
-        or exploration_rate_bps < 0
-    ):
-        return 1
-
-    recommended_index[unsafe_offset=0] = -1
-    quality_score_bps[unsafe_offset=0] = 0
-    quality_score_present[unsafe_offset=0] = 0
-    reason[unsafe_offset=0] = ADAPTIVE_PLAN_REASON_INSUFFICIENT_SAMPLES
-
-    if count > 0 and exploration_rate_bps > 0:
-        if (
-            runtime_adaptive_seed(diagnostic_seed) % 10_000
-            < UInt64(exploration_rate_bps)
-        ):
-            var selected = Int64(
-                runtime_adaptive_seed(
-                    diagnostic_seed ^ UInt64(0x9e3779b97f4a7c15)
-                ) % UInt64(count)
-            )
-            if count > 1 and selected == actual_index:
-                selected = (selected + 1) % count
-            recommended_index[unsafe_offset=0] = selected
-            if shadow_mode == 1:
-                reason[unsafe_offset=0] = ADAPTIVE_PLAN_REASON_SHADOW_EXPLORATION
-            else:
-                reason[unsafe_offset=0] = ADAPTIVE_PLAN_REASON_ADAPTIVE_EXPLORATION
-            return 0
-
-    var best_index: Int64 = -1
-    var best_score = INT64_MIN
-    for index in range(count):
-        var present = window_present[unsafe_offset=index]
-        if present < 0 or present > 1:
-            return 2
-        if present == 1 and runtime_adaptive_quality_field(
-            quality_fields, index, 0
-        ) >= min_samples:
-            var score = runtime_adaptive_quality_score(
-                runtime_adaptive_quality_field(quality_fields, index, 0),
-                runtime_adaptive_quality_field(quality_fields, index, 1),
-                runtime_adaptive_quality_field(quality_fields, index, 2),
-                runtime_adaptive_quality_field(quality_fields, index, 3),
-                runtime_adaptive_quality_field(quality_fields, index, 4),
-                runtime_adaptive_quality_field(quality_fields, index, 5),
-                runtime_adaptive_quality_field(quality_fields, index, 6),
-                runtime_adaptive_quality_field(quality_fields, index, 7),
-                runtime_adaptive_quality_field(quality_fields, index, 8),
-            )
-            if best_index == -1 or score > best_score:
-                best_index = index
-                best_score = score
-
-    if best_index == -1:
-        return 0
-    recommended_index[unsafe_offset=0] = best_index
-    quality_score_bps[unsafe_offset=0] = best_score
-    quality_score_present[unsafe_offset=0] = 1
-    if shadow_mode == 1:
-        reason[unsafe_offset=0] = ADAPTIVE_PLAN_REASON_SHADOW_ONLY
-    else:
-        reason[unsafe_offset=0] = ADAPTIVE_PLAN_REASON_ADAPTIVE_ENABLED
     return 0
