@@ -686,7 +686,7 @@ fn stage_existing_profile_update(
             target_profile_name,
             plan_inputs[source_index].identity.email.clone(),
             exported.auth_json.clone(),
-        );
+        )?;
     } else {
         existing_profile_updates.push(PreparedExistingProfileUpdate {
             name: target_profile_name.to_string(),

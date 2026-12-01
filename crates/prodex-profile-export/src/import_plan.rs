@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 
 use anyhow::{Result, bail};
 use prodex_mojo_core::profile_export::{
@@ -8,8 +9,8 @@ use prodex_mojo_core::profile_export::{
 };
 
 use crate::{
-    ProfileImportAuthUpdatePlan, ProfileImportIdentity, ProfileImportPlan, ProfileImportPlanAction,
-    ProfileImportPlanInput,
+    PROFILE_EXPORT_MAX_PROFILES, ProfileImportAuthUpdatePlan, ProfileImportIdentity,
+    ProfileImportPlan, ProfileImportPlanAction, ProfileImportPlanInput,
 };
 
 pub fn plan_profile_import(
@@ -221,52 +222,60 @@ pub fn resolve_profile_import_identity(
     auth_identity
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileImportAuthUpdateError {
+    TooManyPendingUpdates,
+    EmptyProfileName,
+}
+
+impl fmt::Display for ProfileImportAuthUpdateError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooManyPendingUpdates => write!(
+                formatter,
+                "profile import cannot inspect more than {PROFILE_EXPORT_MAX_PROFILES} pending auth updates"
+            ),
+            Self::EmptyProfileName => {
+                formatter.write_str("profile import auth update names must not be empty")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ProfileImportAuthUpdateError {}
+
+/// Add or update the first pending auth update for this profile name.
 pub fn queue_profile_import_auth_update(
     auth_updates: &mut Vec<ProfileImportAuthUpdatePlan>,
     target_profile_name: &str,
     email: Option<String>,
     auth_json: String,
-) {
-    use prodex_mojo_core::profile_export::ProfileImportAuthUpdateAction;
+) -> Result<(), ProfileImportAuthUpdateError> {
+    if auth_updates.len() > PROFILE_EXPORT_MAX_PROFILES {
+        return Err(ProfileImportAuthUpdateError::TooManyPendingUpdates);
+    }
+    if target_profile_name.is_empty()
+        || auth_updates
+            .iter()
+            .any(|update| update.target_profile_name.is_empty())
+    {
+        return Err(ProfileImportAuthUpdateError::EmptyProfileName);
+    }
 
-    let existing_profile_names = auth_updates
-        .iter()
-        .map(|update| update.target_profile_name.as_str())
-        .collect::<Vec<_>>();
-    let plan = prodex_mojo_core::profile_export::profile_import_auth_update_plan(
-        target_profile_name,
-        &existing_profile_names,
-        email.is_some(),
-    )
-    .expect("Mojo profile-import auth-update plan returned invalid output");
-
-    match plan.action {
-        ProfileImportAuthUpdateAction::Append => {
-            debug_assert!(plan.existing_index.is_none());
-            auth_updates.push(ProfileImportAuthUpdatePlan {
-                target_profile_name: target_profile_name.to_string(),
-                email,
-                auth_json,
-            });
-        }
-        ProfileImportAuthUpdateAction::ReplaceAuth => {
-            auth_updates
-                .get_mut(
-                    plan.existing_index
-                        .expect("Mojo replace action requires existing update"),
-                )
-                .expect("existing auth-update index remains valid")
-                .auth_json = auth_json;
-        }
-        ProfileImportAuthUpdateAction::ReplaceAuthAndEmail => {
-            let existing = auth_updates
-                .get_mut(
-                    plan.existing_index
-                        .expect("Mojo replace action requires existing update"),
-                )
-                .expect("existing auth-update index remains valid");
-            existing.auth_json = auth_json;
+    if let Some(existing) = auth_updates
+        .iter_mut()
+        .find(|update| update.target_profile_name == target_profile_name)
+    {
+        existing.auth_json = auth_json;
+        if email.is_some() {
             existing.email = email;
         }
+    } else {
+        auth_updates.push(ProfileImportAuthUpdatePlan {
+            target_profile_name: target_profile_name.to_string(),
+            email,
+            auth_json,
+        });
     }
+    Ok(())
 }

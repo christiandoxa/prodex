@@ -532,8 +532,10 @@ fn queued_auth_update_keeps_last_token_and_non_empty_email() {
         "main",
         Some("first@example.com".to_string()),
         "first-auth".to_string(),
-    );
-    queue_profile_import_auth_update(&mut updates, "main", None, "second-auth".to_string());
+    )
+    .unwrap();
+    queue_profile_import_auth_update(&mut updates, "main", None, "second-auth".to_string())
+        .unwrap();
 
     assert_eq!(
         updates,
@@ -546,7 +548,7 @@ fn queued_auth_update_keeps_last_token_and_non_empty_email() {
 }
 
 #[test]
-fn queued_auth_update_uses_mojo_selected_first_matching_target() {
+fn queued_auth_update_uses_first_matching_target() {
     let mut updates = vec![
         ProfileImportAuthUpdatePlan {
             target_profile_name: "other".to_string(),
@@ -565,12 +567,54 @@ fn queued_auth_update_uses_mojo_selected_first_matching_target() {
         },
     ];
 
-    queue_profile_import_auth_update(&mut updates, "main", None, "replacement-auth".to_string());
+    queue_profile_import_auth_update(
+        &mut updates,
+        "main",
+        Some("replacement@example.com".into()),
+        "replacement-auth".into(),
+    )
+    .unwrap();
 
     assert_eq!(updates[1].auth_json, "replacement-auth");
-    assert_eq!(updates[1].email.as_deref(), Some("first@example.com"));
+    assert_eq!(updates[1].email.as_deref(), Some("replacement@example.com"));
     assert_eq!(updates[2].auth_json, "second-auth");
     assert_eq!(updates[2].email.as_deref(), Some("second@example.com"));
+}
+
+#[test]
+fn queued_auth_update_rejects_invalid_input_without_mutation() {
+    let valid = ProfileImportAuthUpdatePlan {
+        target_profile_name: "main".into(),
+        email: None,
+        auth_json: "original-auth".into(),
+    };
+    let mut updates = vec![valid.clone()];
+    assert_eq!(
+        queue_profile_import_auth_update(&mut updates, "", None, String::new()),
+        Err(ProfileImportAuthUpdateError::EmptyProfileName)
+    );
+    assert_eq!(updates.as_slice(), std::slice::from_ref(&valid));
+
+    updates.push(ProfileImportAuthUpdatePlan {
+        target_profile_name: String::new(),
+        ..valid.clone()
+    });
+    let previous = updates.clone();
+    assert_eq!(
+        queue_profile_import_auth_update(&mut updates, "main", None, String::new()),
+        Err(ProfileImportAuthUpdateError::EmptyProfileName)
+    );
+    assert_eq!(updates, previous);
+
+    let mut updates = vec![valid; PROFILE_EXPORT_MAX_PROFILES];
+    queue_profile_import_auth_update(&mut updates, "new", None, "new-auth".into()).unwrap();
+    assert_eq!(updates.len(), PROFILE_EXPORT_MAX_PROFILES + 1);
+    let previous = updates.clone();
+    assert_eq!(
+        queue_profile_import_auth_update(&mut updates, "main", None, String::new()),
+        Err(ProfileImportAuthUpdateError::TooManyPendingUpdates)
+    );
+    assert_eq!(updates, previous);
 }
 
 #[path = "copilot.rs"]
