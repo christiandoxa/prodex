@@ -108,6 +108,14 @@ fn websocket_failure_disposition_is_mojo_authoritative() {
             exclude_profile: false,
         }
     );
+    assert_eq!(
+        runtime_websocket_failure_disposition(false, true),
+        RuntimeWebsocketFailureDispositionPlan {
+            continue_selection: false,
+            mark_backoff: false,
+            exclude_profile: false,
+        }
+    );
     assert!(runtime_websocket_full_context_signal_eligible(
         true, true, true
     ));
@@ -152,46 +160,7 @@ fn websocket_transport_failure_precedence_is_mojo_authoritative() {
 }
 
 #[test]
-fn websocket_failure_state_plan_adapter_exercises_every_class_and_tie() {
-    let cases = [
-        (RuntimeWebsocketFailureKind::RateLimited, true, false),
-        (RuntimeWebsocketFailureKind::AuthFailed, true, false),
-        (RuntimeWebsocketFailureKind::Overloaded, true, false),
-        (
-            RuntimeWebsocketFailureKind::LocalSelectionBlocked,
-            true,
-            true,
-        ),
-        (
-            RuntimeWebsocketFailureKind::LocalSelectionBlocked,
-            false,
-            true,
-        ),
-    ];
-    let mut confirmed = 0;
-    for (kind, affinity_releasable, inflight_saturated) in cases {
-        let plan = runtime_websocket_failure_state_plan(kind, affinity_releasable);
-        if matches!(kind, RuntimeWebsocketFailureKind::LocalSelectionBlocked) {
-            let disposition =
-                runtime_websocket_failure_disposition(affinity_releasable, inflight_saturated);
-            assert_eq!(disposition.mark_backoff, !inflight_saturated);
-            assert_eq!(disposition.continue_selection, affinity_releasable);
-        }
-        assert_eq!(
-            plan.clear_affinity,
-            matches!(
-                kind,
-                RuntimeWebsocketFailureKind::AuthFailed
-                    | RuntimeWebsocketFailureKind::LocalSelectionBlocked
-            ) && affinity_releasable
-        );
-        confirmed += 1;
-    }
-    assert!(confirmed > 0);
-}
-
-#[test]
-fn websocket_failure_decision_adapter_covers_affinity_pressure_transport_and_commit() {
+fn websocket_failure_decision_preserves_affinity_pressure_transport_and_commit() {
     let cases = [
         (
             RuntimeWebsocketFailureDecisionInput {
@@ -258,13 +227,72 @@ fn websocket_failure_decision_adapter_covers_affinity_pressure_transport_and_com
             RuntimeWebsocketFailureAction::Error,
         ),
     ];
-    let mut confirmed = 0;
     for (input, expected) in cases {
         assert_eq!(
             runtime_websocket_failure_decision(input).unwrap().action,
             expected
         );
-        confirmed += 1;
     }
-    assert_eq!(confirmed, 4);
+}
+
+#[test]
+fn websocket_transport_replay_releases_ownership_through_recovery() {
+    let input = RuntimeWebsocketFailureDecisionInput {
+        failure_class: RuntimeWebsocketFailureClass::TransportFailed,
+        stream_committed: false,
+        hard_affinity: true,
+        affinity_releasable: false,
+        inflight_saturated: false,
+        full_context_retry_available: true,
+        quota_fallback_available: false,
+        direct_current_fallback: false,
+        reuse_existing_session: false,
+        precommit_transport_retry_allowed: false,
+        reset_retry_index: true,
+    };
+    let plan = runtime_websocket_failure_decision(input).unwrap();
+    assert_eq!(plan.action, RuntimeWebsocketFailureAction::FullContextRetry);
+    assert!(plan.release_affinity);
+    assert!(!plan.clear_affinity && !plan.reset_retry_index);
+    assert!(!plan.mark_backoff && !plan.exclude_profile && !plan.store_last_failure);
+
+    let invalid_affinity = RuntimeWebsocketFailureDecisionInput {
+        affinity_releasable: true,
+        ..input
+    };
+    assert_eq!(
+        runtime_websocket_failure_decision(invalid_affinity),
+        Err(prodex_mojo_core::MojoError::InvalidInput)
+    );
+}
+
+#[test]
+fn websocket_turn_state_replay_respects_generation_and_ownership_facts() {
+    assert!(runtime_websocket_turn_state_replay_candidate(
+        false, true, true, false, true
+    ));
+    for (previous_response, turn_state, owner, compact, full_history) in [
+        (true, true, true, false, true),
+        (false, false, true, false, true),
+        (false, true, false, false, true),
+        (false, true, true, true, true),
+        (false, true, true, false, false),
+    ] {
+        assert!(!runtime_websocket_turn_state_replay_candidate(
+            previous_response,
+            turn_state,
+            owner,
+            compact,
+            full_history
+        ));
+    }
+    assert!(!runtime_websocket_context_constraint(
+        false, false, false, false, false, false
+    ));
+    assert!(runtime_websocket_context_constraint(
+        false, true, false, false, false, false
+    ));
+    assert!(runtime_websocket_context_constraint(
+        false, false, false, false, false, true
+    ));
 }

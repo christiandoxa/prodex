@@ -1,8 +1,6 @@
-#[cfg(test)]
-use crate::RuntimeHttpErrorAction;
 use crate::{
-    RuntimeHttpErrorPhase, RuntimeTokenUsage, RuntimeWebsocketErrorPayload,
-    extract_runtime_proxy_previous_response_message,
+    RuntimeHttpErrorAction, RuntimeHttpErrorClass, RuntimeHttpErrorPhase, RuntimeTokenUsage,
+    RuntimeWebsocketErrorPayload, extract_runtime_proxy_previous_response_message,
     extract_runtime_proxy_previous_response_message_from_value,
     extract_runtime_response_ids_from_value, extract_runtime_token_usage_from_value,
     extract_runtime_turn_state_from_value, runtime_proxy_stale_continuation_message,
@@ -200,10 +198,10 @@ pub fn inspect_runtime_websocket_text_frame_with_phase(
     phase: RuntimeHttpErrorPhase,
 ) -> RuntimeInspectedWebsocketTextFrame {
     inspect_runtime_websocket_text_frame_with_phase_checked(payload, phase)
-        .expect("Mojo websocket failure classification returned invalid output")
+        .expect("websocket frame inspection returned invalid output")
 }
 
-/// Inspects a WebSocket frame through checked Mojo failure classification.
+/// Inspects and validates failure metadata in a WebSocket text frame.
 pub fn inspect_runtime_websocket_text_frame_with_phase_checked(
     payload: &str,
     phase: RuntimeHttpErrorPhase,
@@ -216,21 +214,13 @@ pub fn inspect_runtime_websocket_text_frame_with_phase_checked(
     let error_policy =
         crate::error_policy::runtime_stream_error_policy_from_value_checked(&value, phase)?;
     let terminal_frame_plan = runtime_websocket_terminal_frame_plan(&value, event_type.as_deref())?;
-    let retry_kind = match crate::runtime_websocket_failure_frame_classification(
-        error_policy.class as i64,
-        error_policy.action as i64,
+    let retry_kind = websocket_frame_retry_kind(
+        error_policy.class,
+        error_policy.action,
         terminal_frame_plan.connection_limit,
         extract_runtime_proxy_previous_response_message_from_value(&value).is_some(),
-        matches!(phase, RuntimeHttpErrorPhase::Committed),
-    )? {
-        0 => None,
-        1 => Some(RuntimeWebsocketRetryInspectionKind::ConnectionLimitReached),
-        2 => Some(RuntimeWebsocketRetryInspectionKind::QuotaBlocked),
-        3 => Some(RuntimeWebsocketRetryInspectionKind::RateLimited),
-        4 => Some(RuntimeWebsocketRetryInspectionKind::Overloaded),
-        5 => Some(RuntimeWebsocketRetryInspectionKind::PreviousResponseNotFound),
-        _ => return Err(MojoError::InvalidOutput),
-    };
+        phase,
+    );
     let precommit_hold = event_type
         .as_deref()
         .is_some_and(runtime_proxy_precommit_hold_event_kind);
@@ -249,6 +239,40 @@ pub fn inspect_runtime_websocket_text_frame_with_phase_checked(
         terminal_event,
         retry_after: error_policy.retry_after,
     })
+}
+
+fn websocket_frame_retry_kind(
+    class: RuntimeHttpErrorClass,
+    action: RuntimeHttpErrorAction,
+    connection_limit: bool,
+    previous_response_not_found: bool,
+    phase: RuntimeHttpErrorPhase,
+) -> Option<RuntimeWebsocketRetryInspectionKind> {
+    use RuntimeHttpErrorAction as Action;
+    use RuntimeHttpErrorClass as Class;
+    use RuntimeWebsocketRetryInspectionKind as Retry;
+
+    if connection_limit {
+        return Some(Retry::ConnectionLimitReached);
+    }
+    if previous_response_not_found {
+        return Some(Retry::PreviousResponseNotFound);
+    }
+    if phase == RuntimeHttpErrorPhase::Committed {
+        return None;
+    }
+    match (action, class) {
+        (Action::RetryProfile, Class::RateLimited) => Some(Retry::RateLimited),
+        (Action::RetryProfile, Class::Overload | Class::TransientServer)
+        | (Action::RotateProfile, Class::ProfileUnavailable) => Some(Retry::Overloaded),
+        (Action::RotateProfile, Class::Quota) => Some(Retry::QuotaBlocked),
+        (Action::PassThrough, _)
+        | (
+            Action::RotateProfile,
+            Class::RateLimited | Class::Overload | Class::TransientServer | Class::Other,
+        )
+        | (Action::RetryProfile, Class::Quota | Class::ProfileUnavailable | Class::Other) => None,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

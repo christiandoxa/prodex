@@ -40,7 +40,6 @@ pub use quota_route_score::{
 mod selection_planning;
 mod smart_context_pressure;
 pub mod thread_index;
-mod websocket_failure;
 pub use auto_redeem::{
     AutoRedeemCandidateInput, RUNTIME_AUTO_REDEEM_PLAN_MAX_COUNT, auto_redeem_plan_batch,
     auto_redeem_plan_self_test,
@@ -136,15 +135,11 @@ pub use selection_planning::{
     websocket_full_context_signal_eligible, websocket_invalid_previous_response_plan,
     websocket_quota_fallback_plan, websocket_response_plan, websocket_transport_failure_plan,
 };
-pub use selection_planning::{LastChanceCandidateInput, last_chance_candidate_eligible};
-pub use smart_context_pressure::smart_context_pressure_snapshot;
-pub use websocket_failure::{
-    WebsocketFailureAction, WebsocketFailureClass, WebsocketFailureDecisionInput,
-    WebsocketFailureDecisionPlan, WebsocketFailureKind, WebsocketFailureStatePlan,
-    websocket_context_constraint, websocket_failure_decision,
-    websocket_failure_frame_classification, websocket_failure_state_plan,
-    websocket_invalid_previous_response_recovery_plan, websocket_turn_state_replay_candidate,
+pub use selection_planning::{
+    LastChanceCandidateInput, last_chance_candidate_eligible,
+    websocket_invalid_previous_response_recovery_plan,
 };
+pub use smart_context_pressure::smart_context_pressure_snapshot;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProfileScoreInput {

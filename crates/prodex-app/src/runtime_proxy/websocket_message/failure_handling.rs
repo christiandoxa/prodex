@@ -30,7 +30,7 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
                 reset_retry_index: direct_current_fallback,
             },
         )
-        .map_err(|error| anyhow::anyhow!("Mojo WebSocket failure decision failed: {error:?}"))
+        .map_err(|error| anyhow::anyhow!("WebSocket failure decision failed: {error:?}"))
     }
 
     pub(super) fn handle_direct_current_fallback_attempt(

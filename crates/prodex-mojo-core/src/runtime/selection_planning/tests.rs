@@ -591,3 +591,41 @@ mod affinity_selection_tests {
         assert_eq!(status, 2);
     }
 }
+
+#[test]
+fn continuation_recovery_matrix_keeps_generation_and_commit_boundaries() {
+    let reconnect = websocket_invalid_previous_response_recovery_plan(
+        true, true, true, true, false, true, false,
+    )
+    .unwrap();
+    assert!(reconnect.recovery_signal);
+    assert!(reconnect.crossed_transport_generation);
+    assert_eq!(
+        reconnect.chain_reuse_reason,
+        WebsocketChainReuseReason::UpstreamReconnect
+    );
+    assert_eq!(
+        reconnect.action,
+        WebsocketInvalidPreviousResponseAction::FullContextRetry
+    );
+
+    let committed = websocket_invalid_previous_response_recovery_plan(
+        true, true, true, true, false, true, true,
+    )
+    .unwrap();
+    assert!(!committed.recovery_signal);
+    assert_eq!(
+        committed.action,
+        WebsocketInvalidPreviousResponseAction::PassThrough
+    );
+
+    let unbound = websocket_invalid_previous_response_recovery_plan(
+        true, true, false, false, false, true, false,
+    )
+    .unwrap();
+    assert!(!unbound.recovery_signal);
+    assert_eq!(
+        unbound.chain_reuse_reason,
+        WebsocketChainReuseReason::UnboundPreviousResponse
+    );
+}

@@ -50,9 +50,8 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
         payload: RuntimeWebsocketErrorPayload,
         failure: FullHistoryFailure,
     ) -> Result<bool> {
-        // Share the existing Mojo full-history proof with quota recovery. This
-        // never permits delta-only input, previous-response replay or compact
-        // followup bindings to cross accounts.
+        // Quota and transport recovery both require complete history and
+        // matching turn-state ownership before rotating.
         let replayable = runtime_proxy_crate::runtime_websocket_turn_state_replay_candidate(
             self.previous_response_id.is_some(),
             self.request_turn_state.is_some(),
@@ -61,8 +60,7 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
             runtime_proxy_crate::runtime_request_text_has_reconstructable_full_history(
                 &self.request_text,
             ),
-        )
-        .map_err(|error| anyhow::anyhow!("Mojo WebSocket turn-state replay failed: {error:?}"))?;
+        );
         if !replayable || !self.prepare_full_context_fallback(profile_name)? {
             return Ok(false);
         }
@@ -151,8 +149,7 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
             self.pinned_profile.is_some(),
             self.turn_state_profile.is_some(),
             self.compact_followup_profile.is_some(),
-        )
-        .map_err(|error| anyhow::anyhow!("Mojo WebSocket context constraint failed: {error:?}"))?;
+        );
         self.prepare_quota_fallback_with_context(profile_name, has_context_constraint)
     }
 

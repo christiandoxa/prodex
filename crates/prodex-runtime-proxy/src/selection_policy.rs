@@ -6,43 +6,18 @@ use crate::{
 };
 
 mod mojo;
+mod websocket_failure;
+
+pub use websocket_failure::*;
 
 pub use prodex_mojo_core::runtime::{
     WebsocketChainReuseReason as RuntimeWebsocketChainReuseReason,
-    WebsocketFailureAction as RuntimeWebsocketFailureAction,
-    WebsocketFailureClass as RuntimeWebsocketFailureClass,
-    WebsocketFailureDecisionInput as RuntimeWebsocketFailureDecisionInput,
-    WebsocketFailureDecisionPlan as RuntimeWebsocketFailureDecisionPlan,
     WebsocketFailureDispositionPlan as RuntimeWebsocketFailureDispositionPlan,
-    WebsocketFailureKind as RuntimeWebsocketFailureKind,
-    WebsocketFailureStatePlan as RuntimeWebsocketFailureStatePlan,
     WebsocketInvalidPreviousResponseAction as RuntimeWebsocketInvalidPreviousResponseAction,
     WebsocketInvalidPreviousResponsePlan as RuntimeWebsocketInvalidPreviousResponsePlan,
     WebsocketQuotaFallbackPlan as RuntimeWebsocketQuotaFallbackPlan,
     WebsocketTransportFailurePlan as RuntimeWebsocketTransportFailurePlan,
 };
-
-pub fn runtime_websocket_failure_decision(
-    input: RuntimeWebsocketFailureDecisionInput,
-) -> Result<RuntimeWebsocketFailureDecisionPlan, prodex_mojo_core::MojoError> {
-    prodex_mojo_core::runtime::websocket_failure_decision(input)
-}
-
-pub fn runtime_websocket_failure_frame_classification(
-    http_class: i64,
-    http_action: i64,
-    connection_limit: bool,
-    previous_response_not_found: bool,
-    stream_committed: bool,
-) -> Result<i64, prodex_mojo_core::MojoError> {
-    prodex_mojo_core::runtime::websocket_failure_frame_classification(
-        http_class,
-        http_action,
-        connection_limit,
-        previous_response_not_found,
-        stream_committed,
-    )
-}
 
 pub fn runtime_websocket_invalid_previous_response_recovery_plan(
     previous_response_present: bool,
@@ -707,14 +682,6 @@ pub fn runtime_websocket_failure_disposition(
     .expect("Mojo websocket failure disposition returned an invalid result")
 }
 
-pub fn runtime_websocket_failure_state_plan(
-    failure_kind: RuntimeWebsocketFailureKind,
-    affinity_releasable: bool,
-) -> RuntimeWebsocketFailureStatePlan {
-    prodex_mojo_core::runtime::websocket_failure_state_plan(failure_kind, affinity_releasable)
-        .expect("Mojo websocket failure state plan returned an invalid result")
-}
-
 pub fn runtime_websocket_invalid_previous_response_plan(
     previous_response_present: bool,
     session_present: bool,
@@ -754,40 +721,6 @@ pub fn runtime_websocket_full_context_signal_eligible(
         previous_response_present,
         session_present,
         owner_matches,
-    )
-}
-
-pub fn runtime_websocket_turn_state_replay_candidate(
-    previous_response_present: bool,
-    turn_state_present: bool,
-    turn_state_owner_matches: bool,
-    compact_followup_present: bool,
-    reconstructable_full_history: bool,
-) -> Result<bool, prodex_mojo_core::MojoError> {
-    prodex_mojo_core::runtime::websocket_turn_state_replay_candidate(
-        previous_response_present,
-        turn_state_present,
-        turn_state_owner_matches,
-        compact_followup_present,
-        reconstructable_full_history,
-    )
-}
-
-pub fn runtime_websocket_context_constraint(
-    previous_response_present: bool,
-    requires_previous_response_affinity: bool,
-    turn_state_present: bool,
-    pinned_profile_present: bool,
-    turn_state_profile_present: bool,
-    compact_followup_present: bool,
-) -> Result<bool, prodex_mojo_core::MojoError> {
-    prodex_mojo_core::runtime::websocket_context_constraint(
-        previous_response_present,
-        requires_previous_response_affinity,
-        turn_state_present,
-        pinned_profile_present,
-        turn_state_profile_present,
-        compact_followup_present,
     )
 }
 

@@ -484,6 +484,45 @@ fn websocket_text_frame_inspection_classifies_connection_limit() {
 }
 
 #[test]
+fn websocket_frame_retry_preserves_protocol_over_http_precedence() {
+    use RuntimeHttpErrorAction as Action;
+    use RuntimeHttpErrorClass as Class;
+    use RuntimeHttpErrorPhase as Phase;
+    use RuntimeWebsocketRetryInspectionKind as Retry;
+
+    assert_eq!(
+        websocket_frame_retry_kind(
+            Class::Overload,
+            Action::RetryProfile,
+            true,
+            true,
+            Phase::Committed
+        ),
+        Some(Retry::ConnectionLimitReached)
+    );
+    assert_eq!(
+        websocket_frame_retry_kind(
+            Class::Quota,
+            Action::RotateProfile,
+            false,
+            true,
+            Phase::Committed
+        ),
+        Some(Retry::PreviousResponseNotFound)
+    );
+    assert_eq!(
+        websocket_frame_retry_kind(
+            Class::Quota,
+            Action::RotateProfile,
+            false,
+            false,
+            Phase::Committed
+        ),
+        None
+    );
+}
+
+#[test]
 fn websocket_terminal_frame_plan_preserves_code_and_status_precedence() {
     let casefolded = serde_json::json!({
         "type": "error",

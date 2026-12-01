@@ -30,7 +30,7 @@ fn websocket_transport_failure_action(
         },
     )
     .map(|plan| plan.action)
-    .map_err(|error| anyhow::anyhow!("Mojo WebSocket transport failure decision failed: {error:?}"))
+    .map_err(|error| anyhow::anyhow!("WebSocket transport failure decision failed: {error:?}"))
 }
 
 pub(super) struct RuntimeWebsocketUpstreamFailureRequest<'a> {
