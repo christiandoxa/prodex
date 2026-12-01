@@ -1,6 +1,6 @@
 //! Bounded structural scanning for provider JSON fragments.
 
-#[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]
+#[cfg(any(feature = "mojo-runtime", feature = "mojo-provider-constraints"))]
 pub(crate) mod output;
 #[cfg(any(feature = "mojo-runtime", feature = "mojo-provider-constraints"))]
 pub(crate) mod raw;

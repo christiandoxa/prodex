@@ -36,12 +36,12 @@ impl JsonOutput {
         Ok(())
     }
 
-    #[cfg(feature = "mojo-rich")]
+    #[cfg(feature = "mojo-runtime")]
     pub(crate) fn escaped(&mut self, value: &str) -> Result<(), MojoError> {
         super::write_escaped_json_string(self, value).map_err(|_| Capacity)
     }
 
-    #[cfg(feature = "mojo-rich")]
+    #[cfg(feature = "mojo-runtime")]
     pub(crate) fn quoted(&mut self, value: &str) -> Result<(), MojoError> {
         self.append(b"\"")?;
         self.escaped(value)?;
@@ -95,7 +95,7 @@ impl JsonOutput {
     }
 }
 
-#[cfg(feature = "mojo-rich")]
+#[cfg(feature = "mojo-runtime")]
 impl std::fmt::Write for JsonOutput {
     fn write_str(&mut self, value: &str) -> std::fmt::Result {
         self.append(value.as_bytes()).map_err(|_| std::fmt::Error)

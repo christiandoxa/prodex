@@ -20,7 +20,6 @@ from rich_types import (
     ProdexRichSlice,
     ProdexRichStringView,
 )
-from gemini_response import gemini_grounding_v1
 # DeepSeek shares the rich ABI while keeping its provider wire semantics isolated.
 from deepseek import (
     deepseek_kernel_v2,
@@ -91,35 +90,6 @@ def prodex_mojo_rich_abi_layout(
     output[unsafe_offset=28] = UInt64(size_of[ProdexRichCatalogPlanResult]())
     output[unsafe_offset=29] = UInt64(align_of[ProdexRichCatalogPlanResult]())
     return 0
-
-
-@export("prodex_mojo_gemini_grounding_v1")
-def prodex_mojo_gemini_grounding_v1(
-    abi_version: Int64,
-    operation: Int64,
-    nodes_address: UInt,
-    nodes_count: Int64,
-    raw_address: UInt,
-    raw_length: Int64,
-    response_id_address: UInt,
-    response_id_length: Int64,
-    output_address: UInt,
-    output_capacity: Int64,
-    written_address: UInt,
-) abi("C") -> Int64:
-    return gemini_grounding_v1(
-        abi_version,
-        operation,
-        nodes_address,
-        nodes_count,
-        raw_address,
-        raw_length,
-        response_id_address,
-        response_id_length,
-        output_address,
-        output_capacity,
-        written_address,
-    )
 
 
 @export("prodex_mojo_deepseek_kernel_v2")

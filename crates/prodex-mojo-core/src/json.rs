@@ -31,6 +31,8 @@ pub use self::response_metadata::{
 };
 mod runtime_proxy_request;
 pub use self::runtime_proxy_request::{RuntimeProxyRequestShapePlan, runtime_proxy_request_shape};
+mod gemini_grounding;
+pub use gemini_grounding::{GeminiGroundingOperation, gemini_grounding};
 mod gemini_quota;
 #[cfg(feature = "mojo-runtime")]
 mod smart_context_static_request;
@@ -90,6 +92,7 @@ pub use self::kiro_catalog::{
 pub use self::runtime_catalog::{
     local_model_uses_chat_completions, runtime_dynamic_catalog_json, runtime_model_catalog_json,
 };
+#[cfg(feature = "mojo-rich")]
 use crate::MojoError;
 
 #[derive(Clone, Copy, Debug)]
@@ -126,12 +129,14 @@ pub enum ChatToolOperation {
     FlattenName,
 }
 
+#[cfg(feature = "mojo-rich")]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub(crate) struct StringView {
     address: u64,
     length: u64,
 }
+#[cfg(feature = "mojo-rich")]
 impl From<&str> for StringView {
     fn from(value: &str) -> Self {
         Self {
@@ -140,6 +145,7 @@ impl From<&str> for StringView {
         }
     }
 }
+#[cfg(feature = "mojo-rich")]
 #[repr(C)]
 pub(crate) struct NodeFfi {
     kind: i64,
@@ -151,6 +157,7 @@ pub(crate) struct NodeFfi {
     raw_start: i64,
     raw_length: i64,
 }
+#[cfg(feature = "mojo-rich")]
 const _: () = {
     assert!(std::mem::size_of::<NodeFfi>() == 80);
     assert!(std::mem::align_of::<NodeFfi>() == 8);
@@ -158,25 +165,11 @@ const _: () = {
     assert!(std::mem::size_of::<usize>() == 8);
 };
 
-unsafe extern "C" {
-    fn prodex_mojo_gemini_grounding_v1(
-        abi_version: i64,
-        operation: i64,
-        nodes_address: u64,
-        nodes_count: i64,
-        raw_address: u64,
-        raw_length: i64,
-        response_id_address: u64,
-        response_id_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-}
-
+#[cfg(feature = "mojo-rich")]
 pub(crate) fn signed(value: usize) -> Result<i64, MojoError> {
     i64::try_from(value).map_err(|_| MojoError::InvalidInput)
 }
+#[cfg(feature = "mojo-rich")]
 fn optional_index(value: Option<usize>, count: usize) -> Result<i64, MojoError> {
     match value {
         None => Ok(-1),
@@ -184,6 +177,7 @@ fn optional_index(value: Option<usize>, count: usize) -> Result<i64, MojoError> 
         _ => Err(MojoError::InvalidInput),
     }
 }
+#[cfg(feature = "mojo-rich")]
 pub(crate) fn status(code: i64) -> Result<(), MojoError> {
     match code {
         0 => Ok(()),
@@ -194,100 +188,32 @@ pub(crate) fn status(code: i64) -> Result<(), MojoError> {
     }
 }
 
-fn ffi_nodes_with_text(
-    nodes: &[JsonNode<'_>],
-    raw: &str,
-    text_overrides: Option<&[Option<String>]>,
-) -> Result<Vec<NodeFfi>, MojoError> {
+#[cfg(feature = "mojo-rich")]
+pub(crate) fn ffi_nodes(nodes: &[JsonNode<'_>], raw: &str) -> Result<Vec<NodeFfi>, MojoError> {
     if nodes.is_empty() || nodes.len() > i64::MAX as usize / 80 {
-        return Err(MojoError::InvalidInput);
-    }
-    if text_overrides.is_some_and(|overrides| overrides.len() != nodes.len()) {
-        return Err(MojoError::InvalidInput);
-    }
-    if text_overrides.is_some_and(|overrides| {
-        overrides
-            .iter()
-            .zip(nodes)
-            .any(|(text, node)| text.is_some() && !matches!(node.kind, JsonKind::Number))
-    }) {
         return Err(MojoError::InvalidInput);
     }
     nodes
         .iter()
-        .enumerate()
-        .map(|(index, node)| {
+        .map(|node| {
             let end = node
                 .raw_start
                 .checked_add(node.raw_length)
                 .ok_or(MojoError::InvalidInput)?;
             raw.get(node.raw_start..end)
                 .ok_or(MojoError::InvalidInput)?;
-            let text = text_overrides
-                .and_then(|overrides| overrides[index].as_deref())
-                .unwrap_or(node.text);
             Ok(NodeFfi {
                 kind: node.kind as i64,
                 first_child: optional_index(node.first_child, nodes.len())?,
                 next_sibling: optional_index(node.next_sibling, nodes.len())?,
                 parent: optional_index(node.parent, nodes.len())?,
                 key: node.key.into(),
-                text: text.into(),
+                text: node.text.into(),
                 raw_start: signed(node.raw_start)?,
                 raw_length: signed(node.raw_length)?,
             })
         })
         .collect()
-}
-
-pub(crate) fn ffi_nodes(nodes: &[JsonNode<'_>], raw: &str) -> Result<Vec<NodeFfi>, MojoError> {
-    ffi_nodes_with_text(nodes, raw, None)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i64)]
-pub enum GeminiGroundingOperation {
-    CitationText = 0,
-    WebSearchCall = 1,
-}
-
-pub fn gemini_grounding(
-    nodes: &[JsonNode<'_>],
-    raw: &str,
-    operation: GeminiGroundingOperation,
-    response_id: Option<&str>,
-) -> Result<Vec<u8>, MojoError> {
-    let input = ffi_nodes(nodes, raw)?;
-    let response_id = response_id.unwrap_or_default();
-    let capacity = raw
-        .len()
-        .checked_mul(6)
-        .and_then(|value| value.checked_add(response_id.len().saturating_mul(2)))
-        .and_then(|value| value.checked_add(512))
-        .ok_or(MojoError::InvalidInput)?;
-    let mut output = vec![0_u8; capacity.max(512)];
-    let mut written = 0_i64;
-    status(unsafe {
-        prodex_mojo_gemini_grounding_v1(
-            1,
-            operation as i64,
-            input.as_ptr() as u64,
-            signed(input.len())?,
-            raw.as_ptr() as u64,
-            signed(raw.len())?,
-            response_id.as_ptr() as u64,
-            signed(response_id.len())?,
-            output.as_mut_ptr() as u64,
-            signed(output.len())?,
-            (&mut written as *mut i64) as u64,
-        )
-    })?;
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output.truncate(written);
-    Ok(output)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -66,7 +66,7 @@ fn gemini_provider_core_response_media_projection_preserves_aliases_and_data_url
 }
 
 #[test]
-fn gemini_grounding_mojo_preserves_alias_dedupe_and_query_contracts() {
+fn gemini_grounding_preserves_alias_dedupe_and_query_contracts() {
     let response = serde_json::json!({
         "candidates": [{
             "finishReason": "STOP",
@@ -143,6 +143,68 @@ fn gemini_grounding_mojo_preserves_alias_dedupe_and_query_contracts() {
             }]
         })),
         None
+    );
+}
+
+#[test]
+fn gemini_citations_sort_and_deduplicate_the_complete_rendered_line() {
+    let response = serde_json::json!({
+        "candidates": [{
+            "finishReason": "STOP",
+            "citationMetadata": {"citations": [
+                {"uri": "https://example.com/z"},
+                {"title": "雪", "uri": "https://example.com/a"},
+                {"uri": "(雪) https://example.com/a"},
+                {"uri": "\u{3000}"},
+                {"title": "\u{0085}", "uri": "https://example.com/a"}
+            ]}
+        }]
+    });
+    assert_eq!(
+        gemini_provider_core_citation_text(&response).as_deref(),
+        Some(
+            "Citations:\n(雪) https://example.com/a\nhttps://example.com/a\nhttps://example.com/z"
+        ),
+    );
+}
+
+#[test]
+fn gemini_grounding_keeps_raw_status_bytes_and_checks_tree_spans() {
+    use crate::mojo_json::Document;
+    use prodex_mojo_core::MojoError;
+    use prodex_mojo_core::json::{GeminiGroundingOperation, gemini_grounding};
+
+    let response = serde_json::json!({
+        "candidates": [{
+            "urlContextMetadata": {
+                "urlMetadata": [{"url": "https://example.com/source", "status": "雪"}]
+            }
+        }]
+    });
+    let mut document = Document::default();
+    document.borrowed_shape(&response);
+    let status = document
+        .nodes
+        .iter()
+        .position(|node| node.key == "status")
+        .unwrap();
+    let raw = r#""\u96ea""#;
+    document.nodes[status].raw_length = raw.len();
+    assert_eq!(
+        gemini_grounding(&document.nodes, raw, GeminiGroundingOperation::WebSearchCall, Some("resp_test")).unwrap(),
+        br#"{"type":"web_search_call","id":"ws_resp_test","status":"completed","action":{"type":"open_page","url":"https://example.com/source","sources":[{"type":"url","url":"https://example.com/source","status":"\u96ea"}]}}"#,
+    );
+
+    document.nodes[status].raw_start = 1;
+    document.nodes[status].raw_length = 2;
+    assert_eq!(
+        gemini_grounding(
+            &document.nodes,
+            "雪",
+            GeminiGroundingOperation::WebSearchCall,
+            Some("resp_test")
+        ),
+        Err(MojoError::InvalidInput),
     );
 }
 
