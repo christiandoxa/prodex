@@ -50,6 +50,8 @@ fn runtime_proxy_guardian_websocket_quota_does_not_rotate_parent() {
     let headers = [runtime_continuation_header("x-codex-guardian", "reviewer")];
     let mut socket =
         fixture.connect_websocket_with_headers("backend-api/prodex/responses", &headers);
+    // The unit-test proxy persists state inline before forwarding frames.
+    set_test_websocket_io_timeout(&mut socket, ci_timing_upper_bound_ms(5_000, 10_000));
     send_runtime_websocket_json(
         &mut socket,
         serde_json::json!({
@@ -77,6 +79,7 @@ fn runtime_proxy_guardian_reviewer_prefers_parent_response_profile() {
     let headers = [runtime_continuation_header("x-codex-guardian", "reviewer")];
     let mut socket =
         fixture.connect_websocket_with_headers("backend-api/prodex/responses", &headers);
+    set_test_websocket_io_timeout(&mut socket, ci_timing_upper_bound_ms(5_000, 10_000));
     send_runtime_websocket_json(
         &mut socket,
         serde_json::json!({
@@ -110,6 +113,7 @@ fn runtime_proxy_non_guardian_parent_metadata_does_not_change_selection() {
         Vec::new(),
     );
     let mut socket = fixture.connect_websocket("backend-api/prodex/responses");
+    set_test_websocket_io_timeout(&mut socket, ci_timing_upper_bound_ms(5_000, 10_000));
     send_runtime_websocket_json(
         &mut socket,
         serde_json::json!({
@@ -144,6 +148,7 @@ fn runtime_proxy_guardian_previous_response_keeps_its_owner() {
     let headers = [runtime_continuation_header("x-codex-guardian", "reviewer")];
     let mut socket =
         fixture.connect_websocket_with_headers("backend-api/prodex/responses", &headers);
+    set_test_websocket_io_timeout(&mut socket, ci_timing_upper_bound_ms(5_000, 10_000));
     send_runtime_websocket_json(
         &mut socket,
         serde_json::json!({
