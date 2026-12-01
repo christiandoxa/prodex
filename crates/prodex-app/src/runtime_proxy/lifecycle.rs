@@ -323,11 +323,12 @@ pub(crate) fn acquire_runtime_proxy_active_request_slot_with_wait_for_request(
     let started_at = Instant::now();
     let pressure_mode =
         runtime_proxy_pressure_mode_active_for_request_path(shared, path, transport == "websocket");
-    let budget = runtime_proxy_admission_wait_budget_with_config(
-        path,
-        pressure_mode,
-        &shared.runtime_config,
-    );
+    let tuning = &shared.runtime_config.tuning;
+    let budget = Duration::from_millis(if pressure_mode {
+        tuning.pressure_admission_wait_budget_ms
+    } else {
+        tuning.admission_wait_budget_ms
+    });
     let mut wait_metric =
         RuntimeProxyWaitMetricGuard::new(shared.lane_admission.admission_wait_metric_counters());
     let wait_for = if budget.is_zero() {

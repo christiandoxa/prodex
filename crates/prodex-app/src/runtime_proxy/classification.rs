@@ -1,42 +1,7 @@
-use std::time::Duration;
-
-use crate::RuntimeConfig;
-
-use super::RuntimeRouteKind;
-
 #[cfg(test)]
 pub(crate) use runtime_proxy_crate::{
     RuntimeHttpErrorAction, RuntimeHttpErrorClass, RuntimeHttpErrorPhase, runtime_http_error_policy,
 };
 pub(crate) use runtime_proxy_crate::{
-    is_runtime_realtime_call_path, is_runtime_realtime_websocket_path,
+    is_runtime_realtime_call_path, is_runtime_realtime_websocket_path, runtime_proxy_request_lane,
 };
-
-pub(crate) fn runtime_proxy_request_lane(path: &str, websocket: bool) -> RuntimeRouteKind {
-    match runtime_proxy_crate::runtime_proxy_request_lane(path, websocket) {
-        runtime_proxy_crate::RuntimeRouteKind::Responses => RuntimeRouteKind::Responses,
-        runtime_proxy_crate::RuntimeRouteKind::Compact => RuntimeRouteKind::Compact,
-        runtime_proxy_crate::RuntimeRouteKind::Websocket => RuntimeRouteKind::Websocket,
-        runtime_proxy_crate::RuntimeRouteKind::Standard => RuntimeRouteKind::Standard,
-    }
-}
-
-pub(crate) fn runtime_proxy_interactive_wait_budget_ms(_path: &str, base_budget_ms: u64) -> u64 {
-    base_budget_ms
-}
-
-pub(crate) fn runtime_proxy_admission_wait_budget_with_config(
-    path: &str,
-    pressure_mode: bool,
-    config: &RuntimeConfig,
-) -> Duration {
-    let base_budget_ms = if pressure_mode {
-        config.tuning.pressure_admission_wait_budget_ms
-    } else {
-        config.tuning.admission_wait_budget_ms
-    };
-    Duration::from_millis(runtime_proxy_interactive_wait_budget_ms(
-        path,
-        base_budget_ms,
-    ))
-}
