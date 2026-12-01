@@ -305,6 +305,51 @@ fn runtime_catalog_plan_uses_typed_metadata_saturated_budgets_and_provider_rejec
 }
 
 #[test]
+fn runtime_catalog_plan_preserves_original_window_lookup_and_trimmed_metadata() {
+    let dynamic = [
+        RuntimeDynamicCatalogModel {
+            slug: "  SYNTHETIC  ".into(),
+            display_name: Some("Padded".into()),
+            description: None,
+            context_window: Some(10),
+        },
+        RuntimeDynamicCatalogModel {
+            slug: "synthetic".into(),
+            display_name: Some("Canonical".into()),
+            description: None,
+            context_window: Some(20),
+        },
+    ];
+    for (launch_model, expected_context, expected_compact) in [
+        ("\u{3000}Synthetic \t", 99, 98),
+        ("  SYNTHETIC  ", 10, 9),
+        ("Synthetic", 20, 19),
+    ] {
+        let models = plan_runtime_model_catalog(RuntimeModelCatalogPlanInput {
+            provider: ProviderId::Kiro,
+            launch_model,
+            context_window: 99,
+            auto_compact_token_limit: 120,
+            dynamic_models: &dynamic,
+        })
+        .unwrap();
+        let first = &models[0];
+        assert_eq!(first.slug, launch_model.trim());
+        assert_eq!(first.display_name, "Canonical");
+        assert_eq!(first.priority, 1);
+        assert_eq!(first.context_window, expected_context);
+        assert_eq!(first.auto_compact_token_limit, expected_compact);
+        assert_eq!(
+            models
+                .iter()
+                .filter(|model| model.slug.eq_ignore_ascii_case("synthetic"))
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
 fn deepseek_catalog_plan_omits_retired_models_and_keeps_unclamped_budgets() {
     let input = RuntimeModelCatalogPlanInput {
         provider: ProviderId::DeepSeek,
