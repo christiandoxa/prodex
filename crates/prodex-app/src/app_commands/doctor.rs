@@ -13,16 +13,6 @@ use bundle::{
     DoctorRedactedBundleContext, doctor_redacted_bundle_json_value, doctor_runtime_policy_status,
     format_import_auth_journal_status, import_auth_journals_json_value, write_doctor_bundle_json,
 };
-use prodex_mojo_core::rich::{
-    RUNTIME_DOCTOR_REPORT_FIELD_AUTH, RUNTIME_DOCTOR_REPORT_FIELD_CURRENT,
-    RUNTIME_DOCTOR_REPORT_FIELD_EXISTS, RUNTIME_DOCTOR_REPORT_FIELD_IDENTITY,
-    RUNTIME_DOCTOR_REPORT_FIELD_KIND, RUNTIME_DOCTOR_REPORT_FIELD_MIGRATION,
-    RUNTIME_DOCTOR_REPORT_FIELD_PATH, RUNTIME_DOCTOR_REPORT_FIELD_PROVIDER,
-    RUNTIME_DOCTOR_REPORT_FIELD_QUOTA_SHAPE, RUNTIME_DOCTOR_REPORT_FIELD_RUNTIME_ROUTE,
-    RUNTIME_DOCTOR_REPORT_MODE_INSTALL_ONLY, RUNTIME_DOCTOR_REPORT_MODE_RUNTIME_JSON,
-    RuntimeDoctorReportPlan, RuntimeDoctorReportPlanInput, runtime_doctor_profile_provider_kind,
-    runtime_doctor_report_plan,
-};
 use render::{doctor_quota_error_summary, print_doctor_output};
 
 #[derive(Debug, Clone)]
@@ -44,44 +34,9 @@ struct DoctorContext<'a> {
     runtime_config_error: Option<&'a str>,
 }
 
-fn doctor_report_plan(
-    args: &DoctorArgs,
-    runtime_config_valid: bool,
-) -> anyhow::Result<RuntimeDoctorReportPlan> {
-    runtime_doctor_report_plan(RuntimeDoctorReportPlanInput {
-        operation: prodex_mojo_core::rich::RUNTIME_DOCTOR_REPORT_OP_COMMAND,
-        install: i64::from(args.install),
-        quota: i64::from(args.quota),
-        runtime: i64::from(args.runtime),
-        repair_import_auth_journals: i64::from(args.repair_import_auth_journals),
-        repair_session_index: i64::from(args.repair_session_index),
-        bundle: i64::from(args.bundle.is_some()),
-        json: i64::from(args.json),
-        suggest_policy: i64::from(args.suggest_policy),
-        runtime_config_valid: i64::from(runtime_config_valid),
-        ..RuntimeDoctorReportPlanInput::default()
-    })
-    .map_err(|error| anyhow::anyhow!("runtime doctor report plan failed: {error:?}"))
-}
-
-fn doctor_profile_report_plan(
-    provider: &ProfileProvider,
-) -> anyhow::Result<RuntimeDoctorReportPlan> {
-    let provider_kind =
-        runtime_doctor_profile_provider_kind(provider.label()).map_err(|error| {
-            anyhow::anyhow!("runtime doctor provider classification failed: {error:?}")
-        })?;
-    runtime_doctor_report_plan(RuntimeDoctorReportPlanInput {
-        operation: prodex_mojo_core::rich::RUNTIME_DOCTOR_REPORT_OP_PROFILE,
-        provider_kind,
-        ..RuntimeDoctorReportPlanInput::default()
-    })
-    .map_err(|error| anyhow::anyhow!("runtime doctor profile report plan failed: {error:?}"))
-}
-
 pub(crate) fn handle_doctor(args: DoctorArgs) -> Result<()> {
     let paths = AppPaths::discover()?;
-    if doctor_install_only(&args)? {
+    if doctor_install_only(&args) {
         return print_doctor_output(
             &[DoctorPanel {
                 title: "Install Checks".to_string(),
@@ -144,8 +99,13 @@ pub(crate) fn handle_doctor(args: DoctorArgs) -> Result<()> {
     render_human_doctor(context)
 }
 
-fn doctor_install_only(args: &DoctorArgs) -> Result<bool> {
-    Ok(doctor_report_plan(args, false)?.mode == RUNTIME_DOCTOR_REPORT_MODE_INSTALL_ONLY)
+fn doctor_install_only(args: &DoctorArgs) -> bool {
+    args.install
+        && !args.quota
+        && !args.runtime
+        && !args.repair_import_auth_journals
+        && !args.repair_session_index
+        && args.bundle.is_none()
 }
 
 fn repair_session_index(paths: &AppPaths, state: &AppState) -> Result<()> {
@@ -199,21 +159,18 @@ fn handle_doctor_bundle(context: &DoctorContext<'_>) -> Result<bool> {
 }
 
 fn handle_doctor_runtime_json(context: &DoctorContext<'_>) -> Result<bool> {
-    let report_plan = doctor_report_plan(context.args, context.runtime_config.is_some())?;
-    if report_plan.mode != RUNTIME_DOCTOR_REPORT_MODE_RUNTIME_JSON {
+    if !context.args.runtime || !context.args.json {
         return Ok(false);
     }
     let summary = collect_runtime_doctor_summary_with_tail_bytes(context.args.tail_bytes);
-    let mut value = if report_plan.include_suggestions == 1 {
-        context
-            .runtime_config
-            .map(|config| runtime_doctor_json_value_with_policy_suggestions(&summary, config))
-            .unwrap_or_else(|| runtime_doctor_json_value(&summary))
-    } else {
-        runtime_doctor_json_value(&summary)
+    let mut value = match context.runtime_config {
+        Some(config) if context.args.suggest_policy => {
+            runtime_doctor_json_value_with_policy_suggestions(&summary, config)
+        }
+        _ => runtime_doctor_json_value(&summary),
     };
     if let Some(object) = value.as_object_mut() {
-        append_doctor_runtime_json_fields(object, context, report_plan);
+        append_doctor_runtime_json_fields(object, context);
     }
     let json = serde_json::to_string_pretty(&value)
         .context("failed to serialize runtime doctor summary")?;
@@ -224,7 +181,6 @@ fn handle_doctor_runtime_json(context: &DoctorContext<'_>) -> Result<bool> {
 fn append_doctor_runtime_json_fields(
     object: &mut serde_json::Map<String, serde_json::Value>,
     context: &DoctorContext<'_>,
-    report_plan: RuntimeDoctorReportPlan,
 ) {
     object.insert(
         "runtime_policy".to_string(),
@@ -275,7 +231,7 @@ fn append_doctor_runtime_json_fields(
             context.repaired_import_auth_journals,
         ),
     );
-    if report_plan.include_install == 1 {
+    if context.args.install {
         object.insert(
             "install_checks".to_string(),
             serde_json::Value::Array(
@@ -286,7 +242,7 @@ fn append_doctor_runtime_json_fields(
             ),
         );
     }
-    if report_plan.include_quota == 1 {
+    if context.args.quota {
         object.insert(
             "quota_probes".to_string(),
             doctor_quota_reports_json_value(context.state),
@@ -374,7 +330,6 @@ fn render_human_doctor(context: DoctorContext<'_>) -> Result<()> {
         runtime_config,
         runtime_config_error,
     } = context;
-    let report_plan = doctor_report_plan(args, runtime_config.is_some())?;
     let summary_fields = vec![
         ("Prodex root".to_string(), paths.root.display().to_string()),
         (
@@ -453,14 +408,14 @@ fn render_human_doctor(context: DoctorContext<'_>) -> Result<()> {
     }];
     let mut suggestion_lines = Vec::new();
 
-    if report_plan.include_install == 1 {
+    if args.install {
         panels.push(DoctorPanel {
             title: "Install Checks".to_string(),
             fields: collect_install_check_rows(paths),
         });
     }
 
-    if report_plan.include_runtime == 1 {
+    if args.runtime {
         let summary = collect_runtime_doctor_summary_with_tail_bytes(args.tail_bytes);
         let fields =
             runtime_doctor_fields_for_summary(&summary, &runtime_proxy_latest_log_pointer_path());
@@ -468,8 +423,8 @@ fn render_human_doctor(context: DoctorContext<'_>) -> Result<()> {
             title: "Runtime Proxy".to_string(),
             fields,
         });
-        if report_plan.include_suggestions == 1
-            && let Some(runtime_config) = runtime_config.as_ref()
+        if args.suggest_policy
+            && let Some(runtime_config) = runtime_config
         {
             let suggestions = runtime_doctor_policy_suggestions(&summary, runtime_config);
             suggestion_lines = runtime_doctor_policy_suggestion_lines(&suggestions);
@@ -481,25 +436,23 @@ fn render_human_doctor(context: DoctorContext<'_>) -> Result<()> {
         return Ok(());
     }
 
-    for report in collect_doctor_profile_reports(state, report_plan.include_quota == 1) {
-        panels.push(doctor_profile_panel(report)?);
+    for report in collect_doctor_profile_reports(state, args.quota) {
+        panels.push(doctor_profile_panel(report));
     }
 
     print_doctor_output(&panels, &suggestion_lines)?;
     Ok(())
 }
 
-fn doctor_profile_panel(report: DoctorProfileReport) -> Result<DoctorPanel> {
+fn doctor_profile_panel(report: DoctorProfileReport) -> DoctorPanel {
     let summary = report.summary;
-    let report_plan = doctor_profile_report_plan(&summary.provider)?;
-    let field_values = [
+    let capabilities = summary.provider.capabilities();
+    let mut fields = vec![
         (
-            RUNTIME_DOCTOR_REPORT_FIELD_CURRENT,
             "Current".to_string(),
             if summary.active { "Yes" } else { "No" }.to_string(),
         ),
         (
-            RUNTIME_DOCTOR_REPORT_FIELD_KIND,
             "Kind".to_string(),
             if summary.managed {
                 "managed"
@@ -509,47 +462,24 @@ fn doctor_profile_panel(report: DoctorProfileReport) -> Result<DoctorPanel> {
             .to_string(),
         ),
         (
-            RUNTIME_DOCTOR_REPORT_FIELD_PROVIDER,
             "Provider".to_string(),
             summary.provider.display_name().to_string(),
         ),
         (
-            RUNTIME_DOCTOR_REPORT_FIELD_RUNTIME_ROUTE,
             "Runtime route".to_string(),
-            summary
-                .provider
-                .capabilities()
-                .runtime_route_policy
-                .label()
-                .to_string(),
+            capabilities.runtime_route_policy.label().to_string(),
         ),
         (
-            RUNTIME_DOCTOR_REPORT_FIELD_QUOTA_SHAPE,
             "Quota shape".to_string(),
-            summary
-                .provider
-                .capabilities()
-                .quota_shape
-                .label()
-                .to_string(),
+            capabilities.quota_shape.label().to_string(),
         ),
+        ("Auth".to_string(), summary.auth.label),
         (
-            RUNTIME_DOCTOR_REPORT_FIELD_AUTH,
-            "Auth".to_string(),
-            summary.auth.label,
-        ),
-        (
-            RUNTIME_DOCTOR_REPORT_FIELD_IDENTITY,
             "Identity".to_string(),
             summary.email.as_deref().unwrap_or("-").to_string(),
         ),
+        ("Path".to_string(), summary.codex_home.display().to_string()),
         (
-            RUNTIME_DOCTOR_REPORT_FIELD_PATH,
-            "Path".to_string(),
-            summary.codex_home.display().to_string(),
-        ),
-        (
-            RUNTIME_DOCTOR_REPORT_FIELD_EXISTS,
             "Exists".to_string(),
             if summary.codex_home.exists() {
                 "Yes"
@@ -558,30 +488,20 @@ fn doctor_profile_panel(report: DoctorProfileReport) -> Result<DoctorPanel> {
             }
             .to_string(),
         ),
-        (
-            RUNTIME_DOCTOR_REPORT_FIELD_MIGRATION,
+    ];
+    if matches!(summary.provider, ProfileProvider::Gemini { .. }) {
+        fields.push((
             "Migration".to_string(),
             GEMINI_OAUTH_DISABLED_GUIDANCE.to_string(),
-        ),
-    ];
-    let mut fields = report_plan
-        .fields
-        .iter()
-        .take(report_plan.field_count as usize)
-        .filter_map(|field| {
-            field_values
-                .iter()
-                .find(|(id, _, _)| id == field)
-                .map(|(_, name, value)| (name.clone(), value.clone()))
-        })
-        .collect::<Vec<_>>();
+        ));
+    }
     if let Some(quota) = report.quota {
         append_doctor_quota_fields(&mut fields, quota);
     }
-    Ok(DoctorPanel {
+    DoctorPanel {
         title: format!("Profile {}", summary.name),
         fields,
-    })
+    }
 }
 
 fn append_doctor_quota_fields(
@@ -678,7 +598,7 @@ mod install_only_tests {
 
     #[test]
     fn install_only_skips_stateful_doctor_startup() {
-        let args = DoctorArgs {
+        let mut args = DoctorArgs {
             quota: false,
             runtime: false,
             install: true,
@@ -691,7 +611,9 @@ mod install_only_tests {
             redacted: false,
         };
 
-        assert!(doctor_install_only(&args).unwrap());
+        assert!(doctor_install_only(&args));
+        args.repair_session_index = true;
+        assert!(!doctor_install_only(&args));
     }
 
     #[test]
@@ -762,10 +684,30 @@ mod install_only_tests {
                 },
                 codex_home: std::path::PathBuf::from("/home/test-user/.prodex/profile"),
             },
-            quota: None,
+            quota: Some(Err("synthetic quota failure".to_owned())),
         };
 
-        let panel = doctor_profile_panel(report).unwrap();
+        let panel = doctor_profile_panel(report);
+        assert_eq!(
+            panel
+                .fields
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Current",
+                "Kind",
+                "Provider",
+                "Runtime route",
+                "Quota shape",
+                "Auth",
+                "Identity",
+                "Path",
+                "Exists",
+                "Migration",
+                "Quota"
+            ],
+        );
         assert!(panel.fields.iter().any(|(name, value)| {
             name == "Migration" && value.contains("Gemini API key") && value.contains("Vertex AI")
         }));

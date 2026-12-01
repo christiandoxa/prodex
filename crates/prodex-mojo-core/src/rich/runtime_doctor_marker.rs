@@ -11,16 +11,10 @@ const RUNTIME_DOCTOR_SMART_CONTEXT_BYTES_ABI_VERSION: i64 = 1;
 const RUNTIME_DOCTOR_SMART_CONTEXT_TOTALS_ABI_VERSION: i64 = 1;
 const RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_ABI_VERSION: i64 = 1;
 const RUNTIME_DOCTOR_MARKER_SEMANTICS_ABI_VERSION: i64 = 2;
-const RUNTIME_DOCTOR_PROFILE_PROVIDER_KIND_ABI_VERSION: i64 = 1;
 const RUNTIME_DOCTOR_MESSAGE_PARSE_ABI_VERSION: i64 = 2;
 unsafe extern "C" {
     fn prodex_mojo_runtime_doctor_marker_known_v1(abi_version: i64, marker: u64, known: u64)
     -> i64;
-    fn prodex_mojo_runtime_doctor_profile_provider_kind_v1(
-        abi_version: i64,
-        provider: u64,
-        kind: u64,
-    ) -> i64;
     fn prodex_mojo_runtime_doctor_smart_context_decision_is_fallback_v1(
         abi_version: i64,
         decision: u64,
@@ -116,10 +110,6 @@ pub const RUNTIME_DOCTOR_MARKER_FAILURE_CLASS_TRANSPORT: i64 = 6;
 pub const RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_EVENT_REASONS: i64 = 1;
 pub const RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_SELF_CHECK: i64 = 2;
 pub const RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_DECISION: i64 = 3;
-pub const RUNTIME_DOCTOR_PROFILE_PROVIDER_OPENAI: i64 = 0;
-pub const RUNTIME_DOCTOR_PROFILE_PROVIDER_GEMINI: i64 = 1;
-pub const RUNTIME_DOCTOR_PROFILE_PROVIDER_EXTERNAL: i64 = 2;
-pub const RUNTIME_DOCTOR_PROFILE_PROVIDER_COPILOT: i64 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeDoctorMarkerSemantics {
@@ -569,32 +559,6 @@ pub fn runtime_doctor_marker_known(marker: &str) -> Result<bool, MojoError> {
         (2, _) => Err(MojoError::InvalidOutput),
         _ => Err(MojoError::InvalidOutput),
     }
-}
-
-/// Classify the provider family used by a doctor profile report.
-pub fn runtime_doctor_profile_provider_kind(provider: &str) -> Result<i64, MojoError> {
-    ensure_rich_abi()?;
-    let provider = view(provider);
-    let mut kind = -1_i64;
-    let status = unsafe {
-        prodex_mojo_runtime_doctor_profile_provider_kind_v1(
-            RUNTIME_DOCTOR_PROFILE_PROVIDER_KIND_ABI_VERSION,
-            mojo_pointer_address(&provider),
-            mojo_mut_pointer_address(&mut kind),
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            2 => MojoError::InvalidOutput,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    (RUNTIME_DOCTOR_PROFILE_PROVIDER_OPENAI..=RUNTIME_DOCTOR_PROFILE_PROVIDER_COPILOT)
-        .contains(&kind)
-        .then_some(kind)
-        .ok_or(MojoError::InvalidOutput)
 }
 
 #[cfg(test)]

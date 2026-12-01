@@ -264,23 +264,3 @@ fn runtime_doctor_marker_classifier_accepts_known_and_rejects_unknown() {
     assert!(runtime_doctor_marker_known("websocket_connect_overflow_rejected").unwrap());
     assert!(!runtime_doctor_marker_known("not_a_runtime_marker").unwrap());
 }
-
-#[test]
-fn runtime_doctor_profile_provider_kind_is_mojo_owned() {
-    assert_eq!(
-        runtime_doctor_profile_provider_kind("openai").unwrap(),
-        RUNTIME_DOCTOR_PROFILE_PROVIDER_OPENAI
-    );
-    assert_eq!(
-        runtime_doctor_profile_provider_kind("gemini").unwrap(),
-        RUNTIME_DOCTOR_PROFILE_PROVIDER_GEMINI
-    );
-    assert_eq!(
-        runtime_doctor_profile_provider_kind("copilot").unwrap(),
-        RUNTIME_DOCTOR_PROFILE_PROVIDER_COPILOT
-    );
-    assert_eq!(
-        runtime_doctor_profile_provider_kind("anthropic").unwrap(),
-        RUNTIME_DOCTOR_PROFILE_PROVIDER_EXTERNAL
-    );
-}
