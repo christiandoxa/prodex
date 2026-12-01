@@ -40,18 +40,6 @@ pub(super) fn validate_super_mode_compatibility(args: &SuperArgs) -> Result<(), 
 }
 
 pub(super) fn validate_sub_agent_flags(args: &SuperArgs) -> Result<(), String> {
-    let sub_agent_model_nonempty = args
-        .sub_agent_model
-        .as_deref()
-        .map(sub_agent_policy::model_nonempty)
-        .transpose()
-        .map_err(|_| "sub-agent model validation failed")?
-        .unwrap_or(false);
-    let provider_url_violation = sub_agent_policy::provider_url_violation(
-        args.sub_agent_provider == Some(ProviderId::Local),
-        args.sub_agent_url.is_some(),
-    )
-    .map_err(|_| "sub-agent provider URL policy failed")?;
     let has_details = args.sub_agent_provider.is_some()
         || args.sub_agent_model.is_some()
         || args.sub_agent_model_reasoning_effort.is_some()
@@ -62,10 +50,17 @@ pub(super) fn validate_sub_agent_flags(args: &SuperArgs) -> Result<(), String> {
         "--sub-agent conflicts with --no-sub-agent"
     } else if !args.sub_agent && has_details {
         "sub-agent detail flags require explicit --sub-agent"
-    } else if args.sub_agent_model.is_some() && !sub_agent_model_nonempty {
+    } else if args
+        .sub_agent_model
+        .as_deref()
+        .is_some_and(|model| model.trim().is_empty())
+    {
         "--sub-agent-model must be nonempty"
     } else {
-        match provider_url_violation {
+        match sub_agent_policy::provider_url_violation(
+            args.sub_agent_provider == Some(ProviderId::Local),
+            args.sub_agent_url.is_some(),
+        ) {
             Some(ProviderUrlViolation::LocalRequiresUrl) => {
                 "local sub-agent provider requires --sub-agent-url"
             }

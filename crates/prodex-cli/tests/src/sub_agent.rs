@@ -21,6 +21,24 @@ fn extract(args: &[&str]) -> SuperArgs {
 }
 
 #[test]
+fn sub_agent_concurrency_distinguishes_bad_syntax_overflow_and_presets() {
+    for value in ["+8", "DEFAULT", "65536x"] {
+        assert!(
+            parse_sub_agent_max_concurrency(value)
+                .unwrap_err()
+                .contains("expected default")
+        );
+    }
+    assert_eq!(
+        parse_sub_agent_max_concurrency("65536").unwrap_err(),
+        "invalid maximum active sub-agents: expected an integer from 1 to 64"
+    );
+    let preset = parse_sub_agent_max_concurrency("\u{3000}0008\t").unwrap();
+    assert_eq!(preset.get(), 8);
+    assert_eq!(preset.source(), SubAgentConcurrencySource::Preset);
+}
+
+#[test]
 fn sub_agent_flags_parse_split_and_equals_forms() {
     let split = super_command(&[
         "--sub-agent",

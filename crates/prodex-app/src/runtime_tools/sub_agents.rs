@@ -6,8 +6,8 @@ use prodex_cli::{
 use prodex_mojo_core::sub_agent_policy::{
     ChildArgvAction, ChildOutcomeAction, ChildSpecScalarViolation, LaunchTargetPlan,
     ProviderUrlViolation, RecursionDecision, SlotLockErrorAction, SlotPlanStep, child_argv_plan,
-    child_outcome, child_spec_scalar_violation, launch_target_plan, model_nonempty,
-    provider_url_violation, recursion_decision, slot_lock_error_action, slot_plan_step,
+    child_outcome, child_spec_scalar_violation, launch_target_plan, provider_url_violation,
+    recursion_decision, slot_lock_error_action, slot_plan_step,
 };
 use prodex_provider_core::ProviderId;
 use prodex_runtime_launch::ChildProcessPlan;
@@ -262,7 +262,7 @@ pub(crate) fn handle_sub_agent_exec(args: prodex_cli::SubAgentExecArgs) -> Resul
             .context("failed to secure sub-agent task file")?;
     }
     let task = read_bounded_utf8(&task_path, spec.task_max_bytes, "sub-agent task")?;
-    if !model_nonempty(&task).expect("Mojo sub-agent task validator returned invalid output") {
+    if task.trim().is_empty() {
         bail!("sub-agent task must be nonempty");
     }
     let _slot = acquire_sub_agent_slot(&spec)?;

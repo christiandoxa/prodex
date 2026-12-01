@@ -8,11 +8,6 @@ comptime SUB_AGENT_POLICY_OK: Int64 = 0
 comptime SUB_AGENT_POLICY_INVALID: Int64 = 1
 comptime SUB_AGENT_POLICY_ABI: Int64 = 4
 
-comptime OP_CONCURRENCY_PARSE: Int64 = 0
-comptime OP_CONCURRENCY_VALIDATE: Int64 = 1
-comptime OP_REASONING_EFFORT: Int64 = 2
-comptime OP_MODEL_NONEMPTY: Int64 = 3
-comptime OP_PROVIDER_URL_POLICY: Int64 = 4
 comptime OP_CHILD_SPEC_SCALAR_POLICY: Int64 = 5
 comptime OP_PROMPT_STEPS: Int64 = 6
 comptime OP_CATALOG_STATUS: Int64 = 7
@@ -623,103 +618,6 @@ def sub_agent_range_equals[
             return False
     return True
 
-def sub_agent_digit(value: UInt8) -> Int64:
-    if value == 48:
-        return 0
-    if value == 49:
-        return 1
-    if value == 50:
-        return 2
-    if value == 51:
-        return 3
-    if value == 52:
-        return 4
-    if value == 53:
-        return 5
-    if value == 54:
-        return 6
-    if value == 55:
-        return 7
-    if value == 56:
-        return 8
-    if value == 57:
-        return 9
-    return -1
-
-def sub_agent_concurrency_source(value: Int64) -> Int64:
-    if value == 4 or value == 8 or value == 16 or value == 32:
-        return 1
-    return 2
-
-def sub_agent_parse_concurrency(
-    view: ProdexRichStringView,
-    result: Pointer[mut=True, Int64, _],
-):
-    var bounds = rich_trim_bounds(view)
-    var start = bounds[0]
-    var end = bounds[1]
-    if sub_agent_range_equals["default"](view, start, end, False):
-        result[unsafe_offset=0] = 0
-        result[unsafe_offset=1] = 4
-        result[unsafe_offset=2] = 0
-        return
-    if start >= end:
-        result[unsafe_offset=0] = 1
-        return
-
-    var source = rich_view_ptr(view)
-    var parsed: Int64 = 0
-    var overflow = False
-    for index in range(start, end):
-        var digit = sub_agent_digit(source[unsafe_offset=index])
-        if digit < 0:
-            result[unsafe_offset=0] = 1
-            return
-        if not overflow:
-            if parsed > 6553 or (parsed == 6553 and digit > 5):
-                overflow = True
-            else:
-                parsed = parsed * 10 + digit
-    if overflow:
-        result[unsafe_offset=0] = 2
-        return
-    if parsed < 1 or parsed > 64:
-        result[unsafe_offset=0] = 3
-        result[unsafe_offset=1] = parsed
-        return
-
-    result[unsafe_offset=0] = 0
-    result[unsafe_offset=1] = parsed
-    result[unsafe_offset=2] = sub_agent_concurrency_source(parsed)
-
-def sub_agent_reasoning_effort(
-    view: ProdexRichStringView,
-    result: Pointer[mut=True, Int64, _],
-):
-    var bounds = rich_trim_bounds(view)
-    var start = bounds[0]
-    var end = bounds[1]
-    result[unsafe_offset=0] = 0
-    if sub_agent_range_equals["none"](view, start, end, True):
-        result[unsafe_offset=1] = 0
-    elif sub_agent_range_equals["minimal"](view, start, end, True):
-        result[unsafe_offset=1] = 1
-    elif sub_agent_range_equals["low"](view, start, end, True):
-        result[unsafe_offset=1] = 2
-    elif sub_agent_range_equals["medium"](view, start, end, True):
-        result[unsafe_offset=1] = 3
-    elif sub_agent_range_equals["high"](view, start, end, True):
-        result[unsafe_offset=1] = 4
-    elif sub_agent_range_equals["xhigh"](view, start, end, True):
-        result[unsafe_offset=1] = 5
-    elif sub_agent_range_equals["max"](view, start, end, True):
-        result[unsafe_offset=1] = 6
-    elif sub_agent_range_equals["ultra"](view, start, end, True):
-        result[unsafe_offset=1] = 7
-    else:
-        result[unsafe_offset=0] = 1
-        result[unsafe_offset=1] = -1
-
 @export("prodex_sub_agent_policy_v1")
 def prodex_sub_agent_policy_v1(
     abi_version: Int64,
@@ -732,7 +630,7 @@ def prodex_sub_agent_policy_v1(
     if abi_version != SUB_AGENT_POLICY_ABI_VERSION:
         return SUB_AGENT_POLICY_ABI
     if (
-        operation < OP_CONCURRENCY_PARSE
+        operation < OP_CHILD_SPEC_SCALAR_POLICY
         or operation > OP_LAUNCH_TARGET
         or length < 0
         or (length > 0 and address == 0)
@@ -750,24 +648,7 @@ def prodex_sub_agent_policy_v1(
     result[unsafe_offset=1] = 0
     result[unsafe_offset=2] = 0
 
-    if operation == OP_CONCURRENCY_PARSE:
-        sub_agent_parse_concurrency(view, result)
-    elif operation == OP_CONCURRENCY_VALIDATE:
-        result[unsafe_offset=0] = Int64(scalar < 1 or scalar > 64) * 3
-        result[unsafe_offset=1] = scalar
-    elif operation == OP_REASONING_EFFORT:
-        sub_agent_reasoning_effort(view, result)
-    elif operation == OP_MODEL_NONEMPTY:
-        var bounds = rich_trim_bounds(view)
-        result[unsafe_offset=1] = Int64(bounds[1] > bounds[0])
-    elif operation == OP_PROVIDER_URL_POLICY:
-        var provider_is_local = (scalar & 1) == 1
-        var url_present = (scalar & 2) == 2
-        if provider_is_local and not url_present:
-            result[unsafe_offset=0] = 1
-        elif not provider_is_local and url_present:
-            result[unsafe_offset=0] = 2
-    elif operation == OP_CHILD_SPEC_SCALAR_POLICY:
+    if operation == OP_CHILD_SPEC_SCALAR_POLICY:
         if not sub_agent_range_equals["PRODEX_SUB_AGENT"](
             view, 0, Int64(view.len), False
         ):

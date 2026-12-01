@@ -106,9 +106,7 @@ pub(super) fn validate_child_launch_spec(spec: &ChildLaunchSpec) -> Result<()> {
         }
         None => {}
     }
-    match provider_url_violation(spec.provider == ProviderId::Local, spec.local_url.is_some())
-        .expect("Mojo sub-agent provider/URL policy returned invalid output")
-    {
+    match provider_url_violation(spec.provider == ProviderId::Local, spec.local_url.is_some()) {
         Some(ProviderUrlViolation::LocalRequiresUrl) => {
             bail!("local child provider requires a URL");
         }

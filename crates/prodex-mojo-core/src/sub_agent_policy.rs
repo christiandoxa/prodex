@@ -19,11 +19,6 @@ const ABI_VERSION: i64 = 1;
 #[repr(i64)]
 #[derive(Clone, Copy)]
 enum Operation {
-    ConcurrencyParse = 0,
-    ConcurrencyValidate = 1,
-    ReasoningEffort = 2,
-    ModelNonempty = 3,
-    ProviderUrlPolicy = 4,
     ChildSpecScalarPolicy = 5,
     PromptSteps = 6,
     CatalogStatus = 7,
@@ -34,38 +29,6 @@ enum Operation {
     ChildOutcome = 12,
     ConfigValidation = 13,
     LaunchTarget = 14,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConcurrencySourcePlan {
-    Default,
-    Preset,
-    Custom,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ParsedConcurrency {
-    pub value: u16,
-    pub source: ConcurrencySourcePlan,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConcurrencyParseViolation {
-    Syntax,
-    Overflow,
-    OutOfRange,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReasoningEffortPlan {
-    None,
-    Minimal,
-    Low,
-    Medium,
-    High,
-    XHigh,
-    Max,
-    Ultra,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,65 +157,6 @@ fn call(operation: Operation, input: &str, scalar: i64) -> Result<[i64; 3], Mojo
         0 => Ok(result),
         1 => Err(MojoError::InvalidInput),
         4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn parse_concurrency(
-    value: &str,
-) -> Result<Result<ParsedConcurrency, ConcurrencyParseViolation>, MojoError> {
-    let result = call(Operation::ConcurrencyParse, value, 0)?;
-    match result[0] {
-        0 => {
-            let value = u16::try_from(result[1]).map_err(|_| MojoError::InvalidOutput)?;
-            let source = match result[2] {
-                0 => ConcurrencySourcePlan::Default,
-                1 => ConcurrencySourcePlan::Preset,
-                2 => ConcurrencySourcePlan::Custom,
-                _ => return Err(MojoError::InvalidOutput),
-            };
-            Ok(Ok(ParsedConcurrency { value, source }))
-        }
-        1 => Ok(Err(ConcurrencyParseViolation::Syntax)),
-        2 => Ok(Err(ConcurrencyParseViolation::Overflow)),
-        3 => Ok(Err(ConcurrencyParseViolation::OutOfRange)),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn concurrency_valid(value: u16) -> Result<bool, MojoError> {
-    let result = call(Operation::ConcurrencyValidate, "", i64::from(value))?;
-    match result[0] {
-        0 => Ok(true),
-        3 => Ok(false),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn reasoning_effort(value: &str) -> Result<Option<ReasoningEffortPlan>, MojoError> {
-    let result = call(Operation::ReasoningEffort, value, 0)?;
-    match result[0] {
-        0 => Ok(Some(match result[1] {
-            0 => ReasoningEffortPlan::None,
-            1 => ReasoningEffortPlan::Minimal,
-            2 => ReasoningEffortPlan::Low,
-            3 => ReasoningEffortPlan::Medium,
-            4 => ReasoningEffortPlan::High,
-            5 => ReasoningEffortPlan::XHigh,
-            6 => ReasoningEffortPlan::Max,
-            7 => ReasoningEffortPlan::Ultra,
-            _ => return Err(MojoError::InvalidOutput),
-        })),
-        1 => Ok(None),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn model_nonempty(value: &str) -> Result<bool, MojoError> {
-    let result = call(Operation::ModelNonempty, value, 0)?;
-    match result[1] {
-        0 => Ok(false),
-        1 => Ok(true),
         _ => Err(MojoError::InvalidOutput),
     }
 }

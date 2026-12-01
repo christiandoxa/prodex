@@ -46,17 +46,12 @@ struct SubAgentMaxConcurrencyWire {
 
 impl SubAgentMaxConcurrency {
     pub fn new(value: u16, source: SubAgentConcurrencySource) -> Result<Self, String> {
-        if !prodex_mojo_core::sub_agent_policy::concurrency_valid(value)
-            .expect("Mojo sub-agent concurrency validator returned invalid output")
-        {
-            return Err(format!(
+        let value = NonZeroU16::new(value)
+            .filter(|value| value.get() <= HARD_MAX_SUB_AGENT_CONCURRENCY)
+            .ok_or_else(|| format!(
                 "maximum active sub-agents must be between 1 and {HARD_MAX_SUB_AGENT_CONCURRENCY}"
-            ));
-        }
-        Ok(Self {
-            value: NonZeroU16::new(value).expect("validated nonzero value"),
-            source,
-        })
+            ))?;
+        Ok(Self { value, source })
     }
 
     pub const fn get(self) -> u16 {
@@ -82,31 +77,25 @@ impl FromStr for SubAgentMaxConcurrency {
     type Err = String;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        use prodex_mojo_core::sub_agent_policy::{
-            ConcurrencyParseViolation, ConcurrencySourcePlan,
-        };
-
-        match prodex_mojo_core::sub_agent_policy::parse_concurrency(value)
-            .expect("Mojo sub-agent concurrency parser returned invalid output")
-        {
-            Ok(parsed) => {
-                let source = match parsed.source {
-                    ConcurrencySourcePlan::Default => SubAgentConcurrencySource::Default,
-                    ConcurrencySourcePlan::Preset => SubAgentConcurrencySource::Preset,
-                    ConcurrencySourcePlan::Custom => SubAgentConcurrencySource::Custom,
-                };
-                Self::new(parsed.value, source)
-            }
-            Err(ConcurrencyParseViolation::Syntax) => Err(format!(
-                "invalid maximum active sub-agents: expected default or an integer from 1 to {HARD_MAX_SUB_AGENT_CONCURRENCY}"
-            )),
-            Err(ConcurrencyParseViolation::Overflow) => Err(format!(
-                "invalid maximum active sub-agents: expected an integer from 1 to {HARD_MAX_SUB_AGENT_CONCURRENCY}"
-            )),
-            Err(ConcurrencyParseViolation::OutOfRange) => Err(format!(
-                "maximum active sub-agents must be between 1 and {HARD_MAX_SUB_AGENT_CONCURRENCY}"
-            )),
+        let value = value.trim();
+        if value == "default" {
+            return Ok(Self::default());
         }
+        // Check every byte first so malformed values keep their syntax error even after overflow.
+        if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(format!(
+                "invalid maximum active sub-agents: expected default or an integer from 1 to {HARD_MAX_SUB_AGENT_CONCURRENCY}"
+            ));
+        }
+        let value = value.parse::<u16>().map_err(|_| format!(
+            "invalid maximum active sub-agents: expected an integer from 1 to {HARD_MAX_SUB_AGENT_CONCURRENCY}"
+        ))?;
+        let source = if SUB_AGENT_MAX_CONCURRENCY_PRESETS.contains(&value) {
+            SubAgentConcurrencySource::Preset
+        } else {
+            SubAgentConcurrencySource::Custom
+        };
+        Self::new(value, source)
     }
 }
 
@@ -171,26 +160,14 @@ impl FromStr for SubAgentReasoningEffort {
     type Err = String;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        use prodex_mojo_core::sub_agent_policy::ReasoningEffortPlan;
-
-        match prodex_mojo_core::sub_agent_policy::reasoning_effort(value)
-            .expect("Mojo sub-agent reasoning-effort parser returned invalid output")
-        {
-            Some(ReasoningEffortPlan::None) => Ok(Self::None),
-            Some(ReasoningEffortPlan::Minimal) => Ok(Self::Minimal),
-            Some(ReasoningEffortPlan::Low) => Ok(Self::Low),
-            Some(ReasoningEffortPlan::Medium) => Ok(Self::Medium),
-            Some(ReasoningEffortPlan::High) => Ok(Self::High),
-            Some(ReasoningEffortPlan::XHigh) => Ok(Self::XHigh),
-            Some(ReasoningEffortPlan::Max) => Ok(Self::Max),
-            Some(ReasoningEffortPlan::Ultra) => Ok(Self::Ultra),
-            None => {
-                let other = value.trim().to_ascii_lowercase();
-                Err(format!(
+        let value = value.trim();
+        Self::ALL.into_iter().find(|effort| value.eq_ignore_ascii_case(effort.as_str()))
+            .ok_or_else(|| {
+                let other = value.to_ascii_lowercase();
+                format!(
                     "invalid sub-agent reasoning effort: expected none, minimal, low, medium, high, xhigh, max, or ultra, got {other:?}"
-                ))
-            }
-        }
+                )
+            })
     }
 }
 
@@ -284,8 +261,7 @@ pub fn parse_sub_agent_provider(value: &str) -> Result<ProviderId, String> {
 }
 
 pub fn parse_sub_agent_model(value: &str) -> Result<String, String> {
-    prodex_mojo_core::sub_agent_policy::model_nonempty(value)
-        .expect("Mojo sub-agent model validator returned invalid output")
+    (!value.trim().is_empty())
         .then(|| value.to_owned())
         .ok_or_else(|| "--sub-agent-model must be nonempty".to_string())
 }

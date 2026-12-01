@@ -2,56 +2,13 @@ use super::*;
 
 #[test]
 fn sub_agent_policy_kernel_matches_public_cli_contract() {
+    assert_eq!(provider_url_violation(true, true), None);
     assert_eq!(
-        parse_concurrency(" default ").unwrap().unwrap(),
-        ParsedConcurrency {
-            value: 4,
-            source: ConcurrencySourcePlan::Default,
-        }
-    );
-    assert_eq!(
-        parse_concurrency("8").unwrap().unwrap(),
-        ParsedConcurrency {
-            value: 8,
-            source: ConcurrencySourcePlan::Preset,
-        }
-    );
-    assert_eq!(
-        parse_concurrency("23").unwrap().unwrap(),
-        ParsedConcurrency {
-            value: 23,
-            source: ConcurrencySourcePlan::Custom,
-        }
-    );
-    assert_eq!(
-        parse_concurrency("1e2").unwrap(),
-        Err(ConcurrencyParseViolation::Syntax)
-    );
-    assert_eq!(
-        parse_concurrency("999999999999999999999").unwrap(),
-        Err(ConcurrencyParseViolation::Overflow)
-    );
-    assert_eq!(
-        parse_concurrency("65").unwrap(),
-        Err(ConcurrencyParseViolation::OutOfRange)
-    );
-    assert!(concurrency_valid(64).unwrap());
-    assert!(!concurrency_valid(0).unwrap());
-
-    assert_eq!(
-        reasoning_effort(" XHIGH ").unwrap(),
-        Some(ReasoningEffortPlan::XHigh)
-    );
-    assert_eq!(reasoning_effort("extreme").unwrap(), None);
-    assert!(model_nonempty(" 模型/β-🦀 ").unwrap());
-    assert!(!model_nonempty(" \t\u{3000} ").unwrap());
-    assert_eq!(provider_url_violation(true, true).unwrap(), None);
-    assert_eq!(
-        provider_url_violation(true, false).unwrap(),
+        provider_url_violation(true, false),
         Some(ProviderUrlViolation::LocalRequiresUrl)
     );
     assert_eq!(
-        provider_url_violation(false, true).unwrap(),
+        provider_url_violation(false, true),
         Some(ProviderUrlViolation::NonLocalRejectsUrl)
     );
     assert_eq!(

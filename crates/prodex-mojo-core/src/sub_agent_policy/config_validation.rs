@@ -28,17 +28,14 @@ pub enum ConfigValidationAction {
     NonLocalRejectsUrl,
 }
 
-pub fn provider_url_violation(
+pub const fn provider_url_violation(
     provider_is_local: bool,
     url_present: bool,
-) -> Result<Option<ProviderUrlViolation>, MojoError> {
-    let scalar = i64::from(provider_is_local) | (i64::from(url_present) << 1);
-    let result = call(Operation::ProviderUrlPolicy, "", scalar)?;
-    match result[0] {
-        0 => Ok(None),
-        1 => Ok(Some(ProviderUrlViolation::LocalRequiresUrl)),
-        2 => Ok(Some(ProviderUrlViolation::NonLocalRejectsUrl)),
-        _ => Err(MojoError::InvalidOutput),
+) -> Option<ProviderUrlViolation> {
+    match (provider_is_local, url_present) {
+        (true, false) => Some(ProviderUrlViolation::LocalRequiresUrl),
+        (false, true) => Some(ProviderUrlViolation::NonLocalRejectsUrl),
+        (true, true) | (false, false) => None,
     }
 }
 
