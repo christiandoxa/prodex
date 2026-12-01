@@ -1,4 +1,5 @@
-use crate::MojoError::{self, Capacity, InvalidInput};
+use super::super::gemini_request_json::JsonOutput;
+use crate::MojoError::{self, InvalidInput};
 use crate::json_scan::{
     MAX_DEPTH, consume_literal_codepoint, consume_unicode_unit,
     raw::{array_spans, last_member_span, object_spans},
@@ -11,18 +12,9 @@ pub(super) fn sanitize(raw: &[u8], capacity: usize) -> Result<Vec<u8>> {
     if !scan_value(raw, 0).is_some_and(<[u8]>::is_empty) {
         return Err(InvalidInput);
     }
-    let mut output = SchemaOutput {
-        bytes: Vec::new(),
-        capacity,
-    };
-    if let Err(error) = output.write_schema(raw, 0, false) {
-        return Err(if output.bytes.len() == capacity {
-            Capacity
-        } else {
-            error
-        });
-    }
-    Ok(output.bytes)
+    let mut output = JsonOutput::new(capacity);
+    let write = output.write_schema(raw, 0, false);
+    output.finish(write)
 }
 
 #[derive(Default)]
@@ -168,32 +160,7 @@ fn has_non_space(token: &[u8]) -> bool {
     false
 }
 
-struct SchemaOutput {
-    bytes: Vec<u8>,
-    capacity: usize,
-}
-
-impl SchemaOutput {
-    fn append(&mut self, value: &[u8]) -> Result<()> {
-        if value.len() > self.capacity - self.bytes.len() {
-            return Err(Capacity);
-        }
-        self.bytes.extend_from_slice(value);
-        Ok(())
-    }
-
-    fn separator(&mut self, start: usize) -> Result<()> {
-        if self.bytes.len() != start {
-            self.append(b",")?;
-        }
-        Ok(())
-    }
-
-    fn field(&mut self, start: usize, key: &[u8]) -> Result<()> {
-        self.separator(start)?;
-        self.append(key)
-    }
-
+impl JsonOutput {
     fn string_list(
         &mut self,
         start: usize,
@@ -215,7 +182,7 @@ impl SchemaOutput {
             } else {
                 self.field(start, key)?;
                 self.append(b"[")?;
-                array_start = Some(self.bytes.len());
+                array_start = Some(self.position());
             }
             self.append(item)?;
         }
@@ -244,7 +211,7 @@ impl SchemaOutput {
 
         let (kind, nullable) = fields.kind_and_nullable()?;
         self.append(b"{")?;
-        let start = self.bytes.len();
+        let start = self.position();
         if let Some(kind) = kind {
             self.field(start, b"\"type\":")?;
             self.append(kind)?;
@@ -267,7 +234,7 @@ impl SchemaOutput {
             .filter(|properties| properties.starts_with(b"{"))
         {
             self.field(start, b"\"properties\":{")?;
-            let object_start = self.bytes.len();
+            let object_start = self.position();
             for member in object_spans(properties, depth + 2)? {
                 let (key, value) = member?;
                 self.field(object_start, &properties[key])?;
@@ -288,7 +255,7 @@ impl SchemaOutput {
         ] {
             if let Some(alternatives) = alternatives {
                 self.field(start, key)?;
-                let array_start = self.bytes.len();
+                let array_start = self.position();
                 for item in array_spans(alternatives, depth + 2)? {
                     let item = &alternatives[item?];
                     self.separator(array_start)?;

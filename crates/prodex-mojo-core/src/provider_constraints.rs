@@ -22,6 +22,7 @@ pub use quota_headers::{
 };
 mod gemini_bridge_request;
 mod gemini_request_content;
+mod gemini_request_json;
 mod gemini_retry_policy;
 mod gemini_signature_choice;
 mod gemini_sse_tool_call_index;

@@ -1,6 +1,7 @@
 use crate::MojoError;
 
 mod builtin_tools;
+mod rewrites;
 pub use builtin_tools::gemini_builtin_tool_positions;
 
 const GEMINI_BRIDGE_REQUEST_ABI_VERSION: i64 = 1;
@@ -166,11 +167,20 @@ fn output_capacity(input: &GeminiBridgeRequestKernelInput<'_>) -> Result<usize, 
     })
 }
 
-/// Runs one bounded, caller-owned Gemini bridge request operation in Mojo.
+/// Runs one bounded, caller-owned Gemini bridge request operation.
 pub fn gemini_bridge_request_kernel(
     input: GeminiBridgeRequestKernelInput<'_>,
 ) -> Result<Vec<u8>, MojoError> {
     let capacity = output_capacity(&input)?;
+    match input.operation {
+        GeminiBridgeRequestOperation::NativeProject => {
+            return rewrites::native_project(input, capacity);
+        }
+        GeminiBridgeRequestOperation::RequestBodyWithoutTool => {
+            return rewrites::without_tool(input, capacity);
+        }
+        _ => {}
+    }
     let mut output = vec![0_u8; capacity];
     let ffi_input = GeminiBridgeRequestFfiInput {
         operation: input.operation.code(),

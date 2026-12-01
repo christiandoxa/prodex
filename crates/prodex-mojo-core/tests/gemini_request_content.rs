@@ -142,6 +142,47 @@ fn tool_declaration_keeps_the_existing_json_shape() {
 }
 
 #[test]
+fn project_rewrite_keeps_the_native_field_scope_and_original_bad_fragment() {
+    let operation = GeminiBridgeRequestOperation::NativeProject;
+    let rewrite = |primary, secondary| {
+        gemini_bridge_request_kernel(GeminiBridgeRequestKernelInput {
+            primary: Some(primary),
+            secondary: Some(secondary),
+            ..GeminiBridgeRequestKernelInput::new(operation)
+        })
+    };
+    let request = br#" { "project":"old","pro\u006aect":"escaped","metadata":{"duetProject":"old","project":"keep"},"request":{"projectId":"old","items":[{"project":"keep"}]}} "#;
+    assert_eq!(
+        rewrite(request, br#""selected""#).unwrap(),
+        br#"{"project":"selected","pro\u006aect":"escaped","metadata":{"duetProject":"selected","project":"keep"},"request":{"projectId":"selected","items":[{"project":"keep"}]}}"#
+    );
+    assert_eq!(rewrite(request, b"{").unwrap(), request);
+}
+
+#[test]
+fn tool_removal_preserves_nested_scope_duplicate_members_and_retained_bytes() {
+    let operation = GeminiBridgeRequestOperation::RequestBodyWithoutTool;
+    let rewrite = |body| {
+        gemini_bridge_request_kernel(GeminiBridgeRequestKernelInput {
+            primary: Some(body),
+            secondary: Some(b"computerUse"),
+            ..GeminiBridgeRequestKernelInput::new(operation)
+        })
+    };
+    assert_eq!(
+        rewrite(
+            br#"{"tools":[{"computerUse":{}}],"request":{"tools":[{"computerUse":{}},{ "keep" : true }]},"request":{"tools":[{"computerUse":{}}],"other":1}}"#
+        )
+        .unwrap(),
+        br#"{"tools":[{"computerUse":{}}],"request":{"tools":[{ "keep" : true }]},"request":{"other":1}}"#
+    );
+    assert_eq!(
+        rewrite(br#"{"request":null,"request":{"tools":[]}}"#),
+        Err(prodex_mojo_core::MojoError::InvalidInput),
+    );
+}
+
+#[test]
 fn translator_validation_keeps_malformed_and_null_tool_precedence_in_mojo() {
     let cases = [
         (
