@@ -127,33 +127,6 @@ pub struct CompactRetryDecision {
     pub reason: CompactRetryReason,
 }
 
-unsafe extern "C" {
-    fn prodex_runtime_quota_snapshot_plan_v1(
-        five_hour_status: i64,
-        five_hour_remaining: i64,
-        five_hour_reset_at: i64,
-        weekly_status: i64,
-        weekly_remaining: i64,
-        weekly_reset_at: i64,
-        route_kind: i64,
-        checked_at: i64,
-        now: i64,
-        stale_grace_seconds: i64,
-        output: *mut i64,
-    ) -> i64;
-    fn prodex_runtime_quota_gate_plan_v1(
-        five_hour_status: i64,
-        five_hour_reset_at: i64,
-        weekly_status: i64,
-        weekly_reset_at: i64,
-        route_kind: i64,
-        source: i64,
-        has_continuation_context: i64,
-        has_alternative_quota_profile: i64,
-        output: *mut i64,
-    ) -> i64;
-}
-
 pub fn compact_retry_decision(
     input: CompactRetryDecisionInput<'_>,
 ) -> Result<CompactRetryDecision, MojoError> {
@@ -271,41 +244,55 @@ pub fn quota_snapshot_plan(input: QuotaSnapshotPlanInput) -> Result<QuotaSnapsho
     {
         return Err(MojoError::InvalidInput);
     }
-    let mut output = [0_i64; 10];
-    let status = unsafe {
-        prodex_runtime_quota_snapshot_plan_v1(
-            input.five_hour_status,
-            input.five_hour_remaining,
-            input.five_hour_reset_at,
-            input.weekly_status,
-            input.weekly_remaining,
-            input.weekly_reset_at,
-            input.route_kind,
-            input.checked_at,
-            input.now,
-            input.stale_grace_seconds,
-            output.as_mut_ptr(),
-        )
+    let normalize = |status, remaining, reset_at| {
+        if reset_at != i64::MAX && reset_at <= input.now {
+            (0, 100, reset_at)
+        } else {
+            (status, remaining, reset_at)
+        }
     };
-    if status != 0
-        || !(0..=4).contains(&output[0])
-        || !(0..=4).contains(&output[3])
-        || !(0..=4).contains(&output[6])
-        || output[7..=9].iter().any(|value| !matches!(value, 0 | 1))
-    {
-        return Err(MojoError::InvalidOutput);
+    let mut five_hour = normalize(
+        input.five_hour_status,
+        input.five_hour_remaining,
+        input.five_hour_reset_at,
+    );
+    let mut weekly = normalize(
+        input.weekly_status,
+        input.weekly_remaining,
+        input.weekly_reset_at,
+    );
+    let neutral = (0, 100, i64::MAX);
+    if five_hour.0 == 4 && weekly.0 != 4 {
+        five_hour = neutral;
+    } else if weekly.0 == 4 && five_hour.0 != 4 {
+        weekly = neutral;
     }
+
+    let mut hold_active = false;
+    let mut hold_expired = false;
+    for (status, reset) in [
+        (input.five_hour_status, input.five_hour_reset_at),
+        (input.weekly_status, input.weekly_reset_at),
+    ] {
+        if status == 3 && reset != i64::MAX {
+            hold_active |= reset > input.now;
+            hold_expired |= reset <= input.now;
+        }
+    }
+
     Ok(QuotaSnapshotPlan {
-        five_hour_status: output[0],
-        five_hour_remaining: output[1],
-        five_hour_reset_at: output[2],
-        weekly_status: output[3],
-        weekly_remaining: output[4],
-        weekly_reset_at: output[5],
-        route_band: output[6],
-        hold_active: output[7] == 1,
-        hold_expired: output[8] == 1,
-        usable: output[9] == 1,
+        five_hour_status: five_hour.0,
+        five_hour_remaining: five_hour.1,
+        five_hour_reset_at: five_hour.2,
+        weekly_status: weekly.0,
+        weekly_remaining: weekly.1,
+        weekly_reset_at: weekly.2,
+        route_band: five_hour.0.max(weekly.0),
+        hold_active,
+        hold_expired,
+        usable: hold_active
+            || (!hold_expired
+                && input.now.saturating_sub(input.checked_at) <= input.stale_grace_seconds),
     })
 }
 
@@ -317,40 +304,47 @@ pub fn quota_gate_plan(input: QuotaGatePlanInput) -> Result<QuotaGatePlan, MojoE
     {
         return Err(MojoError::InvalidInput);
     }
-    let mut output = [0_i64; 8];
-    let status = unsafe {
-        prodex_runtime_quota_gate_plan_v1(
-            input.five_hour_status,
-            input.five_hour_reset_at,
-            input.weekly_status,
-            input.weekly_reset_at,
-            input.route_kind,
-            input.source,
-            i64::from(input.has_continuation_context),
-            i64::from(input.has_alternative_quota_profile),
-            output.as_mut_ptr(),
-        )
-    };
-    if status != 0
-        || !matches!(output[0], 0 | 1)
-        || !matches!(output[1], 0 | 1)
-        || !(0..=3).contains(&output[2])
-        || !(0..=2).contains(&output[4])
-        || !(0..=3).contains(&output[5])
-        || !matches!(output[6], 0 | 1)
-        || !(0..=3).contains(&output[7])
-    {
-        return Err(MojoError::InvalidOutput);
-    }
+    let main_route = matches!(input.route_kind, 0 | 2);
+    let needs_live_probe = main_route && input.source != 0;
+    let statuses = [input.five_hour_status, input.weekly_status];
+    let requires_precommit_live_probe =
+        needs_live_probe && statuses.into_iter().any(|status| matches!(status, 2 | 4));
+    let requires_live_source_after_probe = needs_live_probe && statuses.contains(&4);
+    let block_reason = i64::from(input.five_hour_status == 3);
+    let blocking_reset_at = [
+        (input.five_hour_status, input.five_hour_reset_at),
+        (input.weekly_status, input.weekly_reset_at),
+    ]
+    .into_iter()
+    .filter_map(|(status, reset)| {
+        (status == 3 && !matches!(reset, i64::MIN | i64::MAX)).then_some(reset)
+    })
+    .max();
+
+    let (initial_decision, initial_reason) =
+        if input.has_continuation_context && input.source == 1 && block_reason != 0 {
+            (2, block_reason)
+        } else {
+            (i64::from(requires_precommit_live_probe), 0)
+        };
+    let final_reason =
+        if main_route && input.has_alternative_quota_profile && input.weekly_status == 3 {
+            1
+        } else if requires_live_source_after_probe && input.has_alternative_quota_profile {
+            3
+        } else {
+            block_reason
+        };
+
     Ok(QuotaGatePlan {
-        requires_precommit_live_probe: output[0] == 1,
-        requires_live_source_after_probe: output[1] == 1,
-        block_reason: output[2],
-        blocking_reset_at: (output[3] != i64::MIN).then_some(output[3]),
-        initial_decision: output[4],
-        initial_reason: output[5],
-        final_blocked: output[6] == 1,
-        final_reason: output[7],
+        requires_precommit_live_probe,
+        requires_live_source_after_probe,
+        block_reason,
+        blocking_reset_at,
+        initial_decision,
+        initial_reason,
+        final_blocked: final_reason != 0,
+        final_reason,
     })
 }
 
@@ -427,6 +421,46 @@ mod tests {
                 budget_ms: u64::MAX,
             }
         );
+    }
+
+    #[test]
+    fn quota_snapshot_distinguishes_expired_holds_from_other_active_holds() {
+        let input = QuotaSnapshotPlanInput {
+            five_hour_status: 3,
+            five_hour_remaining: 0,
+            five_hour_reset_at: 5,
+            weekly_status: 4,
+            weekly_remaining: -99,
+            weekly_reset_at: i64::MAX,
+            route_kind: 0,
+            checked_at: 5,
+            now: 5,
+            stale_grace_seconds: 10,
+        };
+        assert_eq!(
+            quota_snapshot_plan(input).unwrap(),
+            QuotaSnapshotPlan {
+                five_hour_status: 0,
+                five_hour_remaining: 100,
+                five_hour_reset_at: 5,
+                weekly_status: 0,
+                weekly_remaining: 100,
+                weekly_reset_at: i64::MAX,
+                route_band: 0,
+                hold_active: false,
+                hold_expired: true,
+                usable: false,
+            }
+        );
+        let active = quota_snapshot_plan(QuotaSnapshotPlanInput {
+            weekly_status: 3,
+            weekly_remaining: 0,
+            weekly_reset_at: 6,
+            ..input
+        })
+        .unwrap();
+        assert!(active.hold_active && active.hold_expired && active.usable);
+        assert_eq!(active.route_band, 3);
     }
 
     fn compact_retry_input(stage: CompactRetryStage) -> CompactRetryDecisionInput<'static> {
