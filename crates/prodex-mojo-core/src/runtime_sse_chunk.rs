@@ -1,43 +1,8 @@
-//! Typed ABI for the compiled Mojo SSE chunk framing kernel.
-//! The host owns transport buffers, but Mojo alone locates LF boundaries.
+//! Bounded framing and event decisions for SSE streams.
 
 use crate::MojoError;
 
 const MAX_BOUNDARIES: usize = 256;
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct SseUtf8Span {
-    address: u64,
-    len: u64,
-}
-
-unsafe extern "C" {
-    fn prodex_runtime_sse_response_id_order_v1(
-        abi_version: i64,
-        views_address: u64,
-        view_count: i64,
-        indices_address: u64,
-        indices_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_runtime_sse_payload_join_v1(
-        abi_version: i64,
-        views: u64,
-        line_count: i64,
-        output: u64,
-        output_capacity: i64,
-        written: u64,
-    ) -> i64;
-    fn prodex_runtime_sse_chunk_line_offsets_v1(
-        abi_version: i64,
-        input: u64,
-        input_length: i64,
-        offsets: u64,
-        offsets_capacity: i64,
-        result: u64,
-    ) -> i64;
-}
 
 /// Sentinel stored in the first data line of a malformed SSE event.
 pub const SSE_INVALID_DATA_MARKER: &str = "\0prodex-invalid-sse-data";
@@ -87,61 +52,19 @@ pub fn sse_event_state_action(
     })
 }
 
-/// Return sorted unique source indices using compiled bytewise UTF-8
-/// ordering. Rust only borrows immutable response-ID strings and later
-/// materializes the selected original strings for its streaming state.
+/// Return the first source index for each unique response ID in byte order.
 pub fn response_id_sort_unique(ids: &[&str]) -> Result<Vec<usize>, MojoError> {
     if ids.len() > 1_048_576 {
         return Err(MojoError::InvalidInput);
     }
-    let mut views = Vec::<SseUtf8Span>::new();
-    views
-        .try_reserve_exact(ids.len())
-        .map_err(|_| MojoError::Capacity)?;
-    for id in ids {
-        views.push(SseUtf8Span {
-            address: id.as_ptr() as usize as u64,
-            len: u64::try_from(id.len()).map_err(|_| MojoError::InvalidInput)?,
-        });
-    }
-    let mut indices = Vec::<i64>::new();
+    let mut indices = Vec::new();
     indices
         .try_reserve_exact(ids.len())
         .map_err(|_| MojoError::Capacity)?;
-    indices.resize(ids.len(), -1);
-    let mut written = -1_i64;
-    match unsafe {
-        prodex_runtime_sse_response_id_order_v1(
-            1,
-            views.as_ptr() as usize as u64,
-            i64::try_from(views.len()).map_err(|_| MojoError::InvalidInput)?,
-            indices.as_mut_ptr() as usize as u64,
-            i64::try_from(indices.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    } {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > ids.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut seen = vec![false; ids.len()];
-    let mut result = Vec::with_capacity(written);
-    for position in indices.into_iter().take(written) {
-        let index = usize::try_from(position).map_err(|_| MojoError::InvalidOutput)?;
-        let used = seen.get_mut(index).ok_or(MojoError::InvalidOutput)?;
-        if *used {
-            return Err(MojoError::InvalidOutput);
-        }
-        *used = true;
-        result.push(index);
-    }
-    Ok(result)
+    indices.extend(0..ids.len());
+    indices.sort_unstable_by_key(|&index| (ids[index], index));
+    indices.dedup_by(|left, right| ids[*left] == ids[*right]);
+    Ok(indices)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,94 +79,47 @@ pub fn newline_plan(chunk: &[u8]) -> Result<SseChunkLinePlan, MojoError> {
     if chunk.is_empty() {
         return Err(MojoError::InvalidInput);
     }
-    let mut offsets = [u64::MAX; MAX_BOUNDARIES];
-    let mut result = [u64::MAX; 2];
-    let status = unsafe {
-        prodex_runtime_sse_chunk_line_offsets_v1(
-            1,
-            chunk.as_ptr() as u64,
-            i64::try_from(chunk.len()).map_err(|_| MojoError::InvalidInput)?,
-            offsets.as_mut_ptr() as u64,
-            MAX_BOUNDARIES as i64,
-            result.as_mut_ptr() as u64,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    let consumed = usize::try_from(result[0]).map_err(|_| MojoError::InvalidOutput)?;
-    let count = usize::try_from(result[1]).map_err(|_| MojoError::InvalidOutput)?;
-    if consumed == 0 || consumed > chunk.len() || count > MAX_BOUNDARIES {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut previous = None;
-    let newlines = offsets[..count]
-        .iter()
-        .map(|value| {
-            let offset = usize::try_from(*value).map_err(|_| MojoError::InvalidOutput)?;
-            if offset >= consumed || previous.is_some_and(|last| last >= offset) {
-                return Err(MojoError::InvalidOutput);
+    let mut offsets = [0; MAX_BOUNDARIES];
+    let mut count = 0;
+    let mut consumed = chunk.len();
+    for (index, &byte) in chunk.iter().enumerate() {
+        if byte == b'\n' {
+            offsets[count] = index;
+            count += 1;
+            if count == MAX_BOUNDARIES {
+                consumed = index + 1;
+                break;
             }
-            previous = Some(offset);
-            Ok(offset)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+        }
+    }
+    let mut newlines = Vec::new();
+    newlines
+        .try_reserve_exact(count)
+        .map_err(|_| MojoError::Capacity)?;
+    newlines.extend_from_slice(&offsets[..count]);
     Ok(SseChunkLinePlan { newlines, consumed })
 }
 
-/// Join all SSE data bodies and remove repeated leading UTF-8 BOM in Mojo.
-///
-/// Rust owns the individual String allocations and serde_json consumption
-/// but never formats an alternative SSE payload or strips a BOM itself.
+/// Join data bodies with LF and strip repeated BOMs from the first body.
 pub fn payload_text(data_lines: &[String]) -> Result<String, MojoError> {
-    if data_lines.is_empty() {
-        return Err(MojoError::InvalidInput);
-    }
+    let (first, rest) = data_lines.split_first().ok_or(MojoError::InvalidInput)?;
     let capacity = data_lines
         .iter()
         .try_fold(0usize, |sum, line| {
             sum.checked_add(line.len())?.checked_add(1)
         })
         .ok_or(MojoError::InvalidInput)?;
-    let views = data_lines
-        .iter()
-        .map(|line| {
-            Ok(SseUtf8Span {
-                address: line.as_ptr() as u64,
-                len: u64::try_from(line.len()).map_err(|_| MojoError::InvalidInput)?,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut output = vec![0_u8; capacity];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_runtime_sse_payload_join_v1(
-            1,
-            views.as_ptr() as u64,
-            i64::try_from(views.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            &mut written as *mut i64 as u64,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            3 => MojoError::Capacity,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
+    i64::try_from(capacity).map_err(|_| MojoError::InvalidInput)?;
+    let mut output = String::new();
+    output
+        .try_reserve_exact(capacity)
+        .map_err(|_| MojoError::Capacity)?;
+    output.push_str(first.trim_start_matches('\u{feff}'));
+    for line in rest {
+        output.push('\n');
+        output.push_str(line);
     }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output.truncate(written);
-    String::from_utf8(output).map_err(|_| MojoError::InvalidOutput)
+    Ok(output)
 }
 
 /// Shared provider SSE JSON frame strategy after the caller parses the input.
@@ -350,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_sse_data_payload_exact_bom_join_and_unicode_cases() {
+    fn sse_data_payload_exact_bom_join_and_unicode_cases() {
         for (input, expected) in [
             (vec!["{}".to_owned()], "{}"),
             (vec!["".to_owned()], ""),
@@ -377,54 +253,8 @@ mod tests {
     }
 
     #[test]
-    fn compiled_sse_payload_join_rejects_abi_and_capacity_without_writes() {
-        let first = SseUtf8Span {
-            address: b"abc".as_ptr() as u64,
-            len: 3,
-        };
-        let mut output = [37_u8; 6];
-        let mut written = 88_i64;
-        unsafe {
-            assert_eq!(
-                prodex_runtime_sse_payload_join_v1(
-                    2,
-                    &first as *const _ as u64,
-                    1,
-                    output.as_mut_ptr() as u64,
-                    6,
-                    &mut written as *mut _ as u64
-                ),
-                4,
-            );
-            assert_eq!(
-                prodex_runtime_sse_payload_join_v1(
-                    1,
-                    &first as *const _ as u64,
-                    1,
-                    output.as_mut_ptr() as u64,
-                    2,
-                    &mut written as *mut _ as u64
-                ),
-                3,
-            );
-            assert_eq!(
-                prodex_runtime_sse_payload_join_v1(
-                    1,
-                    0,
-                    1,
-                    output.as_mut_ptr() as u64,
-                    6,
-                    &mut written as *mut _ as u64
-                ),
-                1,
-            );
-        }
-        assert_eq!(output, [37; 6]);
-        assert_eq!(written, 88);
-    }
-
-    #[test]
-    fn compiled_chunk_scanner_returns_bounded_sorted_offsets_across_batches() {
+    fn chunk_scanner_returns_bounded_sorted_offsets_across_batches() {
+        assert_eq!(newline_plan(b""), Err(MojoError::InvalidInput));
         let body = vec![b'\n'; 600];
         let first = newline_plan(&body).unwrap();
         assert_eq!(first.consumed, 256);
@@ -449,51 +279,6 @@ mod tests {
                 consumed: 9,
             })
         );
-    }
-
-    #[test]
-    fn compiled_chunk_scanner_rejects_bad_abi_before_mutating_output() {
-        assert_eq!(newline_plan(b""), Err(MojoError::InvalidInput));
-        let bytes = b"\n\n";
-        let mut offsets = [55_u64; MAX_BOUNDARIES];
-        let mut result = [77_u64; 2];
-        unsafe {
-            assert_eq!(
-                prodex_runtime_sse_chunk_line_offsets_v1(
-                    2,
-                    bytes.as_ptr() as u64,
-                    2,
-                    offsets.as_mut_ptr() as u64,
-                    256,
-                    result.as_mut_ptr() as u64,
-                ),
-                4,
-            );
-            assert_eq!(
-                prodex_runtime_sse_chunk_line_offsets_v1(
-                    1,
-                    0,
-                    2,
-                    offsets.as_mut_ptr() as u64,
-                    256,
-                    result.as_mut_ptr() as u64,
-                ),
-                1,
-            );
-            assert_eq!(
-                prodex_runtime_sse_chunk_line_offsets_v1(
-                    1,
-                    bytes.as_ptr() as u64,
-                    2,
-                    offsets.as_mut_ptr() as u64,
-                    257,
-                    result.as_mut_ptr() as u64,
-                ),
-                1,
-            );
-        }
-        assert_eq!(offsets, [55; MAX_BOUNDARIES]);
-        assert_eq!(result, [77; 2]);
     }
 }
 
@@ -550,7 +335,7 @@ mod sse_response_id_order_tests {
     use super::*;
 
     #[test]
-    fn compiled_sse_response_id_order_deduplicates_unicode_in_bytewise_order() {
+    fn sse_response_id_order_deduplicates_unicode_in_bytewise_order() {
         let ids = [
             "resp-雪",
             "resp-b",
@@ -596,71 +381,5 @@ mod sse_response_id_order_tests {
         assert_eq!(sorted[0], "response-0000");
         assert_eq!(sorted[1024], "response-1024");
         assert!(sorted.windows(2).all(|pair| pair[0] < pair[1]));
-    }
-
-    #[test]
-    fn compiled_sse_response_id_order_abi_rejects_late_invalid_row_before_output_write() {
-        let a = b"valid";
-        let malformed = [0xff_u8, 0xfe];
-        let mut views = [
-            SseUtf8Span {
-                address: a.as_ptr() as usize as u64,
-                len: a.len() as u64,
-            },
-            SseUtf8Span {
-                address: malformed.as_ptr() as usize as u64,
-                len: 2,
-            },
-        ];
-        let mut indices = [73_i64; 2];
-        let mut written = 91_i64;
-        let source = views.as_ptr() as usize as u64;
-        let output = indices.as_mut_ptr() as usize as u64;
-        let result = (&mut written as *mut i64) as usize as u64;
-        for (version, pointer, count, capacity, result_ptr, expected) in [
-            (2, source, 2, 2, result, 4),
-            (1, 0, 2, 2, result, 1),
-            (1, source, -1, 2, result, 1),
-            (1, source, 1_048_577, 2, result, 1),
-            (1, source, 2, 1, result, 1),
-            (1, source, 2, 2, 0, 1),
-        ] {
-            assert_eq!(
-                unsafe {
-                    prodex_runtime_sse_response_id_order_v1(
-                        version, pointer, count, output, capacity, result_ptr,
-                    )
-                },
-                expected,
-            );
-            assert_eq!(indices, [73; 2]);
-            assert_eq!(written, 91);
-        }
-        assert_eq!(
-            unsafe { prodex_runtime_sse_response_id_order_v1(1, source, 2, output, 2, result,) },
-            1,
-            "invalid second UTF-8 view must reject before writing any output",
-        );
-        assert_eq!(indices, [73; 2]);
-        assert_eq!(written, 91);
-        views[1] = SseUtf8Span {
-            address: a.as_ptr() as usize as u64,
-            len: a.len() as u64,
-        };
-        assert_eq!(
-            unsafe {
-                prodex_runtime_sse_response_id_order_v1(
-                    1,
-                    views.as_ptr() as usize as u64,
-                    2,
-                    output,
-                    2,
-                    result,
-                )
-            },
-            0,
-        );
-        assert_eq!(written, 1, "two identical values collapse to one");
-        assert_eq!(indices[0], 0, "equal bytes keep first input index");
     }
 }

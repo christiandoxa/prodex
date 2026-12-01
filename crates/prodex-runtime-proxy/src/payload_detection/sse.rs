@@ -50,14 +50,6 @@ pub enum RuntimeSseInspectionProgress {
     PreviousResponseNotFound,
 }
 
-const RUNTIME_SSE_LINE_BLANK: i64 = 0;
-const RUNTIME_SSE_LINE_IGNORE: i64 = 1;
-const RUNTIME_SSE_LINE_DATA: i64 = 2;
-
-unsafe extern "C" {
-    fn prodex_runtime_sse_line_plan_v1(address: u64, length: i64, output_address: u64) -> i64;
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeSseLineKind {
     Blank,
@@ -73,31 +65,24 @@ pub struct RuntimeSseLinePlan {
 }
 
 pub fn runtime_sse_line_plan(line: &[u8]) -> RuntimeSseLinePlan {
-    let mut output = [0_i64; 3];
-    let status = unsafe {
-        prodex_runtime_sse_line_plan_v1(
-            line.as_ptr() as usize as u64,
-            i64::try_from(line.len()).expect("SSE line length exceeds Mojo ABI"),
-            output.as_mut_ptr() as usize as u64,
-        )
+    let end = line
+        .iter()
+        .rposition(|&byte| !matches!(byte, b'\r' | b'\n'))
+        .map_or(0, |index| index + 1);
+    let field = &line[..end];
+    let (kind, value_start) = match field {
+        b"" => (RuntimeSseLineKind::Blank, end),
+        b"data" => (RuntimeSseLineKind::Data, end),
+        [b'd', b'a', b't', b'a', b':', payload @ ..] => {
+            let start = b"data:".len() + usize::from(payload.first() == Some(&b' '));
+            (RuntimeSseLineKind::Data, start)
+        }
+        _ => (RuntimeSseLineKind::Ignore, end),
     };
-    assert_eq!(status, 0, "Mojo SSE line planner returned invalid status");
-    let kind = match output[0] {
-        RUNTIME_SSE_LINE_BLANK => RuntimeSseLineKind::Blank,
-        RUNTIME_SSE_LINE_IGNORE => RuntimeSseLineKind::Ignore,
-        RUNTIME_SSE_LINE_DATA => RuntimeSseLineKind::Data,
-        _ => panic!("Mojo SSE line tag is invalid"),
-    };
-    let value_start = usize::try_from(output[1]).expect("validated Mojo SSE value start");
-    let value_end = usize::try_from(output[2]).expect("validated Mojo SSE value end");
-    assert!(
-        value_start <= value_end && value_end <= line.len(),
-        "Mojo SSE line span is invalid"
-    );
     RuntimeSseLinePlan {
         kind,
         value_start,
-        value_end,
+        value_end: end,
     }
 }
 
@@ -344,7 +329,7 @@ impl RuntimeSseInspectionState {
         if terminal.is_some() {
             return terminal;
         }
-        // Empty ID events leave the already Mojo-sorted state unchanged.
+        // Empty ID events leave the sorted state unchanged.
         if !event.response_ids.is_empty() {
             let borrowed = self
                 .response_ids
@@ -353,7 +338,7 @@ impl RuntimeSseInspectionState {
                 .map(String::as_str)
                 .collect::<Vec<_>>();
             let selected = prodex_mojo_core::runtime_sse_chunk::response_id_sort_unique(&borrowed)
-                .expect("compiled Mojo SSE response-ID ordering returned invalid output");
+                .expect("SSE response-ID ordering failed");
             let sorted = selected
                 .into_iter()
                 .map(|index| borrowed[index].to_owned())
