@@ -26,7 +26,7 @@ pub(super) fn reconcile_sub_agent_slots(slot_dir: &Path, limit: u16) -> Result<(
 }
 
 fn lock_stale_sub_agent_slot(slot_dir: &Path, index: u16) -> Result<Option<(PathBuf, File)>> {
-    let slot = slot_dir.join(sub_agent_slot_name(index)?);
+    let slot = slot_dir.join(sub_agent_slot_name(index));
     let file = match OpenOptions::new().read(true).write(true).open(&slot) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -54,7 +54,7 @@ fn remove_stale_sub_agent_slots(stale: &[(PathBuf, File)]) -> Result<()> {
 }
 
 fn ensure_sub_agent_slot(slot_dir: &Path, index: u16) -> Result<()> {
-    let slot = slot_dir.join(sub_agent_slot_name(index)?);
+    let slot = slot_dir.join(sub_agent_slot_name(index));
     match OpenOptions::new().write(true).create_new(true).open(&slot) {
         Ok(_) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
@@ -168,9 +168,8 @@ impl Drop for SubAgentSlotLease {
     }
 }
 
-pub(super) fn sub_agent_slot_name(index: u16) -> Result<String> {
-    prodex_mojo_core::sub_agent_policy::render_slot_lock_name(index)
-        .map_err(|error| anyhow::anyhow!("Mojo sub-agent slot name formatter failed: {error:?}"))
+fn sub_agent_slot_name(index: u16) -> String {
+    format!("slot-{index:02}.lock")
 }
 
 pub(super) fn sub_agent_slot_lock_is_contended(error: &io::Error) -> bool {
@@ -183,7 +182,7 @@ pub(super) fn sub_agent_slot_lock_is_contended(error: &io::Error) -> bool {
 
 pub(super) fn acquire_sub_agent_slot(spec: &ChildLaunchSpec) -> Result<SubAgentSlotLease> {
     for index in 0..spec.max_concurrency.get() {
-        let path = spec.slot_dir.join(sub_agent_slot_name(index)?);
+        let path = spec.slot_dir.join(sub_agent_slot_name(index));
         let file = OpenOptions::new()
             .read(true)
             .write(true)

@@ -566,7 +566,7 @@ fn dry_run_redacts_endpoint_and_resume_id() {
         },
     )
     .unwrap();
-    let report = render_sub_agent_dry_run_report(&resolved).unwrap();
+    let report = render_sub_agent_dry_run_report(&resolved);
     let debug = format!("{resolved:?}");
     assert!(report.contains("Sub-agent local URL: configured"));
     assert!(report.contains("Sub-agent inherited required tools: none"));

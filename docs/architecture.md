@@ -252,10 +252,9 @@ Adapters validate versions, status tags, record counts, offsets, and capacities 
 results. ABI changes must keep both sides and their caller tests aligned. Shared heap objects
 and runtime Rust fallback recomputation are outside this contract.
 
-The versioned `sub_agent_policy` ABI renders the sub-agent overlay rules and enabled/disabled
-dry-run report templates. Rust prepares display DTOs, redacts model/UUID values, quotes and
-sanitizes platform paths and launcher commands, and performs overlay filesystem writes; renderer
-errors propagate without a Rust text-template fallback.
+The app renders sub-agent overlay rules, launcher examples, and dry-run reports. It redacts model
+and session identifiers, quotes launcher paths for the host shell, and writes the overlay through
+the private filesystem adapter.
 
 Login credential commits use structural shared-home preparation only. They retain
 private auth files, validated shared links, atomic state persistence, and lifecycle
