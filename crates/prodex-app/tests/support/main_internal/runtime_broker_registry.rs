@@ -66,6 +66,45 @@ fn runtime_broker_client_ignores_proxy_env_for_local_control_requests() {
         .server_addr()
         .to_ip()
         .expect("target server should expose TCP address");
+    let proxy = TinyServer::http("127.0.0.1:0").expect("proxy trap should bind");
+    let proxy_addr = proxy
+        .server_addr()
+        .to_ip()
+        .expect("proxy trap should expose TCP address");
+
+    let proxy_url = format!("http://{proxy_addr}");
+    let _http_proxy_guard = TestEnvVarGuard::set("HTTP_PROXY", &proxy_url);
+    let _lower_http_proxy_guard = TestEnvVarGuard::set("http_proxy", &proxy_url);
+    let _all_proxy_guard = TestEnvVarGuard::set("ALL_PROXY", &proxy_url);
+    let _lower_all_proxy_guard = TestEnvVarGuard::set("all_proxy", &proxy_url);
+
+    let client = runtime_broker_client().expect("broker client should build");
+    let identity = runtime_current_prodex_binary_identity();
+    let registry = RuntimeBrokerRegistry {
+        pid: std::process::id(),
+        process_birth_identity: runtime_process_birth_identity(std::process::id()),
+        listen_addr: target_addr.to_string(),
+        started_at: Local::now().timestamp(),
+        upstream_base_url: "https://chatgpt.com/backend-api".to_string(),
+        include_code_review: false,
+        upstream_no_proxy: false,
+        upstream_transport_identity: Some(
+            crate::runtime_config::RuntimeConfig::compatibility_current()
+                .upstream_transport_identity,
+        ),
+        smart_context_enabled: false,
+        current_profile: "main".to_string(),
+        instance_id: "instance".to_string(),
+        prodex_version: identity.prodex_version,
+        executable_path: identity
+            .executable_path
+            .map(|path| path.display().to_string()),
+        executable_sha256: identity.executable_sha256,
+        openai_mount_path: Some(RUNTIME_PROXY_OPENAI_MOUNT_PATH.to_string()),
+        realtime_ws_addr: None,
+    };
+
+    // A cold binary identity lookup hashes this test executable before either receive window opens.
     let target_thread = thread::spawn(move || {
         let request = target
             .recv_timeout(Duration::from_secs(2))
@@ -94,12 +133,6 @@ fn runtime_broker_client_ignores_proxy_env_for_local_control_requests() {
             .respond(response)
             .expect("target health response should send");
     });
-
-    let proxy = TinyServer::http("127.0.0.1:0").expect("proxy trap should bind");
-    let proxy_addr = proxy
-        .server_addr()
-        .to_ip()
-        .expect("proxy trap should expose TCP address");
     let proxy_hit = Arc::new(AtomicBool::new(false));
     let proxy_hit_for_thread = Arc::clone(&proxy_hit);
     let proxy_thread = thread::spawn(move || {
@@ -108,36 +141,6 @@ fn runtime_broker_client_ignores_proxy_env_for_local_control_requests() {
             let _ = request.respond(TinyResponse::from_string("proxy trap").with_status_code(502));
         }
     });
-
-    let proxy_url = format!("http://{proxy_addr}");
-    let _http_proxy_guard = TestEnvVarGuard::set("HTTP_PROXY", &proxy_url);
-    let _lower_http_proxy_guard = TestEnvVarGuard::set("http_proxy", &proxy_url);
-    let _all_proxy_guard = TestEnvVarGuard::set("ALL_PROXY", &proxy_url);
-    let _lower_all_proxy_guard = TestEnvVarGuard::set("all_proxy", &proxy_url);
-
-    let client = runtime_broker_client().expect("broker client should build");
-    let identity = runtime_current_prodex_binary_identity();
-    let registry = RuntimeBrokerRegistry {
-        pid: std::process::id(),
-        process_birth_identity: runtime_process_birth_identity(std::process::id()),
-        listen_addr: target_addr.to_string(),
-        started_at: Local::now().timestamp(),
-        upstream_base_url: "https://chatgpt.com/backend-api".to_string(),
-        include_code_review: false,
-        upstream_no_proxy: false,
-        upstream_transport_identity: Some(crate::runtime_config::RuntimeConfig::compatibility_current().upstream_transport_identity),
-        smart_context_enabled: false,
-        current_profile: "main".to_string(),
-        instance_id: "instance".to_string(),
-        prodex_version: identity.prodex_version,
-        executable_path: identity
-            .executable_path
-            .map(|path| path.display().to_string()),
-        executable_sha256: identity.executable_sha256,
-        openai_mount_path: Some(RUNTIME_PROXY_OPENAI_MOUNT_PATH.to_string()),
-        realtime_ws_addr: None,
-    };
-
     let health = probe_runtime_broker_health(&client, &paths, broker_key, &registry)
         .expect("broker health probe should succeed through direct local connection");
 
