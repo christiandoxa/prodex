@@ -57,28 +57,7 @@ fn compiled_log_retention_scanner_rejects_invalid_abi_without_writes() {
 }
 
 #[test]
-fn throughput_policy_kernel_preserves_counter_and_retention_contracts() {
-    assert_eq!(
-        sample_plan(Some((100, 1000)), 99, 1100).unwrap(),
-        ThroughputSamplePlan {
-            counter_reset: true,
-            append_sample: true,
-        }
-    );
-    assert_eq!(
-        sample_plan(Some((100, 1000)), 100, 1100).unwrap(),
-        ThroughputSamplePlan {
-            counter_reset: false,
-            append_sample: false,
-        }
-    );
-    assert_eq!(
-        sample_plan(Some((100, 1000)), 101, 900).unwrap(),
-        ThroughputSamplePlan {
-            counter_reset: true,
-            append_sample: true,
-        }
-    );
+fn compiled_log_retention_policy_preserves_bounds_and_rotation_contracts() {
     assert_eq!(bounded_policy_value(Some(9), 5, 1, 8).unwrap(), 5);
     assert_eq!(bounded_policy_value(Some(7), 5, 1, 8).unwrap(), 7);
     assert_eq!(bounded_text_policy_value(None, 5, 1, 8).unwrap(), 5);

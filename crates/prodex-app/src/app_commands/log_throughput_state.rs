@@ -1,9 +1,13 @@
 use crate::reports::{InfoTokenUsageEvent, token_output_rate};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const MIN_THROUGHPUT_SAMPLE_MS: u64 = 250;
+const THROUGHPUT_WINDOW: Duration = Duration::from_secs(2);
+const MAX_THROUGHPUT_STREAMS: usize = 64;
+const MAX_THROUGHPUT_OBSERVATIONS: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct OutputThroughputKey {
@@ -29,6 +33,13 @@ struct OutputThroughputStream {
     active: bool,
     last_known_rate: Option<f64>,
     last_event_at: Option<Instant>,
+}
+
+impl OutputThroughputStream {
+    fn active_age(&self, now: Instant) -> Option<Duration> {
+        let age = now.saturating_duration_since(self.last_event_at?);
+        (self.active && age <= THROUGHPUT_WINDOW).then_some(age)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -68,29 +79,34 @@ impl OutputThroughput {
         event: &InfoTokenUsageEvent,
         observed_at: Instant,
     ) {
+        let Some(generation_ms) = event
+            .generation_ms
+            .filter(|&generation_ms| generation_ms > 0 && event.output_tokens > 0)
+        else {
+            return;
+        };
         let key = OutputThroughputKey {
             log_path: log_path.to_path_buf(),
             profile: event.profile.clone(),
             request: event.request,
         };
         let observation = output_throughput_observation(event);
-        let duplicate_path = self.duplicate_observation_path(&observation, log_path);
-        let sample_plan = prodex_mojo_core::log_throughput_policy::observation_plan(
-            event.generation_ms,
-            self.streams
-                .get(&key)
-                .and_then(|stream| stream.samples.back())
-                .map(|(_, previous_tokens, previous_generation_ms)| {
-                    (*previous_tokens, *previous_generation_ms)
-                }),
-            duplicate_path.is_some(),
-            event.output_tokens,
-        )
-        .expect("Mojo log-throughput observation policy returned invalid output");
-        if !sample_plan.accepted || sample_plan.ignore_duplicate {
+        let previous = self
+            .streams
+            .get(&key)
+            .and_then(|stream| stream.samples.back());
+        let counter_reset = previous.is_some_and(|&(_, tokens, elapsed)| {
+            event.output_tokens < tokens || generation_ms < elapsed
+        });
+        if !counter_reset
+            && self
+                .duplicate_observation_path(&observation, log_path)
+                .is_some()
+        {
             return;
         }
-        let counter_reset = sample_plan.counter_reset;
+        let append_sample =
+            counter_reset || previous.is_none_or(|&(_, tokens, _)| event.output_tokens > tokens);
         if counter_reset {
             self.last_known_rates.remove(&key);
         }
@@ -103,12 +119,10 @@ impl OutputThroughput {
                 stream.active = false;
                 stream.last_known_rate = None;
             }
-            if sample_plan.append_sample {
-                stream.samples.push_back((
-                    observed_at,
-                    event.output_tokens,
-                    event.generation_ms.unwrap_or_default(),
-                ));
+            if append_sample {
+                stream
+                    .samples
+                    .push_back((observed_at, event.output_tokens, generation_ms));
             }
             prune_output_throughput_samples(stream, observed_at);
             output_throughput_stream_rate(stream)
@@ -146,19 +160,15 @@ impl OutputThroughput {
         let rate = {
             let stream = self.stream(&key);
             stream.active = false;
-            let rate = prodex_mojo_core::log_throughput_policy::finish_rate_candidate([
-                duplicate_rate,
-                stream.last_known_rate,
-                keyed_rate,
-                valid_output_rate(event),
-            ])
-            .expect("Mojo throughput finish-rate policy returned invalid output");
+            let rate = duplicate_rate
+                .or(stream.last_known_rate)
+                .or(keyed_rate)
+                .or_else(|| valid_output_rate(event))
+                .filter(|rate| rate.is_finite() && *rate > 0.0);
             if let Some(rate) = rate {
                 stream.last_known_rate = Some(rate);
-                Some(rate)
-            } else {
-                None
             }
+            rate
         };
         if let Some(rate) = rate {
             self.record_rate(&key, rate);
@@ -167,20 +177,11 @@ impl OutputThroughput {
 
     pub(super) fn active_profile(&self) -> Option<String> {
         let now = Instant::now();
-        let entries = self.streams.iter().collect::<Vec<_>>();
-        let candidates = entries
+        self.streams
             .iter()
-            .map(|(_, stream)| {
-                (
-                    stream.active,
-                    stream.last_event_at.map(|at| monotonic_age_ns(now, at)),
-                )
-            })
-            .collect::<Vec<_>>();
-        let selected =
-            prodex_mojo_core::log_throughput_policy::select_active_profile_candidate(&candidates)
-                .expect("Mojo log-throughput active-profile policy returned invalid output")?;
-        entries.get(selected).map(|(key, _)| key.profile.clone())
+            .filter_map(|(key, stream)| Some((key, stream.active_age(now)?)))
+            .max_by_key(|(_, age)| Reverse(*age))
+            .map(|(key, _)| key.profile.clone())
     }
 
     pub(super) fn active_rate_for_profile(
@@ -188,26 +189,17 @@ impl OutputThroughput {
         now: Instant,
         preferred_profile: Option<&str>,
     ) -> Option<f64> {
-        let entries = self.streams.iter().collect::<Vec<_>>();
-        let candidates = entries
+        let (key, _, rate) = self
+            .streams
             .iter()
-            .map(|(key, stream)| {
-                (
-                    stream.active,
-                    preferred_profile.is_none_or(|profile| profile == key.profile),
-                    stream.last_known_rate.is_some(),
-                    stream.last_event_at.map(|at| monotonic_age_ns(now, at)),
-                )
+            .filter(|(key, _)| preferred_profile.is_none_or(|profile| profile == key.profile))
+            .filter_map(|(key, stream)| {
+                Some((key, stream.active_age(now)?, stream.last_known_rate?))
             })
-            .collect::<Vec<_>>();
-        let selected =
-            prodex_mojo_core::log_throughput_policy::select_active_rate_candidate(&candidates)
-                .expect("Mojo log-throughput active-rate policy returned invalid output")?;
-        let (selected_key, stream) = entries.get(selected)?;
-        let selected_key = (*selected_key).clone();
-        let rate = stream.last_known_rate?;
+            .max_by_key(|(_, age, _)| Reverse(*age))?;
         if rate.is_finite() && rate > 0.0 {
-            self.record_rate(&selected_key, rate);
+            let key = key.clone();
+            self.record_rate(&key, rate);
             Some(rate)
         } else {
             None
@@ -244,16 +236,10 @@ impl OutputThroughput {
         let Some(rate) = valid_output_rate(event) else {
             return;
         };
-        let stale_for_profile =
-            self.historical_rate_timestamps
-                .get(&event.profile)
-                .is_some_and(|timestamp| {
-                    prodex_mojo_core::log_throughput_policy::select_historical_identity_candidate(
-                        &[Some(timestamp), Some(&event.timestamp)],
-                    )
-                    .expect("Mojo historical-throughput timestamp policy returned invalid output")
-                        == Some(0)
-                });
+        let stale_for_profile = self
+            .historical_rate_timestamps
+            .get(&event.profile)
+            .is_some_and(|timestamp| timestamp > &event.timestamp);
         if stale_for_profile {
             return;
         }
@@ -267,16 +253,10 @@ impl OutputThroughput {
             stream.active = false;
             stream.last_known_rate = Some(rate);
         }
-        let global_latest =
-            self.historical_rate_timestamp
-                .as_deref()
-                .is_none_or(|timestamp| {
-                    prodex_mojo_core::log_throughput_policy::select_historical_identity_candidate(
-                        &[Some(timestamp), Some(&event.timestamp)],
-                    )
-                    .expect("Mojo historical-throughput timestamp policy returned invalid output")
-                        == Some(1)
-                });
+        let global_latest = self
+            .historical_rate_timestamp
+            .as_ref()
+            .is_none_or(|timestamp| &event.timestamp >= timestamp);
         self.remember_observation(output_throughput_observation(event), log_path);
         self.last_known_rates.insert(key.clone(), rate);
         self.last_event_keys
@@ -299,13 +279,8 @@ impl OutputThroughput {
     }
 
     fn stream(&mut self, key: &OutputThroughputKey) -> &mut OutputThroughputStream {
-        let already_present = self.streams.contains_key(key);
-        if prodex_mojo_core::log_throughput_policy::bounded_insert_needs_eviction(
-            prodex_mojo_core::log_throughput_policy::ThroughputBoundedState::Streams,
-            self.streams.len(),
-            already_present,
-        )
-        .expect("Mojo throughput stream-bound policy returned invalid output")
+        if self.streams.len() >= MAX_THROUGHPUT_STREAMS
+            && !self.streams.contains_key(key)
             && let Some(oldest) = self.streams.keys().next().cloned()
         {
             self.evict_stream(&oldest);
@@ -331,29 +306,19 @@ impl OutputThroughput {
 
     fn repair_global_identity(&mut self) {
         if self.historical_rate_timestamp.is_some() {
-            let entries = self.historical_rate_timestamps.iter().collect::<Vec<_>>();
-            let candidates = entries
+            let latest = self
+                .historical_rate_timestamps
                 .iter()
-                .map(|(profile, timestamp)| {
-                    self.last_event_keys
-                        .get(*profile)
-                        .is_some_and(|key| self.last_known_rates.contains_key(key))
-                        .then_some(timestamp.as_str())
+                .filter_map(|(profile, timestamp)| {
+                    let key = self.last_event_keys.get(profile)?;
+                    self.last_known_rates
+                        .contains_key(key)
+                        .then_some((key, timestamp))
                 })
-                .collect::<Vec<_>>();
-            let selected =
-                prodex_mojo_core::log_throughput_policy::select_historical_identity_candidate(
-                    &candidates,
-                )
-                .expect("Mojo historical-throughput identity policy returned invalid output");
-            if let Some((profile, timestamp)) = selected.and_then(|index| entries.get(index)) {
-                if let Some(key) = self.last_event_keys.get(*profile) {
-                    self.last_event_key = Some(key.clone());
-                    self.historical_rate_timestamp = Some((*timestamp).clone());
-                } else {
-                    self.last_event_key = None;
-                    self.historical_rate_timestamp = None;
-                }
+                .max_by_key(|(_, timestamp)| *timestamp);
+            if let Some((key, timestamp)) = latest {
+                self.last_event_key = Some(key.clone());
+                self.historical_rate_timestamp = Some(timestamp.clone());
             } else {
                 self.last_event_key = None;
                 self.historical_rate_timestamp = None;
@@ -361,41 +326,29 @@ impl OutputThroughput {
             return;
         }
 
-        let entries = self.last_event_keys.values().collect::<Vec<_>>();
         let now = Instant::now();
-        let candidates = entries
-            .iter()
-            .map(|key| {
-                let stream = self.streams.get(*key);
-                (
-                    self.last_known_rates.contains_key(*key) && stream.is_some(),
-                    stream
-                        .and_then(|stream| stream.last_event_at)
-                        .map(|at| monotonic_age_ns(now, at)),
-                )
+        self.last_event_key = self
+            .last_event_keys
+            .values()
+            .filter_map(|key| {
+                let stream = self.streams.get(key)?;
+                let age = stream
+                    .last_event_at
+                    .map(|at| Reverse(monotonic_age_ns(now, at)));
+                self.last_known_rates
+                    .contains_key(key)
+                    .then_some((key, age))
             })
-            .collect::<Vec<_>>();
-        let selected =
-            prodex_mojo_core::log_throughput_policy::select_live_identity_candidate(&candidates)
-                .expect("Mojo live-throughput identity policy returned invalid output");
-        self.last_event_key =
-            selected.and_then(|index| entries.get(index).map(|key| (*key).clone()));
+            .max_by_key(|(_, age)| *age)
+            .map(|(key, _)| key.clone());
     }
 
     fn remember_observation(&mut self, observation: OutputThroughputObservation, log_path: &Path) {
-        let already_present = self.seen_observations.contains_key(&observation);
-        if already_present {
+        if self.seen_observations.contains_key(&observation) {
             return;
         }
-        if prodex_mojo_core::log_throughput_policy::bounded_insert_needs_eviction(
-            prodex_mojo_core::log_throughput_policy::ThroughputBoundedState::Observations,
-            self.seen_observations.len(),
-            already_present,
-        )
-        .expect("Mojo throughput observation-bound policy returned invalid output")
-            && let Some(oldest) = self.seen_observations.keys().next().cloned()
-        {
-            self.seen_observations.remove(&oldest);
+        if self.seen_observations.len() >= MAX_THROUGHPUT_OBSERVATIONS {
+            self.seen_observations.pop_first();
         }
         self.seen_observations
             .insert(observation, log_path.to_path_buf());
@@ -407,13 +360,12 @@ impl OutputThroughput {
         log_path: &Path,
     ) -> Option<&Path> {
         let previous_path = self.seen_observations.get(observation)?;
-        let is_duplicate = prodex_mojo_core::log_throughput_policy::duplicate_live_disk_replay(
-            previous_path.to_str(),
-            log_path.to_str(),
-            previous_path == log_path,
-        )
-        .expect("Mojo throughput replay policy returned invalid output");
-        is_duplicate.then_some(previous_path.as_path())
+        let is_live = |path: &Path| {
+            path.to_str()
+                .is_some_and(|path| path.starts_with("broker:") || path.starts_with("direct:"))
+        };
+        (previous_path != log_path && is_live(previous_path) != is_live(log_path))
+            .then_some(previous_path.as_path())
     }
 }
 
@@ -435,11 +387,7 @@ fn valid_output_rate(event: &InfoTokenUsageEvent) -> Option<f64> {
 
 fn prune_output_throughput_samples(stream: &mut OutputThroughputStream, now: Instant) {
     while let Some((sampled_at, _, _)) = stream.samples.front()
-        && prodex_mojo_core::log_throughput_policy::sample_expired(monotonic_age_ns(
-            now,
-            *sampled_at,
-        ))
-        .expect("Mojo throughput sample-window policy returned invalid output")
+        && now.saturating_duration_since(*sampled_at) > THROUGHPUT_WINDOW
     {
         stream.samples.pop_front();
     }
@@ -539,15 +487,44 @@ mod tests {
             second,
             "main",
             Some(2),
-            100,
+            150,
             2_000,
             start + Duration::from_secs(1),
         );
 
+        let boundary = start + Duration::from_secs(3);
+        assert_eq!(active_rate(&mut throughput, boundary), Some(100.0));
         assert_eq!(
-            active_rate(&mut throughput, start + Duration::from_secs(1)),
-            Some(50.0)
+            active_rate(&mut throughput, boundary + Duration::from_nanos(1)),
+            None
         );
+    }
+
+    #[test]
+    fn repeated_tokens_keep_one_sample_and_observations_stay_bounded() {
+        let start = Instant::now();
+        let path = Path::new("fixture.log");
+        let mut throughput = OutputThroughput::default();
+        for output_tokens in 1..=260 {
+            for generation_ms in [1_000, 1_100] {
+                observe_sample(
+                    &mut throughput,
+                    path,
+                    "main",
+                    Some(1),
+                    output_tokens,
+                    generation_ms,
+                    start,
+                );
+            }
+        }
+        assert_eq!(
+            throughput.streams.values().next().unwrap().samples.len(),
+            260
+        );
+        assert_eq!(throughput.seen_observations.len(), 256);
+        let (first_observation, _) = throughput.seen_observations.first_key_value().unwrap();
+        assert_eq!(first_observation.output_tokens, 5);
     }
 
     #[test]

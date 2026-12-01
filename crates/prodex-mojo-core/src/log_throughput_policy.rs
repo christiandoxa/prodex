@@ -2,32 +2,7 @@ use crate::MojoError;
 
 const ABI_VERSION: i64 = 1;
 
-mod state;
-pub use state::{
-    ThroughputBoundedState, ThroughputCandidateMode, ThroughputObservationPlan,
-    bounded_insert_needs_eviction, duplicate_live_disk_replay, finish_rate_candidate,
-    observation_plan, sample_expired, select_active_profile_candidate,
-    select_active_rate_candidate, select_historical_identity_candidate,
-    select_live_identity_candidate,
-};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ThroughputSamplePlan {
-    pub counter_reset: bool,
-    pub append_sample: bool,
-}
-
 unsafe extern "C" {
-    fn prodex_log_throughput_sample_plan_v1(
-        abi_version: i64,
-        previous_present: i64,
-        previous_tokens: u64,
-        previous_generation_ms: u64,
-        current_tokens: u64,
-        current_generation_ms: u64,
-        output_address: u64,
-    ) -> i64;
-
     fn prodex_log_retention_policy_v1(
         abi_version: i64,
         operation: i64,
@@ -39,7 +14,6 @@ unsafe extern "C" {
         input5: u64,
         output_address: u64,
     ) -> i64;
-
 }
 
 fn status(value: i64) -> Result<(), MojoError> {
@@ -382,32 +356,6 @@ pub fn log_over_budget_candidate_plan(
         selected.push(index);
     }
     Ok(selected)
-}
-
-pub fn sample_plan(
-    previous: Option<(u64, u64)>,
-    current_tokens: u64,
-    current_generation_ms: u64,
-) -> Result<ThroughputSamplePlan, MojoError> {
-    let (previous_present, previous_tokens, previous_generation_ms) = previous
-        .map(|(tokens, generation_ms)| (1_i64, tokens, generation_ms))
-        .unwrap_or((0_i64, 0, 0));
-    let mut output = [-1_i64; 2];
-    status(unsafe {
-        prodex_log_throughput_sample_plan_v1(
-            ABI_VERSION,
-            previous_present,
-            previous_tokens,
-            previous_generation_ms,
-            current_tokens,
-            current_generation_ms,
-            output.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    Ok(ThroughputSamplePlan {
-        counter_reset: bool_output(output[0])?,
-        append_sample: bool_output(output[1])?,
-    })
 }
 
 #[cfg(test)]
