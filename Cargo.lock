@@ -2428,7 +2428,6 @@ dependencies = [
 name = "prodex-codex-config"
 version = "0.172.2"
 dependencies = [
- "prodex-mojo-core",
  "toml",
 ]
 

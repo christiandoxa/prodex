@@ -201,10 +201,10 @@ fn gemini_catalog_models(
 
 fn gemini_codex_args_without_consumed_overrides(user_args: &[OsString]) -> Vec<OsString> {
     let mut args = user_args.to_vec();
-    crate::app_commands::runtime_launch::remove_codex_config_overrides(
+    codex_config::remove_codex_config_overrides(
         &mut args,
         "model_thinking_budget",
-        prodex_mojo_core::codex_config::ConfigOverrideRemoval::AllUtf8Forms,
+        codex_config::ConfigOverrideRemoval::AllUtf8Forms,
     );
     args
 }

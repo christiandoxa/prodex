@@ -1,3 +1,11 @@
+mod arguments;
+
+pub use arguments::{
+    ConfigOverrideRemoval, codex_cli_profile_v2_name, is_valid_codex_profile_v2_name,
+    remove_codex_config_overrides,
+};
+use arguments::{config_override_raw, normalize_override};
+
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
@@ -69,14 +77,9 @@ impl std::error::Error for CodexConfigError {
 pub type CodexConfigResult<T> = Result<T, CodexConfigError>;
 const CODEX_CONFIG_MAX_BYTES: u64 = 1024 * 1024;
 
-fn codex_mojo_args(args: &[OsString]) -> Vec<Option<&str>> {
-    args.iter().map(|arg| arg.to_str()).collect()
-}
-
 impl CodexModelProviderSetting {
     pub fn is_openai(&self) -> bool {
-        prodex_mojo_core::runtime::runtime_model_provider_is_openai(&self.provider_id)
-            .expect("Mojo Codex model-provider identity classification failed")
+        self.provider_id.eq_ignore_ascii_case("openai")
     }
 }
 
@@ -175,19 +178,9 @@ pub fn codex_config_exact_value(codex_home: &Path, key: &str) -> CodexConfigResu
     codex_config_file_exact_value(&codex_home.join("config.toml"), key)
 }
 
-pub fn is_valid_codex_profile_v2_name(name: &str) -> bool {
-    prodex_mojo_core::codex_config::profile_name_valid(name)
-        .expect("Mojo Codex profile-v2 name validation returned invalid output")
-}
-
 pub fn codex_profile_v2_config_path(codex_home: &Path, profile_v2_name: &str) -> Option<PathBuf> {
     is_valid_codex_profile_v2_name(profile_v2_name)
         .then(|| codex_home.join(format!("{profile_v2_name}.config.toml")))
-}
-
-pub fn codex_cli_profile_v2_name(args: &[OsString]) -> Option<String> {
-    prodex_mojo_core::codex_config::profile_v2_name(&codex_mojo_args(args))
-        .expect("Mojo Codex profile-v2 argument scan returned invalid output")
 }
 
 pub fn codex_config_value_with_profile_v2(
@@ -244,15 +237,13 @@ fn codex_configured_model_provider_with_profile_v2(
 }
 
 pub fn codex_cli_config_override_value(args: &[OsString], key: &str) -> Option<String> {
-    prodex_mojo_core::codex_config::config_override(&codex_mojo_args(args), key)
-        .expect("Mojo Codex config override scan returned invalid output")
-        .and_then(|selection| selection.normalized_value)
+    config_override_raw(args, key)
+        .and_then(normalize_override)
+        .map(str::to_owned)
 }
 
 pub fn codex_cli_config_override_exact_value(args: &[OsString], key: &str) -> Option<String> {
-    let selection = prodex_mojo_core::codex_config::config_override(&codex_mojo_args(args), key)
-        .expect("Mojo Codex exact config override scan returned invalid output")?;
-    let raw_value = selection.raw_value.trim();
+    let raw_value = config_override_raw(args, key)?.trim();
     parse_toml_document_string_value(&format!("{key} = {raw_value}"), key)
         .ok()
         .flatten()
@@ -292,73 +283,34 @@ pub fn codex_non_openai_model_provider_with_profile_v2(
     model_provider_override: Option<&str>,
     profile_v2_name: Option<&str>,
 ) -> CodexConfigResult<Option<CodexModelProviderSetting>> {
-    let model_provider_override = model_provider_override.and_then(normalize_model_provider_value);
-    let profile_config_path =
-        profile_v2_name.and_then(|name| codex_profile_v2_config_path(codex_home, name));
-    let mut profile_config_loaded = profile_config_path.is_none();
-    let mut profile_provider = None;
-    let mut config_file_loaded = false;
-    let mut config_provider = None;
-
-    loop {
-        match prodex_mojo_core::codex_config::model_provider_plan(
-            model_provider_override.as_deref(),
-            profile_provider.as_deref(),
-            config_provider.as_deref(),
-            profile_config_path.is_some(),
-            profile_config_loaded,
-            config_file_loaded,
-        )
-        .expect("Mojo Codex model-provider selection returned invalid output")
-        {
-            prodex_mojo_core::codex_config::ModelProviderPlan::ReadProfileV2Config => {
-                assert!(
-                    !profile_config_loaded,
-                    "Mojo Codex model-provider selection repeated profile config read",
-                );
-                let config_path = profile_config_path.as_deref().expect(
-                    "Mojo Codex model-provider selection requested unavailable profile config",
-                );
-                profile_provider = codex_config_file_value(config_path, "model_provider")?;
-                profile_config_loaded = true;
-            }
-            prodex_mojo_core::codex_config::ModelProviderPlan::ReadConfigFile => {
-                assert!(
-                    !config_file_loaded,
-                    "Mojo Codex model-provider selection repeated base config read",
-                );
-                config_provider = codex_configured_model_provider(codex_home)?;
-                config_file_loaded = true;
-            }
-            prodex_mojo_core::codex_config::ModelProviderPlan::Selected {
-                source,
-                provider_id,
-            } => {
-                let source = match source {
-                    prodex_mojo_core::codex_config::ModelProviderSource::CliOverride => {
-                        CodexModelProviderSource::CliOverride
-                    }
-                    prodex_mojo_core::codex_config::ModelProviderSource::ProfileV2ConfigFile => {
-                        CodexModelProviderSource::ProfileV2ConfigFile
-                    }
-                    prodex_mojo_core::codex_config::ModelProviderSource::ConfigFile => {
-                        CodexModelProviderSource::ConfigFile
-                    }
-                };
-                let provider = CodexModelProviderSetting {
-                    provider_id,
-                    source,
-                };
-                return Ok((!provider.is_openai()).then_some(provider));
-            }
-            prodex_mojo_core::codex_config::ModelProviderPlan::NoProvider => return Ok(None),
-        }
-    }
-}
-
-fn normalize_model_provider_value(raw_value: &str) -> Option<String> {
-    prodex_mojo_core::codex_config::normalize_value(raw_value)
-        .expect("Mojo Codex model-provider normalization returned invalid output")
+    let profile_provider = profile_v2_name
+        .and_then(|name| codex_profile_v2_config_path(codex_home, name))
+        .map(|path| codex_config_file_value(&path, "model_provider"))
+        .transpose()?
+        .flatten();
+    let (configured, configured_source) = match profile_provider {
+        Some(provider) => (
+            Some(provider),
+            CodexModelProviderSource::ProfileV2ConfigFile,
+        ),
+        None => (
+            codex_configured_model_provider(codex_home)?,
+            CodexModelProviderSource::ConfigFile,
+        ),
+    };
+    let (provider_id, source) = match model_provider_override.and_then(normalize_override) {
+        Some(override_id) => (
+            Some(override_id.to_owned()),
+            CodexModelProviderSource::CliOverride,
+        ),
+        None => (configured, configured_source),
+    };
+    Ok(provider_id
+        .map(|provider_id| CodexModelProviderSetting {
+            provider_id,
+            source,
+        })
+        .filter(|provider| !provider.is_openai()))
 }
 
 #[cfg(test)]
@@ -376,7 +328,7 @@ fn codex_non_openai_model_provider_for_args(
 }
 
 #[cfg(test)]
-mod scalar_policy_tests {
+mod model_provider_identity_tests {
     use super::*;
 
     #[test]

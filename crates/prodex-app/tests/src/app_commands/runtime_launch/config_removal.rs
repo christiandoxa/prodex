@@ -1,8 +1,8 @@
 use super::*;
-use prodex_mojo_core::codex_config::ConfigOverrideRemoval;
+use codex_config::{ConfigOverrideRemoval, remove_codex_config_overrides};
 
 #[test]
-fn compiled_override_removal_keeps_launch_pairs_distinct_from_frontend_inline_forms() {
+fn override_removal_keeps_launch_pairs_distinct_from_frontend_inline_forms() {
     let input = [
         "--config=model=inline",
         "-c",
@@ -38,7 +38,7 @@ fn compiled_override_removal_keeps_launch_pairs_distinct_from_frontend_inline_fo
 
 #[cfg(unix)]
 #[test]
-fn compiled_override_removal_preserves_original_non_utf8_platform_arguments() {
+fn override_removal_preserves_original_non_utf8_platform_arguments() {
     use std::os::unix::ffi::OsStringExt;
     let invalid_value = OsString::from_vec(b"model=\xff".to_vec());
     let invalid_inline = OsString::from_vec(b"-cmodel=\xff".to_vec());

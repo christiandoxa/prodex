@@ -141,10 +141,10 @@ fn validate_configured_reasoning_effort(args: &SuperArgs) -> std::result::Result
 }
 
 fn remove_codex_config_override(args: &mut Vec<OsString>, key: &str) {
-    crate::app_commands::runtime_launch::remove_codex_config_overrides(
+    codex_config::remove_codex_config_overrides(
         args,
         key,
-        prodex_mojo_core::codex_config::ConfigOverrideRemoval::AllForms,
+        codex_config::ConfigOverrideRemoval::AllForms,
     );
 }
 

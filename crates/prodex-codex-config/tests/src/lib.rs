@@ -416,6 +416,10 @@ fn malformed_toml_is_reported_instead_of_partially_parsed() {
         codex_configured_model_provider(&root),
         Err(CodexConfigError::Parse { .. })
     ));
+    assert!(matches!(
+        codex_non_openai_model_provider(&root, Some("cli-provider")),
+        Err(CodexConfigError::Parse { .. })
+    ));
 }
 
 #[test]
