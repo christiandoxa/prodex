@@ -6,10 +6,6 @@ fn redaction_kernel_smoke() {
         redact_secret_like_text("Authorization: Bearer synthetic-token").unwrap(),
         "Authorization: Bearer <redacted>"
     );
-    assert_eq!(
-        redact_gateway_text("user@example.test 4111-1111-1111-1111").unwrap(),
-        "<redacted><redacted>"
-    );
 }
 
 #[test]

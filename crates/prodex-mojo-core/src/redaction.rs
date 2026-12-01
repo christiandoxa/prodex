@@ -57,15 +57,6 @@ unsafe extern "C" {
         capacity: i64,
         written_address: u64,
     ) -> i64;
-    fn prodex_redaction_gateway_extra_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        scratch_address: u64,
-        output_address: u64,
-        capacity: i64,
-        written_address: u64,
-    ) -> i64;
     fn prodex_redaction_local_inspection_v1(
         abi_version: i64,
         input_address: u64,
@@ -134,31 +125,6 @@ pub fn redact_secret_like_text(value: &str) -> Result<String, MojoError> {
     };
     status(result)?;
     output_string(output, written)
-}
-
-fn redact_gateway_extra(value: &str) -> Result<String, MojoError> {
-    let capacity = buffer_capacity(value.len())?;
-    let mut scratch = vec![0_u8; capacity];
-    let mut output = vec![0_u8; capacity];
-    let mut written = 0_i64;
-    let result = unsafe {
-        prodex_redaction_gateway_extra_v1(
-            REDACTION_ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-            scratch.as_mut_ptr() as usize as u64,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(capacity).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    status(result)?;
-    output_string(output, written)
-}
-
-pub fn redact_gateway_text(value: &str) -> Result<String, MojoError> {
-    let redacted = redact_secret_like_text(value)?;
-    redact_gateway_extra(&redacted)
 }
 
 /// One local detector result, encoded with the stable `FindingKind` ABI tag.

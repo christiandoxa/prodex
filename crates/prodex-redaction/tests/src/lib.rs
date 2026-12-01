@@ -263,6 +263,14 @@ fn redaction_mojo_boundary_matrix_preserves_exact_fail_closed_contracts() {
             format!("🙂 user@example.test {uuid}"),
             format!("🙂 {REDACTED} {uuid}"),
         ),
+        (
+            "é user@example.test 4111-1111-1111-1111".to_string(),
+            format!("é {REDACTED}{REDACTED}"),
+        ),
+        (
+            format!("é 4111-1111-1111-1111 {uuid}"),
+            format!("é{REDACTED}{uuid}"),
+        ),
     ] {
         let mut value = serde_json::Value::String(input);
         redaction_redact_json(&mut value);

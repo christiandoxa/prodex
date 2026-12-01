@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 
+mod gateway;
+
 const REDACTED: &str = "<redacted>";
 pub fn redaction_text_snippet(text: &str, max_chars: usize) -> String {
     let mut chars = text
@@ -167,7 +169,7 @@ fn redaction_redact_json_value(value: &mut serde_json::Value) {
             }
         }
         serde_json::Value::String(value) => {
-            *value = redaction_redact_gateway_text(value);
+            *value = gateway::redact(value);
         }
         _ => {}
     }
@@ -180,10 +182,6 @@ pub fn redaction_redact_json(value: &mut serde_json::Value) {
 pub fn redaction_redact_secret_like_text(value: &str) -> String {
     prodex_mojo_core::redaction::redact_secret_like_text(value)
         .unwrap_or_else(|_| REDACTED.to_string())
-}
-
-fn redaction_redact_gateway_text(value: &str) -> String {
-    prodex_mojo_core::redaction::redact_gateway_text(value).unwrap_or_else(|_| REDACTED.to_string())
 }
 
 #[cfg(test)]
