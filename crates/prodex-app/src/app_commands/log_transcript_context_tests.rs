@@ -95,11 +95,12 @@ fn reasoning_projection_preserves_fallback_precedence_shape_and_part_order() {
             "response_item",
             json!({"type": "reasoning", "summary": [
                 " one ", {"text": "two", "summary_text": "ignored"},
-                {"summary_text": "三🧭"}, {"text": null, "summary_text": "blocked"},
+                "\u{000c}\u{2007}", "\u{001c}", {"summary_text": "三🧭"},
+                {"text": null, "summary_text": "blocked"},
                 {"text": "\u{3000}", "summary_text": "blocked"}, null, 7, true, [],
             ]})
         ),
-        vec![event("reasoning", " one \ntwo\n三🧭")]
+        vec![event("reasoning", " one \ntwo\n \n三🧭")]
     );
     for summary in [
         json!("\u{2003}"),
@@ -134,22 +135,12 @@ fn reasoning_projection_preserves_fallback_precedence_shape_and_part_order() {
 fn context_projection_reaches_existing_final_text_bound_after_large_unicode_inputs() {
     let text = "東京🧭\0\n".repeat(8192);
     let payload = json!({"base_instructions": {"text": text}});
-    let tree = crate::json_boundary::app_json_tree_without_wire(&payload).unwrap();
-    let wire = prodex_mojo_core::json::log_transcript_context(
-        &tree.nodes,
-        prodex_mojo_core::json::TranscriptContextKind::SessionMetadata,
-    )
-    .unwrap();
-    let projected: Vec<(String, String)> = serde_json::from_slice(&wire).unwrap();
-    assert_eq!(
-        projected,
-        vec![("prompt-engineering".to_string(), text.clone())]
-    );
     let final_text = normalize_transcript_safe_text(&text);
     assert_eq!(
         records("session_meta", payload),
         vec![event("prompt-engineering", &final_text)]
     );
     assert!(final_text.len() <= 65_536);
+    assert!(final_text.starts_with("東京🧭 \n"));
     assert!(final_text.ends_with(" …[truncated]"));
 }

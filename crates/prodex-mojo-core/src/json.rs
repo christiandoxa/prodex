@@ -148,8 +148,6 @@ mod log_token;
 pub use log_token::{LogTokenPresentation, log_token_presentation_json};
 mod log_payload;
 pub use log_payload::{LogPayloadJsonPresentation, log_payload_projection};
-mod log_transcript_context;
-pub use log_transcript_context::*;
 #[cfg(feature = "mojo-runtime")]
 mod redaction_content;
 #[cfg(feature = "mojo-runtime")]

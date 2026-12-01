@@ -3,7 +3,7 @@ use super::log_transcript_text::{
 };
 use super::*;
 use crate::app_commands::log_format::local_log_timestamp;
-use prodex_mojo_core::json::{SessionPromptWriteJsonCheck, TranscriptContextKind};
+use prodex_mojo_core::json::SessionPromptWriteJsonCheck;
 use prodex_mojo_core::log::TranscriptProtocolSource;
 use prodex_runtime_doctor::read_runtime_log_tail;
 use serde_json::Value;
@@ -91,12 +91,20 @@ pub(crate) fn transcript_events_from_session_line(line: &str) -> Vec<TranscriptE
         "event_msg" => event_msg_transcript_event(timestamp, payload)
             .into_iter()
             .collect(),
-        "session_meta" => {
-            context_transcript_events(timestamp, payload, TranscriptContextKind::SessionMetadata)
-        }
-        "turn_context" => {
-            context_transcript_events(timestamp, payload, TranscriptContextKind::TurnContext)
-        }
+        "session_meta" => session_context_transcript_events(timestamp, payload),
+        "turn_context" => context_fields_transcript_event(
+            timestamp,
+            "turn-context",
+            &[
+                ("model", payload.get("model")),
+                ("effort", payload.get("effort")),
+                ("summary", payload.get("summary")),
+                ("approval", payload.get("approval_policy")),
+                ("cwd", payload.get("cwd")),
+            ],
+        )
+        .into_iter()
+        .collect(),
         "response_item" => response_item_transcript_event(timestamp, payload)
             .into_iter()
             .collect(),
@@ -117,29 +125,87 @@ fn transcript_safe_text(text: &str) -> String {
     normalize_transcript_safe_text(&redacted)
 }
 
-fn context_transcript_events(
-    timestamp: String,
-    payload: &serde_json::Value,
-    kind: TranscriptContextKind,
-) -> Vec<TranscriptEvent> {
-    let tree = crate::json_boundary::app_json_tree_without_wire(payload)
-        .expect("transcript context exceeded the JSON ABI boundary");
-    let projected = prodex_mojo_core::json::log_transcript_context(&tree.nodes, kind)
-        .expect("Mojo transcript context projection returned invalid output");
-    projected_transcript_events(timestamp, &projected)
+fn session_context_transcript_events(timestamp: String, payload: &Value) -> Vec<TranscriptEvent> {
+    let mut events = Vec::new();
+    if let Some(text) = payload
+        .get("base_instructions")
+        .and_then(|instructions| instructions.get("text"))
+        .and_then(Value::as_str)
+        .filter(|text| !text.trim().is_empty())
+    {
+        events.push(TranscriptEvent {
+            timestamp: timestamp.clone(),
+            source: "prompt-engineering".to_string(),
+            text: text.to_string(),
+        });
+    }
+
+    // A present primary provider takes precedence even when it is not a string.
+    let provider = payload
+        .get("model_provider")
+        .or_else(|| payload.get("provider"));
+    events.extend(context_fields_transcript_event(
+        timestamp,
+        "session-context",
+        &[
+            ("provider", provider),
+            ("source", payload.get("source")),
+            ("originator", payload.get("originator")),
+            ("cwd", payload.get("cwd")),
+        ],
+    ));
+    events
 }
 
-fn projected_transcript_events(timestamp: String, projected: &[u8]) -> Vec<TranscriptEvent> {
-    let records: Vec<(String, String)> = serde_json::from_slice(projected)
-        .expect("Mojo transcript projection returned invalid records");
-    records
-        .into_iter()
-        .map(|(source, text)| TranscriptEvent {
-            timestamp: timestamp.clone(),
-            source,
-            text,
-        })
-        .collect()
+fn context_fields_transcript_event(
+    timestamp: String,
+    source: &str,
+    fields: &[(&str, Option<&Value>)],
+) -> Option<TranscriptEvent> {
+    let mut text = String::new();
+    for (label, value) in fields {
+        if let Some(value) = value.and_then(Value::as_str) {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(label);
+            text.push('=');
+            text.push_str(value);
+        }
+    }
+    (!text.is_empty()).then(|| TranscriptEvent {
+        timestamp,
+        source: source.to_string(),
+        text,
+    })
+}
+
+fn reasoning_transcript_event(timestamp: String, payload: &Value) -> Option<TranscriptEvent> {
+    let summary = payload.get("summary")?;
+    let parts = summary
+        .as_array()
+        .map_or_else(|| std::slice::from_ref(summary), Vec::as_slice);
+    let mut text = String::new();
+    for part in parts {
+        let Some(part) = part
+            .get("text")
+            .or_else(|| part.get("summary_text"))
+            .unwrap_or(part)
+            .as_str()
+            .filter(|part| !part.trim().is_empty())
+        else {
+            continue;
+        };
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(part);
+    }
+    (!text.is_empty()).then(|| TranscriptEvent {
+        timestamp,
+        source: "reasoning".to_string(),
+        text,
+    })
 }
 
 fn event_msg_transcript_event(timestamp: String, payload: &Value) -> Option<TranscriptEvent> {
@@ -230,9 +296,7 @@ fn response_item_transcript_event(timestamp: String, payload: &Value) -> Option<
                 .and_then(transcript_json_text);
             tool_output_transcript_event(timestamp, text.as_deref())
         }
-        TranscriptItemKind::Reasoning => {
-            context_transcript_events(timestamp, payload, TranscriptContextKind::Reasoning).pop()?
-        }
+        TranscriptItemKind::Reasoning => reasoning_transcript_event(timestamp, payload)?,
         TranscriptItemKind::Protocol => {
             protocol_transcript_event(timestamp, payload, item_type, plan.protocol_source)
         }
