@@ -53,23 +53,3 @@ fn route_labels_are_canonical() {
         assert_eq!(route.tool.label(), expected_label);
     }
 }
-
-#[test]
-fn media_headers_and_json_nesting_match_rust_contract() {
-    assert!(
-        super_expose_content_type_allowed(Some("\u{2003}APPLICATION/JSON\u{3000}; charset=utf-8"))
-            .unwrap()
-    );
-    assert!(!super_expose_content_type_allowed(None).unwrap());
-    assert!(
-        super_expose_accept_allowed(Some("text/plain;q=0.2, \u{2003}application/json ; q=1"))
-            .unwrap()
-    );
-    assert!(!super_expose_accept_allowed(Some("text/plain")).unwrap());
-
-    let body = br#"{"text":"[{}]","items":[{}]}"#;
-    assert!(super_expose_json_nesting_within_limit(body, 3).unwrap());
-    assert!(!super_expose_json_nesting_within_limit(body, 2).unwrap());
-    assert!(!super_expose_json_nesting_within_limit(b"}", 64).unwrap());
-    assert!(!super_expose_json_nesting_within_limit(b"{\"x\":\"abc\\", 64).unwrap());
-}

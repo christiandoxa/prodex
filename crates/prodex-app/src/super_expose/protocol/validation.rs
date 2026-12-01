@@ -1,5 +1,4 @@
 use super::*;
-use prodex_mojo_core::rich::SuperExposeParsedOriginUrl;
 
 pub(super) fn validate_mcp_request_headers(
     message: &serde_json::Map<String, Value>,
@@ -73,34 +72,76 @@ fn header_mismatch(
 }
 
 pub(crate) fn mcp_origin_allowed(host: &str, origin: Option<&str>) -> bool {
-    let parsed = origin.and_then(|value| url::Url::parse(value).ok());
-    let url_facts = parsed.as_ref().map(|url| SuperExposeParsedOriginUrl {
-        scheme: url.scheme(),
-        host: url.host_str(),
-        username_empty: url.username().is_empty(),
-        password_absent: url.password().is_none(),
-        explicit_port_absent: url.port().is_none(),
-        root_path: url.path().is_empty() || url.path() == "/",
-        query_absent: url.query().is_none(),
-        fragment_absent: url.fragment().is_none(),
-    });
-    prodex_mojo_core::rich::super_expose_origin_allowed(host, origin, url_facts)
-        .expect("compiled Mojo MCP Origin trust policy returned invalid output")
+    let Some(origin) = origin else {
+        return true;
+    };
+    if origin.trim() != origin {
+        return false;
+    }
+    let Ok(url) = url::Url::parse(origin) else {
+        return false;
+    };
+    let local_http = host.starts_with("127.0.0.1:") && origin.strip_prefix("http://") == Some(host);
+    let trusted_https = url.scheme() == "https"
+        && url.port().is_none()
+        && url.host_str().is_some_and(|actual| {
+            !actual.is_empty()
+                && (actual.eq_ignore_ascii_case(host)
+                    || actual.eq_ignore_ascii_case("chatgpt.com")
+                    || actual.eq_ignore_ascii_case("chat.openai.com"))
+        });
+    (local_http || trusted_https)
+        && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(url.path(), "" | "/")
+        && url.query().is_none()
+        && url.fragment().is_none()
 }
 
 pub(crate) fn mcp_content_type_allowed(value: Option<&str>) -> bool {
-    prodex_mojo_core::rich::super_expose_content_type_allowed(value)
-        .expect("Mojo Super expose Content-Type policy returned invalid output")
+    value.is_some_and(is_json_media_type)
 }
 
 pub(crate) fn mcp_accept_allowed(value: Option<&str>) -> bool {
-    prodex_mojo_core::rich::super_expose_accept_allowed(value)
-        .expect("Mojo Super expose Accept policy returned invalid output")
+    value.is_some_and(|value| value.split(',').any(is_json_media_type))
+}
+
+fn is_json_media_type(value: &str) -> bool {
+    value
+        .split_once(';')
+        .map_or(value, |(media_type, _)| media_type)
+        .trim()
+        .eq_ignore_ascii_case("application/json")
 }
 
 pub(super) fn mcp_json_nesting_within_limit(body: &[u8], limit: usize) -> bool {
-    prodex_mojo_core::rich::super_expose_json_nesting_within_limit(body, limit)
-        .expect("Mojo Super expose JSON nesting policy returned invalid output")
+    if body.len() > 16 * 1024 * 1024 {
+        return false;
+    }
+    let mut depth = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &byte in body {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'{' | b'[' if depth == limit => return false,
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' if depth == 0 => return false,
+            b'}' | b']' => depth -= 1,
+            _ => {}
+        }
+    }
+    !in_string && depth == 0
 }
 
 pub(super) fn request_id(message: &serde_json::Map<String, Value>) -> Option<Value> {
@@ -202,6 +243,24 @@ mod tests {
     }
 
     #[test]
+    fn media_headers_and_json_nesting_preserve_request_limits() {
+        assert!(mcp_content_type_allowed(Some(
+            "\u{2003}APPLICATION/JSON\u{3000}; charset=utf-8"
+        )));
+        assert!(!mcp_content_type_allowed(None));
+        assert!(mcp_accept_allowed(Some(
+            "text/plain;q=0.2, \u{2003}application/json ; q=1"
+        )));
+        assert!(!mcp_accept_allowed(Some("text/plain")));
+
+        let body = br#"{"text":"[{}]","items":[{}]}"#;
+        assert!(mcp_json_nesting_within_limit(body, 3));
+        assert!(!mcp_json_nesting_within_limit(body, 2));
+        assert!(!mcp_json_nesting_within_limit(b"}", 64));
+        assert!(!mcp_json_nesting_within_limit(b"{\"x\":\"abc\\", 64));
+    }
+
+    #[test]
     fn mcp_origin_policy_rejects_credential_ports_paths_queries_and_unicode_padding() {
         for (host, origin, allowed) in [
             ("example.com", "https://EXAMPLE.COM/", true),
@@ -235,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn origin_policy_uses_exact_mojo_casefold() {
+    fn origin_policy_uses_ascii_casefold() {
         assert!(mcp_origin_allowed(
             "example.com",
             Some("https://EXAMPLE.COM/")

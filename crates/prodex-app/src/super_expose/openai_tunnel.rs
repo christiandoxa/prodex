@@ -372,8 +372,12 @@ fn remove_inherited_tunnel_configuration(command: &mut Command) {
 }
 
 fn validate_openai_tunnel_id(value: &str) -> Result<()> {
-    let valid = prodex_mojo_core::rich::super_expose_tunnel_id_valid(value)
-        .unwrap_or_else(|error| panic!("Mojo OpenAI tunnel id policy failed: {error:?}"));
+    let valid = value.strip_prefix("tunnel_").is_some_and(|suffix| {
+        suffix.len() == 32
+            && suffix
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+    });
     if !valid {
         bail!("OpenAI tunnel id must match tunnel_<32 lowercase letters or digits>")
     }
@@ -704,6 +708,19 @@ mod version_policy_tests {
             overrides.get(std::ffi::OsStr::new("PATH")),
             Some(&Some(std::ffi::OsStr::new("synthetic-search-path"))),
         );
+    }
+
+    #[test]
+    fn tunnel_id_requires_32_lowercase_ascii_letters_or_digits() {
+        assert!(validate_openai_tunnel_id(&format!("tunnel_{}", "a0".repeat(16))).is_ok());
+        for suffix in [
+            "a".repeat(31),
+            "A".repeat(32),
+            "é".repeat(16),
+            "a".repeat(129),
+        ] {
+            assert!(validate_openai_tunnel_id(&format!("tunnel_{suffix}")).is_err());
+        }
     }
 
     #[test]

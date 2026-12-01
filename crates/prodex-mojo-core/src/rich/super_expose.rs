@@ -1,14 +1,8 @@
-use super::{ensure_rich_abi, mojo_mut_pointer_address};
 use crate::MojoError;
-#[path = "super_expose/origin.rs"]
-mod origin;
-pub use origin::{SuperExposeParsedOriginUrl, super_expose_origin_allowed};
-
 #[path = "super_expose/tunnel.rs"]
 mod tunnel;
-pub use tunnel::{super_expose_tunnel_id_valid, super_expose_tunnel_supported_version};
+pub use tunnel::super_expose_tunnel_supported_version;
 
-const SUPER_EXPOSE_ABI_VERSION: i64 = 1;
 const SUPER_EXPOSE_MAX_NAME_BYTES: usize = 128;
 const SUPER_EXPOSE_MAX_CONCURRENCY_PRESETS: usize = 32;
 
@@ -171,95 +165,6 @@ pub fn super_expose_concurrency_plan(
     choices.push(SuperExposeConcurrencyChoice::Custom);
     let selected = selected_index.and_then(|index| choices.get(index).copied());
     Ok((choices, selected))
-}
-
-unsafe extern "C" {
-    fn prodex_mojo_super_expose_media_header_v1(
-        abi_version: i64,
-        kind: i64,
-        present: i64,
-        address: u64,
-        length: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_mojo_super_expose_json_nesting_v1(
-        abi_version: i64,
-        address: u64,
-        length: i64,
-        limit: i64,
-        output_address: u64,
-    ) -> i64;
-}
-
-fn super_expose_status(status: i64) -> Result<(), MojoError> {
-    match status {
-        0 => Ok(()),
-        1 | 2 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-fn optional_string_parts(value: Option<&str>) -> Result<(i64, u64, i64), MojoError> {
-    match value {
-        Some(value) => Ok((
-            1,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-        )),
-        None => Ok((0, 0, 0)),
-    }
-}
-
-fn bool_output(value: i64) -> Result<bool, MojoError> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-fn media_header_allowed(kind: i64, value: Option<&str>) -> Result<bool, MojoError> {
-    ensure_rich_abi()?;
-    let value = optional_string_parts(value)?;
-    let mut output = 0_i64;
-    super_expose_status(unsafe {
-        prodex_mojo_super_expose_media_header_v1(
-            SUPER_EXPOSE_ABI_VERSION,
-            kind,
-            value.0,
-            value.1,
-            value.2,
-            mojo_mut_pointer_address(&mut output),
-        )
-    })?;
-    bool_output(output)
-}
-
-pub fn super_expose_content_type_allowed(value: Option<&str>) -> Result<bool, MojoError> {
-    media_header_allowed(0, value)
-}
-
-pub fn super_expose_accept_allowed(value: Option<&str>) -> Result<bool, MojoError> {
-    media_header_allowed(1, value)
-}
-
-pub fn super_expose_json_nesting_within_limit(
-    body: &[u8],
-    limit: usize,
-) -> Result<bool, MojoError> {
-    ensure_rich_abi()?;
-    let mut output = 0_i64;
-    super_expose_status(unsafe {
-        prodex_mojo_super_expose_json_nesting_v1(
-            SUPER_EXPOSE_ABI_VERSION,
-            body.as_ptr() as usize as u64,
-            i64::try_from(body.len()).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(limit).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut output),
-        )
-    })?;
-    bool_output(output)
 }
 
 #[cfg(test)]
