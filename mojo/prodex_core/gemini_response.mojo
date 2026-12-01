@@ -35,7 +35,6 @@ comptime PRODEX_RICH_ABI_VERSION: Int64 = 6
 comptime GEMINI_KERNEL_MAX_BYTES: Int64 = 4_194_304
 comptime GEMINI_BUFFERED_RESPONSE_ABI_VERSION: Int64 = 2
 comptime GEMINI_BUFFERED_RESPONSE_MAX_BYTES: Int64 = 16_777_216
-comptime GEMINI_RAW_RESPONSE_MAX_BYTES: Int64 = 67_108_864
 comptime GEMINI_KERNEL_STATUS_OK: Int64 = 0
 comptime GEMINI_KERNEL_STATUS_INVALID: Int64 = 1
 comptime GEMINI_KERNEL_STATUS_UTF8: Int64 = 2
@@ -91,8 +90,6 @@ comptime GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE: Int64 = 48
 
 
 comptime GEMINI_STREAM_ADDED_TOOL_CALL_ITEM: Int64 = 53
-comptime GEMINI_CONFORMANCE_PRESERVES_RESPONSE_IDS: Int64 = 56
-comptime GEMINI_NORMALIZE_RESPONSE_ENVELOPE: Int64 = 57
 
 @fieldwise_init
 struct ProdexGeminiResponseKernelInput(Copyable):
@@ -342,7 +339,7 @@ def gemini_views_valid(
 ) -> Bool:
     return (
         input.operation >= GEMINI_RESPONSE_CREATED
-        and input.operation <= GEMINI_NORMALIZE_RESPONSE_ENVELOPE
+        and input.operation <= GEMINI_STREAM_ADDED_TOOL_CALL_ITEM
         and input.response_id_present >= 0
         and input.response_id_present <= 1
         and input.call_id_present >= 0
@@ -627,110 +624,6 @@ def gemini_buffered_response_suppresses_visible_text(
         if flags[unsafe_offset=index] == 49:
             return True
     return False
-
-
-def gemini_conformance_preserves_response_ids(
-    source: ProdexRichStringView,
-) -> Bool:
-    var root = gemini_raw_root(source)
-    if not gemini_raw_bounds_present(root):
-        return False
-    var response_id = gemini_raw_member(source, root, StringSlice("responseId"))
-    if not gemini_raw_string_present(source, response_id):
-        return False
-
-    var candidates = gemini_raw_member(source, root, StringSlice("candidates"))
-    var candidate = gemini_raw_first_array_item(source, candidates)
-    if not gemini_raw_bounds_present(candidate):
-        return True
-    var content = gemini_raw_member(source, candidate, StringSlice("content"))
-    var parts = gemini_raw_member(source, content, StringSlice("parts"))
-    if not gemini_raw_bounds_present(parts) or deepseek_json_byte(source, parts[0]) != 91:
-        return True
-
-    var index = deepseek_json_skip_ws(source, parts[0] + 1, parts[1] - 1)
-    while index < parts[1] - 1 and deepseek_json_byte(source, index) != 93:
-        var item_end = deepseek_json_value_end(source, index, parts[1] - 1, 0)
-        if item_end < 0:
-            return False
-        if deepseek_json_byte(source, index) == 123:
-            var function_call = deepseek_json_object_member(
-                source, index, item_end, StringSlice("functionCall")
-            )
-            if gemini_raw_bounds_present(function_call):
-                if deepseek_json_byte(source, function_call[0]) != 123:
-                    return False
-                var call_id = deepseek_json_object_member(
-                    source, function_call[0], function_call[1], StringSlice("id")
-                )
-                if not kiro_raw_string_nonblank(source, call_id):
-                    return False
-
-        index = deepseek_json_skip_ws(source, item_end, parts[1] - 1)
-        if index < parts[1] - 1 and deepseek_json_byte(source, index) == 44:
-            index = deepseek_json_skip_ws(source, index + 1, parts[1] - 1)
-        elif index != parts[1] - 1:
-            return False
-    return True
-
-
-def gemini_put_normalized_response_envelope(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    source: ProdexRichStringView,
-) -> Bool:
-    var start = deepseek_json_skip_ws(source, 0, Int64(source.len))
-    if start >= Int64(source.len):
-        return False
-    var end = deepseek_json_value_end(source, start, Int64(source.len), 0)
-    if end < 0 or deepseek_json_skip_ws(source, end, Int64(source.len)) != Int64(source.len):
-        return False
-    if deepseek_json_byte(source, start) != 123:
-        return gemini_put_view(writer, source)
-
-    var root = gemini_raw_root(source)
-    var response = gemini_raw_member(source, root, StringSlice("response"))
-    if not gemini_raw_bounds_present(response):
-        return gemini_put_view(writer, source)
-    var trace_id = gemini_raw_member(source, root, StringSlice("traceId"))
-    if not gemini_raw_string_present(source, trace_id):
-        return gemini_put_view_range(writer, source, response[0], response[1])
-    if deepseek_json_byte(source, response[0]) != 123 or deepseek_json_byte(source, response[1] - 1) != 125:
-        return gemini_put_view_range(writer, source, response[0], response[1])
-
-    if not gemini_put_byte(writer, 123):
-        return False
-    var wrote_member = False
-    var index = deepseek_json_skip_ws(source, response[0] + 1, response[1] - 1)
-    while index < response[1] - 1:
-        var key_start = index
-        var key_end = deepseek_json_string_end(source, key_start, response[1] - 1)
-        if key_end < 0:
-            return False
-        index = deepseek_json_skip_ws(source, key_end, response[1] - 1)
-        if index >= response[1] - 1 or deepseek_json_byte(source, index) != 58:
-            return False
-        var value_start = deepseek_json_skip_ws(source, index + 1, response[1] - 1)
-        var value_end = deepseek_json_value_end(source, value_start, response[1] - 1, 0)
-        if value_end < 0:
-            return False
-        if not deepseek_json_raw_equals(source, key_start, key_end, StringSlice("responseId")):
-            if wrote_member and not gemini_put_byte(writer, 44):
-                return False
-            if not gemini_put_view_range(writer, source, key_start, value_end):
-                return False
-            wrote_member = True
-        index = deepseek_json_skip_ws(source, value_end, response[1] - 1)
-        if index < response[1] - 1:
-            if deepseek_json_byte(source, index) != 44:
-                return False
-            index = deepseek_json_skip_ws(source, index + 1, response[1] - 1)
-    if wrote_member and not gemini_put_byte(writer, 44):
-        return False
-    return (
-        gemini_put_literal(writer, StringSlice('"responseId":'))
-        and gemini_put_view_range(writer, source, trace_id[0], trace_id[1])
-        and gemini_put_byte(writer, 125)
-    )
 
 
 def gemini_put_buffered_failure(
@@ -2390,12 +2283,6 @@ def gemini_write_operation(
         if gemini_view_equals(input.name, StringSlice("tool_search")) or gemini_view_equals(input.name, StringSlice("apply_patch")):
             return gemini_put_literal(writer, StringSlice("false"))
         return gemini_put_literal(writer, StringSlice("true"))
-    if operation == GEMINI_CONFORMANCE_PRESERVES_RESPONSE_IDS:
-        if gemini_conformance_preserves_response_ids(input.response):
-            return gemini_put_literal(writer, StringSlice("true"))
-        return gemini_put_literal(writer, StringSlice("false"))
-    if operation == GEMINI_NORMALIZE_RESPONSE_ENVELOPE:
-        return gemini_put_normalized_response_envelope(writer, input.response)
     if operation == GEMINI_RAW_TEXT_RESPONSE:
         return gemini_put_raw_text_response(writer, input)
     if operation == GEMINI_STREAM_EVENT_TRANSFORM:
@@ -2528,30 +2415,16 @@ def gemini_buffered_response_kernel_v2(
         unsafe_from_address=Int(written_address)
     )
     written[] = 0
-    var operation = input[].operation
-    if (
-        operation != GEMINI_BUFFERED_RESPONSE
-        and operation != GEMINI_NORMALIZE_RESPONSE_ENVELOPE
-    ):
+    if input[].operation != GEMINI_BUFFERED_RESPONSE:
         return GEMINI_KERNEL_STATUS_INVALID
-    var maximum_bytes = (
-        GEMINI_BUFFERED_RESPONSE_MAX_BYTES
-        if operation == GEMINI_BUFFERED_RESPONSE
-        else GEMINI_RAW_RESPONSE_MAX_BYTES
-    )
-    if not gemini_views_valid(input[].copy(), maximum_bytes):
+    if not gemini_views_valid(input[].copy(), GEMINI_BUFFERED_RESPONSE_MAX_BYTES):
         return GEMINI_KERNEL_STATUS_UTF8
     var output = Pointer[mut=True, UInt8, MutUntrackedOrigin](
         unsafe_from_address=Int(output_address)
     )
     var writer = GeminiResponseWriter(output, output_capacity, 0)
     var writer_ptr = Pointer(to=writer)
-    var ok = (
-        gemini_put_buffered_response(writer_ptr, input[].copy())
-        if operation == GEMINI_BUFFERED_RESPONSE
-        else gemini_write_operation(writer_ptr, input[].copy())
-    )
-    if not ok:
+    if not gemini_put_buffered_response(writer_ptr, input[].copy()):
         if writer.written >= output_capacity:
             written[] = writer.written
             return GEMINI_KERNEL_STATUS_CAPACITY

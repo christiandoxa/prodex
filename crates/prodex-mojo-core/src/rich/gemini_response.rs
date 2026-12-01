@@ -6,6 +6,8 @@ use crate::json_scan::output::JsonOutput;
 
 #[path = "gemini_chat_assistant.rs"]
 mod chat_assistant;
+#[path = "gemini_response/envelope.rs"]
+mod envelope;
 #[path = "gemini_response/payload.rs"]
 mod payload;
 #[path = "gemini_response/status.rs"]
@@ -365,6 +367,8 @@ pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Ve
         StreamModel => Some(payload::write_stream_model),
         StreamToolCallIds => Some(payload::write_tool_call_ids),
         StreamChunkMetadata => Some(payload::write_chunk_metadata),
+        ConformancePreservesResponseIds => Some(envelope::write_conformance),
+        NormalizeResponseEnvelope => Some(envelope::write_normalized),
         _ => None,
     };
     if let Some(write) = native {
@@ -375,6 +379,7 @@ pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Ve
             match input.operation {
                 RawFinishReason | RawResponseUsage => 4 * 1024,
                 RawResponseMetadata => input_bytes + 512,
+                NormalizeResponseEnvelope => input_bytes + 64,
                 _ => return Err(MojoError::InvalidInput),
             }
         } else {
@@ -389,24 +394,14 @@ pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Ve
     }
     ensure_rich_abi()?;
     let input_bytes = gemini_kernel_input_bytes(&input)?;
-    if input_bytes <= GEMINI_KERNEL_MAX_BYTES {
-        return gemini_kernel_run(
-            input,
-            input_bytes * 6 + 512,
-            RICH_ABI_VERSION,
-            prodex_mojo_gemini_response_kernel_v1,
-        );
-    }
-    if input_bytes > GEMINI_RAW_RESPONSE_MAX_INPUT_BYTES
-        || input.operation != NormalizeResponseEnvelope
-    {
+    if input_bytes > GEMINI_KERNEL_MAX_BYTES {
         return Err(MojoError::InvalidInput);
     }
     gemini_kernel_run(
         input,
-        input_bytes + 64,
-        GEMINI_BUFFERED_RESPONSE_ABI_VERSION,
-        prodex_mojo_gemini_buffered_response_kernel_v2,
+        input_bytes * 6 + 512,
+        RICH_ABI_VERSION,
+        prodex_mojo_gemini_response_kernel_v1,
     )
 }
 
@@ -424,7 +419,7 @@ pub fn gemini_response_conformance_preserves_response_ids(raw: &str) -> Result<b
     }
 }
 
-/// Normalizes a wrapped Gemini response envelope through the compiled Mojo kernel.
+/// Normalizes a wrapped Gemini response envelope while preserving its raw fields.
 pub fn gemini_response_normalize_response_envelope(raw: &str) -> Result<Vec<u8>, MojoError> {
     let mut input =
         GeminiResponseKernelInput::new(GeminiResponseKernelOperation::NormalizeResponseEnvelope);

@@ -195,3 +195,48 @@ fn stream_tool_ids_keep_order_and_legacy_framing() {
     input.response = Some(r#"["one", }]"#);
     assert_eq!(gemini_response_kernel(input), Err(MojoError::InvalidInput));
 }
+
+#[test]
+fn wrapped_response_copies_raw_members_and_replaces_only_literal_response_ids() {
+    let source = r#" {
+        "response": {
+            "responseId": "old",
+            "re\u0073ponseId" : "escaped",
+            "kept"  : [1, 2],
+            "responseId": "later"
+        },
+        "traceId":"root\u002dtrace"
+    } "#;
+    assert_eq!(
+        gemini_response_normalize_response_envelope(source).unwrap(),
+        br#"{"re\u0073ponseId" : "escaped","kept"  : [1, 2],"responseId":"root\u002dtrace"}"#,
+    );
+    let unwrapped = r#"  {"keep": [1, 2]}  "#;
+    assert_eq!(
+        gemini_response_normalize_response_envelope(unwrapped).unwrap(),
+        unwrapped.as_bytes(),
+    );
+    assert_eq!(
+        gemini_response_normalize_response_envelope(r#" {"response":} "#),
+        Err(MojoError::InvalidInput),
+    );
+}
+
+#[test]
+fn conformance_checks_function_call_ids_in_the_first_candidate() {
+    let acceptable = r#"{"responseId":"","candidates":[{"content":{"parts":[{"functionCall":{"id":"call\u002d1"}},{}]}},{"content":{"parts":[{"functionCall":null}]}}]}"#;
+    assert_eq!(
+        gemini_response_conformance_preserves_response_ids(acceptable),
+        Ok(true),
+    );
+    let blank_id = r#"{"responseId":"seen","candidates":[{"content":{"parts":[{"functionCall":{"id":"old","id":"\u3000"}}]}}]}"#;
+    assert_eq!(
+        gemini_response_conformance_preserves_response_ids(blank_id),
+        Ok(false),
+    );
+    let alias_only = r#"{"id":"alias","candidates":[]}"#;
+    assert_eq!(
+        gemini_response_conformance_preserves_response_ids(alias_only),
+        Ok(false),
+    );
+}
