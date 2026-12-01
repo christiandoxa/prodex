@@ -34,10 +34,7 @@ comptime KIRO_KERNEL_STATUS_ABI: Int64 = 4
 
 comptime KIRO_REQUEST_BODY: Int64 = 1
 comptime KIRO_RESPONSE_MESSAGE_ITEM: Int64 = 3
-comptime KIRO_LEGACY_FUNCTION_TOOL: Int64 = 6
-comptime KIRO_LEGACY_TOOL_CHOICE: Int64 = 7
 comptime KIRO_ANTHROPIC_REQUEST_REWRITE: Int64 = 49
-comptime KIRO_RAW_RESPONSES_ITEMS_FROM_CHAT_MESSAGE: Int64 = 51
 
 
 
@@ -488,10 +485,6 @@ def kiro_write_operation(
         if input.input_present != 1:
             return False
         return kiro_raw_rewrite_anthropic_request(writer, input.input)
-    if operation == KIRO_RAW_RESPONSES_ITEMS_FROM_CHAT_MESSAGE:
-        if input.input_present != 1:
-            return False
-        return kiro_raw_responses_items_from_chat_message(writer, input.input)
     if operation == KIRO_REQUEST_BODY:
         var has_fields = False
         if not kiro_put_byte(writer, 123):
@@ -522,14 +515,6 @@ def kiro_write_operation(
             and kiro_put_json_string(writer, input.content)
             and kiro_put_literal(writer, StringSlice("}]}"))
         )
-    if operation == KIRO_LEGACY_FUNCTION_TOOL:
-        if input.input_present != 1:
-            return False
-        return kiro_raw_legacy_function_tool(writer, input.input)
-    if operation == KIRO_LEGACY_TOOL_CHOICE:
-        if input.input_present != 1:
-            return False
-        return kiro_raw_legacy_tool_choice(writer, input.input)
     return False
 
 
@@ -933,13 +918,6 @@ def kiro_raw_legacy_function_tool_bounds(
     return kiro_put_literal(writer, StringSlice("}}"))
 
 
-def kiro_raw_legacy_function_tool(
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    view: ProdexRichStringView,
-) -> Bool:
-    return kiro_raw_legacy_function_tool_bounds(writer, view, kiro_raw_root(view))
-
-
 def kiro_raw_legacy_tool_choice_bounds(
     writer: Pointer[mut=True, KiroResponseWriter, _],
     view: ProdexRichStringView,
@@ -964,24 +942,6 @@ def kiro_raw_legacy_tool_choice_bounds(
         and kiro_raw_put_trimmed_string_token(writer, view, name)
         and kiro_put_literal(writer, StringSlice("}}"))
     )
-
-
-def kiro_raw_legacy_tool_choice(
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    view: ProdexRichStringView,
-) -> Bool:
-    var start = deepseek_json_skip_ws(view, 0, Int64(view.len))
-    var end = deepseek_json_value_end(view, start, Int64(view.len), 0)
-    if (
-        start >= Int64(view.len)
-        or end < 0
-        or deepseek_json_skip_ws(view, end, Int64(view.len)) != Int64(view.len)
-    ):
-        return False
-    var root = Array[Int64, 2](fill=-1)
-    root[0] = start
-    root[1] = end
-    return kiro_raw_legacy_tool_choice_bounds(writer, view, root)
 
 
 def kiro_raw_item_prefix(
@@ -1238,28 +1198,6 @@ def kiro_raw_write_tool_output_item(
             return False
     return kiro_put_byte(writer, 125)
 
-
-def kiro_raw_responses_items_from_chat_message(
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    view: ProdexRichStringView,
-) -> Bool:
-    if not kiro_put_byte(writer, 91):
-        return False
-    var message = kiro_raw_root(view)
-    if not kiro_raw_present(message):
-        return kiro_put_byte(writer, 93)
-    var first: Int64 = 1
-    var first_ptr = Pointer(to=first)
-    if (
-        not kiro_raw_write_message_item(writer, view, message, first_ptr)
-        or not kiro_raw_write_tool_calls(writer, view, message, first_ptr)
-        or not kiro_raw_write_legacy_function_call_item(
-            writer, view, message, first_ptr
-        )
-        or not kiro_raw_write_tool_output_item(writer, view, message, first_ptr)
-    ):
-        return False
-    return kiro_put_byte(writer, 93)
 
 def kiro_raw_write_chat_input(
     writer: Pointer[mut=True, KiroResponseWriter, _],

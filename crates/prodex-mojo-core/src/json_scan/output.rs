@@ -18,7 +18,7 @@ impl JsonOutput {
         self.bytes.len()
     }
 
-    #[cfg(feature = "mojo-provider-constraints")]
+    #[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]
     pub(crate) fn truncate(&mut self, position: usize) {
         self.bytes.truncate(position);
     }

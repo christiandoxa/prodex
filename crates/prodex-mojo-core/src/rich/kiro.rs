@@ -6,6 +6,8 @@ pub use anthropic_response::{kiro_anthropic_sse_body, kiro_rewrite_anthropic_res
 mod chat_response;
 pub use chat_response::{kiro_chat_response_input_plan, kiro_rewrite_chat_response_json};
 
+#[path = "kiro/chat_items.rs"]
+mod chat_items;
 #[path = "kiro/prompt.rs"]
 mod prompt;
 use super::{
@@ -216,6 +218,8 @@ unsafe extern "C" {
 }
 
 const KIRO_KERNEL_MAX_BYTES: usize = 4 * 1024 * 1024;
+
+type RawRequestWriter = fn(&str, usize) -> Result<Vec<u8>, MojoError>;
 /// Maximum canonical JSON response size accepted by Kiro response transforms.
 pub const KIRO_RESPONSE_MAX_BYTES: usize = 32 * 1024 * 1024;
 
@@ -276,8 +280,16 @@ fn input_bytes(input: &KiroKernelInput<'_>) -> Result<usize, MojoError> {
 
 /// Runs one bounded Kiro request, response, or stream transformation.
 pub fn kiro_kernel(input: KiroKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
-    let native_prompt = input.operation == KiroKernelOperation::PromptFromChatMessages;
-    if !native_prompt {
+    let native: Option<RawRequestWriter> = match input.operation {
+        KiroKernelOperation::PromptFromChatMessages => Some(prompt::from_chat_messages),
+        KiroKernelOperation::LegacyFunctionTool => Some(chat_items::legacy_function),
+        KiroKernelOperation::LegacyToolChoice => Some(chat_items::legacy_choice),
+        KiroKernelOperation::RawResponsesItemsFromChatMessage => {
+            Some(chat_items::chat_message_items)
+        }
+        _ => None,
+    };
+    if native.is_none() {
         ensure_rich_abi()?;
     }
     let input_bytes = input_bytes(&input)?;
@@ -288,8 +300,8 @@ pub fn kiro_kernel(input: KiroKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
         .checked_mul(8)
         .and_then(|value| value.checked_add(4096))
         .ok_or(MojoError::InvalidInput)?;
-    if native_prompt {
-        return prompt::from_chat_messages(input.input.ok_or(MojoError::InvalidInput)?, capacity);
+    if let Some(native) = native {
+        return native(input.input.ok_or(MojoError::InvalidInput)?, capacity);
     }
     let ffi_input = KiroKernelFfiInput {
         operation: operation_code(input.operation),
