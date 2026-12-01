@@ -2,6 +2,7 @@ use crate::MojoError;
 
 mod builtin_tools;
 mod rewrites;
+mod thought_signatures;
 pub use builtin_tools::gemini_builtin_tool_positions;
 
 const GEMINI_BRIDGE_REQUEST_ABI_VERSION: i64 = 1;
@@ -178,6 +179,9 @@ pub fn gemini_bridge_request_kernel(
         }
         GeminiBridgeRequestOperation::RequestBodyWithoutTool => {
             return rewrites::without_tool(input, capacity);
+        }
+        GeminiBridgeRequestOperation::HardenToolCallThoughtSignatures => {
+            return thought_signatures::harden(input, capacity);
         }
         _ => {}
     }

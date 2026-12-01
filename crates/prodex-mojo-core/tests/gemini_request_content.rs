@@ -365,6 +365,18 @@ fn thought_signature_hardening_keeps_valid_scalar_json_as_a_noop() {
 }
 
 #[test]
+fn thought_signature_hardening_uses_the_wrapped_scope_and_first_function_call() {
+    let output = harden_tool_call_thought_signatures(
+        br#"{"contents":[{"role":"model","parts":[{"functionCall":{}}]}],"request":{"contents":[{"role":"model","parts":[{"functionCall":null,"thoughtSignature":"\u001c","thought_signature":"blocked"},{"functionCall":{}}]}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        output,
+        br#"[{"contents":[{"role":"model","parts":[{"functionCall":{}}]}],"request":{"contents":[{"role":"model","parts":[{"functionCall":null,"thoughtSignature":"\u001c","thought_signature":"blocked","thoughtSignature":"skip_thought_signature_validator"},{"functionCall":{}}]}]}},1]"#
+    );
+}
+
+#[test]
 fn system_instruction_from_request_joins_system_and_contextual_user_text() {
     let mut input = GeminiRequestContentKernelInput::new(
         GeminiRequestContentOperation::SystemInstructionFromRequest,

@@ -1,7 +1,7 @@
-use super::super::gemini_request_json::JsonOutput;
+use super::super::gemini_request_json::{JsonOutput, string_has_non_space};
 use crate::MojoError::{self, InvalidInput};
 use crate::json_scan::{
-    MAX_DEPTH, consume_literal_codepoint, consume_unicode_unit,
+    MAX_DEPTH,
     raw::{array_spans, last_member_span, object_spans},
     scan_value, skip_whitespace,
 };
@@ -122,44 +122,6 @@ fn sole_alternative(raw: &[u8], depth: usize) -> Result<Option<(&[u8], bool)>> {
     Ok(survivor.filter(|_| count == 1).map(|item| (item, nullable)))
 }
 
-fn has_non_space(token: &[u8]) -> bool {
-    let Some(mut raw) = token
-        .strip_prefix(b"\"")
-        .and_then(|raw| raw.strip_suffix(b"\""))
-    else {
-        return false;
-    };
-    while let Some((&first, tail)) = raw.split_first() {
-        let (codepoint, rest) = if first == b'\\' {
-            match tail.split_first() {
-                Some((b'n' | b't' | b'r' | b'f', rest)) => {
-                    raw = rest;
-                    continue;
-                }
-                Some((b'u', hex)) => {
-                    let Some((value, rest)) = consume_unicode_unit(hex) else {
-                        return true;
-                    };
-                    (u32::from(value), rest)
-                }
-                _ => return true,
-            }
-        } else {
-            let Some(decoded) = consume_literal_codepoint(raw) else {
-                return true;
-            };
-            decoded
-        };
-        if !matches!(codepoint, 28..=31)
-            && !char::from_u32(codepoint).is_some_and(char::is_whitespace)
-        {
-            return true;
-        }
-        raw = rest;
-    }
-    false
-}
-
 impl JsonOutput {
     fn string_list(
         &mut self,
@@ -174,7 +136,7 @@ impl JsonOutput {
         let mut array_start = None;
         for item in array_spans(items, 0)? {
             let item = &items[item?];
-            if !item.starts_with(b"\"") || (non_blank && !has_non_space(item)) {
+            if !item.starts_with(b"\"") || (non_blank && !string_has_non_space(item)) {
                 continue;
             }
             if let Some(array_start) = array_start {
@@ -223,7 +185,7 @@ impl JsonOutput {
             (b"\"description\":".as_slice(), fields.description),
             (b"\"format\":".as_slice(), fields.format),
         ] {
-            if let Some(value) = value.filter(|value| has_non_space(value)) {
+            if let Some(value) = value.filter(|value| string_has_non_space(value)) {
                 self.field(start, key)?;
                 self.append(value)?;
             }
