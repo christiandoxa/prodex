@@ -44,38 +44,19 @@ fn quota_summary_log_formatter_preserves_extremes_and_rejects_invalid_labels() {
 }
 
 #[test]
-fn usage_snapshot_retention_matches_saturating_boundary_contract() {
-    let boundary = [
-        i64::MIN,
-        i64::MIN + 1,
-        -1000,
-        -1,
-        0,
-        1,
-        120,
-        i64::MAX - 1,
-        i64::MAX,
-    ];
-    for profile_present in [false, true] {
-        for &now in &boundary {
-            for &checked_at in &boundary {
-                for &retention_seconds in &boundary {
-                    let expected =
-                        profile_present && checked_at >= now.saturating_sub(retention_seconds);
-                    let actual = usage_snapshot_should_retain(
-                        profile_present,
-                        checked_at,
-                        now,
-                        retention_seconds,
-                    )
-                    .expect("Mojo retention policy must produce a boolean");
-                    assert_eq!(
-                        actual, expected,
-                        "profile_present={profile_present}, now={now}, checked_at={checked_at}, retention_seconds={retention_seconds}"
-                    );
-                }
-            }
-        }
+fn usage_snapshot_retention_observes_cutoff_and_saturating_boundaries() {
+    for (present, checked_at, now, retention, expected) in [
+        (true, 130, 250, 120, true),
+        (true, 129, 250, 120, false),
+        (false, 200, 250, 120, false),
+        (true, i64::MIN, i64::MIN, i64::MAX, true),
+        (true, i64::MAX - 1, i64::MAX, -1, false),
+        (true, i64::MAX, i64::MAX, -1, true),
+    ] {
+        assert_eq!(
+            usage_snapshot_should_retain(present, checked_at, now, retention),
+            Ok(expected),
+        );
     }
 }
 
@@ -241,23 +222,21 @@ fn startup_probe_batch_retains_order_and_warm_budget() {
 }
 
 #[test]
-fn startup_probe_refresh_candidate_plan_matches_independent_oracle() {
-    for probe_fresh in [false, true] {
-        for snapshot_usable in [false, true] {
-            for remaining in [0, 1, 2, 17, i64::MAX as usize] {
-                let selected = remaining > 0 && !probe_fresh && !snapshot_usable;
-                let expected = StartupProbeRefreshCandidatePlan {
-                    selected,
-                    remaining: remaining.saturating_sub(usize::from(selected)),
-                };
-                assert_eq!(
-                    startup_probe_refresh_candidate_plan(probe_fresh, snapshot_usable, remaining,)
-                        .expect("Mojo startup probe plan must preserve the boundary contract"),
-                    expected,
-                    "probe_fresh={probe_fresh} snapshot_usable={snapshot_usable} remaining={remaining}",
-                );
-            }
-        }
+fn startup_probe_refresh_candidate_consumes_budget_only_when_selected() {
+    for (fresh, usable, remaining, expected_selected, expected_remaining) in [
+        (false, false, 0, false, 0),
+        (true, false, 2, false, 2),
+        (false, true, 2, false, 2),
+        (false, false, 2, true, 1),
+        (false, false, i64::MAX as usize, true, i64::MAX as usize - 1),
+    ] {
+        assert_eq!(
+            startup_probe_refresh_candidate_plan(fresh, usable, remaining),
+            Ok(StartupProbeRefreshCandidatePlan {
+                selected: expected_selected,
+                remaining: expected_remaining,
+            }),
+        );
     }
 }
 
@@ -309,4 +288,42 @@ fn runtime_state_quota_kernel_smoke() {
         Some(123)
     );
     assert_eq!(unknown_window_override(true, Some(123)).unwrap(), None);
+}
+
+#[test]
+fn snapshot_usability_keeps_an_active_hold_when_another_hold_expired() {
+    assert_eq!(
+        snapshot_usability(true, 90, true, 120, 0, 100, 10),
+        Ok(SnapshotUsabilityPlan {
+            usable: true,
+            hold_active: true,
+            hold_expired: true,
+        }),
+    );
+}
+
+#[test]
+fn probe_apply_keeps_retry_changes_scoped_to_blocked_quota() {
+    let now = i64::MAX - 1;
+    for (quota_blocked, retry_backoff_until) in [(false, None), (true, Some(i64::MAX))] {
+        assert_eq!(
+            probe_usage_snapshot_apply_plan(
+                true,
+                true,
+                now,
+                Some(now),
+                Some(now),
+                quota_blocked,
+                now,
+                30,
+                10,
+            ),
+            Ok(ProbeUsageSnapshotApplyPlan {
+                snapshot_should_persist: false,
+                blocking_reset_at: None,
+                retry_backoff_until,
+                retry_backoff_changed: quota_blocked,
+            }),
+        );
+    }
 }

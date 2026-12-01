@@ -5,18 +5,6 @@ pub use snapshot_rebuild::{
     QuotaSnapshotRebuildPlan, QuotaSnapshotRebuildWindow, quota_snapshot_rebuild_plan,
 };
 
-const ABI_VERSION: i64 = 1;
-const MODE_TIMESTAMP_PERSIST: i64 = 0;
-const MODE_FRESHNESS: i64 = 1;
-const MODE_SNAPSHOT_USABLE: i64 = 2;
-const MODE_PROBE_APPLY: i64 = 3;
-const MODE_CACHED_SOURCE: i64 = 4;
-const MODE_MODEL_CACHED_SOURCE: i64 = 5;
-const MODE_MODEL_FINALIZE: i64 = 6;
-const MODE_UNKNOWN_WINDOW: i64 = 7;
-const MODE_USAGE_SNAPSHOT_RETAIN: i64 = 8;
-const MODE_STARTUP_PROBE_REFRESH: i64 = 9;
-
 pub const CACHED_MODEL_STANDARD: i64 = 0;
 pub const CACHED_MODEL_LUNA: i64 = 1;
 pub const CACHED_MODEL_RETIRED: i64 = 2;
@@ -88,61 +76,6 @@ pub struct QuotaSummaryLogFields<'a> {
     pub weekly_reset_at: i64,
 }
 
-unsafe extern "C" {
-    fn prodex_runtime_state_quota_policy_v1(
-        abi_version: i64,
-        mode: i64,
-        input0: i64,
-        input1: i64,
-        input2: i64,
-        input3: i64,
-        input4: i64,
-        input5: i64,
-        input6: i64,
-        input7: i64,
-        input8: i64,
-        input9: i64,
-        input10: i64,
-        output_address: u64,
-    ) -> i64;
-}
-
-fn call(mode: i64, input: [i64; 11]) -> Result<[i64; 8], MojoError> {
-    let mut output = [0_i64; 8];
-    let status = unsafe {
-        prodex_runtime_state_quota_policy_v1(
-            ABI_VERSION,
-            mode,
-            input[0],
-            input[1],
-            input[2],
-            input[3],
-            input[4],
-            input[5],
-            input[6],
-            input[7],
-            input[8],
-            input[9],
-            input[10],
-            output.as_mut_ptr() as usize as u64,
-        )
-    };
-    match status {
-        0 => Ok(output),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-fn bool_output(value: i64) -> Result<bool, MojoError> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 /// Borrowed generic-status comparisons and concrete numeric quota windows.
 #[derive(Debug, Clone, Copy)]
 pub struct RuntimeQuotaSnapshotCompareFacts {
@@ -200,24 +133,7 @@ pub fn timestamp_touch_should_persist(
     now: i64,
     persist_interval_seconds: i64,
 ) -> Result<bool, MojoError> {
-    bool_output(
-        call(
-            MODE_TIMESTAMP_PERSIST,
-            [
-                timestamp,
-                now,
-                persist_interval_seconds,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-            ],
-        )?[0],
-    )
+    Ok(now.saturating_sub(timestamp) > persist_interval_seconds)
 }
 
 pub fn probe_cache_freshness(
@@ -226,28 +142,14 @@ pub fn probe_cache_freshness(
     fresh_seconds: i64,
     stale_grace_seconds: i64,
 ) -> Result<ProbeCacheFreshness, MojoError> {
-    match call(
-        MODE_FRESHNESS,
-        [
-            checked_at,
-            now,
-            fresh_seconds,
-            stale_grace_seconds,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ],
-    )?[0]
-    {
-        0 => Ok(ProbeCacheFreshness::Fresh),
-        1 => Ok(ProbeCacheFreshness::StaleUsable),
-        2 => Ok(ProbeCacheFreshness::Expired),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    let age = now.saturating_sub(checked_at);
+    Ok(if age <= fresh_seconds {
+        ProbeCacheFreshness::Fresh
+    } else if age <= stale_grace_seconds {
+        ProbeCacheFreshness::StaleUsable
+    } else {
+        ProbeCacheFreshness::Expired
+    })
 }
 
 pub fn usage_snapshot_should_retain(
@@ -256,24 +158,7 @@ pub fn usage_snapshot_should_retain(
     now: i64,
     retention_seconds: i64,
 ) -> Result<bool, MojoError> {
-    bool_output(
-        call(
-            MODE_USAGE_SNAPSHOT_RETAIN,
-            [
-                i64::from(profile_present),
-                checked_at,
-                now,
-                retention_seconds,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-            ],
-        )?[0],
-    )
+    Ok(profile_present && checked_at >= now.saturating_sub(retention_seconds))
 }
 
 /// One candidate's externally classified freshness/usable observations.
@@ -303,9 +188,11 @@ pub fn startup_probe_refresh_batch(
         .map_err(|_| MojoError::Capacity)?;
     let mut remaining = warm_remaining;
     selected.extend(candidates.iter().map(|candidate| {
-        let take = remaining > 0 && !candidate.probe_fresh && !candidate.snapshot_usable;
-        remaining -= usize::from(take);
-        take
+        take_startup_probe(
+            candidate.probe_fresh,
+            candidate.snapshot_usable,
+            &mut remaining,
+        )
     }));
     Ok(StartupProbeRefreshBatchPlan {
         selected,
@@ -318,35 +205,21 @@ pub fn startup_probe_refresh_candidate_plan(
     snapshot_usable: bool,
     remaining: usize,
 ) -> Result<StartupProbeRefreshCandidatePlan, MojoError> {
-    let remaining = i64::try_from(remaining).map_err(|_| MojoError::InvalidInput)?;
-    let output = call(
-        MODE_STARTUP_PROBE_REFRESH,
-        [
-            i64::from(probe_fresh),
-            i64::from(snapshot_usable),
-            remaining,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ],
-    )?;
-    let selected = bool_output(output[0])?;
-    let next_remaining = usize::try_from(output[1]).map_err(|_| MojoError::InvalidOutput)?;
-    if next_remaining > remaining as usize
-        || (selected && next_remaining.saturating_add(1) != remaining as usize)
-        || (!selected && next_remaining != remaining as usize)
-    {
-        return Err(MojoError::InvalidOutput);
+    if i64::try_from(remaining).is_err() {
+        return Err(MojoError::InvalidInput);
     }
+    let mut remaining = remaining;
+    let selected = take_startup_probe(probe_fresh, snapshot_usable, &mut remaining);
     Ok(StartupProbeRefreshCandidatePlan {
         selected,
-        remaining: next_remaining,
+        remaining,
     })
+}
+
+fn take_startup_probe(probe_fresh: bool, snapshot_usable: bool, remaining: &mut usize) -> bool {
+    let selected = *remaining > 0 && !probe_fresh && !snapshot_usable;
+    *remaining -= usize::from(selected);
+    selected
 }
 
 pub fn snapshot_usability(
@@ -358,44 +231,23 @@ pub fn snapshot_usability(
     now: i64,
     stale_grace_seconds: i64,
 ) -> Result<SnapshotUsabilityPlan, MojoError> {
-    let output = call(
-        MODE_SNAPSHOT_USABLE,
-        [
-            i64::from(five_hour_exhausted),
-            five_hour_reset_at,
-            i64::from(weekly_exhausted),
-            weekly_reset_at,
-            checked_at,
-            now,
-            stale_grace_seconds,
-            0,
-            0,
-            0,
-            0,
-        ],
-    )?;
+    let mut hold_active = false;
+    let mut hold_expired = false;
+    for (exhausted, reset_at) in [
+        (five_hour_exhausted, five_hour_reset_at),
+        (weekly_exhausted, weekly_reset_at),
+    ] {
+        if exhausted && reset_at != i64::MAX {
+            hold_active |= reset_at > now;
+            hold_expired |= reset_at <= now;
+        }
+    }
     Ok(SnapshotUsabilityPlan {
-        usable: bool_output(output[0])?,
-        hold_active: bool_output(output[1])?,
-        hold_expired: bool_output(output[2])?,
+        usable: hold_active
+            || (!hold_expired && now.saturating_sub(checked_at) <= stale_grace_seconds),
+        hold_active,
+        hold_expired,
     })
-}
-
-fn cached_summary_plan(output: [i64; 8]) -> Result<CachedQuotaSummaryPlan, MojoError> {
-    let summary = match output[0] {
-        0 => CachedQuotaSummaryKind::Unknown,
-        1 => CachedQuotaSummaryKind::Live,
-        2 => CachedQuotaSummaryKind::Snapshot,
-        3 => CachedQuotaSummaryKind::Retired,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    let source = match output[1] {
-        0 => CachedQuotaSourceKind::None,
-        1 => CachedQuotaSourceKind::Live,
-        2 => CachedQuotaSourceKind::Snapshot,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    Ok(CachedQuotaSummaryPlan { summary, source })
 }
 
 pub fn cached_summary_source_plan(
@@ -403,22 +255,17 @@ pub fn cached_summary_source_plan(
     snapshot_present: bool,
     snapshot_usable: bool,
 ) -> Result<CachedQuotaSummaryPlan, MojoError> {
-    cached_summary_plan(call(
-        MODE_CACHED_SOURCE,
-        [
-            i64::from(live_present),
-            i64::from(snapshot_present),
-            i64::from(snapshot_usable),
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ],
-    )?)
+    let (summary, source) = if live_present {
+        (CachedQuotaSummaryKind::Live, CachedQuotaSourceKind::Live)
+    } else if snapshot_present && snapshot_usable {
+        (
+            CachedQuotaSummaryKind::Snapshot,
+            CachedQuotaSourceKind::Snapshot,
+        )
+    } else {
+        (CachedQuotaSummaryKind::Unknown, CachedQuotaSourceKind::None)
+    };
+    Ok(CachedQuotaSummaryPlan { summary, source })
 }
 
 pub fn cached_model_summary_source_plan(
@@ -429,72 +276,38 @@ pub fn cached_model_summary_source_plan(
     requested_model_present: bool,
     snapshot_model_pair_present: bool,
 ) -> Result<CachedQuotaSummaryPlan, MojoError> {
-    cached_summary_plan(call(
-        MODE_MODEL_CACHED_SOURCE,
-        [
-            model_kind,
-            i64::from(live_present),
-            i64::from(snapshot_present),
-            i64::from(snapshot_usable),
-            i64::from(requested_model_present),
-            i64::from(snapshot_model_pair_present),
-            0,
-            0,
-            0,
-            0,
-            0,
-        ],
-    )?)
+    match model_kind {
+        CACHED_MODEL_RETIRED => {
+            let mut plan =
+                cached_summary_source_plan(live_present, snapshot_present, snapshot_usable)?;
+            plan.summary = CachedQuotaSummaryKind::Retired;
+            Ok(plan)
+        }
+        CACHED_MODEL_STANDARD | CACHED_MODEL_LUNA => cached_summary_source_plan(
+            live_present,
+            snapshot_present,
+            snapshot_usable && (!requested_model_present || snapshot_model_pair_present),
+        ),
+        _ => Err(MojoError::InvalidInput),
+    }
 }
 
 pub fn cached_model_summary_force_unknown(
     model_kind: i64,
     selected_band_exhausted: bool,
 ) -> Result<bool, MojoError> {
-    bool_output(
-        call(
-            MODE_MODEL_FINALIZE,
-            [
-                model_kind,
-                i64::from(selected_band_exhausted),
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-            ],
-        )?[0],
-    )
+    match model_kind {
+        CACHED_MODEL_LUNA => Ok(selected_band_exhausted),
+        CACHED_MODEL_STANDARD | CACHED_MODEL_RETIRED => Ok(false),
+        _ => Err(MojoError::InvalidInput),
+    }
 }
 
 pub fn unknown_window_override(
     used_percent_present: bool,
     reset_at: Option<i64>,
 ) -> Result<Option<i64>, MojoError> {
-    let output = call(
-        MODE_UNKNOWN_WINDOW,
-        [
-            i64::from(used_percent_present),
-            i64::from(reset_at.is_some()),
-            reset_at.unwrap_or_default(),
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ],
-    )?;
-    Ok(match bool_output(output[0])? {
-        true => Some(output[1]),
-        false => None,
-    })
+    Ok((!used_percent_present).then_some(reset_at.unwrap_or(i64::MAX)))
 }
 
 /// Format runtime quota log fields in stable order with decimal integers.
@@ -536,35 +349,25 @@ pub fn probe_usage_snapshot_apply_plan(
     quota_quarantine_fallback_seconds: i64,
     touch_persist_interval_seconds: i64,
 ) -> Result<ProbeUsageSnapshotApplyPlan, MojoError> {
-    let output = call(
-        MODE_PROBE_APPLY,
-        [
-            i64::from(previous_snapshot_present),
-            i64::from(snapshots_materially_match),
+    let snapshot_should_persist = !previous_snapshot_present
+        || !snapshots_materially_match
+        || timestamp_touch_should_persist(
             previous_checked_at,
-            i64::from(previous_retry_backoff_until.is_some()),
-            previous_retry_backoff_until.unwrap_or_default(),
-            i64::from(blocking_reset_at.is_some()),
-            blocking_reset_at.unwrap_or_default(),
-            i64::from(quota_blocked),
             now,
-            quota_quarantine_fallback_seconds,
             touch_persist_interval_seconds,
-        ],
-    )?;
-    let blocking_reset_at = match bool_output(output[1])? {
-        true => Some(output[2]),
-        false => None,
-    };
-    let retry_backoff_until = match bool_output(output[3])? {
-        true => Some(output[4]),
-        false => None,
-    };
+        )?;
+    let blocking_reset_at = blocking_reset_at.filter(|&reset_at| reset_at > now);
+    let retry_backoff_until = quota_blocked.then(|| {
+        let minimum = blocking_reset_at
+            .unwrap_or_else(|| now.saturating_add(quota_quarantine_fallback_seconds));
+        previous_retry_backoff_until.map_or(minimum, |previous| previous.max(minimum))
+    });
     Ok(ProbeUsageSnapshotApplyPlan {
-        snapshot_should_persist: bool_output(output[0])?,
+        snapshot_should_persist,
         blocking_reset_at,
         retry_backoff_until,
-        retry_backoff_changed: bool_output(output[5])?,
+        retry_backoff_changed: retry_backoff_until.is_some()
+            && retry_backoff_until != previous_retry_backoff_until,
     })
 }
 
