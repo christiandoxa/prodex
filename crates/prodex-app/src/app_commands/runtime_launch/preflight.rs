@@ -113,7 +113,6 @@ fn run_auto_runtime_launch_preflight(
                 selection,
                 best_candidate,
                 selected_report,
-                request.include_code_review,
             )?;
         }
         return Ok(());
@@ -132,37 +131,21 @@ fn rotate_to_scored_runtime_candidate(
     selection: &mut RuntimeLaunchSelection,
     best_candidate: &ReadyProfileCandidate,
     selected_report: Option<&RunProfileProbeReport>,
-    include_code_review: bool,
 ) -> Result<()> {
-    let selection_message = scored_runtime_candidate_message(
+    let selection_message = prodex_runtime_launch::scored_runtime_candidate_message(
         &selection.initial_profile_name,
         best_candidate,
         selected_report,
-        include_code_review,
+        request.include_code_review,
     );
 
     activate_runtime_launch_profile(paths, observed, request, selection, &best_candidate.name)?;
-    let mut messages = Vec::new();
-    if let Some(warning) = selection_message.warning.as_deref() {
-        messages.push(warning.to_string());
-    }
-    messages.push(selection_message.selection);
-    print_runtime_launch_notice("Quota Preflight", messages)?;
-    Ok(())
-}
-
-fn scored_runtime_candidate_message(
-    initial_profile_name: &str,
-    best_candidate: &ReadyProfileCandidate,
-    selected_report: Option<&RunProfileProbeReport>,
-    include_code_review: bool,
-) -> RuntimeLaunchScoredCandidateOutput {
-    prodex_runtime_launch::scored_runtime_candidate_message(
-        initial_profile_name,
-        best_candidate,
-        selected_report,
-        include_code_review,
-    )
+    let messages = selection_message
+        .warning
+        .into_iter()
+        .chain([selection_message.selection])
+        .collect();
+    print_runtime_launch_notice("Quota Preflight", messages)
 }
 
 pub(super) fn handle_no_ready_runtime_profiles(
@@ -337,7 +320,6 @@ fn try_runtime_launch_auto_snapshot_preflight(
         selection,
         best_candidate,
         selected_report,
-        request.include_code_review,
     )?;
     Ok(true)
 }

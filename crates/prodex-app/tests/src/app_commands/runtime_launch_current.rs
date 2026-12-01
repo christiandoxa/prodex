@@ -7,6 +7,8 @@ mod config_removal;
 mod arg0_cleanup;
 #[path = "runtime_launch/force_proxy.rs"]
 mod force_proxy;
+#[path = "runtime_launch/launch_modes.rs"]
+mod launch_modes;
 #[path = "runtime_launch/native_provider.rs"]
 mod native_provider;
 #[path = "runtime_launch/openai_model_context.rs"]

@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_support::TestTempDir;
 
-fn preflight_request(base_url: Option<&str>) -> RuntimeLaunchRequest<'_> {
+pub(super) fn preflight_request(base_url: Option<&str>) -> RuntimeLaunchRequest<'_> {
     RuntimeLaunchRequest {
         profile: None,
         allow_auto_rotate: false,
