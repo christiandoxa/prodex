@@ -10,13 +10,22 @@ use super::content::write_content_text;
 
 const EMPTY_STRING: &str = r#""""#;
 
-fn call_id(item: &str) -> &str {
-    last_members(item, ["call_id", "tool_call_id", "id"])
+const DEFAULT_CALL_ID: &str = r#""call_1""#;
+
+pub(super) fn projected_call_id(item: &str) -> Option<&str> {
+    let raw = last_members(item, ["call_id", "tool_call_id", "id"])
         .into_iter()
         .flatten()
-        .next()
-        .filter(|id| string_body(id).is_some())
-        .unwrap_or(r#""call_1""#)
+        .next()?;
+    Some(if string_body(raw).is_some() {
+        raw
+    } else {
+        DEFAULT_CALL_ID
+    })
+}
+
+fn call_id(item: &str) -> &str {
+    projected_call_id(item).unwrap_or(DEFAULT_CALL_ID)
 }
 
 fn nonempty_string(raw: &str) -> bool {
@@ -60,16 +69,25 @@ fn write_call(
 ) -> Result<(), MojoError> {
     output.append(br#"{"role":"assistant","content":"","tool_calls":[{"id":"#)?;
     output.append(call_id(item).as_bytes())?;
-    output.append(br#","type":"function","function":{"name":"#)?;
-    output.append(name.as_bytes())?;
-    output.append(br#","arguments":"#)?;
-    arguments(output)?;
-    output.append(b"}")?;
+    output.append(b",")?;
+    write_function(output, name, arguments)?;
     if let Some(signature) = signature {
         output.append(br#","gemini_thought_signature":"#)?;
         output.append(signature.as_bytes())?;
     }
     output.append(b"}]}")
+}
+
+fn write_function(
+    output: &mut JsonOutput,
+    name: &str,
+    arguments: impl FnOnce(&mut JsonOutput) -> Result<(), MojoError>,
+) -> Result<(), MojoError> {
+    output.append(br#""type":"function","function":{"name":"#)?;
+    output.append(name.as_bytes())?;
+    output.append(br#","arguments":"#)?;
+    arguments(output)?;
+    output.append(b"}")
 }
 
 fn write_argument_string(output: &mut JsonOutput, raw: Option<&str>) -> Result<(), MojoError> {
@@ -187,6 +205,36 @@ pub(super) fn write_shell_call(output: &mut JsonOutput, item: &str) -> Result<()
         }
         output.append(br#"}""#)
     })
+}
+
+pub(super) fn write_message_tool_calls(
+    output: &mut JsonOutput,
+    calls: &str,
+) -> Result<(), MojoError> {
+    output.append(br#","tool_calls":["#)?;
+    let start = output.position();
+    for call in array_entries(calls, 0)? {
+        let [id, function] = last_members(call?, ["id", "function"]);
+        let Some(function) = function else {
+            continue;
+        };
+        let [name, arguments] = last_members(function, ["name", "arguments"]);
+        let Some(name) = name.filter(|name| nonempty_string(name)) else {
+            continue;
+        };
+        output.separator(start)?;
+        output.append(b"{")?;
+        if let Some(id) = id {
+            output.append(br#""id":"#)?;
+            output.append(id.as_bytes())?;
+            output.append(b",")?;
+        }
+        write_function(output, name, |output| {
+            write_argument_string(output, arguments)
+        })?;
+        output.append(b"}")?;
+    }
+    output.append(b"]")
 }
 
 pub(super) fn result_value(item: &str) -> Option<&str> {

@@ -10,7 +10,6 @@ from rich_text import (
     rich_view_matches_literal,
     rich_view_prefix,
     rich_view_ptr,
-    rich_view_valid,
 )
 from rich_types import ProdexRichStringView
 from parsed_json import (
@@ -36,70 +35,11 @@ from json_view import (
 )
 
 comptime DEEPSEEK_KERNEL_MAX_BYTES: Int64 = 4_194_304
-comptime DEEPSEEK_KERNEL_ABI_VERSION: Int64 = 6
 comptime DEEPSEEK_KERNEL_STATUS_OK: Int64 = 0
 comptime DEEPSEEK_KERNEL_STATUS_INVALID: Int64 = 1
-comptime DEEPSEEK_KERNEL_STATUS_UTF8: Int64 = 2
 comptime DEEPSEEK_KERNEL_STATUS_CAPACITY: Int64 = 3
 comptime DEEPSEEK_KERNEL_STATUS_ABI: Int64 = 4
 
-comptime DEEPSEEK_RAW_COMMON_REQUEST: Int64 = 37
-
-
-@fieldwise_init
-struct ProdexDeepSeekKernelInput(Copyable):
-    var operation: Int64
-    var sequence_number: UInt64
-    var created_at: UInt64
-    var stream: Int64
-    var response_id_present: Int64
-    var call_id_present: Int64
-    var model_present: Int64
-    var role_present: Int64
-    var content_present: Int64
-    var reasoning_content_present: Int64
-    var name_present: Int64
-    var namespace_present: Int64
-    var arguments_present: Int64
-    var signature_present: Int64
-    var delta_present: Int64
-    var messages_present: Int64
-    var tools_present: Int64
-    var tool_choice_present: Int64
-    var extra_present: Int64
-    var output_present: Int64
-    var usage_present: Int64
-    var metadata_present: Int64
-    var item_present: Int64
-    var response_present: Int64
-    var tool_calls_present: Int64
-    var input_present: Int64
-    var error_code_present: Int64
-    var error_message_present: Int64
-    var response_id: ProdexRichStringView
-    var call_id: ProdexRichStringView
-    var model: ProdexRichStringView
-    var role: ProdexRichStringView
-    var content: ProdexRichStringView
-    var reasoning_content: ProdexRichStringView
-    var name: ProdexRichStringView
-    var namespace: ProdexRichStringView
-    var arguments: ProdexRichStringView
-    var signature: ProdexRichStringView
-    var delta: ProdexRichStringView
-    var messages: ProdexRichStringView
-    var tools: ProdexRichStringView
-    var tool_choice: ProdexRichStringView
-    var extra: ProdexRichStringView
-    var output: ProdexRichStringView
-    var usage: ProdexRichStringView
-    var metadata: ProdexRichStringView
-    var item: ProdexRichStringView
-    var response: ProdexRichStringView
-    var tool_calls: ProdexRichStringView
-    var input: ProdexRichStringView
-    var error_code: ProdexRichStringView
-    var error_message: ProdexRichStringView
 
 
 @fieldwise_init
@@ -680,110 +620,6 @@ def deepseek_responses_request_params_plan(
     return True
 
 
-def deepseek_write_operation(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    var operation = input.operation
-    if operation == DEEPSEEK_RAW_COMMON_REQUEST:
-        return deepseek_raw_common_request(writer, input)
-    return False
-
-
-def deepseek_flag_valid(value: Int64) -> Bool:
-    return value == 0 or value == 1
-
-
-def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
-    return (
-        input.operation >= DEEPSEEK_RAW_COMMON_REQUEST
-        and input.operation <= DEEPSEEK_RAW_COMMON_REQUEST
-        and
-        deepseek_flag_valid(input.stream)
-        and deepseek_flag_valid(input.response_id_present)
-        and deepseek_flag_valid(input.call_id_present)
-        and deepseek_flag_valid(input.model_present)
-        and deepseek_flag_valid(input.role_present)
-        and deepseek_flag_valid(input.content_present)
-        and deepseek_flag_valid(input.reasoning_content_present)
-        and deepseek_flag_valid(input.name_present)
-        and deepseek_flag_valid(input.namespace_present)
-        and deepseek_flag_valid(input.arguments_present)
-        and deepseek_flag_valid(input.signature_present)
-        and deepseek_flag_valid(input.delta_present)
-        and deepseek_flag_valid(input.messages_present)
-        and deepseek_flag_valid(input.tools_present)
-        and deepseek_flag_valid(input.tool_choice_present)
-        and deepseek_flag_valid(input.extra_present)
-        and deepseek_flag_valid(input.output_present)
-        and deepseek_flag_valid(input.usage_present)
-        and deepseek_flag_valid(input.metadata_present)
-        and deepseek_flag_valid(input.item_present)
-        and deepseek_flag_valid(input.response_present)
-        and deepseek_flag_valid(input.tool_calls_present)
-        and deepseek_flag_valid(input.input_present)
-        and deepseek_flag_valid(input.error_code_present)
-        and deepseek_flag_valid(input.error_message_present)
-        and rich_view_valid(input.response_id, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.call_id, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.model, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.role, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.content, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.reasoning_content, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.name, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.namespace, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.arguments, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.signature, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.delta, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.messages, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.tools, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.tool_choice, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.extra, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.output, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.usage, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.metadata, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.item, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.response, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.tool_calls, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.input, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.error_code, DEEPSEEK_KERNEL_MAX_BYTES)
-        and rich_view_valid(input.error_message, DEEPSEEK_KERNEL_MAX_BYTES)
-    )
-
-
-def deepseek_kernel_v2(
-    abi_version: Int64,
-    input_address: UInt,
-    output_address: UInt,
-    output_capacity: Int64,
-    written_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != DEEPSEEK_KERNEL_ABI_VERSION:
-        return DEEPSEEK_KERNEL_STATUS_ABI
-    if input_address == 0 or output_address == 0 or written_address == 0 or output_capacity <= 0:
-        return DEEPSEEK_KERNEL_STATUS_INVALID
-    var input = Pointer[
-        mut=False, ProdexDeepSeekKernelInput, ImmUntrackedOrigin
-    ](unsafe_from_address=Int(input_address))
-    var written = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(written_address)
-    )
-    written[] = 0
-    if not deepseek_input_valid(input[].copy()):
-        return DEEPSEEK_KERNEL_STATUS_UTF8
-    var output = Pointer[mut=True, UInt8, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var writer = DeepSeekResponseWriter(output, output_capacity, 0, False)
-    var writer_ptr = Pointer(to=writer)
-    if not deepseek_write_operation(writer_ptr, input[].copy()):
-        if writer.written >= output_capacity:
-            written[] = writer.written
-            return DEEPSEEK_KERNEL_STATUS_CAPACITY
-        return DEEPSEEK_KERNEL_STATUS_INVALID
-    written[] = writer.written
-    return DEEPSEEK_KERNEL_STATUS_OK
-
 # Coarse Responses -> Chat Completions request shaping. Rust validates public
 # error semantics; Mojo owns deterministic JSON transformation.
 comptime DEEPSEEK_RAW_REQUEST_RESPONSE_FORMAT_NONE: Int64 = 0
@@ -1198,26 +1034,6 @@ def deepseek_raw_put_optional_member(
     return (
         deepseek_put_literal(writer, key)
         and deepseek_put_view_range(writer, view, bounds[0], bounds[1])
-    )
-
-
-def deepseek_raw_common_request(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.input_present != 1:
-        return False
-    return deepseek_raw_common_request_fields(
-        writer,
-        input.input.copy(),
-        input.model,
-        input.model_present == 1,
-        input.content,
-        input.content_present == 1,
-        input.reasoning_content,
-        input.reasoning_content_present == 1,
-        Int64(input.sequence_number),
-        0,
     )
 
 

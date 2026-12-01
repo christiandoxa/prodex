@@ -12,7 +12,7 @@ use super::{
         ToolOutput, append_escaped_token, result_value, write_custom_call, write_function_call,
         write_shell_call, write_tool_output,
     },
-    content::write_content_text,
+    content::{write_content_text, write_text_or_empty},
     history::{HistoryItem, nonblank_string},
     raw_projection::exact_object,
     request::chat_role,
@@ -33,11 +33,9 @@ fn write_reasoning(output: &mut JsonOutput, item: &str) -> Result<(), MojoError>
         .filter(|summary| {
             summary.starts_with('[') && !trim_start(&summary[1..summary.len() - 1]).is_empty()
         })
-        .or(content)
-        .filter(|part| part.starts_with('[') || part.starts_with('"'))
-        .unwrap_or(r#""""#);
+        .or(content);
     output.append(br#"{"role":"assistant","content":"","reasoning_content":"#)?;
-    write_content_text(output, parts)?;
+    write_text_or_empty(output, parts)?;
     output.append(b"}")
 }
 

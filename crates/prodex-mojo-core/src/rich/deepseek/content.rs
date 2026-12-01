@@ -57,6 +57,16 @@ pub(super) fn write_content_text(output: &mut JsonOutput, token: &str) -> Result
     }
 }
 
+pub(super) fn write_text_or_empty(
+    output: &mut JsonOutput,
+    token: Option<&str>,
+) -> Result<(), MojoError> {
+    let token = token
+        .filter(|token| token.starts_with('[') || token.starts_with('"'))
+        .unwrap_or(r#""""#);
+    write_content_text(output, token)
+}
+
 pub(super) fn write_chat_assistant_messages(
     output: &mut JsonOutput,
     input: DeepSeekKernelInput<'_>,

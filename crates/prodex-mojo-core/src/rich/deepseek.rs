@@ -2,6 +2,8 @@
 mod bridge_item;
 #[path = "deepseek/bridge_tools.rs"]
 mod bridge_tools;
+#[path = "deepseek/common_request.rs"]
+mod common_request;
 #[path = "deepseek/content.rs"]
 mod content;
 #[path = "deepseek/events.rs"]
@@ -39,10 +41,7 @@ pub use replay_item::{
     deepseek_replay_item_action, deepseek_replay_item_kind,
 };
 
-use super::{
-    MojoError, MojoIssue, RichStringView, ensure_rich_abi, mojo_mut_pointer_address,
-    mojo_pointer_address, view,
-};
+use super::MojoError;
 use crate::json::{JsonKernel, JsonNode, transform_json_with_scratch};
 use crate::json_scan::output::JsonOutput;
 
@@ -164,73 +163,7 @@ impl<'a> DeepSeekKernelInput<'a> {
     }
 }
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-struct DeepSeekKernelFfiInput {
-    operation: i64,
-    sequence_number: u64,
-    created_at: u64,
-    stream: i64,
-    response_id_present: i64,
-    call_id_present: i64,
-    model_present: i64,
-    role_present: i64,
-    content_present: i64,
-    reasoning_content_present: i64,
-    name_present: i64,
-    namespace_present: i64,
-    arguments_present: i64,
-    signature_present: i64,
-    delta_present: i64,
-    messages_present: i64,
-    tools_present: i64,
-    tool_choice_present: i64,
-    extra_present: i64,
-    output_present: i64,
-    usage_present: i64,
-    metadata_present: i64,
-    item_present: i64,
-    response_present: i64,
-    tool_calls_present: i64,
-    input_present: i64,
-    error_code_present: i64,
-    error_message_present: i64,
-    response_id: RichStringView,
-    call_id: RichStringView,
-    model: RichStringView,
-    role: RichStringView,
-    content: RichStringView,
-    reasoning_content: RichStringView,
-    name: RichStringView,
-    namespace: RichStringView,
-    arguments: RichStringView,
-    signature: RichStringView,
-    delta: RichStringView,
-    messages: RichStringView,
-    tools: RichStringView,
-    tool_choice: RichStringView,
-    extra: RichStringView,
-    output: RichStringView,
-    usage: RichStringView,
-    metadata: RichStringView,
-    item: RichStringView,
-    response: RichStringView,
-    tool_calls: RichStringView,
-    input: RichStringView,
-    error_code: RichStringView,
-    error_message: RichStringView,
-}
-
-const _: () = assert!(std::mem::size_of::<DeepSeekKernelFfiInput>() == 608);
-
 unsafe extern "C" {
-    fn prodex_mojo_deepseek_kernel_v2(
-        abi_version: i64,
-        input: u64,
-        output: u64,
-        output_capacity: i64,
-        written: u64,
-    ) -> i64;
     fn prodex_mojo_deepseek_responses_request_v1(
         abi: i64,
         operation: i64,
@@ -257,12 +190,6 @@ pub const DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES: usize = 16 * 1024 * 1024;
 /// large response payload without widening any individual field limit.
 const DEEPSEEK_RESPONSE_METADATA_MAX_BYTES: usize =
     DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES + DEEPSEEK_KERNEL_MAX_BYTES;
-const DEEPSEEK_KERNEL_ABI_VERSION: i64 = 6;
-
-fn kernel_view(value: Option<&str>) -> RichStringView {
-    value.map(view).unwrap_or_default()
-}
-
 fn input_views<'a>(input: &DeepSeekKernelInput<'a>) -> [Option<&'a str>; 24] {
     [
         input.response_id,
@@ -409,157 +336,63 @@ type KernelWriter = fn(&mut JsonOutput, DeepSeekKernelInput<'_>) -> Result<(), M
 pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
     use DeepSeekKernelOperation::*;
 
-    let native: Option<KernelWriter> = match input.operation {
-        StreamToolCallDelta => Some(stream_projection::write_tool_call_delta),
-        StreamChunkMetadata => Some(stream_projection::write_chunk_metadata),
-        StreamChoiceMetadata => Some(stream_projection::write_choice_metadata),
-        StreamChoiceDelta => Some(stream_projection::write_choice_delta),
-        StreamResponseMetadata => Some(stream_projection::write_response_metadata),
-        StreamErrorClassification => Some(stream_projection::write_error),
-        ResponseCreatedEvent => Some(events::write_created),
-        ResponseCompletedEvent => Some(events::write_completed),
-        OutputItemAddedEvent | OutputItemDoneEvent => Some(events::write_output_item),
-        FunctionCallArgumentsDeltaEvent => Some(events::write_call_delta),
-        OutputTextDeltaEvent => Some(events::write_text_delta),
-        FunctionCallArgumentsDeltaSource | TextDeltaSource => Some(events::write_delta_source),
-        BufferedResponse => Some(response::write_buffered_response),
-        StreamResponseValue => Some(response::write_stream_response),
-        StreamAssistantMessage => Some(response::write_chat_assistant),
-        BufferedOutputTextItem | OutputTextItem => Some(response::write_output_text),
-        FunctionCallItem | AddedFunctionCallItem | ToolSearchItem | CustomToolCallItem => {
-            Some(tool_items::write_stream_item)
-        }
-        ResponseToolCallItem => Some(tool_items::write_response_item),
-        SystemMessage | UserMessage => Some(request::write_prompt_message),
-        PrimitiveRequestFields => Some(request::write_primitive_fields),
-        ReasoningParameters => Some(request::write_reasoning_parameters),
-        ResponseFormat => Some(request::write_response_format),
-        UserId => Some(request::write_user_id),
-        RequestMetadata => Some(request::write_request_metadata),
-        ChatRole => Some(request::write_chat_role),
-        ResponsesHistoryCallId => Some(history::write_history_call_id),
-        ResponsesHistoryContainsCallId => Some(history::write_history_contains_call_id),
-        StandaloneContextOutput => Some(history::write_standalone_context),
-        ResponsesHistorySummary => Some(history::write_history_summary),
-        ResponsesContentText => Some(content::write_responses_content_text),
-        ChatAssistantMessages => Some(content::write_chat_assistant_messages),
-        InputItemValidation => Some(validation::write_input_item_validation),
-        RawBridgeInputItem => Some(bridge_item::write_bridge_item),
-        ResponseMetadata => Some(response::write_response_metadata),
-        ResponseUsage => Some(response::write_response_usage),
-        _ => None,
-    };
-    let strict_schema = input.operation == StrictFunctionSchema;
-    if !strict_schema && native.is_none() {
-        ensure_rich_abi()?;
-    }
     let input_bytes = input_bytes(&input)?;
     if input_bytes > kernel_input_limit(input.operation) {
         return Err(MojoError::InvalidInput);
     }
     let capacity = kernel_output_capacity(input.operation, input_bytes)?;
-    if strict_schema {
-        return crate::deepseek_strict_schema::normalize_standalone(
-            input.input.unwrap_or_default(),
-            capacity,
-        );
-    }
-    if let Some(write) = native {
-        if input_bytes > DEEPSEEK_KERNEL_MAX_BYTES {
-            validate_native_view_limits(input)?;
+    let write: KernelWriter = match input.operation {
+        StreamToolCallDelta => stream_projection::write_tool_call_delta,
+        StreamChunkMetadata => stream_projection::write_chunk_metadata,
+        StreamChoiceMetadata => stream_projection::write_choice_metadata,
+        StreamChoiceDelta => stream_projection::write_choice_delta,
+        StreamResponseMetadata => stream_projection::write_response_metadata,
+        StreamErrorClassification => stream_projection::write_error,
+        ResponseCreatedEvent => events::write_created,
+        ResponseCompletedEvent => events::write_completed,
+        OutputItemAddedEvent | OutputItemDoneEvent => events::write_output_item,
+        FunctionCallArgumentsDeltaEvent => events::write_call_delta,
+        OutputTextDeltaEvent => events::write_text_delta,
+        FunctionCallArgumentsDeltaSource | TextDeltaSource => events::write_delta_source,
+        BufferedResponse => response::write_buffered_response,
+        StreamResponseValue => response::write_stream_response,
+        StreamAssistantMessage => response::write_chat_assistant,
+        BufferedOutputTextItem | OutputTextItem => response::write_output_text,
+        FunctionCallItem | AddedFunctionCallItem | ToolSearchItem | CustomToolCallItem => {
+            tool_items::write_stream_item
         }
-        let mut output = JsonOutput::new(capacity);
-        let result = write(&mut output, input);
-        return output.finish(result);
-    }
-    let ffi_input = DeepSeekKernelFfiInput {
-        operation: input.operation as i64,
-        sequence_number: input.sequence_number,
-        created_at: input.created_at,
-        stream: i64::from(input.stream),
-        response_id_present: i64::from(input.response_id.is_some()),
-        call_id_present: i64::from(input.call_id.is_some()),
-        model_present: i64::from(input.model.is_some()),
-        role_present: i64::from(input.role.is_some()),
-        content_present: i64::from(input.content.is_some()),
-        reasoning_content_present: i64::from(input.reasoning_content.is_some()),
-        name_present: i64::from(input.name.is_some()),
-        namespace_present: i64::from(input.namespace.is_some()),
-        arguments_present: i64::from(input.arguments.is_some()),
-        signature_present: i64::from(input.signature.is_some()),
-        delta_present: i64::from(input.delta.is_some()),
-        messages_present: i64::from(input.messages.is_some()),
-        tools_present: i64::from(input.tools.is_some()),
-        tool_choice_present: i64::from(input.tool_choice.is_some()),
-        extra_present: i64::from(input.extra.is_some()),
-        output_present: i64::from(input.output.is_some()),
-        usage_present: i64::from(input.usage.is_some()),
-        metadata_present: i64::from(input.metadata.is_some()),
-        item_present: i64::from(input.item.is_some()),
-        response_present: i64::from(input.response.is_some()),
-        tool_calls_present: i64::from(input.tool_calls.is_some()),
-        input_present: i64::from(input.input.is_some()),
-        error_code_present: i64::from(input.error_code.is_some()),
-        error_message_present: i64::from(input.error_message.is_some()),
-        response_id: kernel_view(input.response_id),
-        call_id: kernel_view(input.call_id),
-        model: kernel_view(input.model),
-        role: kernel_view(input.role),
-        content: kernel_view(input.content),
-        reasoning_content: kernel_view(input.reasoning_content),
-        name: kernel_view(input.name),
-        namespace: kernel_view(input.namespace),
-        arguments: kernel_view(input.arguments),
-        signature: kernel_view(input.signature),
-        delta: kernel_view(input.delta),
-        messages: kernel_view(input.messages),
-        tools: kernel_view(input.tools),
-        tool_choice: kernel_view(input.tool_choice),
-        extra: kernel_view(input.extra),
-        output: kernel_view(input.output),
-        usage: kernel_view(input.usage),
-        metadata: kernel_view(input.metadata),
-        item: kernel_view(input.item),
-        response: kernel_view(input.response),
-        tool_calls: kernel_view(input.tool_calls),
-        input: kernel_view(input.input),
-        error_code: kernel_view(input.error_code),
-        error_message: kernel_view(input.error_message),
+        ResponseToolCallItem => tool_items::write_response_item,
+        SystemMessage | UserMessage => request::write_prompt_message,
+        PrimitiveRequestFields => request::write_primitive_fields,
+        ReasoningParameters => request::write_reasoning_parameters,
+        ResponseFormat => request::write_response_format,
+        UserId => request::write_user_id,
+        RequestMetadata => request::write_request_metadata,
+        ChatRole => request::write_chat_role,
+        ResponsesHistoryCallId => history::write_history_call_id,
+        ResponsesHistoryContainsCallId => history::write_history_contains_call_id,
+        StandaloneContextOutput => history::write_standalone_context,
+        ResponsesHistorySummary => history::write_history_summary,
+        ResponsesContentText => content::write_responses_content_text,
+        ChatAssistantMessages => content::write_chat_assistant_messages,
+        InputItemValidation => validation::write_input_item_validation,
+        RawBridgeInputItem => bridge_item::write_bridge_item,
+        ResponseMetadata => response::write_response_metadata,
+        ResponseUsage => response::write_response_usage,
+        RawCommonRequest => common_request::write_common_request,
+        StrictFunctionSchema => {
+            return crate::deepseek_strict_schema::normalize_standalone(
+                input.input.unwrap_or_default(),
+                capacity,
+            );
+        }
     };
-    let mut output = vec![0_u8; capacity];
-    let mut written = 0_i64;
-    let status = unsafe {
-        prodex_mojo_deepseek_kernel_v2(
-            DEEPSEEK_KERNEL_ABI_VERSION,
-            mojo_pointer_address(&ffi_input),
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut written),
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            2 => MojoError::Structured(MojoIssue {
-                domain: 8,
-                kind: 1,
-                field: 0,
-                object_index: -1,
-                byte_offset: 0,
-                byte_length: 1,
-                expected: 0,
-            }),
-            3 => MojoError::Capacity,
-            4 => MojoError::AbiMismatch,
-            1 => MojoError::InvalidInput,
-            _ => MojoError::InvalidOutput,
-        });
+    if input_bytes > DEEPSEEK_KERNEL_MAX_BYTES {
+        validate_native_view_limits(input)?;
     }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output.truncate(written);
-    Ok(output)
+    let mut output = JsonOutput::new(capacity);
+    let result = write(&mut output, input);
+    output.finish(result)
 }
 
 #[cfg(test)]
