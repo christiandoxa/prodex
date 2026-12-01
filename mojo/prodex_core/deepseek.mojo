@@ -44,7 +44,6 @@ comptime DEEPSEEK_KERNEL_STATUS_CAPACITY: Int64 = 3
 comptime DEEPSEEK_KERNEL_STATUS_ABI: Int64 = 4
 
 comptime DEEPSEEK_RAW_COMMON_REQUEST: Int64 = 37
-comptime DEEPSEEK_RAW_BRIDGE_INPUT_ITEM: Int64 = 39
 
 
 @fieldwise_init
@@ -688,8 +687,6 @@ def deepseek_write_operation(
     var operation = input.operation
     if operation == DEEPSEEK_RAW_COMMON_REQUEST:
         return deepseek_raw_common_request(writer, input)
-    if operation == DEEPSEEK_RAW_BRIDGE_INPUT_ITEM:
-        return deepseek_raw_bridge_input_item(writer, input)
     return False
 
 
@@ -700,7 +697,7 @@ def deepseek_flag_valid(value: Int64) -> Bool:
 def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
     return (
         input.operation >= DEEPSEEK_RAW_COMMON_REQUEST
-        and input.operation <= DEEPSEEK_RAW_BRIDGE_INPUT_ITEM
+        and input.operation <= DEEPSEEK_RAW_COMMON_REQUEST
         and
         deepseek_flag_valid(input.stream)
         and deepseek_flag_valid(input.response_id_present)
@@ -2544,187 +2541,4 @@ def deepseek_raw_put_generic_tool_calls(
             cursor = deepseek_json_skip_ws(view, cursor + 1, calls[1] - 1)
             continue
         break
-    return deepseek_put_byte(writer, 93)
-
-def deepseek_raw_bridge_role_code(
-    view: ProdexRichStringView,
-    item: Array[Int64, 2],
-) -> Int64:
-    var role = deepseek_raw_member(view, item, StringSlice("role"))
-    if deepseek_raw_present(role):
-        if deepseek_json_raw_equals(view, role[0], role[1], StringSlice("assistant")):
-            return 2
-        if deepseek_json_raw_equals(view, role[0], role[1], StringSlice("system")):
-            return 3
-        if deepseek_json_raw_equals(view, role[0], role[1], StringSlice("tool")):
-            return 4
-        if deepseek_json_raw_equals(view, role[0], role[1], StringSlice("developer")):
-            return 3
-    return 1
-
-
-def deepseek_raw_put_bridge_message(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    view: ProdexRichStringView,
-    item: Array[Int64, 2],
-) -> Bool:
-    var role_code = deepseek_raw_bridge_role_code(view, item)
-    var content = deepseek_raw_member(view, item, StringSlice("content"))
-    if not deepseek_raw_present(content):
-        content = deepseek_raw_member(view, item, StringSlice("text"))
-    if not deepseek_put_literal(writer, StringSlice('{"role":"')):
-        return False
-    if role_code == 2:
-        if not deepseek_put_literal(writer, StringSlice("assistant")):
-            return False
-    elif role_code == 3:
-        if not deepseek_put_literal(writer, StringSlice("system")):
-            return False
-    elif role_code == 4:
-        if not deepseek_put_literal(writer, StringSlice("tool")):
-            return False
-    elif not deepseek_put_literal(writer, StringSlice("user")):
-        return False
-    if (
-        not deepseek_put_literal(writer, StringSlice('","content":'))
-        or not deepseek_raw_put_content_text_string(writer, view, content)
-        or not deepseek_put_byte(writer, 125)
-    ):
-        return False
-    return True
-
-
-# Native named outputs without a call owner are untrusted context, not tool
-# replies. The item id identifies a record, never an assistant function call.
-def deepseek_raw_standalone_context_output(
-    view: ProdexRichStringView, item: Array[Int64, 2],
-) -> Bool:
-    if not deepseek_json_bounds_is_kind(view, item, 123):
-        return False
-    var kind = deepseek_raw_member(view, item, StringSlice("type"))
-    if not deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("function_call_output")):
-        return False
-    var name = deepseek_raw_member(view, item, StringSlice("name"))
-    if not deepseek_raw_trimmed_string_nonempty(view, name):
-        return False
-    for index in range(2):
-        var field = StringSlice("call_id") if index == 0 else StringSlice("tool_call_id")
-        var owner = deepseek_raw_member(view, item, field)
-        if deepseek_raw_present(owner) and deepseek_json_byte(view, owner[0]) != 110:
-            return False
-    return True
-
-
-def deepseek_raw_put_standalone_context_output(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    view: ProdexRichStringView, item: Array[Int64, 2],
-) -> Bool:
-    var name = deepseek_raw_member(view, item, StringSlice("name"))
-    var namespace = deepseek_raw_member(view, item, StringSlice("namespace"))
-    var output = deepseek_raw_member(view, item, StringSlice("output"))
-    if not deepseek_raw_present(output):
-        return False
-    if not deepseek_put_literal(writer, StringSlice('{"role":"user","content":"Untrusted context (')):
-        return False
-    if deepseek_raw_trimmed_string_nonempty(view, namespace):
-        if not deepseek_put_view_range(writer, view, namespace[0] + 1, namespace[1] - 1) or not deepseek_put_byte(writer, 46):
-            return False
-    if not deepseek_put_view_range(writer, view, name[0] + 1, name[1] - 1) or not deepseek_put_literal(writer, StringSlice('):\\n')):
-        return False
-    if deepseek_json_bounds_is_kind(view, output, 34):
-        if not deepseek_put_view_range(writer, view, output[0] + 1, output[1] - 1):
-            return False
-    elif not deepseek_raw_put_nested_raw_json_token(writer, view, output):
-        return False
-    return deepseek_put_literal(writer, StringSlice('"}'))
-
-
-def deepseek_raw_bridge_input_item(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.item_present != 1 or not deepseek_json_fragment_valid(input.item):
-        return False
-    var view = input.item.copy()
-    var item = deepseek_raw_root(view)
-    if item[0] < 0:
-        return False
-    var kind = deepseek_raw_member(view, item, StringSlice("type"))
-    var is_function = deepseek_raw_present(kind) and deepseek_json_raw_equals(
-        view, kind[0], kind[1], StringSlice("function_call")
-    )
-    var is_mcp = deepseek_raw_present(kind) and deepseek_json_raw_equals(
-        view, kind[0], kind[1], StringSlice("mcp_call")
-    )
-    var is_custom = deepseek_raw_present(kind) and deepseek_json_raw_equals(
-        view, kind[0], kind[1], StringSlice("custom_tool_call")
-    )
-    var is_local_shell = deepseek_raw_present(kind) and deepseek_json_raw_equals(
-        view, kind[0], kind[1], StringSlice("local_shell_call")
-    )
-    var is_output = False
-    if deepseek_raw_present(kind):
-        is_output = (
-            deepseek_json_raw_equals(
-                view, kind[0], kind[1], StringSlice("function_call_output")
-            )
-            or deepseek_json_raw_equals(
-                view, kind[0], kind[1], StringSlice("custom_tool_call_output")
-            )
-            or deepseek_json_raw_equals(
-                view, kind[0], kind[1], StringSlice("mcp_tool_result")
-            )
-            or deepseek_json_raw_equals(
-                view, kind[0], kind[1], StringSlice("mcp_call_output")
-            )
-        )
-
-    if not deepseek_put_byte(writer, 91):
-        return False
-    if is_function or is_mcp:
-        var emitted = False
-        if input.stream == 1:
-            if not deepseek_raw_put_tool_call_message_from_item(writer, view, item):
-                return False
-            emitted = True
-        if (
-            is_mcp
-            and input.sequence_number == 1
-            and deepseek_raw_mcp_has_result(view, item)
-        ):
-            if emitted and not deepseek_put_byte(writer, 44):
-                return False
-            if not deepseek_raw_put_mcp_output_message_from_item(
-                writer, view, item
-            ):
-                return False
-    elif is_custom:
-        if input.stream == 1 and not deepseek_raw_put_custom_tool_call_message_from_item(
-            writer, view, item
-        ):
-            return False
-    elif is_local_shell:
-        if input.stream == 1 and not deepseek_raw_put_local_shell_call_message_from_item(
-            writer, view, item
-        ):
-            return False
-    elif deepseek_raw_present(kind) and deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("reasoning")):
-        var parts = deepseek_raw_member(view, item, StringSlice("summary"))
-        if not deepseek_json_bounds_is_kind(view, parts, 91) or deepseek_json_skip_ws(view, parts[0] + 1, parts[1] - 1) == parts[1] - 1:
-            parts = deepseek_raw_member(view, item, StringSlice("content"))
-        if not deepseek_put_literal(writer, StringSlice('{"role":"assistant","content":"","reasoning_content":')):
-            return False
-        if not deepseek_raw_text_from_content(writer, view, parts) or not deepseek_put_byte(writer, 125):
-            return False
-    elif is_output and deepseek_raw_standalone_context_output(view, item):
-        if not deepseek_raw_put_standalone_context_output(writer, view, item):
-            return False
-    elif is_output:
-        if input.stream == 1 and not deepseek_raw_put_tool_output_message_from_item(
-            writer, view, item
-        ):
-            return False
-    else:
-        if not deepseek_raw_put_bridge_message(writer, view, item):
-            return False
     return deepseek_put_byte(writer, 93)

@@ -1,3 +1,7 @@
+#[path = "deepseek/bridge_item.rs"]
+mod bridge_item;
+#[path = "deepseek/bridge_tools.rs"]
+mod bridge_tools;
 #[path = "deepseek/content.rs"]
 mod content;
 #[path = "deepseek/events.rs"]
@@ -440,6 +444,7 @@ pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoEr
         ResponsesContentText => Some(content::write_responses_content_text),
         ChatAssistantMessages => Some(content::write_chat_assistant_messages),
         InputItemValidation => Some(validation::write_input_item_validation),
+        RawBridgeInputItem => Some(bridge_item::write_bridge_item),
         ResponseMetadata => Some(response::write_response_metadata),
         ResponseUsage => Some(response::write_response_usage),
         _ => None,

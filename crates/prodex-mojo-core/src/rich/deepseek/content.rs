@@ -44,7 +44,10 @@ pub(super) fn write_responses_content_text(
     let span = root_value_span(source.as_bytes())
         .filter(|span| span.end == source.len())
         .ok_or(MojoError::InvalidInput)?;
-    let token = &source[span];
+    write_content_text(output, &source[span])
+}
+
+pub(super) fn write_content_text(output: &mut JsonOutput, token: &str) -> Result<(), MojoError> {
     if token.starts_with('[') {
         write_text_array(output, token)
     } else if token.starts_with('"') {
