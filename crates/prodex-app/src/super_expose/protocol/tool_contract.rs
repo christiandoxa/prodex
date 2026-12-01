@@ -7,11 +7,17 @@ pub(super) fn validate_tool_arguments(
     let Some(object) = arguments.as_object() else {
         return Err("tool arguments must be an object".to_string());
     };
-    if let Some(unknown) = object.keys().find(|key| {
-        !prodex_mojo_core::rich::super_expose_tool_argument_allowed(tool, key)
-            .expect("Mojo Super expose tool-argument policy returned invalid output")
-    }) {
-        return Err(format!("unknown tool argument: {unknown}"));
+    if let Some(definition) = TOOL_CATALOG
+        .iter()
+        .find(|definition| definition["name"] == tool)
+    {
+        let properties = &definition["inputSchema"]["properties"];
+        if let Some(unknown) = object
+            .keys()
+            .find(|key| properties.get(key.as_str()).is_none())
+        {
+            return Err(format!("unknown tool argument: {unknown}"));
+        }
     }
     Ok(())
 }
@@ -66,9 +72,11 @@ pub(super) fn tools(mode: SuperExposeMode, optional_tools: &ExposeOptionalTools)
 
 pub(super) fn required_run_id(arguments: &Value) -> std::result::Result<String, String> {
     let value = required_string(arguments, "run_id", 128)?;
-    if prodex_mojo_core::rich::super_expose_run_id_valid(&value)
-        .expect("Mojo Super expose run-id policy returned invalid output")
-    {
+    if value.strip_prefix("spr_").is_some_and(|suffix| {
+        suffix
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    }) {
         Ok(value)
     } else {
         Err("run_id is invalid".to_string())
@@ -128,9 +136,7 @@ pub(super) fn optional_string(
     let Some(value) = value.as_str() else {
         return Err(format!("{name} must be a string"));
     };
-    if !prodex_mojo_core::rich::super_expose_string_valid(value, max_bytes)
-        .expect("Mojo Super expose optional-string policy returned invalid output")
-    {
+    if !super::super::bounded_text_valid(value, max_bytes) {
         return Err(format!("{name} is empty or too large"));
     }
     Ok(Some(value.to_string()))

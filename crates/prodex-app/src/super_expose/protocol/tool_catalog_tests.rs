@@ -58,3 +58,37 @@ fn tool_catalog_exec_mode_reports_available_playwright_aliases() {
         " Validated optional-tool aliases available at endpoint start: optional:playwright-mcp, optional:playwright. Prefer these aliases over guessing PATH locations."
     ));
 }
+
+#[test]
+fn tool_arguments_and_session_identifiers_follow_the_public_contract() {
+    assert!(
+        validate_tool_arguments(
+            "prodex_super_events",
+            &json!({"run_id":"spr_", "after_seq":7})
+        )
+        .is_ok()
+    );
+    assert_eq!(
+        validate_tool_arguments("prodex_super_events", &json!({"extra":true})),
+        Err("unknown tool argument: extra".to_owned())
+    );
+    assert!(validate_tool_arguments("prodex_super_list", &json!({"run_id":"spr_"})).is_err());
+
+    for id in ["spr_", "spr_ABC-123"] {
+        assert_eq!(required_run_id(&json!({"run_id":id})).as_deref(), Ok(id));
+    }
+    assert!(required_run_id(&json!({"run_id":"spr_bad:1"})).is_err());
+    assert_eq!(
+        optional_string(&json!({"model":"model α"}), "model", 256)
+            .unwrap()
+            .as_deref(),
+        Some("model α")
+    );
+    for invalid in [
+        String::from("bad\nmodel"),
+        String::from("bad\u{0085}model"),
+        "x".repeat(257),
+    ] {
+        assert!(optional_string(&json!({"model":invalid}), "model", 256).is_err());
+    }
+}

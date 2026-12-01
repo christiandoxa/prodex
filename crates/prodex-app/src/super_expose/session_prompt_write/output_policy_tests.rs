@@ -1,8 +1,10 @@
 use super::{
-    OUTPUT_VERIFY_MAX_LINE_BYTES, exact_user_message_line, output_event_from_transcript,
-    output_line_plan,
+    MAX_OUTPUT_CURSOR_BYTES, MAX_OUTPUT_CURSOR_EVENT_INDEX, OUTPUT_CURSOR_VERSION,
+    OUTPUT_VERIFY_MAX_LINE_BYTES, OutputCursor, SessionPromptWriteError, decode_output_cursor,
+    exact_user_message_line, output_event_from_transcript, output_line_plan,
 };
 use crate::app_commands::TranscriptEvent;
+use base64::Engine as _;
 use prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputLineAction::{
     Malformed, Oversized, Process,
 };
@@ -213,4 +215,44 @@ fn transcript_output_redacts_before_truncating_at_utf8_boundaries() {
     )
     .unwrap();
     assert_eq!(exact.text, text);
+}
+
+#[test]
+fn output_cursor_decoding_requires_identity_fields_and_bounds_event_index() {
+    let mut cursor = OutputCursor {
+        version: OUTPUT_CURSOR_VERSION,
+        prodex_pid: 42,
+        codex_pid: 43,
+        prodex_birth: "prodex-birth".into(),
+        codex_birth: "codex-birth".into(),
+        thread_id: "00000000-0000-4000-8000-000000000001".into(),
+        source_id: "source".into(),
+        offset: 0,
+        event_index: MAX_OUTPUT_CURSOR_EVENT_INDEX,
+        checkpoint_id: "checkpoint".into(),
+    };
+    let encode = |cursor: &OutputCursor| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(serde_json::to_vec(cursor).unwrap())
+    };
+    assert_eq!(
+        decode_output_cursor(&encode(&cursor)).unwrap().event_index,
+        MAX_OUTPUT_CURSOR_EVENT_INDEX
+    );
+    for invalid in ["".to_owned(), "a".repeat(MAX_OUTPUT_CURSOR_BYTES + 1)] {
+        assert!(matches!(
+            decode_output_cursor(&invalid),
+            Err(SessionPromptWriteError::InvalidCursor)
+        ));
+    }
+    cursor.event_index += 1;
+    assert!(matches!(
+        decode_output_cursor(&encode(&cursor)),
+        Err(SessionPromptWriteError::InvalidCursor)
+    ));
+    cursor.event_index = 0;
+    cursor.prodex_birth.clear();
+    assert!(matches!(
+        decode_output_cursor(&encode(&cursor)),
+        Err(SessionPromptWriteError::InvalidCursor)
+    ));
 }
