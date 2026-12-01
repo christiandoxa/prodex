@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::{
     RuntimeHttpErrorAction, RuntimeHttpErrorClass, RuntimeSseEventStream, RuntimeTokenUsage,
@@ -27,14 +27,6 @@ unsafe extern "C" {
         retryable_previous: i64,
         token_invalidated: i64,
         committed: i64,
-    ) -> i64;
-    fn prodex_runtime_token_usage_progress_plan_v1(
-        abi_version: i64,
-        output_tokens: u64,
-        last_output_present: i64,
-        last_output_tokens: u64,
-        last_log_present: i64,
-        elapsed_since_last_log_ms: u64,
     ) -> i64;
 }
 
@@ -511,34 +503,17 @@ impl RuntimeTokenUsageProgress {
         usage: RuntimeTokenUsage,
         observed_at: Instant,
     ) -> Option<RuntimeTokenUsage> {
-        let elapsed_since_last_log_ms = self
-            .last_logged_at
-            .map(|last| observed_at.saturating_duration_since(last).as_millis())
-            .and_then(|value| u64::try_from(value).ok())
-            .unwrap_or(u64::MAX);
-        let action = unsafe {
-            prodex_runtime_token_usage_progress_plan_v1(
-                1,
-                usage.output_tokens,
-                i64::from(self.last_output_tokens.is_some()),
-                self.last_output_tokens.unwrap_or_default(),
-                i64::from(self.last_logged_at.is_some()),
-                elapsed_since_last_log_ms,
-            )
-        };
-        match action {
-            0 => None,
-            1 => {
-                self.last_output_tokens = Some(usage.output_tokens);
-                None
-            }
-            2 => {
-                self.last_output_tokens = Some(usage.output_tokens);
-                self.last_logged_at = Some(observed_at);
-                Some(usage)
-            }
-            _ => panic!("Mojo token-usage progress planner returned invalid output"),
+        if usage.output_tokens <= self.last_output_tokens.unwrap_or_default() {
+            return None;
         }
+        self.last_output_tokens = Some(usage.output_tokens);
+        if self.last_logged_at.is_some_and(|last| {
+            observed_at.saturating_duration_since(last) < Duration::from_millis(250)
+        }) {
+            return None;
+        }
+        self.last_logged_at = Some(observed_at);
+        Some(usage)
     }
 }
 
@@ -671,64 +646,39 @@ impl RuntimeSseTapState {
         response_ids: &[String],
         effects: &mut Vec<RuntimeSseTapEffect>,
     ) {
-        let turn_state = self.turn_state.clone();
+        let turn_state = self.turn_state.as_ref();
         let mut fresh_ids = Vec::new();
         for response_id in response_ids {
-            let plan = prodex_mojo_core::runtime_response_forwarding::response_id_plan(
-                prodex_mojo_core::runtime_response_forwarding::RuntimeResponseForwardingResponseIdInput {
-                    already_remembered: self.remembered_response_ids.contains(response_id.as_str()),
-                    turn_state_present: turn_state.is_some(),
-                    remembered_count: self.remembered_response_ids.len() as u64,
-                    bound_count: self.response_ids_with_turn_state.len() as u64,
-                },
-            )
-            .expect("Mojo response forwarding ID planner failed");
-            if !plan.record {
+            if self.remembered_response_ids.contains(response_id.as_str()) {
                 continue;
             }
-            let fresh_id = response_id.clone();
-            self.remembered_response_ids.insert(fresh_id.clone());
-            if plan.record_with_turn_state {
-                self.response_ids_with_turn_state.insert(fresh_id.clone());
+            self.remembered_response_ids.insert(response_id.clone());
+            if turn_state.is_some() {
+                self.response_ids_with_turn_state
+                    .insert(response_id.clone());
             }
-            fresh_ids.push(fresh_id);
-        }
-
-        let mut response_ids_needing_turn_state = Vec::new();
-        let backfill = prodex_mojo_core::runtime_response_forwarding::response_id_plan(
-            prodex_mojo_core::runtime_response_forwarding::RuntimeResponseForwardingResponseIdInput {
-                already_remembered: true,
-                turn_state_present: turn_state.is_some(),
-                remembered_count: self.remembered_response_ids.len() as u64,
-                bound_count: self.response_ids_with_turn_state.len() as u64,
-            },
-        )
-        .expect("Mojo response forwarding turn-state planner failed")
-        .backfill_turn_state;
-        if backfill {
-            for response_id in &self.remembered_response_ids {
-                if self
-                    .response_ids_with_turn_state
-                    .contains(response_id.as_str())
-                {
-                    continue;
-                }
-                let rebound_id = response_id.clone();
-                self.response_ids_with_turn_state.insert(rebound_id.clone());
-                response_ids_needing_turn_state.push(rebound_id);
-            }
+            fresh_ids.push(response_id.clone());
         }
 
         if !fresh_ids.is_empty() {
             effects.push(RuntimeSseTapEffect::RememberResponseIds {
                 response_ids: fresh_ids,
-                turn_state: turn_state.clone(),
+                turn_state: turn_state.cloned(),
             });
         }
-        if !response_ids_needing_turn_state.is_empty() {
+        if let Some(turn_state) = turn_state
+            && self.response_ids_with_turn_state.len() < self.remembered_response_ids.len()
+        {
+            let response_ids: Vec<_> = self
+                .remembered_response_ids
+                .difference(&self.response_ids_with_turn_state)
+                .cloned()
+                .collect();
+            self.response_ids_with_turn_state
+                .extend(response_ids.iter().cloned());
             effects.push(RuntimeSseTapEffect::RememberResponseIds {
-                response_ids: response_ids_needing_turn_state,
-                turn_state,
+                response_ids,
+                turn_state: Some(turn_state.clone()),
             });
         }
     }
@@ -755,34 +705,16 @@ impl RuntimeSseTapState {
         let Some(token_usage) = token_usage else {
             return;
         };
-        let plan = prodex_mojo_core::runtime_response_forwarding::token_usage_plan(
-            prodex_mojo_core::runtime_response_forwarding::RuntimeResponseForwardingTokenUsageInput {
-                token_usage_present: true,
-                duplicate_token_usage: self.logged_token_usage.contains(&token_usage),
-                loggable_usage: tap_plan & 8 != 0,
-                generation_present: generation_ms.is_some(),
-            },
-        )
-        .expect("Mojo response forwarding token usage planner failed");
-        if !matches!(
-            plan,
-            prodex_mojo_core::runtime_response_forwarding::RuntimeResponseForwardingTokenUsagePlan::None
-        ) {
-            self.logged_token_usage.insert(token_usage);
-            if matches!(
-                plan,
-                prodex_mojo_core::runtime_response_forwarding::RuntimeResponseForwardingTokenUsagePlan::LogWithGeneration
-            ) {
-                let Some(generation_ms) = generation_ms else {
-                    unreachable!("Mojo token usage plan requires generation timing");
-                };
-                effects.push(RuntimeSseTapEffect::LogTokenUsageWithGeneration {
-                    usage: token_usage,
-                    generation_ms,
-                });
-            } else {
-                effects.push(RuntimeSseTapEffect::LogTokenUsage(token_usage));
-            }
+        if tap_plan & 8 == 0 || !self.logged_token_usage.insert(token_usage) {
+            return;
+        }
+        if let Some(generation_ms) = generation_ms {
+            effects.push(RuntimeSseTapEffect::LogTokenUsageWithGeneration {
+                usage: token_usage,
+                generation_ms,
+            });
+        } else {
+            effects.push(RuntimeSseTapEffect::LogTokenUsage(token_usage));
         }
     }
 }
