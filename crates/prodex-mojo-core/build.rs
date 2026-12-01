@@ -369,7 +369,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/smart_context.mojo");
         sources.push("../../mojo/prodex_core/smart_context_policy.mojo");
         sources.push("../../mojo/prodex_core/sub_agent_policy.mojo");
-        sources.push("../../mojo/prodex_core/optional_tools_policy.mojo");
         sources.push("../../mojo/prodex_core/runtime_thread_index.mojo");
         sources.push("../../mojo/prodex_core/runtime_repo_map.mojo");
     }

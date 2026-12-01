@@ -2,7 +2,6 @@ use crate::discovery::{
     managed_optimizer_command_candidates, managed_optimizer_roots, path_dirs_from_env,
 };
 use anyhow::{Context, Result};
-use prodex_mojo_core::rich::ascii_casefold_contains;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fmt;
@@ -424,8 +423,11 @@ fn playwright_tool_status() -> ToolHealth {
 
 pub(super) fn playwright_probe_failure(error: anyhow::Error) -> ToolHealth {
     let detail = error.to_string();
-    if ascii_casefold_contains(&detail, " is too old")
-        .expect("Mojo Playwright compatibility error comparison failed")
+    let incompatible = b" is too old";
+    if detail
+        .as_bytes()
+        .windows(incompatible.len())
+        .any(|part| part.eq_ignore_ascii_case(incompatible))
     {
         return invalid_tool(OptionalToolId::PlaywrightMcp, error);
     }

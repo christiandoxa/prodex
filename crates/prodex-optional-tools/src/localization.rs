@@ -1,9 +1,12 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
+use std::borrow::Cow;
 use std::fs;
 use std::io;
 use std::path::Path;
 
 use crate::fs_ops::{read_canonical_text_file_limited, read_text_file_limited, write_text_file};
+
+const INSTRUCTION_TEXT_MAX_BYTES: usize = 1_048_576;
 
 pub(crate) fn localize_text_file(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
@@ -32,16 +35,41 @@ pub(crate) fn ensure_agents_reference(codex_home: &Path, reference_path: &Path) 
     localize_text_file(&agents_path)?;
     let reference = format!("@{}", reference_path.display());
     let contents = read_text_file_limited(&agents_path)?.unwrap_or_default();
-    let plan =
-        prodex_mojo_core::optional_tools_policy::agents_reference_update(&contents, &reference)
-            .map_err(|error| {
-                anyhow::anyhow!("compiled Mojo AGENTS reference update failed: {error:?}")
-            })?;
-    if plan.write_needed {
-        write_text_file(&agents_path, &plan.content)
-    } else {
-        Ok(())
+    if let Some(updated) = updated_agents_reference(&contents, &reference)? {
+        write_text_file(&agents_path, &updated)?;
     }
+    Ok(())
+}
+
+fn updated_agents_reference(contents: &str, reference: &str) -> Result<Option<String>> {
+    ensure!(
+        !reference.is_empty()
+            && reference.len() <= INSTRUCTION_TEXT_MAX_BYTES
+            && contents.len() <= INSTRUCTION_TEXT_MAX_BYTES,
+        "AGENTS reference or instruction text is outside the supported size"
+    );
+    let mut updated = String::with_capacity(contents.len() + reference.len() + 3);
+    let mut reference_seen = false;
+    let mut kept_line = false;
+    for line in contents.split_terminator('\n') {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if line.trim() == reference {
+            reference_seen = true;
+            continue;
+        }
+        if kept_line {
+            updated.push('\n');
+        }
+        updated.push_str(line);
+        kept_line = true;
+    }
+    updated.truncate(updated.trim_end().len());
+    if !updated.is_empty() {
+        updated.push_str("\n\n");
+    }
+    updated.push_str(reference);
+    updated.push('\n');
+    Ok((!reference_seen || updated != contents).then_some(updated))
 }
 
 pub fn effective_agents_path(codex_home: &Path) -> Result<std::path::PathBuf> {
@@ -66,16 +94,14 @@ pub fn upsert_agents_block(
     localize_text_file(&path)?;
     let contents = read_text_file_limited(&path)?.unwrap_or_default();
     let cleaned = without_marked_block(&contents, begin, end)?;
-    let updated = prodex_mojo_core::optional_tools_policy::agents_block_render(
-        prodex_mojo_core::optional_tools_policy::AgentsBlockOperation::Upsert,
-        &contents,
-        &cleaned,
-        begin,
-        end,
-        block,
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo AGENTS block insertion render failed: {error:?}"))?;
-    write_text_file(&path, &updated.content)?;
+    ensure!(
+        block.len() <= INSTRUCTION_TEXT_MAX_BYTES,
+        "instruction block exceeds the supported size"
+    );
+    let cleaned = cleaned.trim_end();
+    let separator = if cleaned.is_empty() { "" } else { "\n\n" };
+    let updated = format!("{cleaned}{separator}{begin}\n{}\n{end}\n", block.trim());
+    write_text_file(&path, &updated)?;
     Ok(path)
 }
 
@@ -88,36 +114,37 @@ pub fn remove_agents_block(codex_home: &Path, begin: &str, end: &str) -> Result<
             continue;
         };
         let cleaned = without_marked_block(&contents, begin, end)?;
-        let rendered = prodex_mojo_core::optional_tools_policy::agents_block_render(
-            prodex_mojo_core::optional_tools_policy::AgentsBlockOperation::Remove,
-            &contents,
-            &cleaned,
-            begin,
-            end,
-            "",
-        )
-        .map_err(|error| anyhow::anyhow!("Mojo AGENTS block removal render failed: {error:?}"))?;
-        if rendered.write_needed {
+        if cleaned != contents {
             localize_text_file(&path)?;
-            write_text_file(&path, &rendered.content)?;
+            write_text_file(&path, cleaned.trim_end())?;
         }
     }
     Ok(())
 }
 
-fn without_marked_block(contents: &str, begin: &str, end: &str) -> Result<String> {
-    use prodex_mojo_core::optional_tools_policy::{
-        MarkedBlockStripError, strip_marked_instruction_blocks,
-    };
-    strip_marked_instruction_blocks(contents, begin, end).map_err(|error| match error {
-        MarkedBlockStripError::MissingEnd => {
-            anyhow::anyhow!("instruction block is missing its end marker")
-        }
-        MarkedBlockStripError::MissingBegin => {
-            anyhow::anyhow!("instruction block is missing its begin marker")
-        }
-        other => anyhow::anyhow!("compiled Mojo instruction marker policy failed: {other:?}"),
-    })
+fn without_marked_block<'a>(contents: &'a str, begin: &str, end: &str) -> Result<Cow<'a, str>> {
+    ensure!(
+        !begin.is_empty()
+            && !end.is_empty()
+            && [contents, begin, end]
+                .iter()
+                .all(|text| text.len() <= INSTRUCTION_TEXT_MAX_BYTES),
+        "instruction text or markers are outside the supported size"
+    );
+    let mut cleaned = Cow::Borrowed(contents);
+    while let Some(start) = cleaned.find(begin) {
+        let after_begin = start + begin.len();
+        let end_start = cleaned[after_begin..]
+            .find(end)
+            .context("instruction block is missing its end marker")?;
+        let stop = after_begin + end_start + end.len();
+        cleaned.to_mut().replace_range(start..stop, "");
+    }
+    ensure!(
+        !cleaned.contains(end),
+        "instruction block is missing its begin marker"
+    );
+    Ok(cleaned)
 }
 
 fn read_optional_link_target_contents(path: &Path) -> Result<String> {
@@ -195,6 +222,29 @@ mod tests {
         );
         remove_agents_block(&root, begin, end).unwrap();
         assert!(!fs::read_to_string(path).unwrap().contains(begin));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn unmatched_instruction_markers_leave_existing_contents_intact() {
+        let root = temp_root("unmatched-markers");
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("AGENTS.md");
+        for (contents, diagnostic) in [
+            (
+                "keep\n[begin]\nunpaired",
+                "instruction block is missing its end marker",
+            ),
+            (
+                "keep\n[end]\nunpaired",
+                "instruction block is missing its begin marker",
+            ),
+        ] {
+            fs::write(&path, contents).unwrap();
+            let error = upsert_agents_block(&root, "[begin]", "[end]", "update").unwrap_err();
+            assert_eq!(error.to_string(), diagnostic);
+            assert_eq!(fs::read_to_string(&path).unwrap(), contents);
+        }
         fs::remove_dir_all(root).unwrap();
     }
 
