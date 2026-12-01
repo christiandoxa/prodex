@@ -46,13 +46,12 @@ pub fn classify_provider_error_body(
     mut classify: impl FnMut(Option<u16>, Option<&str>, Option<&str>) -> ProviderErrorClassification,
 ) -> ProviderErrorClassification {
     let text = std::str::from_utf8(body).ok();
-    // Mojo owns whether the bare status/text may be trusted. A generic 429
-    // cannot trigger provider rotation without a structured error code.
+    // A generic 429 cannot trigger provider rotation without a structured error code.
     let include_status =
         prodex_mojo_core::provider_error_policy::provider_error_body_include_unstructured_status(
             status,
         )
-        .expect("Mojo provider error body policy failed");
+        .expect("provider error body policy failed");
     let mut candidates = Vec::new();
     if include_status {
         candidates.push(classify(Some(status), None, text));
@@ -71,7 +70,7 @@ pub fn classify_provider_error_body(
         .collect::<Vec<_>>();
     let winner =
         prodex_mojo_core::provider_error_policy::provider_error_body_select_candidate(&classes)
-            .expect("Mojo provider error precedence failed");
+            .expect("provider error precedence failed");
     winner.map_or(
         ProviderErrorClassification {
             class: ProviderErrorClass::Other,

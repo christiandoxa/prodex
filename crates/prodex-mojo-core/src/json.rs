@@ -61,7 +61,7 @@ pub use gemini_quota::{
     gemini_retry_delay_max, gemini_retry_text_delay_ms,
 };
 mod provider_error;
-pub use self::provider_error::provider_error_message_json;
+pub use self::provider_error::{provider_error_codes_json, provider_error_message_json};
 mod session_prompt_write;
 pub use self::session_prompt_write::{
     SessionPromptWriteJsonCheck, session_prompt_write_json_check,
@@ -205,21 +205,6 @@ unsafe extern "C" {
         prefix: u64,
         prefix_capacity: i64,
         output: u64,
-    ) -> i64;
-    fn prodex_mojo_provider_error_codes_v1(
-        abi: i64,
-        operation: i64,
-        flag: i64,
-        nodes: u64,
-        count: i64,
-        raw: u64,
-        raw_length: i64,
-        scratch: u64,
-        scratch_count: i64,
-        measuring: i64,
-        output: u64,
-        capacity: i64,
-        metadata: u64,
     ) -> i64;
     fn prodex_mojo_gemini_grounding_v1(
         abi_version: i64,
@@ -510,14 +495,6 @@ fn transform_json_with_views(
     }
     std::str::from_utf8(&output).map_err(|_| MojoError::InvalidOutput)?;
     Ok(Some(output))
-}
-
-/// Extracts normalized structured provider-error codes from one parsed body.
-/// JSON parsing and SSE framing stay with the caller; Mojo owns recursive
-/// field traversal, token trimming, and ASCII case normalization.
-pub fn provider_error_codes_json(nodes: &[JsonNode<'_>], raw: &str) -> Result<Vec<u8>, MojoError> {
-    transform_json(nodes, raw, 0, false, prodex_mojo_provider_error_codes_v1)?
-        .ok_or(MojoError::InvalidOutput)
 }
 
 #[cfg(test)]

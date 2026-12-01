@@ -25,7 +25,7 @@ mod tests {
     use super::provider_error_codes;
 
     #[test]
-    fn provider_error_codes_mojo_preserves_structured_fields_without_message_leakage() {
+    fn provider_error_codes_preserves_structured_fields_without_message_leakage() {
         let cases: &[(&[u8], &[&str])] = &[
             (
                 br#"{"code":" UNAVAILABLE ","message":"do not classify me"}"#,
@@ -44,7 +44,7 @@ mod tests {
     }
 
     #[test]
-    fn provider_error_codes_mojo_preserves_sse_framing_and_skips_malformed_events() {
+    fn provider_error_codes_preserves_sse_framing_and_skips_malformed_events() {
         let body = b"event: error\r\ndata: {\"code\":\"BUSY\"}\r\n\r\ndata: {bad json}\n\ndata: {\"status\":429}\n\n";
         assert_eq!(provider_error_codes(body), ["busy", "429"]);
     }
@@ -64,7 +64,7 @@ mod tests {
     }
 
     #[test]
-    fn provider_error_codes_mojo_preserves_nested_order_and_normalizes_tokens() {
+    fn provider_error_codes_preserves_nested_order_and_normalizes_tokens() {
         let body = br#"{"error":[{"code":"  RESOURCE_EXHAUSTED ","status":429},{"reason":"Slow_Down"}],"message":"not a code"}"#;
         assert_eq!(
             provider_error_codes(body),
@@ -73,13 +73,13 @@ mod tests {
     }
 
     #[test]
-    fn provider_error_codes_mojo_reads_sse_data_and_ignores_bare_error_text() {
+    fn provider_error_codes_reads_sse_data_and_ignores_bare_error_text() {
         let body = b"event: error\ndata: {\"error\":{\"code\":\"INVALID_API_KEY\",\"message\":\"bad\"}}\n\n";
         assert_eq!(provider_error_codes(body), ["invalid_api_key"]);
     }
 
     #[test]
-    fn provider_error_codes_mojo_keeps_case_sensitive_keys_unicode_and_duplicates() {
+    fn provider_error_codes_keeps_case_sensitive_keys_unicode_and_duplicates() {
         let body = serde_json::to_vec(&serde_json::json!({
             "CODE": "ignored",
             "error": "insufficient_quota",

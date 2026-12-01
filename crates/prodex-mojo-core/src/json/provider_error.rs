@@ -1,36 +1,78 @@
+use std::fmt::{self, Write};
+
 use super::{
     JsonKind, JsonNode,
     tree::{JsonOutput, JsonTree},
 };
 use crate::MojoError;
 
-pub(super) fn provider_error_message<'a>(tree: &JsonTree<'a>, root: usize) -> Option<&'a str> {
-    let mut index = root;
-    loop {
-        let current = &tree.nodes[index];
-        if matches!(current.kind, JsonKind::Object)
-            && let Some(message) = ["message", "detail", "error"].into_iter().find_map(|key| {
-                tree.children(index)
-                    .map(|child| &tree.nodes[child])
-                    .filter(|child| matches!(child.kind, JsonKind::String) && child.key == key)
-                    .map(|child| child.text.trim())
-                    .find(|message| !message.is_empty())
-            })
-        {
-            return Some(message);
+fn depth_first(tree: &JsonTree<'_>, root: usize) -> impl Iterator<Item = usize> {
+    std::iter::successors(Some(root), move |&index| {
+        if let Some(child) = tree.nodes[index].first_child {
+            return Some(child);
         }
-        if let Some(child) = current.first_child {
-            index = child;
-            continue;
-        }
-        while index != root && tree.nodes[index].next_sibling.is_none() {
+        let mut index = index;
+        while index != root {
+            if let Some(sibling) = tree.nodes[index].next_sibling {
+                return Some(sibling);
+            }
             index = tree.nodes[index].parent?;
         }
-        if index == root {
+        None
+    })
+}
+
+pub(super) fn provider_error_message<'a>(tree: &JsonTree<'a>, root: usize) -> Option<&'a str> {
+    depth_first(tree, root).find_map(|index| {
+        if !matches!(tree.nodes[index].kind, JsonKind::Object) {
             return None;
         }
-        index = tree.nodes[index].next_sibling?;
+        ["message", "detail", "error"].into_iter().find_map(|key| {
+            tree.children(index)
+                .map(|child| &tree.nodes[child])
+                .filter(|child| matches!(child.kind, JsonKind::String) && child.key == key)
+                .map(|child| child.text.trim())
+                .find(|message| !message.is_empty())
+        })
+    })
+}
+
+/// Extracts normalized codes from structured fields in parsed provider errors.
+/// JSON parsing and SSE framing stay with the caller.
+pub fn provider_error_codes_json(nodes: &[JsonNode<'_>], raw: &str) -> Result<Vec<u8>, MojoError> {
+    if raw.is_empty() {
+        return Err(MojoError::InvalidInput);
     }
+    let tree = JsonTree::new(nodes, raw)?;
+    let mut output = JsonOutput::default();
+    let mut render = || -> fmt::Result {
+        output.write_char('[')?;
+        let mut separator = "";
+        for index in depth_first(&tree, 0) {
+            let node = &tree.nodes[index];
+            if !matches!(node.key, "code" | "status" | "reason" | "type")
+                || !node
+                    .parent
+                    .is_some_and(|parent| matches!(nodes[parent].kind, JsonKind::Object))
+            {
+                continue;
+            }
+            let value = match node.kind {
+                JsonKind::String => node.text,
+                JsonKind::Number => tree.raw_value(index),
+                _ => continue,
+            }
+            .trim();
+            if !value.is_empty() {
+                output.write_str(separator)?;
+                output.quoted(&value.to_ascii_lowercase())?;
+                separator = ",";
+            }
+        }
+        output.write_char(']')
+    };
+    render().map_err(|_| MojoError::Capacity)?;
+    Ok(output.into_bytes())
 }
 
 /// Extracts the first nonblank provider error message with object-local field precedence.
