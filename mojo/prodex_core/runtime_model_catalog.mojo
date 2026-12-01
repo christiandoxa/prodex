@@ -4,9 +4,8 @@ from parsed_json import (
     pj_child, pj_next, pj_field, pj_kind, pj_text, pj_valid, pj_is, pj_literal, pj_trim,
 )
 from rich_types import ProdexRichStringView
-from rich_text import rich_view_matches_literal, rich_view_valid
+from rich_text import rich_view_matches_literal, rich_view_ptr, rich_view_valid
 from json_sink import JsonSink, js_byte, js_literal, js_string, js_raw, js_raw_view, js_u64
-from kiro_model_catalog import kiro_catalog_positive_u64
 
 
 
@@ -59,9 +58,32 @@ def runtime_put_reasoning(sink: Pointer[mut=True, JsonSink, _], effort: ProdexRi
     js_byte(sink, 125)
 
 
+def runtime_catalog_positive_u64(tree: ParsedJson, index: Int64) -> UInt64:
+    if pj_kind(tree, index) != JSON_NUMBER:
+        return 0
+    var node = tree.nodes[unsafe_offset=index].copy()
+    var text = ProdexRichStringView(
+        tree.raw.ptr + UInt(node.raw_start), UInt(node.raw_length)
+    )
+    if text.len == 0:
+        return 0
+    var ptr = rich_view_ptr(text)
+    var value: UInt64 = 0
+    var maximum: UInt64 = 0xFFFFFFFFFFFFFFFF
+    for offset in range(Int64(text.len)):
+        var byte = ptr[unsafe_offset=offset]
+        if byte < 48 or byte > 57:
+            return 0
+        var digit = UInt64(byte - 48)
+        if value > (maximum - digit) / 10:
+            return 0
+        value = value * 10 + digit
+    return value
+
+
 def runtime_catalog_unsigned(tree: ParsedJson, index: Int64) -> Bool:
     return pj_kind(tree, index) == JSON_NUMBER and (
-        kiro_catalog_positive_u64(tree, index) > 0
+        runtime_catalog_positive_u64(tree, index) > 0
         or rich_view_matches_literal["0"](js_raw_view(tree, index), False)
     )
 
@@ -101,13 +123,13 @@ def runtime_dynamic_catalog_emit(sink: Pointer[mut=True, JsonSink, _], tree: Par
                 var capabilities = pj_field(tree, child, StringSlice("capabilities"))
                 var limits = pj_field(tree, capabilities, StringSlice("limits"))
                 prompt = pj_field(tree, limits, StringSlice("max_prompt_tokens"))
-            var context = kiro_catalog_positive_u64(tree, prompt)
+            var context = runtime_catalog_positive_u64(tree, prompt)
             if context <= 1:
                 # Unsigned 0/1 token limits block the context alias before final validation.
                 var tokens = pj_field(tree, child, StringSlice("context_window_tokens"))
                 if not runtime_catalog_unsigned(tree, tokens):
                     tokens = pj_field(tree, child, StringSlice("context_window"))
-                context = kiro_catalog_positive_u64(tree, tokens)
+                context = runtime_catalog_positive_u64(tree, tokens)
             if not first:
                 js_byte(sink, 44)
             first = False

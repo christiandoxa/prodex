@@ -110,7 +110,7 @@ fn normalize_document(
     Ok(models)
 }
 
-/// Normalize one parsed Kiro catalog or model array through the Kiro Mojo plan.
+/// Normalize one parsed Kiro catalog or model array.
 pub fn normalize_kiro_model_catalog(value: &Value) -> Result<Vec<Value>, KiroModelCatalogError> {
     let mut document = Document::default();
     if document.push(value, None, "") != 0 {
@@ -122,7 +122,7 @@ pub fn normalize_kiro_model_catalog(value: &Value) -> Result<Vec<Value>, KiroMod
     normalize_document(&document.nodes, raw)
 }
 
-/// Normalize an already extracted model list through the Kiro Mojo plan.
+/// Normalize an already extracted Kiro model list.
 pub fn normalize_kiro_model_catalog_models(
     models: &[Value],
 ) -> Result<Vec<Value>, KiroModelCatalogError> {
@@ -138,7 +138,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn kiro_model_catalog_uses_mojo_precedence_and_preserves_model_metadata() {
+    fn kiro_model_catalog_uses_alias_precedence_and_preserves_model_metadata() {
         let models = normalize_kiro_model_catalog(&json!({
             "models": [
                 {

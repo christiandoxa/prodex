@@ -69,8 +69,7 @@ fn catalog_tree() -> Vec<JsonNode<'static>> {
 
 #[test]
 fn kiro_catalog_plan_uses_alias_precedence_unicode_trim_and_stable_source_order() {
-    let plan = kiro_model_catalog_plan(&catalog_tree(), "{}", 1_024)
-        .expect("required Mojo catalog planner succeeds");
+    let plan = kiro_model_catalog_plan(&catalog_tree(), "{}", 1_024).unwrap();
 
     assert_eq!(
         plan,
@@ -133,5 +132,9 @@ fn kiro_catalog_plan_rejects_malformed_tree_and_zero_bound() {
     assert_eq!(
         kiro_model_catalog_plan(&catalog_tree(), "{}", 0),
         Err(prodex_mojo_core::MojoError::InvalidInput)
+    );
+    assert_eq!(
+        kiro_model_catalog_plan(&catalog_tree(), "{}", usize::MAX),
+        Err(prodex_mojo_core::MojoError::Capacity)
     );
 }
