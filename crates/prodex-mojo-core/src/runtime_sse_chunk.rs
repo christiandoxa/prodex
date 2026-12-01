@@ -21,21 +21,6 @@ unsafe extern "C" {
         indices_capacity: i64,
         written_address: u64,
     ) -> i64;
-    fn prodex_runtime_sse_event_state_v1(
-        abi_version: i64,
-        operation: i64,
-        line_count: i64,
-        first_address: u64,
-        first_length: i64,
-        utf8_valid: i64,
-        result_address: u64,
-    ) -> i64;
-    fn prodex_runtime_sse_failure_flags_v1(
-        abi_version: i64,
-        error_class: i64,
-        error_action: i64,
-        output: u64,
-    ) -> i64;
     fn prodex_runtime_sse_payload_join_v1(
         abi_version: i64,
         views: u64,
@@ -54,7 +39,10 @@ unsafe extern "C" {
     ) -> i64;
 }
 
-/// The Mojo-owned event-buffer decision requested by the host.
+/// Sentinel stored in the first data line of a malformed SSE event.
+pub const SSE_INVALID_DATA_MARKER: &str = "\0prodex-invalid-sse-data";
+
+/// The requested event-buffer decision.
 #[repr(i64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SseEventStateOperation {
@@ -80,44 +68,23 @@ pub fn sse_event_state_action(
     incoming_utf8_valid: bool,
 ) -> Result<SseEventStateAction, MojoError> {
     let first = data_lines.first().map(String::as_str);
-    let (address, length) = first.map_or(Ok((0, 0)), |first| {
-        Ok((
-            first.as_ptr() as usize as u64,
-            i64::try_from(first.len()).map_err(|_| MojoError::InvalidInput)?,
-        ))
-    })?;
-    let mut code = -1_i64;
-    match unsafe {
-        prodex_runtime_sse_event_state_v1(
-            1,
-            operation as i64,
-            i64::try_from(data_lines.len()).map_err(|_| MojoError::InvalidInput)?,
-            address,
-            length,
-            i64::from(incoming_utf8_valid),
-            (&mut code as *mut i64) as usize as u64,
-        )
-    } {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    match (operation, code) {
-        (SseEventStateOperation::Emit | SseEventStateOperation::ParsePayload, 0) => {
-            Ok(SseEventStateAction::Empty)
+    let poisoned = first == Some(SSE_INVALID_DATA_MARKER);
+    Ok(match operation {
+        SseEventStateOperation::IncomingData if !incoming_utf8_valid => {
+            SseEventStateAction::MarkInvalid
         }
-        (SseEventStateOperation::Emit | SseEventStateOperation::ParsePayload, 1) => {
-            Ok(SseEventStateAction::Discard)
+        SseEventStateOperation::IncomingData if poisoned => SseEventStateAction::IgnoreIncoming,
+        SseEventStateOperation::IncomingData => SseEventStateAction::AppendIncoming,
+        SseEventStateOperation::Emit | SseEventStateOperation::ParsePayload if first.is_none() => {
+            SseEventStateAction::Empty
         }
-        (SseEventStateOperation::Emit | SseEventStateOperation::ParsePayload, 2) => {
-            Ok(SseEventStateAction::Emit)
+        SseEventStateOperation::Emit | SseEventStateOperation::ParsePayload if poisoned => {
+            SseEventStateAction::Discard
         }
-        (SseEventStateOperation::IncomingData, 3) => Ok(SseEventStateAction::MarkInvalid),
-        (SseEventStateOperation::IncomingData, 4) => Ok(SseEventStateAction::IgnoreIncoming),
-        (SseEventStateOperation::IncomingData, 5) => Ok(SseEventStateAction::AppendIncoming),
-        _ => Err(MojoError::InvalidOutput),
-    }
+        SseEventStateOperation::Emit | SseEventStateOperation::ParsePayload => {
+            SseEventStateAction::Emit
+        }
+    })
 }
 
 /// Return sorted unique source indices using compiled bytewise UTF-8
@@ -309,8 +276,7 @@ pub fn sse_json_frame_decision(
     })
 }
 
-/// Flags derived only from compiled Mojo SSE pre-commit error policy.
-/// Caller maps its stable HTTP error classes/actions to ABI tags.
+/// SSE retry flags for the caller's classified pre-commit error action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SseFailureFlags {
     pub quota_blocked: bool,
@@ -319,29 +285,13 @@ pub struct SseFailureFlags {
 }
 
 pub fn failure_flags(class_tag: i64, action_tag: i64) -> Result<SseFailureFlags, MojoError> {
-    let mut output = u64::MAX;
-    let status = unsafe {
-        prodex_runtime_sse_failure_flags_v1(
-            1,
-            class_tag,
-            action_tag,
-            &mut output as *mut u64 as u64,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    if output & !7 != 0 || output.count_ones() > 1 {
-        return Err(MojoError::InvalidOutput);
+    if !(0..=5).contains(&class_tag) || !(0..=2).contains(&action_tag) {
+        return Err(MojoError::InvalidInput);
     }
     Ok(SseFailureFlags {
-        quota_blocked: output & 1 != 0,
-        rate_limited: output & 2 != 0,
-        overloaded: output & 4 != 0,
+        quota_blocked: (class_tag, action_tag) == (1, 1),
+        rate_limited: (class_tag, action_tag) == (2, 2),
+        overloaded: matches!((class_tag, action_tag), (3, 1) | (4 | 5, 2)),
     })
 }
 
@@ -371,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_sse_failure_flags_cover_all_error_class_action_combinations() {
+    fn sse_failure_flags_cover_all_error_class_action_combinations() {
         for class_tag in 0..=5 {
             for action_tag in 0..=2 {
                 let plan = failure_flags(class_tag, action_tag).unwrap();
@@ -397,23 +347,6 @@ mod tests {
             assert_eq!(failure_flags(class_tag, 1), Err(MojoError::InvalidInput));
         }
         assert_eq!(failure_flags(1, 3), Err(MojoError::InvalidInput));
-    }
-
-    #[test]
-    fn compiled_sse_failure_flags_reject_invalid_abi_without_writes() {
-        let mut output = 99_u64;
-        unsafe {
-            assert_eq!(
-                prodex_runtime_sse_failure_flags_v1(2, 1, 1, &mut output as *mut u64 as u64,),
-                4
-            );
-            assert_eq!(prodex_runtime_sse_failure_flags_v1(1, 1, 1, 0), 1);
-            assert_eq!(
-                prodex_runtime_sse_failure_flags_v1(1, 5, -1, &mut output as *mut u64 as u64,),
-                1
-            );
-        }
-        assert_eq!(output, 99);
     }
 
     #[test]
@@ -569,7 +502,7 @@ mod sse_event_state_tests {
     use super::*;
 
     #[test]
-    fn compiled_sse_event_state_selects_only_valid_buffer_transitions() {
+    fn sse_event_state_selects_only_valid_buffer_transitions() {
         let empty = Vec::<String>::new();
         let present = vec!["first line".to_string(), "second line".to_string()];
         let poisoned = vec!["\0prodex-invalid-sse-data".to_string()];
@@ -609,43 +542,6 @@ mod sse_event_state_tests {
             sse_event_state_action(&present, SseEventStateOperation::IncomingData, false),
             Ok(SseEventStateAction::MarkInvalid),
         );
-    }
-
-    #[test]
-    fn compiled_sse_event_state_abi_rejects_invalid_shapes_without_output_write() {
-        let marker = b"\0prodex-invalid-sse-data";
-        let mut result = 91_i64;
-        let address = marker.as_ptr() as usize as u64;
-        let output = (&mut result as *mut i64) as usize as u64;
-        for (abi, operation, count, first, length, utf8, dest, expected) in [
-            (2, 0, 1, address, marker.len() as i64, 1, output, 4),
-            (1, -1, 1, address, marker.len() as i64, 1, output, 1),
-            (1, 3, 1, address, marker.len() as i64, 1, output, 1),
-            (1, 0, -1, address, marker.len() as i64, 1, output, 1),
-            (1, 0, 1, 0, marker.len() as i64, 1, output, 1),
-            (1, 0, 0, address, marker.len() as i64, 1, output, 1),
-            (1, 0, 1, address, -1, 1, output, 1),
-            (1, 0, 1, address, marker.len() as i64, -1, output, 1),
-            (1, 0, 1, address, marker.len() as i64, 2, output, 1),
-            (1, 0, 1, address, marker.len() as i64, 1, 0, 1),
-        ] {
-            assert_eq!(
-                unsafe {
-                    prodex_runtime_sse_event_state_v1(
-                        abi, operation, count, first, length, utf8, dest,
-                    )
-                },
-                expected,
-            );
-            assert_eq!(result, 91);
-        }
-        assert_eq!(
-            unsafe {
-                prodex_runtime_sse_event_state_v1(1, 0, 1, address, marker.len() as i64, 1, output)
-            },
-            0,
-        );
-        assert_eq!(result, 1, "poisoned event must be discarded");
     }
 }
 

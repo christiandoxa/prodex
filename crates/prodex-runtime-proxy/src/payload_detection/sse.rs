@@ -9,11 +9,9 @@ use crate::{
     runtime_stream_error_policy_from_value,
 };
 use prodex_mojo_core::runtime_sse_chunk::{
-    SseEventStateAction, SseEventStateOperation, sse_event_state_action,
+    SSE_INVALID_DATA_MARKER, SseEventStateAction, SseEventStateOperation, sse_event_state_action,
 };
 use std::time::Duration;
-
-const RUNTIME_SSE_INVALID_DATA_MARKER: &str = "\u{0}prodex-invalid-sse-data";
 
 /// Skips one UTF-8 BOM at offset zero. Forward the original bytes to the client.
 pub fn runtime_sse_without_initial_bom(stream: &[u8]) -> &[u8] {
@@ -55,29 +53,9 @@ pub enum RuntimeSseInspectionProgress {
 const RUNTIME_SSE_LINE_BLANK: i64 = 0;
 const RUNTIME_SSE_LINE_IGNORE: i64 = 1;
 const RUNTIME_SSE_LINE_DATA: i64 = 2;
-const RUNTIME_SSE_INSPECTION_CONTINUE: i64 = 0;
-const RUNTIME_SSE_INSPECTION_QUOTA_BLOCKED: i64 = 1;
-const RUNTIME_SSE_INSPECTION_RATE_LIMITED: i64 = 2;
-const RUNTIME_SSE_INSPECTION_OVERLOADED: i64 = 3;
-const RUNTIME_SSE_INSPECTION_PREVIOUS_RESPONSE_NOT_FOUND: i64 = 4;
 
 unsafe extern "C" {
     fn prodex_runtime_sse_line_plan_v1(address: u64, length: i64, output_address: u64) -> i64;
-    fn prodex_runtime_sse_event_byte_plan_v1(
-        current_bytes: u64,
-        data_bytes: u64,
-        max_bytes: u64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_runtime_sse_inspection_step_v1(
-        committed: i64,
-        quota_blocked: i64,
-        rate_limited: i64,
-        overloaded: i64,
-        previous_response_not_found: i64,
-        precommit_hold: i64,
-        output_address: u64,
-    ) -> i64;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,26 +112,12 @@ pub fn runtime_sse_event_byte_plan(
     data_bytes: usize,
     max_bytes: usize,
 ) -> RuntimeSseEventBytePlan {
-    let mut output = [0_u64; 2];
-    let status = unsafe {
-        prodex_runtime_sse_event_byte_plan_v1(
-            u64::try_from(current_bytes).expect("SSE event bytes fit u64"),
-            u64::try_from(data_bytes).expect("SSE data bytes fit u64"),
-            u64::try_from(max_bytes).expect("SSE event limit fits u64"),
-            output.as_mut_ptr() as usize as u64,
-        )
-    };
-    assert_eq!(
-        status, 0,
-        "Mojo SSE event byte planner returned invalid status"
-    );
+    let next_bytes = (current_bytes as u64)
+        .saturating_add(data_bytes as u64)
+        .saturating_add(1);
     RuntimeSseEventBytePlan {
-        next_bytes: usize::try_from(output[0]).unwrap_or(usize::MAX),
-        exceeds_limit: match output[1] {
-            0 => false,
-            1 => true,
-            _ => panic!("Mojo SSE event byte planner returned invalid flag"),
-        },
+        next_bytes: usize::try_from(next_bytes).unwrap_or(usize::MAX),
+        exceeds_limit: next_bytes > max_bytes as u64,
     }
 }
 
@@ -161,30 +125,25 @@ fn runtime_sse_inspection_step(
     committed: bool,
     event: &RuntimeParsedSseEvent,
     precommit_hold: bool,
-) -> (i64, bool) {
-    let mut output = [0_i64; 2];
-    let status = unsafe {
-        prodex_runtime_sse_inspection_step_v1(
-            i64::from(committed),
-            i64::from(event.quota_blocked),
-            i64::from(event.rate_limited),
-            i64::from(event.overloaded),
-            i64::from(event.previous_response_not_found),
-            i64::from(precommit_hold),
-            output.as_mut_ptr() as usize as u64,
-        )
+) -> (Option<RuntimeSseInspectionProgress>, bool) {
+    if committed {
+        return (None, true);
+    }
+    let terminal = if event.quota_blocked {
+        Some(RuntimeSseInspectionProgress::QuotaBlocked)
+    } else if event.rate_limited {
+        Some(RuntimeSseInspectionProgress::RateLimited {
+            retry_after: event.retry_after,
+        })
+    } else if event.overloaded {
+        Some(RuntimeSseInspectionProgress::Overloaded)
+    } else if event.previous_response_not_found {
+        Some(RuntimeSseInspectionProgress::PreviousResponseNotFound)
+    } else {
+        None
     };
-    assert_eq!(
-        status, 0,
-        "Mojo SSE inspection planner returned invalid status"
-    );
-    assert!(
-        (RUNTIME_SSE_INSPECTION_CONTINUE..=RUNTIME_SSE_INSPECTION_PREVIOUS_RESPONSE_NOT_FOUND)
-            .contains(&output[0])
-            && matches!(output[1], 0 | 1),
-        "Mojo SSE inspection planner returned invalid output"
-    );
-    (output[0], output[1] == 1)
+    let committed = terminal.is_none() && !precommit_hold;
+    (terminal, committed)
 }
 
 fn runtime_sse_emit_event<F>(data_lines: &mut Vec<String>, on_event: &mut F)
@@ -192,7 +151,7 @@ where
     F: FnMut(RuntimeParsedSseEvent),
 {
     match sse_event_state_action(data_lines, SseEventStateOperation::Emit, true)
-        .expect("compiled Mojo SSE buffered-event state returned invalid output")
+        .expect("SSE buffered-event state returned invalid output")
     {
         SseEventStateAction::Empty => {}
         SseEventStateAction::Discard => data_lines.clear(),
@@ -227,7 +186,7 @@ fn runtime_sse_finish_line<F>(
             SseEventStateOperation::IncomingData,
             text.is_ok(),
         )
-        .expect("compiled Mojo SSE incoming data state returned invalid output")
+        .expect("SSE incoming data state returned invalid output")
         {
             SseEventStateAction::AppendIncoming => {
                 data_lines.push(
@@ -238,7 +197,7 @@ fn runtime_sse_finish_line<F>(
             SseEventStateAction::IgnoreIncoming => {}
             SseEventStateAction::MarkInvalid => {
                 data_lines.clear();
-                data_lines.push(RUNTIME_SSE_INVALID_DATA_MARKER.to_string());
+                data_lines.push(SSE_INVALID_DATA_MARKER.to_string());
             }
             _ => unreachable!("validated Mojo SSE incoming-data state"),
         }
@@ -380,24 +339,8 @@ impl RuntimeSseInspectionState {
             .event_type
             .as_deref()
             .is_some_and(crate::runtime_proxy_precommit_hold_event_kind);
-        let (action, committed) =
+        let (terminal, committed) =
             runtime_sse_inspection_step(self.saw_commit_ready_event, &event, precommit_hold);
-        let terminal = match action {
-            RUNTIME_SSE_INSPECTION_CONTINUE => None,
-            RUNTIME_SSE_INSPECTION_QUOTA_BLOCKED => {
-                Some(RuntimeSseInspectionProgress::QuotaBlocked)
-            }
-            RUNTIME_SSE_INSPECTION_RATE_LIMITED => {
-                Some(RuntimeSseInspectionProgress::RateLimited {
-                    retry_after: event.retry_after,
-                })
-            }
-            RUNTIME_SSE_INSPECTION_OVERLOADED => Some(RuntimeSseInspectionProgress::Overloaded),
-            RUNTIME_SSE_INSPECTION_PREVIOUS_RESPONSE_NOT_FOUND => {
-                Some(RuntimeSseInspectionProgress::PreviousResponseNotFound)
-            }
-            _ => unreachable!("validated Mojo SSE inspection action"),
-        };
         if terminal.is_some() {
             return terminal;
         }
@@ -451,7 +394,7 @@ fn record_runtime_sse_inspection_event(
 
 pub fn parse_runtime_sse_payload(data_lines: &[String]) -> Option<serde_json::Value> {
     if sse_event_state_action(data_lines, SseEventStateOperation::ParsePayload, true)
-        .expect("compiled Mojo SSE payload gate returned invalid output")
+        .expect("SSE payload gate returned invalid output")
         != SseEventStateAction::Emit
     {
         return None;
@@ -568,36 +511,42 @@ mod planner_tests {
         };
         assert_eq!(
             runtime_sse_inspection_step(false, &event, true),
-            (RUNTIME_SSE_INSPECTION_QUOTA_BLOCKED, false)
+            (Some(RuntimeSseInspectionProgress::QuotaBlocked), false)
         );
         event.quota_blocked = false;
         assert_eq!(
             runtime_sse_inspection_step(false, &event, true),
-            (RUNTIME_SSE_INSPECTION_RATE_LIMITED, false)
+            (
+                Some(RuntimeSseInspectionProgress::RateLimited { retry_after: None }),
+                false
+            )
         );
         event.rate_limited = false;
         assert_eq!(
             runtime_sse_inspection_step(false, &event, true),
-            (RUNTIME_SSE_INSPECTION_OVERLOADED, false)
+            (Some(RuntimeSseInspectionProgress::Overloaded), false)
         );
         event.overloaded = false;
         assert_eq!(
             runtime_sse_inspection_step(false, &event, true),
-            (RUNTIME_SSE_INSPECTION_PREVIOUS_RESPONSE_NOT_FOUND, false)
+            (
+                Some(RuntimeSseInspectionProgress::PreviousResponseNotFound),
+                false
+            )
         );
         event.previous_response_not_found = false;
         assert_eq!(
             runtime_sse_inspection_step(false, &event, true),
-            (RUNTIME_SSE_INSPECTION_CONTINUE, false)
+            (None, false)
         );
         assert_eq!(
             runtime_sse_inspection_step(false, &event, false),
-            (RUNTIME_SSE_INSPECTION_CONTINUE, true)
+            (None, true)
         );
         event.quota_blocked = true;
         assert_eq!(
             runtime_sse_inspection_step(true, &event, true),
-            (RUNTIME_SSE_INSPECTION_CONTINUE, true)
+            (None, true)
         );
     }
 }
