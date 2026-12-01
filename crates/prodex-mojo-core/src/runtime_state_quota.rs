@@ -70,17 +70,17 @@ pub struct CachedQuotaSummaryPlan {
     pub source: CachedQuotaSourceKind,
 }
 
-/// Inputs for Mojo's stable runtime-quota log-field formatter.
+/// Inputs for the stable runtime-quota log-field formatter.
 pub struct QuotaSummaryLogFields<'a> {
-    /// Mojo-owned quota pressure-band label.
+    /// quota pressure-band label.
     pub pressure_band: &'a str,
-    /// Mojo-owned five-hour window status label.
+    /// five-hour window status label.
     pub five_hour_status: &'a str,
     /// Five-hour remaining percentage.
     pub five_hour_remaining: i64,
     /// Five-hour reset timestamp.
     pub five_hour_reset_at: i64,
-    /// Mojo-owned weekly window status label.
+    /// weekly window status label.
     pub weekly_status: &'a str,
     /// Weekly remaining percentage.
     pub weekly_remaining: i64,
@@ -89,22 +89,6 @@ pub struct QuotaSummaryLogFields<'a> {
 }
 
 unsafe extern "C" {
-    fn prodex_runtime_state_quota_snapshot_compare_v1(
-        abi_version: i64,
-        operation: i64,
-        facts_address: u64,
-        fact_count: i64,
-        result_address: u64,
-    ) -> i64;
-    fn prodex_runtime_state_startup_probe_batch_v1(
-        abi_version: i64,
-        rows_address: u64,
-        candidate_count: i64,
-        warm_remaining: i64,
-        output_address: u64,
-        output_capacity: i64,
-        remaining_address: u64,
-    ) -> i64;
     fn prodex_runtime_state_quota_policy_v1(
         abi_version: i64,
         mode: i64,
@@ -120,22 +104,6 @@ unsafe extern "C" {
         input9: i64,
         input10: i64,
         output_address: u64,
-    ) -> i64;
-    fn prodex_runtime_state_quota_summary_log_fields_v1(
-        abi_version: i64,
-        band_address: u64,
-        band_length: i64,
-        five_hour_status_address: u64,
-        five_hour_status_length: i64,
-        five_hour_remaining: i64,
-        five_hour_reset_at: i64,
-        weekly_status_address: u64,
-        weekly_status_length: i64,
-        weekly_remaining: i64,
-        weekly_reset_at: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
     ) -> i64;
 }
 
@@ -201,47 +169,29 @@ pub struct RuntimeQuotaSnapshotComparePlan {
     pub should_persist: bool,
 }
 
-/// Compare normalized numerical quota fields and decide persistence solely
-/// in Mojo; host generic status/plan string Eq cannot cross a scalar ABI.
+/// Compare normalized quota fields and determine whether the snapshot should be persisted.
 pub fn snapshot_compare_plan(
     facts: RuntimeQuotaSnapshotCompareFacts,
     decide_persistence: bool,
 ) -> Result<RuntimeQuotaSnapshotComparePlan, MojoError> {
-    let fields = [
-        facts.previous_five_hour_remaining,
-        facts.previous_five_hour_reset_at,
-        facts.previous_weekly_remaining,
-        facts.previous_weekly_reset_at,
-        facts.next_five_hour_remaining,
-        facts.next_five_hour_reset_at,
-        facts.next_weekly_remaining,
-        facts.next_weekly_reset_at,
-        i64::from(facts.previous_present),
-        i64::from(facts.five_hour_status_equal),
-        i64::from(facts.weekly_status_equal),
-        i64::from(facts.plan_type_equal),
-        facts.previous_checked_at,
-        facts.now,
-        facts.touch_interval_seconds,
-    ];
-    let mut output = [-1_i64; 2];
-    match unsafe {
-        prodex_runtime_state_quota_snapshot_compare_v1(
-            ABI_VERSION,
-            i64::from(decide_persistence),
-            fields.as_ptr() as usize as u64,
-            15,
-            output.as_mut_ptr() as usize as u64,
-        )
-    } {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
+    let materially_matches = facts.previous_present
+        && facts.previous_five_hour_remaining == facts.next_five_hour_remaining
+        && facts.previous_five_hour_reset_at == facts.next_five_hour_reset_at
+        && facts.previous_weekly_remaining == facts.next_weekly_remaining
+        && facts.previous_weekly_reset_at == facts.next_weekly_reset_at
+        && facts.five_hour_status_equal
+        && facts.weekly_status_equal
+        && facts.plan_type_equal;
+    let should_persist = !materially_matches
+        || (decide_persistence
+            && timestamp_touch_should_persist(
+                facts.previous_checked_at,
+                facts.now,
+                facts.touch_interval_seconds,
+            )?);
     Ok(RuntimeQuotaSnapshotComparePlan {
-        materially_matches: bool_output(output[0])?,
-        should_persist: bool_output(output[1])?,
+        materially_matches,
+        should_persist,
     })
 }
 
@@ -344,55 +294,22 @@ pub fn startup_probe_refresh_batch(
     candidates: &[StartupProbeRefreshObservation],
     warm_remaining: usize,
 ) -> Result<StartupProbeRefreshBatchPlan, MojoError> {
-    if candidates.len() > 65_536 {
+    if candidates.len() > 65_536 || i64::try_from(warm_remaining).is_err() {
         return Err(MojoError::InvalidInput);
     }
-    let remaining = i64::try_from(warm_remaining).map_err(|_| MojoError::InvalidInput)?;
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(candidates.len().checked_mul(2).ok_or(MojoError::Capacity)?)
+    let mut selected = Vec::new();
+    selected
+        .try_reserve_exact(candidates.len())
         .map_err(|_| MojoError::Capacity)?;
-    for candidate in candidates {
-        rows.extend([
-            i64::from(candidate.probe_fresh),
-            i64::from(candidate.snapshot_usable),
-        ]);
-    }
-    let mut selected = vec![-1_i64; candidates.len()];
-    let mut next_remaining = -1_i64;
-    match unsafe {
-        prodex_runtime_state_startup_probe_batch_v1(
-            ABI_VERSION,
-            rows.as_ptr() as usize as u64,
-            i64::try_from(candidates.len()).map_err(|_| MojoError::InvalidInput)?,
-            remaining,
-            selected.as_mut_ptr() as usize as u64,
-            i64::try_from(selected.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut next_remaining as *mut i64) as usize as u64,
-        )
-    } {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let next_remaining = usize::try_from(next_remaining).map_err(|_| MojoError::InvalidOutput)?;
-    if next_remaining > warm_remaining {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut flags = Vec::with_capacity(selected.len());
-    for flag in selected {
-        match flag {
-            0 => flags.push(false),
-            1 => flags.push(true),
-            _ => return Err(MojoError::InvalidOutput),
-        }
-    }
-    if flags.iter().filter(|selected| **selected).count() != warm_remaining - next_remaining {
-        return Err(MojoError::InvalidOutput);
-    }
+    let mut remaining = warm_remaining;
+    selected.extend(candidates.iter().map(|candidate| {
+        let take = remaining > 0 && !candidate.probe_fresh && !candidate.snapshot_usable;
+        remaining -= usize::from(take);
+        take
+    }));
     Ok(StartupProbeRefreshBatchPlan {
-        selected: flags,
-        remaining: next_remaining,
+        selected,
+        remaining,
     })
 }
 
@@ -580,47 +497,31 @@ pub fn unknown_window_override(
     })
 }
 
-/// Format runtime quota log fields through the versioned Mojo quota ABI.
+/// Format runtime quota log fields in stable order with decimal integers.
 pub fn format_quota_summary_log_fields(
     fields: QuotaSummaryLogFields<'_>,
 ) -> Result<String, MojoError> {
-    const OUTPUT_CAPACITY: usize = 512;
-    let mut output = [0_u8; OUTPUT_CAPACITY];
-    let mut written = -1_i64;
-    let band_length =
-        i64::try_from(fields.pressure_band.len()).map_err(|_| MojoError::InvalidInput)?;
-    let five_hour_status_length =
-        i64::try_from(fields.five_hour_status.len()).map_err(|_| MojoError::InvalidInput)?;
-    let weekly_status_length =
-        i64::try_from(fields.weekly_status.len()).map_err(|_| MojoError::InvalidInput)?;
-    let status = unsafe {
-        prodex_runtime_state_quota_summary_log_fields_v1(
-            ABI_VERSION,
-            fields.pressure_band.as_ptr() as usize as u64,
-            band_length,
-            fields.five_hour_status.as_ptr() as usize as u64,
-            five_hour_status_length,
-            fields.five_hour_remaining,
-            fields.five_hour_reset_at,
-            fields.weekly_status.as_ptr() as usize as u64,
-            weekly_status_length,
-            fields.weekly_remaining,
-            fields.weekly_reset_at,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        2 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
+    const MAX_LABEL_BYTES: usize = 64;
+    let QuotaSummaryLogFields {
+        pressure_band,
+        five_hour_status,
+        five_hour_remaining,
+        five_hour_reset_at,
+        weekly_status,
+        weekly_remaining,
+        weekly_reset_at,
+    } = fields;
+    if [pressure_band, five_hour_status, weekly_status]
+        .iter()
+        .any(|label| label.is_empty() || label.len() > MAX_LABEL_BYTES)
+    {
+        return Err(MojoError::InvalidInput);
     }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    let bytes = output.get(..written).ok_or(MojoError::InvalidOutput)?;
-    String::from_utf8(bytes.to_vec()).map_err(|_| MojoError::InvalidOutput)
+    Ok(format!(
+        "quota_band={pressure_band} five_hour_status={five_hour_status} \
+         five_hour_remaining={five_hour_remaining} five_hour_reset_at={five_hour_reset_at} \
+         weekly_status={weekly_status} weekly_remaining={weekly_remaining} weekly_reset_at={weekly_reset_at}"
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]

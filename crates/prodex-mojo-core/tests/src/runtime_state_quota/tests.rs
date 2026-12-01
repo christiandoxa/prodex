@@ -100,7 +100,7 @@ fn snapshot_fact() -> RuntimeQuotaSnapshotCompareFacts {
 }
 
 #[test]
-fn compiled_quota_snapshot_compare_detects_individual_differences_and_stale_touches() {
+fn quota_snapshot_compare_detects_individual_differences_and_stale_touches() {
     let initial = snapshot_fact();
     assert_eq!(
         snapshot_compare_plan(initial, true),
@@ -147,7 +147,7 @@ fn compiled_quota_snapshot_compare_detects_individual_differences_and_stale_touc
         );
     }
     assert_eq!(
-        snapshot_compare_plan(initial, false),
+        snapshot_compare_plan(stale, false),
         Ok(RuntimeQuotaSnapshotComparePlan {
             materially_matches: true,
             should_persist: false,
@@ -165,54 +165,7 @@ fn compiled_quota_snapshot_compare_detects_individual_differences_and_stale_touc
 }
 
 #[test]
-fn compiled_quota_snapshot_compare_abi_rejects_shape_and_boolean_flags_before_writing() {
-    let mut inputs = [0_i64; 15];
-    let mut output = [73_i64; 2];
-    let source = inputs.as_ptr() as usize as u64;
-    let result = output.as_mut_ptr() as usize as u64;
-    for (version, operation, address, count, expected) in [
-        (2, 0, source, 15, 4),
-        (1, -1, source, 15, 1),
-        (1, 2, source, 15, 1),
-        (1, 0, 0, 15, 1),
-        (1, 0, source, 14, 1),
-    ] {
-        assert_eq!(
-            unsafe {
-                prodex_runtime_state_quota_snapshot_compare_v1(
-                    version, operation, address, count, result,
-                )
-            },
-            expected,
-        );
-        assert_eq!(output, [73; 2]);
-    }
-    for index in 8..12 {
-        inputs[index] = 2;
-        assert_eq!(
-            unsafe {
-                prodex_runtime_state_quota_snapshot_compare_v1(
-                    1,
-                    0,
-                    inputs.as_ptr() as usize as u64,
-                    15,
-                    result,
-                )
-            },
-            1,
-        );
-        assert_eq!(output, [73; 2]);
-        inputs[index] = 0;
-    }
-    assert_eq!(
-        unsafe { prodex_runtime_state_quota_snapshot_compare_v1(1, 0, source, 15, 0) },
-        1,
-    );
-    assert_eq!(output, [73; 2]);
-}
-
-#[test]
-fn compiled_startup_probe_batch_retains_order_and_warm_budget() {
+fn startup_probe_batch_retains_order_and_warm_budget() {
     let input = [
         StartupProbeRefreshObservation {
             probe_fresh: true,
@@ -279,63 +232,12 @@ fn compiled_startup_probe_batch_retains_order_and_warm_budget() {
         startup_probe_refresh_batch(&many, 1),
         Err(MojoError::InvalidInput)
     );
-    assert_eq!(
-        startup_probe_refresh_batch(&input, usize::MAX),
-        Err(MojoError::InvalidInput),
-    );
-}
-
-#[test]
-fn compiled_startup_probe_batch_abi_rejects_late_invalid_row_without_writes() {
-    let mut rows = [0_i64, 0, 1, 0, 0, 0];
-    let mut output = [83_i64; 3];
-    let mut remaining = 79_i64;
-    let source = rows.as_ptr() as usize as u64;
-    let destination = output.as_mut_ptr() as usize as u64;
-    let rest = (&mut remaining as *mut i64) as usize as u64;
-    for (version, fields, count, warm, capacity, remaining_ptr, expected) in [
-        (2, source, 3, 2, 3, rest, 4),
-        (1, 0, 3, 2, 3, rest, 1),
-        (1, source, -1, 2, 3, rest, 1),
-        (1, source, 65_537, 2, 3, rest, 1),
-        (1, source, 3, -1, 3, rest, 1),
-        (1, source, 3, 2, 2, rest, 1),
-        (1, source, 3, 2, 3, 0, 1),
-    ] {
+    if let Ok(oversized_budget) = usize::try_from(i64::MAX as u64 + 1) {
         assert_eq!(
-            unsafe {
-                prodex_runtime_state_startup_probe_batch_v1(
-                    version,
-                    fields,
-                    count,
-                    warm,
-                    destination,
-                    capacity,
-                    remaining_ptr,
-                )
-            },
-            expected,
+            startup_probe_refresh_batch(&input, oversized_budget),
+            Err(MojoError::InvalidInput),
         );
-        assert_eq!(output, [83; 3]);
-        assert_eq!(remaining, 79);
     }
-    rows[5] = 2;
-    assert_eq!(
-        unsafe {
-            prodex_runtime_state_startup_probe_batch_v1(
-                1,
-                rows.as_ptr() as usize as u64,
-                3,
-                2,
-                destination,
-                3,
-                rest,
-            )
-        },
-        1,
-    );
-    assert_eq!(output, [83; 3]);
-    assert_eq!(remaining, 79);
 }
 
 #[test]
