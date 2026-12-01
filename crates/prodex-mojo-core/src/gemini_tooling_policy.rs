@@ -1,31 +1,23 @@
+use std::borrow::Cow;
+
 use crate::MojoError;
 
 const ABI_VERSION: i64 = 1;
-const FLAG_MUTATING: i64 = 1;
-const FLAG_CANONICAL_EXEC: i64 = 2;
 const GEMINI_PATCH_BLOCK_STATUS_NO_MATCH: i64 = 2;
 const GEMINI_PATCH_BLOCK_STATUS_CAPACITY: i64 = 3;
 const GEMINI_EDIT_PATCH_STATUS_NO_MATCH: i64 = 2;
 const GEMINI_EDIT_PATCH_STATUS_CAPACITY: i64 = 3;
 
-const ALIASES: &[(i64, &str)] = &[
-    (1 << 0, "exec_command"),
-    (1 << 1, "run_shell_command"),
-    (1 << 2, "shell"),
-    (1 << 3, "bash"),
-    (1 << 4, "apply_patch"),
-    (1 << 5, "edit"),
-    (1 << 6, "replace"),
-    (1 << 7, "read_file"),
-    (1 << 8, "read"),
-    (1 << 9, "read_many_files"),
-    (1 << 10, "glob"),
-    (1 << 11, "grep"),
-    (1 << 12, "rip_grep"),
-    (1 << 13, "rg"),
-    (1 << 14, "search"),
-    (1 << 15, "write_file"),
-    (1 << 16, "write"),
+const EXEC_ALIASES: &[&str] = &["exec_command", "run_shell_command", "shell", "bash"];
+const PATCH_ALIASES: &[&str] = &["apply_patch", "edit", "replace"];
+const WRITE_ALIASES: &[&str] = &["write_file", "write"];
+const ALIAS_GROUPS: &[&[&str]] = &[
+    EXEC_ALIASES,
+    PATCH_ALIASES,
+    &["read_file", "read"],
+    &["read_many_files", "glob"],
+    &["grep", "rip_grep", "rg", "search"],
+    WRITE_ALIASES,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,23 +51,6 @@ unsafe extern "C" {
         written_address: u64,
     ) -> i64;
 
-    fn prodex_gemini_tool_name_policy_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-        suffix_start_address: u64,
-        alias_mask_address: u64,
-        flags_address: u64,
-    ) -> i64;
-
-    fn prodex_gemini_tooling_model_policy_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-    ) -> i64;
     fn prodex_gemini_unified_diff_to_apply_patch_v1(
         abi_version: i64,
         input_address: u64,
@@ -221,61 +196,78 @@ pub fn gemini_unsupported_tool_retry_choice(
     }
 }
 
-pub fn gemini_tool_name_policy(name: &str) -> Result<GeminiToolNamePolicy, MojoError> {
-    let mut output = vec![0_u8; name.len().max(1)];
-    let mut written = 0_i64;
-    let mut suffix_start = 0_i64;
-    let mut alias_mask = 0_i64;
-    let mut flags = 0_i64;
-    status(unsafe {
-        prodex_gemini_tool_name_policy_v1(
-            ABI_VERSION,
-            name.as_ptr() as usize as u64,
-            signed(name.len())?,
-            output.as_mut_ptr() as usize as u64,
-            signed(output.len())?,
-            (&mut written as *mut i64) as usize as u64,
-            (&mut suffix_start as *mut i64) as usize as u64,
-            (&mut alias_mask as *mut i64) as usize as u64,
-            (&mut flags as *mut i64) as usize as u64,
-        )
-    })?;
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    let suffix_start = usize::try_from(suffix_start).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() || suffix_start > written || alias_mask < 0 {
-        return Err(MojoError::InvalidOutput);
+pub(crate) struct GeminiToolName<'a> {
+    normalized: Cow<'a, str>,
+    suffix_start: usize,
+}
+
+impl<'a> GeminiToolName<'a> {
+    pub(crate) fn new(name: &'a str, max_bytes: usize) -> Result<Self, MojoError> {
+        let trimmed = name.trim();
+        let name = trimmed.rsplit_once('.').map_or(trimmed, |(_, name)| name);
+        if name.len() > max_bytes {
+            return Err(MojoError::InvalidInput);
+        }
+
+        let normalized = if name
+            .bytes()
+            .any(|byte| byte.is_ascii_uppercase() || byte == b'-')
+        {
+            let mut result = String::new();
+            result
+                .try_reserve_exact(name.len())
+                .map_err(|_| MojoError::Capacity)?;
+            result.extend(name.chars().map(|ch| {
+                if ch == '-' {
+                    '_'
+                } else {
+                    ch.to_ascii_lowercase()
+                }
+            }));
+            Cow::Owned(result)
+        } else {
+            Cow::Borrowed(name)
+        };
+        let suffix_start = normalized.rfind("__").map_or(0, |split| split + 2);
+        Ok(Self {
+            normalized,
+            suffix_start,
+        })
     }
-    let normalized =
-        String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)?;
-    let suffix = String::from_utf8(output[suffix_start..written].to_vec())
-        .map_err(|_| MojoError::InvalidOutput)?;
-    let aliases = ALIASES
+
+    pub(crate) fn aliases(&self) -> &'static [&'static str] {
+        ALIAS_GROUPS
+            .iter()
+            .copied()
+            .find(|group| group.contains(&self.normalized.as_ref()))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn suffix(&self) -> &str {
+        &self.normalized[self.suffix_start..]
+    }
+}
+
+pub fn gemini_tool_name_policy(name: &str) -> Result<GeminiToolNamePolicy, MojoError> {
+    let name = GeminiToolName::new(name, name.len())?;
+    let suffix = name.suffix();
+    let mutating = [EXEC_ALIASES, PATCH_ALIASES, WRITE_ALIASES]
         .iter()
-        .filter_map(|(bit, alias)| ((alias_mask & bit) != 0).then_some(*alias))
-        .collect();
+        .any(|group| group.contains(&name.normalized.as_ref()) || group.contains(&suffix));
     Ok(GeminiToolNamePolicy {
-        normalized,
-        suffix,
-        aliases,
-        mutating: (flags & FLAG_MUTATING) != 0,
-        canonical_exec: (flags & FLAG_CANONICAL_EXEC) != 0,
+        canonical_exec: name.normalized == "run_shell_command",
+        mutating,
+        aliases: name.aliases().to_vec(),
+        suffix: suffix.to_owned(),
+        normalized: name.normalized.into_owned(),
     })
 }
 
 pub fn gemini_model_uses_gemini3_toolset(model: &str) -> Result<bool, MojoError> {
-    let result = unsafe {
-        prodex_gemini_tooling_model_policy_v1(
-            ABI_VERSION,
-            model.as_ptr() as usize as u64,
-            signed(model.len())?,
-        )
-    };
-    match result {
-        -2 => Err(MojoError::InvalidInput),
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(model.eq_ignore_ascii_case("auto")
+        || model.as_bytes().windows(b"gemini-3".len()).any(|part| {
+            part.eq_ignore_ascii_case(b"gemini-3") || part.eq_ignore_ascii_case(b"gemini-4")
+        }))
 }
 
 pub fn gemini_unified_diff_to_apply_patch(input: &str) -> Result<Option<String>, MojoError> {
