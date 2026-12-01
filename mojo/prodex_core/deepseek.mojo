@@ -363,8 +363,6 @@ comptime DEEPSEEK_POLICY_PRIMITIVE_CORE: Int64 = 5
 comptime DEEPSEEK_POLICY_TOP_LOGPROBS: Int64 = 6
 comptime DEEPSEEK_POLICY_STOP: Int64 = 7
 comptime DEEPSEEK_POLICY_TOOL_CHOICE: Int64 = 8
-comptime DEEPSEEK_POLICY_WEB_SEARCH_OPTIONS: Int64 = 9
-comptime DEEPSEEK_POLICY_WEB_SEARCH_CONTEXT: Int64 = 10
 comptime DEEPSEEK_POLICY_TOOLS_SHAPE: Int64 = 11
 comptime DEEPSEEK_POLICY_RESPONSES_REQUEST_PARAMS: Int64 = 12
 comptime DEEPSEEK_POLICY_JSON_GUIDANCE: Int64 = 15
@@ -1115,154 +1113,6 @@ def deepseek_tool_choice_plan(
     return True
 
 
-def deepseek_web_search_options_plan(
-    view: ProdexRichStringView, output: Pointer[mut=True, Int64, _]
-) -> Bool:
-    var root = deepseek_input_object_bounds(view)
-    if root[0] < 0:
-        return False
-    var size = deepseek_json_object_member(
-        view, root[0], root[1], StringSlice("search_context_size")
-    )
-    if size[0] >= 0 and not (
-        deepseek_json_raw_equals(view, size[0], size[1], StringSlice("low"))
-        or deepseek_json_raw_equals(view, size[0], size[1], StringSlice("medium"))
-        or deepseek_json_raw_equals(view, size[0], size[1], StringSlice("high"))
-    ):
-        deepseek_policy_set(output, 2)
-        return True
-    var field_tag: Int64 = 3
-    for key in [StringSlice("allowed_domains"), StringSlice("blocked_domains")]:
-        var domains = deepseek_json_object_member(
-            view, root[0], root[1], key
-        )
-        if domains[0] >= 0:
-            if not deepseek_json_bounds_is_kind(view, domains, 91):
-                deepseek_policy_set(output, field_tag)
-                return True
-            var index = deepseek_json_skip_ws(
-                view, domains[0] + 1, domains[1] - 1
-            )
-            while index < domains[1] - 1:
-                var value_end = deepseek_json_value_end(
-                    view, index, domains[1] - 1, 0
-                )
-                if value_end < 0:
-                    return False
-                var value = Array[Int64, 2](fill=-1)
-                value[0] = index
-                value[1] = value_end
-                if not deepseek_json_string_nonempty(view, value):
-                    deepseek_policy_set(output, field_tag + 1)
-                    return True
-                index = deepseek_json_skip_ws(
-                    view, value_end, domains[1] - 1
-                )
-                if (
-                    index < domains[1] - 1
-                    and deepseek_json_byte(view, index) == 44
-                ):
-                    index = deepseek_json_skip_ws(
-                        view, index + 1, domains[1] - 1
-                    )
-                    continue
-                if index == domains[1] - 1:
-                    break
-                return False
-        field_tag += 2
-    var max_uses = deepseek_json_object_member(
-        view, root[0], root[1], StringSlice("max_uses")
-    )
-    if max_uses[0] >= 0 and not deepseek_policy_positive_integer(
-        view, max_uses
-    ):
-        deepseek_policy_set(output, 7)
-        return True
-    var location = deepseek_json_object_member(
-        view, root[0], root[1], StringSlice("user_location")
-    )
-    if location[0] >= 0 and not deepseek_json_bounds_is_kind(
-        view, location, 123
-    ):
-        deepseek_policy_set(output, 8)
-    return True
-
-
-def deepseek_web_search_context_plan(
-    view: ProdexRichStringView, output: Pointer[mut=True, Int64, _]
-) -> Bool:
-    var root = deepseek_input_object_bounds(view)
-    if root[0] < 0:
-        return False
-    var tools = deepseek_json_object_member(
-        view, root[0], root[1], StringSlice("tools")
-    )
-    if tools[0] < 0 or not deepseek_json_bounds_is_kind(view, tools, 91):
-        return True
-    var index = deepseek_json_skip_ws(view, tools[0] + 1, tools[1] - 1)
-    while index < tools[1] - 1:
-        var tool_end = deepseek_json_value_end(
-            view, index, tools[1] - 1, 0
-        )
-        if tool_end < 0:
-            return False
-        if deepseek_json_byte(view, index) == 123:
-            var kind = deepseek_json_object_member(
-                view, index, tool_end, StringSlice("type")
-            )
-            var is_web = (
-                deepseek_json_raw_equals(
-                    view, kind[0], kind[1], StringSlice("web_search")
-                )
-                or deepseek_json_raw_equals(
-                    view, kind[0], kind[1], StringSlice("web_search_preview")
-                )
-            )
-            if not is_web and deepseek_json_bounds_is_kind(view, kind, 34):
-                var ptr = rich_view_ptr(view)
-                var start = kind[0] + 1
-                var end = kind[1] - 1
-                if end - start >= 19:
-                    is_web = True
-                    var expected = StringSlice("web_search_preview_")
-                    var expected_ptr = expected.unsafe_ptr()
-                    for offset in range(19):
-                        if ptr[unsafe_offset=start + Int64(offset)] != expected_ptr[unsafe_offset=offset]:
-                            is_web = False
-                            break
-            if is_web:
-                var size = deepseek_json_object_member(
-                    view, index, tool_end, StringSlice("search_context_size")
-                )
-                if size[0] < 0:
-                    size = deepseek_json_object_member(
-                        view, index, tool_end, StringSlice("context_size")
-                    )
-                if size[0] >= 0 and not (
-                    deepseek_json_raw_equals(
-                        view, size[0], size[1], StringSlice("low")
-                    )
-                    or deepseek_json_raw_equals(
-                        view, size[0], size[1], StringSlice("medium")
-                    )
-                    or deepseek_json_raw_equals(
-                        view, size[0], size[1], StringSlice("high")
-                    )
-                ):
-                    deepseek_policy_set(output, 1)
-                    return True
-        index = deepseek_json_skip_ws(view, tool_end, tools[1] - 1)
-        if index < tools[1] - 1 and deepseek_json_byte(view, index) == 44:
-            index = deepseek_json_skip_ws(
-                view, index + 1, tools[1] - 1
-            )
-            continue
-        if index == tools[1] - 1:
-            break
-        return False
-    return True
-
-
 def deepseek_policy_string_starts_with(
     view: ProdexRichStringView,
     bounds: Array[Int64, 2],
@@ -1730,10 +1580,6 @@ def deepseek_request_policy_v1(
         ok = deepseek_stop_plan(view, output)
     elif operation == DEEPSEEK_POLICY_TOOL_CHOICE:
         ok = deepseek_tool_choice_plan(view, flag == 1, output)
-    elif operation == DEEPSEEK_POLICY_WEB_SEARCH_OPTIONS:
-        ok = deepseek_web_search_options_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_WEB_SEARCH_CONTEXT:
-        ok = deepseek_web_search_context_plan(view, output)
     elif operation == DEEPSEEK_POLICY_TOOLS_SHAPE:
         ok = deepseek_tools_shape_plan(view, flag == 1, output)
     elif operation == DEEPSEEK_POLICY_RESPONSES_REQUEST_PARAMS:

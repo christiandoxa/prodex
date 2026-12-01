@@ -189,6 +189,78 @@ fn metadata_shape(root: &str) -> ShapeIssue<'_> {
     tag_only(0)
 }
 
+fn valid_context_size(value: &str) -> bool {
+    matches!(string_body(value), Some("low" | "medium" | "high"))
+}
+
+fn positive_integer(token: &str) -> bool {
+    let mut nonzero = false;
+    for byte in token.bytes() {
+        if !byte.is_ascii_digit() {
+            return false;
+        }
+        nonzero |= byte != b'0';
+    }
+    nonzero
+}
+
+fn web_search_options(root: &str) -> Result<ShapeIssue<'_>, MojoError> {
+    let [size, allowed, blocked, max_uses, location] = last_members(
+        root,
+        [
+            "search_context_size",
+            "allowed_domains",
+            "blocked_domains",
+            "max_uses",
+            "user_location",
+        ],
+    );
+    if size.is_some_and(|value| !valid_context_size(value)) {
+        return Ok(tag_only(2));
+    }
+    for (tag, domains) in [(3, allowed), (5, blocked)] {
+        let Some(domains) = domains else {
+            continue;
+        };
+        if !domains.starts_with('[') {
+            return Ok(tag_only(tag));
+        }
+        for domain in array_entries(domains, 0)? {
+            if !validated_nonblank_string(domain?) {
+                return Ok(tag_only(tag + 1));
+            }
+        }
+    }
+    if max_uses.is_some_and(|value| !positive_integer(value)) {
+        return Ok(tag_only(7));
+    }
+    if location.is_some_and(|value| !value.starts_with('{')) {
+        return Ok(tag_only(8));
+    }
+    Ok(tag_only(0))
+}
+
+fn web_search_context(root: &str) -> Result<ShapeIssue<'_>, MojoError> {
+    if let Some(tools) = last_member(root, "tools").filter(|tools| tools.starts_with('[')) {
+        for tool in array_entries(tools, 0)? {
+            let [kind, search_context, context] =
+                last_members(tool?, ["type", "search_context_size", "context_size"]);
+            let is_web = kind.and_then(string_body).is_some_and(|kind| {
+                matches!(kind, "web_search" | "web_search_preview")
+                    || kind.starts_with("web_search_preview_")
+            });
+            if is_web
+                && search_context
+                    .or(context)
+                    .is_some_and(|value| !valid_context_size(value))
+            {
+                return Ok(tag_only(1));
+            }
+        }
+    }
+    Ok(tag_only(0))
+}
+
 pub(super) fn plan(
     operation: DeepSeekRequestPolicyOperation,
     input: &str,
@@ -201,6 +273,8 @@ pub(super) fn plan(
         BetaFields => beta_fields(root),
         ResponseFormatShape => response_format_shape(root),
         MetadataShape => metadata_shape(root),
+        WebSearchOptions => web_search_options(root)?,
+        WebSearchContext => web_search_context(root)?,
         _ => return Err(MojoError::InvalidInput),
     };
     // A detail is always an original key or string token borrowed from the input.
@@ -266,6 +340,58 @@ mod tests {
         assert_eq!(
             &body[outcome.detail_start.unwrap()..outcome.detail_end.unwrap()],
             r#""structured_output""#
+        );
+    }
+
+    #[test]
+    fn search_options_keep_lexical_integer_and_domain_priority() {
+        use DeepSeekRequestPolicyOperation::WebSearchOptions;
+        for (input, tag) in [
+            (
+                r#"{"max_uses":000184467440737095516160,"allowed_domains":["example.com"]}"#,
+                0,
+            ),
+            (r#"{"max_uses":0000}"#, 7),
+            (
+                r#"{"search_context_size":null,"allowed_domains":[null]}"#,
+                2,
+            ),
+            (
+                r#"{"allowed_domains":["\u3000"],"blocked_domains":{},"max_uses":0}"#,
+                4,
+            ),
+            (
+                r#"{"allowed_domains":[],"blocked_domains":["\uG000"],"max_uses":0}"#,
+                6,
+            ),
+        ] {
+            assert_eq!(
+                deepseek_request_policy(WebSearchOptions, input, false, 0)
+                    .unwrap()
+                    .tag,
+                tag
+            );
+        }
+    }
+
+    #[test]
+    fn search_context_keeps_exact_tool_prefix_and_present_size_alias() {
+        use DeepSeekRequestPolicyOperation::WebSearchContext;
+        let raw = r#"{"tools":[{"type":"web_search_preview_fixture","search_context_size":null,
+            "context_size":"high"}]}"#;
+        assert_eq!(
+            deepseek_request_policy(WebSearchContext, raw, false, 0)
+                .unwrap()
+                .tag,
+            1
+        );
+        let raw = r#"{"tools":[{"type":"web_search_preview\u005ffixture","context_size":"invalid"},
+            {"type":"web_search","context_size":"high"}]}"#;
+        assert_eq!(
+            deepseek_request_policy(WebSearchContext, raw, false, 0)
+                .unwrap()
+                .tag,
+            0
         );
     }
 }

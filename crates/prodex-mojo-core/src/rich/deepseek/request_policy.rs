@@ -70,7 +70,9 @@ pub fn deepseek_request_policy(
         DeepSeekRequestPolicyOperation::RequestFields
         | DeepSeekRequestPolicyOperation::BetaFields
         | DeepSeekRequestPolicyOperation::ResponseFormatShape
-        | DeepSeekRequestPolicyOperation::MetadataShape => {
+        | DeepSeekRequestPolicyOperation::MetadataShape
+        | DeepSeekRequestPolicyOperation::WebSearchOptions
+        | DeepSeekRequestPolicyOperation::WebSearchContext => {
             return request_shape::plan(operation, input);
         }
         DeepSeekRequestPolicyOperation::NativeWebSearch => {
