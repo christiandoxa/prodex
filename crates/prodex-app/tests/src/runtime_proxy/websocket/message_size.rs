@@ -122,7 +122,7 @@ fn websocket_size_early_close_reaches_client_without_transport_retry() {
 fn advertised_limit_case(name: &str, headers: &[&str], text: &str, fallback: bool) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let shared = websocket_test_shared_with_main_profile(name, listener.local_addr().unwrap());
-    let (release, wait) = std::sync::mpsc::channel();
+    let (backend_lifetime, wait) = std::sync::mpsc::channel::<()>();
     let headers: Vec<String> = headers.iter().map(|value| (*value).to_string()).collect();
     let backend = thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
@@ -138,7 +138,8 @@ fn advertised_limit_case(name: &str, headers: &[&str], text: &str, fallback: boo
                 ))
                 .unwrap();
         }
-        let _ = wait.recv_timeout(Duration::from_secs(5));
+        // Keep the backend connected until the proxy and client finish this case.
+        let _ = wait.recv();
         first
     });
     let (mut local, mut client) = websocket_test_local_pair();
@@ -147,7 +148,7 @@ fn advertised_limit_case(name: &str, headers: &[&str], text: &str, fallback: boo
     let mut session = RuntimeWebsocketSessionState::default();
     let result = run_size_request(&mut local, &shared, &mut session, text);
     let observed = next_payload(&mut client);
-    release.send(()).unwrap();
+    drop(backend_lifetime);
     let upstream_frame = backend.join().unwrap();
     assert!(result.is_ok(), "{name}: {result:?}");
     if fallback {

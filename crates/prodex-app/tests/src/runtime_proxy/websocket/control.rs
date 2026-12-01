@@ -169,6 +169,7 @@ fn create_response(
     )
 }
 
+#[track_caller]
 fn next_text(client: &mut RuntimeUpstreamWebSocket) -> String {
     loop {
         match client.read().unwrap() {
@@ -199,7 +200,21 @@ fn active_interrupt_case(ack_first: bool) {
     let (_server, mut local, mut client, control) = controlled_local_pair();
     let mut session = RuntimeWebsocketSessionState::default();
     session.local_control = Some(control);
-    let (release, released) = mpsc::channel();
+    let acknowledgement = (
+        "response.interrupt.accepted",
+        r#"{"type":"response.interrupt.accepted","response_id":"resp-original"}"#,
+    );
+    let completion = (
+        "response.completed",
+        r#"{"type":"response.completed","response":{"id":"resp-original","usage":{"input_tokens":2,"output_tokens":1}}}"#,
+    );
+    let (first_terminal, second_terminal) = if ack_first {
+        (acknowledgement, completion)
+    } else {
+        (completion, acknowledgement)
+    };
+    let (advance, first_terminal_observed) = mpsc::channel();
+    let (backend_lifetime, released) = mpsc::channel::<()>();
     let backend = thread::spawn(move || -> Result<Vec<String>> {
         let (stream, _) = listener.accept()?;
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -212,16 +227,11 @@ fn active_interrupt_case(ack_first: bool) {
         socket.send(WsMessage::Text(r#"{"type":"response.output_text.delta","response_id":"resp-original","delta":"exactly-once"}"#.into()))?;
         // Completion is impossible until the proxy forwards the live interrupt.
         let interrupt = socket.read()?.into_text()?.to_string();
-        let ack = r#"{"type":"response.interrupt.accepted","response_id":"resp-original"}"#;
-        let completed = r#"{"type":"response.completed","response":{"id":"resp-original","usage":{"input_tokens":2,"output_tokens":1}}}"#;
-        for text in if ack_first {
-            [ack, completed]
-        } else {
-            [completed, ack]
-        } {
-            socket.send(WsMessage::Text(text.into()))?;
-        }
-        let _ = released.recv_timeout(Duration::from_secs(8));
+        socket.send(WsMessage::Text(first_terminal.1.into()))?;
+        // Require the proxy to forward each event before the peer can send the next.
+        first_terminal_observed.recv_timeout(Duration::from_secs(5))?;
+        socket.send(WsMessage::Text(second_terminal.1.into()))?;
+        let _ = released.recv();
         Ok(vec![first, interrupt])
     });
     thread::scope(|scope| {
@@ -240,15 +250,19 @@ fn active_interrupt_case(ack_first: bool) {
             thread::sleep(Duration::from_millis(350));
         }
         client.send(WsMessage::Text(INTERRUPT.into())).unwrap();
-        while !messages
-            .iter()
-            .any(|text| text.contains("response.completed"))
-            || !messages
-                .iter()
-                .any(|text| text.contains("response.interrupt.accepted"))
-        {
-            messages.push(next_text(&mut client));
-        }
+        let first = next_text(&mut client);
+        assert!(
+            first.contains(first_terminal.0),
+            "unexpected first event: {first}"
+        );
+        messages.push(first);
+        advance.send(()).unwrap();
+        let second = next_text(&mut client);
+        assert!(
+            second.contains(second_terminal.0),
+            "unexpected second event: {second}"
+        );
+        messages.push(second);
         assert!(matches!(
             worker.join().unwrap().unwrap(),
             RuntimeWebsocketAttempt::Delivered
@@ -268,7 +282,7 @@ fn active_interrupt_case(ack_first: bool) {
     assert!(session.can_reuse("main", None));
     assert_eq!(session.transport_generation(), 1);
     assert_eq!(shared.lane_admission.profile_inflight_count("main"), 0);
-    release.send(()).unwrap();
+    drop(backend_lifetime);
     let sent = backend.join().unwrap().unwrap();
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&sent[0]).unwrap()["type"],
