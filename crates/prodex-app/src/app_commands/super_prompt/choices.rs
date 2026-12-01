@@ -1,7 +1,6 @@
 use super::prompt_choice;
 use crate::provider_display_name;
 use anyhow::Result;
-use prodex_mojo_core::launch::SuperPromptLabelKind;
 
 pub(in crate::app_commands) fn prompt_super_choice(
     title: &str,
@@ -23,63 +22,32 @@ pub(in crate::app_commands) fn super_prompt_provider_choice_label(
     provider: prodex_provider_core::ProviderId,
     session_affinity: bool,
 ) -> String {
-    prodex_mojo_core::launch::super_prompt_format_label(
-        SuperPromptLabelKind::Provider,
-        0,
-        Some(provider_display_name(provider)),
-        session_affinity,
-    )
-    .expect("Mojo Super provider label formatter returned invalid output")
+    let name = provider_display_name(provider);
+    if session_affinity {
+        format!("{name} (session affinity)")
+    } else {
+        name.to_owned()
+    }
 }
 
 pub(in crate::app_commands) fn super_prompt_provider_choice_index(
     providers: &[prodex_provider_core::ProviderId],
     current: Option<prodex_provider_core::ProviderId>,
 ) -> usize {
-    if let Some(provider) = current {
-        let values = providers
-            .iter()
-            .map(|provider| *provider as i64)
-            .collect::<Vec<_>>();
-        prodex_mojo_core::launch::super_prompt_value_index(&values, provider as i64, 0)
-            .expect("Mojo Super provider selection planner returned invalid output")
-    } else {
-        prodex_mojo_core::launch::super_choice_initial_index(0, providers.len())
-            .expect("Mojo Super provider selection planner returned invalid output")
-    }
+    current
+        .and_then(|provider| providers.iter().position(|value| *value == provider))
+        .unwrap_or(0)
 }
 
 pub(in crate::app_commands) fn super_prompt_model_choice_label(
     choice: &prodex_provider_core::ProviderModelChoice,
     label: &str,
 ) -> String {
-    let formatted = match choice {
-        prodex_provider_core::ProviderModelChoice::ProviderDefault => {
-            prodex_mojo_core::launch::super_prompt_format_label(
-                SuperPromptLabelKind::ProviderDefault,
-                0,
-                None,
-                false,
-            )
-        }
-        prodex_provider_core::ProviderModelChoice::Model(_) => {
-            prodex_mojo_core::launch::super_prompt_format_label(
-                SuperPromptLabelKind::Value,
-                0,
-                Some(label),
-                false,
-            )
-        }
-        prodex_provider_core::ProviderModelChoice::Custom => {
-            prodex_mojo_core::launch::super_prompt_format_label(
-                SuperPromptLabelKind::CustomModel,
-                0,
-                None,
-                false,
-            )
-        }
-    };
-    formatted.expect("Mojo Super model label formatter returned invalid output")
+    match choice {
+        prodex_provider_core::ProviderModelChoice::ProviderDefault => "provider default".into(),
+        prodex_provider_core::ProviderModelChoice::Model(_) => label.to_owned(),
+        prodex_provider_core::ProviderModelChoice::Custom => "custom model...".into(),
+    }
 }
 
 pub(in crate::app_commands) fn super_prompt_model_choice_id_label(
@@ -97,25 +65,13 @@ pub(in crate::app_commands) fn super_prompt_model_choice_index(
     choices: &[prodex_provider_core::ProviderModelChoice],
     current_model: Option<&str>,
 ) -> usize {
-    let models = choices
-        .iter()
-        .map(|choice| match choice {
-            prodex_provider_core::ProviderModelChoice::Model(model) => Some(model.as_str()),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    prodex_mojo_core::launch::super_prompt_choice_index(&models, current_model, true, 0)
-        .expect("Mojo Super model selection planner returned invalid output")
+    current_model.and_then(|current| choices.iter().position(|choice| {
+        matches!(choice, prodex_provider_core::ProviderModelChoice::Model(model) if model.eq_ignore_ascii_case(current))
+    })).unwrap_or(0)
 }
 
 pub(in crate::app_commands) fn super_prompt_effort_label(effort: Option<&str>) -> String {
-    let kind = if effort.is_some() {
-        SuperPromptLabelKind::Value
-    } else {
-        SuperPromptLabelKind::ProviderDefault
-    };
-    prodex_mojo_core::launch::super_prompt_format_label(kind, 0, effort, false)
-        .expect("Mojo Super reasoning-effort label formatter returned invalid output")
+    effort.unwrap_or("provider default").to_owned()
 }
 
 pub(in crate::app_commands) fn super_prompt_effort_choice_index(
@@ -123,6 +79,17 @@ pub(in crate::app_commands) fn super_prompt_effort_choice_index(
     current: Option<&str>,
     case_insensitive: bool,
 ) -> usize {
-    prodex_mojo_core::launch::super_prompt_choice_index(efforts, current, case_insensitive, 0)
-        .expect("Mojo Super reasoning-effort selection planner returned invalid output")
+    current
+        .and_then(|current| {
+            efforts.iter().position(|effort| {
+                effort.is_some_and(|effort| {
+                    if case_insensitive {
+                        effort.eq_ignore_ascii_case(current)
+                    } else {
+                        effort == current
+                    }
+                })
+            })
+        })
+        .unwrap_or(0)
 }

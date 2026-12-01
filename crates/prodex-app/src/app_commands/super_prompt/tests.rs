@@ -5,9 +5,11 @@ fn key(code: KeyCode) -> KeyEvent {
 }
 
 #[test]
-fn super_choice_navigation_policy_is_mojo_backed() {
+fn super_choice_navigation_keeps_the_selection_in_view() {
     assert_eq!(visible_choice_range(5, 10, 3), 4..7);
     assert_eq!(visible_choice_range(0, 10, 0), 0..1);
+    assert_eq!(visible_choice_range(9, 10, 3), 7..10);
+    assert_eq!(visible_choice_range(0, 0, 3), 0..0);
 
     let mut selected = 0;
     assert_eq!(
@@ -58,34 +60,32 @@ fn super_choice_navigation_policy_is_mojo_backed() {
 #[test]
 fn text_edit_caller_preserves_unicode_optional_escape_and_control_cancel() {
     assert_eq!(
-        super_prompt_text_edit_plan(key(KeyCode::Char('é')), 255, false).unwrap(),
-        (SuperPromptTextAction::Append, Some('é'), true)
+        super_prompt_text_edit(key(KeyCode::Char('é')), 255, false),
+        SuperPromptTextEdit::Append('é')
     );
     assert_eq!(
-        super_prompt_text_edit_plan(key(KeyCode::Char('x')), 256, false).unwrap(),
-        (SuperPromptTextAction::Ignore, None, false)
+        super_prompt_text_edit(key(KeyCode::Char('x')), 256, false),
+        SuperPromptTextEdit::Ignore
     );
     assert_eq!(
-        super_prompt_text_edit_plan(key(KeyCode::Backspace), 0, false).unwrap(),
-        (SuperPromptTextAction::Backspace, None, true)
+        super_prompt_text_edit(key(KeyCode::Backspace), 0, false),
+        SuperPromptTextEdit::Backspace
     );
     assert_eq!(
-        super_prompt_text_edit_plan(key(KeyCode::Esc), 0, true)
-            .unwrap()
-            .0,
-        SuperPromptTextAction::ReturnNone
+        super_prompt_text_edit(key(KeyCode::Esc), 0, true),
+        SuperPromptTextEdit::ReturnNone
     );
     assert_eq!(
-        super_prompt_text_edit_plan(key(KeyCode::Esc), 0, false)
-            .unwrap()
-            .0,
-        SuperPromptTextAction::Cancel
+        super_prompt_text_edit(key(KeyCode::Esc), 0, false),
+        SuperPromptTextEdit::Cancel
     );
     let ctrl_z = KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL);
     assert_eq!(
-        super_prompt_text_edit_plan(ctrl_z, 0, true).unwrap().0,
-        SuperPromptTextAction::Cancel
+        super_prompt_text_edit(ctrl_z, 0, true),
+        SuperPromptTextEdit::Cancel
     );
+    assert_eq!(super_prompt_text_prefix(&"é".repeat(257)).len(), 512);
+    assert_eq!(super_prompt_text_prefix("aé"), "aé");
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn concurrency_picker_uses_mojo_menu_and_selection_plan() {
 }
 
 #[test]
-fn provider_model_and_effort_prompt_choices_use_mojo_plans() {
+fn provider_model_and_effort_prompt_accept_exact_labels_and_fallbacks() {
     use prodex_provider_core::ProviderModelChoice;
 
     let choices = [

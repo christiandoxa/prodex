@@ -363,7 +363,6 @@ fn selected_sources() -> Vec<&'static str> {
     if env::var_os("CARGO_FEATURE_MOJO_RUNTIME").is_some()
         || env::var_os("CARGO_FEATURE_MOJO_CORE").is_some()
     {
-        sources.push("../../mojo/prodex_core/launch_args.mojo");
         sources.push("../../mojo/prodex_core/smart_context.mojo");
         sources.push("../../mojo/prodex_core/smart_context_policy.mojo");
         sources.push("../../mojo/prodex_core/sub_agent_policy.mojo");
