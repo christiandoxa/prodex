@@ -1,3 +1,5 @@
+use std::fmt::{Arguments, Write};
+
 #[derive(Clone, Copy)]
 pub struct RuntimeProxyChainLog<'a> {
     pub request_id: u64,
@@ -10,45 +12,60 @@ pub struct RuntimeProxyChainLog<'a> {
     pub via: Option<&'a str>,
 }
 
+fn render_chain_event(log: RuntimeProxyChainLog<'_>, kind: &str, fields: Arguments<'_>) -> String {
+    let RuntimeProxyChainLog {
+        request_id,
+        transport,
+        route,
+        websocket_session,
+        profile_name,
+        previous_response_id,
+        ..
+    } = log;
+    let mut message =
+        format!("request={request_id} transport={transport} route={route} websocket_session=");
+    if let Some(session) = websocket_session {
+        let _ = write!(message, "{session}");
+    } else {
+        message.push('-');
+    }
+    let previous_response_id = previous_response_id.unwrap_or("-");
+    let _ = write!(
+        message,
+        " {kind} profile={profile_name} previous_response_id={previous_response_id} {fields}",
+    );
+    message
+}
+
 pub fn runtime_proxy_chain_retried_owner_log_message(
     log: RuntimeProxyChainLog<'_>,
     delay_ms: u128,
 ) -> String {
-    let delay_ms = delay_ms.to_string();
-    prodex_mojo_core::log::render_chain_log(prodex_mojo_core::log::ChainLogRenderInput {
-        operation: prodex_mojo_core::log::CHAIN_LOG_RETRIED_OWNER,
-        request_id: log.request_id,
-        transport: log.transport,
-        route: log.route,
-        websocket_session: log.websocket_session,
-        profile: log.profile_name,
-        previous_response_id: log.previous_response_id,
-        reason: log.reason,
-        via: log.via,
-        detail: &delay_ms,
-        detail_present: true,
-    })
-    .expect("Mojo chain retry log renderer returned invalid output")
+    render_chain_event(
+        log,
+        "chain_retried_owner",
+        format_args!(
+            "delay_ms={delay_ms} reason={} via={}",
+            log.reason,
+            log.via.unwrap_or("-")
+        ),
+    )
 }
 
 pub fn runtime_proxy_chain_dead_upstream_confirmed_log_message(
     log: RuntimeProxyChainLog<'_>,
     event: Option<&str>,
 ) -> String {
-    prodex_mojo_core::log::render_chain_log(prodex_mojo_core::log::ChainLogRenderInput {
-        operation: prodex_mojo_core::log::CHAIN_LOG_DEAD_UPSTREAM,
-        request_id: log.request_id,
-        transport: log.transport,
-        route: log.route,
-        websocket_session: log.websocket_session,
-        profile: log.profile_name,
-        previous_response_id: log.previous_response_id,
-        reason: log.reason,
-        via: log.via,
-        detail: event.unwrap_or_default(),
-        detail_present: event.is_some(),
-    })
-    .expect("Mojo chain dead-upstream log renderer returned invalid output")
+    render_chain_event(
+        log,
+        "chain_dead_upstream_confirmed",
+        format_args!(
+            "reason={} via={} event={}",
+            log.reason,
+            log.via.unwrap_or("-"),
+            event.unwrap_or("-")
+        ),
+    )
 }
 
 #[cfg(test)]

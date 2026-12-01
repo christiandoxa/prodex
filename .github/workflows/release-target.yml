@@ -189,7 +189,7 @@ jobs:
           fi
           archive="target/mojo-release/${{ matrix.target }}/${archive_name}"
           llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_abi_version'
-          llvm-nm -g "${archive}" | grep -F 'prodex_mojo_log_level_classify_v1'
+          llvm-nm -g "${archive}" | grep -F 'prodex_smart_context_exactness_plan_v1'
           if [[ "${{ matrix.target }}" == *-pc-windows-msvc ]]; then
             duplicate_weak="$(llvm-nm --format=posix "${archive}" \
               | awk '$2 == "W" && $1 ~ /^static_string_/ { print $1 }' \
@@ -589,7 +589,7 @@ jobs:
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_static_item_plan_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_model_fallback_v2'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_body_shape_plan_v1'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_log_level_classify_v1'
+            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_exactness_plan_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_token_usage_summary_batch'
             if "${symbol_tool[@]}" -u "${archive}" | grep -F 'KGEN_CompilerRT_'; then
@@ -636,7 +636,6 @@ jobs:
           printf '%s\n' "${diagnostics}" | grep -F '"rich_domain": true'
           printf '%s\n' "${diagnostics}" | grep -F '"rich_context_parser": true'
           printf '%s\n' "${diagnostics}" | grep -F '"rich_provider_routing": true'
-          printf '%s\n' "${diagnostics}" | grep -F '"log_semantics": true'
           clean_root="$(mktemp -d)"
           trap 'rm -rf "${clean_root}"' EXIT
           if [[ '${{ matrix.target }}' == *-pc-windows-msvc ]]; then

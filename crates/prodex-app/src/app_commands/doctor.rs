@@ -263,7 +263,6 @@ fn mojo_core_json_value() -> serde_json::Value {
         && prodex_context::critical_signal_lost_line_ranges("error: context probe\n", "")
             == [prodex_context::CriticalSignalLineRange { start: 1, end: 1 }];
     let rich_domain = real_mojo && prodex_mojo_core::rich::rich_self_test();
-    let log_semantics = real_mojo && prodex_mojo_core::log::self_test();
     let context_text = context_signal_diff
         && prodex_context::normalize_command_output("\x1b[31merror\x1b[0m  \r\n")
             .is_ok_and(|normalized| normalized == "error\n");
@@ -305,7 +304,6 @@ fn mojo_core_json_value() -> serde_json::Value {
             "rich_policy_parser": rich_domain,
             "rich_provider_routing": rich_domain,
             "rich_context_planner": rich_domain,
-            "log_semantics": log_semantics,
         },
     })
 }

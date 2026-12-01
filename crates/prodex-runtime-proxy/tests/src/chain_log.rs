@@ -43,3 +43,28 @@ fn formats_chain_dead_upstream_confirmed_defaults() {
         "request=9 transport=http route=compact websocket_session=- chain_dead_upstream_confirmed profile=default previous_response_id=- reason=previous_response_not_found via=- event=-"
     );
 }
+
+#[test]
+fn chain_log_preserves_explicit_empty_metadata_and_large_delays() {
+    let log = RuntimeProxyChainLog {
+        request_id: 11,
+        transport: "websocket",
+        route: "responses",
+        websocket_session: Some(0),
+        profile_name: "test-profile",
+        previous_response_id: Some(""),
+        reason: "fixture",
+        via: Some(""),
+    };
+    assert_eq!(
+        runtime_proxy_chain_dead_upstream_confirmed_log_message(log, Some("")),
+        "request=11 transport=websocket route=responses websocket_session=0 chain_dead_upstream_confirmed profile=test-profile previous_response_id= reason=fixture via= event="
+    );
+    assert_eq!(
+        runtime_proxy_chain_retried_owner_log_message(log, u128::MAX),
+        format!(
+            "request=11 transport=websocket route=responses websocket_session=0 chain_retried_owner profile=test-profile previous_response_id= delay_ms={} reason=fixture via=",
+            u128::MAX
+        )
+    );
+}
