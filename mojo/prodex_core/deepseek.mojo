@@ -48,7 +48,6 @@ comptime DEEPSEEK_KERNEL_STATUS_ABI: Int64 = 4
 
 comptime DEEPSEEK_RAW_COMMON_REQUEST: Int64 = 37
 comptime DEEPSEEK_RAW_BRIDGE_INPUT_ITEM: Int64 = 39
-comptime DEEPSEEK_INPUT_ITEM_VALIDATION: Int64 = 48
 
 
 @fieldwise_init
@@ -2028,8 +2027,6 @@ def deepseek_write_operation(
         return deepseek_raw_common_request(writer, input)
     if operation == DEEPSEEK_RAW_BRIDGE_INPUT_ITEM:
         return deepseek_raw_bridge_input_item(writer, input)
-    if operation == DEEPSEEK_INPUT_ITEM_VALIDATION:
-        return deepseek_input_item_validation(writer, input)
     return False
 
 
@@ -2040,7 +2037,7 @@ def deepseek_flag_valid(value: Int64) -> Bool:
 def deepseek_input_valid(input: ProdexDeepSeekKernelInput) -> Bool:
     return (
         input.operation >= DEEPSEEK_RAW_COMMON_REQUEST
-        and input.operation <= DEEPSEEK_INPUT_ITEM_VALIDATION
+        and input.operation <= DEEPSEEK_RAW_BRIDGE_INPUT_ITEM
         and
         deepseek_flag_valid(input.stream)
         and deepseek_flag_valid(input.response_id_present)
@@ -3091,24 +3088,6 @@ def deepseek_raw_first_member3(
         return value^
     return deepseek_raw_member(view, root, third)
 
-def deepseek_raw_first_string_member3(
-    view: ProdexRichStringView,
-    root: Array[Int64, 2],
-    first: StringSlice,
-    second: StringSlice,
-    third: StringSlice,
-) -> Array[Int64, 2]:
-    var value = deepseek_raw_member(view, root, first)
-    if deepseek_json_bounds_is_kind(view, value, 34):
-        return value^
-    value = deepseek_raw_member(view, root, second)
-    if deepseek_json_bounds_is_kind(view, value, 34):
-        return value^
-    value = deepseek_raw_member(view, root, third)
-    if deepseek_json_bounds_is_kind(view, value, 34):
-        return value^
-    return Array[Int64, 2](fill=-1)^
-
 def deepseek_raw_function_member(
     view: ProdexRichStringView,
     root: Array[Int64, 2],
@@ -4086,247 +4065,3 @@ def deepseek_raw_bridge_input_item(
         if not deepseek_raw_put_bridge_message(writer, view, item):
             return False
     return deepseek_put_byte(writer, 93)
-
-
-def deepseek_input_item_issue(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    tag: Int64,
-    view: ProdexRichStringView,
-    detail: Array[Int64, 2],
-) -> Bool:
-    if not deepseek_put_literal(writer, StringSlice('{"tag":')):
-        return False
-    if not deepseek_put_u64(writer, UInt64(tag)):
-        return False
-    if deepseek_raw_present(detail):
-        if not deepseek_put_literal(writer, StringSlice(',"detail":')):
-            return False
-        if not deepseek_put_view_range(writer, view, detail[0], detail[1]):
-            return False
-    return deepseek_put_byte(writer, 125)
-
-
-def deepseek_input_item_content_tag(
-    view: ProdexRichStringView,
-    bounds: Array[Int64, 2],
-    gemini_compat: Bool,
-) -> Array[Int64, 3]:
-    var result = Array[Int64, 3](fill=-1)
-    result[0] = 0
-    if not deepseek_raw_present(bounds):
-        return result.copy()
-    if deepseek_json_bounds_is_kind(view, bounds, 34):
-        return result.copy()
-    if deepseek_json_bounds_is_kind(view, bounds, 123):
-        var part = bounds.copy()
-        var tag = deepseek_input_item_content_part_tag(view, part, gemini_compat)
-        return tag.copy()
-    if not deepseek_json_bounds_is_kind(view, bounds, 91):
-        result[0] = 5
-        return result.copy()
-    var index = deepseek_json_skip_ws(view, bounds[0] + 1, bounds[1] - 1)
-    while index < bounds[1] - 1:
-        var value_end = deepseek_json_value_end(view, index, bounds[1] - 1, 0)
-        if value_end < 0:
-            result[0] = 5
-            return result.copy()
-        var part = Array[Int64, 2](fill=-1)
-        part[0] = index
-        part[1] = value_end
-        var part_result = deepseek_input_item_content_part_tag(view, part, gemini_compat)
-        if part_result[0] != 0:
-            return part_result.copy()
-        index = deepseek_json_skip_ws(view, value_end, bounds[1] - 1)
-        if index < bounds[1] - 1 and deepseek_json_byte(view, index) == 44:
-            index = deepseek_json_skip_ws(view, index + 1, bounds[1] - 1)
-        elif index != bounds[1] - 1:
-            result[0] = 5
-            return result.copy()
-    return result.copy()
-
-
-def deepseek_input_item_content_part_tag(
-    view: ProdexRichStringView,
-    part: Array[Int64, 2],
-    gemini_compat: Bool,
-) -> Array[Int64, 3]:
-    var result = Array[Int64, 3](fill=-1)
-    result[0] = 0
-    if not deepseek_json_bounds_is_kind(view, part, 123):
-        return result.copy()
-    if deepseek_raw_present(deepseek_raw_member(view, part, StringSlice("cache_control"))):
-        result[0] = 6
-        return result.copy()
-    var text = deepseek_raw_member(view, part, StringSlice("text"))
-    if deepseek_raw_present(text):
-        if deepseek_json_bounds_is_kind(view, text, 34):
-            return result.copy()
-    var input_text = deepseek_raw_member(view, part, StringSlice("input_text"))
-    if deepseek_raw_present(input_text):
-        if deepseek_json_bounds_is_kind(view, input_text, 34):
-            return result.copy()
-    var output_text = deepseek_raw_member(view, part, StringSlice("output_text"))
-    if deepseek_raw_present(output_text):
-        if deepseek_json_bounds_is_kind(view, output_text, 34):
-            return result.copy()
-    var kind = deepseek_raw_member(view, part, StringSlice("type"))
-    if not deepseek_raw_present(kind):
-        result[0] = 7
-        return result.copy()
-    if gemini_compat and (
-        deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("input_image"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("image_url"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("input_file"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("file"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("media"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("input_audio"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("input_video"))
-    ):
-        return result.copy()
-    if (
-        deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("input_text"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("output_text"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("text"))
-    ):
-        if deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("input_text")):
-            result[0] = 19
-        elif deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("output_text")):
-            result[0] = 20
-        else:
-            result[0] = 21
-    else:
-        result[0] = 8
-    result[1] = kind[0]
-    result[2] = kind[1]
-    return result.copy()
-
-
-
-def deepseek_plain_reasoning_parts_valid(view: ProdexRichStringView, root: Array[Int64, 2]) -> Bool:
-    var encrypted = deepseek_raw_member(view, root, StringSlice("encrypted_content"))
-    if deepseek_raw_present(encrypted) and deepseek_json_byte(view, encrypted[0]) != 110:
-        return False
-    for field_index in range(2):
-        var field = StringSlice("summary") if field_index == 0 else StringSlice("content")
-        var parts = deepseek_raw_member(view, root, field)
-        if not deepseek_raw_present(parts) or deepseek_json_byte(view, parts[0]) == 110:
-            continue
-        if not deepseek_json_bounds_is_kind(view, parts, 91):
-            return False
-        var cursor = deepseek_json_skip_ws(view, parts[0] + 1, parts[1] - 1)
-        while cursor < parts[1] - 1:
-            var end = deepseek_json_value_end(view, cursor, parts[1] - 1, 0)
-            if end < 0 or deepseek_json_byte(view, cursor) != 123:
-                return False
-            var kind = deepseek_json_object_member(view, cursor, end, StringSlice("type"))
-            var text = deepseek_json_object_member(view, cursor, end, StringSlice("text"))
-            if not deepseek_json_bounds_is_kind(view, text, 34) or not (
-                deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("summary_text"))
-                or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("reasoning_text"))
-            ):
-                return False
-            cursor = deepseek_json_skip_ws(view, end, parts[1] - 1)
-            if cursor < parts[1] - 1 and deepseek_json_byte(view, cursor) == 44:
-                cursor = deepseek_json_skip_ws(view, cursor + 1, parts[1] - 1)
-    return True
-
-def deepseek_input_item_validation(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    input: ProdexDeepSeekKernelInput,
-) -> Bool:
-    if input.item_present != 1 or not deepseek_json_fragment_valid(input.item):
-        return False
-    var view = input.item.copy()
-    var root = deepseek_raw_root(view)
-    var missing = Array[Int64, 2](fill=-1)
-    if root[0] < 0:
-        return deepseek_input_item_issue(writer, 1, view, missing)
-    if deepseek_raw_present(deepseek_raw_member(view, root, StringSlice("prefix"))):
-        return deepseek_input_item_issue(writer, 2, view, missing)
-    var kind = deepseek_raw_member(view, root, StringSlice("type"))
-    if not deepseek_raw_present(kind):
-        return deepseek_input_item_issue(writer, 0, view, missing)
-    if deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("reasoning")):
-        return deepseek_input_item_issue(writer, Int64(0 if deepseek_plain_reasoning_parts_valid(view, root) else 15), view, kind)
-    var is_message = deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("message"))
-    var is_call = (
-        deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("function_call"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("custom_tool_call"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("mcp_call"))
-    )
-    var is_shell = deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("local_shell_call"))
-    var is_output = (
-        deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("function_call_output"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("custom_tool_call_output"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("mcp_tool_result"))
-        or deepseek_json_raw_equals(view, kind[0], kind[1], StringSlice("mcp_call_output"))
-    )
-    if is_message:
-        var role = deepseek_raw_member(view, root, StringSlice("role"))
-        if deepseek_raw_present(role) and not deepseek_json_bounds_is_kind(view, role, 34):
-            return deepseek_input_item_issue(writer, 3, view, missing)
-        if deepseek_raw_present(role) and not (
-            deepseek_json_raw_equals(view, role[0], role[1], StringSlice("user"))
-            or deepseek_json_raw_equals(view, role[0], role[1], StringSlice("assistant"))
-            or deepseek_json_raw_equals(view, role[0], role[1], StringSlice("system"))
-            or deepseek_json_raw_equals(view, role[0], role[1], StringSlice("developer"))
-        ):
-            return deepseek_input_item_issue(writer, 4, view, role)
-        var content = deepseek_raw_member(view, root, StringSlice("content"))
-        if deepseek_raw_present(content):
-            var content_result = deepseek_input_item_content_tag(view, content, input.stream == 1)
-            if content_result[0] != 0:
-                var detail = Array[Int64, 2](fill=-1)
-                if content_result[0] == 8:
-                    detail[0] = content_result[1]
-                    detail[1] = content_result[2]
-                return deepseek_input_item_issue(writer, content_result[0], view, detail)
-        return deepseek_input_item_issue(writer, 0, view, missing)
-    if is_call or is_shell or (is_output and not deepseek_raw_standalone_context_output(view, root)):
-        var call_id = deepseek_raw_first_string_member3(view, root, StringSlice("call_id"), StringSlice("tool_call_id"), StringSlice("id"))
-        if not deepseek_raw_trimmed_string_nonempty(view, call_id):
-            return deepseek_input_item_issue(writer, 10, view, missing)
-    if is_call:
-        var name = deepseek_raw_first_string_member3(view, root, StringSlice("name"), StringSlice("tool_name"), StringSlice("__missing__"))
-        if not deepseek_raw_present(name):
-            name = deepseek_raw_function_member(view, root, StringSlice("name"))
-        if not deepseek_raw_trimmed_string_nonempty(view, name):
-            return deepseek_input_item_issue(writer, 11, view, missing)
-        return deepseek_input_item_issue(writer, 0, view, missing)
-    if is_output:
-        if not deepseek_raw_mcp_has_result(view, root):
-            return deepseek_input_item_issue(writer, 12, view, missing)
-        return deepseek_input_item_issue(writer, 0, view, missing)
-    if is_shell:
-        var action = deepseek_raw_member(view, root, StringSlice("action"))
-        var command = deepseek_raw_member(view, root, StringSlice("command"))
-        if deepseek_json_bounds_is_kind(view, action, 123):
-            command = deepseek_raw_member(view, action, StringSlice("command"))
-            if deepseek_raw_present(command):
-                if not deepseek_json_bounds_is_kind(view, command, 91):
-                    return deepseek_input_item_issue(writer, 13, view, missing)
-                var index = deepseek_json_skip_ws(view, command[0] + 1, command[1] - 1)
-                var command_count: Int64 = 0
-                while index < command[1] - 1:
-                    var part_end = deepseek_json_value_end(view, index, command[1] - 1, 0)
-                    var part = Array[Int64, 2](fill=-1)
-                    part[0] = index
-                    part[1] = part_end
-                    if part_end < 0 or not deepseek_json_string_nonempty(view, part):
-                        return deepseek_input_item_issue(writer, 13, view, missing)
-                    if deepseek_json_byte(view, index) != 34:
-                        return deepseek_input_item_issue(writer, 13, view, missing)
-                    index = deepseek_json_skip_ws(view, part_end, command[1] - 1)
-                    if index < command[1] - 1 and deepseek_json_byte(view, index) == 44:
-                        index = deepseek_json_skip_ws(view, index + 1, command[1] - 1)
-                    elif index != command[1] - 1:
-                        return deepseek_input_item_issue(writer, 13, view, missing)
-                    command_count += 1
-                if command_count == 0:
-                    return deepseek_input_item_issue(writer, 13, view, missing)
-                return deepseek_input_item_issue(writer, 0, view, missing)
-        if deepseek_raw_trimmed_string_nonempty(view, command):
-            return deepseek_input_item_issue(writer, 0, view, missing)
-        return deepseek_input_item_issue(writer, 14, view, missing)
-    var detail = kind.copy()
-    return deepseek_input_item_issue(writer, 15, view, detail)

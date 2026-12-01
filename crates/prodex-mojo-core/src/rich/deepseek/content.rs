@@ -12,7 +12,7 @@ use super::{
     raw_projection::{exact_object, write_object},
 };
 
-fn text_part(part: &str) -> Option<&str> {
+pub(super) fn text_part(part: &str) -> Option<&str> {
     string_body(part).or_else(|| {
         last_members(part, ["text", "input_text", "output_text"])
             .into_iter()

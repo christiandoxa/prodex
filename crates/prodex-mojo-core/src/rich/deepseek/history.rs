@@ -10,40 +10,48 @@ use crate::{
 
 use super::{DeepSeekKernelInput, request::chat_role};
 
-fn nonblank_string(token: &str) -> bool {
+pub(super) fn nonblank_string(token: &str) -> bool {
+    check_nonblank_string(token).unwrap_or(true)
+}
+
+pub(super) fn validated_nonblank_string(token: &str) -> bool {
+    check_nonblank_string(token).unwrap_or(false)
+}
+
+// A full escape with a nonhex digit is the only outcome treated differently
+// by raw identifier matching and string field validation.
+fn check_nonblank_string(token: &str) -> Option<bool> {
     let Some(mut bytes) = string_body(token).map(str::as_bytes) else {
-        return false;
+        return Some(false);
     };
     while !bytes.is_empty() {
         if let Some(escaped) = bytes.strip_prefix(b"\\") {
             match escaped.split_first() {
                 Some((&(b'n' | b'r' | b't' | b'f'), tail)) => bytes = tail,
-                Some((&b'u', tail)) => {
-                    let Some((unit, tail)) = consume_unicode_unit(tail) else {
-                        return true;
-                    };
+                Some((&b'u', tail)) if tail.len() >= 4 => {
+                    let (unit, tail) = consume_unicode_unit(tail)?;
                     if !char::from_u32(u32::from(unit)).is_some_and(char::is_whitespace) {
-                        return true;
+                        return Some(true);
                     }
                     bytes = tail;
                 }
-                Some(_) => return true,
-                None => return false,
+                Some(_) => return Some(true),
+                None => return Some(false),
             }
             continue;
         }
         let Some((point, tail)) = consume_literal_codepoint(bytes) else {
-            return false;
+            return Some(false);
         };
         if !char::from_u32(point).is_some_and(char::is_whitespace) {
-            return true;
+            return Some(true);
         }
         bytes = tail;
     }
-    false
+    Some(false)
 }
 
-struct HistoryItem<'a> {
+pub(super) struct HistoryItem<'a> {
     kind: Option<&'a str>,
     name: Option<&'a str>,
     call_id: Option<&'a str>,
@@ -52,7 +60,7 @@ struct HistoryItem<'a> {
 }
 
 impl<'a> HistoryItem<'a> {
-    fn from_raw(item: &'a str) -> Self {
+    pub(super) fn from_raw(item: &'a str) -> Self {
         let [kind, name, call_id, tool_call_id, id] =
             last_members(item, ["type", "name", "call_id", "tool_call_id", "id"]);
         Self {
@@ -64,7 +72,7 @@ impl<'a> HistoryItem<'a> {
         }
     }
 
-    fn standalone_context(&self) -> bool {
+    pub(super) fn standalone_context(&self) -> bool {
         self.kind == Some("function_call_output")
             && self.name.is_some_and(nonblank_string)
             && [self.call_id, self.tool_call_id]
@@ -86,6 +94,10 @@ impl<'a> HistoryItem<'a> {
         {
             return None;
         }
+        self.first_id()
+    }
+
+    pub(super) fn first_id(&self) -> Option<&'a str> {
         [self.call_id, self.tool_call_id, self.id]
             .into_iter()
             .flatten()
