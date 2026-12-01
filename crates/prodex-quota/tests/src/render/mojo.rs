@@ -16,7 +16,7 @@ fn quota_panel_uses_the_first_nonempty_trimmed_line() {
 }
 
 #[test]
-fn quota_window_renderer_routes_full_compact_and_reset_text_to_mojo() {
+fn quota_window_renderer_preserves_full_compact_and_reset_text() {
     let usage = UsageResponse {
         email: None,
         plan_type: Some("plus".to_string()),

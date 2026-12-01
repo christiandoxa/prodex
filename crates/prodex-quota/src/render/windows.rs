@@ -254,33 +254,20 @@ pub fn format_main_windows_compact(usage: &UsageResponse) -> String {
 }
 
 pub fn format_main_reset_summary(usage: &UsageResponse) -> String {
-    let five_hour_window = usage
-        .rate_limit
-        .as_ref()
-        .and_then(|pair| find_main_window(pair, "5h"));
-    let weekly_window = usage
-        .rate_limit
-        .as_ref()
-        .and_then(|pair| find_main_window(pair, "weekly"));
-    let five_hour_reset = five_hour_window.and_then(|window| {
-        window
-            .reset_at
-            .map(|epoch| format_precise_reset_time(Some(epoch)))
-    });
-    let weekly_reset = weekly_window.and_then(|window| {
-        window
-            .reset_at
-            .map(|epoch| format_precise_reset_time(Some(epoch)))
-    });
-    prodex_mojo_core::quota::quota_reset_summary_display(
-        five_hour_window.map(|_| prodex_mojo_core::quota::QuotaResetWindowDisplayInput {
-            reset: five_hour_reset.as_deref(),
-        }),
-        weekly_window.map(|_| prodex_mojo_core::quota::QuotaResetWindowDisplayInput {
-            reset: weekly_reset.as_deref(),
-        }),
-    )
-    .expect("Mojo quota reset summary display returned invalid output")
+    let describe = |label| {
+        let Some(window) = usage
+            .rate_limit
+            .as_ref()
+            .and_then(|pair| find_main_window(pair, label))
+        else {
+            return "unavailable".to_owned();
+        };
+        window.reset_at.map_or_else(
+            || "unknown".to_owned(),
+            |epoch| format_precise_reset_time(Some(epoch)),
+        )
+    };
+    format!("5h {} | weekly {}", describe("5h"), describe("weekly"))
 }
 
 pub(super) fn format_window_pair(rate_limit: &WindowPair) -> String {
@@ -292,65 +279,46 @@ pub(super) fn format_window_pair_compact(rate_limit: &WindowPair) -> String {
 }
 
 pub fn format_window_status(window: &UsageWindow) -> String {
-    let label = window_label(window.limit_window_seconds);
-    let reset = format_reset_time(window.reset_at);
-    prodex_mojo_core::quota::quota_window_status_display(
-        prodex_mojo_core::quota::QuotaWindowDisplayInput {
-            label: &label,
-            used_percent: window.used_percent,
-            reset: Some(&reset),
-        },
+    format!(
+        "{}: {}",
+        window_label(window.limit_window_seconds),
+        format_window_details(window)
     )
-    .expect("Mojo quota window status display returned invalid output")
 }
 
 pub fn format_window_status_compact(window: &UsageWindow) -> String {
     let label = window_label(window.limit_window_seconds);
-    prodex_mojo_core::quota::quota_window_status_compact_display(&label, window.used_percent)
-        .expect("Mojo compact quota window display returned invalid output")
+    match window.used_percent {
+        Some(used) => format!("{label} {}%", remaining_percent(Some(used))),
+        None => format!("{label} ?"),
+    }
 }
 
 pub(super) fn format_window_details(window: &UsageWindow) -> String {
     let reset = format_reset_time(window.reset_at);
-    prodex_mojo_core::quota::quota_window_details_display(window.used_percent, &reset)
-        .expect("Mojo quota window details display returned invalid output")
+    match window.used_percent {
+        Some(used) => format!(
+            "{}% left ({used}% used), resets {reset}",
+            remaining_percent(Some(used))
+        ),
+        None => format!("usage unknown, resets {reset}"),
+    }
 }
 
 fn format_window_pair_for_display(pair: Option<&WindowPair>, compact: bool) -> String {
-    let primary = pair
-        .and_then(|pair| pair.primary_window.as_ref())
-        .map(|window| {
-            (
-                window_label(window.limit_window_seconds),
-                window.used_percent,
-                (!compact).then(|| format_reset_time(window.reset_at)),
-            )
-        });
-    let secondary = pair
-        .and_then(|pair| pair.secondary_window.as_ref())
-        .map(|window| {
-            (
-                window_label(window.limit_window_seconds),
-                window.used_percent,
-                (!compact).then(|| format_reset_time(window.reset_at)),
-            )
-        });
-    let primary_input = primary.as_ref().map(|(label, used_percent, reset)| {
-        prodex_mojo_core::quota::QuotaWindowDisplayInput {
-            label,
-            used_percent: *used_percent,
-            reset: reset.as_deref(),
-        }
-    });
-    let secondary_input = secondary.as_ref().map(|(label, used_percent, reset)| {
-        prodex_mojo_core::quota::QuotaWindowDisplayInput {
-            label,
-            used_percent: *used_percent,
-            reset: reset.as_deref(),
-        }
-    });
-    prodex_mojo_core::quota::quota_window_pair_display(primary_input, secondary_input, compact)
-        .expect("Mojo quota window pair display returned invalid output")
+    let Some(pair) = pair else {
+        return "-".to_owned();
+    };
+    let format: fn(&UsageWindow) -> String = if compact {
+        format_window_status_compact
+    } else {
+        format_window_status
+    };
+    match (&pair.primary_window, &pair.secondary_window) {
+        (Some(first), Some(second)) => format!("{} | {}", format(first), format(second)),
+        (Some(window), None) | (None, Some(window)) => format(window),
+        (None, None) => "-".to_owned(),
+    }
 }
 
 pub fn collect_blocked_limits(

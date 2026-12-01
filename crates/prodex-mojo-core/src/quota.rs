@@ -8,12 +8,6 @@ mod self_checks;
 pub use self_checks::self_test;
 mod capacity;
 pub use capacity::quota_capacity_batch;
-mod window_display;
-pub use window_display::{
-    QuotaResetWindowDisplayInput, QuotaWindowDisplayInput, quota_reset_summary_display,
-    quota_window_details_display, quota_window_pair_display, quota_window_status_compact_display,
-    quota_window_status_display,
-};
 pub const QUOTA_CAPACITY_BATCH_MAX_COUNT: usize = 256;
 pub const QUOTA_CAPACITY_FIELD_COUNT: usize = 22;
 
@@ -224,8 +218,6 @@ pub fn pressure_band(five_hour_status: i64, weekly_status: i64) -> i64 {
     unsafe { prodex_quota_pressure_band(five_hour_status, weekly_status) }
 }
 
-const QUOTA_MODEL_POLICY_ABI_VERSION: i64 = 1;
-
 unsafe extern "C" {
     fn prodex_quota_report_compare_v1(
         abi_version: i64,
@@ -253,16 +245,6 @@ unsafe extern "C" {
         right_plan_address: u64,
         right_plan_length: i64,
     ) -> i64;
-}
-
-fn quota_model_policy_status(status: i64) -> Result<(), crate::MojoError> {
-    match status {
-        0 => Ok(()),
-        1 => Err(crate::MojoError::InvalidInput),
-        2 => Err(crate::MojoError::Capacity),
-        4 => Err(crate::MojoError::AbiMismatch),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
 }
 
 #[cfg(all(test, feature = "mojo-quota"))]
