@@ -9,6 +9,8 @@ use planner::SemanticRangeKind;
 mod planner;
 #[path = "semantic_index/ranges.rs"]
 mod ranges;
+#[path = "semantic_index/symbols.rs"]
+mod symbols;
 #[path = "semantic_index/util.rs"]
 mod util;
 
@@ -61,12 +63,12 @@ pub(super) fn runtime_smart_context_artifact_semantic_line_index(
         }
     }
 
-    let symbols = prodex_mojo_core::smart_context_symbols::index(
-        text,
+    let symbols = symbols::index(
+        text.len(),
+        lines,
         remaining,
         RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_EXCERPT_BYTES,
-    )
-    .expect("Mojo Smart Context symbol index returned invalid output");
+    );
     parts.symbol_complete = symbols.complete;
     for symbol in symbols.ranges {
         let text = lines[symbol.start_line - 1..symbol.end_line].join("\n");
@@ -78,16 +80,7 @@ pub(super) fn runtime_smart_context_artifact_semantic_line_index(
                 byte_len: text.len(),
                 content_hash: runtime_proxy_crate::smart_context_hash_text(&text),
                 text,
-                label: Some(
-                    match symbol.label {
-                        prodex_mojo_core::smart_context_symbols::SymbolLabel::Function => {
-                            "function"
-                        }
-                        prodex_mojo_core::smart_context_symbols::SymbolLabel::Test => "test_symbol",
-                        prodex_mojo_core::smart_context_symbols::SymbolLabel::Symbol => "symbol",
-                    }
-                    .to_string(),
-                ),
+                label: Some(symbol.label.as_str().to_owned()),
                 line: Some(symbol.declaration_line),
                 symbol: Some(symbol.symbol),
                 path: None,

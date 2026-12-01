@@ -165,8 +165,6 @@ pub mod smart_context_artifact_ref;
 #[cfg(feature = "mojo-runtime")]
 pub mod smart_context_rewrite_history;
 #[cfg(feature = "mojo-runtime")]
-pub mod smart_context_symbols;
-#[cfg(feature = "mojo-runtime")]
 pub mod sse_precommit;
 #[cfg(feature = "mojo-runtime")]
 pub mod state_policy;

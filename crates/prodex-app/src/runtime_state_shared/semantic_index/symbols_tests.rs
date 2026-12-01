@@ -1,14 +1,15 @@
-#![cfg(feature = "mojo-runtime")]
+use super::{SymbolIndexPlan, SymbolLabel, SymbolRangePlan};
 
-use prodex_mojo_core::smart_context_symbols::{
-    SymbolIndexPlan, SymbolLabel, SymbolRangePlan, index,
-};
+fn index(text: &str, max_ranges: usize, max_excerpt_bytes: usize) -> SymbolIndexPlan {
+    let lines = text.lines().collect::<Vec<_>>();
+    super::index(text.len(), &lines, max_ranges, max_excerpt_bytes)
+}
 
 #[test]
 fn source_symbol_ranges_cover_rust_python_and_javascript() {
     let text = "#[test]\nfn r#entry() {\n    enter();\n}\n\nasync def test_parse():\n    parse()\n\nit(\"unicode 雪\", () => {});\n";
 
-    let plan = index(text, 16, 16 * 1024).unwrap();
+    let plan = index(text, 16, 16 * 1024);
 
     assert_eq!(
         plan,
@@ -45,7 +46,7 @@ fn source_symbol_ranges_cover_rust_python_and_javascript() {
 fn source_symbol_ranges_preserve_function_type_and_fallback_names() {
     let text = "function direct_name() {\n}\nconst arrow_name = input => input;\nstruct Header {}\nimpl Header {}\n\nit();\ntest();\n";
 
-    let plan = index(text, 16, 16 * 1024).unwrap();
+    let plan = index(text, 16, 16 * 1024);
 
     assert_eq!(
         plan,
@@ -104,7 +105,7 @@ fn symbol_index_reports_capacity_and_excerpt_truncation() {
     let text = "fn first() {}\nfn second() {}\n";
 
     assert_eq!(
-        index(text, 1, 16 * 1024).unwrap(),
+        index(text, 1, 16 * 1024),
         SymbolIndexPlan {
             complete: false,
             ranges: vec![SymbolRangePlan {
@@ -117,7 +118,7 @@ fn symbol_index_reports_capacity_and_excerpt_truncation() {
         }
     );
     assert_eq!(
-        index("fn too_large() {}", 1, 4).unwrap(),
+        index("fn too_large() {}", 1, 4),
         SymbolIndexPlan {
             complete: false,
             ranges: Vec::new(),
@@ -132,7 +133,7 @@ fn symbol_index_accepts_large_multi_line_artifacts_with_bounded_lines() {
     assert!(text.len() > 4 * 1024 * 1024);
 
     assert_eq!(
-        index(&text, 256, 16 * 1024).unwrap(),
+        index(&text, 256, 16 * 1024),
         SymbolIndexPlan {
             complete: true,
             ranges: Vec::new(),

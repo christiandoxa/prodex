@@ -588,7 +588,7 @@ jobs:
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_abi_version'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_static_item_plan_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_model_fallback_v2'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_symbol_index_v1'
+            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_body_shape_plan_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_log_level_classify_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_token_usage_summary_batch'

@@ -74,7 +74,7 @@ test("Mojo parity fans out without dropping production tests", () => {
   const names = labels.map((match) => match[1]);
   assert.deepEqual(names, [
     "quota", "runtime-proxy", "runtime-quota", "provider-spi",
-    "provider-core", "smart-context-symbols-only", "runtime-launch",
+    "provider-core", "smart-context-body-shape-only", "runtime-launch",
     "context", "provider-bridge-routing",
     "smart-context-rehydrate", "mojo-cli", "mojo-core",
   ]);
@@ -209,7 +209,7 @@ test("trusted main archive cache preserves strict Mojo compile and ABI verificat
   }
   assert.match(linux, /Validate cached or fresh Linux archive/);
   assert.match(platform, /Validate cached or fresh platform archive/);
-  assert.match(linux, /prodex_smart_context_symbol_index_v1/);
+  assert.match(linux, /prodex_smart_context_body_shape_plan_v1/);
   assert.match(platform, /prodex_smart_context_store_retention_v1/);
   assert.match(linux, /KGEN_CompilerRT_/);
   assert.match(platform, /KGEN_CompilerRT_/);
@@ -321,7 +321,7 @@ test("nightly full Rust suite reuses trusted main CI Mojo archive with strict fa
   assert.match(archive, /--features mojo-core/);
   assert.match(archive, /- name: Validate cached or freshly compiled strict Linux Mojo archive\n\s+shell: bash/);
   assert.doesNotMatch(archive, /- name: Validate cached or freshly compiled strict Linux Mojo archive\n\s+if:/);
-  assert.match(archive, /prodex_smart_context_symbol_index_v1/);
+  assert.match(archive, /prodex_smart_context_body_shape_plan_v1/);
   assert.match(archive, /prodex_mojo_rich_runtime_error_policy_v1/);
   assert.match(archive, /KGEN_CompilerRT_/);
   assert.match(archive, /name: Upload Linux runtime Mojo archive/);

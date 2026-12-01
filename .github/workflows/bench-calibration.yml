@@ -97,7 +97,7 @@ jobs:
           archive="${GITHUB_WORKSPACE}/target/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a"
           test -s "${archive}"
           nm -g "${archive}" | grep -F prodex_mojo_abi_version
-          nm -g "${archive}" | grep -F prodex_smart_context_symbol_index_v1
+          nm -g "${archive}" | grep -F prodex_smart_context_body_shape_plan_v1
           if nm -u "${archive}" | grep -F KGEN_CompilerRT_; then exit 1; fi
           echo "PRODEX_MOJO_ARCHIVE=${archive}" >> "${GITHUB_ENV}"
 
