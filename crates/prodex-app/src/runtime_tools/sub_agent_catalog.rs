@@ -4,7 +4,6 @@ use crate::{
 };
 use prodex_cli::SubAgentReasoningEffort;
 use prodex_mojo_core::rich::{CatalogModel, merge_catalog_ids};
-use prodex_mojo_core::sub_agent_policy::CatalogEntryPlan;
 use prodex_provider_core::{
     ModelCatalogScope, PROVIDER_IMPLEMENTATION_ORDER, ProviderId, ProviderModelChoice,
     provider_implementation_registry, provider_model_is_retired_in_scope,
@@ -194,15 +193,15 @@ fn append_catalog_entries(
     let mut candidates = entries
         .into_iter()
         .filter_map(|entry| {
-            let plan = catalog_entry_policy(&entry);
-            if !plan.selectable {
+            if !catalog_entry_selectable(&entry) {
                 return None;
             }
-            let (field, start, end) = plan.model_id?;
-            let fields = catalog_id_fields(&entry);
-            let id = fields[field].and_then(|value| value.get(start..end))?;
-            let id = id.to_string();
-            Some(Some((entry, id, plan.set_id)))
+            let id = catalog_entry_model_id(&entry)?.to_string();
+            let set_id = entry
+                .get("id")
+                .and_then(Value::as_str)
+                .is_none_or(|id| id.trim().is_empty());
+            Some(Some((entry, id, set_id)))
         })
         .collect::<Vec<_>>();
     if candidates.is_empty() {
@@ -374,25 +373,25 @@ fn parse_catalog(provider: ProviderId, contents: &str) -> anyhow::Result<Vec<Val
     Ok(models)
 }
 
-fn catalog_entry_model_id(value: &Value) -> Option<&str> {
-    let plan = catalog_entry_policy(value);
-    let (field, start, end) = plan.model_id?;
-    catalog_id_fields(value)[field].and_then(|id| id.get(start..end))
-}
-
-fn catalog_id_fields(value: &Value) -> [Option<&str>; 5] {
+fn catalog_entry_model_id(entry: &Value) -> Option<&str> {
     ["id", "model_id", "modelId", "slug", "model"]
-        .map(|field| value.get(field).and_then(Value::as_str))
+        .into_iter()
+        .find_map(|key| {
+            entry
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+        })
 }
 
-fn catalog_entry_policy(value: &Value) -> CatalogEntryPlan {
-    prodex_mojo_core::sub_agent_policy::catalog_entry_plan(
-        catalog_id_fields(value),
-        value.get("supported_in_api").and_then(Value::as_bool) == Some(false),
-        value.get("hidden").and_then(Value::as_bool) == Some(true),
-        value.get("visibility").and_then(Value::as_str),
-    )
-    .expect("Mojo sub-agent catalog entry policy returned invalid output")
+fn catalog_entry_selectable(entry: &Value) -> bool {
+    entry.get("supported_in_api").and_then(Value::as_bool) != Some(false)
+        && entry.get("hidden").and_then(Value::as_bool) != Some(true)
+        && entry
+            .get("visibility")
+            .and_then(Value::as_str)
+            .is_none_or(|visibility| visibility.eq_ignore_ascii_case("list"))
 }
 
 fn catalog_entry_with_id(mut value: Value, provider: ProviderId, id: &str, set_id: bool) -> Value {
@@ -496,7 +495,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_id_schema_and_visibility_rules_use_mojo_policy() {
+    fn catalog_merge_preserves_canonical_ids_and_fills_empty_ids() {
+        let mut models = Vec::new();
+        let mut degraded = false;
+        assert!(append_catalog_entries(
+            ProviderId::OpenAi,
+            vec![
+                serde_json::json!({"id": "\u{2003}", "model_id": "\u{2003} first \u{3000}", "slug": "ignored"}),
+                serde_json::json!({"id": "FIRST", "hidden": false}),
+                serde_json::json!({"id": " canonical ", "modelId": "ignored", "visibility": "LiSt"}),
+                serde_json::json!({"model": "hidden", "visibility": " list"}),
+            ],
+            16,
+            &mut models,
+            &mut degraded,
+        ));
+        assert_eq!(
+            models,
+            [
+                serde_json::json!({"id": "first", "model_id": "\u{2003} first \u{3000}", "slug": "ignored", "provider": "openai"}),
+                serde_json::json!({"id": " canonical ", "modelId": "ignored", "visibility": "LiSt", "provider": "openai"}),
+            ]
+        );
+        assert!(!degraded);
+    }
+
+    #[test]
+    fn catalog_id_schema_and_visibility_rules() {
         let entry = serde_json::json!({
             "id": "  ",
             "model_id": " model-from-id ",
@@ -512,21 +537,21 @@ mod tests {
             None
         );
 
-        assert!(catalog_entry_policy(&serde_json::json!({"visibility": "LIST"})).selectable);
-        assert!(
-            !catalog_entry_policy(&serde_json::json!({
-                "visibility": "list "
-            }))
-            .selectable
-        );
-        assert!(
-            !catalog_entry_policy(&serde_json::json!({
-                "supported_in_api": false
-            }))
-            .selectable
-        );
-        assert!(!catalog_entry_policy(&serde_json::json!({"hidden": true})).selectable);
-        assert!(catalog_entry_policy(&serde_json::json!({"visibility": 7})).selectable);
+        assert!(catalog_entry_selectable(
+            &serde_json::json!({"visibility": "LIST"})
+        ));
+        assert!(!catalog_entry_selectable(&serde_json::json!({
+            "visibility": "list "
+        })));
+        assert!(!catalog_entry_selectable(&serde_json::json!({
+            "supported_in_api": false
+        })));
+        assert!(!catalog_entry_selectable(
+            &serde_json::json!({"hidden": true})
+        ));
+        assert!(catalog_entry_selectable(
+            &serde_json::json!({"visibility": 7})
+        ));
         assert_eq!(
             dynamic_catalog_status(&[], false),
             DynamicCatalogStatus::NoDynamicCatalog

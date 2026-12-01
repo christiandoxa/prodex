@@ -1,21 +1,9 @@
 from std.memory import Pointer
 
-from rich_text import rich_trim_bounds, rich_view_ptr, rich_view_valid
+from rich_text import rich_view_ptr, rich_view_valid
 from rich_types import ProdexRichStringView
 
-comptime SUB_AGENT_POLICY_OK: Int64 = 0
-comptime SUB_AGENT_POLICY_INVALID: Int64 = 1
-comptime SUB_AGENT_POLICY_ABI: Int64 = 4
-
-
-
-comptime SUB_AGENT_CATALOG_ABI_VERSION: Int64 = 1
-
 comptime SUB_AGENT_HARD_CONCURRENCY: Int64 = 64
-
-comptime SUB_AGENT_POLICY_CAPACITY: Int64 = 2
-
-
 
 comptime SUB_AGENT_RENDER_ABI_VERSION: Int64 = 1
 comptime SUB_AGENT_RENDER_OK: Int64 = 0
@@ -35,13 +23,11 @@ struct SubAgentRenderWriter(Copyable):
     var capacity: Int64
     var written: Int64
 
-
 def sub_agent_render_scalar(address: UInt, index: Int64) -> Int64:
     var values = Pointer[mut=False, Int64, ImmUntrackedOrigin](
         unsafe_from_address=Int(address)
     )
     return values[unsafe_offset=index]
-
 
 def sub_agent_render_text(
     address: UInt, index: Int64
@@ -50,7 +36,6 @@ def sub_agent_render_text(
         mut=False, ProdexRichStringView, ImmUntrackedOrigin
     ](unsafe_from_address=Int(address))
     return values[unsafe_offset=index].copy()
-
 
 def sub_agent_render_validate_texts(address: UInt, count: Int64) -> Bool:
     if count < 0 or (count > 0 and address == 0):
@@ -65,7 +50,6 @@ def sub_agent_render_validate_texts(address: UInt, count: Int64) -> Bool:
             return False
     return True
 
-
 def sub_agent_render_put_byte(
     writer: Pointer[mut=True, SubAgentRenderWriter, _], byte: UInt8
 ) -> Bool:
@@ -74,7 +58,6 @@ def sub_agent_render_put_byte(
     writer[].output[unsafe_offset=writer[].written] = byte
     writer[].written += 1
     return True
-
 
 def sub_agent_render_put_literal(
     writer: Pointer[mut=True, SubAgentRenderWriter, _], value: StringSlice
@@ -87,7 +70,6 @@ def sub_agent_render_put_literal(
             return False
     return True
 
-
 def sub_agent_render_put_view(
     writer: Pointer[mut=True, SubAgentRenderWriter, _],
     value: ProdexRichStringView,
@@ -99,7 +81,6 @@ def sub_agent_render_put_view(
         ):
             return False
     return True
-
 
 def sub_agent_render_put_view_range(
     writer: Pointer[mut=True, SubAgentRenderWriter, _],
@@ -146,7 +127,6 @@ def sub_agent_render_put_safe_view(
         index += 1
     return True
 
-
 def sub_agent_render_put_shell_quote_view(
     writer: Pointer[mut=True, SubAgentRenderWriter, _],
     value: ProdexRichStringView,
@@ -166,7 +146,6 @@ def sub_agent_render_put_shell_quote_view(
         elif not sub_agent_render_put_byte(writer, byte):
             return False
     return sub_agent_render_put_byte(writer, 39)
-
 
 def sub_agent_render_put_shell_quote_literal(
     writer: Pointer[mut=True, SubAgentRenderWriter, _],
@@ -188,7 +167,6 @@ def sub_agent_render_put_shell_quote_literal(
             return False
     return sub_agent_render_put_byte(writer, 39)
 
-
 def sub_agent_render_put_u64(
     writer: Pointer[mut=True, SubAgentRenderWriter, _], value: UInt64
 ) -> Bool:
@@ -206,7 +184,6 @@ def sub_agent_render_put_u64(
         remaining %= divisor
         divisor //= UInt64(10)
     return True
-
 
 def sub_agent_render_put_rule(
     writer: Pointer[mut=True, SubAgentRenderWriter, _], index: Int64
@@ -246,7 +223,6 @@ def sub_agent_render_put_rule(
     elif index == 16:
         return sub_agent_render_put_literal(writer, StringSlice("Retry only after a corrective change; otherwise report the blocker without changing provider, flags, or session target."))
     return False
-
 
 def sub_agent_render_overlay(
     writer: Pointer[mut=True, SubAgentRenderWriter, _],
@@ -319,7 +295,6 @@ def sub_agent_render_overlay(
         StringSlice("Each delegated task must request a concise structured result:\n\n- objective completed\n- findings or changes\n- files inspected or modified\n- tests or commands run\n- unresolved risks or recommendations\n"),
     )
 
-
 def sub_agent_render_enabled_dry_run(
     writer: Pointer[mut=True, SubAgentRenderWriter, _],
     signed_address: UInt,
@@ -364,7 +339,6 @@ def sub_agent_render_enabled_dry_run(
         and sub_agent_render_put_literal(writer, StringSlice(" (temporary; full instructions injected into the effective AGENTS file)\n"))
     )
 
-
 def sub_agent_render_disabled_dry_run(
     writer: Pointer[mut=True, SubAgentRenderWriter, _],
     signed_address: UInt,
@@ -378,7 +352,6 @@ def sub_agent_render_disabled_dry_run(
         and sub_agent_render_put_literal(writer, StringSlice("\nSub-agent local URL: absent\nSub-agent recursion disabled: yes\nSub-agent overlay: absent\n"))
     )
 
-
 def sub_agent_render_slot_name(
     writer: Pointer[mut=True, SubAgentRenderWriter, _],
     signed_address: UInt,
@@ -391,14 +364,12 @@ def sub_agent_render_slot_name(
         and sub_agent_render_put_literal(writer, StringSlice(".lock"))
     )
 
-
 def sub_agent_render_hex(value: UInt8) -> Bool:
     return (
         value >= 48 and value <= 57
         or value >= 65 and value <= 70
         or value >= 97 and value <= 102
     )
-
 
 def sub_agent_render_uuid_end(
     source: Pointer[mut=False, UInt8, _], length: Int64, start: Int64
@@ -414,7 +385,6 @@ def sub_agent_render_uuid_end(
         elif not sub_agent_render_hex(value):
             return -1
     return end
-
 
 def sub_agent_render_redact_session_argument(
     writer: Pointer[mut=True, SubAgentRenderWriter, _],
@@ -443,7 +413,6 @@ def sub_agent_render_redact_session_argument(
     if changed:
         return sub_agent_render_put_view_range(writer, value, last, length)
     return sub_agent_render_put_view_range(writer, value, 0, length)
-
 
 @export("prodex_sub_agent_render_v1")
 def prodex_sub_agent_render_v1(
@@ -555,82 +524,3 @@ def prodex_sub_agent_render_v1(
     )
     written[] = writer.written
     return SUB_AGENT_RENDER_OK if ok else SUB_AGENT_RENDER_CAPACITY
-
-def sub_agent_ascii_lower(value: UInt8) -> UInt8:
-    if value >= 65 and value <= 90:
-        return value + 32
-    return value
-
-def sub_agent_range_equals[
-    literal: StaticString
-](
-    view: ProdexRichStringView,
-    start: Int64,
-    end: Int64,
-    case_insensitive: Bool,
-) -> Bool:
-    var n = Int64(literal.byte_length())
-    if start < 0 or end - start != n:
-        return False
-    var source = rich_view_ptr(view)
-    var wanted = literal.unsafe_ptr()
-    for index in range(n):
-        var actual = source[unsafe_offset=start + index]
-        var expected = wanted[unsafe_offset=index]
-        if case_insensitive:
-            actual = sub_agent_ascii_lower(actual)
-        if actual != expected:
-            return False
-    return True
-
-@export("prodex_sub_agent_catalog_entry_v1")
-def prodex_sub_agent_catalog_entry_v1(
-    abi_version: Int64,
-    fields_address: UInt,
-    field_count: Int64,
-    flags: Int64,
-    result_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != SUB_AGENT_CATALOG_ABI_VERSION:
-        return SUB_AGENT_POLICY_ABI
-    if (
-        fields_address == 0
-        or field_count != 6
-        or flags < 0
-        or flags > 7
-        or result_address == 0
-    ):
-        return SUB_AGENT_POLICY_INVALID
-    if not sub_agent_render_validate_texts(fields_address, field_count):
-        return SUB_AGENT_POLICY_INVALID
-
-    var result = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(result_address)
-    )
-    result[unsafe_offset=0] = -1
-    result[unsafe_offset=1] = 0
-    result[unsafe_offset=2] = 0
-    result[unsafe_offset=3] = 1
-    result[unsafe_offset=4] = 1
-
-    var id_bounds = rich_trim_bounds(sub_agent_render_text(fields_address, 0))
-    result[unsafe_offset=3] = Int64(id_bounds[1] == id_bounds[0])
-    for index in range(5):
-        var value = sub_agent_render_text(fields_address, Int64(index))
-        var bounds = rich_trim_bounds(value)
-        if bounds[1] > bounds[0]:
-            result[unsafe_offset=0] = Int64(index)
-            result[unsafe_offset=1] = bounds[0]
-            result[unsafe_offset=2] = bounds[1]
-            break
-
-    var selectable = True
-    if (flags & 1) == 1 or (flags & 2) == 2:
-        selectable = False
-    elif (flags & 4) == 4:
-        var visibility = sub_agent_render_text(fields_address, 5)
-        selectable = sub_agent_range_equals["list"](
-            visibility, 0, Int64(visibility.len), True
-        )
-    result[unsafe_offset=4] = Int64(selectable)
-    return SUB_AGENT_POLICY_OK
