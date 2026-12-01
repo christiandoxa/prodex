@@ -345,8 +345,10 @@ pub(crate) fn parse_credential_free_http_url(
         )
     };
     let parsed = url::Url::parse(url).map_err(|_| invalid())?;
-    if url.starts_with("http:///")
-        || url.starts_with("https:///")
+    let has_extra_authority_slash = url
+        .split_once(':')
+        .is_some_and(|(_, after_scheme)| after_scheme.starts_with("///"));
+    if has_extra_authority_slash
         || !matches!(parsed.scheme(), "http" | "https")
         || parsed.host_str().is_none()
         || !parsed.username().is_empty()

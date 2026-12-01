@@ -429,6 +429,7 @@ fn sub_agent_url_uses_credential_free_http_contract() {
     for valid in [
         "http://127.0.0.1:8131",
         "https://example.com/sub-agent",
+        "hTtPs://example.com/sub-agent",
         "http://localhost:8131/v1/",
     ] {
         assert_eq!(parse_sub_agent_url(valid).unwrap(), valid);
@@ -437,6 +438,8 @@ fn sub_agent_url_uses_credential_free_http_contract() {
         "relative/path",
         "ftp://example.com",
         "http:///missing-host",
+        "HTTP:///missing-host",
+        "hTtPs:///missing-host",
         "https://user:secret@example.com",
         "https://example.com?token=secret",
         "https://example.com/#secret",
