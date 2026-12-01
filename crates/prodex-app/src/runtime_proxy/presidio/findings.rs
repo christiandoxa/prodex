@@ -6,11 +6,9 @@ use prodex_domain::{
     InspectionCoverage, InspectionFinding, InspectionLimits, InspectionModelError,
     InspectionReasonCode, InspectionResult, InspectionTag,
 };
+use std::ops::RangeInclusive;
 
 use super::json_body::PresidioJsonString;
-use prodex_mojo_core::redaction::{
-    AnalyzerFinding, FindingLocalizationError, FindingLocalizationMode, FindingLocation,
-};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ApplicationInspectionSource {
@@ -182,28 +180,48 @@ pub(super) fn runtime_presidio_findings(
     separator: &str,
     findings: &[PresidioAnalyzerResult],
 ) -> Result<Vec<InspectionFinding>> {
-    runtime_presidio_localization(
-        values,
-        separator,
-        findings,
-        FindingLocalizationMode::Localize,
-    )?
-    .into_iter()
-    .map(|location| {
-        let value = &values[location.value_index as usize];
-        InspectionFinding::new(
-            FindingKind::ALL[location.kind as usize],
-            ContentLocation::new(
+    let ranges = presidio_value_ranges(values, separator, findings)?;
+    // Validate all analyzer findings before building domain locations from JSON paths.
+    let localized = findings
+        .iter()
+        .map(|finding| {
+            let (value_index, value_start) = containing_value(&ranges, finding)
+                .context("Presidio finding crossed a content-field boundary")?;
+            let score = finding.score;
+            if !score.is_finite() || !(0.0..=1.0).contains(&score) {
+                anyhow::bail!("Presidio returned an invalid confidence score");
+            }
+            let value = &values[value_index];
+            let mut offsets = value.text.char_indices();
+            let start_byte = offsets
+                .nth(finding.start - value_start)
+                .map_or(value.text.len(), |(index, _)| index);
+            let end_byte = match finding.end - finding.start {
+                0 => start_byte,
+                width => offsets
+                    .nth(width - 1)
+                    .map_or(value.text.len(), |(index, _)| index),
+            };
+            Ok((
                 &value.path,
-                location.start_byte as usize,
-                location.end_byte as usize,
-            )?,
-            location.confidence as u16,
-            DetectorId::new("presidio")?,
-        )
-        .map_err(anyhow::Error::from)
-    })
-    .collect()
+                start_byte..end_byte,
+                (score * 10_000.0).round() as u16,
+                presidio_finding_kind(&finding.entity_type),
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    localized
+        .into_iter()
+        .map(|(path, bytes, confidence, kind)| {
+            Ok(InspectionFinding::new(
+                kind,
+                ContentLocation::new(path, bytes.start, bytes.end)?,
+                confidence,
+                DetectorId::new("presidio")?,
+            )?)
+        })
+        .collect()
 }
 
 pub(super) fn retain_findings_within_json_values(
@@ -211,54 +229,59 @@ pub(super) fn retain_findings_within_json_values(
     values: &[PresidioJsonString],
     separator: &str,
 ) -> Result<()> {
-    let plan = runtime_presidio_localization(
-        values,
-        separator,
-        findings,
-        FindingLocalizationMode::RetainWithinValues,
-    )?;
-    *findings = plan
-        .into_iter()
-        .map(|item| findings[item.source as usize].clone())
-        .collect();
+    let ranges = presidio_value_ranges(values, separator, findings)?;
+    findings.retain(|finding| containing_value(&ranges, finding).is_some());
     Ok(())
 }
 
-fn runtime_presidio_localization(
+fn presidio_value_ranges(
     values: &[PresidioJsonString],
     separator: &str,
     findings: &[PresidioAnalyzerResult],
-    mode: FindingLocalizationMode,
-) -> Result<Vec<FindingLocation>> {
-    let text = values
-        .iter()
-        .map(|value| value.text.as_str())
-        .collect::<Vec<_>>();
-    let facts = findings
-        .iter()
-        .map(|finding| AnalyzerFinding {
-            start: finding.start,
-            end: finding.end,
-            score: finding.score,
-            entity: &finding.entity_type,
-        })
-        .collect::<Vec<_>>();
-    prodex_mojo_core::redaction::finding_localization_plan(&facts, &text, separator, mode).map_err(
-        |error| match error {
-            FindingLocalizationError::CrossFieldBoundary => {
-                anyhow::anyhow!("Presidio finding crossed a content-field boundary")
-            }
-            FindingLocalizationError::InvalidConfidence => {
-                anyhow::anyhow!("Presidio returned an invalid confidence score")
-            }
-            FindingLocalizationError::OffsetOverflow => {
-                anyhow::anyhow!("Presidio content offset overflow")
-            }
-            FindingLocalizationError::Abi(error) => {
-                anyhow::anyhow!("compiled Mojo Presidio finding localization failed: {error:?}")
-            }
-        },
-    )
+) -> Result<Vec<RangeInclusive<usize>>> {
+    if findings.iter().any(|finding| finding.start > finding.end) {
+        anyhow::bail!("Presidio returned an inverted finding range");
+    }
+    let separator_chars = separator.chars().count();
+    let mut cursor = 0_usize;
+    let mut ranges = Vec::with_capacity(values.len());
+    for value in values {
+        let end = cursor
+            .checked_add(value.text.chars().count())
+            .context("Presidio content offset overflow")?;
+        ranges.push(cursor..=end);
+        cursor = end
+            .checked_add(separator_chars)
+            .context("Presidio content offset overflow")?;
+    }
+    Ok(ranges)
+}
+
+fn containing_value(
+    ranges: &[RangeInclusive<usize>],
+    finding: &PresidioAnalyzerResult,
+) -> Option<(usize, usize)> {
+    // Offsets at shared field boundaries belong to the first field that contains the span.
+    let index = ranges.partition_point(|range| *range.end() < finding.end);
+    let start = *ranges.get(index)?.start();
+    (start <= finding.start).then_some((index, start))
+}
+
+fn presidio_finding_kind(entity_type: &str) -> FindingKind {
+    match entity_type {
+        "EMAIL_ADDRESS" => FindingKind::EmailAddress,
+        "PHONE_NUMBER" => FindingKind::PhoneNumber,
+        "PERSON" => FindingKind::PersonName,
+        "LOCATION" => FindingKind::PhysicalAddress,
+        "CREDIT_CARD" => FindingKind::PaymentCard,
+        "IBAN_CODE" | "CRYPTO" => FindingKind::FinancialAccount,
+        "API_KEY" => FindingKind::ApiKey,
+        "ACCESS_TOKEN" => FindingKind::AccessToken,
+        "PRIVATE_KEY" => FindingKind::PrivateKey,
+        "PASSWORD" => FindingKind::Password,
+        value if value.ends_with("_ID") || value.ends_with("_SSN") => FindingKind::GovernmentId,
+        _ => FindingKind::TenantSensitive,
+    }
 }
 
 #[cfg(test)]
@@ -271,7 +294,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compiled_presidio_finding_localization_preserves_all_entity_kinds_and_rounding() {
+    fn presidio_finding_localization_preserves_all_entity_kinds_and_rounding() {
         let value = PresidioJsonString {
             path: "$.input".to_string(),
             text: "🧭".to_string(),
@@ -293,18 +316,94 @@ mod tests {
             ("CUSTOM_SSN", FindingKind::GovernmentId),
             ("custom_ssn", FindingKind::TenantSensitive),
         ] {
-            let finding = PresidioAnalyzerResult {
-                start: 0,
-                end: 1,
-                score: 0.00005_f64.next_down(),
-                entity_type: entity.to_string(),
-                language: "en".to_string(),
-            };
-            let result =
-                runtime_presidio_findings(std::slice::from_ref(&value), "", &[finding]).unwrap();
-            assert_eq!(result[0].kind(), kind, "{entity}");
-            assert_eq!(result[0].location().byte_range(), 0..4);
+            for (score, confidence) in [
+                (-0.0, 0),
+                (0.00005_f64.next_down(), 0),
+                (0.00005, 1),
+                (0.00005_f64.next_up(), 1),
+                (1.0, 10_000),
+            ] {
+                let finding = PresidioAnalyzerResult {
+                    start: 0,
+                    end: 1,
+                    score,
+                    entity_type: entity.to_string(),
+                    language: "en".to_string(),
+                };
+                let result =
+                    runtime_presidio_findings(std::slice::from_ref(&value), "", &[finding])
+                        .unwrap();
+                assert_eq!(result[0].kind(), kind, "{entity}");
+                assert_eq!(result[0].location().byte_range(), 0..4);
+                assert_eq!(result[0].confidence_basis_points(), confidence);
+            }
         }
+    }
+
+    #[test]
+    fn presidio_localizes_unicode_separators_and_shared_boundaries() {
+        let values = [
+            PresidioJsonString {
+                path: "$.input[0]".to_string(),
+                text: "é".to_string(),
+                sensitive_kind: None,
+            },
+            PresidioJsonString {
+                path: "$.input[1]".to_string(),
+                text: "🧭東".to_string(),
+                sensitive_kind: None,
+            },
+        ];
+        let finding = |start, end| PresidioAnalyzerResult {
+            start,
+            end,
+            score: 0.99,
+            entity_type: "PERSON".to_string(),
+            language: "en".to_string(),
+        };
+
+        let separated = runtime_presidio_findings(&values, "\0🔐", &[finding(4, 5)]).unwrap();
+        assert_eq!(separated[0].location().field_path(), "$.input[1]");
+        assert_eq!(separated[0].location().byte_range(), 4..7);
+        let shared = runtime_presidio_findings(&values, "", &[finding(1, 1)]).unwrap();
+        assert_eq!(shared[0].location().field_path(), "$.input[0]");
+        assert_eq!(shared[0].location().byte_range(), 2..2);
+    }
+
+    #[test]
+    fn presidio_validates_spans_before_building_locations_or_mutating_filter_input() {
+        let values = [PresidioJsonString {
+            path: "invalid path".to_string(),
+            text: "a".to_string(),
+            sensitive_kind: None,
+        }];
+        let finding = |start, end| PresidioAnalyzerResult {
+            start,
+            end,
+            score: 0.99,
+            entity_type: "PERSON".to_string(),
+            language: "en".to_string(),
+        };
+        let mut findings = vec![finding(0, 1), finding(0, 2)];
+        let error = runtime_presidio_findings(&values, "", &findings).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Presidio finding crossed a content-field boundary"
+        );
+
+        findings.push(finding(1, 0));
+        let error = retain_findings_within_json_values(&mut findings, &values, "").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Presidio returned an inverted finding range"
+        );
+        assert_eq!(
+            findings
+                .iter()
+                .map(|finding| (finding.start, finding.end))
+                .collect::<Vec<_>>(),
+            [(0, 1), (0, 2), (1, 0)]
+        );
     }
 
     #[test]

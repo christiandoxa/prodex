@@ -1,10 +1,6 @@
 use crate::{MojoError, abi_status as status};
 mod analyzer;
 pub use analyzer::{AnalyzerFinding, AnalyzerSelection, analyzer_merge_plan};
-mod findings;
-pub use findings::{
-    FindingLocalizationError, FindingLocalizationMode, FindingLocation, finding_localization_plan,
-};
 
 const REDACTION_ABI_VERSION: i64 = 1;
 const REDACTION_LOCAL_PLACEHOLDER_EXPANSION: usize = 9;
