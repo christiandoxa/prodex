@@ -70,28 +70,19 @@ tail";
         let index = store
             .line_index(&artifact.id)
             .expect("new artifacts should carry a line index");
-        assert_eq!(index.complete, prodex_context::critical_signal_available());
-        if prodex_context::critical_signal_available() {
+        assert!(index.complete);
+        for marker in [
+            "error: hidden failure",
+            "src/main.rs:22:5",
+            "test result: FAILED",
+        ] {
             assert!(
                 index
                     .critical_ranges
                     .iter()
-                    .any(|range| range.text.contains("error: hidden failure"))
+                    .any(|range| range.text.contains(marker)),
+                "missing critical range for {marker}"
             );
-            assert!(
-                index
-                    .critical_ranges
-                    .iter()
-                    .any(|range| range.text.contains("src/main.rs:22:5"))
-            );
-            assert!(
-                index
-                    .critical_ranges
-                    .iter()
-                    .any(|range| range.text.contains("test result: FAILED"))
-            );
-        } else {
-            assert!(index.critical_ranges.is_empty());
         }
         for range in &index.critical_ranges {
             assert_eq!(range.byte_len, range.text.len());

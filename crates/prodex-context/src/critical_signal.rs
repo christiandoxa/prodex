@@ -63,17 +63,12 @@ pub struct CriticalSignalSelfCheck {
 
 impl CriticalSignalSelfCheck {
     pub fn passed(self) -> bool {
-        critical_signal_available() && self.lost.is_empty()
+        self.lost.is_empty()
     }
 
     pub fn has_loss(self) -> bool {
         !self.passed()
     }
-}
-
-/// Reports whether critical signal analysis is available.
-pub const fn critical_signal_available() -> bool {
-    true
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -500,7 +495,6 @@ mod tests {
             gained: CriticalSignalCounts::default(),
         };
 
-        assert!(critical_signal_available());
         assert_eq!(count_critical_signals(before), expected_before);
         assert_eq!(count_critical_signals(after), expected_after);
         let check = critical_signal_self_check(before, after);
