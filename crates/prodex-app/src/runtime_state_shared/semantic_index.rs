@@ -1,14 +1,18 @@
 use super::{
+    RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_EXCERPT_BYTES,
     RUNTIME_SMART_CONTEXT_MAX_SEMANTIC_LINE_INDEX_RANGES,
     RuntimeSmartContextArtifactSemanticLineRange,
 };
+use planner::SemanticRangeKind;
 
+#[path = "semantic_index/planner.rs"]
+mod planner;
 #[path = "semantic_index/ranges.rs"]
 mod ranges;
 #[path = "semantic_index/util.rs"]
 mod util;
 
-pub(super) use ranges::*;
+pub(super) use ranges::runtime_smart_context_line_excerpt;
 pub(super) use util::*;
 
 #[derive(Default)]
@@ -27,56 +31,40 @@ pub(super) fn runtime_smart_context_artifact_semantic_line_index(
     text: &str,
     lines: &[&str],
 ) -> RuntimeSmartContextArtifactSemanticLineIndexParts {
-    let semantic = prodex_mojo_core::smart_context_markers::semantic_index(
+    let semantic = planner::semantic_index(
         text,
         lines,
         RUNTIME_SMART_CONTEXT_MAX_SEMANTIC_LINE_INDEX_RANGES,
-        crate::runtime_state_shared::RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_EXCERPT_BYTES,
-    )
-    .expect("Mojo Smart Context semantic index returned invalid output");
+        RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_EXCERPT_BYTES,
+    );
     let remaining =
         RUNTIME_SMART_CONTEXT_MAX_SEMANTIC_LINE_INDEX_RANGES.saturating_sub(semantic.ranges.len());
     let mut parts = RuntimeSmartContextArtifactSemanticLineIndexParts {
         complete: semantic.complete,
         symbol_complete: true,
-        command_kind: semantic.command_kind.map(|kind| {
-            match kind {
-                prodex_mojo_core::smart_context_markers::CommandLineKind::Python => "python",
-                prodex_mojo_core::smart_context_markers::CommandLineKind::Diff => "diff",
-                prodex_mojo_core::smart_context_markers::CommandLineKind::CargoTest => "cargo-test",
-                prodex_mojo_core::smart_context_markers::CommandLineKind::CargoBuild => {
-                    "cargo-build"
-                }
-                prodex_mojo_core::smart_context_markers::CommandLineKind::NpmTest => "npm-test",
-            }
-            .to_string()
-        }),
+        command_kind: semantic.command_kind.map(|kind| kind.as_str().to_owned()),
         ..Default::default()
     };
 
     for plan in semantic.ranges {
         let kind = plan.kind;
-        let range = runtime_smart_context_materialize_semantic_range(lines, plan);
+        let Some(range) = ranges::runtime_smart_context_materialize_semantic_range(lines, plan)
+        else {
+            parts.complete = false;
+            continue;
+        };
         match kind {
-            prodex_mojo_core::smart_context_markers::SemanticRangeKind::FileLocation => {
-                parts.file_location_ranges.push(range)
-            }
-            prodex_mojo_core::smart_context_markers::SemanticRangeKind::DiffHunk => {
-                parts.diff_hunk_ranges.push(range)
-            }
-            prodex_mojo_core::smart_context_markers::SemanticRangeKind::TestFailure => {
-                parts.test_failure_ranges.push(range)
-            }
-            prodex_mojo_core::smart_context_markers::SemanticRangeKind::Error => {
-                parts.error_ranges.push(range)
-            }
+            SemanticRangeKind::FileLocation => parts.file_location_ranges.push(range),
+            SemanticRangeKind::DiffHunk => parts.diff_hunk_ranges.push(range),
+            SemanticRangeKind::TestFailure => parts.test_failure_ranges.push(range),
+            SemanticRangeKind::Error => parts.error_ranges.push(range),
         }
     }
 
     let symbols = prodex_mojo_core::smart_context_symbols::index(
         text,
         remaining,
-        crate::runtime_state_shared::RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_EXCERPT_BYTES,
+        RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_EXCERPT_BYTES,
     )
     .expect("Mojo Smart Context symbol index returned invalid output");
     parts.symbol_complete = symbols.complete;

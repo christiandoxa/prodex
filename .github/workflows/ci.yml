@@ -2161,7 +2161,7 @@ jobs:
           test -s "${mojo_archive}"
           file "${mojo_archive}"
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_abi_version'
-          nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_semantic_index_v1'
+          nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_static_item_plan_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_model_fallback_v2'
           nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_symbol_index_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'

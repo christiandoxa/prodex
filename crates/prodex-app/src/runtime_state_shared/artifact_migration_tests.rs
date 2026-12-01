@@ -203,6 +203,59 @@ mod tests {
         );
     }
 
+    #[test]
+    fn oversized_semantic_input_preserves_the_independent_symbol_index() {
+        let directory = TestTempDir::new("artifact-semantic-input-size");
+        let path = directory.path().join("artifacts.json");
+        for (padding, semantic_available) in [(1024 * 1024, true), (4 * 1024 * 1024, false)] {
+            let text = format!(
+                "fn healthy_symbol() {{}}\n --> src/healthy.rs:3:4\n// {}",
+                "x".repeat(padding)
+            );
+            let id = runtime_proxy_crate::smart_context_hash_text(&text);
+            fs::write(
+                &path,
+                serde_json::json!({
+                    "schema_version": 3,
+                    "total_bytes": text.len(),
+                    "artifacts": {
+                        (&id): {
+                            "id": id,
+                            "content_hash": id,
+                            "byte_len": text.len(),
+                            "text": text,
+                            "order": 1,
+                        },
+                    },
+                })
+                .to_string(),
+            )
+            .unwrap();
+
+            let loaded = RuntimeSmartContextArtifactStore::load_from_path(&path);
+            assert_eq!(loaded.get_text(&id).as_deref(), Some(text.as_str()));
+            let index = loaded.line_index(&id).unwrap();
+            assert!(!index.complete);
+            assert!(index.critical_ranges.is_empty());
+            assert_eq!(index.semantic_complete, semantic_available);
+            assert_eq!(
+                index.file_location_ranges.len(),
+                usize::from(semantic_available)
+            );
+            if let Some(location) = index.file_location_ranges.first() {
+                assert_eq!(location.path.as_deref(), Some("src/healthy.rs"));
+                assert_eq!((location.line, location.column), (Some(3), Some(4)));
+                assert_eq!((location.old_count, location.new_count), (Some(0), Some(0)));
+            }
+            assert!(index.symbol_complete);
+            assert_eq!(index.symbol_ranges.len(), 1);
+            assert_eq!(
+                index.symbol_ranges[0].symbol.as_deref(),
+                Some("healthy_symbol")
+            );
+        }
+    }
+
     fn smart_context_artifact_temp_path(name: &str) -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)

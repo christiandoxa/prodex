@@ -4,6 +4,9 @@ use std::collections::{HashMap, hash_map::Entry};
 
 mod counts;
 
+/// Maximum input accepted by the critical-signal counter and line-range search.
+pub const MAX_CRITICAL_SIGNAL_INPUT_BYTES: usize = 1_048_576;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct CriticalSignalCounts {
     pub errors: usize,
@@ -95,10 +98,9 @@ impl Default for CriticalSignalLineRangeOptions {
 }
 
 pub fn count_critical_signals(input: &str) -> CriticalSignalCounts {
-    const MAX_TEXT_BYTES: usize = 1_048_576;
     assert!(
-        input.len() <= MAX_TEXT_BYTES,
-        "critical signal input exceeds safe size limit ({MAX_TEXT_BYTES} bytes)"
+        input.len() <= MAX_CRITICAL_SIGNAL_INPUT_BYTES,
+        "critical signal input exceeds safe size limit ({MAX_CRITICAL_SIGNAL_INPUT_BYTES} bytes)"
     );
     let totals =
         aggregate_signal_counts(input).expect("invalid UTF-8 after removing terminal controls");

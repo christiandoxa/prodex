@@ -2,7 +2,6 @@ use super::{
     RUNTIME_SMART_CONTEXT_CHUNK_WINDOW_LINES, RUNTIME_SMART_CONTEXT_MAX_CHUNK_FINGERPRINTS,
     RUNTIME_SMART_CONTEXT_MAX_DUPLICATE_CHUNK_FINGERPRINTS,
     RUNTIME_SMART_CONTEXT_MAX_DUPLICATE_CHUNK_OCCURRENCES,
-    RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_EXCERPT_BYTES,
     RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_RANGES, RUNTIME_SMART_CONTEXT_SEMANTIC_SCHEMA_VERSION,
     RuntimeSmartContextArtifactChunkFingerprint, RuntimeSmartContextArtifactChunkIndex,
     RuntimeSmartContextArtifactChunkOccurrence,
@@ -19,35 +18,36 @@ use std::fmt::Write as _;
 pub(super) fn runtime_smart_context_artifact_line_index(
     text: &str,
 ) -> RuntimeSmartContextArtifactLineIndex {
-    let mut ranges = prodex_context::critical_signal_lost_line_ranges_with_options(
-        text,
-        "",
-        prodex_context::CriticalSignalLineRangeOptions {
-            context_lines: 1,
-            max_ranges: RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_RANGES.saturating_add(1),
-            max_range_lines: 6,
-        },
-    );
-    let complete = ranges.len() <= RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_RANGES;
+    let critical_input_fits = text.len() <= prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES;
+    let mut ranges = if critical_input_fits {
+        prodex_context::critical_signal_lost_line_ranges_with_options(
+            text,
+            "",
+            prodex_context::CriticalSignalLineRangeOptions {
+                context_lines: 1,
+                max_ranges: RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_RANGES.saturating_add(1),
+                max_range_lines: 6,
+            },
+        )
+    } else {
+        Vec::new()
+    };
+    let complete =
+        critical_input_fits && ranges.len() <= RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_RANGES;
     ranges.truncate(RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_RANGES);
 
     let lines = text.lines().collect::<Vec<_>>();
     let mut indexed_ranges = Vec::new();
     let mut index_complete = complete;
     for range in ranges {
-        if range.start == 0 || range.start > lines.len() || range.end < range.start {
+        let Some(excerpt) = runtime_smart_context_line_excerpt(&lines, range.start, range.end)
+        else {
             index_complete = false;
             continue;
-        }
-        let end = range.end.min(lines.len());
-        let excerpt = lines[range.start - 1..end].join("\n");
-        if excerpt.len() > RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_EXCERPT_BYTES {
-            index_complete = false;
-            continue;
-        }
+        };
         indexed_ranges.push(RuntimeSmartContextArtifactLineRange {
             start: range.start,
-            end,
+            end: range.end.min(lines.len()),
             byte_len: excerpt.len(),
             content_hash: runtime_proxy_crate::smart_context_hash_text(&excerpt),
             text: excerpt,
