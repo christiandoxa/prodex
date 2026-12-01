@@ -95,12 +95,6 @@ pub use status_tokens::{StatusTokenPanelInput, status_token_panel_json};
 mod status_bar;
 #[cfg(feature = "mojo-runtime")]
 pub use status_bar::{StatusHeaderInput, status_footer_json, status_header_json};
-mod session_repair;
-pub use self::session_repair::{
-    SessionRepairLine, SessionRepairPlan, SessionSyntheticMetadataPlan,
-    SessionSyntheticSessionIdSource, SessionSyntheticSpan, session_repair_plan,
-    session_synthetic_metadata_json, session_synthetic_metadata_plan,
-};
 mod session_file_scan;
 mod session_selector;
 pub use self::session_file_scan::{

@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use prodex_mojo_core::json::{SessionRepairLine, session_repair_plan};
 use prodex_state::AppState;
 use std::env;
 use std::fs;
@@ -8,6 +7,7 @@ use std::path::{Path, PathBuf};
 mod provider_identity;
 mod recent_workspaces;
 mod repair_candidates;
+mod repair_plan;
 mod repair_transaction;
 mod report;
 mod resolve_error;
@@ -33,6 +33,7 @@ use repair_candidates::{
     collect_exact_repair_candidates, collect_prefix_repair_candidates,
     oversized_session_already_repaired, repair_session_candidate, unrepairable_candidate_path,
 };
+use repair_plan::{SessionRepairLine, session_repair_plan};
 use repair_transaction::SessionRepairTransaction;
 pub use session_file::{
     SessionFileScan, session_file_has_line_since, session_file_logical_len, session_file_scan_since,
@@ -564,13 +565,12 @@ fn repair_session_file_metadata_prefix(
         })
         .collect::<Vec<_>>();
     let plan = session_repair_plan(selector, &line_facts, synthesize_missing_metadata)
-        .expect("Mojo session repair planner returned invalid output");
+        .expect("session repair planner rejected the observed lines");
     if !plan.should_repair {
         return Ok(false);
     }
     let metadata_line = if plan.synthesize_metadata {
-        let Some(line) =
-            session_meta::synthetic_session_metadata_line(path, selector, &lines, &line_facts)
+        let Some(line) = session_meta::synthetic_session_metadata_line(path, selector, &line_facts)
         else {
             return Ok(false);
         };
