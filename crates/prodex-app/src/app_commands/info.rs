@@ -119,26 +119,16 @@ pub(crate) fn try_collect_prodex_processes() -> Result<Vec<ProdexProcessInfo>> {
     order_prodex_process_rows(processes)
 }
 
-/// Keep the original detected process records. The compiled info renderer
-/// owns PID ordering and stable equal-PID precedence; no Rust sorting policy.
-fn order_prodex_process_rows(processes: Vec<ProdexProcessInfo>) -> Result<Vec<ProdexProcessInfo>> {
-    let pids = processes
-        .iter()
-        .map(|process| process.pid)
-        .collect::<Vec<_>>();
-    let selected =
-        prodex_mojo_core::info_render::info_process_pid_order(&pids).map_err(|error| {
-            anyhow::anyhow!("compiled Mojo info process PID ordering failed: {error:?}")
-        })?;
-    let mut original = processes.into_iter().map(Some).collect::<Vec<_>>();
-    Ok(selected
-        .into_iter()
-        .map(|index| {
-            original[index]
-                .take()
-                .expect("validated Mojo process indices are unique")
-        })
-        .collect())
+fn order_prodex_process_rows(
+    mut processes: Vec<ProdexProcessInfo>,
+) -> Result<Vec<ProdexProcessInfo>> {
+    const MAX_PROCESS_ROWS: usize = 1_048_576;
+    anyhow::ensure!(
+        processes.len() <= MAX_PROCESS_ROWS,
+        "info process table supports at most {MAX_PROCESS_ROWS} rows"
+    );
+    processes.sort_by_key(|process| process.pid);
+    Ok(processes)
 }
 
 pub(crate) fn collect_process_rows() -> Vec<ProcessRow> {
@@ -391,7 +381,7 @@ mod parity_tests {
 mod provider_tests;
 
 #[cfg(test)]
-mod compiled_info_pid_order_caller_tests {
+mod info_pid_order_tests {
     use super::*;
 
     fn process(pid: u32, command: &str, runtime: bool) -> ProdexProcessInfo {
@@ -403,7 +393,7 @@ mod compiled_info_pid_order_caller_tests {
     }
 
     #[test]
-    fn compiled_info_process_pid_order_retains_full_original_rows_on_equal_pid() {
+    fn info_process_pid_order_retains_full_original_rows_on_equal_pid() {
         let processes = vec![
             process(42, "first duplicate", true),
             process(u32::MAX, "highest", false),
@@ -425,7 +415,7 @@ mod compiled_info_pid_order_caller_tests {
     }
 
     #[test]
-    fn compiled_info_process_pid_order_handles_many_processes_stably() {
+    fn info_process_pid_order_handles_many_processes_stably() {
         let processes = (0..1025)
             .rev()
             .map(|pid| process(pid, &format!("proc-{pid}"), pid % 2 == 0))
