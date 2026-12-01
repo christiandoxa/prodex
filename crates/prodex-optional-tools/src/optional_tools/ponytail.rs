@@ -1,16 +1,12 @@
 use super::{
     OptionalToolId, ResolvedTool, TOOL_PROBE_TIMEOUT, ToolDiscoverySource, ToolHealth,
-    find_path_command, invalid_tool, optional_tool_descriptor, validate_manifest_policy,
+    find_path_command, invalid_tool, optional_tool_descriptor,
 };
 use crate::discovery::{managed_optimizer_roots, newest_stable_managed_version};
-use crate::version_policy::{optional_tool_stable_version, optional_tool_version_at_least};
-use anyhow::{Context, Result};
-use prodex_mojo_core::optional_tools_policy::{
-    OptionalToolManifestContent, OptionalToolManifestIdentity, OptionalToolPolicyId,
-    OptionalToolReleaseIdentity, optional_tool_manifest_content_error,
-    optional_tool_manifest_header_error, optional_tool_manifest_identity_error,
-    optional_tool_manifest_version_error,
+use crate::version_policy::{
+    OptionalToolStableVersion, optional_tool_stable_version, optional_tool_version_at_least,
 };
+use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -90,37 +86,49 @@ fn candidate() -> Result<Option<(PathBuf, PathBuf)>> {
 }
 
 fn validate_manifest_content(manifest: &ToolInstallManifest, actual_digest: &str) -> Result<()> {
-    // Retain the previously audited identity while Mojo validates the selected release.
-    let qualified = if manifest.version == "5.3.2" {
-        OptionalToolReleaseIdentity {
-            version: "5.3.2",
-            commit: "16352ac229eb08a9598dcae48fe9f2b342567d86",
-            tree_sha256: "8609325761024ea38a22f782fa49feae2c068ede9b31b42f03c224fd990f640e",
+    let (expected_commit, expected_digest) = match manifest.version.as_str() {
+        // This previously qualified release still requires its audited metadata.
+        "5.3.2" => (
+            "16352ac229eb08a9598dcae48fe9f2b342567d86",
+            "8609325761024ea38a22f782fa49feae2c068ede9b31b42f03c224fd990f640e",
+        ),
+        crate::PONYTAIL_LATEST_STABLE_REFERENCE => (
+            crate::PONYTAIL_LATEST_STABLE_COMMIT,
+            crate::PONYTAIL_LATEST_STABLE_TREE_SHA256,
+        ),
+        crate::PONYTAIL_PREVIOUS_STABLE_REFERENCE => {
+            anyhow::ensure!(
+                manifest.commit == crate::PONYTAIL_PREVIOUS_STABLE_COMMIT
+                    && actual_digest == crate::PONYTAIL_PREVIOUS_STABLE_TREE_SHA256
+                    && (manifest.tree_sha256 == crate::PONYTAIL_PREVIOUS_STABLE_TREE_SHA256
+                        || manifest.tree_sha256
+                            == crate::PONYTAIL_PREVIOUS_LEGACY_MANIFEST_TREE_SHA256),
+                "Ponytail previous-stable metadata does not match release-qualified compatibility metadata"
+            );
+            return Ok(());
         }
-    } else {
-        OptionalToolReleaseIdentity {
-            version: crate::PONYTAIL_LATEST_STABLE_REFERENCE,
-            commit: crate::PONYTAIL_LATEST_STABLE_COMMIT,
-            tree_sha256: crate::PONYTAIL_LATEST_STABLE_TREE_SHA256,
+        _ => {
+            let manifest_digest = manifest.tree_sha256.as_str();
+            anyhow::ensure!(
+                manifest_digest == actual_digest,
+                "Ponytail tree digest mismatch: manifest {manifest_digest}, got {actual_digest}"
+            );
+            return Ok(());
         }
     };
-    validate_manifest_policy(optional_tool_manifest_content_error(
-        OptionalToolPolicyId::Ponytail,
-        OptionalToolManifestContent {
-            version: &manifest.version,
-            commit: &manifest.commit,
-            tree_sha256: &manifest.tree_sha256,
-            actual_tree_sha256: actual_digest,
-            latest: qualified,
-            previous: OptionalToolReleaseIdentity {
-                version: crate::PONYTAIL_PREVIOUS_STABLE_REFERENCE,
-                commit: crate::PONYTAIL_PREVIOUS_STABLE_COMMIT,
-                tree_sha256: crate::PONYTAIL_PREVIOUS_STABLE_TREE_SHA256,
-            },
-            legacy: None,
-            legacy_manifest_tree_sha256: crate::PONYTAIL_PREVIOUS_LEGACY_MANIFEST_TREE_SHA256,
-        },
-    ))
+    anyhow::ensure!(
+        manifest.commit == expected_commit,
+        "Ponytail latest-stable commit does not match release-qualified metadata"
+    );
+    anyhow::ensure!(
+        manifest.tree_sha256 == expected_digest,
+        "Ponytail latest-stable manifest tree digest does not match release-qualified metadata"
+    );
+    anyhow::ensure!(
+        actual_digest == expected_digest,
+        "Ponytail tree digest mismatch: expected {expected_digest}, got {actual_digest}"
+    );
+    Ok(())
 }
 
 fn validate_install(allowed_root: &Path, candidate: &Path) -> Result<ResolvedTool> {
@@ -129,34 +137,52 @@ fn validate_install(allowed_root: &Path, candidate: &Path) -> Result<ResolvedToo
     let manifest: ToolInstallManifest =
         serde_json::from_slice(&crate::tree::read_bounded_file(&manifest_path, 64 * 1024)?)
             .with_context(|| format!("failed to parse {}", manifest_path.display()))?;
-    validate_manifest_policy(optional_tool_manifest_header_error(
-        OptionalToolPolicyId::Ponytail,
-        manifest.schema_version,
-        &manifest.id,
-    ))?;
+    anyhow::ensure!(
+        manifest.schema_version == 1,
+        "unsupported Ponytail manifest schema"
+    );
+    anyhow::ensure!(
+        manifest.id == "ponytail",
+        "Ponytail manifest id must be ponytail"
+    );
     let version =
         optional_tool_stable_version(&manifest.version, crate::PONYTAIL_MINIMUM_SUPPORTED_VERSION)
             .map_err(|error| {
                 anyhow::anyhow!("failed to validate Ponytail manifest version: {error:?}")
             })?;
-    validate_manifest_policy(optional_tool_manifest_version_error(
-        OptionalToolPolicyId::Ponytail,
-        version,
-        &manifest.version,
+    anyhow::ensure!(
+        version != OptionalToolStableVersion::Malformed,
+        "invalid Ponytail version {}",
+        manifest.version
+    );
+    anyhow::ensure!(
+        version == OptionalToolStableVersion::Supported,
+        "Ponytail {} is incompatible; Prodex requires {} or newer. Update Ponytail to the latest stable release (release-qualified reference: {})",
+        manifest.version,
         crate::PONYTAIL_MINIMUM_SUPPORTED_VERSION,
-        crate::PONYTAIL_LATEST_STABLE_REFERENCE,
-    ))?;
-    validate_manifest_policy(optional_tool_manifest_identity_error(
-        OptionalToolPolicyId::Ponytail,
-        OptionalToolManifestIdentity {
-            version: &manifest.version,
-            directory_version: candidate.file_name().and_then(|name| name.to_str()),
-            source: &manifest.source,
-            expected_source: PONYTAIL_SOURCE,
-            commit: &manifest.commit,
-            tree_sha256: &manifest.tree_sha256,
-        },
-    ))?;
+        crate::PONYTAIL_LATEST_STABLE_REFERENCE
+    );
+    anyhow::ensure!(
+        candidate.file_name().and_then(|name| name.to_str()) == Some(manifest.version.as_str()),
+        "Ponytail version directory does not match manifest version {}",
+        manifest.version
+    );
+    anyhow::ensure!(
+        manifest.source == PONYTAIL_SOURCE,
+        "unexpected Ponytail source"
+    );
+    anyhow::ensure!(
+        manifest.commit.len() == 40 && manifest.commit.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "Ponytail manifest commit must be a 40-character Git SHA"
+    );
+    anyhow::ensure!(
+        manifest.tree_sha256.len() == 64
+            && manifest
+                .tree_sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit()),
+        "Ponytail manifest tree digest must be SHA-256"
+    );
 
     let plugin_path = candidate.join(".codex-plugin/plugin.json");
     let plugin: CodexPluginManifest =
@@ -317,7 +343,7 @@ mod tests {
                 "id": "ponytail",
                 "version": "4.11.0",
                 "source": PONYTAIL_SOURCE,
-                "commit": "1111111111111111111111111111111111111111",
+                "commit": "ABCDEF0123456789ABCDEF0123456789ABCDEF01",
                 "tree_sha256": digest,
             }))
             .unwrap(),
@@ -331,6 +357,11 @@ mod tests {
         let manifest_path = candidate.join(TOOL_MANIFEST);
         let original: serde_json::Value =
             serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        let prerelease_diagnostic = format!(
+            "Ponytail 4.11.0-rc.1 is incompatible; Prodex requires {} or newer. Update Ponytail to the latest stable release (release-qualified reference: {})",
+            crate::PONYTAIL_MINIMUM_SUPPORTED_VERSION,
+            crate::PONYTAIL_LATEST_STABLE_REFERENCE
+        );
         for (changes, expected) in [
             (
                 serde_json::json!({"schema_version": 0, "id": "wrong", "version": "bad"}),
@@ -343,6 +374,10 @@ mod tests {
             (
                 serde_json::json!({"version": "v4.11.0", "source": "wrong"}),
                 "invalid Ponytail version v4.11.0",
+            ),
+            (
+                serde_json::json!({"version": "4.11.0-rc.1", "source": "wrong"}),
+                prerelease_diagnostic.as_str(),
             ),
             (
                 serde_json::json!({"version": "4.12.0", "source": "wrong"}),

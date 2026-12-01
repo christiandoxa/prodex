@@ -35,17 +35,6 @@ const PLAYWRIGHT_MCP_PROBE_ARGS: [&str; 4] = [
     "--version",
 ];
 
-pub(crate) fn validate_manifest_policy(
-    result: std::result::Result<Option<String>, prodex_mojo_core::MojoError>,
-) -> Result<()> {
-    if let Some(message) = result
-        .map_err(|error| anyhow::anyhow!("optional-tool manifest policy failed: {error:?}"))?
-    {
-        anyhow::bail!("{message}");
-    }
-    Ok(())
-}
-
 #[path = "optional_tools/probe_version.rs"]
 mod probe_version;
 use crate::version_policy::{OptionalToolProbeVersion, optional_tool_probe_version};

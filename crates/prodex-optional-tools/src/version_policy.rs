@@ -1,4 +1,3 @@
-use prodex_mojo_core::optional_tools_policy::OptionalToolStableVersion;
 use semver::Version;
 
 const MAX_TEXT_BYTES: usize = 1_048_576;
@@ -7,6 +6,13 @@ const MAX_NAME_BYTES_TOTAL: usize = 67_108_864;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct InvalidInput;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OptionalToolStableVersion {
+    Malformed,
+    Incompatible,
+    Supported,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OptionalToolProbeVersion<'a> {

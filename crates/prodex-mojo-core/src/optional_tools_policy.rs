@@ -14,14 +14,6 @@ pub use marked_blocks::{MarkedBlockStripError, strip_marked_instruction_blocks};
 #[path = "optional_tools_policy/legacy_paragraphs.rs"]
 mod legacy_paragraphs;
 pub use legacy_paragraphs::optional_tool_retained_legacy_paragraph_indices;
-#[path = "optional_tools_policy/install_policy.rs"]
-mod install_policy;
-pub use install_policy::{
-    OptionalToolManifestContent, OptionalToolManifestIdentity, OptionalToolReleaseIdentity,
-    OptionalToolStableVersion, optional_tool_manifest_content_error,
-    optional_tool_manifest_header_error, optional_tool_manifest_identity_error,
-    optional_tool_manifest_version_error,
-};
 
 const ABI_VERSION: i64 = 1;
 const AWARENESS_TEXT_COUNT: usize = 4;
