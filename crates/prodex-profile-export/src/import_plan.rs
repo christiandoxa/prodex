@@ -1,12 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use anyhow::{Result, bail};
-use prodex_mojo_core::profile_export::{
-    ProfileImportIdentityLookup, ProfileImportPlanAction as MojoImportAction,
-    ProfileImportPlanInput as MojoImportInput, ProfileImportPlanStep, ProfileImportPlanTarget,
-    profile_import_duplicate_name_index, profile_import_plan_step,
-};
 
 use crate::{
     PROFILE_EXPORT_MAX_PROFILES, ProfileImportAuthUpdatePlan, ProfileImportIdentity,
@@ -32,155 +27,97 @@ pub fn plan_profile_import(
         .iter()
         .map(|profile| existing_profile_supports_codex_runtime(&profile.profile_name))
         .collect::<Vec<_>>();
-    let mut identity_lookups = vec![None::<Option<String>>; profiles.len()];
-
-    loop {
-        let inputs = profiles
-            .iter()
-            .enumerate()
-            .map(|(index, profile)| {
-                let identity_lookup = match identity_lookups[index].as_ref() {
-                    Some(Some(profile_name)) => {
-                        ProfileImportIdentityLookup::Found(profile_name.as_str())
-                    }
-                    Some(None) => ProfileImportIdentityLookup::Missing,
-                    None if profile.supports_codex_runtime && identity_keys[index].is_some() => {
-                        ProfileImportIdentityLookup::Pending
-                    }
-                    None => ProfileImportIdentityLookup::NotRequested,
-                };
-                MojoImportInput {
-                    profile_name: &profile.profile_name,
-                    identity_key: identity_keys[index].as_deref(),
-                    supports_codex_runtime: profile.supports_codex_runtime,
-                    existing_profile_supports_codex_runtime: existing_profiles[index],
-                    identity_lookup,
-                }
-            })
-            .collect::<Vec<_>>();
-
-        match profile_import_plan_step(&inputs)
-            .map_err(|error| anyhow::anyhow!("Mojo profile-import planner failed: {error:?}"))?
-        {
-            ProfileImportPlanStep::Empty => {
-                bail!("profile export bundle does not contain any profiles");
-            }
-            ProfileImportPlanStep::DuplicateName(index) => {
-                let profile = &profiles[index];
-                bail!(
-                    "profile export bundle contains duplicate profile '{}'",
-                    profile.profile_name
-                );
-            }
-            ProfileImportPlanStep::ProviderMismatch(index) => {
-                let profile = &profiles[index];
-                bail!(
-                    "profile '{}' already exists with an incompatible provider",
-                    profile.profile_name
-                );
-            }
-            ProfileImportPlanStep::LookupIdentity(index) => {
-                identity_lookups[index] = Some(find_existing_profile_by_identity(
-                    &profiles[index].identity,
-                )?);
-            }
-            ProfileImportPlanStep::Complete(mojo_actions) => {
-                return build_profile_import_plan(profiles, &identity_lookups, mojo_actions);
-            }
-        }
+    if profiles.is_empty() {
+        bail!("profile export bundle does not contain any profiles");
     }
+    if profiles.len() > PROFILE_EXPORT_MAX_PROFILES {
+        bail!("profile import planner supports at most {PROFILE_EXPORT_MAX_PROFILES} profiles");
+    }
+    if profiles
+        .iter()
+        .any(|profile| profile.profile_name.is_empty())
+        || identity_keys.iter().flatten().any(String::is_empty)
+    {
+        bail!("profile import requires nonempty profile names and identity keys");
+    }
+
+    let mut seen_names = BTreeSet::new();
+    let mut identity_targets = BTreeMap::new();
+    let mut staged_count = 0;
+    let mut plan = ProfileImportPlan {
+        actions: Vec::with_capacity(profiles.len()),
+        resolved_profile_names: BTreeMap::new(),
+    };
+    for (source_index, profile) in profiles.iter().enumerate() {
+        let name = profile.profile_name.as_str();
+        if !seen_names.insert(name) {
+            bail!("profile export bundle contains duplicate profile '{name}'");
+        }
+        let identity_key = identity_keys[source_index].as_deref();
+        let runtime_key = identity_key.filter(|_| profile.supports_codex_runtime);
+        let update_existing = |target: &str| ProfileImportPlanAction::UpdateExisting {
+            source_index,
+            target_profile_name: target.to_owned(),
+        };
+        let (action, target_name) = if let Some(existing_support) = existing_profiles[source_index]
+        {
+            if existing_support != profile.supports_codex_runtime {
+                bail!("profile '{name}' already exists with an incompatible provider");
+            }
+            // Named updates supersede any earlier identity target from this bundle.
+            if let Some(key) = identity_key {
+                identity_targets.insert(key, ImportIdentityTarget::Existing(name.to_owned()));
+            }
+            (update_existing(name), name.to_owned())
+        } else if let Some(target) = runtime_key.and_then(|key| identity_targets.get(key)) {
+            match target {
+                ImportIdentityTarget::Existing(target) => (update_existing(target), target.clone()),
+                ImportIdentityTarget::Staged { name, staged_index } => (
+                    ProfileImportPlanAction::RewriteStagedAuth {
+                        source_index,
+                        staged_index: *staged_index,
+                    },
+                    (*name).to_owned(),
+                ),
+            }
+        } else {
+            let existing_match = match runtime_key {
+                Some(key) => find_existing_profile_by_identity(&profile.identity)?
+                    .map(|target_name| (key, target_name)),
+                None => None,
+            };
+            if let Some((key, target_name)) = existing_match {
+                if target_name.is_empty() {
+                    bail!("profile import identity lookup returned an empty profile name");
+                }
+                identity_targets.insert(key, ImportIdentityTarget::Existing(target_name.clone()));
+                (update_existing(&target_name), target_name)
+            } else {
+                let staged_index = staged_count;
+                staged_count += 1;
+                if let Some(key) = runtime_key {
+                    identity_targets
+                        .insert(key, ImportIdentityTarget::Staged { name, staged_index });
+                }
+                (
+                    ProfileImportPlanAction::StageNew {
+                        source_index,
+                        staged_index,
+                    },
+                    name.to_owned(),
+                )
+            }
+        };
+        plan.actions.push(action);
+        plan.resolved_profile_names
+            .insert(name.to_owned(), target_name);
+    }
+    Ok(plan)
 }
 
-fn build_profile_import_plan(
-    profiles: &[ProfileImportPlanInput],
-    identity_lookups: &[Option<Option<String>>],
-    mojo_actions: Vec<MojoImportAction>,
-) -> Result<ProfileImportPlan> {
-    let mut actions = Vec::with_capacity(mojo_actions.len());
-    let mut resolved_profile_names = BTreeMap::new();
-
-    for action in mojo_actions {
-        match action {
-            MojoImportAction::UpdateExisting {
-                source_index,
-                target: ProfileImportPlanTarget::SourceProfile(target_index),
-            } => {
-                let target_profile_name = profiles
-                    .get(target_index)
-                    .ok_or_else(|| anyhow::anyhow!("Mojo import target index is invalid"))?
-                    .profile_name
-                    .clone();
-                resolved_profile_names.insert(
-                    profiles[source_index].profile_name.clone(),
-                    target_profile_name.clone(),
-                );
-                actions.push(ProfileImportPlanAction::UpdateExisting {
-                    source_index,
-                    target_profile_name,
-                });
-            }
-            MojoImportAction::UpdateExisting {
-                source_index,
-                target: ProfileImportPlanTarget::ExistingProfileLookup(lookup_index),
-            } => {
-                let target_profile_name = identity_lookups
-                    .get(lookup_index)
-                    .and_then(Option::as_ref)
-                    .and_then(Option::as_ref)
-                    .cloned()
-                    .ok_or_else(|| anyhow::anyhow!("Mojo import lookup target is missing"))?;
-                resolved_profile_names.insert(
-                    profiles[source_index].profile_name.clone(),
-                    target_profile_name.clone(),
-                );
-                actions.push(ProfileImportPlanAction::UpdateExisting {
-                    source_index,
-                    target_profile_name,
-                });
-            }
-            MojoImportAction::StageNew {
-                source_index,
-                staged_index,
-            } => {
-                let profile_name = profiles
-                    .get(source_index)
-                    .ok_or_else(|| anyhow::anyhow!("Mojo staged source index is invalid"))?
-                    .profile_name
-                    .clone();
-                resolved_profile_names.insert(profile_name.clone(), profile_name);
-                actions.push(ProfileImportPlanAction::StageNew {
-                    source_index,
-                    staged_index,
-                });
-            }
-            MojoImportAction::RewriteStagedAuth {
-                source_index,
-                staged_index,
-                target_source_index,
-            } => {
-                let source_name = profiles
-                    .get(source_index)
-                    .ok_or_else(|| anyhow::anyhow!("Mojo rewrite source index is invalid"))?
-                    .profile_name
-                    .clone();
-                let target_name = profiles
-                    .get(target_source_index)
-                    .ok_or_else(|| anyhow::anyhow!("Mojo rewrite target index is invalid"))?
-                    .profile_name
-                    .clone();
-                resolved_profile_names.insert(source_name, target_name);
-                actions.push(ProfileImportPlanAction::RewriteStagedAuth {
-                    source_index,
-                    staged_index,
-                });
-            }
-        }
-    }
-
-    Ok(ProfileImportPlan {
-        actions,
-        resolved_profile_names,
-    })
+enum ImportIdentityTarget<'a> {
+    Existing(String),
+    Staged { name: &'a str, staged_index: usize },
 }
 
 pub fn profile_import_identity_target_key(identity: &ProfileImportIdentity) -> Option<String> {
@@ -199,13 +136,19 @@ pub fn validate_profile_import_source_names<'a>(
     profile_names: impl IntoIterator<Item = &'a str>,
 ) -> Result<()> {
     let profile_names = profile_names.into_iter().collect::<Vec<_>>();
-    if let Some(index) = profile_import_duplicate_name_index(&profile_names)
-        .map_err(|error| anyhow::anyhow!("Mojo profile-import name validation failed: {error:?}"))?
-    {
+    if profile_names.len() > PROFILE_EXPORT_MAX_PROFILES {
         bail!(
-            "profile export bundle contains duplicate profile '{}'",
-            profile_names[index]
+            "profile import name validation supports at most {PROFILE_EXPORT_MAX_PROFILES} profiles"
         );
+    }
+    if profile_names.iter().any(|name| name.is_empty()) {
+        bail!("profile import requires nonempty profile names");
+    }
+    let mut seen_names = BTreeSet::new();
+    for name in profile_names {
+        if !seen_names.insert(name) {
+            bail!("profile export bundle contains duplicate profile '{name}'");
+        }
     }
     Ok(())
 }

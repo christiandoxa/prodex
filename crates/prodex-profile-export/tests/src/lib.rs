@@ -442,6 +442,86 @@ fn import_plan_rejects_empty_bundle() {
 }
 
 #[test]
+fn import_plan_prefers_latest_named_match_over_a_staged_identity() {
+    let profiles = [
+        plan_profile("staged", true, None, Some("test-account")),
+        plan_profile("named", true, None, Some("test-account")),
+        plan_profile("alias", true, None, Some("test-account")),
+    ];
+    let mut lookup_calls = 0;
+    let plan = plan_profile_import(
+        &profiles,
+        |name| (name == "named").then_some(true),
+        |_| {
+            lookup_calls += 1;
+            Ok(None)
+        },
+    )
+    .unwrap();
+
+    assert_eq!(lookup_calls, 1);
+    assert_eq!(
+        plan.actions,
+        [
+            ProfileImportPlanAction::StageNew {
+                source_index: 0,
+                staged_index: 0,
+            },
+            ProfileImportPlanAction::UpdateExisting {
+                source_index: 1,
+                target_profile_name: "named".into(),
+            },
+            ProfileImportPlanAction::UpdateExisting {
+                source_index: 2,
+                target_profile_name: "named".into(),
+            },
+        ]
+    );
+    assert_eq!(plan.resolved_profile_names["alias"], "named");
+}
+
+#[test]
+fn import_plan_snapshots_providers_before_lookups_and_later_duplicate_error() {
+    use std::cell::RefCell;
+
+    let profiles = [
+        plan_profile("first", true, None, Some("test-account")),
+        plan_profile("repeated", false, None, None),
+        plan_profile("repeated", false, None, None),
+    ];
+    let calls = RefCell::new(Vec::new());
+    let error = plan_profile_import(
+        &profiles,
+        |name| {
+            calls.borrow_mut().push(format!("provider/{name}"));
+            None
+        },
+        |identity| {
+            calls.borrow_mut().push(format!(
+                "identity/{}",
+                identity.account_id.as_deref().unwrap()
+            ));
+            Ok(None)
+        },
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "profile export bundle contains duplicate profile 'repeated'"
+    );
+    assert_eq!(
+        calls.into_inner(),
+        [
+            "provider/first",
+            "provider/repeated",
+            "provider/repeated",
+            "identity/test-account"
+        ]
+    );
+}
+
+#[test]
 fn import_source_name_validation_rejects_duplicates() {
     let err = validate_profile_import_source_names(["main", "backup", "main"])
         .expect_err("duplicate profile names should fail");
