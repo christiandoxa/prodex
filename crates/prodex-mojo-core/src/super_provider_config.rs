@@ -2,8 +2,6 @@ use crate::MojoError;
 mod catalog_unsigned;
 pub use catalog_unsigned::{CatalogUnsignedPlan, catalog_unsigned_value};
 
-const ABI_VERSION: i64 = 1;
-
 mod types;
 pub use types::{
     ExternalCatalogProviderClass, ExternalCatalogStaticModel, ExternalProviderAliasPlan,
@@ -12,56 +10,14 @@ pub use types::{
     RuntimeExternalProviderClass, RuntimeModelProviderClass, RuntimeOpenAiScalarPolicy,
 };
 
-unsafe extern "C" {
-    fn prodex_external_catalog_model_count_v1(abi_version: i64, provider: i64) -> i64;
-
-    fn prodex_external_catalog_model_at_v1(
-        abi_version: i64,
-        provider: i64,
-        index: i64,
-        output_address: u64,
-        output_capacity: i64,
-        records_address: u64,
-        record_count: i64,
-        written_address: u64,
-    ) -> i64;
-
-    fn prodex_external_catalog_model_find_exact_v1(
-        abi_version: i64,
-        provider: i64,
-        address: u64,
-        length: i64,
-    ) -> i64;
-
-    fn prodex_deepseek_catalog_model_count_v1(abi_version: i64) -> i64;
-
-    fn prodex_deepseek_catalog_model_at_v1(
-        abi_version: i64,
-        index: i64,
-        output_address: u64,
-        output_capacity: i64,
-        records_address: u64,
-        record_count: i64,
-        written_address: u64,
-    ) -> i64;
-
-    fn prodex_deepseek_catalog_model_find_v1(abi_version: i64, address: u64, length: i64) -> i64;
-
-}
-
-fn signed_len(value: &str) -> Result<i64, MojoError> {
-    i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)
-}
-
-fn status(status: i64) -> Result<(), MojoError> {
-    match status {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        3 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
+mod model_catalog;
+pub use model_catalog::{
+    deepseek_catalog_model_metadata, deepseek_catalog_static_model,
+    deepseek_catalog_static_model_count, deepseek_catalog_static_models,
+    external_catalog_model_find_exact, external_catalog_model_metadata,
+    external_catalog_static_model, external_catalog_static_model_count,
+    external_catalog_static_models,
+};
 
 fn token_class<T: Copy>(value: &str, tokens: &[(&str, T)]) -> Option<T> {
     tokens
@@ -161,157 +117,6 @@ pub fn runtime_openai_scalar_policy(
                 || is_gpt6_model()
         }
     })
-}
-
-fn external_catalog_record(output: &[u8], record: &[i64]) -> Result<String, MojoError> {
-    let [start, length] = <[i64; 2]>::try_from(record).map_err(|_| MojoError::InvalidOutput)?;
-    let start = usize::try_from(start).map_err(|_| MojoError::InvalidOutput)?;
-    let length = usize::try_from(length).map_err(|_| MojoError::InvalidOutput)?;
-    let end = start.checked_add(length).ok_or(MojoError::InvalidOutput)?;
-    let bytes = output.get(start..end).ok_or(MojoError::InvalidOutput)?;
-    String::from_utf8(bytes.to_vec()).map_err(|_| MojoError::InvalidOutput)
-}
-
-pub fn external_catalog_static_model_count(
-    provider: ExternalCatalogProviderClass,
-) -> Result<usize, MojoError> {
-    let count = unsafe { prodex_external_catalog_model_count_v1(ABI_VERSION, provider as i64) };
-    usize::try_from(count).map_err(|_| MojoError::InvalidOutput)
-}
-
-pub fn external_catalog_static_model(
-    provider: ExternalCatalogProviderClass,
-    index: usize,
-) -> Result<ExternalCatalogStaticModel, MojoError> {
-    const RECORDS: usize = 3;
-    const OUTPUT_CAPACITY: usize = 1024;
-    let mut output = vec![0_u8; OUTPUT_CAPACITY];
-    let mut records = [-1_i64; RECORDS * 2];
-    let mut written = -1_i64;
-    status(unsafe {
-        prodex_external_catalog_model_at_v1(
-            ABI_VERSION,
-            provider as i64,
-            i64::try_from(index).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            records.as_mut_ptr() as usize as u64,
-            i64::try_from(RECORDS).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    })?;
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output.truncate(written);
-    Ok(ExternalCatalogStaticModel {
-        slug: external_catalog_record(&output, &records[0..2])?,
-        display_name: external_catalog_record(&output, &records[2..4])?,
-        description: external_catalog_record(&output, &records[4..6])?,
-    })
-}
-
-pub fn external_catalog_static_models(
-    provider: ExternalCatalogProviderClass,
-) -> Result<Vec<ExternalCatalogStaticModel>, MojoError> {
-    let count = external_catalog_static_model_count(provider)?;
-    (0..count)
-        .map(|index| external_catalog_static_model(provider, index))
-        .collect()
-}
-
-pub fn external_catalog_model_find_exact(
-    provider: ExternalCatalogProviderClass,
-    model: &str,
-) -> Result<Option<usize>, MojoError> {
-    let index = unsafe {
-        prodex_external_catalog_model_find_exact_v1(
-            ABI_VERSION,
-            provider as i64,
-            model.as_ptr() as usize as u64,
-            signed_len(model)?,
-        )
-    };
-    match index {
-        -1 => Ok(None),
-        -2 => Err(MojoError::InvalidInput),
-        value if value >= 0 => Ok(Some(
-            usize::try_from(value).map_err(|_| MojoError::InvalidOutput)?,
-        )),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn external_catalog_model_metadata(
-    provider: ExternalCatalogProviderClass,
-    model: &str,
-) -> Result<Option<ExternalCatalogStaticModel>, MojoError> {
-    external_catalog_model_find_exact(provider, model)?
-        .map(|index| external_catalog_static_model(provider, index))
-        .transpose()
-}
-
-pub fn deepseek_catalog_static_model_count() -> Result<usize, MojoError> {
-    let count = unsafe { prodex_deepseek_catalog_model_count_v1(ABI_VERSION) };
-    usize::try_from(count).map_err(|_| MojoError::InvalidOutput)
-}
-
-pub fn deepseek_catalog_static_model(
-    index: usize,
-) -> Result<ExternalCatalogStaticModel, MojoError> {
-    const RECORDS: usize = 3;
-    const OUTPUT_CAPACITY: usize = 1024;
-    let mut output = vec![0_u8; OUTPUT_CAPACITY];
-    let mut records = [-1_i64; RECORDS * 2];
-    let mut written = -1_i64;
-    status(unsafe {
-        prodex_deepseek_catalog_model_at_v1(
-            ABI_VERSION,
-            i64::try_from(index).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            records.as_mut_ptr() as usize as u64,
-            i64::try_from(RECORDS).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    })?;
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output.truncate(written);
-    Ok(ExternalCatalogStaticModel {
-        slug: external_catalog_record(&output, &records[0..2])?,
-        display_name: external_catalog_record(&output, &records[2..4])?,
-        description: external_catalog_record(&output, &records[4..6])?,
-    })
-}
-
-pub fn deepseek_catalog_static_models() -> Result<Vec<ExternalCatalogStaticModel>, MojoError> {
-    let count = deepseek_catalog_static_model_count()?;
-    (0..count).map(deepseek_catalog_static_model).collect()
-}
-
-pub fn deepseek_catalog_model_metadata(
-    model: &str,
-) -> Result<Option<ExternalCatalogStaticModel>, MojoError> {
-    let index = unsafe {
-        prodex_deepseek_catalog_model_find_v1(
-            ABI_VERSION,
-            model.as_ptr() as usize as u64,
-            signed_len(model)?,
-        )
-    };
-    match index {
-        -1 => Ok(None),
-        -2 => Err(MojoError::InvalidInput),
-        value if value >= 0 => deepseek_catalog_static_model(
-            usize::try_from(value).map_err(|_| MojoError::InvalidOutput)?,
-        )
-        .map(Some),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 pub fn runtime_model_provider_class(

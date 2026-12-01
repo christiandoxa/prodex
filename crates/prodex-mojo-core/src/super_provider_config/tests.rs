@@ -370,7 +370,7 @@ fn external_provider_token_limits_matches_rust_precedence_oracle() {
 }
 
 #[test]
-fn current_deepseek_catalog_is_reachable_without_reindexing_legacy_entries_04394() {
+fn deepseek_catalog_keeps_current_flash_after_legacy_entries() {
     let models = deepseek_catalog_static_models().unwrap();
     assert_eq!(models[6].slug, "deepseek-reasoner");
     assert_eq!(models[7].slug, "deepseek-flash");
@@ -379,5 +379,13 @@ fn current_deepseek_catalog_is_reachable_without_reindexing_legacy_entries_04394
             .unwrap()
             .unwrap(),
         models[7]
+    );
+    assert_eq!(
+        deepseek_catalog_static_model(models.len()),
+        Err(MojoError::InvalidInput)
+    );
+    assert_eq!(
+        external_catalog_static_model(ExternalCatalogProviderClass::Kiro, usize::MAX),
+        Err(MojoError::InvalidInput),
     );
 }
