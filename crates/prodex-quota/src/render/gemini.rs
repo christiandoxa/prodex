@@ -13,45 +13,89 @@ fn gemini_numeric_batch(buckets: &[GeminiQuotaBucket]) -> Vec<GeminiBucketNumeri
 }
 
 fn gemini_bucket_label(bucket: &GeminiQuotaBucket) -> String {
-    prodex_mojo_core::quota::quota_gemini_bucket_label(
-        bucket.model_id.as_deref(),
-        bucket.token_type.as_deref(),
-    )
-    .expect("Mojo Gemini bucket label policy returned invalid output")
+    if let Some(model) = bucket
+        .model_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+    {
+        return model.strip_prefix("models/").unwrap_or(model).to_owned();
+    }
+    bucket
+        .token_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map_or_else(|| "gemini".to_owned(), str::to_ascii_lowercase)
 }
 
-fn gemini_display(info: &GeminiQuotaInfo) -> prodex_mojo_core::quota::GeminiQuotaDisplay {
-    let numeric = gemini_numeric_batch(&info.buckets);
-    prodex_mojo_core::quota::quota_gemini_display(&numeric)
-        .expect("Mojo Gemini quota display policy returned invalid output")
+fn gemini_remaining_percent(numeric: &[GeminiBucketNumericOutput]) -> Option<i64> {
+    numeric
+        .iter()
+        .filter_map(|bucket| bucket.remaining_percent)
+        .min()
 }
 
 pub(super) fn gemini_main_remaining_percent(info: &GeminiQuotaInfo) -> Option<i64> {
-    gemini_display(info).remaining_percent
+    gemini_remaining_percent(&gemini_numeric_batch(&info.buckets))
 }
 
 pub fn gemini_quota_is_ready(info: &GeminiQuotaInfo) -> bool {
-    gemini_display(info).ready
+    !info.buckets.is_empty()
+        && gemini_numeric_batch(&info.buckets)
+            .iter()
+            .all(|bucket| !bucket.exhausted)
 }
 
 pub fn format_gemini_quota_status(info: &GeminiQuotaInfo) -> String {
-    gemini_display(info).status
+    if info.buckets.is_empty() {
+        "Unknown"
+    } else if gemini_quota_is_ready(info) {
+        "Ready"
+    } else {
+        "Blocked"
+    }
+    .to_owned()
+}
+
+fn gemini_bucket_summary(label: &str, numeric: GeminiBucketNumericOutput) -> String {
+    match (numeric.remaining, numeric.total) {
+        (Some(remaining), Some(total)) => format!("{label} {remaining}/{total}"),
+        (Some(remaining), None) => format!("{label} {remaining}"),
+        (None, _) => format!("{label} quota unknown"),
+    }
 }
 
 pub(super) fn format_gemini_bucket_summaries(info: &GeminiQuotaInfo) -> Vec<String> {
     gemini_numeric_batch(&info.buckets)
         .into_iter()
         .zip(&info.buckets)
-        .map(|(numeric, bucket)| {
-            let label = gemini_bucket_label(bucket);
-            prodex_mojo_core::quota::quota_gemini_bucket_summary(&label, numeric)
-                .expect("Mojo Gemini bucket summary policy returned invalid output")
-        })
+        .map(|(numeric, bucket)| gemini_bucket_summary(&gemini_bucket_label(bucket), numeric))
         .collect()
 }
 
+fn format_gemini_main_numeric(numeric: &[GeminiBucketNumericOutput]) -> String {
+    if numeric.is_empty() {
+        return "-".to_owned();
+    }
+    if let Some(percent) = gemini_remaining_percent(numeric) {
+        if numeric.len() == 1 {
+            return format!("gemini {percent}%");
+        }
+        return format!("gemini {percent}% ({} buckets)", numeric.len());
+    }
+    numeric
+        .iter()
+        .filter_map(|bucket| bucket.remaining)
+        .min()
+        .map_or_else(
+            || "gemini quota unknown".to_owned(),
+            |remaining| format!("gemini {remaining}"),
+        )
+}
+
 pub fn format_gemini_main_quota(info: &GeminiQuotaInfo) -> String {
-    gemini_display(info).main
+    format_gemini_main_numeric(&gemini_numeric_batch(&info.buckets))
 }
 
 pub(super) fn gemini_reset_epoch(info: &GeminiQuotaInfo) -> Option<i64> {
@@ -132,29 +176,18 @@ mod tests {
         assert_eq!(reference[0].remaining, Some(50));
         assert_eq!(reference[1].remaining, None);
         assert_eq!(reference[3].remaining, Some(42));
-        let display = prodex_mojo_core::quota::quota_gemini_display(&reference).unwrap();
-        let expected_summaries = reference
-            .iter()
-            .zip(&buckets)
-            .map(|(numeric, bucket)| {
-                let label = prodex_mojo_core::quota::quota_gemini_bucket_label(
-                    bucket.model_id.as_deref(),
-                    bucket.token_type.as_deref(),
-                )
-                .unwrap();
-                prodex_mojo_core::quota::quota_gemini_bucket_summary(&label, *numeric).unwrap()
-            })
-            .collect::<Vec<_>>();
         let info = GeminiQuotaInfo {
             email: None,
             plan: None,
             project_id: None,
             buckets,
         };
-        assert_eq!(format_gemini_main_quota(&info), display.main);
-        assert_eq!(format_gemini_quota_status(&info), display.status);
-        assert_eq!(gemini_quota_is_ready(&info), display.ready);
-        assert_eq!(format_gemini_bucket_summaries(&info), expected_summaries);
+        let summaries = format_gemini_bucket_summaries(&info);
+        assert_eq!(summaries[0], "gemini 50/100");
+        assert_eq!(summaries[1], "gemini quota unknown");
+        assert_eq!(summaries[3], "gemini 42/84");
+        assert!(!gemini_quota_is_ready(&info));
+        assert_eq!(format_gemini_quota_status(&info), "Blocked");
     }
 
     #[test]

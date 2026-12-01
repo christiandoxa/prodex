@@ -42,11 +42,6 @@ pub use window_display::{
     quota_window_details_display, quota_window_pair_display, quota_window_status_compact_display,
     quota_window_status_display,
 };
-mod display;
-pub use display::{
-    GeminiQuotaDisplay, quota_gemini_bucket_label, quota_gemini_bucket_summary,
-    quota_gemini_display,
-};
 pub const QUOTA_GEMINI_BUCKET_BATCH_MAX_COUNT: usize = 1_024;
 pub const QUOTA_CAPACITY_BATCH_MAX_COUNT: usize = 256;
 pub const QUOTA_CAPACITY_FIELD_COUNT: usize = 22;
@@ -360,48 +355,6 @@ unsafe extern "C" {
         auth_address: u64,
         auth_length: i64,
         quota_compatible: i64,
-    ) -> i64;
-    fn prodex_quota_gemini_bucket_label_v1(
-        abi_version: i64,
-        model_address: u64,
-        model_length: i64,
-        model_present: i64,
-        token_address: u64,
-        token_length: i64,
-        token_present: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_quota_gemini_bucket_summary_v1(
-        abi_version: i64,
-        label_address: u64,
-        label_length: i64,
-        remaining_present: i64,
-        remaining: i64,
-        total_present: i64,
-        total: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_quota_gemini_display_v1(
-        abi_version: i64,
-        remaining_address: u64,
-        remaining_present_address: u64,
-        percent_address: u64,
-        percent_present_address: u64,
-        exhausted_address: u64,
-        count: i64,
-        status_output_address: u64,
-        status_output_capacity: i64,
-        status_written_address: u64,
-        main_output_address: u64,
-        main_output_capacity: i64,
-        main_written_address: u64,
-        ready_address: u64,
-        min_percent_address: u64,
-        min_percent_present_address: u64,
     ) -> i64;
     fn prodex_quota_report_compare_v1(
         abi_version: i64,
