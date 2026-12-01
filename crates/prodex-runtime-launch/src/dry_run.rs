@@ -105,18 +105,26 @@ pub fn runtime_launch_dry_run_report(
 ) -> codex_config::CodexConfigResult<String> {
     let child = &plan.child;
     let current_dir = std::env::current_dir().ok();
-    let redact = |value: &str| {
-        dry_run_redact_paths(
-            value,
-            [
-                Some(child.codex_home.as_path()),
-                Some(base_codex_home),
-                current_dir.as_deref(),
-            ],
-        )
-    };
     let provider = dry_run_config_value(&child.args, base_codex_home, "model_provider")?;
     let model = dry_run_config_value(&child.args, base_codex_home, "model")?;
+    let mut private_paths = [
+        Some(child.codex_home.as_path()),
+        Some(base_codex_home),
+        current_dir.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|path| path.display().to_string())
+    .filter(|path| !path.is_empty())
+    .collect::<Vec<_>>();
+    // Equal-length paths keep input order, with adjacent duplicates removed.
+    private_paths.sort_by_key(|path| std::cmp::Reverse(path.len()));
+    private_paths.dedup();
+    let redact = |value: &str| {
+        private_paths.iter().fold(value.to_owned(), |value, path| {
+            value.replace(path, "<redacted-path>")
+        })
+    };
     let binary = redaction::redaction_display_os(
         Path::new(&child.binary)
             .file_name()
@@ -140,7 +148,6 @@ pub fn runtime_launch_dry_run_report(
         .map(|key| redaction::redaction_display_os(key))
         .collect::<Vec<_>>();
     let proxy_address = runtime_proxy.map(|proxy| proxy.listen_addr.to_string());
-    // As with path redaction, native formatting failures are internal invariants.
     Ok(render_runtime_launch_report(RuntimeLaunchReportInput {
         flow,
         binary: &binary,
@@ -158,19 +165,6 @@ pub fn runtime_launch_dry_run_report(
         removed_env: &removed_env,
     })
     .expect("runtime launch report allocation failed"))
-}
-
-fn dry_run_redact_paths<'a>(
-    value: &str,
-    paths: impl IntoIterator<Item = Option<&'a Path>>,
-) -> String {
-    let display_paths = paths
-        .into_iter()
-        .flatten()
-        .map(|path| path.display().to_string())
-        .collect::<Vec<_>>();
-    prodex_mojo_core::redaction::redact_dry_run_paths(value, &display_paths)
-        .expect("Mojo dry-run path redaction policy returned invalid output")
 }
 
 fn dry_run_config_value(

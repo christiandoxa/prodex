@@ -65,7 +65,8 @@ fn runtime_launch_dry_run_report_redacts_secret_env_and_args() {
 
 #[test]
 fn runtime_launch_dry_run_report_redacts_private_paths() {
-    let codex_home = PathBuf::from("/home/test-user/.prodex/profiles/private@example.com");
+    let base_home = PathBuf::from("/home/test-user/.prodex/profiles/private@example.com");
+    let codex_home = base_home.join("東京🧭");
     let plan = RuntimeLaunchPlan::new(
         ChildProcessPlan::new(
             OsString::from("/home/test-user/bin/codex"),
@@ -84,7 +85,7 @@ fn runtime_launch_dry_run_report_redacts_private_paths() {
         )]),
     );
 
-    let report = runtime_launch_dry_run_report("run", &codex_home, None, &plan).unwrap();
+    let report = runtime_launch_dry_run_report("run", &base_home, None, &plan).unwrap();
 
     assert!(report.contains("Binary: codex"));
     assert!(report.contains("CODEX_HOME: <CODEX_HOME>"));
@@ -94,6 +95,32 @@ fn runtime_launch_dry_run_report_redacts_private_paths() {
     assert!(report.contains(&expected_env), "{report}");
     assert!(!report.contains("/home/test-user"));
     assert!(!report.contains("private@example.com"));
+}
+
+#[test]
+fn runtime_launch_dry_run_report_preserves_stable_path_order_and_sequential_replacement() {
+    for (child, base, value, expected) in [
+        ("abc", "bcd", "abcd", "<redacted-path>d"),
+        ("path", "middle", "middle", "<redacted-<redacted-path>>"),
+    ] {
+        let plan = RuntimeLaunchPlan::new(
+            ChildProcessPlan::new(OsString::from("codex"), PathBuf::from(child))
+                .with_args(vec![
+                    OsString::from("-c"),
+                    OsString::from("model=\"example-model\""),
+                    OsString::from("-c"),
+                    OsString::from("model_provider=\"example-provider\""),
+                ])
+                .with_extra_env(vec![("PRODEX_VISIBLE_PATH", OsString::from(value))]),
+        );
+
+        let report =
+            runtime_launch_dry_run_report("run", &PathBuf::from(base), None, &plan).unwrap();
+        assert!(
+            report.contains(&format!("PRODEX_VISIBLE_PATH={expected}")),
+            "{report}"
+        );
+    }
 }
 
 #[test]
