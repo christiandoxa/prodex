@@ -12,7 +12,7 @@ type AnthropicResponsePlan = (
     Vec<AnthropicResponsePlanItem>,
 );
 
-fn response_plan_with_mojo(content: &[Value]) -> Result<AnthropicResponsePlan, String> {
+fn response_plan(content: &[Value]) -> Result<AnthropicResponsePlan, String> {
     let classification_input = content
         .iter()
         .map(|block| AnthropicResponseBlockClassificationInput {
@@ -70,7 +70,7 @@ fn response_plan_with_mojo(content: &[Value]) -> Result<AnthropicResponsePlan, S
 }
 
 pub(super) fn anthropic_response_output(content: &[Value]) -> Result<Vec<Value>, String> {
-    let (_, inputs, plan) = response_plan_with_mojo(content)?;
+    let (_, inputs, plan) = response_plan(content)?;
     let blocks = super::json_fragment(&Value::Array(content.to_vec()))?;
     let materialized = super::json_fragment(&Value::Array(
         inputs
@@ -108,7 +108,7 @@ mod tests {
     use prodex_mojo_core::rich::AnthropicResponsePlanKind;
 
     #[test]
-    fn mojo_response_block_classification_and_plan_match_expected_values() {
+    fn response_block_classification_and_plan_match_expected_values() {
         let valid = vec![
             json!({"type": "text", "text": ""}),
             json!({"type": "tool_use", "id": "call_test", "name": "read_file", "input": {}}),
@@ -118,7 +118,7 @@ mod tests {
             json!({"type": "thinking", "thinking": false}),
             json!({"type": "thinking"}),
         ];
-        let (actual_blocks, _, actual_plan) = response_plan_with_mojo(&valid).unwrap();
+        let (actual_blocks, _, actual_plan) = response_plan(&valid).unwrap();
         assert_eq!(
             actual_blocks
                 .iter()
@@ -209,7 +209,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                response_plan_with_mojo(&content).unwrap_err(),
+                response_plan(&content).unwrap_err(),
                 expected,
                 "{content:?}",
             );
@@ -223,7 +223,7 @@ mod tests {
         });
         let content = vec![oversized_tool, json!({"type": "future_block"})];
         assert!(
-            response_plan_with_mojo(&content)
+            response_plan(&content)
                 .unwrap_err()
                 .starts_with("Anthropic request kernel failed:"),
             "materialization failure must precede a later classification issue"
