@@ -339,6 +339,27 @@ fn child_argv_is_shell_free_exact_and_never_inherits_parent_uuid() {
 }
 
 #[test]
+fn local_child_passes_url_as_one_argument() {
+    let url = "http://127.0.0.1:1234/v1?sample=one%20two";
+    let mut spec = test_spec(ProviderId::Local);
+    spec.local_url = Some(url.to_string());
+
+    assert_eq!(
+        child_argv(&spec, "task"),
+        [
+            "s",
+            "--no-sub-agent",
+            "--no-presidio",
+            "--url",
+            url,
+            "exec",
+            "task"
+        ]
+        .map(OsString::from)
+    );
+}
+
+#[test]
 fn openai_child_argv_uses_accepted_override_and_cannot_inherit_profile_provider() {
     let args = child_argv(&test_spec(ProviderId::OpenAi), "task");
     assert!(!args.iter().any(|arg| arg == "--provider"));

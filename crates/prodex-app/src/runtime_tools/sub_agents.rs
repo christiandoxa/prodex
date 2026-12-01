@@ -3,9 +3,7 @@ use fs2::FileExt;
 use prodex_cli::{
     SubAgentLaunchTarget, SubAgentMaxConcurrency, SubAgentReasoningEffort, SuperLaunchTarget,
 };
-use prodex_mojo_core::sub_agent_policy::{
-    ChildArgvAction, ProviderUrlViolation, child_argv_plan, provider_url_violation,
-};
+use prodex_mojo_core::sub_agent_policy::{ProviderUrlViolation, provider_url_violation};
 use prodex_provider_core::ProviderId;
 use prodex_runtime_launch::ChildProcessPlan;
 use serde::{Deserialize, Serialize};
@@ -304,68 +302,38 @@ fn read_bounded_utf8(path: &Path, max_bytes: usize, label: &str) -> Result<Strin
 }
 
 fn child_argv(spec: &ChildLaunchSpec, task: &str) -> Vec<OsString> {
-    let plan = child_argv_plan(
-        spec.provider == ProviderId::OpenAi,
-        spec.provider == ProviderId::Local,
-        spec.presidio_enabled,
-        spec.required_tools.len(),
-        spec.model.is_some(),
-        spec.effort.is_some(),
-    )
-    .expect("Mojo sub-agent child argv planner returned invalid output");
-    let mut tools = spec.required_tools.iter();
-    let mut args = Vec::with_capacity(plan.len().saturating_mul(2));
+    let mut args = Vec::with_capacity(11 + spec.required_tools.len() * 2);
+    let presidio = if spec.presidio_enabled {
+        "--presidio"
+    } else {
+        "--no-presidio"
+    };
+    args.extend(["s", "--no-sub-agent", presidio].map(OsString::from));
 
-    for action in plan {
-        match action {
-            ChildArgvAction::Super => args.push(OsString::from("s")),
-            ChildArgvAction::NoSubAgent => args.push(OsString::from("--no-sub-agent")),
-            ChildArgvAction::Presidio => args.push(OsString::from("--presidio")),
-            ChildArgvAction::NoPresidio => args.push(OsString::from("--no-presidio")),
-            ChildArgvAction::RequireTool => {
-                args.push(OsString::from("--require-tool"));
-                args.push(OsString::from(
-                    tools.next().expect("Mojo child argv tool count must match"),
-                ));
-            }
-            ChildArgvAction::OpenAiProvider => {
-                args.push(OsString::from("-c"));
-                args.push(OsString::from("model_provider=\"openai\""));
-            }
-            ChildArgvAction::LocalProvider => {
-                args.push(OsString::from("--url"));
-                args.push(OsString::from(
-                    spec.local_url
-                        .as_deref()
-                        .expect("validated local child must have URL"),
-                ));
-            }
-            ChildArgvAction::NamedProvider => {
-                args.push(OsString::from("--provider"));
-                args.push(OsString::from(spec.provider.label()));
-            }
-            ChildArgvAction::Model => {
-                args.push(OsString::from("--model"));
-                args.push(OsString::from(
-                    spec.model
-                        .as_deref()
-                        .expect("Mojo child argv model action requires model"),
-                ));
-            }
-            ChildArgvAction::Effort => {
-                args.push(OsString::from("-c"));
-                args.push(OsString::from(format!(
-                    "model_reasoning_effort={}",
-                    spec.effort
-                        .expect("Mojo child argv effort action requires effort")
-                        .as_str()
-                )));
-            }
-            ChildArgvAction::Exec => args.push(OsString::from("exec")),
-            ChildArgvAction::Task => args.push(OsString::from(task)),
-        }
+    for tool in &spec.required_tools {
+        args.extend([OsString::from("--require-tool"), OsString::from(tool)]);
     }
-    debug_assert!(tools.next().is_none());
+    let provider = match spec.provider {
+        ProviderId::OpenAi => ["-c", "model_provider=\"openai\""],
+        ProviderId::Local => [
+            "--url",
+            spec.local_url
+                .as_deref()
+                .expect("validated local child must have URL"),
+        ],
+        provider => ["--provider", provider.label()],
+    };
+    args.extend(provider.map(OsString::from));
+    if let Some(model) = &spec.model {
+        args.extend([OsString::from("--model"), OsString::from(model)]);
+    }
+    if let Some(effort) = spec.effort {
+        args.extend([
+            OsString::from("-c"),
+            OsString::from(format!("model_reasoning_effort={}", effort.as_str())),
+        ]);
+    }
+    args.extend(["exec", task].map(OsString::from));
     args
 }
 

@@ -11,32 +11,6 @@ fn sub_agent_policy_kernel_matches_public_cli_contract() {
         provider_url_violation(false, true),
         Some(ProviderUrlViolation::NonLocalRejectsUrl)
     );
-    assert_eq!(
-        child_argv_plan(false, false, true, 2, true, true).unwrap(),
-        vec![
-            ChildArgvAction::Super,
-            ChildArgvAction::NoSubAgent,
-            ChildArgvAction::Presidio,
-            ChildArgvAction::RequireTool,
-            ChildArgvAction::RequireTool,
-            ChildArgvAction::NamedProvider,
-            ChildArgvAction::Model,
-            ChildArgvAction::Effort,
-            ChildArgvAction::Exec,
-            ChildArgvAction::Task,
-        ]
-    );
-    assert_eq!(
-        child_argv_plan(true, false, false, 0, false, false).unwrap(),
-        vec![
-            ChildArgvAction::Super,
-            ChildArgvAction::NoSubAgent,
-            ChildArgvAction::NoPresidio,
-            ChildArgvAction::OpenAiProvider,
-            ChildArgvAction::Exec,
-            ChildArgvAction::Task,
-        ]
-    );
 }
 
 #[test]
@@ -148,37 +122,4 @@ fn app_policy_plans_cover_slots_catalogs_recursion_and_child_results() {
         ),
         ConfigValidationAction::InvalidReasoningCatalog
     );
-}
-
-#[test]
-fn child_argv_policy_covers_every_provider_and_optional_shape() {
-    for provider in [(true, false), (false, true), (false, false)] {
-        for presidio in [false, true] {
-            for tool_count in [0, 1, 6] {
-                for model in [false, true] {
-                    for effort in [false, true] {
-                        let plan = child_argv_plan(
-                            provider.0, provider.1, presidio, tool_count, model, effort,
-                        )
-                        .unwrap();
-                        let expected_presidio = if presidio {
-                            ChildArgvAction::Presidio
-                        } else {
-                            ChildArgvAction::NoPresidio
-                        };
-                        assert_eq!(plan.first(), Some(&ChildArgvAction::Super));
-                        assert_eq!(plan.get(1), Some(&ChildArgvAction::NoSubAgent));
-                        assert_eq!(plan.get(2), Some(&expected_presidio));
-                        assert_eq!(
-                            plan.iter()
-                                .filter(|action| **action == ChildArgvAction::RequireTool)
-                                .count(),
-                            tool_count
-                        );
-                        assert_eq!(plan.last(), Some(&ChildArgvAction::Task));
-                    }
-                }
-            }
-        }
-    }
 }
