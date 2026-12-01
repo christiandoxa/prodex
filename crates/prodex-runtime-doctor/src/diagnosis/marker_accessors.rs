@@ -23,7 +23,7 @@ pub(super) fn runtime_doctor_facet_count(
         .unwrap_or(0)
 }
 
-pub(super) fn runtime_doctor_marker_last_field<'a>(
+pub(crate) fn runtime_doctor_marker_last_field<'a>(
     summary: &'a RuntimeDoctorSummary,
     marker: impl AsRef<str>,
     field: &str,

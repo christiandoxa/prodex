@@ -2,15 +2,6 @@ use super::*;
 
 #[test]
 fn input_contracts_are_validated_by_mojo() {
-    let plan = RuntimeDoctorPlanInput {
-        operation: RUNTIME_DOCTOR_PLAN_OP_POLICY_SUGGESTIONS + 1,
-        ..RuntimeDoctorPlanInput::default()
-    };
-    assert!(matches!(
-        runtime_doctor_plan(plan),
-        Err(MojoError::InvalidInput)
-    ));
-
     let mut summary = RuntimeDoctorSummaryPlanInput::default();
     summary.marker_counts[RUNTIME_DOCTOR_SUMMARY_MARKER_COUNT - 1] =
         RUNTIME_DOCTOR_PLAN_MAX_COUNT + 1;
@@ -36,11 +27,6 @@ fn input_contracts_are_validated_by_mojo() {
         runtime_doctor_route_plan(route),
         Err(MojoError::InvalidInput)
     ));
-}
-
-#[test]
-fn plan_self_test_passes() {
-    assert!(runtime_doctor_plan_self_test());
 }
 
 #[test]

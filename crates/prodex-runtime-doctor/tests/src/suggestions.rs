@@ -176,3 +176,44 @@ fn runtime_doctor_policy_suggestion_lines_render_snippet() {
             .any(|line| line.trim_start().starts_with("compact_active_limit = "))
     );
 }
+
+#[test]
+fn policy_suggestions_preserve_large_combined_marker_counts() {
+    let summary = RuntimeDoctorSummary {
+        marker_counts: [
+            ("websocket_connect_overflow_reject".to_owned(), 600_000),
+            ("websocket_connect_overflow_enqueue".to_owned(), 600_000),
+            ("websocket_dns_overflow_reject".to_owned(), 600_000),
+            ("websocket_dns_overflow_enqueue".to_owned(), 600_000),
+            ("state_save_queue_backpressure".to_owned(), 600_000),
+            (
+                "continuation_journal_queue_backpressure".to_owned(),
+                600_000,
+            ),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    let suggestions =
+        runtime_doctor_policy_suggestions(&summary, RuntimeDoctorTuningSnapshot::default());
+    assert_eq!(
+        suggestions
+            .iter()
+            .map(|suggestion| (suggestion.id.as_str(), suggestion.reason.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "websocket_connect_overflow",
+                "1000000 websocket executor overflow marker(s), latest=websocket_connect_overflow_reject; raise only for bursty session starts",
+            ),
+            (
+                "websocket_dns_overflow",
+                "1000000 websocket executor overflow marker(s), latest=websocket_dns_overflow_reject; raise only for bursty session starts",
+            ),
+            (
+                "persistence_backpressure",
+                "state-save backpressure=600000, continuation-journal backpressure=600000; throttle churn while queues drain",
+            ),
+        ],
+    );
+}

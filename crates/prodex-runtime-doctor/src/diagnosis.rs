@@ -10,6 +10,7 @@ pub use final_summary::{
     runtime_doctor_append_pointer_note, runtime_doctor_finalize_log_summary,
     runtime_doctor_finalize_summary, runtime_doctor_top_facet,
 };
+pub(crate) use marker_accessors::runtime_doctor_marker_last_field;
 pub use marker_accessors::{runtime_doctor_count_breakdown, runtime_doctor_marker_count};
 pub use next_steps::{
     runtime_doctor_active_pressure_next_step, runtime_doctor_compact_final_failure_next_step,

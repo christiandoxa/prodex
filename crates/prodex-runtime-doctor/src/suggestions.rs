@@ -1,3 +1,4 @@
+#[cfg(test)]
 use super::*;
 
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
@@ -20,14 +21,9 @@ pub struct RuntimeDoctorPolicySuggestion {
     pub snippet: String,
 }
 
-mod mojo;
+mod planning;
 
-pub fn runtime_doctor_policy_suggestions(
-    summary: &RuntimeDoctorSummary,
-    snapshot: RuntimeDoctorTuningSnapshot,
-) -> Vec<RuntimeDoctorPolicySuggestion> {
-    mojo::policy_suggestions(summary, snapshot)
-}
+pub use planning::runtime_doctor_policy_suggestions;
 
 pub fn runtime_doctor_policy_suggestion_lines(
     suggestions: &[RuntimeDoctorPolicySuggestion],
