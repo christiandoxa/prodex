@@ -2,19 +2,6 @@ pub(super) use prodex_mojo_core::quota::{
     pressure_band, quota_window_pressure, remaining_percent, window_status,
 };
 
-pub(crate) fn gemini_bucket_numeric_batch(
-    buckets: &[crate::GeminiQuotaBucket],
-) -> Result<Vec<prodex_mojo_core::quota::GeminiBucketNumericOutput>, prodex_mojo_core::MojoError> {
-    let inputs = buckets
-        .iter()
-        .map(|bucket| prodex_mojo_core::quota::GeminiBucketTextInput {
-            remaining_amount: bucket.remaining_amount.as_deref(),
-            remaining_fraction: bucket.remaining_fraction,
-        })
-        .collect::<Vec<_>>();
-    prodex_mojo_core::quota::gemini_bucket_text_numeric_batch(&inputs)
-}
-
 pub(crate) fn quota_capacity_batch(
     inputs: &[prodex_mojo_core::quota::QuotaCapacityInput],
     route_kind: i64,

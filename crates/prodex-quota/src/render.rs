@@ -33,6 +33,16 @@ pub use remaining_percent::*;
 pub use reports::*;
 pub use time::*;
 pub use windows::*;
+
+fn round_f64(value: f64) -> i64 {
+    // Match quota display's existing addition and truncation at half boundaries.
+    if value >= 0.0 {
+        (value + 0.5) as i64
+    } else {
+        (value - 0.5) as i64
+    }
+}
+
 #[cfg(test)]
 #[path = "../tests/src/render.rs"]
 mod tests;

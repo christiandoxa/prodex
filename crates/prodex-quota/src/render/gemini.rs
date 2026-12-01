@@ -1,15 +1,42 @@
 use super::*;
-use prodex_mojo_core::quota::GeminiBucketNumericOutput;
 
-fn gemini_numeric_batch(buckets: &[GeminiQuotaBucket]) -> Vec<GeminiBucketNumericOutput> {
-    // ponytail: 1,024-row ABI batches; raise only with a versioned ABI/capacity review.
-    buckets
-        .chunks(prodex_mojo_core::quota::QUOTA_GEMINI_BUCKET_BATCH_MAX_COUNT)
-        .flat_map(|batch| {
-            crate::mojo::gemini_bucket_numeric_batch(batch)
-                .unwrap_or_else(|error| panic!("Mojo Gemini quota numeric batch failed: {error:?}"))
-        })
-        .collect()
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GeminiBucketNumericOutput {
+    remaining: Option<i64>,
+    total: Option<i64>,
+    exhausted: bool,
+}
+
+fn gemini_bucket_percent(bucket: &GeminiQuotaBucket) -> Option<i64> {
+    bucket
+        .remaining_fraction
+        .map(|fraction| round_f64(fraction * 100.0))
+}
+
+fn gemini_bucket_numeric(bucket: &GeminiQuotaBucket) -> GeminiBucketNumericOutput {
+    let remaining_percent = gemini_bucket_percent(bucket);
+    let (remaining, total) = match bucket.remaining_amount.as_deref() {
+        None => (remaining_percent, remaining_percent.map(|_| 100)),
+        Some(text) => {
+            let amount = text.trim().parse::<i64>().ok();
+            let total = amount.and_then(|amount| {
+                bucket
+                    .remaining_fraction
+                    .filter(|fraction| *fraction > 0.0)
+                    .map(|fraction| round_f64(amount as f64 / fraction))
+                    .filter(|total| *total >= amount)
+            });
+            (amount, total)
+        }
+    };
+    GeminiBucketNumericOutput {
+        remaining,
+        total,
+        exhausted: bucket
+            .remaining_fraction
+            .is_some_and(|fraction| fraction <= 0.0)
+            || remaining.is_some_and(|remaining| remaining <= 0),
+    }
 }
 
 fn gemini_bucket_label(bucket: &GeminiQuotaBucket) -> String {
@@ -29,22 +56,16 @@ fn gemini_bucket_label(bucket: &GeminiQuotaBucket) -> String {
         .map_or_else(|| "gemini".to_owned(), str::to_ascii_lowercase)
 }
 
-fn gemini_remaining_percent(numeric: &[GeminiBucketNumericOutput]) -> Option<i64> {
-    numeric
-        .iter()
-        .filter_map(|bucket| bucket.remaining_percent)
-        .min()
-}
-
 pub(super) fn gemini_main_remaining_percent(info: &GeminiQuotaInfo) -> Option<i64> {
-    gemini_remaining_percent(&gemini_numeric_batch(&info.buckets))
+    info.buckets.iter().filter_map(gemini_bucket_percent).min()
 }
 
 pub fn gemini_quota_is_ready(info: &GeminiQuotaInfo) -> bool {
     !info.buckets.is_empty()
-        && gemini_numeric_batch(&info.buckets)
+        && info
+            .buckets
             .iter()
-            .all(|bucket| !bucket.exhausted)
+            .all(|bucket| !gemini_bucket_numeric(bucket).exhausted)
 }
 
 pub fn format_gemini_quota_status(info: &GeminiQuotaInfo) -> String {
@@ -67,35 +88,33 @@ fn gemini_bucket_summary(label: &str, numeric: GeminiBucketNumericOutput) -> Str
 }
 
 pub(super) fn format_gemini_bucket_summaries(info: &GeminiQuotaInfo) -> Vec<String> {
-    gemini_numeric_batch(&info.buckets)
-        .into_iter()
-        .zip(&info.buckets)
-        .map(|(numeric, bucket)| gemini_bucket_summary(&gemini_bucket_label(bucket), numeric))
+    info.buckets
+        .iter()
+        .map(|bucket| {
+            gemini_bucket_summary(&gemini_bucket_label(bucket), gemini_bucket_numeric(bucket))
+        })
         .collect()
 }
 
-fn format_gemini_main_numeric(numeric: &[GeminiBucketNumericOutput]) -> String {
-    if numeric.is_empty() {
+pub fn format_gemini_main_quota(info: &GeminiQuotaInfo) -> String {
+    let count = info.buckets.len();
+    if count == 0 {
         return "-".to_owned();
     }
-    if let Some(percent) = gemini_remaining_percent(numeric) {
-        if numeric.len() == 1 {
+    if let Some(percent) = gemini_main_remaining_percent(info) {
+        if count == 1 {
             return format!("gemini {percent}%");
         }
-        return format!("gemini {percent}% ({} buckets)", numeric.len());
+        return format!("gemini {percent}% ({count} buckets)");
     }
-    numeric
+    info.buckets
         .iter()
-        .filter_map(|bucket| bucket.remaining)
+        .filter_map(|bucket| gemini_bucket_numeric(bucket).remaining)
         .min()
         .map_or_else(
             || "gemini quota unknown".to_owned(),
             |remaining| format!("gemini {remaining}"),
         )
-}
-
-pub fn format_gemini_main_quota(info: &GeminiQuotaInfo) -> String {
-    format_gemini_main_numeric(&gemini_numeric_batch(&info.buckets))
 }
 
 pub(super) fn gemini_reset_epoch(info: &GeminiQuotaInfo) -> Option<i64> {
@@ -129,8 +148,6 @@ mod tests {
 
     #[test]
     fn gemini_counter_text_preserves_numeric_and_rendered_outputs() {
-        use prodex_mojo_core::quota::{GeminiBucketNumericInput, GeminiRemainingAmount};
-
         let counters = [
             None,
             Some(""),
@@ -153,29 +170,17 @@ mod tests {
                 model_id: None,
             })
             .collect::<Vec<_>>();
-        let reference_inputs = counters
+        let numeric = buckets
             .iter()
-            .map(|amount| GeminiBucketNumericInput {
-                remaining_amount: match amount {
-                    None => GeminiRemainingAmount::Absent,
-                    Some(value) => value
-                        .trim()
-                        .parse::<i64>()
-                        .map(GeminiRemainingAmount::Parsed)
-                        .unwrap_or(GeminiRemainingAmount::Invalid),
-                },
-                remaining_fraction: Some(0.5),
-            })
+            .map(gemini_bucket_numeric)
             .collect::<Vec<_>>();
-        let reference =
-            prodex_mojo_core::quota::gemini_bucket_numeric_batch(&reference_inputs).unwrap();
-        assert_eq!(
-            crate::mojo::gemini_bucket_numeric_batch(&buckets).unwrap(),
-            reference
-        );
-        assert_eq!(reference[0].remaining, Some(50));
-        assert_eq!(reference[1].remaining, None);
-        assert_eq!(reference[3].remaining, Some(42));
+        assert_eq!(numeric[0].remaining, Some(50));
+        assert_eq!(numeric[1].remaining, None);
+        assert_eq!(numeric[3].remaining, Some(42));
+        assert_eq!(gemini_bucket_percent(&buckets[3]), Some(50));
+        assert_eq!(numeric[6].remaining, Some(i64::MIN));
+        assert_eq!(numeric[7].remaining, Some(i64::MAX));
+        assert_eq!(numeric[8].remaining, None);
         let info = GeminiQuotaInfo {
             email: None,
             plan: None,
@@ -191,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_numeric_batches_preserve_full_rendering_after_abi_limit() {
+    fn gemini_quota_summary_counts_more_than_1024_buckets() {
         let bucket = GeminiQuotaBucket {
             remaining_amount: Some("50".to_string()),
             remaining_fraction: Some(0.5),
@@ -199,8 +204,7 @@ mod tests {
             token_type: None,
             model_id: None,
         };
-        let mut buckets =
-            vec![bucket; prodex_mojo_core::quota::QUOTA_GEMINI_BUCKET_BATCH_MAX_COUNT + 1];
+        let mut buckets = vec![bucket; 1_025];
         let last = buckets.last_mut().expect("nonempty bucket list");
         last.remaining_amount = Some("0".to_string());
         last.remaining_fraction = Some(0.0);

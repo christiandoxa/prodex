@@ -1,7 +1,3 @@
-mod gemini_numeric;
-pub use gemini_numeric::{
-    GeminiBucketTextInput, gemini_bucket_numeric_batch, gemini_bucket_text_numeric_batch,
-};
 mod auth_policy;
 pub use auth_policy::{
     quota_auth_filter_matches, quota_auth_filter_parse, quota_auth_needs_proactive_refresh,
@@ -42,7 +38,6 @@ pub use window_display::{
     quota_window_details_display, quota_window_pair_display, quota_window_status_compact_display,
     quota_window_status_display,
 };
-pub const QUOTA_GEMINI_BUCKET_BATCH_MAX_COUNT: usize = 1_024;
 pub const QUOTA_CAPACITY_BATCH_MAX_COUNT: usize = 256;
 pub const QUOTA_CAPACITY_FIELD_COUNT: usize = 22;
 
@@ -121,27 +116,6 @@ pub struct QuotaCapacityOutput {
     pub five_hour_pressure: i64,
     pub weekly_pressure: i64,
     pub total_pressure: i64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GeminiRemainingAmount {
-    Absent,
-    Parsed(i64),
-    Invalid,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct GeminiBucketNumericInput {
-    pub remaining_amount: GeminiRemainingAmount,
-    pub remaining_fraction: Option<f64>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GeminiBucketNumericOutput {
-    pub remaining: Option<i64>,
-    pub total: Option<i64>,
-    pub remaining_percent: Option<i64>,
-    pub exhausted: bool,
 }
 
 unsafe extern "C" {
@@ -248,15 +222,6 @@ pub fn luna_reserve_identifier(
         0 => Ok(false),
         1 => Ok(true),
         _ => Err(crate::MojoError::InvalidOutput),
-    }
-}
-
-pub fn round_f64(value: f64) -> i64 {
-    // Match quota display's existing addition and truncation at half boundaries.
-    if value >= 0.0 {
-        (value + 0.5) as i64
-    } else {
-        (value - 0.5) as i64
     }
 }
 

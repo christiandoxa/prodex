@@ -1,19 +1,6 @@
 use super::*;
 
 pub fn self_test() -> bool {
-    let gemini = gemini_bucket_numeric_batch(&[GeminiBucketNumericInput {
-        remaining_amount: GeminiRemainingAmount::Parsed(50),
-        remaining_fraction: Some(0.5),
-    }])
-    .is_ok_and(|outputs| {
-        outputs
-            == [GeminiBucketNumericOutput {
-                remaining: Some(50),
-                total: Some(100),
-                remaining_percent: Some(50),
-                exhausted: false,
-            }]
-    });
     let capacity = quota_capacity_batch(
         &[QuotaCapacityInput {
             lane: QUOTA_CAPACITY_LANE_MAIN,
@@ -53,9 +40,6 @@ pub fn self_test() -> bool {
     remaining_percent(Some(42)) == 58
         && window_status(5, true) == 2
         && pressure_band(1, 2) == 2
-        && round_f64(1.5) == 2
-        && round_f64(-0.5) == -1
         && capacity
         && window_pressure
-        && gemini
 }

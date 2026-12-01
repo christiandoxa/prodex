@@ -14,9 +14,7 @@ pub(super) fn copilot_main_remaining_percent(info: &CopilotQuotaInfo) -> Option<
         .filter_map(|feature| {
             let (remaining, total) = copilot_feature_values(info, feature)?;
             let total = total.filter(|total| *total > 0)?;
-            Some(prodex_mojo_core::quota::round_f64(
-                remaining as f64 / total as f64 * 100.0,
-            ))
+            Some(round_f64(remaining as f64 / total as f64 * 100.0))
         })
         .min()
 }

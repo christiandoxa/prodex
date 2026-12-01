@@ -14,18 +14,6 @@ from runtime_math import (
 comptime INT64_MAX: Int64 = 9223372036854775807
 comptime INT64_MIN: Int64 = -9223372036854775808
 
-def quota_round_f64(value: Float64) -> Int64:
-    if value != value:
-        return 0
-    if value >= 9223372036854775808.0:
-        return INT64_MAX
-    if value <= -9223372036854775808.0:
-        return INT64_MIN
-    if value >= 0.0:
-        return Int64(value + 0.5)
-    return Int64(value - 0.5)
-
-
 @export("prodex_quota_remaining_percent")
 def prodex_quota_remaining_percent(
     used_percent: Int64,

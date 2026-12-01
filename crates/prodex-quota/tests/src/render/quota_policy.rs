@@ -101,13 +101,15 @@ fn quota_remaining_and_rounding_match_expected_boundaries() {
     for (value, expected) in [
         (-2.5, -3),
         (-0.5, -1),
+        (-0.5_f64.next_down(), -1),
+        (0.5_f64.next_down(), 1),
         (0.5, 1),
         (2.5, 3),
         (f64::NAN, 0),
         (f64::INFINITY, i64::MAX),
         (f64::NEG_INFINITY, i64::MIN),
     ] {
-        assert_eq!(prodex_mojo_core::quota::round_f64(value), expected);
+        assert_eq!(crate::render::round_f64(value), expected);
     }
 }
 
