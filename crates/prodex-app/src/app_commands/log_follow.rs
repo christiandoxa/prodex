@@ -1,6 +1,4 @@
 use anyhow::{Context, Result};
-#[cfg(test)]
-use prodex_mojo_core::live_log_record::{FOLLOW_MAX_LINE_BYTES, FOLLOW_MAX_PENDING_BYTES};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -8,10 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const LOG_FOLLOW_READ_CHUNK_BYTES: usize = 1024 * 1024;
-#[cfg(test)]
-const LOG_FOLLOW_PENDING_MAX_BYTES: usize = FOLLOW_MAX_PENDING_BYTES;
-#[cfg(test)]
-const LOG_FOLLOW_MAX_LINE_BYTES: usize = FOLLOW_MAX_LINE_BYTES;
+const LOG_FOLLOW_PENDING_MAX_BYTES: usize = 1024 * 1024;
+const LOG_FOLLOW_MAX_LINE_BYTES: usize = 2 * 1024 * 1024;
 
 fn log_follow_gap_marker(dropped: usize, reason: &str) -> String {
     format!("[log] runtime_log_gap dropped={dropped} reason={reason}")
@@ -243,38 +239,26 @@ fn inspect_followed_log_metadata(
 }
 
 fn drain_followed_log_lines(state: &mut FollowedLog) -> Vec<String> {
-    let complete_len =
-        prodex_mojo_core::live_log_record::follow_last_complete_line_end(&state.pending)
-            .expect("compiled Mojo followed-log last LF boundary returned invalid output");
-    if complete_len == 0 {
-        let plan = prodex_mojo_core::live_log_record::follow_line_plan(&[], state.pending.len())
-            .expect("Mojo runtime-log follow plan returned invalid output");
-        if plan.pending_gap {
-            state.pending.clear();
-            return vec![log_follow_gap_marker(1, "oversized_partial_line")];
-        }
-        return Vec::new();
-    }
-    let complete = String::from_utf8_lossy(&state.pending[..complete_len]).into_owned();
-    state.pending.drain(..complete_len);
-    let line_lengths = prodex_mojo_core::live_log_record::follow_utf8_line_lengths(&complete)
-        .expect("compiled Mojo followed-log UTF-8 line lengths returned invalid output");
-    let plan =
-        prodex_mojo_core::live_log_record::follow_line_plan(&line_lengths, state.pending.len())
-            .expect("Mojo runtime-log follow plan returned invalid output");
+    let complete_len = state
+        .pending
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |index| index + 1);
+    let complete = String::from_utf8_lossy(&state.pending[..complete_len]);
+    let mut dropped = 0;
     let mut lines = Vec::new();
-    for (line, keep) in complete.split_inclusive('\n').zip(plan.keep_lines) {
-        if keep {
-            lines.extend(line.lines().map(str::to_string));
+    for line in complete.split_inclusive('\n') {
+        if line.len() > LOG_FOLLOW_MAX_LINE_BYTES {
+            dropped += 1;
+        } else {
+            lines.extend(line.lines().map(str::to_owned));
         }
     }
-    if plan.dropped_lines > 0 {
-        lines.insert(
-            0,
-            log_follow_gap_marker(plan.dropped_lines, "oversized_line"),
-        );
+    state.pending.drain(..complete_len);
+    if dropped > 0 {
+        lines.insert(0, log_follow_gap_marker(dropped, "oversized_line"));
     }
-    if plan.pending_gap {
+    if state.pending.len() > LOG_FOLLOW_PENDING_MAX_BYTES {
         state.pending.clear();
         lines.push(log_follow_gap_marker(1, "oversized_partial_line"));
     }
@@ -454,11 +438,11 @@ mod tests {
 }
 
 #[cfg(test)]
-mod compiled_follow_framing_caller_tests {
+mod follow_framing_tests {
     use super::*;
 
     #[test]
-    fn compiled_follow_framing_preserves_unicode_binary_and_leftover_partial_lines() {
+    fn follow_framing_preserves_unicode_binary_and_leftover_partial_lines() {
         let mut state = FollowedLog::default();
         state
             .pending
@@ -475,7 +459,7 @@ mod compiled_follow_framing_caller_tests {
     }
 
     #[test]
-    fn compiled_follow_framing_waits_for_partial_utf8_and_emits_after_newline() {
+    fn follow_framing_waits_for_partial_utf8_and_emits_after_newline() {
         let mut state = FollowedLog::default();
         let scalar = "雪".as_bytes();
         state.pending.extend_from_slice(b"prefix");
@@ -484,6 +468,27 @@ mod compiled_follow_framing_caller_tests {
         state.pending.extend_from_slice(&scalar[2..]);
         state.pending.push(b'\n');
         assert_eq!(drain_followed_log_lines(&mut state), ["prefix雪"]);
+        assert!(state.pending.is_empty());
+    }
+
+    #[test]
+    fn follow_limits_count_newlines_and_keep_gap_order() {
+        let mut state = FollowedLog::default();
+        state.pending.resize(LOG_FOLLOW_MAX_LINE_BYTES - 2, b'a');
+        state.pending.extend_from_slice(b"\r\n");
+        state
+            .pending
+            .extend(std::iter::repeat_n(b'b', LOG_FOLLOW_MAX_LINE_BYTES));
+        state.pending.push(b'\n');
+        state
+            .pending
+            .extend(std::iter::repeat_n(b'c', LOG_FOLLOW_PENDING_MAX_BYTES + 1));
+
+        let lines = drain_followed_log_lines(&mut state);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0], log_follow_gap_marker(1, "oversized_line"));
+        assert_eq!(lines[1].len(), LOG_FOLLOW_MAX_LINE_BYTES - 2);
+        assert_eq!(lines[2], log_follow_gap_marker(1, "oversized_partial_line"));
         assert!(state.pending.is_empty());
     }
 }

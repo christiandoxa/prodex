@@ -312,21 +312,3 @@ fn runtime_live_log_mojo_adapter_returns_utf8_clip_boundaries() {
     let unicode = format!("{}é-tail", "a".repeat(8 * 1024 - 1));
     assert_eq!(nested_string_clip_end(&unicode).unwrap(), 8 * 1024 + 1);
 }
-
-#[test]
-fn runtime_log_follow_mojo_adapter_classifies_line_and_pending_bounds() {
-    const { assert!(crate::MOJO_REQUIRED) };
-
-    let plan = follow_line_plan(
-        &[FOLLOW_MAX_LINE_BYTES, FOLLOW_MAX_LINE_BYTES + 1],
-        FOLLOW_MAX_PENDING_BYTES + 1,
-    )
-    .unwrap();
-    assert_eq!(plan.keep_lines, [true, false]);
-    assert_eq!(plan.dropped_lines, 1);
-    assert!(plan.pending_gap);
-    assert_eq!(
-        follow_line_plan(&vec![0; 2 * 1024 * 1024 + 1], 0),
-        Err(MojoError::InvalidInput)
-    );
-}

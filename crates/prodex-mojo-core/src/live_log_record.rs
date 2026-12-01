@@ -3,28 +3,10 @@ use crate::{MojoError, abi_status as status};
 
 const ABI_VERSION: i64 = 1;
 const MAX_RECORD_BYTES: usize = 128 * 1024;
-pub const FOLLOW_MAX_PENDING_BYTES: usize = 1024 * 1024;
-pub const FOLLOW_MAX_LINE_BYTES: usize = 2 * 1024 * 1024;
-const FOLLOW_MAX_INPUT_LINES: usize = 2 * 1024 * 1024;
 
 const _: () = assert!(std::mem::size_of::<usize>() == std::mem::size_of::<u64>());
 
 unsafe extern "C" {
-    fn prodex_live_log_follow_last_newline_v1(
-        abi_version: i64,
-        buffer_address: u64,
-        buffer_length: i64,
-        result_address: u64,
-    ) -> i64;
-    fn prodex_live_log_follow_line_lengths_v1(
-        abi_version: i64,
-        text_address: u64,
-        text_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        measuring: i64,
-        count_address: u64,
-    ) -> i64;
     fn prodex_live_log_json_projection_v1(
         abi: i64,
         operation: i64,
@@ -72,15 +54,6 @@ unsafe extern "C" {
         output_address: u64,
         output_capacity: i64,
         written_address: u64,
-    ) -> i64;
-    fn prodex_live_log_follow_plan_v1(
-        abi_version: i64,
-        line_lengths_address: u64,
-        line_count: i64,
-        pending_length: i64,
-        keep_address: u64,
-        dropped_address: u64,
-        pending_gap_address: u64,
     ) -> i64;
 }
 
@@ -264,144 +237,6 @@ pub fn clipped_json_projection(nodes: &[JsonNode<'_>], raw: &str) -> Result<Stri
     String::from_utf8(output).map_err(|_| MojoError::InvalidOutput)
 }
 
-/// Find the byte immediately after the last complete binary LF line.
-/// A split UTF-8 scalar in a trailing partial line remains untouched.
-pub fn follow_last_complete_line_end(buffer: &[u8]) -> Result<usize, MojoError> {
-    let mut result = -1_i64;
-    status(unsafe {
-        prodex_live_log_follow_last_newline_v1(
-            ABI_VERSION,
-            pointer_address(buffer.as_ptr()),
-            input_length(buffer.len())?,
-            mutable_pointer_address(&mut result as *mut i64),
-        )
-    })?;
-    let end = usize::try_from(result).map_err(|_| MojoError::InvalidOutput)?;
-    if end > buffer.len() || (end > 0 && buffer[end - 1] != b'\n') {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(end)
-}
-
-/// Extract original post-lossy UTF-8 split-inclusive line lengths using
-/// a read-only Mojo measure call followed by the Mojo materialization.
-pub fn follow_utf8_line_lengths(text: &str) -> Result<Vec<usize>, MojoError> {
-    let mut count = -1_i64;
-    let pointer = pointer_address(text.as_ptr());
-    let length = input_length(text.len())?;
-    let count_ptr = mutable_pointer_address(&mut count as *mut i64);
-    status(unsafe {
-        prodex_live_log_follow_line_lengths_v1(ABI_VERSION, pointer, length, 0, 0, 1, count_ptr)
-    })?;
-    let size = usize::try_from(count).map_err(|_| MojoError::InvalidOutput)?;
-    if size > FOLLOW_MAX_INPUT_LINES || size > text.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut lengths = Vec::<i64>::new();
-    lengths
-        .try_reserve_exact(size)
-        .map_err(|_| MojoError::Capacity)?;
-    lengths.resize(size, -1);
-    count = -1;
-    status(unsafe {
-        prodex_live_log_follow_line_lengths_v1(
-            ABI_VERSION,
-            pointer,
-            length,
-            mutable_pointer_address(lengths.as_mut_ptr()),
-            input_length(lengths.len())?,
-            0,
-            count_ptr,
-        )
-    })?;
-    if usize::try_from(count).map_err(|_| MojoError::InvalidOutput)? != size {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut verified = Vec::with_capacity(size);
-    let mut total = 0usize;
-    for len in lengths {
-        let len = usize::try_from(len).map_err(|_| MojoError::InvalidOutput)?;
-        if len == 0 {
-            return Err(MojoError::InvalidOutput);
-        }
-        total = total.checked_add(len).ok_or(MojoError::InvalidOutput)?;
-        verified.push(len);
-    }
-    if total != text.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(verified)
-}
-
-/// Mojo's bounded classification for one file-follow read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LiveLogFollowPlan {
-    /// Whether each complete line can be materialized for the viewer.
-    pub keep_lines: Vec<bool>,
-    /// Number of complete lines dropped for exceeding the line bound.
-    pub dropped_lines: usize,
-    /// Whether the remaining partial line must be discarded as oversized.
-    pub pending_gap: bool,
-}
-
-/// Classifies complete lines and pending-buffer overflow without crossing log text into Mojo.
-pub fn follow_line_plan(
-    line_lengths: &[usize],
-    pending_length: usize,
-) -> Result<LiveLogFollowPlan, MojoError> {
-    if line_lengths.len() > FOLLOW_MAX_INPUT_LINES {
-        return Err(MojoError::InvalidInput);
-    }
-    let line_lengths = line_lengths
-        .iter()
-        .copied()
-        .map(input_length)
-        .collect::<Result<Vec<_>, _>>()?;
-    let line_count = input_length(line_lengths.len())?;
-    let mut keep = vec![0_i64; line_lengths.len()];
-    let mut dropped = [-1_i64];
-    let mut pending_gap = [-1_i64];
-    status(unsafe {
-        prodex_live_log_follow_plan_v1(
-            ABI_VERSION,
-            pointer_address(line_lengths.as_ptr()),
-            line_count,
-            input_length(pending_length)?,
-            mutable_pointer_address(keep.as_mut_ptr()),
-            mutable_pointer_address(dropped.as_mut_ptr()),
-            mutable_pointer_address(pending_gap.as_mut_ptr()),
-        )
-    })?;
-    let keep_lines = keep
-        .into_iter()
-        .map(|value| match value {
-            0 => Ok(false),
-            1 => Ok(true),
-            _ => Err(MojoError::InvalidOutput),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let dropped_lines = usize::try_from(dropped[0]).map_err(|_| MojoError::InvalidOutput)?;
-    if dropped_lines > keep_lines.len()
-        || dropped_lines != keep_lines.iter().filter(|keep_line| !**keep_line).count()
-    {
-        return Err(MojoError::InvalidOutput);
-    }
-    let pending_gap = match pending_gap[0] {
-        0 => false,
-        1 => true,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    Ok(LiveLogFollowPlan {
-        keep_lines,
-        dropped_lines,
-        pending_gap,
-    })
-}
-
 #[cfg(test)]
 #[path = "../tests/src/live_log_record/tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../tests/src/live_log_record/compiled_follow_framing_tests.rs"]
-mod compiled_follow_framing_tests;
