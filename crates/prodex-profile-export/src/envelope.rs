@@ -13,21 +13,18 @@ use sha2::Sha256;
 use zeroize::Zeroizing;
 
 use crate::data_model::{
-    PROFILE_EXPORT_ARGON2_ITERATIONS, PROFILE_EXPORT_ARGON2_MEMORY_KIB,
+    PROFILE_EXPORT_ARGON2_ITERATIONS, PROFILE_EXPORT_ARGON2_MAX_ITERATIONS,
+    PROFILE_EXPORT_ARGON2_MAX_MEMORY_KIB, PROFILE_EXPORT_ARGON2_MAX_PARALLELISM,
+    PROFILE_EXPORT_ARGON2_MEMORY_KIB, PROFILE_EXPORT_ARGON2_MIN_ITERATIONS,
+    PROFILE_EXPORT_ARGON2_MIN_MEMORY_KIB, PROFILE_EXPORT_ARGON2_MIN_PARALLELISM,
     PROFILE_EXPORT_ARGON2_PARALLELISM, PROFILE_EXPORT_ARGON2_VERSION, PROFILE_EXPORT_FORMAT,
     PROFILE_EXPORT_KEY_BYTES, PROFILE_EXPORT_NONCE_BYTES, PROFILE_EXPORT_PASSWORD_MAX_BYTES,
     PROFILE_EXPORT_PBKDF2_MAX_ITERATIONS, PROFILE_EXPORT_PBKDF2_MIN_ITERATIONS,
     PROFILE_EXPORT_PLAINTEXT_MAX_BYTES, PROFILE_EXPORT_SALT_BYTES, PROFILE_EXPORT_VERSION_V1,
     PROFILE_EXPORT_VERSION_V2,
 };
-#[cfg(test)]
-use crate::data_model::{
-    PROFILE_EXPORT_ARGON2_MAX_ITERATIONS, PROFILE_EXPORT_ARGON2_MAX_MEMORY_KIB,
-    PROFILE_EXPORT_ARGON2_MAX_PARALLELISM,
-};
 use crate::{
-    PROFILE_EXPORT_ARGON2ID_KDF, PROFILE_EXPORT_CIPHER, ProfileExportEnvelope,
-    ProfileExportKdfParameters,
+    PROFILE_EXPORT_CIPHER, PROFILE_EXPORT_KDF, ProfileExportEnvelope, ProfileExportKdfParameters,
 };
 
 pub const PROFILE_EXPORT_BUNDLE_MAX_BYTES: u64 = 64 * 1024 * 1024;
@@ -294,147 +291,33 @@ fn derive_profile_export_key_into(
 }
 
 pub fn validate_profile_export_header(format: &str, version: u32) -> Result<()> {
-    validate_profile_export_schema_input(
-        prodex_mojo_core::profile_export::ProfileExportEnvelopeSchemaInput::Header {
-            format,
-            version,
-        },
-    )
-}
-
-fn profile_export_schema_error(
-    error: prodex_mojo_core::profile_export::ProfileExportEnvelopeSchemaError,
-    expected_version: Option<u32>,
-    received_version: u32,
-    pbkdf2_iterations: Option<u32>,
-    argon2_version: Option<u32>,
-) -> anyhow::Error {
-    use prodex_mojo_core::profile_export::ProfileExportEnvelopeSchemaError;
-
-    match error {
-        ProfileExportEnvelopeSchemaError::Mojo(error) => {
-            anyhow::anyhow!("Mojo profile-export envelope validation failed: {error:?}")
-        }
-        ProfileExportEnvelopeSchemaError::Format => {
-            anyhow::anyhow!("unsupported profile export format")
-        }
-        ProfileExportEnvelopeSchemaError::Version => anyhow::anyhow!(
-            "unsupported profile export version {} (supported: {}, {})",
-            received_version,
-            PROFILE_EXPORT_VERSION_V1,
-            PROFILE_EXPORT_VERSION_V2
-        ),
-        ProfileExportEnvelopeSchemaError::KindVersion => {
-            let Some(expected_version) = expected_version else {
-                return anyhow::anyhow!("invalid profile export envelope version");
-            };
-            anyhow::anyhow!(
-                "profile export envelope kind requires version {} (received {})",
-                expected_version,
-                received_version
-            )
-        }
-        ProfileExportEnvelopeSchemaError::Cipher => {
-            anyhow::anyhow!("unsupported profile export cipher")
-        }
-        ProfileExportEnvelopeSchemaError::Kdf => anyhow::anyhow!("unsupported profile export KDF"),
-        ProfileExportEnvelopeSchemaError::SaltEncoding => {
-            anyhow::anyhow!("invalid encrypted export salt encoding")
-        }
-        ProfileExportEnvelopeSchemaError::SaltLength => {
-            anyhow::anyhow!("invalid encrypted export salt length")
-        }
-        ProfileExportEnvelopeSchemaError::NonceEncoding => {
-            anyhow::anyhow!("invalid encrypted export nonce encoding")
-        }
-        ProfileExportEnvelopeSchemaError::NonceLength => {
-            anyhow::anyhow!("invalid encrypted export nonce length")
-        }
-        ProfileExportEnvelopeSchemaError::CiphertextEncoding => {
-            anyhow::anyhow!("invalid encrypted export payload encoding")
-        }
-        ProfileExportEnvelopeSchemaError::CiphertextLength
-        | ProfileExportEnvelopeSchemaError::CiphertextMinimumLength => {
-            anyhow::anyhow!("invalid encrypted export payload length")
-        }
-        ProfileExportEnvelopeSchemaError::Pbkdf2Iterations => anyhow::anyhow!(
-            "profile export PBKDF2 iteration count {} is outside safe range {}..={}",
-            pbkdf2_iterations.unwrap_or_default(),
-            PROFILE_EXPORT_PBKDF2_MIN_ITERATIONS,
-            PROFILE_EXPORT_PBKDF2_MAX_ITERATIONS
-        ),
-        ProfileExportEnvelopeSchemaError::Argon2Version => {
-            anyhow::anyhow!(
-                "unsupported profile export Argon2id version {}",
-                argon2_version.unwrap_or_default()
-            )
-        }
-        ProfileExportEnvelopeSchemaError::Argon2Memory => {
-            anyhow::anyhow!("profile export Argon2id memory cost is outside safe range")
-        }
-        ProfileExportEnvelopeSchemaError::Argon2Iterations => {
-            anyhow::anyhow!("profile export Argon2id iteration count is outside safe range")
-        }
-        ProfileExportEnvelopeSchemaError::Argon2Parallelism => {
-            anyhow::anyhow!("profile export Argon2id parallelism is outside safe range")
-        }
+    if format != PROFILE_EXPORT_FORMAT {
+        bail!("unsupported profile export format");
     }
+    if !matches!(
+        version,
+        PROFILE_EXPORT_VERSION_V1 | PROFILE_EXPORT_VERSION_V2
+    ) {
+        bail!(
+            "unsupported profile export version {version} (supported: {PROFILE_EXPORT_VERSION_V1}, {PROFILE_EXPORT_VERSION_V2})"
+        );
+    }
+    Ok(())
 }
 
-fn validate_profile_export_schema_input(
-    input: prodex_mojo_core::profile_export::ProfileExportEnvelopeSchemaInput<'_>,
-) -> Result<()> {
-    let (expected_version, received_version, pbkdf2_iterations, argon2_version) = match input {
-        prodex_mojo_core::profile_export::ProfileExportEnvelopeSchemaInput::Header {
-            version,
-            ..
-        } => (None, version, None, None),
-        prodex_mojo_core::profile_export::ProfileExportEnvelopeSchemaInput::Plain {
-            version,
-            ..
-        } => (Some(PROFILE_EXPORT_VERSION_V1), version, None, None),
-        prodex_mojo_core::profile_export::ProfileExportEnvelopeSchemaInput::EncryptedV1 {
-            version,
-            iterations,
-            ..
-        } => (
-            Some(PROFILE_EXPORT_VERSION_V1),
-            version,
-            Some(iterations),
-            None,
-        ),
-        prodex_mojo_core::profile_export::ProfileExportEnvelopeSchemaInput::EncryptedV2 {
-            version,
-            argon2_version,
-            ..
-        } => (
-            Some(PROFILE_EXPORT_VERSION_V2),
-            version,
-            None,
-            Some(argon2_version),
-        ),
-    };
-    prodex_mojo_core::profile_export::validate_profile_export_envelope_schema(input).map_err(
-        |error| {
-            profile_export_schema_error(
-                error,
-                expected_version,
-                received_version,
-                pbkdf2_iterations,
-                argon2_version,
-            )
-        },
-    )
+fn validate_profile_export_header_version(format: &str, version: u32, expected: u32) -> Result<()> {
+    validate_profile_export_header(format, version)?;
+    if version != expected {
+        bail!("profile export envelope kind requires version {expected} (received {version})");
+    }
+    Ok(())
 }
 
 fn validate_profile_export_envelope<T>(envelope: &ProfileExportEnvelope<T>) -> Result<()> {
-    let input = match envelope {
+    match envelope {
         ProfileExportEnvelope::Plain {
             format, version, ..
-        } => prodex_mojo_core::profile_export::ProfileExportEnvelopeSchemaInput::Plain {
-            format,
-            version: *version,
-        },
+        } => validate_profile_export_header_version(format, *version, PROFILE_EXPORT_VERSION_V1),
         ProfileExportEnvelope::Encrypted {
             format,
             version,
@@ -444,16 +327,21 @@ fn validate_profile_export_envelope<T>(envelope: &ProfileExportEnvelope<T>) -> R
             salt_base64,
             nonce_base64,
             ciphertext_base64,
-        } => prodex_mojo_core::profile_export::ProfileExportEnvelopeSchemaInput::EncryptedV1 {
-            format,
-            version: *version,
-            cipher,
-            kdf,
-            iterations: *iterations,
-            salt_base64,
-            nonce_base64,
-            ciphertext_base64,
-        },
+        } => {
+            validate_profile_export_header_version(format, *version, PROFILE_EXPORT_VERSION_V1)?;
+            validate_profile_export_cipher(cipher)?;
+            if kdf != PROFILE_EXPORT_KDF {
+                bail!("unsupported profile export KDF");
+            }
+            if !(PROFILE_EXPORT_PBKDF2_MIN_ITERATIONS..=PROFILE_EXPORT_PBKDF2_MAX_ITERATIONS)
+                .contains(iterations)
+            {
+                bail!(
+                    "profile export PBKDF2 iteration count {iterations} is outside safe range {PROFILE_EXPORT_PBKDF2_MIN_ITERATIONS}..={PROFILE_EXPORT_PBKDF2_MAX_ITERATIONS}"
+                );
+            }
+            validate_encrypted_profile_export_fields(salt_base64, nonce_base64, ciphertext_base64)
+        }
         ProfileExportEnvelope::EncryptedV2 {
             format,
             version,
@@ -462,39 +350,97 @@ fn validate_profile_export_envelope<T>(envelope: &ProfileExportEnvelope<T>) -> R
                 ProfileExportKdfParameters::Argon2id {
                     version: argon2_version,
                     memory_kib,
-                    iterations: argon2_iterations,
+                    iterations,
                     parallelism,
                 },
             salt_base64,
             nonce_base64,
             ciphertext_base64,
-        } => prodex_mojo_core::profile_export::ProfileExportEnvelopeSchemaInput::EncryptedV2 {
-            format,
-            version: *version,
-            cipher,
-            kdf: PROFILE_EXPORT_ARGON2ID_KDF,
-            argon2_version: *argon2_version,
-            argon2_memory_kib: *memory_kib,
-            argon2_iterations: *argon2_iterations,
-            argon2_parallelism: *parallelism,
-            salt_base64,
-            nonce_base64,
-            ciphertext_base64,
-        },
-    };
-    validate_profile_export_schema_input(input)
+        } => {
+            validate_profile_export_header_version(format, *version, PROFILE_EXPORT_VERSION_V2)?;
+            validate_profile_export_cipher(cipher)?;
+            if *argon2_version != PROFILE_EXPORT_ARGON2_VERSION {
+                bail!("unsupported profile export Argon2id version {argon2_version}");
+            }
+            if !(PROFILE_EXPORT_ARGON2_MIN_MEMORY_KIB..=PROFILE_EXPORT_ARGON2_MAX_MEMORY_KIB)
+                .contains(memory_kib)
+            {
+                bail!("profile export Argon2id memory cost is outside safe range");
+            }
+            if !(PROFILE_EXPORT_ARGON2_MIN_ITERATIONS..=PROFILE_EXPORT_ARGON2_MAX_ITERATIONS)
+                .contains(iterations)
+            {
+                bail!("profile export Argon2id iteration count is outside safe range");
+            }
+            if !(PROFILE_EXPORT_ARGON2_MIN_PARALLELISM..=PROFILE_EXPORT_ARGON2_MAX_PARALLELISM)
+                .contains(parallelism)
+            {
+                bail!("profile export Argon2id parallelism is outside safe range");
+            }
+            validate_encrypted_profile_export_fields(salt_base64, nonce_base64, ciphertext_base64)
+        }
+    }
+}
+
+fn validate_profile_export_cipher(cipher: &str) -> Result<()> {
+    if cipher != PROFILE_EXPORT_CIPHER {
+        bail!("unsupported profile export cipher");
+    }
+    Ok(())
+}
+
+fn validate_encrypted_profile_export_fields(
+    salt_base64: &str,
+    nonce_base64: &str,
+    ciphertext_base64: &str,
+) -> Result<()> {
+    let salt_len =
+        decoded_base64_length(salt_base64).context("invalid encrypted export salt encoding")?;
+    if salt_len != PROFILE_EXPORT_SALT_BYTES {
+        bail!("invalid encrypted export salt length");
+    }
+    let nonce_len =
+        decoded_base64_length(nonce_base64).context("invalid encrypted export nonce encoding")?;
+    if nonce_len != PROFILE_EXPORT_NONCE_BYTES {
+        bail!("invalid encrypted export nonce length");
+    }
+    let ciphertext_len = decoded_base64_length(ciphertext_base64)
+        .context("invalid encrypted export payload encoding")?;
+    if !(PROFILE_EXPORT_AUTH_TAG_BYTES..=PROFILE_EXPORT_CIPHERTEXT_MAX_BYTES)
+        .contains(&ciphertext_len)
+    {
+        bail!("invalid encrypted export payload length");
+    }
+    Ok(())
+}
+
+fn decoded_base64_length(value: &str) -> Option<usize> {
+    let bytes = value.as_bytes();
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
+        return None;
+    }
+    let padding = bytes
+        .iter()
+        .rev()
+        .take_while(|&&byte| byte == b'=')
+        .take(3)
+        .count();
+    if padding > 2
+        || bytes[..bytes.len() - padding]
+            .iter()
+            .any(|byte| !byte.is_ascii_alphanumeric() && !matches!(*byte, b'+' | b'/'))
+    {
+        return None;
+    }
+    // Validate encoded shape and size here. The decoder checks trailing bits before asking for a password.
+    Some(bytes.len() / 4 * 3 - padding)
 }
 
 fn validate_profile_export_password(password: &[u8]) -> Result<()> {
-    use prodex_mojo_core::profile_export::ProfileExportPolicyViolation;
-    match prodex_mojo_core::profile_export::validate_password_bytes(password.len()) {
-        Ok(()) => Ok(()),
-        Err(ProfileExportPolicyViolation::PasswordSize) => bail!(
-            "profile export password must contain 1..={} bytes",
-            PROFILE_EXPORT_PASSWORD_MAX_BYTES
-        ),
-        Err(other) => panic!("unexpected Mojo password-length policy result: {other:?}"),
+    if password.is_empty() || password.len() > PROFILE_EXPORT_PASSWORD_MAX_BYTES {
+        bail!("profile export password must contain 1..={PROFILE_EXPORT_PASSWORD_MAX_BYTES} bytes");
     }
+    Ok(())
 }
 
 fn encrypt_profile_export_payload<T>(

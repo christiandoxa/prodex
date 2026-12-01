@@ -47,41 +47,33 @@ fn profile_export_collection_limit_error(
     profile_count: usize,
     secret_file_count: usize,
 ) -> Option<String> {
-    use prodex_mojo_core::profile_export::ProfileExportPolicyViolation;
-    match prodex_mojo_core::profile_export::validate_collection(profile_count, secret_file_count) {
-        Ok(()) => None,
-        Err(ProfileExportPolicyViolation::ProfileCount) => Some(format!(
+    if profile_count > PROFILE_EXPORT_MAX_PROFILES {
+        Some(format!(
             "profile export exceeds profile count limit ({PROFILE_EXPORT_MAX_PROFILES})"
-        )),
-        Err(ProfileExportPolicyViolation::SecretFileCount) => Some(format!(
+        ))
+    } else if secret_file_count > PROFILE_EXPORT_MAX_SECRET_FILES {
+        Some(format!(
             "profile export exceeds secret-file count limit ({PROFILE_EXPORT_MAX_SECRET_FILES})"
-        )),
-        Err(other) => panic!("unexpected Mojo profile-export collection policy result: {other:?}"),
+        ))
+    } else {
+        None
     }
 }
 
 fn profile_export_profile_secret_file_limit_error(count: usize) -> Option<String> {
-    use prodex_mojo_core::profile_export::ProfileExportPolicyViolation;
-    match prodex_mojo_core::profile_export::validate_profile_secret_files(count) {
-        Ok(()) => None,
-        Err(ProfileExportPolicyViolation::ProfileSecretFileCount) => Some(format!(
+    (count > PROFILE_EXPORT_MAX_SECRET_FILES_PER_PROFILE).then(|| {
+        format!(
             "profile export exceeds per-profile secret-file count limit ({PROFILE_EXPORT_MAX_SECRET_FILES_PER_PROFILE})"
-        )),
-        Err(other) => panic!("unexpected Mojo profile-export secret-file policy result: {other:?}"),
-    }
+        )
+    })
 }
 
 fn profile_export_nested_secret_limit_error(bytes: usize) -> Option<String> {
-    use prodex_mojo_core::profile_export::ProfileExportPolicyViolation;
-    match prodex_mojo_core::profile_export::validate_nested_secret_bytes(bytes) {
-        Ok(()) => None,
-        Err(ProfileExportPolicyViolation::NestedSecretSize) => Some(format!(
+    (bytes > PROFILE_EXPORT_NESTED_JSON_MAX_BYTES).then(|| {
+        format!(
             "profile export nested secret exceeds size limit ({PROFILE_EXPORT_NESTED_JSON_MAX_BYTES} bytes)"
-        )),
-        Err(other) => {
-            panic!("unexpected Mojo profile-export nested-secret policy result: {other:?}")
-        }
-    }
+        )
+    })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
