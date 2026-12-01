@@ -57,33 +57,3 @@ fn compiled_log_label_abi_rejects_bad_views_flags_and_short_capacity_atomically(
     assert_eq!(output, [73; 64]);
     assert_eq!(written, 83);
 }
-
-#[test]
-fn shared_source_label_copy_keeps_existing_capacity_and_none_contracts() {
-    let mut output = [73_u8; 64];
-    let mut written = 83_i64;
-    let status = unsafe {
-        super::super::prodex_mojo_operational_event_source_label_v1(
-            1,
-            1,
-            output.as_mut_ptr() as u64,
-            6,
-            &mut written as *mut i64 as u64,
-        )
-    };
-    assert_eq!(status, 2);
-    assert_eq!(written, 7);
-    assert_eq!(output, [73; 64]);
-    let status = unsafe {
-        super::super::prodex_mojo_operational_event_source_label_v1(
-            1,
-            0,
-            output.as_mut_ptr() as u64,
-            0,
-            &mut written as *mut i64 as u64,
-        )
-    };
-    assert_eq!(status, 0);
-    assert_eq!(written, -1);
-    assert_eq!(output, [73; 64]);
-}

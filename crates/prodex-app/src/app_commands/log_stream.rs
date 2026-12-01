@@ -243,11 +243,11 @@ fn operational_event_summary(
         .into_iter()
         .map(|detail| {
             let spec =
-                operational_detail_spec(detail).expect("Mojo operational detail metadata failed");
-            let original = fields.get(&spec.key).map(String::as_str).unwrap_or("");
+                operational_detail_spec(detail).expect("invalid operational event detail index");
+            let original = fields.get(spec.key).map(String::as_str).unwrap_or("");
             let prepared = match spec.format {
                 OperationalDetailFormat::Plain | OperationalDetailFormat::Percent => {
-                    runtime_proxy_crate::runtime_proxy_redact_log_field_value(&spec.key, original)
+                    runtime_proxy_crate::runtime_proxy_redact_log_field_value(spec.key, original)
                 }
                 OperationalDetailFormat::Endpoint => safe_endpoint(original),
             };
@@ -258,7 +258,7 @@ fn operational_event_summary(
         .iter()
         .map(
             |(spec, original, prepared)| prodex_mojo_core::observability::OperationalDetailText {
-                label: &spec.label,
+                label: spec.label,
                 format: spec.format,
                 original,
                 prepared,
