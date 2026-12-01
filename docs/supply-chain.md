@@ -15,8 +15,10 @@ Docker updates weekly.
 
 The standalone fuzz workspace uses `cargo-fuzz` 0.13.2 and
 `nightly-2026-07-11`. This dated nightly is only for libFuzzer/AddressSanitizer;
-it does not change the product MSRV. CI validates `fuzz/Cargo.lock` before
-building every fuzz target.
+the product MSRV is independent. CI validates `fuzz/Cargo.lock`, builds the
+`profile_export_envelope` target, and runs `node scripts/ci/fuzz-smoke.mjs`.
+The harness caps each input at 1 MiB and exercises bounded parsing of export
+envelopes, profiles, nested secrets, and secret files.
 
 CI also pins Node.js **26.14.0**, npm **12.2.3**, uv **0.13.10**,
 Python **3.15.2**, and Mojo **1.2.0**. Each Node setup explicitly installs
@@ -267,6 +269,7 @@ docker run --rm \
 cargo deny check advisories bans licenses sources
 cargo machete --with-metadata
 cargo +nightly-2026-07-11 fuzz build --fuzz-dir fuzz
+node scripts/ci/fuzz-smoke.mjs
 ```
 
 The secret boundary guard scans production Rust/CLI sources and documentation
