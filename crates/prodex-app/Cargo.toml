@@ -27,7 +27,6 @@ mojo-routing = ["prodex_provider_spi/mojo"]
 mojo-core = [
     "mojo-quota",
     "mojo-routing",
-    "prodex_observability/mojo",
     "prodex_provider_core/mojo",
     "prodex_runtime_store/mojo",
     "prodex_mojo_core/mojo-core",

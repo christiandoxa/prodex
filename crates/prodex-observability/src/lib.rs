@@ -1,31 +1,19 @@
 #![forbid(unsafe_code)]
-//! Minimal operational metric planning for the core Prodex runtime.
-//!
-//! Deterministic metric names and labels are owned by Mojo. Rust only exposes
-//! the typed boundary consumed by the runtime and validates the resulting
-//! bounded metric labels.
+//! Bounded operational metric names, labels, and histogram aggregation.
 
 mod metric_label;
 pub use metric_label::{TelemetryAttribute, TelemetryAttributeError};
 
-mod mojo;
-use mojo::metric_name;
-
-pub use prodex_mojo_core::operational_metrics::histogram_bucket_bounds;
+mod operational_metrics;
+pub use operational_metrics::{
+    OperationalMetricInputError, histogram_bucket_bounds, observe_histogram,
+    operational_metric_label_order,
+};
 
 fn planned_metric_label(
-    plan: usize,
-    slot: usize,
-    value: i64,
+    key: &str,
+    value: &str,
 ) -> Result<TelemetryAttribute, TelemetryAttributeError> {
-    let spec = prodex_mojo_core::observability::plan_label_spec(plan as i64, slot as i64)
-        .expect("Mojo observability plan-label metadata returned invalid output");
-    let key = mojo::label_key(
-        usize::try_from(spec.key).expect("Mojo observability label-key index is non-negative"),
-    );
-    let value = prodex_mojo_core::observability::label(spec.kind, value)
-        .expect("Mojo observability plan-label value returned invalid output");
-
     let label = TelemetryAttribute::metric_label(key, value);
     label.as_metric_label()?;
     Ok(label)
@@ -38,6 +26,18 @@ pub enum ApiRouteKind {
     Websocket,
     ControlPlane,
     Health,
+}
+
+impl ApiRouteKind {
+    fn metric_label(self) -> &'static str {
+        match self {
+            Self::Responses => "responses",
+            Self::Compact => "compact",
+            Self::Websocket => "websocket",
+            Self::ControlPlane => "control_plane",
+            Self::Health => "health",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,12 +82,21 @@ pub fn plan_api_red_metric(
     duration_ms: u64,
 ) -> Result<ApiRedMetricPlan, TelemetryAttributeError> {
     Ok(ApiRedMetricPlan {
-        request_count_metric_name: metric_name(17, 0),
-        duration_metric_name: metric_name(17, 1),
+        request_count_metric_name: "prodex_api_requests_total",
+        duration_metric_name: "prodex_api_request_duration_ms",
         increment: 1,
         duration_ms,
-        route_label: planned_metric_label(17, 0, route as i64)?,
-        status_label: planned_metric_label(17, 1, status_class as i64)?,
+        route_label: planned_metric_label("api_route", route.metric_label())?,
+        status_label: planned_metric_label(
+            "status_class",
+            match status_class {
+                ApiStatusClass::Informational => "1xx",
+                ApiStatusClass::Success => "2xx",
+                ApiStatusClass::Redirection => "3xx",
+                ApiStatusClass::ClientError => "4xx",
+                ApiStatusClass::ServerError => "5xx",
+            },
+        )?,
     })
 }
 
@@ -96,10 +105,19 @@ pub fn plan_api_admission_metric(
     result: ApiAdmissionResult,
 ) -> Result<ApiAdmissionMetricPlan, TelemetryAttributeError> {
     Ok(ApiAdmissionMetricPlan {
-        metric_name: metric_name(7, 0),
+        metric_name: "prodex_api_admission_decisions_total",
         increment: 1,
-        route_label: planned_metric_label(7, 0, route as i64)?,
-        result_label: planned_metric_label(7, 1, result as i64)?,
+        route_label: planned_metric_label("api_admission_route", route.metric_label())?,
+        result_label: planned_metric_label(
+            "api_admission_result",
+            match result {
+                ApiAdmissionResult::Accepted => "accepted",
+                ApiAdmissionResult::GlobalLimitReached => "global_limit_reached",
+                ApiAdmissionResult::RouteLimitReached => "route_limit_reached",
+                ApiAdmissionResult::QueueFull => "queue_full",
+                ApiAdmissionResult::Draining => "draining",
+            },
+        )?,
     })
 }
 
@@ -137,12 +155,30 @@ pub fn plan_provider_metric(
     duration_ms: u64,
 ) -> Result<ProviderMetricPlan, TelemetryAttributeError> {
     Ok(ProviderMetricPlan {
-        request_count_metric_name: metric_name(50, 0),
-        duration_metric_name: metric_name(50, 1),
+        request_count_metric_name: "prodex_provider_requests_total",
+        duration_metric_name: "prodex_provider_request_duration_ms",
         increment: 1,
         duration_ms,
-        provider_label: planned_metric_label(50, 0, provider as i64)?,
-        result_label: planned_metric_label(50, 1, result as i64)?,
+        provider_label: planned_metric_label(
+            "provider",
+            match provider {
+                ProviderKind::OpenAi => "openai",
+                ProviderKind::Anthropic => "anthropic",
+                ProviderKind::Gemini => "gemini",
+                ProviderKind::Local => "local",
+                ProviderKind::Other => "other",
+            },
+        )?,
+        result_label: planned_metric_label(
+            "provider_result",
+            match result {
+                ProviderResultClass::Success => "success",
+                ProviderResultClass::RateLimited => "rate_limited",
+                ProviderResultClass::Overloaded => "overloaded",
+                ProviderResultClass::ProviderError => "provider_error",
+                ProviderResultClass::TransportError => "transport_error",
+            },
+        )?,
     })
 }
 
@@ -184,11 +220,34 @@ pub fn plan_secret_provider_metric(
     result: SecretProviderResult,
 ) -> Result<SecretProviderMetricPlan, TelemetryAttributeError> {
     Ok(SecretProviderMetricPlan {
-        metric_name: metric_name(44, 0),
+        metric_name: "prodex_secret_provider_operations_total",
         increment: 1,
-        backend_label: planned_metric_label(44, 0, backend as i64)?,
-        operation_label: planned_metric_label(44, 1, operation as i64)?,
-        result_label: planned_metric_label(44, 2, result as i64)?,
+        backend_label: planned_metric_label(
+            "secret_backend",
+            match backend {
+                SecretProviderBackend::File => "file",
+                SecretProviderBackend::Keyring => "keyring",
+                SecretProviderBackend::ExternalManager => "external_manager",
+            },
+        )?,
+        operation_label: planned_metric_label(
+            "secret_operation",
+            match operation {
+                SecretProviderOperation::Read => "read",
+                SecretProviderOperation::Write => "write",
+                SecretProviderOperation::Delete => "delete",
+                SecretProviderOperation::RevisionLookup => "revision_lookup",
+            },
+        )?,
+        result_label: planned_metric_label(
+            "secret_result",
+            match result {
+                SecretProviderResult::Success => "success",
+                SecretProviderResult::NotFound => "not_found",
+                SecretProviderResult::Unsupported => "unsupported",
+                SecretProviderResult::Failed => "failed",
+            },
+        )?,
     })
 }
 
@@ -254,14 +313,54 @@ pub fn plan_inspection_metric(
     duration_micros: u64,
 ) -> Result<InspectionMetricPlan, TelemetryAttributeError> {
     Ok(InspectionMetricPlan {
-        event_metric_name: metric_name(63, 0),
-        duration_metric_name: metric_name(63, 1),
+        event_metric_name: "prodex_inspection_events_total",
+        duration_metric_name: "prodex_inspection_duration_microseconds",
         increment: 1,
         duration_micros: duration_micros.min(120_000_000),
-        stage_label: planned_metric_label(63, 0, stage as i64)?,
-        coverage_label: planned_metric_label(63, 1, coverage as i64)?,
-        finding_category_label: planned_metric_label(63, 2, finding_category as i64)?,
-        masking_action_label: planned_metric_label(63, 3, masking_action as i64)?,
-        outcome_label: planned_metric_label(63, 4, outcome as i64)?,
+        stage_label: planned_metric_label(
+            "inspection_stage",
+            match stage {
+                InspectionStage::Local => "local",
+                InspectionStage::External => "external",
+                InspectionStage::Merge => "merge",
+                InspectionStage::RequestEnforcement => "request_enforcement",
+                InspectionStage::ResponseEnforcement => "response_enforcement",
+            },
+        )?,
+        coverage_label: planned_metric_label(
+            "inspection_coverage",
+            match coverage {
+                InspectionCoverageClass::Full => "full",
+                InspectionCoverageClass::Partial => "partial",
+                InspectionCoverageClass::Unsupported => "unsupported",
+            },
+        )?,
+        finding_category_label: planned_metric_label(
+            "inspection_finding_category",
+            match finding_category {
+                InspectionFindingCategory::None => "none",
+                InspectionFindingCategory::PersonalData => "personal_data",
+                InspectionFindingCategory::Credential => "credential",
+                InspectionFindingCategory::Financial => "financial",
+                InspectionFindingCategory::Multiple => "multiple",
+            },
+        )?,
+        masking_action_label: planned_metric_label(
+            "inspection_masking_action",
+            match masking_action {
+                InspectionMaskingAction::None => "none",
+                InspectionMaskingAction::Masked => "masked",
+                InspectionMaskingAction::Denied => "denied",
+            },
+        )?,
+        outcome_label: planned_metric_label(
+            "inspection_outcome",
+            match outcome {
+                InspectionOutcome::Allowed => "allowed",
+                InspectionOutcome::Denied => "denied",
+                InspectionOutcome::Timeout => "timeout",
+                InspectionOutcome::Error => "error",
+            },
+        )?,
     })
 }

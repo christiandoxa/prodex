@@ -112,24 +112,3 @@ fn operational_detail_specs_are_mojo_owned() {
     assert_eq!(specs[15].format, OperationalDetailFormat::Endpoint);
     assert_eq!(operational_detail_spec(62), Err(MojoError::InvalidInput));
 }
-
-#[test]
-fn plan_label_metadata_is_bounded_and_stable() {
-    assert_eq!(
-        plan_label_spec(68, 0),
-        Ok(ObservabilityPlanLabelSpec {
-            key: 132,
-            kind: 124
-        })
-    );
-    assert_eq!(
-        plan_label_spec(63, 4),
-        Ok(ObservabilityPlanLabelSpec { key: 82, kind: 118 })
-    );
-    assert_eq!(
-        plan_label_spec(76, 0),
-        Ok(ObservabilityPlanLabelSpec { key: 94, kind: 64 })
-    );
-    assert!(plan_label_spec(68, 9).is_err());
-    assert!(plan_label_spec(10_000, 0).is_err());
-}

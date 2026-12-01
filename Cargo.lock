@@ -2491,9 +2491,6 @@ version = "0.172.2"
 [[package]]
 name = "prodex-observability"
 version = "0.172.2"
-dependencies = [
- "prodex-mojo-core",
-]
 
 [[package]]
 name = "prodex-optional-tools"

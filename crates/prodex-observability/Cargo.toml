@@ -10,13 +10,5 @@ repository.workspace = true
 name = "prodex_observability"
 path = "src/lib.rs"
 
-[features]
-default = []
-# Kept as a compatibility feature name; Mojo owns semantics in every build.
-mojo = ["prodex_mojo_core/mojo-observability"]
-
-[dependencies]
-prodex_mojo_core = { workspace = true, features = ["mojo-observability"] }
-
 [lints]
 workspace = true

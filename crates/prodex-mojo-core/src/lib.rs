@@ -166,8 +166,6 @@ pub mod log_load;
 pub mod log_throughput_policy;
 #[cfg(feature = "mojo-observability")]
 pub mod observability;
-#[cfg(feature = "mojo-observability")]
-pub mod operational_metrics;
 #[cfg(feature = "mojo-runtime")]
 pub mod optional_tools_policy;
 #[cfg(all(feature = "mojo-runtime", feature = "mojo-rich"))]

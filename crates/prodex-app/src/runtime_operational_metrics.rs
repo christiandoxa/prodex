@@ -2,7 +2,8 @@ use prodex_observability::TelemetryAttribute;
 use prodex_observability::{
     ApiAdmissionResult, ApiRouteKind, ApiStatusClass, InspectionMetricPlan, ProviderKind,
     ProviderResultClass, SecretProviderBackend, SecretProviderOperation, SecretProviderResult,
-    histogram_bucket_bounds, plan_api_admission_metric, plan_api_red_metric, plan_provider_metric,
+    histogram_bucket_bounds, observe_histogram, operational_metric_label_order,
+    plan_api_admission_metric, plan_api_red_metric, plan_provider_metric,
     plan_secret_provider_metric,
 };
 use std::collections::BTreeMap;
@@ -66,7 +67,7 @@ impl RuntimeOperationalMetricRegistry {
                 ..Default::default()
             }
         });
-        prodex_mojo_core::operational_metrics::observe_histogram(
+        observe_histogram(
             observation,
             &histogram.bucket_bounds,
             &mut histogram.bucket_counts,
@@ -86,9 +87,7 @@ fn runtime_operational_metric_key(
         let (key, value) = label.as_metric_label().ok()?;
         metric_labels.push((key, value));
     }
-    let order =
-        prodex_mojo_core::operational_metrics::operational_metric_label_order(&metric_labels)
-            .ok()?;
+    let order = operational_metric_label_order(&metric_labels).ok()?;
     Some(RuntimeOperationalMetricKey {
         name,
         labels: order

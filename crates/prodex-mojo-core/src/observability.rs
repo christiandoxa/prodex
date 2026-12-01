@@ -63,21 +63,6 @@ unsafe extern "C" {
         output_capacity: i64,
         output_length: u64,
     ) -> i64;
-    fn prodex_mojo_observability_metric_name_v1(
-        abi_version: i64,
-        plan: i64,
-        slot: i64,
-        output: u64,
-        output_capacity: i64,
-        output_length: u64,
-    ) -> i64;
-    fn prodex_mojo_observability_label_key_v1(
-        abi_version: i64,
-        key: i64,
-        output: u64,
-        output_capacity: i64,
-        output_length: u64,
-    ) -> i64;
     fn prodex_mojo_operational_event_plan_v1(
         abi_version: i64,
         event_address: u64,
@@ -518,106 +503,6 @@ pub fn runtime_affinity_unavailable_reason_label(value: i64) -> Result<&'static 
 pub fn runtime_affinity_selection_kind_label(value: i64) -> Result<&'static str, MojoError> {
     static LABELS: std::sync::OnceLock<Result<Vec<String>, MojoError>> = std::sync::OnceLock::new();
     cached_fixed_label(167, value, 4, &LABELS)
-}
-
-pub fn metric_name(plan: i64, slot: i64) -> Result<String, MojoError> {
-    if plan < 0 || slot < 0 {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut output = [0_u8; OBSERVABILITY_LABEL_MAX_BYTES];
-    let mut output_length = 0_i64;
-    let status = unsafe {
-        prodex_mojo_observability_metric_name_v1(
-            OBSERVABILITY_LABEL_ABI_VERSION,
-            plan,
-            slot,
-            output.as_mut_ptr() as u64,
-            output.len() as i64,
-            (&mut output_length as *mut i64) as u64,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            2 => MojoError::Capacity,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    let length = usize::try_from(output_length).map_err(|_| MojoError::InvalidOutput)?;
-    if length > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    String::from_utf8(output[..length].to_vec()).map_err(|_| MojoError::InvalidOutput)
-}
-
-pub fn label_key(key: i64) -> Result<String, MojoError> {
-    if key < 0 {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut output = [0_u8; OBSERVABILITY_LABEL_MAX_BYTES];
-    let mut output_length = 0_i64;
-    let status = unsafe {
-        prodex_mojo_observability_label_key_v1(
-            OBSERVABILITY_LABEL_ABI_VERSION,
-            key,
-            output.as_mut_ptr() as u64,
-            output.len() as i64,
-            (&mut output_length as *mut i64) as u64,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            2 => MojoError::Capacity,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    let length = usize::try_from(output_length).map_err(|_| MojoError::InvalidOutput)?;
-    if length > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    String::from_utf8(output[..length].to_vec()).map_err(|_| MojoError::InvalidOutput)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ObservabilityPlanLabelSpec {
-    pub key: i64,
-    pub kind: i64,
-}
-
-unsafe extern "C" {
-    fn prodex_mojo_observability_plan_label_spec_v1(
-        abi_version: i64,
-        plan: i64,
-        slot: i64,
-        key: u64,
-        kind: u64,
-    ) -> i64;
-}
-
-pub fn plan_label_spec(plan: i64, slot: i64) -> Result<ObservabilityPlanLabelSpec, MojoError> {
-    if plan < 0 || slot < 0 {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut key = -1_i64;
-    let mut kind = -1_i64;
-    let status = unsafe {
-        prodex_mojo_observability_plan_label_spec_v1(
-            OBSERVABILITY_LABEL_ABI_VERSION,
-            plan,
-            slot,
-            (&mut key as *mut i64) as u64,
-            (&mut kind as *mut i64) as u64,
-        )
-    };
-    match status {
-        0 if key >= 0 && kind >= 0 => Ok(ObservabilityPlanLabelSpec { key, kind }),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 #[cfg(test)]
