@@ -212,36 +212,24 @@ impl RuntimeToolLaunchStrategy {
         paths: &AppPaths,
         runtime_proxy: Option<&RuntimeProxyEndpoint>,
     ) -> Result<Vec<OsString>> {
-        let codex_args = self.base_runtime_codex_args(overlay_home, paths)?;
-        let codex_args = runtime_launch_openai_model_context_codex_args(overlay_home, &codex_args)?;
-        let codex_args = profile_openai_compatible_codex_args(overlay_home, &codex_args)?;
-        let codex_args = prepare_local_provider_catalog_codex_args(overlay_home, &codex_args)?;
-        let codex_args = prepare_external_provider_catalog_codex_args(overlay_home, &codex_args)?;
-        let codex_args = prepare_deepseek_provider_codex_args(overlay_home, &codex_args)?;
-        let codex_args = prepare_gemini_provider_codex_args(overlay_home, &codex_args)?;
-        Ok(runtime_proxy_codex_passthrough_args(
-            runtime_proxy,
-            &codex_args,
-        ))
-    }
-
-    fn base_runtime_codex_args(
-        &self,
-        overlay_home: &std::path::Path,
-        paths: &AppPaths,
-    ) -> Result<Vec<OsString>> {
+        let trusted_args;
         let codex_args = if self.args.super_mode {
-            trusted_super_resume_codex_args(
+            trusted_args = trusted_super_resume_codex_args(
                 &env::current_dir()?,
                 self.resume_session_path.as_deref(),
                 paths,
                 &self.codex_args,
-            )?
+            )?;
+            &trusted_args
         } else {
-            self.codex_args.clone()
+            &self.codex_args
         };
-        let codex_args = runtime_launch_openai_model_context_codex_args(overlay_home, &codex_args)?;
-        profile_openai_compatible_codex_args(overlay_home, &codex_args)
+        let codex_args = profile_openai_compatible_codex_args(overlay_home, codex_args)?;
+        let codex_args = prepare_provider_capability_codex_args(overlay_home, &codex_args)?;
+        Ok(runtime_proxy_codex_passthrough_args(
+            runtime_proxy,
+            &codex_args,
+        ))
     }
 
     fn build_child_plan(

@@ -559,6 +559,14 @@ const CORE_LEXICAL_HOUSEKEEPING_TEST = "crates/prodex-housekeeping/tests/src/lib
 const CORE_LEXICAL_BROKER_PATHS = "crates/prodex-app/src/runtime_persistence/paths.rs";
 const CORE_LEXICAL_APP_HOUSEKEEPING = "crates/prodex-app/src/housekeeping.rs";
 const CORE_LEXICAL_LIVE_LOG = "crates/prodex-app/src/app_commands/log_live.rs";
+const NATIVE_CODEX_RUN_CALLER = "crates/prodex-app/src/app_commands/runtime_launch/run_command_strategy.rs";
+const NATIVE_CODEX_SUPER_CALLER = "crates/prodex-app/src/runtime_tools.rs";
+const NATIVE_CODEX_CONTEXT_CALLERS = {
+  [NATIVE_CODEX_RUN_CALLER]: ["build_plan"],
+  [NATIVE_CODEX_SUPER_CALLER]: ["prepare_runtime_codex_args"],
+  [PING_DIAGNOSTIC_CALLER_FILE]: ["ping_command_args", "ping_child_plan"],
+  "crates/prodex-app/src/app_commands/child_process.rs": ["print_runtime_launch_dry_run", "dry_run_provider_args"],
+};
 const PROMOTED_FILES = [
   "crates/prodex-mojo-core/src/profile_export/diagnostics.rs",
   "crates/prodex-mojo-core/src/profile_export/diagnostics_tests.rs",
@@ -648,6 +656,8 @@ const PROMOTED_FILES = [
   "crates/prodex-mojo-core/src/runtime_broker_admin.rs",
   "mojo/prodex_core/runtime_broker_admin.mojo",
   "crates/prodex-app/src/app_commands/runtime_launch.rs",
+  NATIVE_CODEX_RUN_CALLER,
+  NATIVE_CODEX_SUPER_CALLER,
   "crates/prodex-app/src/super_expose/run/config.rs",
   PROVIDER_USAGE_SSE_MOJO,
   PROVIDER_USAGE_SSE_TEST,
@@ -2443,11 +2453,12 @@ export function findViolations(files) {
     return [];
   });
   const nativeRecoveryOwnershipViolations = files.flatMap(([filePath, contents]) => {
-    if (filePath === "crates/prodex-app/src/runtime_launch.rs") {
-      const body = contents.match(/fn runtime_launch_openai_model_context_codex_args\([^]*?^\}/mu)?.[0];
-      return body?.includes("Ok(args.to_vec())") &&
-        !/model_context_window=|model_auto_compact_token_limit=|provider_catalog_entry/u.test(body)
-        ? [] : [`${filePath}: native Codex context and compaction must pass through without synthesized defaults`];
+    if (NATIVE_CODEX_CONTEXT_CALLERS[filePath]) {
+      return NATIVE_CODEX_CONTEXT_CALLERS[filePath].flatMap((name) => {
+        const body = contents.match(new RegExp(`^([ \\t]*)(?:pub(?:\\([^)]*\\))? )?fn ${name}\\([^]*?^\\1\\}`, "mu"))?.[0];
+        return body && !/(?:model_context_window|model_auto_compact_token_limit)\s*=|provider_catalog_entry/u.test(body)
+          ? [] : [`${filePath} (${name}): native Codex context and compaction must pass through without synthesized defaults`];
+      });
     }
     if (filePath === "crates/prodex-app/src/app_commands/runtime_launch/goal_resume.rs") {
       return contents.includes("prodex_mojo_core::launch::session_marker_should_update(") &&
@@ -15122,13 +15133,15 @@ function selfTest() {
   assert.match(findViolations([[QUOTA_LOG_PROFILE_CALLER, quotaEnvelopeCaller.replace("parse_plain_log_envelope(line)", 'line.split_once("] ")')]]).join("\n"), /envelope parsing must remain Mojo-owned/u);
   assert.match(findViolations([[LOG_PAYLOAD_ADAPTER_FILE, "fn legacy_projection() {}"]]).join("\n"), /ABI must remain active/u);
   assert.match(findViolations([[LOG_PAYLOAD_MOJO_FILE, ""]]).join("\n"), /Mojo payload projection must retain/u);
-  const nativeLaunch = "crates/prodex-app/src/runtime_launch.rs";
-  assert.deepEqual(findViolations([[nativeLaunch,
-    "fn runtime_launch_openai_model_context_codex_args() {\n    Ok(args.to_vec())\n}"
-  ]]), []);
-  assert.match(findViolations([[nativeLaunch,
-    'fn runtime_launch_openai_model_context_codex_args() {\n    model_context_window=272000;\n}'
-  ]]).join("\n"), /must pass through/u);
+  const nativeContextFixture = (file, body = "forward(args)") => (NATIVE_CODEX_CONTEXT_CALLERS[file] ?? [])
+    .map((name) => `    fn ${name}() {\n        ${body}\n    }`).join("\n");
+  const nativeContextViolation = /native Codex context and compaction must pass through/u;
+  for (const file of Object.keys(NATIVE_CODEX_CONTEXT_CALLERS)) {
+    assert.doesNotMatch(findViolations([[file, nativeContextFixture(file)]]).join("\n"), nativeContextViolation);
+    for (const synthesized of ['"model_context_window = 272000"', '"model_auto_compact_token_limit=240000"', "provider_catalog_entry(model)"]) {
+      assert.match(findViolations([[file, nativeContextFixture(file, synthesized)]]).join("\n"), nativeContextViolation);
+    }
+  }
   const nativeMarker = "crates/prodex-app/src/app_commands/runtime_launch/goal_resume.rs";
   const nativeMarkerOwner = "prodex_mojo_core::launch::session_marker_should_update(";
   assert.deepEqual(findViolations([[nativeMarker, nativeMarkerOwner]]), []);
@@ -18587,7 +18600,7 @@ function selfTest() {
   assert.match(findViolations([["crates/prodex-mojo-core/src/json/log_token.rs",
     '#[cfg(not(feature = "mojo-runtime"))] fn fallback() {}']]).join("\n"), /feature-off Rust path/u);
   for (const [file, markers] of Object.entries(RUNTIME_LAUNCH_REPORT_RULES)) {
-    const valid = markers.join(";\n");
+    const valid = `${markers.join(";\n")}\n${nativeContextFixture(file)}`;
     assert.deepEqual(findViolations([[file, valid]]), []);
     for (const marker of markers) assert.ok(findViolations([[file, valid.replace(marker, "missing")]]).length > 0);
     const retired = file.endsWith("/dry_run.rs") ? 'output.push_str(' : file.endsWith("/child_process.rs") ? '"(active/default)"' : null;
@@ -18951,6 +18964,7 @@ function selfTest() {
     "prodex_mojo_core::rich::ping_process_error(&message, &redacted)",
     "prodex_mojo_core::rich::ping_output_failure_detail(base, exit, &stderr)",
     "prodex_mojo_core::rich::ping_bounded_detail(&text)",
+    nativeContextFixture(PING_DIAGNOSTIC_CALLER_FILE),
   ].join("\n");
   assert.deepEqual(findViolations([[PING_DIAGNOSTIC_CALLER_FILE, pingDiagnosticCaller]]), []);
   assert.match(findViolations([[PING_DIAGNOSTIC_CALLER_FILE,

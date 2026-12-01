@@ -41,18 +41,6 @@ pub(super) use proxy_startup::{
     start_runtime_rotation_proxy_with_options,
 };
 
-/// Native Codex owns model context and automatic compaction defaults.
-///
-/// This common run/Super boundary deliberately does not read the catalog or
-/// synthesize overrides. Explicit CLI/config/profile values retain their native
-/// precedence, including malformed values that Codex itself must diagnose.
-pub(super) fn runtime_launch_openai_model_context_codex_args(
-    _codex_home: &Path,
-    args: &[OsString],
-) -> Result<Vec<OsString>> {
-    Ok(args.to_vec())
-}
-
 pub(super) fn runtime_launch_cli_model_context_window_tokens(args: &[OsString]) -> Option<u64> {
     codex_cli_config_override_value(args, "model_context_window")
         .as_deref()

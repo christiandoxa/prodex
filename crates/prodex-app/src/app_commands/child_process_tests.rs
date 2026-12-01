@@ -1,61 +1,64 @@
-use super::{
-    RuntimeLaunchDryRunChild, join_thread_with_timeout, profile_openai_compatible_dry_run_child,
-};
 #[cfg(unix)]
 use super::{
     configure_child_process_group, terminate_child_process_group_best_effort,
     terminate_child_process_tree,
 };
+use super::{dry_run_provider_args, join_thread_with_timeout};
+use crate::profile_local_config::{
+    PRODEX_OPENAI_COMPAT_PROVIDER_ID, write_profile_openai_compatible_base_url,
+};
+use crate::test_support::TestTempDir;
+use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
 #[cfg(unix)]
 use std::process::Command;
 use std::time::{Duration, Instant};
-use std::time::{SystemTime, UNIX_EPOCH};
-
-fn app_paths(root: &Path) -> crate::AppPaths {
-    crate::AppPaths {
-        root: root.to_path_buf(),
-        state_file: root.join("state.json"),
-        managed_profiles_root: root.join("profiles"),
-        shared_codex_root: root.join("shared"),
-        legacy_shared_codex_root: root.join("legacy-shared"),
-    }
-}
 
 #[test]
 fn dry_run_rejects_profile_url_secret_before_building_child_plan() {
-    let root = std::env::temp_dir().join(format!(
-        "prodex-dry-run-url-boundary-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos(),
-    ));
-    fs::create_dir_all(&root).unwrap();
+    let temp = TestTempDir::new("dry-run-url-boundary");
+    let root = temp.path();
     fs::write(
         root.join(".prodex-profile.toml"),
         "openai_compatible_base_url = 'https://user:dry-run-plan-secret-sentinel@example.test/v1'\n",
     )
     .unwrap();
 
-    let error = profile_openai_compatible_dry_run_child(
-        &app_paths(&root),
-        &root,
-        RuntimeLaunchDryRunChild::Codex {
-            codex_args: Vec::new(),
-        },
-    )
-    .unwrap_err()
-    .to_string();
+    let error = dry_run_provider_args(root, &[]).unwrap_err().to_string();
 
     assert!(
         error.contains("no credentials, query, or fragment"),
         "{error}"
     );
     assert!(!error.contains("secret-sentinel"), "{error}");
-    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn dry_run_provider_args_keep_explicit_context_for_compatible_profile() {
+    let temp = TestTempDir::new("dry-run-compatible-context");
+    let root = temp.path();
+    let base_url = "https://example.com/v1";
+    write_profile_openai_compatible_base_url(root, Some(base_url)).unwrap();
+    let explicit = [
+        "exec",
+        "-c",
+        "model_context_window=500000",
+        "--config=model_auto_compact_token_limit=430000",
+        "continue",
+    ]
+    .map(OsString::from);
+
+    let args = dry_run_provider_args(root, &explicit).unwrap();
+
+    assert!(args.ends_with(&explicit));
+    assert_eq!(
+        crate::codex_cli_config_override_value(
+            &args,
+            &format!("model_providers.{PRODEX_OPENAI_COMPAT_PROVIDER_ID}.base_url"),
+        )
+        .as_deref(),
+        Some(base_url)
+    );
 }
 
 #[cfg(unix)]

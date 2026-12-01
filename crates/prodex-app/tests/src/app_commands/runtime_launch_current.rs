@@ -11,8 +11,6 @@ mod force_proxy;
 mod launch_modes;
 #[path = "runtime_launch/native_provider.rs"]
 mod native_provider;
-#[path = "runtime_launch/openai_model_context.rs"]
-mod openai_model_context;
 #[path = "runtime_launch/preflight.rs"]
 mod preflight;
 #[path = "runtime_launch/profile_selection.rs"]

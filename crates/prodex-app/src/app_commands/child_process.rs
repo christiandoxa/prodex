@@ -22,7 +22,7 @@ use crate::{
     ChildProcessPlan, RuntimeLaunchRequest, RuntimeProxyEndpoint, SUPER_LOCAL_PROVIDER_ID,
     codex_bin, preview_deepseek_provider_codex_args, preview_external_provider_catalog_codex_args,
     preview_gemini_provider_codex_args, preview_local_provider_catalog_codex_args,
-    profile_openai_compatible_codex_args, runtime_launch_openai_model_context_codex_args,
+    profile_openai_compatible_codex_args,
 };
 pub(crate) use prodex_runtime_launch::{
     RuntimeLaunchDryRunChild, extract_prodex_dry_run_flag, prepare_codex_launch_args,
@@ -387,19 +387,18 @@ pub(crate) fn exit_with_status(status: ExitStatus) -> Result<()> {
 pub(crate) fn print_runtime_launch_dry_run(
     flow: &str,
     request: RuntimeLaunchRequest<'_>,
-    child: RuntimeLaunchDryRunChild,
+    mut child: RuntimeLaunchDryRunChild,
     extra_report: Option<&str>,
 ) -> Result<()> {
     let upstream_no_proxy = request.upstream_no_proxy;
     let presidio_redaction_enabled = request.presidio_redaction_enabled;
     let configured_profile = request.profile.is_some();
     let prepared = super::runtime_launch::prepare_runtime_launch_dry_run(request)?;
-    let child =
-        profile_openai_compatible_dry_run_child(&prepared.paths, &prepared.codex_home, child)?;
-    let child_args = match &child {
+    let child_args = match &mut child {
         RuntimeLaunchDryRunChild::Codex { codex_args }
         | RuntimeLaunchDryRunChild::Super { codex_args } => codex_args,
     };
+    *child_args = dry_run_provider_args(&prepared.codex_home, child_args)?;
     let runtime_proxy = runtime_proxy_codex_endpoint(prepared.runtime_proxy.as_ref(), child_args);
     let plan = prodex_runtime_launch::runtime_launch_dry_run_plan(
         codex_bin(),
@@ -494,30 +493,8 @@ fn runtime_launch_dry_run_tui_text(output: &str) -> Result<Text<'_>> {
     Ok(Text::from(lines))
 }
 
-fn profile_openai_compatible_dry_run_child(
-    paths: &crate::AppPaths,
-    codex_home: &Path,
-    child: RuntimeLaunchDryRunChild,
-) -> Result<RuntimeLaunchDryRunChild> {
-    match child {
-        RuntimeLaunchDryRunChild::Codex { codex_args } => Ok(RuntimeLaunchDryRunChild::Codex {
-            codex_args: dry_run_provider_args(paths, codex_home, codex_args)?,
-        }),
-        RuntimeLaunchDryRunChild::Super { codex_args } => Ok(RuntimeLaunchDryRunChild::Super {
-            codex_args: dry_run_provider_args(paths, codex_home, codex_args)?,
-        }),
-    }
-}
-
-fn dry_run_provider_args(
-    _paths: &crate::AppPaths,
-    codex_home: &Path,
-    codex_args: Vec<OsString>,
-) -> Result<Vec<OsString>> {
-    let codex_args = runtime_launch_openai_model_context_codex_args(codex_home, &codex_args)?;
-    let codex_args = profile_openai_compatible_codex_args(codex_home, &codex_args)?;
-    let codex_args = runtime_launch_openai_model_context_codex_args(codex_home, &codex_args)?;
-    let codex_args = profile_openai_compatible_codex_args(codex_home, &codex_args)?;
+fn dry_run_provider_args(codex_home: &Path, codex_args: &[OsString]) -> Result<Vec<OsString>> {
+    let codex_args = profile_openai_compatible_codex_args(codex_home, codex_args)?;
     let codex_args = preview_local_provider_catalog_codex_args(codex_home, &codex_args)?;
     let codex_args = preview_external_provider_catalog_codex_args(codex_home, &codex_args)?;
     let codex_args = preview_deepseek_provider_codex_args(codex_home, &codex_args)?;

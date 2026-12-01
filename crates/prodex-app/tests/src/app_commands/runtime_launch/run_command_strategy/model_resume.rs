@@ -5,6 +5,67 @@ use crate::profile_local_config::{
 use crate::test_support::TestTempDir;
 
 #[test]
+fn run_strategy_leaves_native_context_and_compaction_to_codex() {
+    let temp = TestTempDir::new("run-native-context");
+    let root = temp.path();
+    fs::write(root.join("config.toml"), "model = 'gpt-6.1-sol'\n").unwrap();
+    fs::write(
+        root.join("models_cache.json"),
+        r#"{"models":[{"slug":"gpt-6.1-sol","context_window":272000,"max_context_window":872000,"effective_context_window_percent":95}]}"#,
+    )
+    .unwrap();
+    let prepared = PreparedRuntimeLaunch {
+        paths: AppPaths {
+            root: root.to_path_buf(),
+            state_file: root.join("state.json"),
+            managed_profiles_root: root.join("profiles"),
+            shared_codex_root: root.join("shared"),
+            legacy_shared_codex_root: root.join("legacy-shared"),
+        },
+        codex_home: root.to_path_buf(),
+        managed: false,
+        runtime_proxy: None,
+    };
+
+    let context = "model_context_window=invalid";
+    let compaction = "--config=model_auto_compact_token_limit=430000";
+    for (args, expected) in [
+        (&["exec", "continue"][..], &[][..]),
+        (
+            &["exec", "-c", context, compaction, "continue"][..],
+            &[context, compaction][..],
+        ),
+    ] {
+        let mut strategy = RunCommandStrategy::new(RunArgs {
+            profile: None,
+            auto_rotate: false,
+            no_auto_rotate: true,
+            auto_redeem: false,
+            skip_quota_check: true,
+            full_access: false,
+            base_url: None,
+            no_proxy: false,
+            dry_run: true,
+            codex_features: CodexRuntimeFeatureArgs::default(),
+            codex_args: args.iter().map(OsString::from).collect(),
+        })
+        .unwrap();
+        let plan = strategy.build_plan(&prepared, None).unwrap();
+        let context_args: Vec<_> = plan
+            .child
+            .args
+            .iter()
+            .filter_map(|arg| arg.to_str())
+            .filter(|arg| {
+                arg.contains("model_context_window=")
+                    || arg.contains("model_auto_compact_token_limit=")
+            })
+            .collect();
+        assert_eq!(context_args, expected);
+    }
+}
+
+#[test]
 fn run_strategy_projects_profile_compatibility_provider_for_in_app_resume() {
     let temp = TestTempDir::new("in-app-resume-profile-provider");
     let root = temp.path();
