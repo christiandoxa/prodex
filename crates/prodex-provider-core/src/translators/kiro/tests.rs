@@ -399,19 +399,30 @@ fn kiro_provider_core_maps_responses_value_to_anthropic_message() {
 
 #[test]
 fn kiro_provider_core_builds_chat_completion_stream_chunk() {
-    let chunk = kiro_provider_core_chat_completion_chunk(
-        "chatcmpl_1",
-        Some("claude-sonnet-4"),
-        json!({"role": "assistant", "content": "hello"}),
-        None,
-    )
-    .unwrap();
-    let chunk = String::from_utf8(chunk).unwrap();
-    assert!(chunk.starts_with("data: "));
-    assert!(chunk.ends_with("\n\n"));
-    assert!(chunk.contains("\"object\":\"chat.completion.chunk\""));
-    assert!(chunk.contains("\"model\":\"claude-sonnet-4\""));
-    assert!(chunk.contains("\"content\":\"hello\""));
+    for (model, finish_reason) in [(None, None), (Some("claude-sonnet-4"), Some("stop"))] {
+        let delta = json!({"role": "assistant", "content": "hello"});
+        let chunk = kiro_provider_core_chat_completion_chunk(
+            "chatcmpl_1",
+            model,
+            delta.clone(),
+            finish_reason,
+        )
+        .unwrap();
+        let chunk = chunk.strip_prefix(b"data: ").unwrap();
+        let payload = chunk.strip_suffix(b"\n\n").unwrap();
+        let mut expected = json!({
+            "id": "chatcmpl_1",
+            "object": "chat.completion.chunk",
+            "choices": [{"index": 0, "delta": delta}],
+        });
+        if let Some(model) = model {
+            expected["model"] = model.into();
+        }
+        if let Some(finish_reason) = finish_reason {
+            expected["choices"][0]["finish_reason"] = finish_reason.into();
+        }
+        assert_eq!(serde_json::from_slice::<Value>(payload).unwrap(), expected);
+    }
 }
 
 #[test]
