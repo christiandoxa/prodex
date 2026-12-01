@@ -5,7 +5,6 @@ from rich_text import rich_view_ptr, rich_view_valid
 from rich_types import ProdexRichStringView
 from runtime_math import INT64_MAX, INT64_MIN, UINT64_MAX
 from info_provider import info_provider_render
-from info_token_summary import info_token_usage_summary
 from info_decimal import info_decimal_one
 
 comptime INFO_RENDER_ABI_VERSION: Int64 = 1
@@ -2112,13 +2111,3 @@ def prodex_terminal_info_render_v1(
     )
     written[] = writer.written
     return INFO_RENDER_OK if ok else INFO_RENDER_CAPACITY
-
-
-@export("prodex_info_token_usage_summary_v1")
-def prodex_info_token_usage_summary_v1(
-    abi_version: Int64, profiles_address: UInt, counts_address: UInt, count: Int64,
-    output_address: UInt, output_words: Int64,
-) abi("C") -> Int64:
-    if abi_version != 1:
-        return 4
-    return info_token_usage_summary(profiles_address, counts_address, count, output_address, output_words)

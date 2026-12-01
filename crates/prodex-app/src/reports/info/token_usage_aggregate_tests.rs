@@ -69,6 +69,44 @@ fn token_aggregation_preserves_zero_events_and_the_supplied_log_count() {
 }
 
 #[test]
+fn token_aggregation_keeps_large_profile_sets_in_lexical_order() {
+    let labels = (0..2048)
+        .map(|index| format!("profile_{index:04}"))
+        .collect::<Vec<_>>();
+    let text = labels
+        .iter()
+        .rev()
+        .map(|profile| {
+            format!(
+                "token_usage profile={profile} input_tokens=1 cached_input_tokens=1 output_tokens=1 reasoning_tokens=1\n"
+            )
+        })
+        .collect::<String>();
+    let summary = collect_info_token_usage_summary_from_texts(1, [text]);
+    assert_eq!(summary.event_count, 2048);
+    assert_eq!(
+        summary.total,
+        InfoTokenUsageCounts {
+            input_tokens: 2048,
+            cached_input_tokens: 2048,
+            output_tokens: 2048,
+            reasoning_tokens: 2048,
+        }
+    );
+    assert!(summary.by_profile.keys().eq(labels.iter()));
+    assert!(summary.by_profile.values().all(|profile| {
+        profile.event_count == 1
+            && profile.total
+                == InfoTokenUsageCounts {
+                    input_tokens: 1,
+                    cached_input_tokens: 1,
+                    output_tokens: 1,
+                    reasoning_tokens: 1,
+                }
+    }));
+}
+
+#[test]
 fn token_aggregation_saturates_all_four_counters_across_source_logs() {
     let texts = [u64::MAX - 1, 2, 7]
         .into_iter()

@@ -12,42 +12,31 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    let mut records = Vec::new();
-    for text in texts {
-        records.extend(text.as_ref().lines().filter_map(info_token_usage_from_line));
-    }
-    let facts = records
-        .iter()
-        .map(
-            |(profile, total)| prodex_mojo_core::info_render::InfoTokenUsageProfile {
-                profile,
-                input_tokens: total.input_tokens,
-                cached_input_tokens: total.cached_input_tokens,
-                output_tokens: total.output_tokens,
-                reasoning_tokens: total.reasoning_tokens,
-            },
-        )
-        .collect::<Vec<_>>();
-    let plan = prodex_mojo_core::info_render::aggregate_info_token_usage(&facts)
-        .expect("Mojo info token-usage aggregation returned invalid output");
-    InfoTokenUsageSummary {
+    let mut summary = InfoTokenUsageSummary {
         log_count,
-        event_count: plan.event_count,
-        total: plan.total,
-        by_profile: plan
-            .profiles
-            .into_iter()
-            .map(|profile| {
-                (
-                    profile.profile.to_string(),
-                    super::InfoTokenUsageProfile {
-                        event_count: profile.event_count,
-                        total: profile.total,
-                    },
-                )
-            })
-            .collect(),
+        ..InfoTokenUsageSummary::default()
+    };
+    for text in texts {
+        for (profile, usage) in text.as_ref().lines().filter_map(info_token_usage_from_line) {
+            summary.event_count += 1;
+            add_token_usage_counts(&mut summary.total, usage);
+            let profile = summary.by_profile.entry(profile).or_default();
+            profile.event_count += 1;
+            add_token_usage_counts(&mut profile.total, usage);
+        }
     }
+    summary
+}
+
+fn add_token_usage_counts(total: &mut InfoTokenUsageCounts, usage: InfoTokenUsageCounts) {
+    total.input_tokens = total.input_tokens.saturating_add(usage.input_tokens);
+    total.cached_input_tokens = total
+        .cached_input_tokens
+        .saturating_add(usage.cached_input_tokens);
+    total.output_tokens = total.output_tokens.saturating_add(usage.output_tokens);
+    total.reasoning_tokens = total
+        .reasoning_tokens
+        .saturating_add(usage.reasoning_tokens);
 }
 
 pub fn info_token_usage_from_line(line: &str) -> Option<(String, InfoTokenUsageCounts)> {

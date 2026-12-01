@@ -1,6 +1,6 @@
 use super::token_presentation_tests::token_overview;
 use super::{StatusResourceHistory, StatusResourceSnapshot, render_status_dashboard};
-use prodex_mojo_core::info_render::TokenUsageCounts;
+use crate::reports::InfoTokenUsageCounts as TokenUsageCounts;
 use ratatui::{Terminal, backend::TestBackend};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};

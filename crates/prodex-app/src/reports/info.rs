@@ -25,7 +25,7 @@ pub use runtime_tuning::*;
 pub use summaries::*;
 pub use token_usage_render::*;
 
-pub use prodex_mojo_core::info_render::TokenUsageCounts as InfoTokenUsageCounts;
+pub use terminal_ui::TokenUsageCounts as InfoTokenUsageCounts;
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct InfoTokenUsageEvent {
