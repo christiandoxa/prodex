@@ -34,25 +34,29 @@ pub fn kiro_provider_core_chat_completion_chunk(
 }
 
 pub fn kiro_provider_core_chat_completion_role_delta() -> Value {
-    kiro_mojo_value(KiroKernelInput::new(KiroKernelOperation::ChatRoleDelta))
+    json!({"role": "assistant"})
 }
 
 pub fn kiro_provider_core_chat_completion_empty_delta() -> Value {
-    kiro_mojo_value(KiroKernelInput::new(KiroKernelOperation::ChatEmptyDelta))
+    json!({})
+}
+
+fn chat_delta(include_role: bool, field: &str, value: Value) -> Value {
+    let mut delta = if include_role {
+        kiro_provider_core_chat_completion_role_delta()
+    } else {
+        json!({})
+    };
+    delta[field] = value;
+    delta
 }
 
 pub fn kiro_provider_core_chat_completion_text_delta(text: &str, include_role: bool) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ChatTextDelta);
-    input.content = Some(text);
-    input.include_role = include_role;
-    kiro_mojo_value(input)
+    chat_delta(include_role, "content", Value::from(text))
 }
 
 pub fn kiro_provider_core_chat_completion_reasoning_delta(text: &str, include_role: bool) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ChatReasoningDelta);
-    input.content = Some(text);
-    input.include_role = include_role;
-    kiro_mojo_value(input)
+    chat_delta(include_role, "reasoning_content", Value::from(text))
 }
 
 pub fn kiro_provider_core_chat_completion_tool_call_delta(
@@ -61,12 +65,16 @@ pub fn kiro_provider_core_chat_completion_tool_call_delta(
     arguments: &str,
     include_role: bool,
 ) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ChatToolCallDelta);
-    input.call_id = Some(tool_call_id);
-    input.name = Some(name);
-    input.arguments = Some(arguments);
-    input.include_role = include_role;
-    kiro_mojo_value(input)
+    chat_delta(
+        include_role,
+        "tool_calls",
+        json!([{
+            "index": 0,
+            "id": tool_call_id,
+            "type": "function",
+            "function": {"name": name, "arguments": arguments},
+        }]),
+    )
 }
 
 pub fn kiro_provider_core_output_text_delta_event(
@@ -75,12 +83,13 @@ pub fn kiro_provider_core_output_text_delta_event(
     response_id: &str,
     delta: &str,
 ) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::OutputTextDeltaEvent);
-    input.sequence_number = sequence_number;
-    input.created_at = created_at;
-    input.response_id = Some(response_id);
-    input.content = Some(delta);
-    kiro_mojo_value(input)
+    json!({
+        "type": "response.output_text.delta",
+        "sequence_number": sequence_number,
+        "created_at": created_at,
+        "response_id": response_id,
+        "delta": delta,
+    })
 }
 
 pub fn kiro_provider_core_response_created_event(
@@ -88,19 +97,20 @@ pub fn kiro_provider_core_response_created_event(
     created_at: u64,
     response_id: &str,
 ) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ResponseCreatedEvent);
-    input.sequence_number = sequence_number;
-    input.created_at = created_at;
-    input.response_id = Some(response_id);
-    kiro_mojo_value(input)
+    json!({
+        "type": "response.created",
+        "sequence_number": sequence_number,
+        "created_at": created_at,
+        "response": {"id": response_id},
+    })
 }
 
 pub fn kiro_provider_core_output_item_added_event(sequence_number: u64, item: &Value) -> Value {
-    let item = serde_json::to_string(item).expect("Kiro output item serializes");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::OutputItemAddedEvent);
-    input.sequence_number = sequence_number;
-    input.output = Some(&item);
-    kiro_mojo_value(input)
+    json!({
+        "type": "response.output_item.added",
+        "sequence_number": sequence_number,
+        "item": item,
+    })
 }
 
 pub fn kiro_provider_core_output_item_done_event(
@@ -108,12 +118,12 @@ pub fn kiro_provider_core_output_item_done_event(
     response_id: &str,
     item: &Value,
 ) -> Value {
-    let item = serde_json::to_string(item).expect("Kiro output item serializes");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::OutputItemDoneEvent);
-    input.sequence_number = sequence_number;
-    input.response_id = Some(response_id);
-    input.output = Some(&item);
-    kiro_mojo_value(input)
+    json!({
+        "type": "response.output_item.done",
+        "sequence_number": sequence_number,
+        "item": item,
+        "response_id": response_id,
+    })
 }
 
 pub fn kiro_provider_core_response_completed_event(
@@ -121,12 +131,7 @@ pub fn kiro_provider_core_response_completed_event(
     created_at: u64,
     response: &Value,
 ) -> Value {
-    let response = serde_json::to_string(response).expect("Kiro response serializes");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ResponseCompletedEvent);
-    input.sequence_number = sequence_number;
-    input.created_at = created_at;
-    input.output = Some(&response);
-    kiro_mojo_value(input)
+    terminal_response_event("response.completed", sequence_number, created_at, response)
 }
 
 pub fn kiro_provider_core_response_failed_event(
@@ -134,12 +139,7 @@ pub fn kiro_provider_core_response_failed_event(
     created_at: u64,
     response: &Value,
 ) -> Value {
-    let response = serde_json::to_string(response).expect("Kiro response serializes");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ResponseFailedEvent);
-    input.sequence_number = sequence_number;
-    input.created_at = created_at;
-    input.output = Some(&response);
-    kiro_mojo_value(input)
+    terminal_response_event("response.failed", sequence_number, created_at, response)
 }
 
 pub fn kiro_provider_core_response_incomplete_event(
@@ -147,12 +147,7 @@ pub fn kiro_provider_core_response_incomplete_event(
     created_at: u64,
     response: &Value,
 ) -> Value {
-    let response = serde_json::to_string(response).expect("Kiro response serializes");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ResponseIncompleteEvent);
-    input.sequence_number = sequence_number;
-    input.created_at = created_at;
-    input.output = Some(&response);
-    kiro_mojo_value(input)
+    terminal_response_event("response.incomplete", sequence_number, created_at, response)
 }
 
 pub fn kiro_provider_core_response_final_event(
@@ -160,24 +155,38 @@ pub fn kiro_provider_core_response_final_event(
     created_at: u64,
     response: &Value,
 ) -> Value {
-    let status = response.get("status").and_then(Value::as_str);
-    let response_json = serde_json::to_string(response).expect("Kiro response serializes");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ResponseFinalEvent);
-    input.sequence_number = sequence_number;
-    input.created_at = created_at;
-    input.status = status;
-    input.output = Some(&response_json);
-    kiro_mojo_value(input)
+    let kind = match response.get("status").and_then(Value::as_str) {
+        Some("failed") => "response.failed",
+        Some("incomplete") => "response.incomplete",
+        _ => "response.completed",
+    };
+    terminal_response_event(kind, sequence_number, created_at, response)
+}
+
+fn terminal_response_event(
+    kind: &str,
+    sequence_number: u64,
+    created_at: u64,
+    response: &Value,
+) -> Value {
+    json!({
+        "type": kind,
+        "sequence_number": sequence_number,
+        "created_at": created_at,
+        "response": response,
+    })
 }
 
 pub fn kiro_provider_core_tool_call_arguments_delta_chat_value(
     tool_call_id: &str,
     arguments: &str,
 ) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ToolCallArgumentsDeltaChatValue);
-    input.call_id = Some(tool_call_id);
-    input.arguments = Some(arguments);
-    kiro_mojo_value(input)
+    json!({
+        "choices": [{"delta": {"tool_calls": [{
+            "id": tool_call_id,
+            "function": {"arguments": arguments},
+        }]}}],
+    })
 }
 
 pub fn kiro_provider_core_stream_content_text(value: &Value) -> Option<String> {
@@ -274,22 +283,19 @@ pub fn kiro_provider_core_acp_usage_update_json(
     size: u64,
     cost: Option<(f64, &str)>,
 ) -> Value {
-    let extra = serde_json::to_string(&json!({
-        "cost": cost.map(|(amount, currency)| json!({
-            "amount": amount,
-            "currency": currency,
-        })),
-    }))
-    .expect("Kiro ACP usage cost serializes");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::UsageUpdate);
-    input.used = used;
-    input.size = size;
-    input.extra = Some(&extra);
-    kiro_mojo_value(input)
+    json!({
+        "used": used,
+        "size": size,
+        "remaining": size.saturating_sub(used),
+        "cost": cost.map(|(amount, currency)| json!({"amount": amount, "currency": currency})),
+    })
 }
 
 pub fn kiro_provider_core_stream_tool_arguments(raw_input: Option<&Value>) -> String {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::StreamToolArguments);
-    input.input = raw_input.map(|_| "");
-    String::from_utf8(kiro_mojo_body(input)).expect("Mojo Kiro stream tool arguments are UTF-8")
+    if raw_input.is_some() {
+        r#"{"details_omitted":true}"#
+    } else {
+        "{}"
+    }
+    .to_owned()
 }

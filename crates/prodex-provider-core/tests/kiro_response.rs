@@ -221,3 +221,27 @@ fn kiro_provider_core_detects_response_tool_calls() {
     );
     assert!(!kiro_provider_core_response_has_tool_calls(&json!({})));
 }
+
+#[test]
+fn kiro_final_events_keep_the_response_and_select_the_terminal_type() {
+    for (status, event_type) in [
+        (Some("failed"), "response.failed"),
+        (Some("incomplete"), "response.incomplete"),
+        (Some("queued"), "response.completed"),
+        (None, "response.completed"),
+    ] {
+        let mut response = serde_json::json!({"id": "resp_1"});
+        if let Some(status) = status {
+            response["status"] = status.into();
+        }
+        assert_eq!(
+            prodex_provider_core::kiro_provider_core_response_final_event(7, 123, &response),
+            serde_json::json!({
+                "type": event_type,
+                "sequence_number": 7,
+                "created_at": 123,
+                "response": response,
+            }),
+        );
+    }
+}

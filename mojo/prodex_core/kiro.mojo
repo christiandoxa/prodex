@@ -37,21 +37,6 @@ comptime KIRO_RESPONSE_MESSAGE_ITEM: Int64 = 3
 comptime KIRO_LEGACY_FUNCTION_TOOL: Int64 = 6
 comptime KIRO_LEGACY_TOOL_CHOICE: Int64 = 7
 comptime KIRO_CHAT_COMPLETION_CHUNK: Int64 = 11
-comptime KIRO_CHAT_ROLE_DELTA: Int64 = 12
-comptime KIRO_CHAT_EMPTY_DELTA: Int64 = 13
-comptime KIRO_CHAT_TEXT_DELTA: Int64 = 14
-comptime KIRO_CHAT_REASONING_DELTA: Int64 = 15
-comptime KIRO_CHAT_TOOL_CALL_DELTA: Int64 = 16
-comptime KIRO_OUTPUT_TEXT_DELTA_EVENT: Int64 = 17
-comptime KIRO_RESPONSE_CREATED_EVENT: Int64 = 18
-comptime KIRO_OUTPUT_ITEM_ADDED_EVENT: Int64 = 19
-comptime KIRO_OUTPUT_ITEM_DONE_EVENT: Int64 = 20
-comptime KIRO_RESPONSE_COMPLETED_EVENT: Int64 = 21
-comptime KIRO_RESPONSE_FAILED_EVENT: Int64 = 22
-comptime KIRO_RESPONSE_INCOMPLETE_EVENT: Int64 = 23
-comptime KIRO_TOOL_CALL_ARGUMENTS_DELTA_CHAT_VALUE: Int64 = 24
-comptime KIRO_USAGE_UPDATE: Int64 = 25
-comptime KIRO_STREAM_TOOL_ARGUMENTS: Int64 = 26
 comptime KIRO_STREAM_CONTENT_TEXT: Int64 = 29
 comptime KIRO_TOOL_ACTIVITY_ITEM: Int64 = 30
 comptime KIRO_TOOL_ACTIVITY_TEXT: Int64 = 31
@@ -68,7 +53,6 @@ comptime KIRO_ACP_SESSION_INFO: Int64 = 41
 comptime KIRO_ACP_METADATA: Int64 = 42
 comptime KIRO_ANTHROPIC_REQUEST_REWRITE: Int64 = 49
 comptime KIRO_RAW_RESPONSES_ITEMS_FROM_CHAT_MESSAGE: Int64 = 51
-comptime KIRO_RESPONSE_FINAL_EVENT: Int64 = 52
 comptime KIRO_PROMPT_FROM_CHAT_MESSAGES: Int64 = 53
 comptime KIRO_SEMANTIC_COMPACT_INSTRUCTIONS: Int64 = 54
 comptime KIRO_SEMANTIC_COMPACT_REQUEST: Int64 = 55
@@ -282,25 +266,6 @@ def kiro_put_extra_fields(
     if has_fields and not kiro_put_byte(writer, 44):
         return False
     return kiro_put_view_range(writer, view, 1, Int64(view.len) - 1)
-
-
-def kiro_put_event_prefix(
-    writer: Pointer[mut=True, KiroResponseWriter, _],
-    event_type: StringSlice,
-    sequence_number: UInt64,
-    created_at: UInt64,
-    include_created_at: Bool,
-) -> Bool:
-    if not kiro_put_literal(writer, StringSlice('{"type":"')):
-        return False
-    if not kiro_put_literal(writer, event_type):
-        return False
-    if not kiro_put_literal(writer, StringSlice('","sequence_number":')) or not kiro_put_u64(writer, sequence_number):
-        return False
-    if include_created_at:
-        if not kiro_put_literal(writer, StringSlice(',"created_at":')) or not kiro_put_u64(writer, created_at):
-            return False
-    return True
 
 
 def kiro_activity_ascii_lower(value: UInt8) -> UInt8:
@@ -1619,108 +1584,7 @@ def kiro_write_operation(
             if not kiro_put_literal(writer, StringSlice(',"model":')) or not kiro_put_json_string(writer, input.model):
                 return False
         return kiro_put_literal(writer, StringSlice("}\n\n"))
-    if operation == KIRO_CHAT_ROLE_DELTA:
-        return kiro_put_literal(writer, StringSlice('{"role":"assistant"}'))
-    if operation == KIRO_CHAT_EMPTY_DELTA:
-        return kiro_put_literal(writer, StringSlice("{}"))
-    if operation == KIRO_CHAT_TEXT_DELTA or operation == KIRO_CHAT_REASONING_DELTA:
-        if not kiro_put_byte(writer, 123):
-            return False
-        if input.include_role == 1:
-            if not kiro_put_literal(writer, StringSlice('"role":"assistant",')):
-                return False
-        if operation == KIRO_CHAT_TEXT_DELTA:
-            if not kiro_put_literal(writer, StringSlice('"content":')):
-                return False
-        else:
-            if not kiro_put_literal(writer, StringSlice('"reasoning_content":')):
-                return False
-        if not kiro_put_json_string(writer, input.content) or not kiro_put_byte(writer, 125):
-            return False
-        return True
-    if operation == KIRO_CHAT_TOOL_CALL_DELTA:
-        if not kiro_put_literal(writer, StringSlice("{")):
-            return False
-        if input.include_role == 1 and not kiro_put_literal(writer, StringSlice('"role":"assistant",')):
-            return False
-        return (
-            kiro_put_literal(writer, StringSlice('"tool_calls":[{"index":0,"id":'))
-            and kiro_put_json_string(writer, input.call_id)
-            and kiro_put_literal(writer, StringSlice(',"type":"function","function":{"name":'))
-            and kiro_put_json_string(writer, input.name)
-            and kiro_put_literal(writer, StringSlice(',"arguments":'))
-            and kiro_put_json_string(writer, input.arguments)
-            and kiro_put_literal(writer, StringSlice("}}]}"))
-        )
-    if operation == KIRO_OUTPUT_TEXT_DELTA_EVENT:
-        return (
-            kiro_put_event_prefix(writer, StringSlice("response.output_text.delta"), input.sequence_number, input.created_at, True)
-            and kiro_put_literal(writer, StringSlice(',"response_id":'))
-            and kiro_put_json_string(writer, input.response_id)
-            and kiro_put_literal(writer, StringSlice(',"delta":'))
-            and kiro_put_json_string(writer, input.content)
-            and kiro_put_byte(writer, 125)
-        )
-    if operation == KIRO_RESPONSE_CREATED_EVENT:
-        return (
-            kiro_put_event_prefix(writer, StringSlice("response.created"), input.sequence_number, input.created_at, True)
-            and kiro_put_literal(writer, StringSlice(',"response":{"id":'))
-            and kiro_put_json_string(writer, input.response_id)
-            and kiro_put_literal(writer, StringSlice("}}"))
-        )
-    if operation == KIRO_OUTPUT_ITEM_ADDED_EVENT or operation == KIRO_OUTPUT_ITEM_DONE_EVENT:
-        var event_type = StringSlice("response.output_item.added")
-        if operation == KIRO_OUTPUT_ITEM_DONE_EVENT:
-            event_type = StringSlice("response.output_item.done")
-        if not kiro_put_event_prefix(writer, event_type, input.sequence_number, input.created_at, False):
-            return False
-        if not kiro_put_literal(writer, StringSlice(',"item":')) or not kiro_put_view(writer, input.output):
-            return False
-        if operation == KIRO_OUTPUT_ITEM_DONE_EVENT:
-            if not kiro_put_literal(writer, StringSlice(',"response_id":')) or not kiro_put_json_string(writer, input.response_id):
-                return False
-        return kiro_put_byte(writer, 125)
-    if operation == KIRO_RESPONSE_COMPLETED_EVENT or operation == KIRO_RESPONSE_FAILED_EVENT or operation == KIRO_RESPONSE_INCOMPLETE_EVENT or operation == KIRO_RESPONSE_FINAL_EVENT:
-        var event_type = StringSlice("response.completed")
-        if operation == KIRO_RESPONSE_FINAL_EVENT and input.status_present == 1 and rich_view_matches_literal["failed"](input.status, False):
-            event_type = StringSlice("response.failed")
-        elif operation == KIRO_RESPONSE_FINAL_EVENT and input.status_present == 1 and rich_view_matches_literal["incomplete"](input.status, False):
-            event_type = StringSlice("response.incomplete")
-        elif operation == KIRO_RESPONSE_FAILED_EVENT:
-            event_type = StringSlice("response.failed")
-        elif operation == KIRO_RESPONSE_INCOMPLETE_EVENT:
-            event_type = StringSlice("response.incomplete")
-        return (
-            kiro_put_event_prefix(writer, event_type, input.sequence_number, input.created_at, True)
-            and kiro_put_literal(writer, StringSlice(',"response":'))
-            and kiro_put_view(writer, input.output)
-            and kiro_put_byte(writer, 125)
-        )
-    if operation == KIRO_TOOL_CALL_ARGUMENTS_DELTA_CHAT_VALUE:
-        return (
-            kiro_put_literal(writer, StringSlice('{"choices":[{"delta":{"tool_calls":[{"id":'))
-            and kiro_put_json_string(writer, input.call_id)
-            and kiro_put_literal(writer, StringSlice(',"function":{"arguments":'))
-            and kiro_put_json_string(writer, input.arguments)
-            and kiro_put_literal(writer, StringSlice("}}]}}]}"))
-        )
-    if operation == KIRO_USAGE_UPDATE:
-        if not kiro_put_literal(writer, StringSlice('{"used":')) or not kiro_put_u64(writer, input.used):
-            return False
-        if not kiro_put_literal(writer, StringSlice(',"size":')) or not kiro_put_u64(writer, input.size):
-            return False
-        var remaining: UInt64 = 0
-        if input.size > input.used:
-            remaining = input.size - input.used
-        if not kiro_put_literal(writer, StringSlice(',"remaining":')) or not kiro_put_u64(writer, remaining):
-            return False
-        if not kiro_put_extra_fields(writer, input.extra_present, input.extra, True):
-            return False
-        return kiro_put_byte(writer, 125)
-    if operation == KIRO_STREAM_TOOL_ARGUMENTS:
-        if input.input_present == 1:
-            return kiro_put_literal(writer, StringSlice('{"details_omitted":true}'))
-        return kiro_put_literal(writer, StringSlice("{}"))
+
     return False
 
 
