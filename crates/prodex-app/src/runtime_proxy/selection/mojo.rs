@@ -12,13 +12,6 @@ pub(crate) fn runtime_affinity_selection_plan(
         .map_err(|error| anyhow::anyhow!("Mojo affinity selection planning failed: {error:?}"))
 }
 
-pub(crate) fn runtime_affinity_outcome(
-    input: runtime_proxy_crate::RuntimeAffinityOutcomeInput,
-) -> Result<runtime_proxy_crate::RuntimeAffinityOutcome> {
-    runtime_proxy_crate::runtime_affinity_outcome_checked(input)
-        .map_err(|error| anyhow::anyhow!("Mojo affinity outcome planning failed: {error:?}"))
-}
-
 pub(crate) fn runtime_last_chance_candidate_eligible(
     input: prodex_mojo_core::runtime::LastChanceCandidateInput,
 ) -> Result<bool> {

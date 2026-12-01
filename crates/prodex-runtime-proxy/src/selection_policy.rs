@@ -87,16 +87,28 @@ pub struct RuntimeHardBindingConflictInput<'a> {
 pub fn runtime_hard_binding_conflict(
     input: RuntimeHardBindingConflictInput<'_>,
 ) -> Result<bool, prodex_mojo_core::MojoError> {
-    prodex_mojo_core::runtime::affinity_binding_conflict(
-        prodex_mojo_core::runtime::AffinityBindingConflictInput {
-            route_kind: input.route_kind as i64,
-            strict_affinity_profile: input.strict_affinity_profile,
-            pinned_profile: input.pinned_profile,
-            turn_state_profile: input.turn_state_profile,
-            session_profile: input.session_profile,
-            conflict_profile: prodex_runtime_state::RUNTIME_HARD_BINDING_CONFLICT_PROFILE,
+    let profiles = [
+        input.strict_affinity_profile,
+        input.pinned_profile,
+        input.turn_state_profile,
+        if input.route_kind == RuntimeRouteKind::Compact {
+            input.session_profile
+        } else {
+            None
         },
-    )
+    ];
+    if profiles
+        .iter()
+        .flatten()
+        .any(|profile| profile.len() > 4_096)
+    {
+        return Err(prodex_mojo_core::MojoError::InvalidInput);
+    }
+    let mut profiles = profiles.into_iter().flatten();
+    Ok(profiles.next().is_some_and(|first| {
+        first == prodex_runtime_state::RUNTIME_HARD_BINDING_CONFLICT_PROFILE
+            || profiles.any(|profile| profile != first)
+    }))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -401,7 +413,6 @@ pub fn runtime_quota_soft_affinity_rejection_reason(
     }
 }
 
-#[repr(i64)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RuntimeAffinityLocalRejection {
     None,
@@ -412,26 +423,18 @@ pub enum RuntimeAffinityLocalRejection {
 pub fn runtime_affinity_local_rejection(
     selection_backoff_active: bool,
     half_open_probe_available: bool,
-) -> Result<RuntimeAffinityLocalRejection, prodex_mojo_core::MojoError> {
-    match prodex_mojo_core::runtime::affinity_local_rejection_plan(
-        selection_backoff_active,
-        half_open_probe_available,
-    )? {
-        prodex_mojo_core::runtime::AffinityLocalRejectionPlan::None => {
-            Ok(RuntimeAffinityLocalRejection::None)
-        }
-        prodex_mojo_core::runtime::AffinityLocalRejectionPlan::SelectionBackoff => {
-            Ok(RuntimeAffinityLocalRejection::SelectionBackoff)
-        }
-        prodex_mojo_core::runtime::AffinityLocalRejectionPlan::RouteCircuitHalfOpenProbeWait => {
-            Ok(RuntimeAffinityLocalRejection::RouteCircuitHalfOpenProbeWait)
-        }
+) -> RuntimeAffinityLocalRejection {
+    if selection_backoff_active {
+        RuntimeAffinityLocalRejection::SelectionBackoff
+    } else if !half_open_probe_available {
+        RuntimeAffinityLocalRejection::RouteCircuitHalfOpenProbeWait
+    } else {
+        RuntimeAffinityLocalRejection::None
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct RuntimeAffinityOutcomeInput {
-    pub hard_binding_conflict: bool,
     pub exact_binding_mismatch: bool,
     pub profile_usable: bool,
     pub excluded: bool,
@@ -449,36 +452,39 @@ pub enum RuntimeAffinityOutcome {
 }
 
 pub fn runtime_affinity_outcome(input: RuntimeAffinityOutcomeInput) -> RuntimeAffinityOutcome {
-    runtime_affinity_outcome_checked(input)
-        .expect("Mojo affinity outcome planning returned an invalid result")
-}
-
-pub fn runtime_affinity_outcome_checked(
-    input: RuntimeAffinityOutcomeInput,
-) -> Result<RuntimeAffinityOutcome, prodex_mojo_core::MojoError> {
-    let local_rejection = input.local_rejection as i64;
-    let plan = prodex_mojo_core::runtime::affinity_outcome_plan(
-        prodex_mojo_core::runtime::AffinityOutcomeInput {
-            hard_binding_conflict: input.hard_binding_conflict,
-            exact_binding_mismatch: input.exact_binding_mismatch,
-            profile_usable: input.profile_usable,
-            excluded: input.excluded,
-            hard_affinity: input.hard_affinity,
-            soft_policy_allowed: input.soft_policy_allowed,
-            local_rejection,
+    let unavailable = if input.exact_binding_mismatch {
+        Some("binding_identity_mismatch")
+    } else if !input.profile_usable {
+        Some("hard_binding_unavailable")
+    } else if input.excluded {
+        Some("bound_profile_unavailable")
+    } else {
+        None
+    };
+    if let Some(reason) = unavailable {
+        return RuntimeAffinityOutcome::Unavailable {
+            reason,
+            hard: input.hard_affinity,
+        };
+    }
+    if input.hard_affinity {
+        return RuntimeAffinityOutcome::SelectHard;
+    }
+    if !input.soft_policy_allowed {
+        return RuntimeAffinityOutcome::RejectSoftQuota;
+    }
+    match input.local_rejection {
+        RuntimeAffinityLocalRejection::None => RuntimeAffinityOutcome::SelectSoft,
+        RuntimeAffinityLocalRejection::SelectionBackoff => RuntimeAffinityOutcome::Unavailable {
+            reason: "selection_backoff",
+            hard: false,
         },
-    )?;
-    match plan.action {
-        0 => Ok(RuntimeAffinityOutcome::Unavailable {
-            reason: prodex_mojo_core::observability::runtime_affinity_unavailable_reason_label(
-                plan.reason,
-            )?,
-            hard: plan.unavailable_hard,
-        }),
-        1 => Ok(RuntimeAffinityOutcome::SelectHard),
-        2 => Ok(RuntimeAffinityOutcome::SelectSoft),
-        3 => Ok(RuntimeAffinityOutcome::RejectSoftQuota),
-        _ => Err(prodex_mojo_core::MojoError::InvalidOutput),
+        RuntimeAffinityLocalRejection::RouteCircuitHalfOpenProbeWait => {
+            RuntimeAffinityOutcome::Unavailable {
+                reason: "route_circuit_half_open_probe_wait",
+                hard: false,
+            }
+        }
     }
 }
 

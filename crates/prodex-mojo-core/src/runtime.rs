@@ -100,12 +100,10 @@ pub use selection_planning::{
     ADAPTIVE_PLAN_REASON_ADAPTIVE_ENABLED, ADAPTIVE_PLAN_REASON_ADAPTIVE_EXPLORATION,
     ADAPTIVE_PLAN_REASON_INSUFFICIENT_SAMPLES, ADAPTIVE_PLAN_REASON_SHADOW_EXPLORATION,
     ADAPTIVE_PLAN_REASON_SHADOW_ONLY, ADAPTIVE_ROUTING_MAX_COUNT, AdaptiveQualityInput,
-    AdaptiveRoutingPlan, AffinityBindingConflictInput, AffinityLocalRejectionPlan,
-    AffinityOutcomeInput, AffinityOutcomePlan, AffinitySelectionInput, AffinitySelectionPlan,
-    NoncompactFailureKind, NoncompactFailurePlan, WaitableCandidateInput, WaitableCandidateMode,
+    AdaptiveRoutingPlan, AffinitySelectionInput, AffinitySelectionPlan, NoncompactFailureKind,
+    NoncompactFailurePlan, WaitableCandidateInput, WaitableCandidateMode,
     WebsocketChainReuseReason, WebsocketInvalidPreviousResponseAction,
-    WebsocketInvalidPreviousResponsePlan, adaptive_routing_plan, affinity_binding_conflict,
-    affinity_local_rejection_plan, affinity_outcome_plan, affinity_selection_plan,
+    WebsocketInvalidPreviousResponsePlan, adaptive_routing_plan, affinity_selection_plan,
     noncompact_failure_plan, waitable_candidate_eligible,
 };
 pub use selection_planning::{

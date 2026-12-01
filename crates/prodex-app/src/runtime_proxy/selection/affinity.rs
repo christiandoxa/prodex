@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use chrono::Local;
+use runtime_proxy_crate::runtime_affinity_outcome;
 
 use crate::{
     RuntimeContinuationBindingKind, RuntimeContinuationBindingLifecycle,
@@ -10,7 +11,7 @@ use super::{
     RuntimeAffinitySelectionKind, RuntimeQuotaSource, RuntimeQuotaSummary,
     RuntimeResponseCandidateSelection, RuntimeRotationProxyShared, RuntimeRouteKind,
     prune_runtime_profile_selection_backoff, reserve_runtime_profile_route_circuit_half_open_probe,
-    runtime_affinity_outcome, runtime_affinity_selection_plan, runtime_affinity_selection_profile,
+    runtime_affinity_selection_plan, runtime_affinity_selection_profile,
     runtime_has_route_eligible_quota_fallback_for_model,
     runtime_profile_auth_failure_active_from_map,
     runtime_profile_quota_summary_for_route_with_model, runtime_profile_route_circuit_key,
@@ -128,24 +129,9 @@ pub(super) fn runtime_affinity_selection_decision(
             session_profile: selection.session_profile,
         },
     )
-    .map_err(|error| anyhow::anyhow!("Mojo hard-binding conflict policy failed: {error:?}"))?;
+    .map_err(|error| anyhow::anyhow!("invalid hard-binding identity: {error:?}"))?;
     if hard_binding_conflict {
-        return Ok(
-            match runtime_affinity_outcome(runtime_proxy_crate::RuntimeAffinityOutcomeInput {
-                hard_binding_conflict: true,
-                exact_binding_mismatch: false,
-                profile_usable: true,
-                excluded: false,
-                hard_affinity: true,
-                soft_policy_allowed: true,
-                local_rejection: runtime_proxy_crate::RuntimeAffinityLocalRejection::None,
-            })? {
-                runtime_proxy_crate::RuntimeAffinityOutcome::Unavailable { hard, .. } => {
-                    unavailable_affinity_decision(hard)
-                }
-                _ => unreachable!("hard-binding conflict must be unavailable"),
-            },
-        );
+        return Ok(RuntimeAffinitySelectionDecision::Exhausted);
     }
 
     let Some(profile_name) = runtime_affinity_selection_profile(affinity_kind, selection) else {
@@ -158,14 +144,13 @@ pub(super) fn runtime_affinity_selection_decision(
     let excluded = selection.excluded_profiles.contains(profile_name);
 
     match runtime_affinity_outcome(runtime_proxy_crate::RuntimeAffinityOutcomeInput {
-        hard_binding_conflict: false,
         exact_binding_mismatch,
         profile_usable,
         excluded,
         hard_affinity,
         soft_policy_allowed: true,
         local_rejection: runtime_proxy_crate::RuntimeAffinityLocalRejection::None,
-    })? {
+    }) {
         runtime_proxy_crate::RuntimeAffinityOutcome::Unavailable { hard, .. } => {
             Ok(unavailable_affinity_decision(hard))
         }
@@ -227,14 +212,13 @@ fn runtime_soft_affinity_selection_decision(
     };
 
     match runtime_affinity_outcome(runtime_proxy_crate::RuntimeAffinityOutcomeInput {
-        hard_binding_conflict: false,
         exact_binding_mismatch: false,
         profile_usable: true,
         excluded: false,
         hard_affinity: false,
         soft_policy_allowed,
         local_rejection,
-    })? {
+    }) {
         runtime_proxy_crate::RuntimeAffinityOutcome::Unavailable { hard, .. } => {
             Ok(unavailable_affinity_decision(hard))
         }
@@ -335,11 +319,10 @@ fn runtime_soft_affinity_local_rejection(
     };
     let half_open_probe_available = !selection_backoff_active
         && reserve_runtime_profile_route_circuit_half_open_probe(shared, profile_name, route_kind)?;
-    runtime_proxy_crate::runtime_affinity_local_rejection(
+    Ok(runtime_proxy_crate::runtime_affinity_local_rejection(
         selection_backoff_active,
         half_open_probe_available,
-    )
-    .map_err(|error| anyhow::anyhow!("Mojo affinity local-rejection planning failed: {error:?}"))
+    ))
 }
 
 fn runtime_profile_is_usable_for_hard_binding(

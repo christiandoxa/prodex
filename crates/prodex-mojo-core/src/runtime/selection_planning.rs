@@ -4,11 +4,6 @@ use crate::MojoError;
 mod websocket;
 pub use websocket::*;
 
-pub const AFFINITY_LOCAL_REJECTION_NONE: i64 = 0;
-pub const AFFINITY_LOCAL_REJECTION_SELECTION_BACKOFF: i64 = 1;
-pub const AFFINITY_LOCAL_REJECTION_ROUTE_CIRCUIT_HALF_OPEN_PROBE_WAIT: i64 = 2;
-const AFFINITY_LOCAL_REJECTION_ABI_VERSION: i64 = 1;
-
 pub const ADAPTIVE_QUALITY_FIELD_COUNT: usize = 9;
 pub const ADAPTIVE_ROUTING_MAX_COUNT: usize = 256;
 pub const ADAPTIVE_PLAN_REASON_INSUFFICIENT_SAMPLES: i64 = 0;
@@ -17,7 +12,6 @@ pub const ADAPTIVE_PLAN_REASON_ADAPTIVE_ENABLED: i64 = 2;
 pub const ADAPTIVE_PLAN_REASON_SHADOW_EXPLORATION: i64 = 3;
 pub const ADAPTIVE_PLAN_REASON_ADAPTIVE_EXPLORATION: i64 = 4;
 const AFFINITY_PROFILE_MAX_BYTES: usize = 4_096;
-const AFFINITY_BINDING_CONFLICT_ABI_VERSION: i64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AdaptiveQualityInput {
@@ -38,47 +32,6 @@ pub struct AdaptiveRoutingPlan {
     pub recommended_index: Option<usize>,
     pub quality_score_bps: Option<i64>,
     pub reason: i64,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct AffinityOutcomeInput {
-    pub hard_binding_conflict: bool,
-    pub exact_binding_mismatch: bool,
-    pub profile_usable: bool,
-    pub excluded: bool,
-    pub hard_affinity: bool,
-    pub soft_policy_allowed: bool,
-    /// 0 = none, 1 = selection backoff, 2 = half-open probe wait.
-    pub local_rejection: i64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AffinityOutcomePlan {
-    /// 0 = unavailable, 1 = select hard, 2 = select soft, 3 = reject soft quota.
-    pub action: i64,
-    /// Stable reason tag; zero means no unavailable reason.
-    pub reason: i64,
-    pub unavailable_hard: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AffinityLocalRejectionPlan {
-    None,
-    SelectionBackoff,
-    RouteCircuitHalfOpenProbeWait,
-}
-
-/// Inputs for fail-closed validation of supplied profile affinities.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AffinityBindingConflictInput<'a> {
-    /// Runtime route kind: responses=0, compact=1, websocket=2, standard=3.
-    pub route_kind: i64,
-    pub strict_affinity_profile: Option<&'a str>,
-    pub pinned_profile: Option<&'a str>,
-    pub turn_state_profile: Option<&'a str>,
-    /// Considered only for compact routes.
-    pub session_profile: Option<&'a str>,
-    pub conflict_profile: &'a str,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -189,30 +142,6 @@ unsafe extern "C" {
         exploration_rate_bps: i64,
         diagnostic_seed: u64,
     ) -> i64;
-    fn prodex_runtime_affinity_outcome_plan_v1(
-        hard_binding_conflict: i64,
-        exact_binding_mismatch: i64,
-        profile_usable: i64,
-        excluded: i64,
-        hard_affinity: i64,
-        soft_policy_allowed: i64,
-        local_rejection: i64,
-        output: *mut i64,
-    ) -> i64;
-    fn prodex_runtime_affinity_local_rejection_plan_v1(
-        abi_version: i64,
-        selection_backoff_active: i64,
-        half_open_probe_available: i64,
-    ) -> i64;
-    fn prodex_runtime_affinity_binding_conflict_v2(
-        abi_version: i64,
-        profile_views: *const super::RuntimeStringView,
-        profile_presence_mask: i64,
-        route_kind: i64,
-        conflict_profile_address: u64,
-        conflict_profile_length: u64,
-        output: *mut i64,
-    ) -> i64;
     fn prodex_runtime_affinity_selection_plan_v2(
         profile_views: *const super::RuntimeStringView,
         route_kind: i64,
@@ -321,127 +250,6 @@ pub fn noncompact_failure_plan(
             exclude_profile: true,
             ..Default::default()
         },
-    }
-}
-
-pub fn affinity_outcome_plan(
-    input: AffinityOutcomeInput,
-) -> Result<AffinityOutcomePlan, MojoError> {
-    if !(0..=2).contains(&input.local_rejection) {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut output = [-1_i64; 3];
-    let status = unsafe {
-        prodex_runtime_affinity_outcome_plan_v1(
-            i64::from(input.hard_binding_conflict),
-            i64::from(input.exact_binding_mismatch),
-            i64::from(input.profile_usable),
-            i64::from(input.excluded),
-            i64::from(input.hard_affinity),
-            i64::from(input.soft_policy_allowed),
-            input.local_rejection,
-            output.as_mut_ptr(),
-        )
-    };
-    if status != 0
-        || !(0..=3).contains(&output[0])
-        || !(0..=6).contains(&output[1])
-        || !matches!(output[2], 0 | 1)
-    {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(AffinityOutcomePlan {
-        action: output[0],
-        reason: output[1],
-        unavailable_hard: output[2] == 1,
-    })
-}
-
-pub fn affinity_local_rejection_plan(
-    selection_backoff_active: bool,
-    half_open_probe_available: bool,
-) -> Result<AffinityLocalRejectionPlan, MojoError> {
-    let result = unsafe {
-        prodex_runtime_affinity_local_rejection_plan_v1(
-            AFFINITY_LOCAL_REJECTION_ABI_VERSION,
-            i64::from(selection_backoff_active),
-            i64::from(half_open_probe_available),
-        )
-    };
-    match result {
-        AFFINITY_LOCAL_REJECTION_NONE => Ok(AffinityLocalRejectionPlan::None),
-        AFFINITY_LOCAL_REJECTION_SELECTION_BACKOFF => {
-            Ok(AffinityLocalRejectionPlan::SelectionBackoff)
-        }
-        AFFINITY_LOCAL_REJECTION_ROUTE_CIRCUIT_HALF_OPEN_PROBE_WAIT => {
-            Ok(AffinityLocalRejectionPlan::RouteCircuitHalfOpenProbeWait)
-        }
-        -1 => Err(MojoError::InvalidInput),
-        -4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn affinity_binding_conflict(
-    input: AffinityBindingConflictInput<'_>,
-) -> Result<bool, MojoError> {
-    if !(0..=3).contains(&input.route_kind)
-        || input.conflict_profile.len() > AFFINITY_PROFILE_MAX_BYTES
-    {
-        return Err(MojoError::InvalidInput);
-    }
-    let profiles = [
-        input.strict_affinity_profile,
-        input.pinned_profile,
-        input.turn_state_profile,
-        input.session_profile,
-    ];
-    if profiles.iter().enumerate().any(|(index, profile)| {
-        (index != 3 || input.route_kind == 1)
-            && profile.is_some_and(|profile| profile.len() > AFFINITY_PROFILE_MAX_BYTES)
-    }) {
-        return Err(MojoError::InvalidInput);
-    }
-
-    let profile_views = profiles.map(|profile| {
-        profile.map_or(super::RuntimeStringView { ptr: 0, len: 0 }, |profile| {
-            super::RuntimeStringView {
-                ptr: profile.as_ptr() as usize as u64,
-                len: profile.len() as u64,
-            }
-        })
-    });
-    let profile_presence_mask = profiles
-        .iter()
-        .enumerate()
-        .fold(0_i64, |mask, (index, profile)| {
-            mask | (i64::from(profile.is_some()) << index)
-        });
-    // Avoid a by-value 16-byte aggregate: Win64 and the Mojo export lower it
-    // differently. V2 transports the view as two scalar machine words.
-    let conflict_profile_view = super::RuntimeStringView {
-        ptr: input.conflict_profile.as_ptr() as usize as u64,
-        len: input.conflict_profile.len() as u64,
-    };
-    let mut output = -1_i64;
-    let status = unsafe {
-        prodex_runtime_affinity_binding_conflict_v2(
-            AFFINITY_BINDING_CONFLICT_ABI_VERSION,
-            profile_views.as_ptr(),
-            profile_presence_mask,
-            input.route_kind,
-            conflict_profile_view.ptr,
-            conflict_profile_view.len,
-            &mut output,
-        )
-    };
-    if status != 0 {
-        return Err(MojoError::InvalidInput);
-    }
-    match output {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
     }
 }
 

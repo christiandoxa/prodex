@@ -16,9 +16,8 @@ fn healthy_summary() -> RuntimeSelectionQuotaSummary {
 }
 
 #[test]
-fn affinity_outcome_precedence_is_mojo_authoritative() {
+fn affinity_outcome_preserves_binding_and_rejection_precedence() {
     let base = RuntimeAffinityOutcomeInput {
-        hard_binding_conflict: false,
         exact_binding_mismatch: false,
         profile_usable: true,
         excluded: false,
@@ -27,16 +26,6 @@ fn affinity_outcome_precedence_is_mojo_authoritative() {
         local_rejection: RuntimeAffinityLocalRejection::None,
     };
 
-    assert_eq!(
-        runtime_affinity_outcome(RuntimeAffinityOutcomeInput {
-            hard_binding_conflict: true,
-            ..base
-        }),
-        RuntimeAffinityOutcome::Unavailable {
-            reason: "hard_binding_conflict",
-            hard: true,
-        }
-    );
     assert_eq!(
         runtime_affinity_outcome(RuntimeAffinityOutcomeInput {
             exact_binding_mismatch: true,
@@ -109,19 +98,54 @@ fn affinity_outcome_precedence_is_mojo_authoritative() {
 }
 
 #[test]
-fn affinity_local_rejection_precedence_is_mojo_authoritative() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
-
+fn hard_binding_conflict_validates_only_participating_profiles_before_comparing() {
+    let oversized = "雪".repeat(1_366);
+    let input = RuntimeHardBindingConflictInput {
+        route_kind: RuntimeRouteKind::Responses,
+        strict_affinity_profile: Some("owner"),
+        pinned_profile: Some("owner"),
+        turn_state_profile: None,
+        session_profile: Some(&oversized),
+    };
+    assert_eq!(runtime_hard_binding_conflict(input), Ok(false));
     assert_eq!(
-        runtime_affinity_local_rejection(true, false).unwrap(),
+        runtime_hard_binding_conflict(RuntimeHardBindingConflictInput {
+            route_kind: RuntimeRouteKind::Compact,
+            ..input
+        }),
+        Err(prodex_mojo_core::MojoError::InvalidInput)
+    );
+    assert_eq!(
+        runtime_hard_binding_conflict(RuntimeHardBindingConflictInput {
+            pinned_profile: Some("another-owner"),
+            ..input
+        }),
+        Ok(true)
+    );
+    assert_eq!(
+        runtime_hard_binding_conflict(RuntimeHardBindingConflictInput {
+            strict_affinity_profile: Some(
+                prodex_runtime_state::RUNTIME_HARD_BINDING_CONFLICT_PROFILE
+            ),
+            pinned_profile: Some(&oversized),
+            ..input
+        }),
+        Err(prodex_mojo_core::MojoError::InvalidInput)
+    );
+}
+
+#[test]
+fn affinity_local_rejection_checks_backoff_before_circuit_probe() {
+    assert_eq!(
+        runtime_affinity_local_rejection(true, false),
         RuntimeAffinityLocalRejection::SelectionBackoff
     );
     assert_eq!(
-        runtime_affinity_local_rejection(false, false).unwrap(),
+        runtime_affinity_local_rejection(false, false),
         RuntimeAffinityLocalRejection::RouteCircuitHalfOpenProbeWait
     );
     assert_eq!(
-        runtime_affinity_local_rejection(false, true).unwrap(),
+        runtime_affinity_local_rejection(false, true),
         RuntimeAffinityLocalRejection::None
     );
 }

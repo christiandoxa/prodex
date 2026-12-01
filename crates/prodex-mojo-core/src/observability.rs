@@ -194,21 +194,6 @@ pub fn runtime_previous_response_outcome_label(value: i64) -> Result<&'static st
     )
 }
 
-pub fn runtime_affinity_unavailable_reason_label(value: i64) -> Result<&'static str, MojoError> {
-    fixed_label(
-        value,
-        &[
-            "",
-            "hard_binding_conflict",
-            "binding_identity_mismatch",
-            "hard_binding_unavailable",
-            "bound_profile_unavailable",
-            "selection_backoff",
-            "route_circuit_half_open_probe_wait",
-        ],
-    )
-}
-
 pub fn runtime_affinity_selection_kind_label(value: i64) -> Result<&'static str, MojoError> {
     fixed_label(
         value,
