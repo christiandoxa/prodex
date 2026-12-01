@@ -505,7 +505,7 @@ fn sub_agent_url_requires_local_and_local_requires_a_resolved_url() {
 }
 
 #[test]
-fn super_argument_validation_keeps_mojo_order_and_cli_error_text() {
+fn super_argument_validation_keeps_order_and_cli_error_text() {
     let mut args = super_command(&[
         "--presidio",
         SESSION_ID,
@@ -529,6 +529,21 @@ fn super_argument_validation_keeps_mojo_order_and_cli_error_text() {
     assert_eq!(
         args.validate_urls().unwrap_err(),
         "--sub-agent-model must be nonempty"
+    );
+
+    let mut args = super_command(&[]);
+    args.api_key = Some("test-key".into());
+    args.local_context_window = Some(8192);
+    assert_eq!(
+        args.validate_urls(),
+        Err("--api-key requires --provider or --url".into())
+    );
+    args.url = Some("http://127.0.0.1:8131/v1".into());
+    assert_eq!(args.validate_urls(), Ok(()));
+    args.base_url = Some("https://example.com/api".into());
+    assert_eq!(
+        args.validate_urls(),
+        Err("--base-url conflicts with --url".into())
     );
 }
 
