@@ -245,10 +245,9 @@ fn web_search_context(root: &str) -> Result<ShapeIssue<'_>, MojoError> {
         for tool in array_entries(tools, 0)? {
             let [kind, search_context, context] =
                 last_members(tool?, ["type", "search_context_size", "context_size"]);
-            let is_web = kind.and_then(string_body).is_some_and(|kind| {
-                matches!(kind, "web_search" | "web_search_preview")
-                    || kind.starts_with("web_search_preview_")
-            });
+            let is_web = kind
+                .and_then(string_body)
+                .is_some_and(request_tools::web_search_tool_kind);
             if is_web
                 && search_context
                     .or(context)
@@ -280,6 +279,7 @@ pub(super) fn plan(
             WebSearchOptions => web_search_options(root)?,
             WebSearchContext => web_search_context(root)?,
             ToolChoice => request_tools::tool_choice(root),
+            ToolsShape => request_tools::tools_shape(root, flag)?,
             _ => return Err(MojoError::InvalidInput),
         }
     };

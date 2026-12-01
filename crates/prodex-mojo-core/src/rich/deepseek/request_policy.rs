@@ -75,7 +75,8 @@ pub fn deepseek_request_policy(
         | DeepSeekRequestPolicyOperation::MetadataShape
         | DeepSeekRequestPolicyOperation::WebSearchOptions
         | DeepSeekRequestPolicyOperation::WebSearchContext
-        | DeepSeekRequestPolicyOperation::ToolChoice => {
+        | DeepSeekRequestPolicyOperation::ToolChoice
+        | DeepSeekRequestPolicyOperation::ToolsShape => {
             return request_shape::plan(operation, input, flag);
         }
         DeepSeekRequestPolicyOperation::NativeWebSearch => {
