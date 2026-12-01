@@ -3,9 +3,6 @@ use std::cmp::Reverse;
 use std::ops::Range;
 use std::time::SystemTime;
 
-const ABI_VERSION: i64 = 1;
-const PAIR_SET_COOKIE: i64 = 0;
-const PAIR_CALLER_NAME: i64 = 1;
 const MAX_BYTES: usize = 1_048_576;
 const MAX_RELAY_COOKIES: usize = 4_096;
 
@@ -28,35 +25,6 @@ pub enum CookieAttributePlan {
 pub enum CookieDefaultPathPlan {
     Root,
     Prefix(usize),
-}
-
-unsafe extern "C" {
-    fn prodex_runtime_cookie_pair_plan_v1(
-        abi_version: i64,
-        mode: i64,
-        input_address: u64,
-        input_length: i64,
-        max_name_bytes: i64,
-        max_value_bytes: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_runtime_cookie_attribute_plan_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        max_path_bytes: i64,
-        max_age_seen: i64,
-        output_address: u64,
-    ) -> i64;
-}
-
-fn status(value: i64) -> Result<(), MojoError> {
-    match value {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 /// Borrowed path specificity and cookie name needed to order already
@@ -91,50 +59,30 @@ fn check_text(value: &str) -> Result<(), MojoError> {
     Ok(())
 }
 
-fn text_args(value: &str) -> Result<(u64, i64), MojoError> {
-    Ok((
-        value.as_ptr() as usize as u64,
-        i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-    ))
+fn trimmed_range(input: &str, span: Range<usize>) -> Range<usize> {
+    let end = span.end;
+    let tail = input[span].trim_start();
+    let start = end - tail.len();
+    start..start + tail.trim_end().len()
 }
 
-fn range(input: &str, start: i64, end: i64) -> Result<Range<usize>, MojoError> {
-    let start = usize::try_from(start).map_err(|_| MojoError::InvalidOutput)?;
-    let end = usize::try_from(end).map_err(|_| MojoError::InvalidOutput)?;
-    if start > end
-        || end > input.len()
-        || !input.is_char_boundary(start)
-        || !input.is_char_boundary(end)
+fn pair_name(input: &str, maximum: usize) -> Result<Option<(Range<usize>, usize)>, MojoError> {
+    check_text(input)?;
+    i64::try_from(maximum).map_err(|_| MojoError::InvalidInput)?;
+    let Some(separator) = input.find('=') else {
+        return Ok(None);
+    };
+    let name = trimmed_range(input, 0..separator);
+    if name.is_empty()
+        || name.len() > maximum
+        || !input[name.clone()].bytes().all(|byte| {
+            matches!(byte, b'!' | b'#'..=b'\'' | b'*'..=b'+' | b'-'..=b'.'
+            | b'0'..=b'9' | b'A'..=b'Z' | b'^'..=b'z' | b'|' | b'~')
+        })
     {
-        return Err(MojoError::InvalidOutput);
+        return Ok(None);
     }
-    Ok(start..end)
-}
-
-fn pair_output(
-    mode: i64,
-    input: &str,
-    max_name_bytes: usize,
-    max_value_bytes: usize,
-) -> Result<Option<[i64; 5]>, MojoError> {
-    let (address, length) = text_args(input)?;
-    let mut output = [0_i64; 5];
-    status(unsafe {
-        prodex_runtime_cookie_pair_plan_v1(
-            ABI_VERSION,
-            mode,
-            address,
-            length,
-            i64::try_from(max_name_bytes).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(max_value_bytes).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    match output[0] {
-        0 => Ok(None),
-        1 => Ok(Some(output)),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(Some((name, separator)))
 }
 
 pub fn set_cookie_pair(
@@ -142,23 +90,27 @@ pub fn set_cookie_pair(
     max_name_bytes: usize,
     max_value_bytes: usize,
 ) -> Result<Option<CookiePairPlan>, MojoError> {
-    let Some(output) = pair_output(PAIR_SET_COOKIE, input, max_name_bytes, max_value_bytes)? else {
+    i64::try_from(max_value_bytes).map_err(|_| MojoError::InvalidInput)?;
+    let Some((name, separator)) = pair_name(input, max_name_bytes)? else {
         return Ok(None);
     };
-    Ok(Some(CookiePairPlan {
-        name: range(input, output[1], output[2])?,
-        value: range(input, output[3], output[4])?,
-    }))
+    let value = trimmed_range(input, separator + 1..input.len());
+    // Cookie values permit only the unquoted cookie-octet alphabet.
+    if value.len() > max_value_bytes
+        || !input[value.clone()].bytes().all(
+            |byte| matches!(byte, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e),
+        )
+    {
+        return Ok(None);
+    }
+    Ok(Some(CookiePairPlan { name, value }))
 }
 
 pub fn caller_cookie_name(
     input: &str,
     max_name_bytes: usize,
 ) -> Result<Option<Range<usize>>, MojoError> {
-    let Some(output) = pair_output(PAIR_CALLER_NAME, input, max_name_bytes, 0)? else {
-        return Ok(None);
-    };
-    Ok(Some(range(input, output[1], output[2])?))
+    Ok(pair_name(input, max_name_bytes)?.map(|(name, _)| name))
 }
 
 pub fn attribute_plan(
@@ -166,30 +118,40 @@ pub fn attribute_plan(
     max_path_bytes: usize,
     max_age_seen: bool,
 ) -> Result<CookieAttributePlan, MojoError> {
-    let (address, length) = text_args(input)?;
-    let mut output = [0_i64; 4];
-    status(unsafe {
-        prodex_runtime_cookie_attribute_plan_v1(
-            ABI_VERSION,
-            address,
-            length,
-            i64::try_from(max_path_bytes).map_err(|_| MojoError::InvalidInput)?,
-            i64::from(max_age_seen),
-            output.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    match output[0] {
-        0 => Ok(CookieAttributePlan::Ignore),
-        1 => Ok(CookieAttributePlan::Secure),
-        2 => Ok(CookieAttributePlan::Path(range(
-            input, output[1], output[2],
-        )?)),
-        3 => Ok(CookieAttributePlan::MaxAge(output[3])),
-        4 => Ok(CookieAttributePlan::Expires(range(
-            input, output[1], output[2],
-        )?)),
-        _ => Err(MojoError::InvalidOutput),
+    check_text(input)?;
+    i64::try_from(max_path_bytes).map_err(|_| MojoError::InvalidInput)?;
+    let whole = trimmed_range(input, 0..input.len());
+    if input[whole.clone()].eq_ignore_ascii_case("secure") {
+        return Ok(CookieAttributePlan::Secure);
     }
+    let Some(separator) = input[whole.clone()]
+        .find('=')
+        .map(|index| whole.start + index)
+    else {
+        return Ok(CookieAttributePlan::Ignore);
+    };
+    let name = &input[trimmed_range(input, whole.start..separator)];
+    let value_range = trimmed_range(input, separator + 1..whole.end);
+    let value = &input[value_range.clone()];
+    if name.eq_ignore_ascii_case("path") {
+        if value.len() <= max_path_bytes && value.starts_with('/') && !value.contains(['\r', '\n'])
+        {
+            return Ok(CookieAttributePlan::Path(value_range));
+        }
+    } else if name.eq_ignore_ascii_case("max-age") {
+        if value
+            .strip_prefix('-')
+            .unwrap_or(value)
+            .bytes()
+            .all(|byte| byte.is_ascii_digit())
+            && let Ok(seconds) = value.parse()
+        {
+            return Ok(CookieAttributePlan::MaxAge(seconds));
+        }
+    } else if !max_age_seen && name.eq_ignore_ascii_case("expires") {
+        return Ok(CookieAttributePlan::Expires(value_range));
+    }
+    Ok(CookieAttributePlan::Ignore)
 }
 
 pub fn default_path_plan(path: &str) -> Result<CookieDefaultPathPlan, MojoError> {
@@ -393,6 +355,25 @@ mod tests {
         assert_eq!(
             normalize_host("  .CHATGPT.COM. ").unwrap().as_deref(),
             Some("chatgpt.com")
+        );
+    }
+
+    #[test]
+    fn cookie_parser_retains_empty_value_spans_after_unicode_trim() {
+        let pair = "\u{3000}sid = \u{2003}";
+        let plan = set_cookie_pair(pair, 3, 0).unwrap().unwrap();
+        assert_eq!(&pair[plan.name], "sid");
+        assert_eq!(plan.value, pair.len()..pair.len());
+
+        let expires = "  Expires=\u{3000} ";
+        let end = expires.find('=').unwrap() + 1;
+        assert_eq!(
+            attribute_plan(expires, 0, false).unwrap(),
+            CookieAttributePlan::Expires(end..end)
+        );
+        assert_eq!(
+            attribute_plan(expires, 0, true).unwrap(),
+            CookieAttributePlan::Ignore
         );
     }
 }
