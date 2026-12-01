@@ -101,40 +101,6 @@ pub struct BrokerVersionGuardPlan {
 }
 
 unsafe extern "C" {
-
-    fn prodex_runtime_broker_effective_score_v1(
-        abi_version: i64,
-        score: i64,
-        updated_at: i64,
-        now: i64,
-        decay_seconds: i64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_stale_verified_v1(
-        abi_version: i64,
-        verified: i64,
-        not_found_present: i64,
-        last_not_found_at: i64,
-        verified_present: i64,
-        last_verified_at: i64,
-        touched_present: i64,
-        last_touched_at: i64,
-        now: i64,
-        stale_verified_seconds: i64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_route_kind_v1(
-        abi_version: i64,
-        route_address: u64,
-        route_length: i64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_health_key_kind_v1(
-        abi_version: i64,
-        key_address: u64,
-        key_length: i64,
-    ) -> i64;
-
     fn prodex_runtime_broker_registry_store_plan_v1(
         abi_version: i64,
         primary_exists: i64,
@@ -235,16 +201,7 @@ pub fn effective_score(
     now: i64,
     decay_seconds: i64,
 ) -> Result<u32, MojoError> {
-    let output = unsafe {
-        prodex_runtime_broker_effective_score_v1(
-            ABI_VERSION,
-            i64::from(score),
-            updated_at,
-            now,
-            decay_seconds,
-        )
-    };
-    u32::try_from(output).map_err(|_| MojoError::InvalidOutput)
+    crate::runtime::profile_health_effective_score(score, updated_at, now, decay_seconds)
 }
 
 pub fn stale_verified(
@@ -255,38 +212,22 @@ pub fn stale_verified(
     now: i64,
     stale_verified_seconds: i64,
 ) -> Result<bool, MojoError> {
-    let output = unsafe {
-        prodex_runtime_broker_stale_verified_v1(
-            ABI_VERSION,
-            i64::from(verified),
-            i64::from(last_not_found_at.is_some()),
-            last_not_found_at.unwrap_or_default(),
-            i64::from(last_verified_at.is_some()),
-            last_verified_at.unwrap_or_default(),
-            i64::from(last_touched_at.is_some()),
-            last_touched_at.unwrap_or_default(),
-            now,
-            stale_verified_seconds,
-        )
-    };
-    match output {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(verified
+        && [last_not_found_at, last_verified_at, last_touched_at]
+            .into_iter()
+            .flatten()
+            .max()
+            .is_some_and(|last| now.saturating_sub(last) >= stale_verified_seconds))
 }
 
 pub fn route_kind(route: &str) -> Result<ContinuityRouteKind, MojoError> {
-    let output =
-        unsafe { prodex_runtime_broker_route_kind_v1(ABI_VERSION, ptr(route), length(route)?) };
-    match output {
-        0 => Ok(ContinuityRouteKind::Unknown),
-        1 => Ok(ContinuityRouteKind::Responses),
-        2 => Ok(ContinuityRouteKind::Compact),
-        3 => Ok(ContinuityRouteKind::Websocket),
-        4 => Ok(ContinuityRouteKind::Standard),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(match route {
+        "responses" => ContinuityRouteKind::Responses,
+        "compact" => ContinuityRouteKind::Compact,
+        "websocket" => ContinuityRouteKind::Websocket,
+        "standard" => ContinuityRouteKind::Standard,
+        _ => ContinuityRouteKind::Unknown,
+    })
 }
 
 pub fn registry_store_plan(
@@ -509,14 +450,24 @@ pub fn binary_identity_version_mismatch(
 }
 
 pub fn health_key_kind(key: &str) -> Result<HealthKeyKind, MojoError> {
-    let output =
-        unsafe { prodex_runtime_broker_health_key_kind_v1(ABI_VERSION, ptr(key), length(key)?) };
-    match output {
-        0 => Ok(HealthKeyKind::Ignore),
-        1 => Ok(HealthKeyKind::Route),
-        2 => Ok(HealthKeyKind::Profile),
-        _ => Err(MojoError::InvalidOutput),
+    Ok(if key.starts_with("__route_health__:") {
+        HealthKeyKind::Route
+    } else if key.starts_with("__") {
+        HealthKeyKind::Ignore
+    } else {
+        HealthKeyKind::Profile
+    })
+}
+
+const MAX_CONTINUITY_ROWS: usize = 65_536;
+
+// Each bounded batch fits in u64. Preserve the final conversion on 32-bit hosts.
+fn checked_metric_counts<const N: usize>(sums: [u64; N]) -> Result<[usize; N], MojoError> {
+    let mut counts = [0; N];
+    for (count, sum) in counts.iter_mut().zip(sums) {
+        *count = usize::try_from(sum).map_err(|_| MojoError::InvalidOutput)?;
     }
+    Ok(counts)
 }
 
 #[path = "runtime_broker_continuity/metrics.rs"]

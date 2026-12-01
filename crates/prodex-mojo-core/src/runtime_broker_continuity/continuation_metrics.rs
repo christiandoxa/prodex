@@ -1,12 +1,8 @@
 use crate::MojoError;
 
-use super::ABI_VERSION;
+use super::{MAX_CONTINUITY_ROWS, checked_metric_counts, stale_verified};
 
-const MAX_INPUTS: usize = 65_536;
-const RECORD_FIELDS: usize = 10;
-const OUTPUT_COUNT: usize = 13;
-
-/// One host-observed continuation status projected into the bounded Mojo reducer.
+/// One host-observed continuation status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BrokerContinuationMetricRow {
     /// Binding kind: response, turn-state, or session ID (`0..=2`).
@@ -20,7 +16,7 @@ pub struct BrokerContinuationMetricRow {
     pub last_touched_at: Option<i64>,
 }
 
-/// Aggregated continuation lifecycle counters returned by Mojo.
+/// Aggregated continuation lifecycle counters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BrokerContinuationMetricsPlan {
     pub states: [usize; 4],
@@ -29,86 +25,51 @@ pub struct BrokerContinuationMetricsPlan {
     pub stale_verified: [usize; 3],
 }
 
-unsafe extern "C" {
-    fn prodex_runtime_broker_continuation_metrics_v1(
-        abi_version: i64,
-        records_address: u64,
-        count: i64,
-        now: i64,
-        stale_verified_seconds: i64,
-        output_address: u64,
-    ) -> i64;
-}
-
-fn optional_parts(value: Option<i64>) -> (i64, i64) {
-    value.map_or((0, 0), |value| (1, value))
-}
-
-/// Reduces bounded continuation lifecycle observations through the Mojo ABI.
+/// Reduce bounded continuation lifecycle observations.
 pub fn continuation_metrics(
     rows: impl IntoIterator<Item = BrokerContinuationMetricRow>,
     now: i64,
     stale_verified_seconds: i64,
 ) -> Result<BrokerContinuationMetricsPlan, MojoError> {
-    let rows = rows.into_iter().collect::<Vec<_>>();
-    if rows.len() > MAX_INPUTS {
-        return Err(MojoError::Capacity);
-    }
-    let mut records = Vec::with_capacity(
-        rows.len()
-            .checked_mul(RECORD_FIELDS)
-            .ok_or(MojoError::InvalidInput)?,
-    );
-    for row in &rows {
-        let (not_found_present, not_found_at) = optional_parts(row.last_not_found_at);
-        let (verified_present, verified_at) = optional_parts(row.last_verified_at);
-        let (touched_present, touched_at) = optional_parts(row.last_touched_at);
-        records.extend([
-            row.kind,
-            row.state,
-            i64::from(row.failure_count),
-            i64::from(row.not_found_streak),
-            not_found_present,
-            not_found_at,
-            verified_present,
-            verified_at,
-            touched_present,
-            touched_at,
-        ]);
-    }
-    let mut output = [0_i64; OUTPUT_COUNT];
-    let status = unsafe {
-        prodex_runtime_broker_continuation_metrics_v1(
-            ABI_VERSION,
-            records.as_ptr() as usize as u64,
-            i64::try_from(rows.len()).map_err(|_| MojoError::InvalidInput)?,
+    let mut states = [0; 4];
+    let mut failures = [0_u64; 3];
+    let mut not_found_streaks = [0_u64; 3];
+    let mut stale_counts = [0; 3];
+    let mut invalid_row = false;
+
+    for (position, row) in rows.into_iter().enumerate() {
+        if position == MAX_CONTINUITY_ROWS {
+            return Err(MojoError::Capacity);
+        }
+        if !(0..=2).contains(&row.kind) || !(0..=3).contains(&row.state) {
+            // Preserve the batch capacity error when an oversized input also has a bad row.
+            invalid_row = true;
+            continue;
+        }
+        let kind = row.kind as usize;
+        states[row.state as usize] += 1;
+        failures[kind] += u64::from(row.failure_count);
+        not_found_streaks[kind] += u64::from(row.not_found_streak);
+        if stale_verified(
+            row.state == 1,
+            row.last_not_found_at,
+            row.last_verified_at,
+            row.last_touched_at,
             now,
             stale_verified_seconds,
-            output.as_mut_ptr() as usize as u64,
-        )
-    };
-    if status != 0 {
+        )? {
+            stale_counts[kind] += 1;
+        }
+    }
+    if invalid_row {
         return Err(MojoError::InvalidInput);
     }
-    let mut plan = BrokerContinuationMetricsPlan {
-        states: [0; 4],
-        failures: [0; 3],
-        not_found_streaks: [0; 3],
-        stale_verified: [0; 3],
-    };
-    for (index, state) in plan.states.iter_mut().enumerate() {
-        *state = usize::try_from(output[index]).map_err(|_| MojoError::InvalidOutput)?;
-    }
-    for (index, failure) in plan.failures.iter_mut().enumerate() {
-        *failure = usize::try_from(output[4 + index]).map_err(|_| MojoError::InvalidOutput)?;
-    }
-    for (index, streak) in plan.not_found_streaks.iter_mut().enumerate() {
-        *streak = usize::try_from(output[7 + index]).map_err(|_| MojoError::InvalidOutput)?;
-    }
-    for (index, stale) in plan.stale_verified.iter_mut().enumerate() {
-        *stale = usize::try_from(output[10 + index]).map_err(|_| MojoError::InvalidOutput)?;
-    }
-    Ok(plan)
+    Ok(BrokerContinuationMetricsPlan {
+        states,
+        failures: checked_metric_counts(failures)?,
+        not_found_streaks: checked_metric_counts(not_found_streaks)?,
+        stale_verified: stale_counts,
+    })
 }
 
 #[cfg(test)]
@@ -117,38 +78,28 @@ mod tests {
 
     #[test]
     fn continuation_metrics_rejects_unknown_rows_and_preserves_capacity_bound() {
-        const { assert!(crate::MOJO_REQUIRED) };
+        let row = BrokerContinuationMetricRow {
+            kind: 0,
+            state: 0,
+            failure_count: 0,
+            not_found_streak: 0,
+            last_not_found_at: None,
+            last_verified_at: None,
+            last_touched_at: None,
+        };
+        let invalid_kind = BrokerContinuationMetricRow { kind: 3, ..row };
+        let invalid_state = BrokerContinuationMetricRow { state: 9, ..row };
+        for invalid in [invalid_kind, invalid_state] {
+            assert_eq!(
+                continuation_metrics([row, invalid], 100, 10),
+                Err(MojoError::InvalidInput),
+            );
+        }
+        let oversized =
+            std::iter::once(invalid_kind).chain(std::iter::repeat_n(row, MAX_CONTINUITY_ROWS));
         assert_eq!(
-            continuation_metrics(
-                [BrokerContinuationMetricRow {
-                    kind: 3,
-                    state: 0,
-                    failure_count: 0,
-                    not_found_streak: 0,
-                    last_not_found_at: None,
-                    last_verified_at: None,
-                    last_touched_at: None,
-                }],
-                100,
-                10,
-            ),
-            Err(MojoError::InvalidInput)
-        );
-        let rows = vec![
-            BrokerContinuationMetricRow {
-                kind: 0,
-                state: 0,
-                failure_count: 0,
-                not_found_streak: 0,
-                last_not_found_at: None,
-                last_verified_at: None,
-                last_touched_at: None,
-            };
-            MAX_INPUTS + 1
-        ];
-        assert_eq!(
-            continuation_metrics(rows, 100, 10),
-            Err(MojoError::Capacity)
+            continuation_metrics(oversized, 100, 10),
+            Err(MojoError::Capacity),
         );
     }
 }

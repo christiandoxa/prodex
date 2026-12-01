@@ -85,7 +85,6 @@ fn broker_continuity_kernel_smoke() {
 
 #[test]
 fn broker_previous_response_continuity_reducer_preserves_decay_and_route_filtering() {
-    const { assert!(crate::MOJO_REQUIRED) };
     let plan = previous_response_continuity_metrics(
         [
             ("__previous_response_not_found__:responses:resp-1", 4, 90),
