@@ -1,6 +1,21 @@
 use super::*;
 
 #[test]
+fn profile_export_rejects_an_empty_active_name_before_reading_profiles() {
+    let state = AppState {
+        active_profile: Some(String::new()),
+        ..AppState::default()
+    };
+
+    let error = build_profile_export_payload(&state, &["missing".to_string()]).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "current active profile name must not be empty"
+    );
+}
+
+#[test]
 fn profile_export_round_trip_plain_imports_profiles_and_sets_active() {
     let sandbox_dir = ProfileCommandsTestDir::new("profile-commands-env");
     let _env = ProfileCommandsTestEnv::new(&sandbox_dir.path);

@@ -1,8 +1,42 @@
 use super::*;
-#[path = "import/lifecycle.rs"]
-mod lifecycle;
 #[path = "import/claude.rs"]
 mod claude;
+#[path = "import/lifecycle.rs"]
+mod lifecycle;
+
+#[test]
+fn profile_import_rejects_an_empty_active_name_before_staging() {
+    let target_dir = ProfileCommandsTestDir::new("import-invalid-active-name");
+    let paths = profile_commands_test_paths(&target_dir.path);
+    let mut state = AppState::default();
+    let payload = ProfileExportPayload {
+        exported_at: "2026-01-01T00:00:00Z".into(),
+        source_prodex_version: env!("CARGO_PKG_VERSION").into(),
+        active_profile: Some(String::new()),
+        profiles: vec![ExportedProfile {
+            name: "test-profile".into(),
+            email: None,
+            source_managed: true,
+            provider: ProfileProvider::Agy { account: None },
+            auth_json: String::new(),
+            secret_files: Vec::new(),
+        }],
+    };
+
+    let error = import_profile_export_payload(&paths, &mut state, &payload).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "profile export bundle has an empty active profile name"
+    );
+    assert!(state.profiles.is_empty());
+    assert!(!paths.managed_profiles_root.join("test-profile").exists());
+    assert!(
+        prodex_profile_export::profile_lifecycle_journal_paths(&paths.root)
+            .unwrap()
+            .is_empty()
+    );
+}
+
 #[test]
 fn profile_import_updates_existing_profile_when_name_matches() {
     let sandbox_dir = ProfileCommandsTestDir::new("profile-commands-env");

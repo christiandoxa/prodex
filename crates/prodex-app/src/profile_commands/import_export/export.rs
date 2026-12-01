@@ -62,6 +62,9 @@ pub(in crate::profile_commands) fn build_profile_export_payload(
     state: &AppState,
     profile_names: &[String],
 ) -> Result<ProfileExportPayload> {
+    if state.active_profile.as_deref() == Some("") {
+        bail!("current active profile name must not be empty");
+    }
     let mut profiles = Vec::with_capacity(profile_names.len());
     for name in profile_names {
         let profile = state

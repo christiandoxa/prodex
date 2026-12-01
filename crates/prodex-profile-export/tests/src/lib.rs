@@ -57,6 +57,21 @@ fn requested_profile_names_reject_missing_profiles() {
 }
 
 #[test]
+fn requested_profile_names_reject_empty_input_before_selection() {
+    for (available, requested) in [
+        (available(&[]), vec![String::new()]),
+        (available(&[""]), Vec::new()),
+        (available(&["main"]), vec!["missing".into(), String::new()]),
+    ] {
+        let err = resolve_requested_profile_names(&available, &requested).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "profile export selection requires nonempty profile names"
+        );
+    }
+}
+
+#[test]
 fn export_summary_fields_match_cli_panel_fields() {
     let fields = profile_export_summary_fields(ProfileExportSummary {
         profile_count: 2,
@@ -134,6 +149,32 @@ fn export_active_profile_only_survives_when_selected() {
     );
     assert_eq!(
         resolve_profile_export_active_profile(None, ["main", "second"]),
+        None
+    );
+}
+
+#[test]
+fn active_profile_selection_rejects_malformed_names() {
+    let valid_map = BTreeMap::from([("source".into(), "target".into())]);
+    let malformed_map = BTreeMap::from([("source".into(), String::new())]);
+    assert_eq!(
+        resolve_profile_export_active_profile(Some("main"), ["main", ""]),
+        None
+    );
+    assert_eq!(
+        resolve_profile_export_active_profile(Some(""), ["main"]),
+        None
+    );
+    assert_eq!(
+        resolve_imported_active_profile(Some(""), Some("source"), &valid_map),
+        None
+    );
+    assert_eq!(
+        resolve_imported_active_profile(Some("current"), Some(""), &valid_map),
+        None
+    );
+    assert_eq!(
+        resolve_imported_active_profile(None, Some("source"), &malformed_map),
         None
     );
 }

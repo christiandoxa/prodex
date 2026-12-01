@@ -6,55 +6,46 @@ pub fn resolve_requested_profile_names(
     available_names: &BTreeSet<String>,
     requested_names: &[String],
 ) -> Result<Vec<String>> {
-    let available = available_names
+    if available_names
         .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>();
-    let requested = requested_names
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>();
-    match prodex_mojo_core::profile_export::profile_export_selection_plan(&available, &requested)
-        .map_err(|error| anyhow::anyhow!("Mojo profile-export selection failed: {error:?}"))?
+        .chain(requested_names)
+        .any(String::is_empty)
     {
-        prodex_mojo_core::profile_export::ProfileExportSelectionPlan::Selected(indices) => {
-            Ok(indices
-                .into_iter()
-                .map(|index| {
-                    available
-                        .get(index)
-                        .expect("validated Mojo profile-selection index")
-                        .to_string()
-                })
-                .collect())
+        bail!("profile export selection requires nonempty profile names");
+    }
+    if available_names.is_empty() {
+        bail!("no profiles configured");
+    }
+    if requested_names.is_empty() {
+        return Ok(available_names.iter().cloned().collect());
+    }
+
+    let mut names = Vec::new();
+    let mut seen = BTreeSet::new();
+    for name in requested_names {
+        if !available_names.contains(name) {
+            bail!("profile '{name}' does not exist");
         }
-        prodex_mojo_core::profile_export::ProfileExportSelectionPlan::NoProfiles => {
-            bail!("no profiles configured")
-        }
-        prodex_mojo_core::profile_export::ProfileExportSelectionPlan::MissingRequested(index) => {
-            let name = requested_names
-                .get(index)
-                .expect("validated Mojo missing-request index");
-            bail!("profile '{}' does not exist", name)
+        if seen.insert(name.as_str()) {
+            names.push(name.clone());
         }
     }
+    Ok(names)
 }
 
 pub fn resolve_profile_export_active_profile<'a>(
     active_profile: Option<&str>,
     selected_profile_names: impl IntoIterator<Item = &'a str>,
 ) -> Option<String> {
-    let selected = selected_profile_names.into_iter().collect::<Vec<_>>();
-    prodex_mojo_core::profile_export::profile_export_active_profile_selected(
-        active_profile,
-        &selected,
-    )
-    .expect("Mojo profile-export active-profile selection returned invalid output")
-    .then(|| {
-        active_profile
-            .expect("Mojo selected a missing active profile")
-            .to_string()
-    })
+    let active = active_profile.filter(|name| !name.is_empty())?;
+    let mut selected = false;
+    for name in selected_profile_names {
+        if name.is_empty() {
+            return None;
+        }
+        selected |= name == active;
+    }
+    selected.then(|| active.to_owned())
 }
 
 pub fn resolve_imported_active_profile(
@@ -62,29 +53,15 @@ pub fn resolve_imported_active_profile(
     source_active_profile: Option<&str>,
     resolved_profile_names: &BTreeMap<String, String>,
 ) -> Option<String> {
-    let resolved = resolved_profile_names
-        .iter()
-        .map(|(source, target)| (source.as_str(), target.as_str()))
-        .collect::<Vec<_>>();
-    match prodex_mojo_core::profile_export::profile_import_active_profile_plan(
-        existing_active_profile,
-        source_active_profile,
-        &resolved,
-    )
-    .expect("Mojo profile-import active-profile plan returned invalid output")
+    if existing_active_profile == Some("")
+        || source_active_profile == Some("")
+        || resolved_profile_names
+            .iter()
+            .any(|(source, target)| source.is_empty() || target.is_empty())
     {
-        prodex_mojo_core::profile_export::ProfileImportActiveProfilePlan::None => None,
-        prodex_mojo_core::profile_export::ProfileImportActiveProfilePlan::Existing => Some(
-            existing_active_profile
-                .expect("validated Mojo existing active-profile plan")
-                .to_string(),
-        ),
-        prodex_mojo_core::profile_export::ProfileImportActiveProfilePlan::Resolved(index) => Some(
-            resolved
-                .get(index)
-                .expect("validated Mojo resolved active-profile index")
-                .1
-                .to_string(),
-        ),
+        return None;
     }
+    existing_active_profile.map(ToOwned::to_owned).or_else(|| {
+        source_active_profile.and_then(|active| resolved_profile_names.get(active).cloned())
+    })
 }

@@ -123,6 +123,12 @@ pub(in crate::profile_commands) fn import_profile_export_payload(
     state: &mut AppState,
     payload: &ProfileExportPayload,
 ) -> Result<ImportedProfilesCommit> {
+    if state.active_profile.as_deref() == Some("") {
+        bail!("current active profile name must not be empty");
+    }
+    if payload.active_profile.as_deref() == Some("") {
+        bail!("profile export bundle has an empty active profile name");
+    }
     let prepared = stage_imported_profiles(paths, state, payload)?;
     let _staging_cleanup = StagedImportCleanup {
         staged_profiles: &prepared.staged_profiles,

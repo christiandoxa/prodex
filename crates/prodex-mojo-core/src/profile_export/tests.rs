@@ -2,52 +2,6 @@ use crate as prodex_mojo_core;
 use prodex_mojo_core::profile_export::*;
 
 #[test]
-fn profile_export_selection_plan_is_mojo_owned() {
-    let available = ["main", "second"];
-    assert_eq!(
-        profile_export_selection_plan(&available, &[]).unwrap(),
-        ProfileExportSelectionPlan::Selected(vec![0, 1])
-    );
-    assert_eq!(
-        profile_export_selection_plan(&available, &["second", "main", "second"]).unwrap(),
-        ProfileExportSelectionPlan::Selected(vec![1, 0])
-    );
-    assert_eq!(
-        profile_export_selection_plan(&available, &["missing"]).unwrap(),
-        ProfileExportSelectionPlan::MissingRequested(0)
-    );
-    assert_eq!(
-        profile_export_selection_plan(&[], &["main"]).unwrap(),
-        ProfileExportSelectionPlan::NoProfiles
-    );
-}
-
-#[test]
-fn profile_active_selection_and_import_plan_are_mojo_owned() {
-    assert!(profile_export_active_profile_selected(Some("main"), &["second", "main"]).unwrap());
-    assert!(!profile_export_active_profile_selected(Some("other"), &["second", "main"]).unwrap());
-    assert!(!profile_export_active_profile_selected(None, &["main"]).unwrap());
-
-    let resolved = [("source", "target"), ("other", "other-target")];
-    assert_eq!(
-        profile_import_active_profile_plan(Some("current"), Some("source"), &resolved).unwrap(),
-        ProfileImportActiveProfilePlan::Existing,
-    );
-    assert_eq!(
-        profile_import_active_profile_plan(None, Some("source"), &resolved).unwrap(),
-        ProfileImportActiveProfilePlan::Resolved(0),
-    );
-    assert_eq!(
-        profile_import_active_profile_plan(None, Some("missing"), &resolved).unwrap(),
-        ProfileImportActiveProfilePlan::None,
-    );
-    assert_eq!(
-        profile_import_active_profile_plan(None, None, &resolved).unwrap(),
-        ProfileImportActiveProfilePlan::None,
-    );
-}
-
-#[test]
 fn profile_export_envelope_schema_is_owned_by_mojo_and_rejects_invalid_metadata() {
     let v2 = |kdf: &'static str,
               salt_base64: &'static str,

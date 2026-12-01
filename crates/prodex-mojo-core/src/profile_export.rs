@@ -13,13 +13,6 @@ const PROFILE_IMPORT_AUTH_UPDATE_ABI_VERSION: i64 = 1;
 const PROFILE_IMPORT_PLAN_OUTPUT_STRIDE: usize = 5;
 const PROFILE_IMPORT_PLAN_SCRATCH_STRIDE: usize = 3;
 
-#[path = "profile_export/active_profile.rs"]
-mod active_profile;
-pub use active_profile::{
-    ProfileImportActiveProfilePlan, profile_export_active_profile_selected,
-    profile_import_active_profile_plan,
-};
-
 #[path = "profile_export/copilot.rs"]
 mod copilot;
 pub use copilot::{
@@ -97,16 +90,6 @@ unsafe extern "C" {
         flags_address: u64,
         scratch_address: u64,
         scratch_capacity: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_profile_export_selection_v1(
-        abi_version: i64,
-        available_address: u64,
-        available_count: i64,
-        requested_address: u64,
-        requested_count: i64,
         output_address: u64,
         output_capacity: i64,
         written_address: u64,
@@ -399,73 +382,6 @@ fn profile_import_status_index(
     (index < input_count)
         .then_some(index)
         .ok_or(MojoError::InvalidOutput)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ProfileExportSelectionPlan {
-    Selected(Vec<usize>),
-    NoProfiles,
-    MissingRequested(usize),
-}
-
-/// Select available profile indices in request order through the Mojo authority.
-pub fn profile_export_selection_plan(
-    available_names: &[&str],
-    requested_names: &[&str],
-) -> Result<ProfileExportSelectionPlan, MojoError> {
-    ensure_rich_abi()?;
-    let available = available_names
-        .iter()
-        .map(|name| ProfileImportStringView::from(Some(name)))
-        .collect::<Result<Vec<_>, _>>()?;
-    let requested = requested_names
-        .iter()
-        .map(|name| ProfileImportStringView::from(Some(name)))
-        .collect::<Result<Vec<_>, _>>()?;
-    let output_capacity = available.len().max(requested.len()).max(1);
-    let mut output = vec![0_i64; output_capacity];
-    let mut written = 0_i64;
-    let status = unsafe {
-        prodex_profile_export_selection_v1(
-            ABI_VERSION,
-            available.as_ptr() as usize as u64,
-            i64::try_from(available.len()).map_err(|_| MojoError::InvalidInput)?,
-            requested.as_ptr() as usize as u64,
-            i64::try_from(requested.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {
-            let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-            if written > output.len() {
-                return Err(MojoError::InvalidOutput);
-            }
-            let mut seen = std::collections::BTreeSet::new();
-            let mut selected = Vec::with_capacity(written);
-            for value in &output[..written] {
-                let index = usize::try_from(*value).map_err(|_| MojoError::InvalidOutput)?;
-                if index >= available_names.len() || !seen.insert(index) {
-                    return Err(MojoError::InvalidOutput);
-                }
-                selected.push(index);
-            }
-            Ok(ProfileExportSelectionPlan::Selected(selected))
-        }
-        1 if written == 0 => Ok(ProfileExportSelectionPlan::NoProfiles),
-        2 if written == 1 => {
-            let index = usize::try_from(output[0]).map_err(|_| MojoError::InvalidOutput)?;
-            if index >= requested_names.len() {
-                return Err(MojoError::InvalidOutput);
-            }
-            Ok(ProfileExportSelectionPlan::MissingRequested(index))
-        }
-        99 => Err(MojoError::InvalidInput),
-        100 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 /// Return the first duplicate profile-name index, if one exists.
