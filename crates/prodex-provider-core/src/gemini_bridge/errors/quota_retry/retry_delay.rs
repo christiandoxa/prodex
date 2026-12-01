@@ -25,7 +25,7 @@ pub fn gemini_provider_core_retry_delay_ms_from_body(body: &[u8]) -> Option<u64>
         let raw =
             std::str::from_utf8(&document.raw).expect("Serde Gemini retry body must remain UTF-8");
         let plan = gemini_retry_candidates(&document.nodes, raw)
-            .expect("compiled Mojo Gemini nested retry candidate scan failed");
+            .expect("Gemini nested retry candidate scan failed");
         if plan.floor_ms > 0 {
             delays_ms.push(plan.floor_ms);
         }
@@ -43,8 +43,7 @@ pub fn gemini_provider_core_retry_delay_ms_from_body(body: &[u8]) -> Option<u64>
             }
         }
     }
-    gemini_retry_delay_max(&delays_ms)
-        .expect("compiled Mojo Gemini retry-delay maximum policy returned invalid output")
+    gemini_retry_delay_max(&delays_ms).expect("Gemini retry-delay maximum check failed")
 }
 
 pub fn gemini_provider_core_retry_delay_ms(

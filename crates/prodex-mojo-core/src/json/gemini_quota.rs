@@ -1,39 +1,11 @@
 //! Gemini quota, rate-limit, and retry semantics.
-use super::{JsonKind, JsonNode, signed, status, tree::JsonTree};
+use super::{JsonKind, JsonNode, tree::JsonTree};
 use crate::MojoError;
 
 mod retry_duration;
 pub use retry_duration::{GeminiRetryTextKind, gemini_retry_text_delay_ms};
 mod normalized_error;
 pub use normalized_error::{gemini_error_normalization_needs_body, gemini_normalized_error_json};
-
-unsafe extern "C" {
-    fn prodex_gemini_quota_error_kind_v1(
-        abi_version: i64,
-        http_status: i64,
-        body_terminal: i64,
-        value_terminal: i64,
-        value_rate: i64,
-        output_address: u64,
-        output_capacity: i64,
-        metadata_address: u64,
-        metadata_capacity: i64,
-    ) -> i64;
-    fn prodex_gemini_quota_retryable_http_v1(
-        abi_version: i64,
-        http_status: i64,
-        result_address: u64,
-    ) -> i64;
-    fn prodex_gemini_quota_rotate_v1(
-        abi_version: i64,
-        http_status: i64,
-        quota_blocked: i64,
-        hard_affinity: i64,
-        attempt_index: u64,
-        attempt_count: u64,
-        result_address: u64,
-    ) -> i64;
-}
 
 enum QuotaCode {
     TerminalWithMessage,
@@ -195,74 +167,61 @@ pub struct GeminiQuotaHttpErrorKind {
     pub error_code: String,
 }
 
-fn quota_http_boolean(value: i64) -> Result<bool, MojoError> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
+fn error_status_needs_body(status_code: u16) -> bool {
+    status_code >= 400
+}
+
+fn quota_http_admissible(status_code: u16, terminal: bool, rate: bool) -> bool {
+    error_status_needs_body(status_code) && (status_code != 429 || terminal || rate)
+}
+
+fn quota_error_labels(
+    status_code: u16,
+    terminal: bool,
+    rate: bool,
+) -> (&'static str, &'static str) {
+    if terminal {
+        ("insufficient_quota", "insufficient_quota")
+    } else if rate {
+        ("rate_limit_error", "rate_limit_exceeded")
+    } else {
+        match status_code {
+            400 => ("invalid_request_error", "bad_request"),
+            401 => ("authentication_error", "invalid_authentication"),
+            403 => ("permission_error", "permission_denied"),
+            404 => ("invalid_request_error", "not_found"),
+            500..=599 => ("server_error", "provider_error"),
+            _ => ("api_error", "provider_error"),
+        }
     }
 }
 
-/// HTTP error-kind and unknown-429 admission are exclusively Mojo policies.
-/// Rust handles only HTTP response transport and JSON representation.
+/// Classify an upstream HTTP error and determine whether its body can be normalized.
 pub fn gemini_quota_http_error_kind(
     status_code: u16,
     body_terminal: bool,
     value_terminal: bool,
     value_rate: bool,
 ) -> Result<GeminiQuotaHttpErrorKind, MojoError> {
-    let mut body = [0_u8; 128];
-    let mut metadata = [-1_i64; 3];
-    status(unsafe {
-        prodex_gemini_quota_error_kind_v1(
-            1,
-            i64::from(status_code),
-            i64::from(body_terminal),
-            i64::from(value_terminal),
-            i64::from(value_rate),
-            body.as_mut_ptr() as usize as u64,
-            signed(body.len())?,
-            metadata.as_mut_ptr() as usize as u64,
-            signed(metadata.len())?,
-        )
-    })?;
-    let allowed = quota_http_boolean(metadata[0])?;
-    let type_len = usize::try_from(metadata[1]).map_err(|_| MojoError::InvalidOutput)?;
-    let code_len = usize::try_from(metadata[2]).map_err(|_| MojoError::InvalidOutput)?;
-    let total = type_len
-        .checked_add(code_len)
-        .ok_or(MojoError::InvalidOutput)?;
-    if type_len == 0 || code_len == 0 || total > body.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    let error_type = std::str::from_utf8(&body[..type_len])
-        .map_err(|_| MojoError::InvalidOutput)?
-        .to_owned();
-    let error_code = std::str::from_utf8(&body[type_len..total])
-        .map_err(|_| MojoError::InvalidOutput)?
-        .to_owned();
+    let terminal = body_terminal || value_terminal;
+    let (error_type, error_code) = quota_error_labels(status_code, terminal, value_rate);
     Ok(GeminiQuotaHttpErrorKind {
-        admissible: allowed,
-        error_type,
-        error_code,
+        admissible: quota_http_admissible(status_code, terminal, value_rate),
+        error_type: error_type.to_owned(),
+        error_code: error_code.to_owned(),
     })
 }
 
-/// HTTP 403/429 quota-retry status ownership belongs to compiled Mojo.
-pub fn gemini_quota_retryable_http_status(status_code: u16) -> Result<bool, MojoError> {
-    let mut allowed = -1_i64;
-    status(unsafe {
-        prodex_gemini_quota_retryable_http_v1(
-            1,
-            i64::from(status_code),
-            (&mut allowed as *mut i64) as usize as u64,
-        )
-    })?;
-    quota_http_boolean(allowed)
+fn retryable_quota_status(status_code: u16) -> bool {
+    matches!(status_code, 403 | 429)
 }
 
-/// The compiled owner decides precommit quota-response profile rotation.
-/// A final attempt and hard-affinity owner never rotate, including at u64 max.
+/// HTTP statuses eligible for a quota retry.
+pub fn gemini_quota_retryable_http_status(status_code: u16) -> Result<bool, MojoError> {
+    Ok(retryable_quota_status(status_code))
+}
+
+/// Allow precommit rotation only for blocked, eligible responses with an attempt remaining.
 pub fn gemini_quota_should_rotate(
     status_code: u16,
     blocked: bool,
@@ -270,19 +229,10 @@ pub fn gemini_quota_should_rotate(
     attempt_index: usize,
     attempt_count: usize,
 ) -> Result<bool, MojoError> {
-    let mut rotate = -1_i64;
-    status(unsafe {
-        prodex_gemini_quota_rotate_v1(
-            1,
-            i64::from(status_code),
-            i64::from(blocked),
-            i64::from(hard_affinity),
-            u64::try_from(attempt_index).map_err(|_| MojoError::InvalidInput)?,
-            u64::try_from(attempt_count).map_err(|_| MojoError::InvalidInput)?,
-            (&mut rotate as *mut i64) as usize as u64,
-        )
-    })?;
-    quota_http_boolean(rotate)
+    Ok(blocked
+        && retryable_quota_status(status_code)
+        && !hard_affinity
+        && attempt_index < attempt_count.saturating_sub(1))
 }
 
 #[cfg(test)]
@@ -464,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_quota_http_error_kind_preserves_error_priority_and_unqualified_429_rejection() {
+    fn quota_http_error_kind_preserves_error_priority_and_unqualified_429_rejection() {
         for (status_code, terminal, rate, admitted, error_type, code) in [
             (200, false, false, false, "api_error", "provider_error"),
             (
@@ -550,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_quota_http_retry_rotate_never_breaks_hard_affinity_or_last_attempt() {
+    fn quota_http_retry_rotate_never_breaks_hard_affinity_or_last_attempt() {
         for (status_code, retryable) in [
             (200, false),
             (400, false),
@@ -594,47 +544,5 @@ mod tests {
             gemini_quota_should_rotate(429, true, false, 0, 1),
             Ok(false)
         );
-    }
-
-    #[test]
-    fn mojo_quota_http_abis_reject_bad_flags_and_short_buffer_without_mutation() {
-        let mut output = [61_u8; 128];
-        let mut meta = [71_i64; 3];
-        let buf = output.as_mut_ptr() as usize as u64;
-        let metadata = meta.as_mut_ptr() as usize as u64;
-        let call = |version, http, terminal, rate, out, cap, meta, meta_cap| unsafe {
-            prodex_gemini_quota_error_kind_v1(
-                version, http, terminal, 0, rate, out, cap, meta, meta_cap,
-            )
-        };
-        assert_eq!(call(2, 429, 1, 0, buf, 128, metadata, 3), 4);
-        assert_eq!(call(1, -1, 1, 0, buf, 128, metadata, 3), 1);
-        assert_eq!(call(1, 65536, 1, 0, buf, 128, metadata, 3), 1);
-        assert_eq!(call(1, 429, 2, 0, buf, 128, metadata, 3), 1);
-        assert_eq!(call(1, 429, 1, -1, buf, 128, metadata, 3), 1);
-        assert_eq!(call(1, 429, 1, 0, 0, 128, metadata, 3), 1);
-        assert_eq!(call(1, 429, 1, 0, buf, 128, 0, 3), 1);
-        assert_eq!(call(1, 429, 1, 0, buf, 128, metadata, 2), 1);
-        assert_eq!(call(1, 429, 1, 0, buf, 1, metadata, 3), 3);
-        assert_eq!(output, [61; 128]);
-        assert_eq!(meta, [71; 3]);
-
-        let mut result = 83_i64;
-        let dest = (&mut result as *mut i64) as usize as u64;
-        let retry = |version, code, out| unsafe {
-            prodex_gemini_quota_retryable_http_v1(version, code, out)
-        };
-        assert_eq!(retry(2, 429, dest), 4);
-        assert_eq!(retry(1, -1, dest), 1);
-        assert_eq!(retry(1, 429, 0), 1);
-        let rotate = |version, status, blocked, hard, out| unsafe {
-            prodex_gemini_quota_rotate_v1(version, status, blocked, hard, 0, 2, out)
-        };
-        assert_eq!(rotate(2, 429, 1, 0, dest), 4);
-        assert_eq!(rotate(1, -1, 1, 0, dest), 1);
-        assert_eq!(rotate(1, 429, 2, 0, dest), 1);
-        assert_eq!(rotate(1, 429, 1, 2, dest), 1);
-        assert_eq!(rotate(1, 429, 1, 0, 0), 1);
-        assert_eq!(result, 83);
     }
 }

@@ -17,7 +17,7 @@ use crate::mojo_json::Document;
 
 pub fn gemini_provider_core_normalized_error_body(status: u16, body: &[u8]) -> Option<Vec<u8>> {
     if !prodex_mojo_core::json::gemini_error_normalization_needs_body(status)
-        .expect("Mojo Gemini normalization eligibility returned invalid output")
+        .expect("Gemini normalization eligibility failed")
     {
         return None;
     }
@@ -43,7 +43,7 @@ pub fn gemini_provider_core_normalized_error_body(status: u16, body: &[u8]) -> O
         &document.nodes,
         raw,
     )
-    .expect("Mojo Gemini normalized error returned invalid output")
+    .expect("Gemini error normalization failed")
 }
 
 #[cfg(test)]
@@ -51,7 +51,7 @@ mod tests {
     use super::gemini_provider_core_normalized_error_body;
 
     #[test]
-    fn compiled_normalization_preserves_complete_wire_bytes_and_error_subtree_boundaries() {
+    fn normalization_preserves_complete_wire_bytes_and_error_subtree_boundaries() {
         use serde_json::json;
         for (status, body, message, original, code, kind) in [
             (
@@ -119,7 +119,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_normalization_preserves_large_unicode_messages_without_a_new_body_cap() {
+    fn normalization_preserves_large_unicode_messages_without_a_new_body_cap() {
         let message = "x".repeat(65_537) + "🧭\0";
         let original = serde_json::json!({"message":format!(" \u{2003}{message}\u{3000}")});
         let body = serde_json::to_vec(&serde_json::json!({"error":original})).unwrap();
@@ -131,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn normalized_error_body_uses_mojo_message_precedence_for_nested_errors() {
+    fn normalized_error_body_uses_message_precedence_for_nested_errors() {
         let body = br#"{"error":{"detail":"nested detail","message":"inner message"},"message":"top message"}"#;
         let normalized = gemini_provider_core_normalized_error_body(400, body)
             .expect("structured Gemini errors should normalize");
@@ -153,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_gemini_http_error_mapping_preserves_quota_priority_and_generic_passthrough() {
+    fn gemini_http_error_mapping_preserves_quota_priority_and_generic_passthrough() {
         for (status, body, error_type, code) in [
             (
                 400,

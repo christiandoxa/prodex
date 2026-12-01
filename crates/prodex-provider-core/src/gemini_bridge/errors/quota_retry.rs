@@ -15,7 +15,7 @@ use crate::mojo_json::Document;
 
 pub fn gemini_provider_core_response_retryable_quota(status: u16) -> bool {
     prodex_mojo_core::json::gemini_quota_retryable_http_status(status)
-        .expect("compiled Mojo Gemini quota retryable status returned invalid output")
+        .expect("Gemini quota retry status check failed")
 }
 
 pub fn gemini_provider_core_body_has_terminal_quota(body: &[u8]) -> bool {
@@ -45,7 +45,7 @@ pub fn gemini_provider_core_should_rotate_after_quota_response(
         attempt_index,
         attempt_count,
     )
-    .expect("compiled Mojo Gemini quota rotation decision returned invalid output")
+    .expect("Gemini quota rotation decision failed")
 }
 
 pub(super) fn gemini_provider_core_quota_body_plan(
@@ -56,7 +56,7 @@ pub(super) fn gemini_provider_core_quota_body_plan(
     let raw =
         std::str::from_utf8(&document.raw).expect("Serde Gemini error body must remain UTF-8");
     prodex_mojo_core::json::gemini_quota_body_plan(&document.nodes, raw)
-        .expect("compiled Mojo Gemini quota classifier returned invalid output")
+        .expect("Gemini quota classifier rejected a parsed tree")
 }
 
 #[cfg(test)]
@@ -85,7 +85,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_quota_rotation_preserves_affinity_status_and_attempt_budget() {
+    fn quota_rotation_preserves_affinity_status_and_attempt_budget() {
         for status in [200, 400, 401, 403, 404, 429, 500] {
             let eligible = matches!(status, 403 | 429);
             assert_eq!(
@@ -115,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_gemini_quota_tree_preserves_nested_precedence_daily_limits_and_sse_frames() {
+    fn gemini_quota_tree_preserves_nested_precedence_daily_limits_and_sse_frames() {
         for (value, terminal, rate, message) in [
             (
                 serde_json::json!({"error":{"code":429,"message":"Quota exhausted.",
