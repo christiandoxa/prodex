@@ -363,29 +363,21 @@ fn quota_watch_without_interactive_scroll_notice(output: &str) -> String {
 }
 
 fn quota_watch_scroll_range(window: &RenderedQuotaReportWindow) -> Option<String> {
-    match prodex_mojo_core::quota_watch_policy::scroll_kind(
-        window.total_profiles,
-        window.shown_profiles,
-        window.hidden_before,
-        window.hidden_after,
-    )
-    .expect("Mojo quota-watch scroll visibility policy failed")
-    {
-        0 => None,
-        1 => Some(format!(
+    if window.total_profiles == 0 || (window.hidden_before == 0 && window.hidden_after == 0) {
+        return None;
+    }
+    if window.shown_profiles == 0 {
+        return Some(format!(
             "0/{} visible; {} above, {} below",
             window.total_profiles, window.hidden_before, window.hidden_after
-        )),
-        2 => {
-            let first_visible = window.start_profile.saturating_add(1);
-            let last_visible = window.start_profile.saturating_add(window.shown_profiles);
-            Some(format!(
-                "{first_visible}-{last_visible}/{}; {} above, {} below",
-                window.total_profiles, window.hidden_before, window.hidden_after
-            ))
-        }
-        _ => unreachable!("validated Mojo quota-watch scroll kind"),
+        ));
     }
+    let first_visible = window.start_profile.saturating_add(1);
+    let last_visible = window.start_profile.saturating_add(window.shown_profiles);
+    Some(format!(
+        "{first_visible}-{last_visible}/{}; {} above, {} below",
+        window.total_profiles, window.hidden_before, window.hidden_after
+    ))
 }
 
 fn filter_quota_reports_by_provider(
@@ -411,10 +403,7 @@ fn filter_quota_reports_by_provider(
 fn quota_watch_available_report_lines(header: &str) -> Option<usize> {
     let terminal_height = terminal_height_lines()?;
     let reserved = header.lines().count().saturating_add(2);
-    Some(
-        prodex_mojo_core::quota_watch_policy::available_lines(terminal_height, reserved)
-            .expect("Mojo quota-watch report viewport policy failed"),
-    )
+    Some(terminal_height.saturating_sub(reserved))
 }
 
 fn quota_watch_tui_fallback_message(err: &anyhow::Error) -> String {

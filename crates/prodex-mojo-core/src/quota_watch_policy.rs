@@ -38,34 +38,6 @@ pub const SNAPSHOT_KEEP_PREVIOUS: i64 = 1;
 pub const SNAPSHOT_MERGE_REPORTS: i64 = 2;
 
 unsafe extern "C" {
-    fn prodex_quota_watch_window_v1(
-        abi_version: i64,
-        rows_address: u64,
-        rows_count: i64,
-        max_lines: i64,
-        requested_start: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_quota_watch_viewport_v1(
-        abi_version: i64,
-        terminal_height: i64,
-        overview_fields: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_quota_watch_available_lines_v1(
-        abi_version: i64,
-        terminal_height: i64,
-        reserved_lines: i64,
-        result_address: u64,
-    ) -> i64;
-    fn prodex_quota_watch_scroll_kind_v1(
-        abi_version: i64,
-        total_profiles: i64,
-        shown_profiles: i64,
-        hidden_before: i64,
-        hidden_after: i64,
-        result_address: u64,
-    ) -> i64;
     fn prodex_quota_watch_filter_matches_v1(
         abi_version: i64,
         filter_kind: i64,
@@ -105,11 +77,6 @@ unsafe extern "C" {
         same_auth: i64,
         result_address: u64,
     ) -> i64;
-    fn prodex_quota_watch_table_columns_v1(
-        abi_version: i64,
-        total_width: u64,
-        output_address: u64,
-    ) -> i64;
 }
 
 fn check(status: i64) -> Result<(), MojoError> {
@@ -119,15 +86,6 @@ fn check(status: i64) -> Result<(), MojoError> {
         4 => Err(MojoError::AbiMismatch),
         _ => Err(MojoError::InvalidOutput),
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WindowPlan {
-    pub start: usize,
-    pub shown: usize,
-    pub hidden_before: usize,
-    pub hidden_after: usize,
-    pub max_scroll: usize,
 }
 
 fn text_address(value: Option<&str>) -> Result<(u64, i64), MojoError> {
@@ -143,146 +101,6 @@ fn output_bool(value: i64) -> Result<bool, MojoError> {
         0 => Ok(false),
         1 => Ok(true),
         _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn window_plan(
-    row_line_counts: &[usize],
-    max_lines: Option<usize>,
-    requested_start: usize,
-) -> Result<WindowPlan, MojoError> {
-    let rows = row_line_counts
-        .iter()
-        .map(|value| i64::try_from(*value).map_err(|_| MojoError::InvalidInput))
-        .collect::<Result<Vec<_>, _>>()?;
-    let rows_count = i64::try_from(rows.len()).map_err(|_| MojoError::InvalidInput)?;
-    let max_lines = max_lines
-        .map(|value| i64::try_from(value).map_err(|_| MojoError::InvalidInput))
-        .transpose()?
-        .unwrap_or(-1);
-    let requested_start = i64::try_from(requested_start).map_err(|_| MojoError::InvalidInput)?;
-    let mut output = [0_i64; 5];
-    check(unsafe {
-        prodex_quota_watch_window_v1(
-            ABI_VERSION,
-            rows.as_ptr() as usize as u64,
-            rows_count,
-            max_lines,
-            requested_start,
-            output.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    if output.iter().any(|value| *value < 0) {
-        return Err(MojoError::InvalidOutput);
-    }
-    let count = row_line_counts.len();
-    let start = usize::try_from(output[0]).map_err(|_| MojoError::InvalidOutput)?;
-    let shown = usize::try_from(output[1]).map_err(|_| MojoError::InvalidOutput)?;
-    let hidden_before = usize::try_from(output[2]).map_err(|_| MojoError::InvalidOutput)?;
-    let hidden_after = usize::try_from(output[3]).map_err(|_| MojoError::InvalidOutput)?;
-    let max_scroll = usize::try_from(output[4]).map_err(|_| MojoError::InvalidOutput)?;
-    if start > count
-        || shown > count.saturating_sub(start)
-        || hidden_before != start
-        || hidden_after != count.saturating_sub(start.saturating_add(shown))
-        || max_scroll > count.saturating_sub(1)
-    {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(WindowPlan {
-        start,
-        shown,
-        hidden_before,
-        hidden_after,
-        max_scroll,
-    })
-}
-
-pub fn viewport_lines(
-    terminal_height: usize,
-    overview_fields: usize,
-) -> Result<(usize, usize), MojoError> {
-    let terminal_height = i64::try_from(terminal_height).map_err(|_| MojoError::InvalidInput)?;
-    let overview_fields = i64::try_from(overview_fields).map_err(|_| MojoError::InvalidInput)?;
-    let mut output = [0_i64; 2];
-    check(unsafe {
-        prodex_quota_watch_viewport_v1(
-            ABI_VERSION,
-            terminal_height,
-            overview_fields,
-            output.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    if output.iter().any(|value| *value < 0) {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok((
-        usize::try_from(output[0]).map_err(|_| MojoError::InvalidOutput)?,
-        usize::try_from(output[1]).map_err(|_| MojoError::InvalidOutput)?,
-    ))
-}
-
-/// Return the seven quota-watch table widths after the Mojo-owned shrink plan.
-pub fn table_columns(total_width: usize) -> Result<[usize; 7], MojoError> {
-    let mut output = [u64::MAX; 7];
-    check(unsafe {
-        prodex_quota_watch_table_columns_v1(
-            ABI_VERSION,
-            u64::try_from(total_width).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    let output = output
-        .map(|value| usize::try_from(value).map_err(|_| MojoError::InvalidOutput))
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
-    let output: [usize; 7] = output.try_into().map_err(|_| MojoError::InvalidOutput)?;
-    if output[..6].contains(&0) || output[6] == 0 {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(output)
-}
-
-pub fn available_lines(terminal_height: usize, reserved_lines: usize) -> Result<usize, MojoError> {
-    let terminal_height = i64::try_from(terminal_height).map_err(|_| MojoError::InvalidInput)?;
-    let reserved_lines = i64::try_from(reserved_lines).map_err(|_| MojoError::InvalidInput)?;
-    let mut result = -1_i64;
-    check(unsafe {
-        prodex_quota_watch_available_lines_v1(
-            ABI_VERSION,
-            terminal_height,
-            reserved_lines,
-            (&mut result as *mut i64) as usize as u64,
-        )
-    })?;
-    usize::try_from(result).map_err(|_| MojoError::InvalidOutput)
-}
-
-pub fn scroll_kind(
-    total_profiles: usize,
-    shown_profiles: usize,
-    hidden_before: usize,
-    hidden_after: usize,
-) -> Result<i64, MojoError> {
-    let mut result = -1_i64;
-    let values = [total_profiles, shown_profiles, hidden_before, hidden_after]
-        .into_iter()
-        .map(|value| i64::try_from(value).map_err(|_| MojoError::InvalidInput))
-        .collect::<Result<Vec<_>, _>>()?;
-    check(unsafe {
-        prodex_quota_watch_scroll_kind_v1(
-            ABI_VERSION,
-            values[0],
-            values[1],
-            values[2],
-            values[3],
-            (&mut result as *mut i64) as usize as u64,
-        )
-    })?;
-    if (0..=2).contains(&result) {
-        Ok(result)
-    } else {
-        Err(MojoError::InvalidOutput)
     }
 }
 
@@ -400,68 +218,6 @@ pub fn preserve_report(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn quota_watch_ffi_rejects_invalid_version_and_output_pointers() {
-        let mut result = -1_i64;
-        let result_address = (&mut result as *mut i64) as usize as u64;
-        assert_eq!(
-            unsafe { prodex_quota_watch_table_columns_v1(0, 80, result_address) },
-            4,
-        );
-        assert_eq!(
-            unsafe { prodex_quota_watch_table_columns_v1(ABI_VERSION, 80, 0) },
-            1,
-        );
-    }
-
-    #[test]
-    fn quota_watch_viewport_and_window_edges_are_mojo_owned() {
-        assert_eq!(viewport_lines(0, 0).unwrap(), (0, 1));
-        assert_eq!(viewport_lines(30, 5).unwrap(), (5, 20));
-        assert_eq!(available_lines(3, 9).unwrap(), 0);
-        assert_eq!(
-            available_lines(i64::MAX as usize, 0).unwrap(),
-            i64::MAX as usize
-        );
-
-        let empty = window_plan(&[], Some(0), usize::MAX).unwrap_err();
-        assert_eq!(empty, MojoError::InvalidInput);
-        let plan = window_plan(&[1, 1, 1], Some(3), 0).unwrap();
-        assert_eq!(
-            plan,
-            WindowPlan {
-                start: 0,
-                shown: 1,
-                hidden_before: 0,
-                hidden_after: 2,
-                max_scroll: 2,
-            }
-        );
-        assert_eq!(scroll_kind(0, 0, 0, 0).unwrap(), 0);
-        assert_eq!(scroll_kind(4, 0, 0, 4).unwrap(), 1);
-        assert_eq!(scroll_kind(4, 2, 2, 0).unwrap(), 2);
-        let saturated = window_plan(&[usize::MAX], None, 0).unwrap_err();
-        assert_eq!(saturated, MojoError::InvalidInput);
-    }
-
-    #[test]
-    fn quota_watch_table_columns_preserve_threshold_and_tiny_width_policy() {
-        for (total_width, expected) in [
-            (0, [1, 1, 1, 1, 1, 1, 1]),
-            (40, [4, 3, 4, 4, 4, 3, 12]),
-            (64, [9, 3, 6, 8, 6, 8, 18]),
-            (80, [15, 3, 6, 15, 6, 11, 18]),
-            (96, [20, 3, 7, 19, 8, 15, 18]),
-            (120, [24, 3, 7, 24, 8, 15, 33]),
-        ] {
-            assert_eq!(
-                table_columns(total_width).unwrap(),
-                expected,
-                "width={total_width}"
-            );
-        }
-    }
 
     #[test]
     fn quota_watch_filter_action_and_cache_matrix_is_mojo_owned() {

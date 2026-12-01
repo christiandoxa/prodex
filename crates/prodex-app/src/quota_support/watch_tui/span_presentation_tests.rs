@@ -130,3 +130,52 @@ fn quota_tui_spans_preserve_original_complete_objects() {
         serde_json::from_str(include_str!("span_presentation_baseline.json")).unwrap();
     assert_eq!(observed, expected);
 }
+
+#[test]
+fn quota_watch_table_columns_preserve_breakpoints_and_tiny_widths() {
+    for (width, expected) in [
+        (0, [1, 1, 1, 1, 1, 1, 1]),
+        (40, [4, 3, 4, 4, 4, 3, 12]),
+        (64, [9, 3, 6, 8, 6, 8, 18]),
+        (80, [15, 3, 6, 15, 6, 11, 18]),
+        (96, [20, 3, 7, 19, 8, 15, 18]),
+        (120, [24, 3, 7, 24, 8, 15, 33]),
+    ] {
+        let columns = super::quota_watch_table_columns(width);
+        assert_eq!(
+            [
+                columns.profile,
+                columns.current,
+                columns.auth,
+                columns.account,
+                columns.plan,
+                columns.status,
+                columns.remaining,
+            ],
+            expected,
+            "width={width}"
+        );
+    }
+}
+
+#[test]
+fn quota_watch_window_keeps_order_when_detail_rows_have_different_heights() {
+    use super::{WindowPlan, window_plan};
+
+    assert_eq!(
+        window_plan(&[1, 2, 3, 1], 6, 1),
+        WindowPlan {
+            start: 1,
+            shown: 1,
+            max_scroll: 2,
+        }
+    );
+    assert_eq!(
+        window_plan(&[1, usize::MAX, 1], 10, 0),
+        WindowPlan {
+            start: 0,
+            shown: 1,
+            max_scroll: 2,
+        }
+    );
+}

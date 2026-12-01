@@ -55,8 +55,8 @@ pub(crate) fn build_all_quota_watch_tui_frame(
                 shown_profiles: window.shown,
                 total_profiles: filtered_reports.len(),
                 start_profile: window.start,
-                hidden_before: window.hidden_before,
-                hidden_after: window.hidden_after,
+                hidden_before: window.start,
+                hidden_after: filtered_reports.len() - window.start - window.shown,
             });
             (
                 String::new(),
@@ -252,15 +252,7 @@ fn render_all_quota_watch_tui_table(
 }
 
 pub(crate) fn quota_watch_overview_height(field_count: usize, max_height: u16) -> u16 {
-    u16::try_from(
-        prodex_mojo_core::quota_watch_policy::viewport_lines(
-            usize::from(max_height).saturating_add(4),
-            field_count,
-        )
-        .expect("Mojo quota-watch viewport policy failed")
-        .0,
-    )
-    .expect("Mojo quota-watch overview height exceeded terminal dimensions")
+    field_count.min(usize::from(max_height)) as u16
 }
 
 #[cfg(test)]
@@ -298,9 +290,32 @@ struct QuotaWatchColumns {
 }
 
 fn quota_watch_table_columns(total_width: usize) -> QuotaWatchColumns {
-    let [profile, current, auth, account, plan, status, remaining] =
-        prodex_mojo_core::quota_watch_policy::table_columns(total_width)
-            .expect("Mojo quota-watch table column policy failed");
+    let mut widths = if total_width >= 96 {
+        [24, 3, 7, 24, 8, 15]
+    } else {
+        [16, 3, 6, 16, 6, 11]
+    };
+    let available = total_width.saturating_sub(widths.len());
+    let remaining_floor: usize = match total_width {
+        64.. => 18,
+        40..=63 => 12,
+        _ => 8,
+    };
+    let fixed_budget = available
+        .saturating_sub(remaining_floor.min(available.saturating_sub(widths.len()).max(1)));
+    let mut fixed_width = widths.iter().sum::<usize>();
+    while fixed_width > fixed_budget {
+        let Some((index, &width)) = widths.iter().enumerate().max_by_key(|(_, width)| *width)
+        else {
+            break;
+        };
+        if width <= 1 {
+            break;
+        }
+        widths[index] -= 1;
+        fixed_width -= 1;
+    }
+    let [profile, current, auth, account, plan, status] = widths;
     QuotaWatchColumns {
         profile,
         current,
@@ -308,7 +323,7 @@ fn quota_watch_table_columns(total_width: usize) -> QuotaWatchColumns {
         account,
         plan,
         status,
-        remaining,
+        remaining: available.saturating_sub(fixed_width).max(1),
     }
 }
 
@@ -477,14 +492,9 @@ pub(crate) fn quota_watch_tui_table_lines(
     terminal_height: u16,
     overview_field_count: usize,
 ) -> Option<usize> {
-    Some(
-        prodex_mojo_core::quota_watch_policy::viewport_lines(
-            usize::from(terminal_height),
-            overview_field_count,
-        )
-        .expect("Mojo quota-watch viewport policy failed")
-        .1,
-    )
+    let body_lines = usize::from(terminal_height).saturating_sub(4);
+    let overview_lines = overview_field_count.min(body_lines);
+    Some(body_lines.saturating_sub(overview_lines + 1).max(1))
 }
 
 pub(crate) fn quota_watch_snapshot_overview_field_count(
@@ -502,6 +512,13 @@ pub(crate) fn quota_watch_snapshot_overview_field_count(
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct WindowPlan {
+    start: usize,
+    shown: usize,
+    max_scroll: usize,
+}
+
 fn quota_watch_tui_window_plan(
     reports: &[QuotaReport],
     sorted_indexes: &[usize],
@@ -509,23 +526,57 @@ fn quota_watch_tui_window_plan(
     max_lines: Option<usize>,
     start_profile: usize,
     total_width: usize,
-) -> prodex_mojo_core::quota_watch_policy::WindowPlan {
-    let row_lines = sorted_indexes
-        .iter()
-        .copied()
-        .map(|index| quota_watch_tui_row_line_count(&reports[index], detail, total_width))
-        .collect::<Vec<_>>();
-    prodex_mojo_core::quota_watch_policy::window_plan(&row_lines, max_lines, start_profile)
-        .expect("Mojo quota-watch row visibility policy failed")
+) -> WindowPlan {
+    let count = sorted_indexes.len();
+    let start = start_profile.min(count);
+    let Some(max_lines) = max_lines else {
+        return WindowPlan {
+            start,
+            shown: count - start,
+            max_scroll: 0,
+        };
+    };
+    let row_lines = if detail {
+        sorted_indexes
+            .iter()
+            .map(|&index| quota_watch_tui_row_line_count(&reports[index], total_width))
+            .collect()
+    } else {
+        vec![1; count]
+    };
+    window_plan(&row_lines, max_lines, start)
 }
 
-fn quota_watch_tui_row_line_count(report: &QuotaReport, detail: bool, total_width: usize) -> usize {
+fn window_plan(rows: &[usize], max_lines: usize, start: usize) -> WindowPlan {
+    let shown = visible_rows(rows[start..].iter().copied(), max_lines);
+    let suffix = visible_rows(rows.iter().rev().copied(), max_lines);
+    WindowPlan {
+        start,
+        shown,
+        max_scroll: (rows.len() - suffix).min(rows.len().saturating_sub(1)),
+    }
+}
+
+fn visible_rows(rows: impl Iterator<Item = usize>, max_lines: usize) -> usize {
+    let mut remaining = max_lines.saturating_sub(1);
+    let mut shown = 0;
+    for row_lines in rows {
+        let cost = row_lines.saturating_add(usize::from(shown > 0));
+        if cost > remaining {
+            break;
+        }
+        remaining -= cost;
+        shown += 1;
+    }
+    shown
+}
+
+fn quota_watch_tui_row_line_count(report: &QuotaReport, total_width: usize) -> usize {
     let width = total_width.max(1);
-    let detail_lines = build_all_quota_watch_tui_row(report, detail)
+    let detail_lines = build_all_quota_watch_tui_row(report, true)
         .detail
-        .iter()
-        .map(|line| terminal_ui::text_width(line).saturating_add(width.saturating_sub(1)) / width)
-        .sum::<usize>();
+        .as_deref()
+        .map_or(0, |line| terminal_ui::text_width(line).div_ceil(width));
     detail_lines.saturating_add(1)
 }
 
