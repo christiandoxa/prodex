@@ -180,16 +180,6 @@
     }
 
     #[test]
-    fn live_refresh_policy_drives_human_watch_cadence() {
-        let snapshot = AllQuotaWatchSnapshot::Loading {
-            updated: "now".to_string(),
-        };
-        assert_eq!(quota_watch_refresh_duration(), Duration::from_secs(5));
-        assert_eq!(all_quota_watch_refresh_interval(&snapshot, true, 0), Duration::from_secs(5));
-        assert_eq!(all_quota_watch_refresh_interval(&snapshot, false, i64::MAX), Duration::from_secs(5));
-    }
-
-    #[test]
     fn quota_watch_update_command_forces_refresh_action() {
         assert!(matches!(
             apply_quota_watch_command(QuotaWatchCommand::Update, 0, 0),

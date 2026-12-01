@@ -21,7 +21,10 @@ use chrono::Local;
 use codex_config::codex_non_openai_model_provider;
 use prodex_core::AppPaths;
 use prodex_mojo_core::rich::ascii_casefold_equal_exact;
-use prodex_quota::{AuthSummary, UsageAuth, UsageAuthSyncOutcome, UsageAuthSyncSource};
+use prodex_quota::{
+    AuthSummary, UsageAuth, UsageAuthSyncOutcome, UsageAuthSyncSource, usage_auth_changed,
+    usage_auth_sync_outcome,
+};
 use prodex_shared_types::StoredAuth;
 use reqwest::blocking::Client;
 use serde::Deserialize;
@@ -639,18 +642,6 @@ fn commit_chatgpt_refresh_if_current(
     let mut auth_json = read_auth_json_value(codex_home)?;
     apply_chatgpt_refresh(&mut auth_json, refreshed)?;
     write_auth_json_value(codex_home, &auth_json)
-}
-
-fn usage_auth_changed(expected_current: Option<&UsageAuth>, candidate: &UsageAuth) -> bool {
-    prodex_quota::usage_auth_changed(expected_current, candidate)
-}
-
-fn usage_auth_sync_outcome(
-    auth: UsageAuth,
-    source: UsageAuthSyncSource,
-    expected_current: Option<&UsageAuth>,
-) -> UsageAuthSyncOutcome {
-    prodex_quota::usage_auth_sync_outcome(auth, source, expected_current)
 }
 
 fn read_auth_json_value(codex_home: &Path) -> Result<serde_json::Value> {

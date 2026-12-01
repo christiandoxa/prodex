@@ -473,7 +473,7 @@ fn all_quota_watch_next_refresh_at(
     auth_filter: &QuotaAuthFilter,
     provider_filter: QuotaProviderFilter,
 ) -> Instant {
-    let interval = all_quota_watch_refresh_interval(snapshot, detail, Local::now().timestamp());
+    let interval = quota_watch_refresh_duration();
     maybe_save_all_quota_watch_runtime_usage_cache(
         paths,
         snapshot,
@@ -512,14 +512,6 @@ fn quota_watch_runtime_usage_cache_enabled(
         quota_watch_provider_filter_kind(provider_filter),
     )
     .expect("Mojo quota-watch cache eligibility policy failed")
-}
-
-fn all_quota_watch_refresh_interval(
-    _snapshot: &AllQuotaWatchSnapshot,
-    _detail: bool,
-    _now: i64,
-) -> Duration {
-    quota_watch_refresh_duration()
 }
 
 fn quota_watch_refresh_duration() -> Duration {
