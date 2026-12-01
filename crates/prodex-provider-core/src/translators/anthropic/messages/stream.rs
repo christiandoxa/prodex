@@ -13,7 +13,7 @@ pub(in super::super) fn translate_anthropic_stream_event_to_responses(
     }
     let event = String::from_utf8_lossy(&input.body);
     let Some(data) = prodex_mojo_core::anthropic_stream_policy::anthropic_stream_data_line(&event)
-        .expect("compiled Mojo Anthropic SSE data-line selection failed")
+        .expect("Anthropic SSE data-line selection failed")
     else {
         return unsupported_stream(
             ProviderEndpoint::Responses,
@@ -27,7 +27,7 @@ pub(in super::super) fn translate_anthropic_stream_event_to_responses(
         }
     };
     let created_at = unix_now_secs();
-    let translated = anthropic_stream_mojo_value(&value, created_at);
+    let translated = anthropic_stream_value(&value, created_at);
     let translated = match translated {
         Ok(Some(value)) => value,
         Ok(None) => return empty_lossless_stream(),
@@ -55,7 +55,7 @@ fn unsupported_stream(
     )
 }
 
-fn anthropic_stream_mojo_value(value: &Value, created_at: u64) -> Result<Option<String>, String> {
+fn anthropic_stream_value(value: &Value, created_at: u64) -> Result<Option<String>, String> {
     let event = super::json_fragment(value)?;
     let mut input = AnthropicRequestKernelInput::new(AnthropicRequestKernelOperation::StreamEvent);
     input.content = Some(&event);
@@ -274,13 +274,13 @@ mod tests {
     #[test]
     fn stream_event_matches_independent_fixtures() {
         for (value, expected) in stream_fixtures() {
-            let mojo = normalized(anthropic_stream_mojo_value(&value, 123));
-            assert_eq!(mojo, expected, "Mojo fixture mismatch for {value}");
+            let actual = normalized(anthropic_stream_value(&value, 123));
+            assert_eq!(actual, expected, "Stream fixture mismatch for {value}");
         }
     }
 
     #[test]
-    fn mojo_stream_event_enforces_kernel_size_boundary() {
+    fn stream_event_enforces_kernel_size_boundary() {
         const MAX_BYTES: usize = 4 * 1024 * 1024;
         let prefix = r#"{"padding":""#;
         let suffix = r#"","type":"ping"}"#;

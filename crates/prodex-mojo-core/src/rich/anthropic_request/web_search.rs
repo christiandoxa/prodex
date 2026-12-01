@@ -13,32 +13,21 @@ pub(super) fn write_call(
         .ok_or(MojoError::InvalidInput)?;
     let queries = input.queries.filter(|queries| !queries.is_empty());
     let content = input.content.unwrap_or_default();
-    let in_progress = match input.choice_kind {
-        0 => false,
-        1 => true,
+    let status = match input.choice_kind {
+        0 => r#""completed""#,
+        1 => r#""in_progress""#,
         _ => return Err(MojoError::InvalidInput),
     };
     if queries.is_none() && !input.stream && content.len() < 2 {
         return Err(MojoError::InvalidInput);
     }
-    output.append(br#"{"type":"web_search_call","id":"#)?;
-    output.append(id.as_bytes())?;
-    output.append(if in_progress {
-        br#","status":"in_progress""#
-    } else {
-        br#","status":"completed""#
-    })?;
-    output.append(br#","action":{"type":"search","queries":"#)?;
+    write_item_start(output, id, status)?;
     if let Some(queries) = queries {
         output.append(queries.as_bytes())?;
     } else if input.stream {
         write_queries(output, input.input.unwrap_or_default(), true)?;
     } else {
-        write_queries(
-            output,
-            raw::field(content, r#""input""#).unwrap_or_default(),
-            false,
-        )?;
+        write_block_queries(output, content)?;
     }
     output.append(br#","sources":"#)?;
     let sources = input
@@ -47,6 +36,26 @@ pub(super) fn write_call(
         .unwrap_or("[]");
     output.append(sources.as_bytes())?;
     output.append(b"}}")
+}
+
+pub(super) fn write_item_start(
+    output: &mut JsonOutput,
+    id: &str,
+    status: &str,
+) -> Result<(), MojoError> {
+    output.append(br#"{"type":"web_search_call","id":"#)?;
+    output.append(id.as_bytes())?;
+    output.append(br#","status":"#)?;
+    output.append(status.as_bytes())?;
+    output.append(br#","action":{"type":"search","queries":"#)
+}
+
+pub(super) fn write_block_queries(output: &mut JsonOutput, block: &str) -> Result<(), MojoError> {
+    write_queries(
+        output,
+        raw::field(block, r#""input""#).unwrap_or_default(),
+        false,
+    )
 }
 
 fn write_queries(
@@ -106,11 +115,7 @@ pub(super) fn write_with_sources(
     let (Some(id), Some(status), Some(queries)) = (id, status, queries) else {
         return output.append(item.as_bytes());
     };
-    output.append(br#"{"type":"web_search_call","id":"#)?;
-    output.append(id.as_bytes())?;
-    output.append(br#","status":"#)?;
-    output.append(status.as_bytes())?;
-    output.append(br#","action":{"type":"search","queries":"#)?;
+    write_item_start(output, id, status)?;
     output.append(queries.as_bytes())?;
     output.append(br#","sources":"#)?;
     write_sources(output, result)?;

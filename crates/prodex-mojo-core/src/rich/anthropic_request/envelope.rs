@@ -29,6 +29,22 @@ pub(super) fn write(
     } else {
         (input.id, input.model)
     };
+    write_start(output, id, model, input.created_at, blocks)?;
+    if input.choice_kind == -1 {
+        write_raw_metadata(output, source)?;
+    } else {
+        write_selected_metadata(output, input)?;
+    }
+    output.append(b"}")
+}
+
+pub(super) fn write_start(
+    output: &mut JsonOutput,
+    id: Option<&str>,
+    model: Option<&str>,
+    created_at: u64,
+    blocks: &str,
+) -> Result<(), MojoError> {
     let id = id.filter(|id| raw::is_string(id)).unwrap_or(DEFAULT_ID);
     let model = model
         .filter(|model| raw::is_string(model))
@@ -37,17 +53,11 @@ pub(super) fn write(
     output.append(br#"{"id":"#)?;
     output.append(id.as_bytes())?;
     output.append(RESPONSE_FIELDS)?;
-    output.unsigned(input.created_at)?;
+    output.unsigned(created_at)?;
     output.append(br#","model":"#)?;
     output.append(model.as_bytes())?;
     output.append(br#","output":"#)?;
-    output.append(blocks.as_bytes())?;
-    if input.choice_kind == -1 {
-        write_raw_metadata(output, source)?;
-    } else {
-        write_selected_metadata(output, input)?;
-    }
-    output.append(b"}")
+    output.append(blocks.as_bytes())
 }
 
 fn object(raw: &str) -> bool {

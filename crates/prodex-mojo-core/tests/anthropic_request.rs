@@ -231,3 +231,26 @@ fn stream_event_kernel_preserves_finish_and_error_shapes() {
         "event: error\ndata: {\"type\":\"error\",\"error\":null}\n\n"
     );
 }
+
+#[test]
+fn stream_event_keeps_wire_index_order_and_distinguishes_omission_from_rejection() {
+    let mut input = AnthropicRequestKernelInput::new(AnthropicRequestKernelOperation::StreamEvent);
+    input.content = Some(
+        r#"{"type":"content_block_start","index":null,"index":4,"content_block":{"type":"server_tool_use","id":"search_1","name":"web_search","input":{"queries":["first",7,"second"]}}}"#,
+    );
+    assert_eq!(
+        anthropic_request_kernel(input).unwrap(),
+        b"\x01event: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":null,\"item\":{\"type\":\"web_search_call\",\"id\":\"search_1\",\"status\":\"in_progress\",\"action\":{\"type\":\"search\",\"queries\":[\"first\",\"second\"],\"sources\":[]}}}\n\n",
+    );
+
+    input.content = Some(r#"{"type":"content_block_start","content_block":null}"#);
+    assert_eq!(
+        anthropic_request_kernel(input).unwrap(),
+        b"\x02Anthropic content block requires type"
+    );
+
+    input.content = Some(
+        r#"{"type":"content_block_start","content_block":{"type":"server_tool_use","name":"web_\u0073earch"}}"#,
+    );
+    assert_eq!(anthropic_request_kernel(input).unwrap(), [0]);
+}
