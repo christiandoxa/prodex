@@ -1,5 +1,6 @@
 use super::*;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 pub fn runtime_doctor_marker_count(
     summary: &RuntimeDoctorSummary,
@@ -53,15 +54,25 @@ pub(super) fn runtime_doctor_marker_scope(
     let marker = marker.as_ref();
     let profile = runtime_doctor_marker_last_field(summary, marker, profile_field);
     let route = runtime_doctor_marker_last_field(summary, marker, route_field);
-    prodex_mojo_core::rich::runtime_doctor_marker_scope_text(profile, route)
-        .expect("Mojo runtime-doctor marker scope returned invalid output")
+    match (profile, route) {
+        (Some(profile), Some(route)) => Some(format!("{profile}/{route}")),
+        (Some(value), None) | (None, Some(value)) => Some(value.to_owned()),
+        (None, None) => None,
+    }
 }
 
 pub fn runtime_doctor_count_breakdown(counts: &BTreeMap<String, usize>) -> String {
-    prodex_mojo_core::rich::runtime_doctor_count_breakdown_text(
-        counts.iter().map(|(name, count)| (name.as_str(), *count)),
-    )
-    .expect("Mojo runtime-doctor count breakdown returned invalid output")
+    if counts.is_empty() {
+        return "-".to_owned();
+    }
+    let mut breakdown = String::new();
+    for (index, (label, count)) in counts.iter().enumerate() {
+        if index != 0 {
+            breakdown.push_str(", ");
+        }
+        write!(breakdown, "{label}={count}").expect("writing to a String cannot fail");
+    }
+    breakdown
 }
 
 #[cfg(test)]
@@ -95,27 +106,55 @@ mod tests {
     }
 
     #[test]
-    fn marker_scope_and_breakdown_are_mojo_rendered_from_real_summary_maps() {
+    fn marker_scope_preserves_presence_and_unicode() {
         let mut summary = RuntimeDoctorSummary::default();
-        summary.marker_last_fields.insert(
-            "profile_health".to_string(),
-            BTreeMap::from([
-                ("profile".to_string(), "東京".to_string()),
-                ("route".to_string(), "responses".to_string()),
-            ]),
-        );
-        assert_eq!(
-            runtime_doctor_marker_scope(&summary, "profile_health", "profile", "route"),
-            Some("東京/responses".to_string()),
-        );
-        assert_eq!(
-            runtime_doctor_marker_scope(&summary, "missing", "profile", "route"),
-            None,
-        );
+        for (profile, route, expected) in [
+            (None, None, None),
+            (Some(""), None, Some("")),
+            (None, Some(""), Some("")),
+            (Some("🧭"), None, Some("🧭")),
+            (None, Some("responses"), Some("responses")),
+            (Some("東京"), Some("compact"), Some("東京/compact")),
+            (Some(""), Some(""), Some("/")),
+        ] {
+            let fields = [("profile", profile), ("route", route)]
+                .into_iter()
+                .filter_map(|(key, value)| Some((key.to_owned(), value?.to_owned())))
+                .collect();
+            summary
+                .marker_last_fields
+                .insert("profile_health".to_owned(), fields);
+            assert_eq!(
+                runtime_doctor_marker_scope(&summary, "profile_health", "profile", "route")
+                    .as_deref(),
+                expected,
+            );
+        }
+    }
+
+    #[test]
+    fn count_breakdown_preserves_order_zero_maximum_and_empty_output() {
+        assert_eq!(runtime_doctor_count_breakdown(&BTreeMap::new()), "-");
         let counts = BTreeMap::from([("alpha".to_string(), 0), ("🧭".to_string(), usize::MAX)]);
         assert_eq!(
             runtime_doctor_count_breakdown(&counts),
             format!("alpha=0, 🧭={}", usize::MAX),
         );
+    }
+
+    #[test]
+    fn count_breakdown_keeps_every_route_in_large_reports() {
+        let counts = (0..=65_536)
+            .map(|index| (format!("route-{index:05}"), index))
+            .collect();
+        let output = runtime_doctor_count_breakdown(&counts);
+        let mut entries = output.split(", ");
+        for index in 0..=65_536 {
+            assert_eq!(
+                entries.next(),
+                Some(format!("route-{index:05}={index}").as_str())
+            );
+        }
+        assert_eq!(entries.next(), None);
     }
 }
