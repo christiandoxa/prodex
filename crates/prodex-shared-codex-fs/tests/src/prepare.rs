@@ -268,17 +268,16 @@ fn shared_codex_manifest_keeps_cloud_config_bundle_cache_profile_local() {
 
 #[test]
 fn shared_codex_dynamic_file_names_cover_configs_and_sqlite_sidecars() {
-    assert!(is_dynamic_shared_codex_file_name(
-        "local_1-prod.config.toml"
-    ));
-    assert!(is_dynamic_shared_codex_file_name("state_1.sqlite"));
-    assert!(is_dynamic_shared_codex_file_name("logs_1.sqlite-shm"));
-    assert!(is_dynamic_shared_codex_file_name("goals_1.sqlite-wal"));
-    assert!(is_dynamic_shared_codex_file_name("memories_1.sqlite"));
-    assert!(!is_dynamic_shared_codex_file_name(".config.toml"));
-    assert!(!is_dynamic_shared_codex_file_name("team.prod.config.toml"));
-    assert!(!is_dynamic_shared_codex_file_name("queue_1.sqlite"));
-    assert!(!is_dynamic_shared_codex_file_name("state_1.sqlite-journal"));
+    use super::is_dynamic_shared_codex_file_name as classify;
+    assert!(classify("local_1-prod.config.toml"));
+    assert!(classify("state_1.sqlite"));
+    assert!(classify("logs_1.sqlite-shm"));
+    assert!(classify("goals_1.sqlite-wal"));
+    assert!(classify("memories_1.sqlite"));
+    assert!(!classify(".config.toml"));
+    assert!(!classify("team.prod.config.toml"));
+    assert!(!classify("queue_1.sqlite"));
+    assert!(!classify("state_1.sqlite-journal"));
 }
 
 #[cfg(unix)]
