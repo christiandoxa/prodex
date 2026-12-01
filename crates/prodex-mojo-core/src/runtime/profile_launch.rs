@@ -1,66 +1,17 @@
+use super::MAX_PROFILE_NAME_BYTES;
 use crate::MojoError;
 
-const ABI_VERSION: i64 = 1;
 const MAX_OBSERVATIONS: usize = 1_048_576;
 
-unsafe extern "C" {
-    fn prodex_runtime_profile_next_selection_at_v1(
-        abi_version: i64,
-        timestamps_address: u64,
-        count: i64,
-        selected_at: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_runtime_profile_exact_visibility_v1(
-        abi_version: i64,
-        names_address: u64,
-        count: i64,
-        selected_address: u64,
-        selected_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-    ) -> i64;
-    fn prodex_runtime_profile_name_resolution_v1(
-        abi_version: i64,
-        has_requested: i64,
-        requested_exists: i64,
-        has_active: i64,
-        active_exists: i64,
-        profile_count: i64,
-        output_address: u64,
-    ) -> i64;
-}
-
-fn check_status(status: i64) -> Result<(), MojoError> {
-    match status {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Compiled monotonic last-selected timestamp, including saturated i64 values.
-/// The caller handles state pruning and storage, without Rust recomputation.
+/// Choose a monotonic last-selected timestamp, saturating at `i64::MAX`.
 pub fn profile_next_selection_at(timestamps: &[i64], selected_at: i64) -> Result<i64, MojoError> {
     if timestamps.len() > MAX_OBSERVATIONS {
         return Err(MojoError::InvalidInput);
     }
-    let mut output = 0_i64;
-    check_status(unsafe {
-        prodex_runtime_profile_next_selection_at_v1(
-            ABI_VERSION,
-            timestamps.as_ptr() as usize as u64,
-            i64::try_from(timestamps.len()).map_err(|_| MojoError::InvalidInput)?,
-            selected_at,
-            (&mut output as *mut i64) as usize as u64,
-        )
-    })?;
-    Ok(output)
+    let latest = timestamps.iter().copied().fold(0, i64::max);
+    Ok(selected_at.max(latest.saturating_add(1)))
 }
 
-/// Resolution action chosen by compiled Mojo; Rust only owns profile names and
-/// the messages used to report unresolved selections.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileNameResolution {
     Requested,
@@ -71,7 +22,7 @@ pub enum ProfileNameResolution {
     NoSelection,
 }
 
-/// Choose the named-profile resolution path from host map-lookup facts.
+/// Choose the named-profile resolution path from the caller's map lookup.
 pub fn profile_name_resolution_plan(
     requested: Option<bool>,
     active: Option<bool>,
@@ -80,68 +31,29 @@ pub fn profile_name_resolution_plan(
     if profile_count > MAX_OBSERVATIONS {
         return Err(MojoError::InvalidInput);
     }
-    let mut output = -1_i64;
-    check_status(unsafe {
-        prodex_runtime_profile_name_resolution_v1(
-            ABI_VERSION,
-            i64::from(requested.is_some()),
-            i64::from(requested.unwrap_or(false)),
-            i64::from(active.is_some()),
-            i64::from(active.unwrap_or(false)),
-            i64::try_from(profile_count).map_err(|_| MojoError::InvalidInput)?,
-            (&mut output as *mut i64) as usize as u64,
-        )
-    })?;
-    match output {
-        0 => Ok(ProfileNameResolution::Requested),
-        1 => Ok(ProfileNameResolution::Active),
-        2 => Ok(ProfileNameResolution::Single),
-        3 => Ok(ProfileNameResolution::MissingRequested),
-        4 => Ok(ProfileNameResolution::MissingActive),
-        5 => Ok(ProfileNameResolution::NoSelection),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(match (requested, active) {
+        (Some(true), _) => ProfileNameResolution::Requested,
+        (Some(false), _) => ProfileNameResolution::MissingRequested,
+        (None, Some(true)) => ProfileNameResolution::Active,
+        (None, Some(false)) => ProfileNameResolution::MissingActive,
+        (None, None) if profile_count == 1 => ProfileNameResolution::Single,
+        (None, None) => ProfileNameResolution::NoSelection,
+    })
 }
 
-/// Return the exact-match keep mask for borrowed profile identifiers. Mojo
-/// owns the comparison; the host only applies the returned flags to its maps.
+/// Return the exact-match keep mask for borrowed profile identifiers.
 pub fn profile_exact_visibility_mask(
     names: &[&str],
     selected: &str,
 ) -> Result<Vec<bool>, MojoError> {
     if names.len() > MAX_OBSERVATIONS
-        || selected.len() > 65_536
-        || names.iter().any(|name| name.len() > 65_536)
+        || selected.len() > MAX_PROFILE_NAME_BYTES
+        || names.iter().any(|name| name.len() > MAX_PROFILE_NAME_BYTES)
     {
         return Err(MojoError::InvalidInput);
     }
-    let mut views = Vec::<u64>::with_capacity(names.len().saturating_mul(2));
-    for name in names {
-        views.extend([
-            name.as_ptr() as usize as u64,
-            u64::try_from(name.len()).map_err(|_| MojoError::InvalidInput)?,
-        ]);
-    }
-    let mut output = vec![-1_i64; names.len()];
-    check_status(unsafe {
-        prodex_runtime_profile_exact_visibility_v1(
-            ABI_VERSION,
-            views.as_ptr() as usize as u64,
-            i64::try_from(names.len()).map_err(|_| MojoError::InvalidInput)?,
-            selected.as_ptr() as usize as u64,
-            i64::try_from(selected.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-        )
-    })?;
-    output
-        .into_iter()
-        .map(|tag| match tag {
-            0 => Ok(false),
-            1 => Ok(true),
-            _ => Err(MojoError::InvalidOutput),
-        })
-        .collect()
+
+    Ok(names.iter().map(|&name| name == selected).collect())
 }
 
 #[cfg(test)]
@@ -149,7 +61,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compiled_timestamp_planner_preserves_monotonic_saturation() {
+    fn timestamp_planner_preserves_monotonic_saturation() {
         assert_eq!(profile_next_selection_at(&[], -10), Ok(1));
         assert_eq!(profile_next_selection_at(&[-5, -1], 0), Ok(1));
         assert_eq!(profile_next_selection_at(&[12, 20], 4), Ok(21));
@@ -159,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_profile_visibility_is_exact_and_handles_unicode() {
+    fn profile_visibility_is_exact_and_handles_unicode() {
         assert_eq!(
             profile_exact_visibility_mask(&["main", "main-extra", "MAIN", "雪", "雪", ""], "雪",),
             Ok(vec![false, false, false, true, true, false])
@@ -172,7 +84,7 @@ mod tests {
     }
 
     #[test]
-    fn compiled_resolution_respects_requested_active_and_single_precedence() {
+    fn resolution_respects_requested_active_and_single_precedence() {
         use ProfileNameResolution as Action;
         assert_eq!(
             profile_name_resolution_plan(Some(true), Some(true), 2),

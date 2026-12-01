@@ -512,10 +512,6 @@ const INFO_PROCESS_PID_CORE = "crates/prodex-mojo-core/src/info_render.rs";
 const INFO_PROCESS_PID_MOJO = "mojo/prodex_core/info_render.mojo";
 const INFO_PROCESS_PID_DIRECT_TEST = "mojo/tests/info_process_pid_order_test.mojo";
 const PREVIOUS_RESPONSE_CURRENT_NAME_CALLER = "crates/prodex-app/src/runtime_proxy/selection/previous_response/discovery.rs";
-const PREVIOUS_RESPONSE_CURRENT_NAME_CORE = "crates/prodex-mojo-core/src/runtime/profile_rotation.rs";
-const PREVIOUS_RESPONSE_CURRENT_NAME_FACADE = "crates/prodex-mojo-core/src/runtime.rs";
-const PREVIOUS_RESPONSE_CURRENT_NAME_MOJO = "mojo/prodex_core/profile_schedule.mojo";
-const PREVIOUS_RESPONSE_CURRENT_NAME_DIRECT_TEST = "mojo/tests/profile_rotation_by_current_name_test.mojo";
 const REPO_DUPLICATE_BATCH_CALLER = "crates/prodex-app/src/runtime_state_shared/line_index.rs";
 const REPO_DUPLICATE_BATCH_CORE = "crates/prodex-mojo-core/src/runtime_repo_map.rs";
 const REPO_DUPLICATE_BATCH_MOJO = "mojo/prodex_core/runtime_repo_map.mojo";
@@ -685,10 +681,6 @@ const PROMOTED_FILES = [
   QUOTA_CURRENT_NAME_ROTATION_CALLER,
   QUOTA_CURRENT_NAME_ROTATION_TESTS,
   PREVIOUS_RESPONSE_CURRENT_NAME_CALLER,
-  PREVIOUS_RESPONSE_CURRENT_NAME_CORE,
-  PREVIOUS_RESPONSE_CURRENT_NAME_FACADE,
-  PREVIOUS_RESPONSE_CURRENT_NAME_MOJO,
-  PREVIOUS_RESPONSE_CURRENT_NAME_DIRECT_TEST,
   INFO_PROCESS_PID_CALLER,
   INFO_PROCESS_PID_CORE,
   INFO_PROCESS_PID_DIRECT_TEST,
@@ -5592,7 +5584,7 @@ export function findViolations(files) {
       ];
       return required.every((marker) => body.includes(marker))
         && retired.every((marker) => !body.includes(marker))
-        ? [] : [filePath + ": quota profile rotation must use Mojo current-name matcher without Rust position fallback"];
+        ? [] : [filePath + ": quota profile rotation must use the shared current-name matcher"];
     }
     if (filePath === QUOTA_CURRENT_NAME_ROTATION_TESTS) {
       return [
@@ -5600,25 +5592,6 @@ export function findViolations(files) {
         "compiled_current_name_rotation_quota_preserves_first_equal_name_on_ties",
       ].filter((marker) => !contents.includes(marker))
         .map((marker) => filePath + ": quota current-name rotation regression missing " + marker);
-    }
-    if (filePath === PREVIOUS_RESPONSE_CURRENT_NAME_CORE &&
-        contents.includes("pub fn profile_selection_order_batch(")) {
-      return [
-        "pub enum ProfileCurrentNameInclusion",
-        "IncludeIfPresent = 2",
-        "compiled_current_name_rotation_handles_quota_synthetic_and_exclusion_contract",
-      ].filter((marker) => !contents.includes(marker))
-        .map((marker) => filePath + ": v2 quota-compatible current-name selection missing " + marker);
-    }
-    if (filePath === PREVIOUS_RESPONSE_CURRENT_NAME_MOJO &&
-        contents.includes("RUNTIME_PROFILE_CURRENT_NAME_ABI")) {
-      return [
-        '@export("prodex_runtime_profile_rotation_by_current_name_v2")',
-        "RUNTIME_PROFILE_ORDER_INCLUDE_IF_PRESENT",
-        "var include_current = (",
-        "if output_count > RUNTIME_PROFILE_SCHEDULE_MAX_COUNT",
-      ].filter((marker) => !contents.includes(marker))
-        .map((marker) => filePath + ": compiled three-mode current-name ownership missing " + marker);
     }
     return [];
   });
@@ -5631,7 +5604,6 @@ export function findViolations(files) {
         "profile_selection_order_by_current_name(",
         "runtime.current_profile.as_str()",
         "ProfileCurrentNameInclusion::IncludeIfPresent",
-        "Mojo previous-response ordering failed",
       ];
       const retired = [
         ".position(|(_, name, _)|",
@@ -5639,36 +5611,7 @@ export function findViolations(files) {
       ];
       return required.every((marker) => body.includes(marker))
         && retired.every((marker) => !body.includes(marker))
-        ? [] : [filePath + ": previous-response current-name matching and rotation must remain Mojo-owned"];
-    }
-    if (filePath === PREVIOUS_RESPONSE_CURRENT_NAME_CORE &&
-        contents.includes("pub fn profile_selection_order_batch(")) {
-      return [
-        "fn prodex_runtime_profile_rotation_by_current_name_v2(",
-        "pub fn profile_selection_order_by_current_name(",
-        "compiled_current_name_rotation_preserves_priority_and_current_relative_ties",
-        "compiled_current_name_rotation_rejects_malformed_late_views_before_writing",
-      ].filter((marker) => !contents.includes(marker))
-        .map((marker) => filePath + ": typed current-name rotation ABI/test missing " + marker);
-    }
-    if (filePath === PREVIOUS_RESPONSE_CURRENT_NAME_FACADE &&
-        contents.includes("mod profile_rotation;")) {
-      return contents.includes("profile_selection_order_by_current_name,")
-        ? [] : [filePath + ": Mojo current-name rotation must remain production reachable"];
-    }
-    if (filePath === PREVIOUS_RESPONSE_CURRENT_NAME_MOJO &&
-        contents.includes("RUNTIME_PROFILE_CURRENT_NAME_ABI")) {
-      return [
-        '@export("prodex_runtime_profile_rotation_by_current_name_v2")',
-        "prodex_runtime_profile_rotation_order_batch(",
-        "current_index = index",
-        "if equal:",
-      ].filter((marker) => !contents.includes(marker))
-        .map((marker) => filePath + ": compiled current-name matching and priority rotation missing " + marker);
-    }
-    if (filePath === PREVIOUS_RESPONSE_CURRENT_NAME_DIRECT_TEST) {
-      return contents.includes("prodex_runtime_profile_rotation_by_current_name_v2")
-        ? [] : [filePath + ": current-name rotation direct Mojo ABI test missing"];
+        ? [] : [filePath + ": previous-response rotation must use the shared current-name matcher"];
     }
     return [];
   });
@@ -16040,10 +15983,10 @@ function selfTest() {
     "let borrowed = names.iter().map(String::as_str)",
   ].join("\n");
   assert.deepEqual(findViolations([[QUOTA_CURRENT_NAME_ROTATION_CALLER, quotaCurrentNameFixture]]).filter(
-    (message) => message.includes("quota profile rotation must use Mojo")), []);
+    (message) => message.includes("quota profile rotation must use the shared current-name matcher")), []);
   assert.match(findViolations([[QUOTA_CURRENT_NAME_ROTATION_CALLER,
     quotaCurrentNameFixture + "\n.position(|name| name == current_profile)",
-  ]]).join("\n"), /quota profile rotation must use Mojo current-name matcher/u);
+  ]]).join("\n"), /quota profile rotation must use the shared current-name matcher/u);
   const previousResponseCurrentNameFixture = [
     "fn runtime_previous_response_ordered_profiles(",
     "profile_selection_order_by_current_name(",
@@ -16056,7 +15999,7 @@ function selfTest() {
     (message) => message.includes("previous-response current-name matching")), []);
   assert.match(findViolations([[PREVIOUS_RESPONSE_CURRENT_NAME_CALLER,
     previousResponseCurrentNameFixture + "\n.position(|(_, name, _)|",
-  ]]).join("\n"), /previous-response current-name matching and rotation must remain Mojo-owned/u);
+  ]]).join("\n"), /previous-response rotation must use the shared current-name matcher/u);
   const infoProcessPidFixture = [
     "fn try_collect_prodex_processes(",
     "order_prodex_process_rows(processes)",

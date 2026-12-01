@@ -105,7 +105,7 @@ pub use profile_health::{
 pub use profile_jitter::profile_selection_jitter;
 pub use profile_rotation::{
     ProfileCurrentNameInclusion, profile_selection_order_batch,
-    profile_selection_order_by_current_name,
+    profile_selection_order_by_current_name, provider_aware_profile_order_batch,
 };
 pub use profile_route_circuit::{
     RuntimeProfileRouteCircuitAction, RuntimeProfileRouteCircuitActionInput,
@@ -191,6 +191,7 @@ pub struct ProfileScheduleInput {
 
 pub const RUNTIME_PROFILE_SCHEDULE_FIELD_COUNT: usize = 16;
 pub const RUNTIME_PROFILE_SCHEDULE_MAX_COUNT: usize = 256;
+const MAX_PROFILE_NAME_BYTES: usize = 65_536;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProfileCandidateSourceInput {
@@ -209,111 +210,33 @@ pub enum ProfileCandidateSource {
     Snapshot,
 }
 
-pub fn provider_aware_profile_order_batch(
-    provider_priorities: &[usize],
-    order_indices: &[usize],
-) -> Result<Vec<usize>, crate::MojoError> {
-    if provider_priorities.len() != order_indices.len()
-        || provider_priorities.len() > RUNTIME_PROFILE_SCHEDULE_MAX_COUNT
-    {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    let priorities = provider_priorities
-        .iter()
-        .map(|priority| i64::try_from(*priority).unwrap_or(i64::MAX))
-        .collect::<Vec<_>>();
-    let indices = order_indices
-        .iter()
-        .map(|index| i64::try_from(*index).unwrap_or(i64::MAX))
-        .collect::<Vec<_>>();
-    let mut ordered = vec![0_i64; indices.len()];
-    let status = unsafe {
-        prodex_runtime_profile_provider_order_batch(
-            priorities.as_ptr(),
-            indices.as_ptr(),
-            ordered.as_mut_ptr(),
-            i64::try_from(indices.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-        )
-    };
-    if status != 0 {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    let mut seen = vec![false; priorities.len()];
-    ordered
-        .into_iter()
-        .map(|index| {
-            let index = usize::try_from(index)
-                .ok()
-                .filter(|index| *index < priorities.len())
-                .ok_or(crate::MojoError::InvalidOutput)?;
-            if seen[index] {
-                return Err(crate::MojoError::InvalidOutput);
-            }
-            seen[index] = true;
-            Ok(index)
-        })
-        .collect()
-}
-
 pub fn profile_candidate_source_batch(
     inputs: &[ProfileCandidateSourceInput],
 ) -> Result<Vec<ProfileCandidateSource>, crate::MojoError> {
     if inputs.len() > RUNTIME_PROFILE_SCHEDULE_MAX_COUNT {
         return Err(crate::MojoError::InvalidInput);
     }
-    let quota_compatible = inputs
+    Ok(inputs
         .iter()
-        .map(|input| i64::from(input.quota_compatible))
-        .collect::<Vec<_>>();
-    let live_present = inputs
-        .iter()
-        .map(|input| i64::from(input.live_present))
-        .collect::<Vec<_>>();
-    let snapshot_present = inputs
-        .iter()
-        .map(|input| i64::from(input.snapshot_present))
-        .collect::<Vec<_>>();
-    let snapshot_usable = inputs
-        .iter()
-        .map(|input| i64::from(input.snapshot_usable))
-        .collect::<Vec<_>>();
-    let live_model_supported = inputs
-        .iter()
-        .map(|input| i64::from(input.live_model_supported))
-        .collect::<Vec<_>>();
-    let snapshot_model_supported = inputs
-        .iter()
-        .map(|input| i64::from(input.snapshot_model_supported))
-        .collect::<Vec<_>>();
-    let mut output = vec![0_i64; inputs.len()];
-    let status = unsafe {
-        prodex_runtime_profile_candidate_source_batch_v1(
-            quota_compatible.as_ptr(),
-            live_present.as_ptr(),
-            snapshot_present.as_ptr(),
-            snapshot_usable.as_ptr(),
-            live_model_supported.as_ptr(),
-            snapshot_model_supported.as_ptr(),
-            output.as_mut_ptr(),
-            i64::try_from(inputs.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-        )
-    };
-    if status != 0 {
-        return Err(if status == 1 {
-            crate::MojoError::InvalidInput
-        } else {
-            crate::MojoError::InvalidOutput
-        });
-    }
-    output
-        .into_iter()
-        .map(|source| match source {
-            0 => Ok(ProfileCandidateSource::Reject),
-            1 => Ok(ProfileCandidateSource::Live),
-            2 => Ok(ProfileCandidateSource::Snapshot),
-            _ => Err(crate::MojoError::InvalidOutput),
+        .map(|input| {
+            if !input.quota_compatible {
+                ProfileCandidateSource::Reject
+            } else if input.live_present {
+                if input.live_model_supported {
+                    ProfileCandidateSource::Live
+                } else {
+                    ProfileCandidateSource::Reject
+                }
+            } else if input.snapshot_present
+                && input.snapshot_usable
+                && input.snapshot_model_supported
+            {
+                ProfileCandidateSource::Snapshot
+            } else {
+                ProfileCandidateSource::Reject
+            }
         })
-        .collect()
+        .collect())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -521,32 +444,6 @@ unsafe extern "C" {
         weekly_remaining_percent: i64,
         weekly_has_value: i64,
         route_kind: i64,
-    ) -> i64;
-    fn prodex_runtime_quota_profile_schedule_batch(
-        fields: *const i64,
-        total_pressure: *mut i64,
-        scaled_weekly_pressure: *mut i64,
-        scaled_five_hour_pressure: *mut i64,
-        reserve_floor: *mut i64,
-        ordered_indices: *mut i64,
-        ordered_count: *mut i64,
-        count: i64,
-    ) -> i64;
-    fn prodex_runtime_profile_provider_order_batch(
-        priorities: *const i64,
-        order_indices: *const i64,
-        ordered_indices: *mut i64,
-        count: i64,
-    ) -> i64;
-    fn prodex_runtime_profile_candidate_source_batch_v1(
-        quota_compatible: *const i64,
-        live_present: *const i64,
-        snapshot_present: *const i64,
-        snapshot_usable: *const i64,
-        live_model_supported: *const i64,
-        snapshot_model_supported: *const i64,
-        output_source: *mut i64,
-        count: i64,
     ) -> i64;
     fn prodex_runtime_quota_score_batch(
         fields_address: u64,

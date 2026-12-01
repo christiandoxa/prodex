@@ -51,139 +51,9 @@ fn input(
     }
 }
 
-fn score(input: &ProfileScheduleInput) -> (i64, i64, i64, i64) {
-    let scale = |pressure: i64| {
-        if pressure == i64::MAX {
-            return i64::MAX;
-        }
-        pressure
-            .saturating_mul(input.score.scale_bps.max(0))
-            .checked_div(10_000)
-            .unwrap_or(i64::MAX)
-    };
-    let weekly = scale(input.score.weekly_pressure);
-    let five_hour = scale(input.score.five_hour_pressure);
-    let reserve_bias = if !input.score.windows_complete
-        || input.score.weekly_remaining == 0
-        || input.score.five_hour_remaining == 0
-    {
-        i64::MAX / 4
-    } else if input.score.weekly_remaining <= 10 || input.score.five_hour_remaining <= 5 {
-        1_000_000
-    } else if input.score.weekly_remaining <= 20 || input.score.five_hour_remaining <= 10 {
-        250_000
-    } else {
-        0
-    };
-    (
-        reserve_bias
-            .saturating_add(weekly.saturating_mul(input.score.weekly_weight))
-            .saturating_add(five_hour),
-        weekly,
-        five_hour,
-        input
-            .score
-            .weekly_remaining
-            .min(input.score.five_hour_remaining),
-    )
-}
-
-fn within_bps(candidate: i64, best: i64, bps: i64) -> bool {
-    candidate <= best
-        || (best > 0
-            && i128::from(candidate) * 10_000 <= i128::from(best) * i128::from(10_000 + bps))
-}
-
-fn ordered_by_oracle(inputs: &[ProfileScheduleInput]) -> Vec<usize> {
-    let scores = inputs.iter().map(score).collect::<Vec<_>>();
-    let best_provider = inputs
-        .iter()
-        .map(|input| input.provider_priority)
-        .min()
-        .unwrap_or(i64::MAX);
-    let best_total = inputs
-        .iter()
-        .enumerate()
-        .filter(|(_, input)| input.provider_priority == best_provider)
-        .map(|(index, _)| scores[index].0)
-        .min()
-        .unwrap_or(i64::MAX);
-    let near = |index: usize| {
-        inputs[index].provider_priority == best_provider
-            && within_bps(scores[index].0, best_total, 1_000)
-    };
-    let mut order = (0..inputs.len()).collect::<Vec<_>>();
-    order.sort_by(|left, right| {
-        let left_near = near(*left);
-        let right_near = near(*right);
-        let left_key = [
-            (
-                inputs[*left].provider_priority,
-                inputs[*right].provider_priority,
-            ),
-            (i64::from(!left_near), i64::from(!right_near)),
-            (
-                i64::from(left_near && inputs[*left].in_selection_cooldown),
-                i64::from(right_near && inputs[*right].in_selection_cooldown),
-            ),
-            (
-                if left_near {
-                    inputs[*left].last_selected_at
-                } else {
-                    i64::MIN
-                },
-                if right_near {
-                    inputs[*right].last_selected_at
-                } else {
-                    i64::MIN
-                },
-            ),
-            (scores[*left].0, scores[*right].0),
-            (scores[*left].1, scores[*right].1),
-            (scores[*left].2, scores[*right].2),
-            (scores[*right].3, scores[*left].3),
-            (
-                inputs[*left].weekly_reset_at,
-                inputs[*right].weekly_reset_at,
-            ),
-            (
-                inputs[*left].five_hour_reset_at,
-                inputs[*right].five_hour_reset_at,
-            ),
-            (inputs[*left].quota_source, inputs[*right].quota_source),
-            (
-                i64::from(!inputs[*left].preferred),
-                i64::from(!inputs[*right].preferred),
-            ),
-            (inputs[*left].order_index, inputs[*right].order_index),
-        ];
-        for (left_value, right_value) in left_key {
-            if left_value != right_value {
-                return left_value.cmp(&right_value);
-            }
-        }
-        left.cmp(right)
-    });
-
-    if let Some(position) = order.iter().position(|index| {
-        inputs[*index].affinity_preferred && !inputs[*index].in_selection_cooldown
-    }) && position > 0
-    {
-        let affinity = order[position];
-        let selected = order[0];
-        if inputs[affinity].provider_priority == inputs[selected].provider_priority
-            && within_bps(scores[affinity].0, scores[selected].0, 500)
-        {
-            order.remove(position);
-            order.insert(0, affinity);
-        }
-    }
-    order
-}
-
 #[test]
-fn profile_schedule_matches_rust_oracle_and_handles_boundaries() {
-    let inputs = vec![
+fn profile_schedule_respects_provider_affinity_cooldown_and_pressure_boundaries() {
+    let inputs = [
         input(
             0,
             0,
@@ -215,9 +85,7 @@ fn profile_schedule_matches_rust_oracle_and_handles_boundaries() {
             (false, i64::MIN, i64::MAX, i64::MAX, 1, false, false),
         ),
     ];
-    let expected = ordered_by_oracle(&inputs);
-    let actual = profile_schedule_batch(&inputs).expect("valid schedule inputs");
-    assert_eq!(actual, expected);
+    assert_eq!(profile_schedule_batch(&inputs).unwrap(), [1, 2, 0, 3, 4]);
 
     assert_eq!(profile_schedule_batch(&[]).unwrap(), Vec::<usize>::new());
 
@@ -247,6 +115,63 @@ fn profile_schedule_matches_rust_oracle_and_handles_boundaries() {
     assert_eq!(
         profile_schedule_batch(&boundaries).expect("valid pressure boundaries"),
         [0, 1, 2, 4, 3]
+    );
+}
+
+#[test]
+fn profile_schedule_uses_both_window_tie_breaks_before_reset_times() {
+    let candidates = [
+        input(
+            0,
+            0,
+            (100, 100, 10_000, 70, 60, true, 10),
+            (false, 0, 1, 1, 0, false, false),
+        ),
+        input(
+            1,
+            0,
+            (100, 100, 10_000, 90, 60, true, 10),
+            (false, 0, 2, 2, 0, false, false),
+        ),
+        input(
+            2,
+            0,
+            (100, 100, 10_000, 60, 80, true, 10),
+            (false, 0, 1, 1, 0, false, false),
+        ),
+        input(
+            3,
+            0,
+            (100, 100, 10_000, 60, 90, true, 10),
+            (false, 0, 2, 2, 0, false, false),
+        ),
+    ];
+
+    assert_eq!(profile_schedule_batch(&candidates).unwrap(), [1, 0, 3, 2]);
+}
+
+#[test]
+fn profile_schedule_promotes_affinity_only_within_five_percent() {
+    let selected = input(
+        0,
+        0,
+        (1_000, 0, 10_000, 100, 100, true, 1),
+        (false, 0, 0, 0, 0, false, false),
+    );
+    let mut preferred = input(
+        1,
+        0,
+        (1_050, 0, 10_000, 100, 100, true, 1),
+        (false, 0, 0, 0, 0, false, true),
+    );
+    assert_eq!(
+        profile_schedule_batch(&[selected, preferred]).unwrap(),
+        [1, 0]
+    );
+    preferred.score.weekly_pressure += 1;
+    assert_eq!(
+        profile_schedule_batch(&[selected, preferred]).unwrap(),
+        [0, 1]
     );
 }
 

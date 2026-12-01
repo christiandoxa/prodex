@@ -45,7 +45,8 @@
       "rust_adapter_scope": "validated enum mapping and caller-owned quota summary construction; snapshot and precommit gate decisions use Mojo"
     },
     "runtime_profile_schedule_scoring": {
-      "expanded_in": "0.420.0"
+      "consumer": "crates/prodex-mojo-core/src/runtime/profile_schedule.rs",
+      "consumer_marker": "prodex_runtime_quota_profile_schedule_batch("
     },
     "smart_context_calibrated_estimate": {
       "expanded_in": "0.420.0"
@@ -128,10 +129,6 @@
     },
     "status_quota_summary": {
       "mojo_entry": "prodex_quota_status_summary_v2"
-    },
-    "runtime_profile_rotation_planning": {
-      "mojo_entry": "prodex_runtime_profile_rotation_by_current_name_v2",
-      "consumer_marker": "profile_selection_order_by_current_name"
     },
     "deepseek_strict_schema_normalization": {
       "mojo_entry": "prodex_mojo_deepseek_function_tools_v1",
@@ -599,13 +596,6 @@
           "runtime_log_line_rendering",
           "transcript_tool_output_escape_normalization",
           "transcript_binary_mojibake_classification"
-        ]
-      },
-      "mojo/prodex_core/profile_schedule.mojo": {
-        "operations": [
-          "runtime_profile_schedule_scoring",
-          "runtime_profile_rotation_planning",
-          "runtime_profile_candidate_source_planning"
         ]
       },
       "mojo/prodex_core/runtime_tuning.mojo": {
@@ -2950,6 +2940,7 @@
       "crates/prodex-provider-core/src/constraints.rs",
       "crates/prodex-provider-spi/src/governed_routing.rs",
       "crates/prodex-runtime-policy/src/validate/gateway/routing.rs",
+      "mojo/prodex_core/profile_schedule.mojo",
       "mojo/prodex_core/rich_policy.mojo"
     ]
   },
@@ -4403,24 +4394,6 @@
       "duplicate_production_owner": false,
       "platform_fallback": false,
       "rust_adapter_scope": "borrowed UTF-8 model view, versioned ABI invocation, and validated bool/error mapping; CLI, config, cache IO, and choice materialization remain Rust-owned"
-    },
-    {
-      "name": "runtime_profile_rotation_planning",
-      "domain": "quota/profile-planning",
-      "introduced_in": "0.420.0",
-      "baseline_state": "candidate",
-      "final_state": "authoritative",
-      "mojo_entry": "prodex_runtime_profile_rotation_order_batch",
-      "mojo_source": "mojo/prodex_core/profile_schedule.mojo",
-      "consumer": "crates/prodex-runtime-quota/src/selection/scoring.rs",
-      "consumer_marker": "profile_selection_order_batch",
-      "production_reachability_test": "crates/prodex-runtime-quota/src/selection/scoring.rs",
-      "rust_owner_before": "current-relative profile rotation order and provider-priority ranking",
-      "rust_state_after": "adapter-only",
-      "production_fallback": false,
-      "duplicate_production_owner": false,
-      "platform_fallback": false,
-      "rust_adapter_scope": "profile-state observation and validated name reconstruction"
     },
     {
       "name": "runtime_policy_proxy_preset_resolution",
@@ -10983,29 +10956,6 @@
       "rust_adapter_scope": "header iteration, connection-token filtering, and typed Mojo action mapping"
     },
     {
-      "name": "runtime_profile_candidate_source_planning",
-      "domain": "quota/profile-planning",
-      "introduced_in": "0.437.10",
-      "baseline_state": "Rust selected live probe versus usable persisted snapshot, applied quota compatibility and model-support gates, and discarded unavailable candidates",
-      "final_state": "authoritative",
-      "mojo_entry": "prodex_runtime_profile_candidate_source_batch_v1",
-      "mojo_abi_version": 1,
-      "mojo_source": "mojo/prodex_core/profile_schedule.mojo",
-      "consumer": "crates/prodex-runtime-quota/src/selection.rs",
-      "consumer_marker": "profile_candidate_source_batch(",
-      "production_consumers": [
-        "crates/prodex-runtime-quota/src/selection.rs"
-      ],
-      "production_reachability_test": "crates/prodex-runtime-quota/tests/src/selection.rs",
-      "rust_owner_before": "Live-versus-snapshot source precedence, quota compatibility gating, stale-snapshot rejection, and requested-model support filtering for ready profile candidates",
-      "rust_state_after": "adapter-only",
-      "rust_test_oracle": "deleted; the runtime-quota caller test and direct required-Mojo batch cases cover live precedence, usable snapshot fallback, stale snapshots, unsupported models, and non-quota-compatible profiles",
-      "production_fallback": false,
-      "duplicate_production_owner": false,
-      "platform_fallback": false,
-      "rust_adapter_scope": "usage/snapshot acquisition, model-capacity observation, profile metadata and candidate DTO materialization"
-    },
-    {
       "name": "gemini_tool_call_thought_signature_hardening",
       "domain": "provider/gemini",
       "introduced_in": "0.438.0",
@@ -13064,40 +13014,6 @@
       "performance": "one bounded scalar preclassification and resolution call"
     },
     {
-      "file": "crates/prodex-runtime-quota/src/selection/scoring.rs",
-      "symbol": "provider_aware_profile_order_with_view",
-      "operation": "runtime_profile_schedule_scoring",
-      "previous_responsibility": "provider-priority stable ordering for current-first profile rotation",
-      "baseline_semantic_loc": 294,
-      "migrated_semantic_loc": 20,
-      "final_state": "adapter-only",
-      "rust_before": "crates/prodex-runtime-quota/src/selection/scoring.rs::provider_aware_profile_order_with_view",
-      "rust_after": "adapter-only re-export with validated index reconstruction",
-      "mojo_owner": "mojo/prodex_core/profile_schedule.mojo::prodex_runtime_profile_provider_order_batch",
-      "mojo_source": "mojo/prodex_core/profile_schedule.mojo",
-      "mojo_entry": "prodex_runtime_profile_provider_order_batch",
-      "production_consumer": "crates/prodex-runtime-quota/src/selection/scoring.rs",
-      "parity_test": "crates/prodex-runtime-quota/tests/src/selection.rs",
-      "performance": "one bounded index-order call"
-    },
-    {
-      "file": "crates/prodex-runtime-quota/src/selection/scoring.rs",
-      "symbol": "profile_rotation_order_with_view",
-      "operation": "runtime_profile_rotation_planning",
-      "previous_responsibility": "current-relative profile rotation order and provider-priority ranking",
-      "baseline_semantic_loc": 294,
-      "migrated_semantic_loc": 30,
-      "final_state": "adapter-only",
-      "rust_before": "crates/prodex-runtime-quota/src/selection/scoring.rs::active_profile_selection_order_with_view and profile_rotation_order_with_view",
-      "rust_after": "adapter-only name reconstruction with hard affinity and profile state retained in Rust",
-      "mojo_owner": "mojo/prodex_core/profile_schedule.mojo::prodex_runtime_profile_rotation_order_batch",
-      "mojo_source": "mojo/prodex_core/profile_schedule.mojo",
-      "mojo_entry": "prodex_runtime_profile_rotation_order_batch",
-      "production_consumer": "crates/prodex-runtime-quota/src/selection/scoring.rs",
-      "parity_test": "crates/prodex-mojo-core/tests/profile_schedule.rs",
-      "performance": "one bounded index-order call"
-    },
-    {
       "file": "crates/prodex-app/src/runtime_proxy/quota/auto_redeem/pool.rs",
       "symbol": "runtime_auto_redeem_plan_priority",
       "operation": "runtime_auto_redeem_capacity_planning",
@@ -14706,6 +14622,10 @@
     }
   ],
   "deleted_authoritative_operations": [
+    {
+      "name": "runtime_profile_schedule_scoring",
+      "reason": "Profile scheduling, ordering, launch policy, and candidate-source selection now use Rust through the existing typed APIs. The Mojo profile schedule source and its exports are retired."
+    },
     {
       "name": "log_event_classification",
       "reason": "Deleted the historical Mojo event-classification operation and its retired adapter; current prodex log remains on the runtime log parser/renderer path, while runtime log-level classification stays authoritative."

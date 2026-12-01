@@ -30,6 +30,10 @@
       {
         "path": "mojo/prodex_core/runtime_anthropic.mojo",
         "reason": "The orphan runtime-Anthropic shaping kernel had no production Rust consumer; active Anthropic request/response translation remains owned by the reachable Anthropic request and message kernels."
+      },
+      {
+        "path": "mojo/prodex_core/profile_schedule.mojo",
+        "reason": "Rust now implements the existing typed profile scheduling, ordering, launch, and candidate-source contracts. The standalone Mojo source and its FFI exports are retired."
       }
     ]
   },
