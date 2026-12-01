@@ -289,6 +289,25 @@ fn codex_info_version_uses_cached_github_release() {
 }
 
 #[test]
+fn codex_version_text_preserves_build_order_and_missing_versions() {
+    for (current, latest, expected) in [
+        (
+            Some("1.0.0+build.2"),
+            Some("1.0.0+build.10"),
+            "1.0.0+build.2 (update available: 1.0.0+build.10)",
+        ),
+        (Some(""), Some("1.0.0"), " (up to date)"),
+        (Some(""), None, " (update check unavailable)"),
+        (None, Some("雪"), "not detected (latest release: 雪)"),
+        (None, None, "not detected (update check unavailable)"),
+    ] {
+        assert_eq!(format_codex_version(current, latest).unwrap(), expected);
+    }
+    let oversized = "x".repeat(MAX_UPDATE_NOTICE_TEXT_BYTES + 1);
+    assert!(format_codex_version(Some(&oversized), Some("1.0.0")).is_err());
+}
+
+#[test]
 fn update_cache_write_is_private_and_bounded() {
     let paths = test_paths("private-cache");
     let cache = UpdateCheckCache {

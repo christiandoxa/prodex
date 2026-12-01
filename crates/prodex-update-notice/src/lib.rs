@@ -32,6 +32,7 @@ pub const UPDATE_CHECK_STALE_CURRENT_TTL_SECONDS: i64 = 300;
 const UPDATE_CHECK_HTTP_CONNECT_TIMEOUT_MS: u64 = if cfg!(test) { 200 } else { 800 };
 const UPDATE_CHECK_HTTP_READ_TIMEOUT_MS: u64 = if cfg!(test) { 400 } else { 1200 };
 const UPDATE_CHECK_CACHE_MAX_BYTES: u64 = 64 * 1024;
+const MAX_UPDATE_NOTICE_TEXT_BYTES: usize = 1_048_576;
 static UPDATE_CHECK_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -94,26 +95,12 @@ pub fn show_update_notice_if_available(command: &Commands) -> Result<()> {
 }
 
 pub fn should_emit_update_notice(command: &Commands) -> bool {
-    use prodex_mojo_core::update_notice_policy::UpdateNoticeCommandClass;
-
-    let (class, doctor_json, doctor_bundle_present, quota_raw) = match command {
-        Commands::Doctor(args) => (
-            UpdateNoticeCommandClass::Doctor,
-            args.json,
-            args.bundle.is_some(),
-            false,
-        ),
-        Commands::Update(_) => (UpdateNoticeCommandClass::Update, false, false, false),
-        Commands::Quota(args) => (UpdateNoticeCommandClass::Quota, false, false, args.raw),
-        _ => (UpdateNoticeCommandClass::Other, false, false, false),
-    };
-    prodex_mojo_core::update_notice_policy::should_emit_notice(
-        class,
-        doctor_json,
-        doctor_bundle_present,
-        quota_raw,
-    )
-    .expect("Mojo update-notice command policy returned invalid output")
+    match command {
+        Commands::Doctor(args) => !args.json && args.bundle.is_none(),
+        Commands::Update(_) => false,
+        Commands::Quota(args) => !args.raw,
+        _ => true,
+    }
 }
 
 pub fn current_prodex_version() -> &'static str {
@@ -135,18 +122,26 @@ pub fn prodex_install_channel(
     npm_package_name: Option<&str>,
     executable_path: Option<&Path>,
 ) -> ProdexInstallChannel {
-    use prodex_mojo_core::update_notice_policy::UpdateInstallChannelClass;
-
-    let executable_path = executable_path.map(Path::to_string_lossy);
-    match prodex_mojo_core::update_notice_policy::install_channel(
-        npm_package_name,
-        executable_path.as_deref(),
-    )
-    .expect("Mojo update-notice install-channel policy returned invalid output")
+    let executable_path = executable_path
+        .map(Path::to_string_lossy)
+        .unwrap_or_default();
+    assert!(
+        npm_package_name.is_none_or(|package| package.len() <= MAX_UPDATE_NOTICE_TEXT_BYTES)
+            && executable_path.len() <= MAX_UPDATE_NOTICE_TEXT_BYTES,
+        "Prodex installation metadata exceeds the supported size"
+    );
+    if npm_package_name == Some("@christiandoxa/prodex") {
+        return ProdexInstallChannel::Npm;
+    }
+    let path = executable_path.replace('\\', "/");
+    if path.contains("/node_modules/@christiandoxa/prodex-")
+        || path.contains("/node_modules/@christiandoxa/prodex/")
     {
-        UpdateInstallChannelClass::Standalone => ProdexInstallChannel::Standalone,
-        UpdateInstallChannelClass::Npm => ProdexInstallChannel::Npm,
-        UpdateInstallChannelClass::Cargo => ProdexInstallChannel::Cargo,
+        ProdexInstallChannel::Npm
+    } else if path.ends_with("/.cargo/bin/prodex") || path.ends_with("/.cargo/bin/prodex.exe") {
+        ProdexInstallChannel::Cargo
+    } else {
+        ProdexInstallChannel::Standalone
     }
 }
 
@@ -195,12 +190,19 @@ pub fn format_info_codex_version(
     current_version: Option<&str>,
 ) -> Result<String> {
     let latest_version = latest_codex_version(paths, current_version.unwrap_or("0.0.0"))?;
-    map_update_notice_mojo(
-        prodex_mojo_core::update_notice_policy::format_codex_version(
-            current_version,
-            latest_version.as_deref(),
-        ),
-    )
+    format_codex_version(current_version, latest_version.as_deref())
+}
+
+fn format_codex_version(current: Option<&str>, latest: Option<&str>) -> Result<String> {
+    Ok(match (current, latest) {
+        (Some(current), Some(latest)) if version_is_newer(latest, current)? => {
+            format!("{current} (update available: {latest})")
+        }
+        (Some(current), Some(_)) => format!("{current} (up to date)"),
+        (Some(current), None) => format!("{current} (update check unavailable)"),
+        (None, Some(latest)) => format!("not detected (latest release: {latest})"),
+        (None, None) => "not detected (update check unavailable)".to_owned(),
+    })
 }
 
 fn latest_prodex_version(paths: &AppPaths) -> Result<Option<String>> {
@@ -282,12 +284,9 @@ fn cached_latest_codex_version(paths: &AppPaths, current_version: &str) -> Resul
     else {
         return Ok(None);
     };
-    let fresh = map_update_notice_mojo(prodex_mojo_core::update_notice_policy::cache_is_fresh(
-        true,
-        Local::now().timestamp(),
-        checked_at,
-        update_check_cache_ttl_seconds(&latest_version, current_version)?,
-    ))?;
+    let now = Local::now().timestamp();
+    let ttl_seconds = update_check_cache_ttl_seconds(&latest_version, current_version)?;
+    let fresh = now.saturating_sub(checked_at) < ttl_seconds;
     Ok(fresh.then_some(latest_version))
 }
 
@@ -299,12 +298,8 @@ pub fn should_use_cached_update_version(
     current_version: &str,
     now: i64,
 ) -> Result<bool> {
-    map_update_notice_mojo(prodex_mojo_core::update_notice_policy::cache_is_fresh(
-        cached_source == current_source,
-        now,
-        cached_checked_at,
-        update_check_cache_ttl_seconds(cached_latest_version, current_version)?,
-    ))
+    let ttl_seconds = update_check_cache_ttl_seconds(cached_latest_version, current_version)?;
+    Ok(cached_source == current_source && now.saturating_sub(cached_checked_at) < ttl_seconds)
 }
 
 pub fn update_check_cache_ttl_seconds(

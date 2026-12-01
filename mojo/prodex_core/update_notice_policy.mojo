@@ -6,13 +6,9 @@ from rich_types import ProdexRichStringView
 comptime UPDATE_NOTICE_ABI_VERSION: Int64 = 1
 comptime UPDATE_NOTICE_OK: Int64 = 0
 comptime UPDATE_NOTICE_INVALID: Int64 = 1
-comptime UPDATE_NOTICE_CAPACITY: Int64 = 3
 comptime UPDATE_NOTICE_ABI: Int64 = 4
 comptime UPDATE_NOTICE_MAX_TEXT_BYTES: Int64 = 1_048_576
 
-comptime UPDATE_NOTICE_INSTALL_CHANNEL: Int64 = 0
-comptime UPDATE_NOTICE_EMIT: Int64 = 1
-comptime UPDATE_NOTICE_CACHE_FRESH: Int64 = 2
 comptime UPDATE_NOTICE_RELEASE_VERSION_VALID: Int64 = 3
 comptime UPDATE_NOTICE_RELEASE_VERSION_COMPARE: Int64 = 4
 comptime UPDATE_NOTICE_UPDATE_DECISION: Int64 = 5
@@ -392,194 +388,6 @@ def update_notice_release_version_compare(
     return 0
 
 
-def update_notice_path_byte(value: UInt8) -> UInt8:
-    return 47 if value == 92 else value
-
-
-def update_notice_path_contains[
-    literal: StaticString
-](view: ProdexRichStringView,) -> Bool:
-    var needle_length = Int64(literal.byte_length())
-    if needle_length == 0:
-        return True
-    if Int64(view.len) < needle_length:
-        return False
-    var source = rich_view_ptr(view)
-    var needle = literal.unsafe_ptr()
-    for start in range(Int64(view.len) - needle_length + 1):
-        var matched = True
-        for index in range(needle_length):
-            if (
-                update_notice_path_byte(source[unsafe_offset=start + index])
-                != needle[unsafe_offset=index]
-            ):
-                matched = False
-                break
-        if matched:
-            return True
-    return False
-
-
-def update_notice_path_suffix[
-    literal: StaticString
-](view: ProdexRichStringView,) -> Bool:
-    var needle_length = Int64(literal.byte_length())
-    if Int64(view.len) < needle_length:
-        return False
-    var source = rich_view_ptr(view)
-    var needle = literal.unsafe_ptr()
-    var start = Int64(view.len) - needle_length
-    for index in range(needle_length):
-        if (
-            update_notice_path_byte(source[unsafe_offset=start + index])
-            != needle[unsafe_offset=index]
-        ):
-            return False
-    return True
-
-
-def update_notice_equals[
-    literal: StaticString
-](view: ProdexRichStringView,) -> Bool:
-    if Int64(view.len) != Int64(literal.byte_length()):
-        return False
-    if view.len == 0:
-        return literal.byte_length() == 0
-    var source = rich_view_ptr(view)
-    var literal_ptr = literal.unsafe_ptr()
-    for index in range(Int64(view.len)):
-        if source[unsafe_offset=index] != literal_ptr[unsafe_offset=index]:
-            return False
-    return True
-
-
-@fieldwise_init
-struct UpdateNoticeWriter(Copyable):
-    var output: Pointer[mut=True, UInt8, MutUntrackedOrigin]
-    var capacity: Int64
-    var written: Int64
-
-
-def update_notice_put_byte(
-    writer: Pointer[mut=True, UpdateNoticeWriter, _], value: UInt8
-) -> Bool:
-    if writer[].written < 0 or writer[].written >= writer[].capacity:
-        return False
-    writer[].output[unsafe_offset=writer[].written] = value
-    writer[].written += 1
-    return True
-
-
-def update_notice_put_literal(
-    writer: Pointer[mut=True, UpdateNoticeWriter, _], value: StringSlice
-) -> Bool:
-    var source = value.unsafe_ptr()
-    for index in range(Int64(value.byte_length())):
-        if not update_notice_put_byte(writer, source[unsafe_offset=index]):
-            return False
-    return True
-
-
-def update_notice_put_view(
-    writer: Pointer[mut=True, UpdateNoticeWriter, _], value: ProdexRichStringView
-) -> Bool:
-    var source = rich_view_ptr(value)
-    for index in range(Int64(value.len)):
-        if not update_notice_put_byte(writer, source[unsafe_offset=index]):
-            return False
-    return True
-
-
-@export("prodex_update_notice_format_codex_version_v1")
-def prodex_update_notice_format_codex_version_v1(
-    abi_version: Int64,
-    current_address: UInt,
-    current_length: Int64,
-    current_present: Int64,
-    latest_address: UInt,
-    latest_length: Int64,
-    latest_present: Int64,
-    output_address: UInt,
-    output_capacity: Int64,
-    written_address: UInt,
-) abi("C") -> Int64:
-    if (
-        abi_version != UPDATE_NOTICE_ABI_VERSION
-        or current_length < 0
-        or latest_length < 0
-        or (current_present != 0 and current_present != 1)
-        or (latest_present != 0 and latest_present != 1)
-        or (current_length > 0 and current_address == 0)
-        or (latest_length > 0 and latest_address == 0)
-        or output_capacity < 0
-        or (output_capacity > 0 and output_address == 0)
-        or written_address == 0
-    ):
-        return UPDATE_NOTICE_INVALID
-
-    var current = ProdexRichStringView(current_address, UInt(current_length))
-    var latest = ProdexRichStringView(latest_address, UInt(latest_length))
-    if not rich_view_valid(current, 9_223_372_036_854_775_807) or not rich_view_valid(
-        latest, 9_223_372_036_854_775_807
-    ):
-        return UPDATE_NOTICE_INVALID
-
-    var update_available = False
-    if current_present == 1 and latest_present == 1:
-        if (
-            current_length > UPDATE_NOTICE_MAX_TEXT_BYTES
-            or latest_length > UPDATE_NOTICE_MAX_TEXT_BYTES
-        ):
-            return UPDATE_NOTICE_INVALID
-        update_available = (
-            update_notice_release_version_compare(latest, current, True) > 0
-        )
-
-    var output = Pointer[mut=True, UInt8, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var written = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(written_address)
-    )
-    written[] = 0
-    var writer = UpdateNoticeWriter(output, output_capacity, 0)
-    var ok = False
-    if current_present == 1:
-        ok = update_notice_put_view(Pointer(to=writer), current)
-        if ok and latest_present == 1 and update_available:
-            ok = (
-                update_notice_put_literal(
-                    Pointer(to=writer), StringSlice(" (update available: ")
-                )
-                and update_notice_put_view(Pointer(to=writer), latest)
-                and update_notice_put_byte(Pointer(to=writer), UInt8(41))
-            )
-        elif ok and latest_present == 1:
-            ok = update_notice_put_literal(
-                Pointer(to=writer), StringSlice(" (up to date)")
-            )
-        elif ok:
-            ok = update_notice_put_literal(
-                Pointer(to=writer), StringSlice(" (update check unavailable)")
-            )
-    elif latest_present == 1:
-        ok = (
-            update_notice_put_literal(
-                Pointer(to=writer), StringSlice("not detected (latest release: ")
-            )
-            and update_notice_put_view(Pointer(to=writer), latest)
-            and update_notice_put_byte(Pointer(to=writer), UInt8(41))
-        )
-    else:
-        ok = update_notice_put_literal(
-            Pointer(to=writer), StringSlice("not detected (update check unavailable)")
-        )
-    if not ok:
-        return UPDATE_NOTICE_CAPACITY
-    written[] = writer.written
-    return UPDATE_NOTICE_OK
-
-
 @export("prodex_update_notice_policy_v1")
 def prodex_update_notice_policy_v1(
     abi_version: Int64,
@@ -591,14 +399,14 @@ def prodex_update_notice_policy_v1(
     tag0: Int64,
     flag0: Int64,
     flag1: Int64,
-    signed0: Int64,
-    signed1: Int64,
+    _signed0: Int64,
+    _signed1: Int64,
     output_address: UInt,
 ) abi("C") -> Int64:
     if abi_version != UPDATE_NOTICE_ABI_VERSION:
         return UPDATE_NOTICE_ABI
     if (
-        operation < UPDATE_NOTICE_INSTALL_CHANNEL
+        operation < UPDATE_NOTICE_RELEASE_VERSION_VALID
         or operation > UPDATE_NOTICE_VERSION_STATUS
         or text0_length < 0
         or text1_length < 0
@@ -623,42 +431,6 @@ def prodex_update_notice_policy_v1(
         unsafe_from_address=Int(output_address)
     )
     output[] = -1
-
-    if operation == UPDATE_NOTICE_INSTALL_CHANNEL:
-        # tag0: npm package-name present
-        if tag0 == 1 and update_notice_equals["@christiandoxa/prodex"](text0):
-            output[] = 1
-            return UPDATE_NOTICE_OK
-        if update_notice_path_contains["/node_modules/@christiandoxa/prodex-"](
-            text1
-        ) or update_notice_path_contains[
-            "/node_modules/@christiandoxa/prodex/"
-        ](
-            text1
-        ):
-            output[] = 1
-            return UPDATE_NOTICE_OK
-        if update_notice_path_suffix["/.cargo/bin/prodex"](
-            text1
-        ) or update_notice_path_suffix["/.cargo/bin/prodex.exe"](text1):
-            output[] = 2
-            return UPDATE_NOTICE_OK
-        output[] = 0
-        return UPDATE_NOTICE_OK
-
-    if operation == UPDATE_NOTICE_EMIT:
-        # tag0: 0 other, 1 doctor, 2 update, 3 quota.
-        if tag0 == 2:
-            output[] = 0
-        elif tag0 == 1:
-            output[] = Int64(flag0 == 0 and flag1 == 0)
-        elif tag0 == 3:
-            output[] = Int64(flag0 == 0)
-        elif tag0 == 0:
-            output[] = 1
-        else:
-            return UPDATE_NOTICE_INVALID
-        return UPDATE_NOTICE_OK
 
     if operation == UPDATE_NOTICE_RELEASE_VERSION_VALID:
         output[] = Int64(update_notice_parse_release_version(text0).valid)
@@ -696,17 +468,4 @@ def prodex_update_notice_policy_v1(
         )
         return UPDATE_NOTICE_OK
 
-    # tag0: cache TTL seconds, flag0: cached/current release sources are equal.
-    if operation != UPDATE_NOTICE_CACHE_FRESH:
-        return UPDATE_NOTICE_INVALID
-    if tag0 < 0:
-        return UPDATE_NOTICE_INVALID
-    var age: Int64 = 0
-    if signed1 > 0 and signed0 < -9223372036854775808 + signed1:
-        age = -9223372036854775808
-    elif signed1 < 0 and signed0 > 9223372036854775807 + signed1:
-        age = 9223372036854775807
-    else:
-        age = signed0 - signed1
-    output[] = Int64(flag0 == 1 and age < tag0)
-    return UPDATE_NOTICE_OK
+    return UPDATE_NOTICE_INVALID
