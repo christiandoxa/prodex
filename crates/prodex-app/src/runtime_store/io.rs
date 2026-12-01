@@ -397,12 +397,12 @@ where
         {
             forget_runtime_sidecar_generation(path);
         } else {
-            bail!(
-                "stale runtime sidecar generation for {} expected={} current={}",
-                path.display(),
-                expected_generation,
-                current_generation
-            );
+            return Err(StaleRuntimeSidecarGeneration {
+                path: path.to_path_buf(),
+                expected: expected_generation,
+                current: current_generation,
+            }
+            .into());
         }
     }
     let next_generation = current_generation.saturating_add(1);
@@ -413,12 +413,30 @@ where
     Ok(())
 }
 
+#[derive(Debug)]
+struct StaleRuntimeSidecarGeneration {
+    path: PathBuf,
+    expected: u64,
+    current: u64,
+}
+
+impl std::fmt::Display for StaleRuntimeSidecarGeneration {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "stale runtime sidecar generation for {} expected={} current={}",
+            self.path.display(),
+            self.expected,
+            self.current
+        )
+    }
+}
+
+impl std::error::Error for StaleRuntimeSidecarGeneration {}
+
 pub(crate) fn runtime_sidecar_generation_error_is_stale(err: &anyhow::Error) -> bool {
-    err.chain().any(|cause| {
-        cause
-            .to_string()
-            .contains("stale runtime sidecar generation")
-    })
+    err.chain()
+        .any(|cause| cause.is::<StaleRuntimeSidecarGeneration>())
 }
 
 pub(crate) fn write_json_file_with_backup(

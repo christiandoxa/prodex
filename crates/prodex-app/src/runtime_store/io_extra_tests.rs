@@ -34,6 +34,28 @@ fn sidecar_generation_recovery_repairs_corrupt_primary() {
 }
 
 #[test]
+fn sidecar_io_error_with_generation_message_in_path_is_not_stale() {
+    let root = temp_root("stale runtime sidecar generation");
+    let parent = root.join("regular-file");
+    fs::write(&parent, b"blocks directory creation").unwrap();
+    let path = parent.join("runtime.json");
+    let result = save_versioned_json_file_at_generation(
+        &path,
+        &last_good_file_path(&path),
+        &serde_json::json!({"ok": true}),
+        0,
+    );
+    fs::remove_dir_all(root).unwrap();
+
+    let error = result.expect_err("a regular file cannot contain a sidecar");
+    assert!(error.to_string().contains("failed to create"));
+    assert!(
+        !runtime_sidecar_generation_error_is_stale(&error),
+        "{error:#}"
+    );
+}
+
+#[test]
 fn cached_generation_with_missing_sidecars_does_not_relock() {
     let root = temp_root("cached-generation-missing-sidecars");
     let path = root.join("runtime.json");
