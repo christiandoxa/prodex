@@ -233,17 +233,3 @@ struct ProdexRichPlanResult(Copyable):
     var issue_kind: Int64
     var issue_offset: Int64
     var issue_length: Int64
-
-
-@fieldwise_init
-struct ContextItem(Copyable):
-    var id: ProdexRichStringView
-    var token_cost: Int64
-    var required: Int64
-    var available: Int64
-
-
-@fieldwise_init
-struct ContextPlan(Copyable):
-    var action_count: Int64
-    var used_tokens: Int64

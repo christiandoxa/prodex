@@ -6,8 +6,6 @@ pub use rewrite_safety::{
     smart_context_rewrite_sample_policy, smart_context_rewrite_telemetry_quality_risk,
 };
 
-mod rehydrate;
-pub use rehydrate::{rehydrate_plan_self_test, smart_context_rehydrate_plan_batch};
 mod calibration;
 mod smart_context_policy;
 mod tuning;
@@ -147,29 +145,6 @@ pub const SMART_CONTEXT_ACCOUNTING_RISK_ZERO_WINDOW: u64 = 1 << 1;
 pub const SMART_CONTEXT_ACCOUNTING_RISK_RESERVED_OUTPUT: u64 = 1 << 2;
 pub const SMART_CONTEXT_ACCOUNTING_RISK_UNKNOWN_INPUT: u64 = 1 << 3;
 pub const SMART_CONTEXT_ACCOUNTING_RISK_ALL: u64 = (1 << 4) - 1;
-
-pub const SMART_CONTEXT_REHYDRATE_MAX_COUNT: usize = 256;
-pub const SMART_CONTEXT_REHYDRATE_MINIMAL_TIER: i64 = 0;
-pub const SMART_CONTEXT_REHYDRATE_CONDENSED_TIER: i64 = 1;
-pub const SMART_CONTEXT_REHYDRATE_LARGE_TIER: i64 = 2;
-pub const SMART_CONTEXT_REHYDRATE_EXACT_TIER: i64 = 3;
-pub const SMART_CONTEXT_REHYDRATE_ACTION_REHYDRATE: i64 = 0;
-pub const SMART_CONTEXT_REHYDRATE_ACTION_MISSING: i64 = 1;
-pub const SMART_CONTEXT_REHYDRATE_ACTION_BUDGET: i64 = 2;
-pub const SMART_CONTEXT_REHYDRATE_ACTION_MINIMAL: i64 = 3;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SmartContextRehydrateInput {
-    pub token_cost: u64,
-    pub required: bool,
-    pub available: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SmartContextRehydratePlan {
-    pub action_tags: Vec<i64>,
-    pub used_tokens: u64,
-}
 
 unsafe extern "C" {
     fn prodex_smart_context_token_usage_summary_batch(

@@ -294,23 +294,14 @@ fn rehydrate_plan_rejects_budget_overflow_without_losing_used_tokens() {
 }
 
 #[test]
-fn rehydrate_plan_rejects_input_count_beyond_abi_bound() {
-    let ids = (0..257)
-        .map(|index| format!("artifact-{index}"))
-        .collect::<Vec<_>>();
-    let items = ids
-        .iter()
-        .map(|id| prodex_mojo_core::rich::ContextPlanItem {
-            id,
-            token_cost: 1,
-            required: true,
-        })
-        .collect::<Vec<_>>();
-
-    assert!(matches!(
-        prodex_mojo_core::rich::ContextPlanItem::plan_smart_context_rehydrate(&items, &[], 1, 3,),
-        Err(prodex_mojo_core::MojoError::InvalidInput)
-    ));
+#[should_panic(expected = "Smart Context rehydration accepts up to 256 entries per list")]
+fn rehydrate_plan_rejects_an_oversized_reference_list() {
+    let items = (0..257).map(|index| SmartContextRehydrateRef {
+        id: format!("artifact-{index}"),
+        token_cost: 1,
+        required: true,
+    });
+    smart_context_auto_rehydrate_plan(items, [], 1, SmartContextTokenBudgetTier::Exact);
 }
 
 #[test]

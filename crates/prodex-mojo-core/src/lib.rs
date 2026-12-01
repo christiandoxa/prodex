@@ -53,7 +53,6 @@ pub fn self_test() -> bool {
     let profile_schedule_ok = runtime::profile_schedule_self_test();
     let quota_score_ok = runtime::quota_score_self_test();
     let pressure_snapshot_ok = runtime::smart_context_pressure_snapshot_self_test();
-    let rehydrate_plan_ok = runtime_decisions::rehydrate_plan_self_test();
     let provider_constraints_ok = provider_constraints::self_test();
     let provider_upstream_ok = provider_upstream::self_test();
     let deepseek_local_rewrite_ok = deepseek_local_rewrite::self_test();
@@ -66,7 +65,6 @@ pub fn self_test() -> bool {
         profile_schedule_ok,
         quota_score_ok,
         pressure_snapshot_ok,
-        rehydrate_plan_ok,
         provider_constraints_ok,
         provider_upstream_ok,
         deepseek_local_rewrite_ok,

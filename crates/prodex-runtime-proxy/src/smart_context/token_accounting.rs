@@ -99,76 +99,53 @@ pub fn smart_context_auto_rehydrate_plan(
     token_budget: usize,
     tier: SmartContextTokenBudgetTier,
 ) -> SmartContextRehydratePlan {
-    let available = available_artifact_ids.into_iter().collect::<BTreeSet<_>>();
-    let refs = refs.into_iter().collect::<Vec<_>>();
-    smart_context_auto_rehydrate_plan_mojo(&refs, &available, token_budget, tier)
-        .expect("Mojo Smart Context rehydration returned invalid output")
-}
+    const MAX_ARTIFACTS: usize = 256;
+    const MAX_ID_BYTES: usize = 4_096;
 
-fn smart_context_auto_rehydrate_plan_mojo(
-    refs: &[SmartContextRehydrateRef],
-    available: &BTreeSet<String>,
-    token_budget: usize,
-    tier: SmartContextTokenBudgetTier,
-) -> Result<SmartContextRehydratePlan, prodex_mojo_core::MojoError> {
-    let inputs = refs
-        .iter()
-        .map(|item| {
-            Ok(prodex_mojo_core::rich::ContextPlanItem {
-                id: &item.id,
-                token_cost: item.token_cost,
-                required: item.required,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let tier = match tier {
-        SmartContextTokenBudgetTier::Minimal => 0,
-        SmartContextTokenBudgetTier::Condensed => 1,
-        SmartContextTokenBudgetTier::Large => 2,
-        SmartContextTokenBudgetTier::Exact => 3,
-    };
-    let available = available.iter().map(String::as_str).collect::<Vec<_>>();
-    let plan = prodex_mojo_core::rich::ContextPlanItem::plan_smart_context_rehydrate(
-        &inputs,
-        &available,
-        token_budget,
-        tier,
-    )?;
-    let actions = plan
-        .actions
+    let available = available_artifact_ids.into_iter().collect::<BTreeSet<_>>();
+    let mut refs = refs.into_iter().collect::<Vec<_>>();
+    assert!(
+        refs.len() <= MAX_ARTIFACTS
+            && available.len() <= MAX_ARTIFACTS
+            && refs.iter().all(|item| item.id.len() <= MAX_ID_BYTES)
+            && available.iter().all(|id| id.len() <= MAX_ID_BYTES),
+        "Smart Context rehydration accepts up to {MAX_ARTIFACTS} entries per list and {MAX_ID_BYTES} bytes per artifact ID"
+    );
+    refs.sort_by(|left, right| {
+        right
+            .required
+            .cmp(&left.required)
+            .then_with(|| left.token_cost.cmp(&right.token_cost))
+            .then_with(|| left.id.cmp(&right.id))
+    });
+
+    let mut remaining = token_budget;
+    let actions = refs
         .into_iter()
-        .map(|action| {
-            let item = refs
-                .get(action.input_index)
-                .ok_or(prodex_mojo_core::MojoError::InvalidOutput)?;
-            if action.id != item.id || action.token_cost != item.token_cost {
-                return Err(prodex_mojo_core::MojoError::InvalidOutput);
-            }
-            Ok(match (action.action, action.reason) {
-                (1, 0) => SmartContextRehydrateAction::Rehydrate {
-                    id: item.id.clone(),
-                    token_cost: item.token_cost,
-                },
-                (0, 1) => SmartContextRehydrateAction::Defer {
-                    id: item.id.clone(),
-                    reason: SmartContextRehydrateDeferReason::MissingArtifact,
-                },
-                (0, 3) => SmartContextRehydrateAction::Defer {
-                    id: item.id.clone(),
-                    reason: SmartContextRehydrateDeferReason::MinimalBudgetTier,
-                },
-                (0, 2) => SmartContextRehydrateAction::Defer {
-                    id: item.id.clone(),
-                    reason: SmartContextRehydrateDeferReason::TokenBudgetExceeded,
-                },
-                _ => return Err(prodex_mojo_core::MojoError::InvalidOutput),
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(SmartContextRehydratePlan {
+        .map(
+            |SmartContextRehydrateRef {
+                 id,
+                 token_cost,
+                 required,
+             }| {
+                let reason = if !available.contains(&id) {
+                    SmartContextRehydrateDeferReason::MissingArtifact
+                } else if tier == SmartContextTokenBudgetTier::Minimal && !required {
+                    SmartContextRehydrateDeferReason::MinimalBudgetTier
+                } else if token_cost > remaining {
+                    SmartContextRehydrateDeferReason::TokenBudgetExceeded
+                } else {
+                    remaining -= token_cost;
+                    return SmartContextRehydrateAction::Rehydrate { id, token_cost };
+                };
+                SmartContextRehydrateAction::Defer { id, reason }
+            },
+        )
+        .collect();
+    SmartContextRehydratePlan {
         actions,
-        used_tokens: plan.used_tokens,
-    })
+        used_tokens: token_budget - remaining,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -30,8 +30,6 @@ pub use routing::{
     RuntimeProviderRoutePlan, RuntimeProxyPathPlan, runtime_provider_route_plan,
     runtime_proxy_escape_dot_segments, runtime_proxy_mount_path, runtime_proxy_path_plan,
 };
-mod context_plan;
-pub use context_plan::{ContextPlan, ContextPlanAction, ContextPlanItem};
 mod anthropic_messages;
 pub use anthropic_messages::{
     AnthropicResponseBlock, AnthropicResponseBlockClassificationError,
