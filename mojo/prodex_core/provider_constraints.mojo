@@ -5,7 +5,6 @@ from std.math import isfinite
 
 from rich_text import rich_trim_bounds, rich_view_ptr, rich_view_valid, rich_view_matches_literal, rich_codepoint, rich_codepoint_width, rich_unicode_space, rich_view_prefix
 from rich_types import ProdexRichStringView
-from provider_boolean_tokens import provider_boolean_token_class
 
 comptime UINT64_MAX: UInt64 = 18446744073709551615
 
@@ -556,7 +555,6 @@ def prodex_provider_reasoning_effort_label_v1(
 comptime PROVIDER_SCALAR_POLICY_ABI_VERSION: Int64 = 1
 comptime PROVIDER_SCALAR_POLICY_REASONING_EFFORT: Int64 = 0
 comptime PROVIDER_SCALAR_POLICY_COPILOT_PROMPT_LIMIT: Int64 = 1
-comptime PROVIDER_SCALAR_POLICY_BOOLEAN_TOKEN: Int64 = 2
 comptime PROVIDER_SCALAR_POLICY_MAX_BYTES: Int64 = 9_223_372_036_854_775_807
 
 
@@ -593,7 +591,7 @@ def prodex_provider_scalar_policy_v1(
         return -3
     if (
         operation < PROVIDER_SCALAR_POLICY_REASONING_EFFORT
-        or operation > PROVIDER_SCALAR_POLICY_BOOLEAN_TOKEN
+        or operation > PROVIDER_SCALAR_POLICY_COPILOT_PROMPT_LIMIT
         or length < 0
         or length > PROVIDER_SCALAR_POLICY_MAX_BYTES
         or (length > 0 and address == 0)
@@ -621,9 +619,6 @@ def prodex_provider_scalar_policy_v1(
         if provider_scalar_range_equals["ultra"](view, bounds[0], bounds[1]):
             return 7
         return 8
-
-    if operation == PROVIDER_SCALAR_POLICY_BOOLEAN_TOKEN:
-        return provider_boolean_token_class(view)
 
     return provider_copilot_prompt_token_limit(view)
 

@@ -12,8 +12,6 @@ def main() raises:
     assert provider_copilot_prompt_token_limit(pj_literal(StringSlice("unknown"))) == -1
     var high = pj_literal(StringSlice(" HIGH "))
     assert prodex_provider_scalar_policy_v1(1, 0, high.ptr, Int64(high.len)) == 4
-    var enabled = pj_literal(StringSlice("on"))
-    assert prodex_provider_scalar_policy_v1(1, 2, enabled.ptr, Int64(enabled.len)) == 1
     assert prodex_provider_scalar_policy_v1(2, 1, prompt.ptr, Int64(prompt.len)) == -3
     var views_storage = alloc(Layout[ProdexRichStringView](count=5))
     var output_storage = alloc(Layout[Int64](count=5))

@@ -1,9 +1,10 @@
-//! Thin scalar-policy ABI for Mojo-owned provider reasoning, flags, and limits.
+//! Provider reasoning, prompt limits, and boolean tokens.
+
+use crate::provider_boolean_token::classify_boolean_token;
 
 const PROVIDER_SCALAR_POLICY_ABI_VERSION: i64 = 1;
 const PROVIDER_SCALAR_POLICY_REASONING_EFFORT: i64 = 0;
 const PROVIDER_SCALAR_POLICY_COPILOT_PROMPT_LIMIT: i64 = 1;
-const PROVIDER_SCALAR_POLICY_BOOLEAN_TOKEN: i64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderReasoningEffortClass {
@@ -125,12 +126,7 @@ pub fn provider_reasoning_effort_class(
 }
 
 pub fn provider_boolean_token(value: &str) -> Result<Option<bool>, crate::MojoError> {
-    match provider_scalar_policy(PROVIDER_SCALAR_POLICY_BOOLEAN_TOKEN, value)? {
-        -1 => Ok(None),
-        0 => Ok(Some(false)),
-        1 => Ok(Some(true)),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(classify_boolean_token(value))
 }
 
 pub fn provider_copilot_prompt_token_limit(model: &str) -> Result<Option<usize>, crate::MojoError> {
