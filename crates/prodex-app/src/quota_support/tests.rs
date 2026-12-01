@@ -302,7 +302,7 @@ fn quota_provider_filter_uses_mojo_casefold_identity() {
 }
 
 #[test]
-fn compiled_quota_runtime_log_order_selects_newest_known_profile_regardless_of_input_order() {
+fn quota_runtime_log_order_selects_newest_known_profile_regardless_of_input_order() {
     let older = test_runtime_log_path("a-older.log");
     let root = older.parent().unwrap().to_path_buf();
     let newer = root.join("z-newer.log");
@@ -358,7 +358,7 @@ fn compiled_quota_runtime_log_order_selects_newest_known_profile_regardless_of_i
 }
 
 #[test]
-fn compiled_quota_runtime_log_order_breaks_equal_timestamps_by_path_ascending() {
+fn quota_runtime_log_order_breaks_equal_timestamps_by_path_ascending() {
     let alpha = test_runtime_log_path("a-alpha.log");
     let root = alpha.parent().unwrap().to_path_buf();
     let zeta = root.join("z-雪.log");
@@ -397,7 +397,7 @@ fn compiled_quota_runtime_log_order_breaks_equal_timestamps_by_path_ascending() 
 }
 
 #[test]
-fn compiled_quota_state_profile_selection_prefers_latest_valid_and_unicode_name_ties() {
+fn quota_state_profile_selection_prefers_latest_valid_and_unicode_name_ties() {
     let state = AppState {
         active_profile: Some("active".into()),
         profiles: BTreeMap::from([
@@ -435,7 +435,7 @@ fn compiled_quota_state_profile_selection_prefers_latest_valid_and_unicode_name_
 }
 
 #[test]
-fn compiled_quota_state_profile_selection_requires_existing_active_fallback() {
+fn quota_state_profile_selection_requires_existing_active_fallback() {
     let mut state = AppState {
         active_profile: Some("active".into()),
         profiles: BTreeMap::from([("active".into(), profile("/tmp/active"))]),

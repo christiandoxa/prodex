@@ -330,29 +330,23 @@ fn quota_current_profile_name(state: &AppState) -> Option<String> {
 }
 
 fn quota_state_current_profile_name(state: &AppState) -> Option<String> {
-    use prodex_mojo_core::quota::{
-        QuotaStateProfileChoice, QuotaStateProfileInput, quota_state_profile_choice,
-    };
-    let candidates = state.last_run_selected_at.iter().collect::<Vec<_>>();
-    let facts = candidates
+    state
+        .last_run_selected_at
         .iter()
-        .map(|(name, timestamp)| QuotaStateProfileInput {
-            name,
-            last_selected_at: **timestamp,
-            exists: state.profiles.contains_key(*name),
+        .filter(|(name, _)| state.profiles.contains_key(*name))
+        .max_by(|(left_name, left_time), (right_name, right_time)| {
+            left_time
+                .cmp(right_time)
+                .then_with(|| left_name.cmp(right_name))
         })
-        .collect::<Vec<_>>();
-    let active_usable = state
-        .active_profile
-        .as_ref()
-        .is_some_and(|name| state.profiles.contains_key(name));
-    match quota_state_profile_choice(&facts, active_usable)
-        .expect("compiled Mojo quota state profile selection returned invalid output")
-    {
-        QuotaStateProfileChoice::LastRun(index) => Some(candidates[index].0.clone()),
-        QuotaStateProfileChoice::Active => state.active_profile.clone(),
-        QuotaStateProfileChoice::Unavailable => None,
-    }
+        .map(|(name, _)| name.clone())
+        .or_else(|| {
+            state
+                .active_profile
+                .as_ref()
+                .filter(|name| state.profiles.contains_key(*name))
+                .cloned()
+        })
 }
 
 fn quota_current_runtime_profile_name(state: &AppState) -> Option<String> {
@@ -366,37 +360,40 @@ fn quota_current_runtime_profile_name_from_paths<I>(state: &AppState, paths: I) 
 where
     I: IntoIterator<Item = PathBuf>,
 {
-    let paths: Vec<PathBuf> = paths.into_iter().collect();
-    let observations = paths
-        .iter()
-        .map(|path| prodex_mojo_core::quota::QuotaRuntimeLogOrderInput {
-            path: path.as_os_str().as_encoded_bytes(),
-            modified_at: path
+    let mut paths = paths
+        .into_iter()
+        .map(|path| {
+            let modified_at = path
                 .metadata()
                 .and_then(|metadata| metadata.modified())
-                .ok(),
+                .ok();
+            (modified_at, path)
         })
         .collect::<Vec<_>>();
-    let ordered_indices = prodex_mojo_core::quota::quota_runtime_log_order(&observations)
-        .expect("compiled Mojo quota runtime-log ordering returned invalid output");
+    paths.sort_by(|(left_time, left_path), (right_time, right_path)| {
+        left_time.cmp(right_time).then_with(|| {
+            left_path
+                .as_os_str()
+                .as_encoded_bytes()
+                .cmp(right_path.as_os_str().as_encoded_bytes())
+        })
+    });
 
-    let mut current = None;
-    for index in ordered_indices {
-        let path = &paths[index];
-        let Ok(tail) = read_runtime_log_tail(path, QUOTA_RUNTIME_LOG_TAIL_BYTES) else {
+    for (_, path) in paths.into_iter().rev() {
+        let Ok(tail) = read_runtime_log_tail(&path, QUOTA_RUNTIME_LOG_TAIL_BYTES) else {
             continue;
         };
         let tail = String::from_utf8_lossy(&tail);
-        for line in tail.lines() {
-            let Some(profile_name) = quota_runtime_profile_from_line(line) else {
-                continue;
-            };
-            if state.profiles.contains_key(profile_name.as_str()) {
-                current = Some(profile_name);
-            }
+        if let Some(profile) = tail
+            .lines()
+            .rev()
+            .filter_map(quota_runtime_profile_from_line)
+            .find(|name| state.profiles.contains_key(name))
+        {
+            return Some(profile);
         }
     }
-    current
+    None
 }
 
 fn quota_runtime_profile_from_line(line: &str) -> Option<String> {
