@@ -1,6 +1,113 @@
 use super::*;
 
 #[test]
+fn runtime_continuations_first_write_is_fenced_after_missing_read() {
+    let _env = TestEnvVarGuard::lock();
+    let temp_dir = TestDir::new();
+    let (paths, profiles) = first_write_fence_fixture(&temp_dir);
+    let path = runtime_continuations_file_path(&paths);
+    let backup = runtime_continuations_last_good_file_path(&paths);
+    assert_eq!(
+        load_runtime_continuations_with_recovery(&paths, &profiles)
+            .unwrap()
+            .value,
+        RuntimeContinuationStore::default()
+    );
+
+    let (local, external) = first_write_fence_stores(Local::now().timestamp());
+    write_versioned_runtime_sidecar(&path, &backup, 1, &external);
+    let error = save_runtime_continuations_for_profiles(&paths, &local, &profiles)
+        .expect_err("a concurrent first write must invalidate the empty merge base");
+    assert!(runtime_sidecar_generation_error_is_stale(&error));
+
+    let durable =
+        read_versioned_json_file_with_backup::<RuntimeContinuationStore>(&path, &backup).unwrap();
+    assert_eq!(durable.generation, 1);
+    assert_eq!(durable.value, external);
+}
+
+#[test]
+fn runtime_continuation_journal_first_write_is_fenced_after_missing_read() {
+    let _env = TestEnvVarGuard::lock();
+    let temp_dir = TestDir::new();
+    let (paths, profiles) = first_write_fence_fixture(&temp_dir);
+    let path = runtime_continuation_journal_file_path(&paths);
+    let backup = runtime_continuation_journal_last_good_file_path(&paths);
+    assert_eq!(
+        load_runtime_continuation_journal_with_recovery(&paths, &profiles)
+            .unwrap()
+            .value,
+        RuntimeContinuationJournal::default()
+    );
+
+    let now = Local::now().timestamp();
+    let (local, external) = first_write_fence_stores(now);
+    let local = RuntimeContinuationJournal {
+        saved_at: now,
+        continuations: local,
+    };
+    let external = RuntimeContinuationJournal {
+        saved_at: now,
+        continuations: external,
+    };
+    write_versioned_runtime_sidecar(&path, &backup, 1, &external);
+    let error = save_versioned_json_file_with_fence(&path, &backup, &local)
+        .expect_err("a concurrent first journal write must invalidate the empty merge base");
+    assert!(runtime_sidecar_generation_error_is_stale(&error));
+    let durable =
+        read_versioned_json_file_with_backup::<RuntimeContinuationJournal>(&path, &backup).unwrap();
+    assert_eq!(durable.generation, 1);
+    assert_eq!(durable.value, external);
+
+    save_runtime_continuation_journal_for_profiles(&paths, &local.continuations, &profiles, now)
+        .unwrap();
+    let durable =
+        read_versioned_json_file_with_backup::<RuntimeContinuationJournal>(&path, &backup).unwrap();
+    let mut expected = external.continuations.response_profile_bindings;
+    expected.extend(local.continuations.response_profile_bindings);
+    assert_eq!(durable.generation, 2);
+    assert_eq!(
+        durable.value.continuations.response_profile_bindings,
+        expected
+    );
+}
+
+fn first_write_fence_fixture(temp_dir: &TestDir) -> (AppPaths, BTreeMap<String, ProfileEntry>) {
+    let paths = AppPaths {
+        root: temp_dir.path.join("prodex"),
+        state_file: temp_dir.path.join("prodex/state.json"),
+        managed_profiles_root: temp_dir.path.join("prodex/profiles"),
+        shared_codex_root: temp_dir.path.join("shared"),
+        legacy_shared_codex_root: temp_dir.path.join("prodex/shared"),
+    };
+    let profiles = BTreeMap::from([(
+        "main".to_owned(),
+        ProfileEntry {
+            codex_home: paths.managed_profiles_root.join("main"),
+            managed: true,
+            email: None,
+            provider: ProfileProvider::Openai,
+        },
+    )]);
+    (paths, profiles)
+}
+
+fn first_write_fence_stores(now: i64) -> (RuntimeContinuationStore, RuntimeContinuationStore) {
+    let store = |response_id: &str| RuntimeContinuationStore {
+        response_profile_bindings: BTreeMap::from([(
+            response_id.to_owned(),
+            ResponseProfileBinding {
+                binding_identity: None,
+                profile_name: "main".to_owned(),
+                bound_at: now,
+            },
+        )]),
+        ..RuntimeContinuationStore::default()
+    };
+    (store("resp-local"), store("resp-external"))
+}
+
+#[test]
 fn runtime_continuations_load_legacy_last_good_backup_when_primary_is_invalid() {
     let temp_dir = TestDir::isolated();
     let paths = AppPaths {

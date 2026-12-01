@@ -88,6 +88,8 @@ pub(crate) fn load_runtime_continuations_with_recovery(
 ) -> Result<RecoveredLoad<RuntimeContinuationStore>> {
     let path = runtime_continuations_file_path(paths);
     if !path.exists() && !runtime_continuations_last_good_file_path(paths).exists() {
+        // A merge based on an absent sidecar must be fenced against its first write.
+        remember_runtime_sidecar_generation(&path, 0);
         return Ok(RecoveredLoad {
             value: RuntimeContinuationStore::default(),
             recovered_from_backup: false,
@@ -128,6 +130,7 @@ pub(crate) fn load_runtime_continuation_journal_with_recovery(
 ) -> Result<RecoveredLoad<RuntimeContinuationJournal>> {
     let path = runtime_continuation_journal_file_path(paths);
     if !path.exists() && !runtime_continuation_journal_last_good_file_path(paths).exists() {
+        remember_runtime_sidecar_generation(&path, 0);
         return Ok(RecoveredLoad {
             value: RuntimeContinuationJournal::default(),
             recovered_from_backup: false,
