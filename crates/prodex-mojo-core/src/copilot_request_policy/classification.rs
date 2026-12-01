@@ -6,7 +6,7 @@ use crate::json_scan::{
 };
 
 #[derive(Clone, Copy)]
-enum Matching {
+pub(super) enum Matching {
     Exact,
     AsciiFolded,
 }
@@ -82,7 +82,7 @@ fn decoded_equals(mut text: &[u8], literal: &[u8], matching: Matching) -> bool {
     text.is_empty()
 }
 
-fn string_equals(token: Option<&str>, literal: &[u8], matching: Matching) -> bool {
+pub(super) fn string_equals(token: Option<&str>, literal: &[u8], matching: Matching) -> bool {
     token
         .and_then(string_body)
         .is_some_and(|text| decoded_equals(text.as_bytes(), literal, matching))

@@ -1,60 +1,67 @@
-use crate::MojoError;
+use crate::{
+    MojoError,
+    json_scan::{
+        MAX_DEPTH,
+        raw::{array_entries, object_members},
+    },
+};
 
 mod classification;
+use classification::{Matching, object_member, root, string_equals};
 pub use classification::{has_agent_input, has_vision_input, response_id};
 
-const ABI_VERSION: i64 = 1;
-const OP_STRIP_ENCRYPTED: i64 = 1;
-
-unsafe extern "C" {
-    fn prodex_copilot_request_policy_v1(
-        abi_version: i64,
-        operation: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-        result_address: u64,
-    ) -> i64;
+fn write_stripped(value: &str, depth: usize, output: &mut Vec<u8>) -> Result<bool, MojoError> {
+    if depth > MAX_DEPTH {
+        return Err(MojoError::InvalidInput);
+    }
+    let mut changed = false;
+    match value.as_bytes().first().copied() {
+        Some(b'[') => {
+            output.push(b'[');
+            for (index, item) in array_entries(value, depth + 1)?.enumerate() {
+                if index != 0 {
+                    output.push(b',');
+                }
+                changed |= write_stripped(item?, depth + 1, output)?;
+            }
+            output.push(b']');
+        }
+        Some(b'{') => {
+            let compaction = string_equals(
+                object_member(value, b"type"),
+                b"compaction",
+                Matching::Exact,
+            );
+            output.push(b'{');
+            let mut separator = false;
+            for entry in object_members(value, depth + 1)? {
+                let (key, member) = entry?;
+                if !compaction && string_equals(Some(key), b"encrypted_content", Matching::Exact) {
+                    changed = true;
+                    continue;
+                }
+                if separator {
+                    output.push(b',');
+                }
+                separator = true;
+                output.extend_from_slice(key.as_bytes());
+                output.push(b':');
+                changed |= write_stripped(member, depth + 1, output)?;
+            }
+            output.push(b'}');
+        }
+        Some(_) => output.extend_from_slice(value.as_bytes()),
+        None => return Err(MojoError::InvalidInput),
+    }
+    Ok(changed)
 }
 
-fn signed(value: usize) -> Result<i64, MojoError> {
-    i64::try_from(value).map_err(|_| MojoError::InvalidInput)
-}
-
+/// Strip encrypted content outside compaction records while preserving scalar bytes.
 pub fn strip_encrypted_content(body: &[u8]) -> Result<Option<Vec<u8>>, MojoError> {
-    let mut output = vec![0_u8; body.len().max(1)];
-    let mut written = 0_i64;
-    let mut result = 0_i64;
-    let status = unsafe {
-        prodex_copilot_request_policy_v1(
-            ABI_VERSION,
-            OP_STRIP_ENCRYPTED,
-            body.as_ptr() as usize as u64,
-            signed(body.len())?,
-            output.as_mut_ptr() as usize as u64,
-            signed(output.len())?,
-            (&mut written as *mut i64) as usize as u64,
-            (&mut result as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    if !matches!(result, 0 | 1) {
-        return Err(MojoError::InvalidOutput);
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output.truncate(written);
-    Ok((result == 1).then_some(output))
+    let request = root(body)?;
+    let mut output = Vec::with_capacity(request.len());
+    let changed = write_stripped(request, 0, &mut output)?;
+    Ok(changed.then_some(output))
 }
 
 #[cfg(test)]
@@ -69,6 +76,15 @@ mod tests {
             stripped,
             br#"{"input":[{"type":"compaction","encrypted_content":"keep"}],"other":{}}"#
         );
+    }
+
+    #[test]
+    fn stripping_uses_decoded_type_duplicates_and_rewrites_nested_compaction_values() {
+        let body = br#" { "type":"compaction", "\u0074ype":"message", "encrypted_content":"drop",
+            "nested":{"type":"com\u0070action","encrypted_content":"keep",
+                "payload":{"\u0065ncrypted_content":"drop"}} } "#;
+        let expected = br#"{"type":"compaction","\u0074ype":"message","nested":{"type":"com\u0070action","encrypted_content":"keep","payload":{}}}"#;
+        assert_eq!(strip_encrypted_content(body), Ok(Some(expected.to_vec())));
     }
 
     #[test]
