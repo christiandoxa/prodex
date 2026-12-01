@@ -329,16 +329,9 @@ does not compile, or the static archive is missing. The authoritative `Real Mojo
 binary, and checks the generated static archives.
 
 Rich ABI tests cover production operations, invalid UTF-8, null/zero-length views, null output
-pointers, capacity exhaustion, invalid tags/indices, and offset/result validation. Hard-replaced
-operations use independent expected-result and caller fixtures; do not restore deleted Rust
-implementations or differential oracles. Feature-off builds do not authorize a Rust fallback for
-an operation that already requires Mojo.
-
-The package audit is recorded in `scripts/ci/data/mojo-ecosystem-audit.json`.
-Mojo stdlib capabilities are audited first; EmberJson,
-ExtraMojo, mojo-regex, ArgMojo, UUID, and decimo are evaluated before any package adoption. The
-current release uses no third-party Mojo package and keeps the native owning collection probe
-outside release artifacts.
+pointers, capacity exhaustion, invalid tags/indices, and offset/result validation. As each
+operation moves to Rust, keep its expected-result and caller fixtures and check the new behavior
+against the pinned prior implementation before retiring the old ABI coverage.
 
 ### Release and installer Mojo checks
 

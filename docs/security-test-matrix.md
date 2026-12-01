@@ -103,7 +103,7 @@ suite coverage.
 | Threat | Required control | Test/evidence | File(s) | Status |
 | --- | --- | --- | --- | --- |
 | Malformed rich Mojo record corrupts domain state | Versioned `repr(C)` records, bounded caller-owned arenas, UTF-8 checks, structured issues, and result validation | strict rich self-test, layout/null/capacity fixtures, and 20,000 malformed UTF-8 cases | `crates/prodex-mojo-core/src/rich.rs`; `crates/prodex-mojo-core/src/rich_tests.rs`; `mojo/prodex_core/rich_types.mojo`; `mojo/prodex_core/rich_context_v2.mojo` | pass |
-| Heap-owning Mojo types alter release surface | Release archive must stay static and KGEN-free with the existing GLIBC floor | owning collection probe evidence plus archive symbol/dependency gates | `scripts/ci/data/mojo-ecosystem-audit.json`; `.github/workflows/ci.yml`; `.github/workflows/standalone-release.yml` | pass |
+| Heap-owning Mojo types alter release surface | Release archive must stay static and KGEN-free with the existing GLIBC floor | Archive symbol and dependency gates with the historical collection probe | `.github/workflows/ci.yml`, `.github/workflows/release-target.yml`, [collection probe evidence](https://github.com/christiandoxa/prodex/blob/44b0a4df5d8f7dc6429887ef1cfdff6e8d8588c3/scripts/ci/data/mojo-ecosystem-audit.json) | pass |
 | Rich path exposes secret or persistent content | Only bounded non-secret diagnostics, identifiers, capability labels, and opaque artifact references cross; no pointer retention | threat-model review and caller-owned lifetime tests | `docs/threat-model.md`; `docs/architecture.md`; rich consumer wrappers | pass |
 
 ## Phase 7 Supply-Chain Evidence

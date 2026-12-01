@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import test from "node:test";
 
 import { parseArgs, preflightSteps } from "./preflight.mjs";
@@ -11,13 +12,14 @@ test("preflight runs runtime hotpath guard self-test before scanning workspace",
   assert.ok(labels.indexOf("runtime-hotpath-guard") > labels.indexOf("runtime-hotpath-guard-self-test"));
 });
 
-test("preflight enforces Mojo ownership and no-fallback guards", () => {
-  const labels = preflightSteps(parseArgs(["node", "preflight.mjs"])).map((step) => step.label);
+test("preflight runs repository scripts that exist", () => {
+  const steps = preflightSteps(parseArgs(["node", "preflight.mjs", "--serial"]));
 
-  assert.ok(labels.includes("mojo-ownership"));
-  assert.ok(labels.includes("mojo-production-share"));
-  assert.ok(labels.includes("mojo-authority-guard"));
-  assert.ok(labels.includes("mojo-no-fallback"));
+  for (const { command, args: [script] } of steps) {
+    if (command === "node" && script.startsWith("scripts/")) {
+      assert.ok(existsSync(new URL(`../../${script}`, import.meta.url)), script);
+    }
+  }
 });
 
 test("preflight runs domain boundary guard self-test before scanning workspace", () => {

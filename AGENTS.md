@@ -78,19 +78,12 @@ module in the owning crate.
 
 ## Rust and Mojo maintenance
 
-The Rust-to-Mojo migration campaign is closed. Further migration requires an explicit task;
-do not resume it to increase language-share metrics. Choose new implementation work according
-to the existing owner, technical constraints, and the requested behavior.
-
-- Preserve existing Rust/Mojo ownership and versioned ABI contracts. Mojo-owned production
-  behavior must remain reachable, tested at its caller boundary, and free of duplicate Rust
-  decisions or silent fallback recomputation.
-- Keep filesystem, process, network, credentials, persistence, async runtimes, synchronization,
-  and other host responsibilities in Rust. Use narrow typed adapters for existing Mojo kernels.
-- Never add dead, wrapper-only, generated, filler, or duplicate code to satisfy ownership metrics.
-
-`node scripts/ci/mojo-production-share.mjs --check` continues to enforce the 7.0% release floor
-and the audited reachable-Mojo non-regression baseline.
+- Move remaining Mojo behavior into the existing Rust owners and preserve typed caller contracts.
+  Port the regression tests and verify behavior before retiring each kernel and ABI entry.
+- Preserve versioned ABI contracts and strict build validation while production callers still use
+  them. Keep one production implementation for each policy.
+- Keep filesystem, process, network, credentials, persistence, async runtimes, and synchronization
+  with their existing Rust owners.
 
 ## Temporary artifact lifecycle
 
@@ -413,8 +406,8 @@ exact commands and results; do not claim a skipped or failed command passed.
 - Rust module/API changes: `cargo fmt --check`, a focused `cargo test --locked -q -p <crate>`
   command, and `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`
   when shared/API or CI-sensitive code is touched.
-- Mojo kernel/ABI changes: run the owning Mojo tests, strict Rust bridge/caller suites, and
-  applicable authority/no-fallback guards with the pinned toolchain; see
+- Mojo kernel/ABI changes: run the owning Mojo tests and strict Rust bridge/caller suites with
+  the pinned toolchain. See
   [Mojo validation](docs/testing.md#default-and-real-mojo-validation).
 - Runtime proxy changes: `node scripts/ci/test-serial.mjs --suite runtime-smoke`,
   `cargo test --locked -q -p prodex-app --lib 'main_internal_tests::runtime_proxy_' -- --test-threads=1`,
