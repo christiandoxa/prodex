@@ -14,6 +14,8 @@ mod envelope;
 mod events;
 #[path = "gemini_response/payload.rs"]
 mod payload;
+#[path = "gemini_response/raw_stream.rs"]
+mod raw_stream;
 #[path = "gemini_response/shapes.rs"]
 mod shapes;
 #[path = "gemini_response/status.rs"]
@@ -333,7 +335,8 @@ pub fn gemini_response_kernel(input: GeminiResponseKernelInput<'_>) -> Result<Ve
         ChatFunctionCallItem => Some(tool_calls::write_chat_call),
         StreamToolCall => Some(tool_calls::write_stream_call),
         StreamFunctionCallDelta => Some(tool_calls::write_function_delta),
-        StreamEventTransform | FunctionCallArgumentsDeltaWithThoughtSignature => None,
+        StreamEventTransform => Some(raw_stream::write_transform),
+        FunctionCallArgumentsDeltaWithThoughtSignature => None,
     };
     if let Some(write) = native {
         let input_bytes = gemini_kernel_input_bytes(&input)?;

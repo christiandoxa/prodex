@@ -38,7 +38,6 @@ comptime GEMINI_KERNEL_STATUS_UTF8: Int64 = 2
 comptime GEMINI_KERNEL_STATUS_CAPACITY: Int64 = 3
 comptime GEMINI_KERNEL_STATUS_ABI: Int64 = 4
 
-comptime GEMINI_STREAM_EVENT_TRANSFORM: Int64 = 46
 comptime GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE: Int64 = 48
 
 @fieldwise_init
@@ -179,15 +178,6 @@ def gemini_put_json_string(
     return gemini_put_byte(writer, 34) and gemini_put_json_escaped(writer, view) and gemini_put_byte(writer, 34)
 
 
-def gemini_put_json_string_range(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    view: ProdexRichStringView,
-    start: Int64,
-    end: Int64,
-) -> Bool:
-    return gemini_put_byte(writer, 34) and gemini_put_json_escaped_range(writer, view, start, end) and gemini_put_byte(writer, 34)
-
-
 def gemini_put_json_string_prefix(
     writer: Pointer[mut=True, GeminiResponseWriter, _],
     prefix: StringSlice,
@@ -230,8 +220,7 @@ def gemini_views_valid(
     input: ProdexGeminiResponseKernelInput, maximum_bytes: Int64
 ) -> Bool:
     return (
-        input.operation >= GEMINI_STREAM_EVENT_TRANSFORM
-        and input.operation <= GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE
+        input.operation == GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE
         and input.response_id_present >= 0
         and input.response_id_present <= 1
         and input.call_id_present >= 0
@@ -753,40 +742,6 @@ def gemini_raw_member(
     return deepseek_json_object_member(view, object[0], object[1], key)
 
 
-def gemini_raw_first_array_item(
-    view: ProdexRichStringView,
-    array: Array[Int64, 2],
-) -> Array[Int64, 2]:
-    var missing = Array[Int64, 2](fill=-1)
-    if not gemini_raw_bounds_present(array) or deepseek_json_byte(view, array[0]) != 91:
-        return missing^
-    var start = deepseek_json_skip_ws(view, array[0] + 1, array[1] - 1)
-    if start >= array[1] - 1:
-        return missing^
-    var end = deepseek_json_value_end(view, start, array[1] - 1, 0)
-    if end < 0:
-        return missing^
-    var item = Array[Int64, 2](fill=-1)
-    item[0] = start
-    item[1] = end
-    return item^
-
-
-def gemini_raw_part_is_thought(
-    view: ProdexRichStringView, start: Int64, end: Int64
-) -> Bool:
-    var thought = deepseek_json_object_member(view, start, end, StringSlice("thought"))
-    if thought[0] < 0:
-        return False
-    return (
-        thought[1] - thought[0] == 4
-        and deepseek_json_byte(view, thought[0]) == 116
-        and deepseek_json_byte(view, thought[0] + 1) == 114
-        and deepseek_json_byte(view, thought[0] + 2) == 117
-        and deepseek_json_byte(view, thought[0] + 3) == 101
-    )
-
-
 def gemini_raw_string_present(
     view: ProdexRichStringView,
     bounds: Array[Int64, 2],
@@ -796,92 +751,6 @@ def gemini_raw_string_present(
         and bounds[1] - bounds[0] >= 2
         and deepseek_json_byte(view, bounds[0]) == 34
         and deepseek_json_byte(view, bounds[1] - 1) == 34
-    )
-
-
-def gemini_put_stream_transform_status(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    status: StringSlice,
-) -> Bool:
-    return (
-        gemini_put_literal(writer, StringSlice('{"status":"'))
-        and gemini_put_literal(writer, status)
-        and gemini_put_literal(writer, StringSlice('"}'))
-    )
-
-
-def gemini_put_stream_transform_event_prefix(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    event_type: StringSlice,
-) -> Bool:
-    return (
-        gemini_put_literal(writer, StringSlice('{"status":"ok","event":"'))
-        and gemini_put_literal(writer, event_type)
-        and gemini_put_literal(writer, StringSlice('","value":{"type":"'))
-        and gemini_put_literal(writer, event_type)
-        and gemini_put_byte(writer, 34)
-    )
-
-
-def gemini_put_raw_stream_event_transform(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    if input.response.len == 0:
-        return gemini_put_stream_transform_status(writer, StringSlice("invalid"))
-    var source = input.response.copy()
-    var root = gemini_raw_root(source)
-    if not gemini_raw_bounds_present(root):
-        return gemini_put_stream_transform_status(writer, StringSlice("invalid"))
-
-    var candidates = gemini_raw_member(source, root, StringSlice("candidates"))
-    var candidate = gemini_raw_first_array_item(source, candidates)
-    var content = gemini_raw_member(source, candidate, StringSlice("content"))
-    var parts = gemini_raw_member(source, content, StringSlice("parts"))
-    var part = gemini_raw_first_array_item(source, parts)
-    if not gemini_raw_bounds_present(part) or deepseek_json_byte(source, part[0]) != 123:
-        return gemini_put_stream_transform_status(writer, StringSlice("unsupported"))
-
-    var function_call = gemini_raw_member(source, part, StringSlice("functionCall"))
-    if gemini_raw_bounds_present(function_call):
-        if not gemini_put_stream_transform_event_prefix(
-            writer, StringSlice("response.function_call_arguments.delta")
-        ):
-            return False
-        var call_id = gemini_raw_member(source, function_call, StringSlice("id"))
-        if gemini_raw_string_present(source, call_id):
-            if (
-                not gemini_put_literal(writer, StringSlice(',"call_id":'))
-                or not gemini_put_view_range(writer, source, call_id[0], call_id[1])
-            ):
-                return False
-        if not gemini_put_literal(writer, StringSlice(',"delta":')):
-            return False
-        var args = gemini_raw_member(source, function_call, StringSlice("args"))
-        if gemini_raw_bounds_present(args):
-            if not gemini_put_json_string_range(writer, source, args[0], args[1]):
-                return False
-        elif not gemini_put_literal(writer, StringSlice('"{}"')):
-            return False
-        return gemini_put_literal(writer, StringSlice("}}"))
-
-    var text = gemini_raw_member(source, part, StringSlice("text"))
-    if not gemini_raw_string_present(source, text):
-        return gemini_put_stream_transform_status(writer, StringSlice("unsupported"))
-
-    if gemini_raw_part_is_thought(source, part[0], part[1]):
-        if not gemini_put_stream_transform_event_prefix(
-            writer, StringSlice("response.reasoning_summary_text.delta")
-        ):
-            return False
-    elif not gemini_put_stream_transform_event_prefix(
-        writer, StringSlice("response.output_text.delta")
-    ):
-        return False
-    return (
-        gemini_put_literal(writer, StringSlice(',"delta":'))
-        and gemini_put_view_range(writer, source, text[0], text[1])
-        and gemini_put_literal(writer, StringSlice("}}"))
     )
 
 
@@ -1050,19 +919,6 @@ def gemini_put_function_call_delta_signature(
         )
     return gemini_put_event_with_thought_signature(writer, source, input.signature)
 
-def gemini_write_operation(
-    writer: Pointer[mut=True, GeminiResponseWriter, _],
-    input: ProdexGeminiResponseKernelInput,
-) -> Bool:
-    var operation = input.operation
-    if operation == GEMINI_STREAM_EVENT_TRANSFORM:
-        return gemini_put_raw_stream_event_transform(writer, input)
-    if operation == GEMINI_FUNCTION_CALL_ARGUMENTS_DELTA_WITH_THOUGHT_SIGNATURE:
-        return gemini_put_function_call_delta_signature(writer, input)
-    return False
-
-
-
 def gemini_grounding_v1(
     abi_version: Int64,
     operation: Int64,
@@ -1156,7 +1012,7 @@ def gemini_response_kernel_v1(
     )
     var writer = GeminiResponseWriter(output, output_capacity, 0)
     var writer_ptr = Pointer(to=writer)
-    if not gemini_write_operation(writer_ptr, input[].copy()):
+    if not gemini_put_function_call_delta_signature(writer_ptr, input[].copy()):
         if writer.written >= output_capacity:
             written[] = writer.written
             return GEMINI_KERNEL_STATUS_CAPACITY

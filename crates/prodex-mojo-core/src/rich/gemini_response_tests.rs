@@ -433,3 +433,33 @@ fn stream_tool_calls_keep_optional_ids_and_original_delta_fragments() {
         br#"{"explicit_call_id":" \u0078 ","name":"tool_call","arguments":"null"}"#,
     );
 }
+
+#[test]
+fn raw_stream_transform_keeps_first_part_and_function_call_presence() {
+    let mut input =
+        GeminiResponseKernelInput::new(GeminiResponseKernelOperation::StreamEventTransform);
+    input.response = Some(
+        r#"{"candidates":[{"content":{"parts":[{"text":"ignored","functionCall":{"id":"","args":{"x":"\uD83C\uDF31"}}}]}}]}"#,
+    );
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#"{"status":"ok","event":"response.function_call_arguments.delta","value":{"type":"response.function_call_arguments.delta","call_id":"","delta":"{\"x\":\"\\uD83C\\uDF31\"}"}}"#,
+    );
+    input.response = Some(
+        r#"{"candidates":[{"content":{"parts":[{"text":"","thought":true},{"text":"ignored"}]}}]}"#,
+    );
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#"{"status":"ok","event":"response.reasoning_summary_text.delta","value":{"type":"response.reasoning_summary_text.delta","delta":""}}"#,
+    );
+    input.response = Some(r#"{"candidates":[{"content":{"parts":[null,{"text":"ignored"}]}}]}"#);
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#"{"status":"unsupported"}"#,
+    );
+    input.response = Some(r#"{"candidates":[{"content":{"parts":[{"text":"bad"}]}}]} trailing"#);
+    assert_eq!(
+        gemini_response_kernel(input).unwrap(),
+        br#"{"status":"invalid"}"#
+    );
+}
