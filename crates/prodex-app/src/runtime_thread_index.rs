@@ -1,9 +1,7 @@
 use crate::{AppPaths, ChildProcessPlan};
 use anyhow::{Context, Result, bail};
-pub(crate) use prodex_mojo_core::runtime::thread_index::ThreadIndexState as LatestThreadIndexState;
 use prodex_mojo_core::runtime::thread_index::{
-    self as thread_index_mojo, ThreadIndexProtocol, ThreadIndexProtocolStep,
-    ThreadIndexRepairAction, ThreadIndexRepairProgress, ThreadIndexScope,
+    ThreadIndexProtocol, ThreadIndexProtocolStep, ThreadIndexScope,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::ffi::OsStr;
@@ -218,6 +216,15 @@ fn write_app_server_message(writer: &mut impl Write, message: &[u8]) -> Result<(
     writer.flush().context("failed to send app-server request")
 }
 
+/// SQLite observations in order of precedence across databases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum LatestThreadIndexState {
+    Present,
+    Stale,
+    Missing,
+    Unavailable,
+}
+
 pub(crate) fn latest_thread_index_state(
     child: &ChildProcessPlan,
     session_file: &Path,
@@ -236,9 +243,12 @@ pub(crate) fn latest_thread_index_state(
     };
     let mut state = LatestThreadIndexState::Unavailable;
     for entry in entries.flatten() {
-        let observation =
-            inspect_thread_index_database(&entry, sqlite_home, session_file, session_id);
-        state = mojo_result(thread_index_mojo::combine_state(state, observation))?;
+        state = state.min(inspect_thread_index_database(
+            &entry,
+            sqlite_home,
+            session_file,
+            session_id,
+        ));
         if state == LatestThreadIndexState::Present {
             return Ok(state);
         }
@@ -503,50 +513,25 @@ fn repair_latest_thread_index(
     session_file: &Path,
 ) -> Result<()> {
     let index_child = persistent_index_child(paths, child, session_file);
-    let initial_state = latest_thread_index_state(&index_child, session_file)?;
-    let mut progress = ThreadIndexRepairProgress::Initial;
-    loop {
-        let action = mojo_result(thread_index_mojo::repair_action(initial_state, progress))?;
-        match action {
-            ThreadIndexRepairAction::CheckDatabaseFiles => {
-                progress = ThreadIndexRepairProgress::DatabaseFilesChecked {
-                    exist: state_db_files_exist(&index_child),
-                };
+    match latest_thread_index_state(&index_child, session_file)? {
+        LatestThreadIndexState::Present => {}
+        LatestThreadIndexState::Stale | LatestThreadIndexState::Missing => {
+            if reconcile_latest_codex_thread_index(&index_child.binary, &index_child).is_err()
+                || latest_thread_index_state(&index_child, session_file)?
+                    != LatestThreadIndexState::Present
+            {
+                return save_dirty_marker(paths, session_file);
             }
-            ThreadIndexRepairAction::Reconcile => {
-                let succeeded =
-                    reconcile_latest_codex_thread_index(&index_child.binary, &index_child).is_ok();
-                let verified_state = if succeeded {
-                    latest_thread_index_state(&index_child, session_file)?
-                } else {
-                    LatestThreadIndexState::Unavailable
-                };
-                progress = ThreadIndexRepairProgress::ReconciliationFinished {
-                    succeeded,
-                    verified_state,
-                };
-            }
-            ThreadIndexRepairAction::CheckDirtyMarker => {
-                let after_reconciliation = matches!(
-                    progress,
-                    ThreadIndexRepairProgress::ReconciliationFinished { .. }
-                );
-                progress = ThreadIndexRepairProgress::DirtyMarkerChecked {
-                    matches: dirty_marker_targets(paths, session_file)?,
-                    after_reconciliation,
-                };
-            }
-            ThreadIndexRepairAction::ClearDirtyMarker => {
-                clear_dirty_marker(&paths.root.join(THREAD_INDEX_DIRTY_FILE));
-                return Ok(());
-            }
-            ThreadIndexRepairAction::SaveDirtyMarker => {
-                save_dirty_marker(paths, session_file)?;
-                return Ok(());
-            }
-            ThreadIndexRepairAction::Noop => return Ok(()),
         }
+        LatestThreadIndexState::Unavailable if state_db_files_exist(&index_child) => {
+            return save_dirty_marker(paths, session_file);
+        }
+        LatestThreadIndexState::Unavailable => return Ok(()),
     }
+    if dirty_marker_targets(paths, session_file)? {
+        clear_dirty_marker(&paths.root.join(THREAD_INDEX_DIRTY_FILE));
+    }
+    Ok(())
 }
 
 fn persistent_index_child(

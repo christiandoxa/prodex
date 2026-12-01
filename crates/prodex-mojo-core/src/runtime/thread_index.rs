@@ -45,32 +45,6 @@ unsafe extern "C" {
         cursor_written_address: u64,
         result_address: u64,
     ) -> i64;
-    fn prodex_runtime_thread_index_state_combine_v1(
-        abi_version: i64,
-        current_state: i64,
-        observed_state: i64,
-        result_address: u64,
-    ) -> i64;
-    fn prodex_runtime_thread_index_repair_action_v1(
-        abi_version: i64,
-        initial_state: i64,
-        progress: i64,
-        database_files_exist: i64,
-        reconciliation_succeeded: i64,
-        verified_state: i64,
-        marker_matches: i64,
-        result_address: u64,
-    ) -> i64;
-}
-
-/// SQLite observations reduced by Mojo into the latest thread-index state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i64)]
-pub enum ThreadIndexState {
-    Present = 0,
-    Stale = 1,
-    Missing = 2,
-    Unavailable = 3,
 }
 
 /// Selects the page limit and archive coverage for app-server reconciliation.
@@ -79,35 +53,6 @@ pub enum ThreadIndexState {
 pub enum ThreadIndexScope {
     Full = 0,
     Latest = 1,
-}
-
-/// Next host operation selected by the Mojo repair state machine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i64)]
-pub enum ThreadIndexRepairAction {
-    CheckDatabaseFiles = 0,
-    Reconcile = 1,
-    CheckDirtyMarker = 2,
-    ClearDirtyMarker = 3,
-    SaveDirtyMarker = 4,
-    Noop = 5,
-}
-
-/// Inputs describing the current host-side repair progress.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ThreadIndexRepairProgress {
-    Initial,
-    DatabaseFilesChecked {
-        exist: bool,
-    },
-    ReconciliationFinished {
-        succeeded: bool,
-        verified_state: ThreadIndexState,
-    },
-    DirtyMarkerChecked {
-        matches: bool,
-        after_reconciliation: bool,
-    },
 }
 
 /// One app-server protocol action returned by Mojo.
@@ -192,84 +137,6 @@ fn status(code: i64) -> Result<(), MojoError> {
         1 | 2 => Err(MojoError::InvalidInput),
         3 => Err(MojoError::Capacity),
         4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-fn state_code(state: ThreadIndexState) -> i64 {
-    state as i64
-}
-
-/// Reduce one SQLite observation into the Mojo-owned latest-index state.
-pub fn combine_state(
-    current: ThreadIndexState,
-    observed: ThreadIndexState,
-) -> Result<ThreadIndexState, MojoError> {
-    let mut output = -1_i64;
-    status(unsafe {
-        prodex_runtime_thread_index_state_combine_v1(
-            ABI_VERSION,
-            state_code(current),
-            state_code(observed),
-            &mut output as *mut i64 as u64,
-        )
-    })?;
-    decode_state(output)
-}
-
-fn decode_state(value: i64) -> Result<ThreadIndexState, MojoError> {
-    match value {
-        0 => Ok(ThreadIndexState::Present),
-        1 => Ok(ThreadIndexState::Stale),
-        2 => Ok(ThreadIndexState::Missing),
-        3 => Ok(ThreadIndexState::Unavailable),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Select the next IO action for a repair without reimplementing its policy in Rust.
-pub fn repair_action(
-    initial_state: ThreadIndexState,
-    progress: ThreadIndexRepairProgress,
-) -> Result<ThreadIndexRepairAction, MojoError> {
-    let (
-        progress_code,
-        database_files_exist,
-        reconciliation_succeeded,
-        verified_state,
-        marker_matches,
-    ) = match progress {
-        ThreadIndexRepairProgress::Initial => (0, 0, 0, 3, 0),
-        ThreadIndexRepairProgress::DatabaseFilesChecked { exist } => (1, i64::from(exist), 0, 3, 0),
-        ThreadIndexRepairProgress::ReconciliationFinished {
-            succeeded,
-            verified_state,
-        } => (2, 0, i64::from(succeeded), state_code(verified_state), 0),
-        ThreadIndexRepairProgress::DirtyMarkerChecked {
-            matches,
-            after_reconciliation,
-        } => (3, 0, i64::from(after_reconciliation), 0, i64::from(matches)),
-    };
-    let mut output = -1_i64;
-    status(unsafe {
-        prodex_runtime_thread_index_repair_action_v1(
-            ABI_VERSION,
-            state_code(initial_state),
-            progress_code,
-            database_files_exist,
-            reconciliation_succeeded,
-            verified_state,
-            marker_matches,
-            &mut output as *mut i64 as u64,
-        )
-    })?;
-    match output {
-        0 => Ok(ThreadIndexRepairAction::CheckDatabaseFiles),
-        1 => Ok(ThreadIndexRepairAction::Reconcile),
-        2 => Ok(ThreadIndexRepairAction::CheckDirtyMarker),
-        3 => Ok(ThreadIndexRepairAction::ClearDirtyMarker),
-        4 => Ok(ThreadIndexRepairAction::SaveDirtyMarker),
-        5 => Ok(ThreadIndexRepairAction::Noop),
         _ => Err(MojoError::InvalidOutput),
     }
 }

@@ -1,8 +1,7 @@
 use super::{
-    AppPaths, ChildProcessPlan, LatestThreadIndexState, ThreadIndexRepairAction,
-    ThreadIndexRepairProgress, ThreadIndexScope, latest_thread_index_state,
-    reconcile_codex_thread_index_protocol, reconcile_codex_thread_index_protocol_with_scope,
-    thread_index_mojo,
+    AppPaths, ChildProcessPlan, LatestThreadIndexState, ThreadIndexScope,
+    latest_thread_index_state, reconcile_codex_thread_index_protocol,
+    reconcile_codex_thread_index_protocol_with_scope,
 };
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -465,53 +464,75 @@ fn reconciliation_maps_matching_errors_missing_results_and_malformed_json() {
 }
 
 #[test]
-fn repair_actions_preserve_state_transitions_in_mojo() {
-    assert_eq!(
-        thread_index_mojo::repair_action(
-            LatestThreadIndexState::Unavailable,
-            ThreadIndexRepairProgress::Initial,
-        )
-        .unwrap(),
-        ThreadIndexRepairAction::CheckDatabaseFiles
+fn targeted_repair_saves_unverified_indexes_and_only_clears_the_matching_marker() {
+    let root = std::env::temp_dir().join(format!(
+        "prodex-thread-index-repair-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let paths = AppPaths {
+        root: root.join("prodex"),
+        state_file: root.join("prodex/state.json"),
+        managed_profiles_root: root.join("prodex/profiles"),
+        shared_codex_root: root.join("shared"),
+        legacy_shared_codex_root: root.join("legacy-shared"),
+    };
+    let session_id = "01900000-0000-7000-8000-000000000005";
+    let rollout_path = format!("sessions/rollout-{session_id}.jsonl");
+    let session_file = paths.shared_codex_root.join(&rollout_path);
+    let other = paths.shared_codex_root.join("sessions/other.jsonl");
+    let marker = paths.root.join("thread-index-dirty.json");
+    let child = ChildProcessPlan::new(
+        root.join("missing-codex").into_os_string(),
+        paths.shared_codex_root.clone(),
     );
-    assert_eq!(
-        thread_index_mojo::repair_action(
-            LatestThreadIndexState::Unavailable,
-            ThreadIndexRepairProgress::DatabaseFilesChecked { exist: true },
+    fs::create_dir_all(session_file.parent().unwrap()).unwrap();
+    fs::write(&session_file, b"synthetic session").unwrap();
+
+    super::repair_latest_thread_index(&paths, &child, &session_file).unwrap();
+    assert!(!marker.exists());
+
+    fs::write(
+        paths.shared_codex_root.join("state_broken.sqlite"),
+        b"invalid",
+    )
+    .unwrap();
+    super::repair_latest_thread_index(&paths, &child, &session_file).unwrap();
+    assert!(super::dirty_marker_targets(&paths, &session_file).unwrap());
+
+    let connection =
+        rusqlite::Connection::open(paths.shared_codex_root.join("state_latest.sqlite")).unwrap();
+    connection
+        .execute(
+            "CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL)",
+            [],
         )
-        .unwrap(),
-        ThreadIndexRepairAction::SaveDirtyMarker
-    );
-    assert_eq!(
-        thread_index_mojo::repair_action(
-            LatestThreadIndexState::Stale,
-            ThreadIndexRepairProgress::ReconciliationFinished {
-                succeeded: true,
-                verified_state: LatestThreadIndexState::Present,
-            },
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO threads (id, rollout_path) VALUES (?1, 'sessions/stale.jsonl')",
+            [session_id],
         )
-        .unwrap(),
-        ThreadIndexRepairAction::CheckDirtyMarker
-    );
-    assert_eq!(
-        thread_index_mojo::repair_action(
-            LatestThreadIndexState::Stale,
-            ThreadIndexRepairProgress::DirtyMarkerChecked {
-                matches: true,
-                after_reconciliation: true,
-            },
-        )
-        .unwrap(),
-        ThreadIndexRepairAction::ClearDirtyMarker
-    );
-    assert_eq!(
-        thread_index_mojo::combine_state(
-            LatestThreadIndexState::Missing,
-            LatestThreadIndexState::Stale,
-        )
-        .unwrap(),
-        LatestThreadIndexState::Stale
-    );
+        .unwrap();
+    super::save_dirty_marker(&paths, &other).unwrap();
+    super::repair_latest_thread_index(&paths, &child, &session_file).unwrap();
+    assert!(super::dirty_marker_targets(&paths, &session_file).unwrap());
+
+    connection
+        .execute("UPDATE threads SET rollout_path = ?1", [&rollout_path])
+        .unwrap();
+    drop(connection);
+    super::save_dirty_marker(&paths, &other).unwrap();
+    super::repair_latest_thread_index(&paths, &child, &session_file).unwrap();
+    assert!(super::dirty_marker_targets(&paths, &other).unwrap());
+
+    super::save_dirty_marker(&paths, &session_file).unwrap();
+    super::repair_latest_thread_index(&paths, &child, &session_file).unwrap();
+    assert!(!marker.exists());
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
