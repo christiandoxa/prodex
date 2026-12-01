@@ -1,9 +1,8 @@
 # Prodex Gateway Backup and Restore Runbook
 
-This runbook covers the current gateway state backends. Run production commands
-from an operator workstation or maintenance pod with access to the same secrets
-and storage as the gateway. The repository also runs a synthetic PostgreSQL
-restore drill; it complements but does not replace environment-specific drills.
+This runbook records the state backends of the former enterprise gateway. The
+commands use the binaries, schema, and storage of that deployment's revision.
+The synthetic PostgreSQL restore drill documents the former CI recovery check.
 
 ## Scope
 
@@ -158,7 +157,7 @@ Drill acceptance:
 
 ### Automated PostgreSQL drill
 
-Run the same recovery gate used by CI:
+The former CI recovery gate used this command with its gateway migrator.
 
 ```bash
 PRODEX_BACKUP_DRILL_MAX_RECOVERY_POINT_AGE_SECONDS=60 \

@@ -13,12 +13,12 @@ and known baseline failures without relabeling them as success. Security,
 tenant isolation, mandatory audit, bounded resources, streaming commitment,
 affinity, and accounting correctness override performance results.
 
-## Current Repository Evidence
+## Evidence from the Former Enterprise Gateway
 
-Reproducible evidence is produced by the checked-in CI, benchmark, load,
-storage-proof, backup/restore, and documentation commands. Generated Smart
-Context reports carry their own source/toolchain provenance. `package-lock.json`
-is present and `npm ci` is part of the reproducible workflow.
+The former gateway produced evidence through CI, benchmarks, load tests,
+storage proofs, backup and restore drills, and documentation checks. The
+historical commands below apply to the revision that implements those controls.
+The current test commands are listed in the [testing guide](../testing.md).
 
 Measurements apply only to the named path and exact recorded environment.
 Inspection, PDP, approval, governed routing, session, SIEM, secret-provider,

@@ -1,8 +1,7 @@
 # Documentation Index
 
-This index lists the maintained documentation for the current Prodex source.
-Historical implementation snapshots and completed refactor plans are deliberately
-not retained here; Git history is the record for obsolete material.
+This index covers the current Prodex source and retained enterprise evidence.
+Git history holds superseded refactor plans and progress reports.
 
 ## Product and Runtime
 
@@ -29,11 +28,11 @@ not retained here; Git history is the record for obsolete material.
 | [Supply chain](supply-chain.md) | Pins, provenance, and release gates |
 | [Release targets](release-targets.md) | Supported target archives, linking, and installer verification |
 | [Deployment](deployment.md) | Supported deployment patterns |
-| [Backup and restore](backup-restore.md) | Recovery contract |
+| [Backup and restore](backup-restore.md) | Former enterprise gateway recovery procedures |
 
 ## Enterprise Governance
 
-The maintained enterprise contract is split by responsibility:
+These documents record the former enterprise gateway and control plane.
 
 - [Provider registry and routing](enterprise-governance/06-provider-registry-and-routing.md)
 - [Storage, HA, backup, and DR](enterprise-governance/09-storage-ha-backup-and-dr.md)
@@ -59,5 +58,4 @@ Generated documents are scoped evidence, not substitutes for runtime verificatio
 
 Broken local links and duplicate canonical numeric prefixes are CI failures.
 The Smart Context production guard and focused Mojo and runtime tests verify
-Smart Context behavior. The retained enterprise audit, break-glass, immutability,
-and backup documents apply to the former service and its deployment.
+Smart Context behavior.

@@ -1,12 +1,11 @@
 # Rollout, Rollback, and Deprecation
 
-## Purpose and Current State
+## Purpose and Scope
 
-This document defines reversible rollout for the governed production pipeline.
-It does not authorize a rollout or claim that a target environment has passed
-its acceptance program.
+This document records reversible rollout procedures for the former enterprise
+gateway and control plane. Acceptance remained specific to each deployment.
 
-The source includes immutable active/LKG snapshots, signed governance
+That implementation included immutable active/LKG snapshots, signed governance
 artifacts, typed modes, inspection/classification/PDP/obligation/session
 stages, governed routing, bank startup gates, API version/deprecation controls,
 bounded drain, external migrations, provider affinity, pre-commit-only

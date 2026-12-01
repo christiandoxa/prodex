@@ -34,4 +34,4 @@ Prometheus output includes `prodex_semantic_compact_total{provider,mode}` and `p
 
 ## Transport limits
 
-Capability labels describe documented HTTP/text transformations, not lossless equivalence. Translated or emulated shapes may reject unsupported fields as listed above. Gemini Live rejects unexpected upstream binary WebSocket frames predictably; it does not reinterpret them as text.
+Capability labels describe the documented HTTP and text transformations. Translated or emulated shapes may reject the unsupported fields listed above.

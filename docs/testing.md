@@ -499,7 +499,7 @@ The default output ranks labels by average runtime and includes suggested intege
 
 Use `node scripts/ci/test-serial.mjs --suite runtime-smoke` for a small local runtime invariant suite before broad runtime work. It runs curated log JSON/marker, header preservation, selection affinity, stale continuation, websocket local pressure, and tuning snapshot checks from the shared runtime manifest without changing the broad runtime or stress suites.
 
-Use `cargo test --locked -q -p prodex-provider-core gemini_provider_core_ && cargo test --locked -q -p prodex-app --lib gemini_` after changing Gemini request, response, SSE, tool-schema, or Gemini Live translation code. It runs the offline Rust behavioral suites for request/tool translation, response metadata, SSE events, semantic compaction, and Live events.
+Use `cargo test --locked -q -p prodex-provider-core gemini_provider_core_ && cargo test --locked -q -p prodex-app --lib gemini_` for offline Gemini coverage of request and tool translation, response metadata, SSE events, and semantic compaction.
 
 Use `PRODEX_LIVE_GEMINI=1 node scripts/ci/gemini-live-smoke.mjs` only on machines with configured Gemini credentials. The default path sends one exact-response smoke request. Add `PRODEX_LIVE_GEMINI_EXTENDED=1` to cover exact shell output, file edits, `apply_patch`, reference-repo clone/inspection, optional-tool update discipline, semantic compact, and explicit `exec resume`; add `PRODEX_LIVE_GEMINI_MCP=1` or `PRODEX_LIVE_GEMINI_MULTIMODAL=1` when that environment should also exercise MCP or image-input paths. The live smoke compares the final Codex agent message exactly, so Gemini narration or bridge leakage fails the gate.
 
@@ -661,7 +661,7 @@ Run `node scripts/ci/domain-boundary-guard.mjs --self-test && node scripts/ci/do
 Former gateway admin authentication, OIDC/JWKS separation, and gateway usage
 accounting suites belonged to the retained enterprise server design. Those
 test filters are not registered in the current `prodex-app`; current gateway
-behavior is the provider bridge described in [README](../README.md#gateway).
+behavior is the provider bridge described under [Supported providers](../README.md#supported-providers).
 
 ### Nonempty auxiliary test selections
 

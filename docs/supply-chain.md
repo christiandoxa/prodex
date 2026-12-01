@@ -278,10 +278,9 @@ secret-bearing CLI flags and capabilities interpolated into URL queries,
 paths, or userinfo. Four existing provider/gateway compatibility flag sites
 remain as a fixed, non-growing budget until their public migration is planned.
 
-Production gateway workloads and the external PostgreSQL migrator resolve `SecretRef` values from
-projected files under `/run/secrets/prodex`; the migration Job does not inject its database URL
-through `envFrom`. The live control-plane workload has a dedicated typed policy and a separate
-ExternalSecret limited to distinct maker/checker admin credentials, native mTLS server/probe
-material, and PostgreSQL/Redis references. Neither provider credentials nor data-plane bearer
-tokens enter that pod, and no shell wrapper copies projected file contents back into the process
-environment.
+The former enterprise gateway and PostgreSQL migrator resolved `SecretRef` values from projected
+files under `/run/secrets/prodex`, with the migration Job reading its database URL from a projected
+file. The control plane used a dedicated typed policy and a separate ExternalSecret limited to
+distinct maker/checker admin credentials, native mTLS server/probe material, and PostgreSQL/Redis
+references. Its pod excluded provider credentials and data-plane bearer tokens. The binaries read
+the projected files directly.

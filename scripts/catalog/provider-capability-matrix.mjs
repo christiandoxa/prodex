@@ -186,7 +186,7 @@ function render() {
   lines.push("");
   lines.push("## Transport limits");
   lines.push("");
-  lines.push("Capability labels describe documented HTTP/text transformations, not lossless equivalence. Translated or emulated shapes may reject unsupported fields as listed above. Gemini Live rejects unexpected upstream binary WebSocket frames predictably; it does not reinterpret them as text.");
+  lines.push("Capability labels describe the documented HTTP and text transformations. Translated or emulated shapes may reject the unsupported fields listed above.");
   lines.push("");
   return `${lines.join("\n")}`;
 }

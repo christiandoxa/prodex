@@ -2,14 +2,13 @@
 
 ## Status and Scope
 
-This document defines the contract for policy administration, approval,
-publication, evaluation, activation, rollback, and last-known-good operation.
-The repository implements the durable SQLite/PostgreSQL lifecycle, HTTP admin
+This document records the former enterprise gateway's contract for policy administration,
+approval, publication, evaluation, activation, rollback, and last-known-good operation.
+That deployment implemented the durable SQLite/PostgreSQL lifecycle, HTTP admin
 surface, maker-checker approvals, activation, rollback, snapshots, and audit
 outbox, plus a bounded typed compiler/PDP and detached Ed25519 artifact
 verification. Deployment-specific operational evidence remains environment
-acceptance. HTTP/OpenAPI is the canonical administration surface; a duplicate
-CLI lifecycle is not part of the current product contract.
+acceptance. HTTP/OpenAPI was the administration surface for that deployment.
 
 The boundary uses Prodex domain, control-plane, configuration, and
 storage boundaries. It does not turn `policy.toml`, a provider adapter, a route
@@ -20,7 +19,7 @@ network, Vault, SIEM, clock, or environment access.
 The terms **must**, **must not**, **required**, **should**, and **may** are
 normative in this document.
 
-## Current Source Boundary
+## Former Source Boundary
 
 | Area | Implemented control | Deliberate boundary or environment acceptance |
 | --- | --- | --- |
