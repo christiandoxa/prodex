@@ -9,6 +9,8 @@ mod arg0_cleanup;
 mod force_proxy;
 #[path = "runtime_launch/openai_model_context.rs"]
 mod openai_model_context;
+#[path = "runtime_launch/preflight.rs"]
+mod preflight;
 #[path = "runtime_launch/profile_selection.rs"]
 mod profile_selection;
 #[path = "runtime_launch/provider_rewrite.rs"]

@@ -66,32 +66,6 @@ const RUNTIME_CONFIG_ENV_KEYS: &[&str] = &[
     "PRODEX_RUNTIME_FAULT_STREAM_READ_ERROR_ONCE",
     "PRODEX_RUNTIME_FAULT_SMART_CONTEXT_PANIC_ONCE",
     "PRODEX_RUNTIME_FAULT_SMART_CONTEXT_UNWIND_ONCE",
-    "PRODEX_GATEWAY_OIDC_PREFETCH_TIMEOUT_MS",
-    "PRODEX_GATEWAY_OIDC_HTTP_CACHE_TTL_SECONDS",
-    "PRODEX_GATEWAY_OIDC_REFRESH_FAILURE_BACKOFF_MS",
-    "PRODEX_GATEWAY_OIDC_LAST_KNOWN_GOOD_SECONDS",
-    "PRODEX_GATEWAY_REPLICA_COUNT",
-    "PRODEX_REQUIRE_MULTI_REPLICA_ACCOUNTING_CHECKS",
-    "HOME",
-    "GEMINI_CLI_HOME",
-    "GEMINI_CLI_SYSTEM_SETTINGS_PATH",
-    "GEMINI_CLI_SYSTEM_DEFAULTS_PATH",
-    "PRODEX_GEMINI_EXTENSION_DIRS",
-    "PRODEX_GEMINI_EXTENSIONS",
-    "PRODEX_GEMINI_EXPORT_FILE",
-    "PRODEX_GEMINI_CHECKPOINT_EXPORT_FILE",
-    "PRODEX_GEMINI_SESSION_FILE",
-    "PRODEX_GEMINI_CHECKPOINT_FILE",
-    "PRODEX_GEMINI_IMPORT_FILE",
-    "PRODEX_GEMINI_TOOL_OUTPUT_MASK_THRESHOLD",
-    "PRODEX_GEMINI_TOOL_OUTPUT_DIR",
-    "PRODEX_GEMINI_DISABLE_MEMORY",
-    "PRODEX_GEMINI_DISABLE_CONTEXT_FILES",
-    "PRODEX_GEMINI_LOAD_MEMORY",
-    "PRODEX_GEMINI_MEMORY",
-    "PRODEX_GEMINI_EXTENSION_MEMORY",
-    "PRODEX_GEMINI_LIVE_URL",
-    "PRODEX_GEMINI_LIVE_MODEL",
     "PRODEX_GEMINI_STICKY_FRESH_OAUTH",
     "CODEX_CA_CERTIFICATE",
     "SSL_CERT_FILE",
@@ -365,6 +339,19 @@ impl RuntimeConfigParser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_config_reads_each_environment_key_once() {
+        let mut reads = std::collections::BTreeSet::new();
+        RuntimeConfigEnvironment::read_with(|key| {
+            assert!(
+                reads.insert(key.to_string()),
+                "duplicate startup read for {key}"
+            );
+            None
+        });
+        assert!(!reads.is_empty());
+    }
 
     fn parser_with(key: &'static str, value: &str) -> RuntimeConfigParser {
         RuntimeConfigParser::new(RuntimeConfigEnvironment::read_with(|candidate| {

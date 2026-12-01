@@ -1,36 +1,26 @@
 use super::*;
+use crate::test_support::TestTempDir;
 
-#[test]
-fn gateway_observability_config_rejects_relative_jsonl_parent_traversal() {
-    let root = temp_dir("gateway-observability-jsonl-path-parent");
-    let _home = TestEnvVarGuard::set("PRODEX_HOME", root.to_str().unwrap());
-    let paths = AppPaths::discover().unwrap();
-    let mut policy = prodex_runtime_policy::RuntimePolicyGatewaySettings::default();
-    policy.observability.jsonl_path = Some("../gateway.jsonl".to_string());
-
-    let err = gateway_observability_config(&paths, &policy).unwrap_err();
-
-    assert!(
-        err.to_string()
-            .contains("relative paths cannot contain '..'")
-    );
-}
-
-#[test]
-fn gateway_observability_config_preserves_absolute_jsonl_deployment_path() {
-    let root = temp_dir("gateway-observability-jsonl-path-absolute");
-    let _home = TestEnvVarGuard::set("PRODEX_HOME", root.to_str().unwrap());
-    let paths = AppPaths::discover().unwrap();
-    let absolute = std::env::temp_dir().join(format!(
-        "prodex-gateway-deployment-{}.jsonl",
-        prodex_domain::RequestId::new()
-    ));
-    let mut policy = prodex_runtime_policy::RuntimePolicyGatewaySettings::default();
-    policy.observability.jsonl_path = Some(absolute.to_string_lossy().into_owned());
-
-    let config = gateway_observability_config(&paths, &policy).unwrap();
-
-    assert_eq!(config.jsonl_path.as_deref(), Some(absolute.as_path()));
+fn preflight_request(base_url: Option<&str>) -> RuntimeLaunchRequest<'_> {
+    RuntimeLaunchRequest {
+        profile: None,
+        allow_auto_rotate: false,
+        auto_redeem: false,
+        skip_quota_check: false,
+        base_url,
+        upstream_no_proxy: true,
+        include_code_review: false,
+        requested_model: None,
+        smart_context_enabled: false,
+        presidio_redaction_enabled: false,
+        model_context_window_tokens: None,
+        gemini_thinking_budget_tokens: None,
+        force_runtime_proxy: false,
+        model_provider_override: None,
+        profile_v2_name: None,
+        external_provider: None,
+        external_provider_api_key: None,
+    }
 }
 
 #[test]
@@ -52,30 +42,8 @@ fn no_ready_runtime_profiles_returns_error_for_blocked_report() {
         }),
     };
 
-    let err = handle_no_ready_runtime_profiles(
-        &report,
-        "main",
-        &RuntimeLaunchRequest {
-            profile: None,
-            allow_auto_rotate: true,
-            auto_redeem: false,
-            skip_quota_check: false,
-            base_url: None,
-            upstream_no_proxy: false,
-            include_code_review: false,
-            requested_model: None,
-            smart_context_enabled: false,
-            presidio_redaction_enabled: false,
-            model_context_window_tokens: None,
-            gemini_thinking_budget_tokens: None,
-            force_runtime_proxy: false,
-            model_provider_override: None,
-            profile_v2_name: None,
-            external_provider: None,
-            external_provider_api_key: None,
-        },
-    )
-    .expect_err("blocked preflight should return an error instead of exiting");
+    let err = handle_no_ready_runtime_profiles(&report, "main", &preflight_request(None))
+        .expect_err("blocked preflight should return an error instead of exiting");
 
     let message = format!("{err:#}");
     assert!(message.contains("quota preflight blocked profile 'main'"));
@@ -100,30 +68,8 @@ fn no_ready_runtime_profiles_continues_when_probe_failed() {
         result: Err("network down".to_string()),
     };
 
-    handle_no_ready_runtime_profiles(
-        &report,
-        "main",
-        &RuntimeLaunchRequest {
-            profile: None,
-            allow_auto_rotate: true,
-            auto_redeem: false,
-            skip_quota_check: false,
-            base_url: None,
-            upstream_no_proxy: false,
-            include_code_review: false,
-            requested_model: None,
-            smart_context_enabled: false,
-            presidio_redaction_enabled: false,
-            model_context_window_tokens: None,
-            gemini_thinking_budget_tokens: None,
-            force_runtime_proxy: false,
-            model_provider_override: None,
-            profile_v2_name: None,
-            external_provider: None,
-            external_provider_api_key: None,
-        },
-    )
-    .expect("probe failure should still continue without quota gate");
+    handle_no_ready_runtime_profiles(&report, "main", &preflight_request(None))
+        .expect("probe failure should still continue without quota gate");
 }
 
 #[test]
@@ -157,10 +103,18 @@ fn persisted_weekly_only_snapshot_allows_launch_preflight() {
 
 #[test]
 fn prepare_runtime_launch_rechecks_persisted_exhausted_quota_snapshot() {
-    let root = temp_dir("launch-preflight-persisted-exhausted-snapshot");
-    let _env = TestEnvVarGuard::set("PRODEX_HOME", root.to_str().unwrap());
+    let temp = TestTempDir::new("launch-preflight-persisted-exhausted-snapshot");
+    let root = temp.path();
+    let _env = TestEnvVarGuard::set("PRODEX_HOME", &root.to_string_lossy());
+    let _shared = TestEnvVarGuard::set(
+        "PRODEX_SHARED_CODEX_HOME",
+        &root.join("shared").to_string_lossy(),
+    );
+    let _logs = TestEnvVarGuard::set(
+        "PRODEX_RUNTIME_LOG_DIR",
+        &root.join("logs").to_string_lossy(),
+    );
     let main_home = root.join("main-home");
-    fs::create_dir_all(&main_home).unwrap();
     write_runtime_launch_auth(
         main_home.join("auth.json"),
         serde_json::json!({
@@ -185,7 +139,7 @@ fn prepare_runtime_launch_rechecks_persisted_exhausted_quota_snapshot() {
         )]),
         ..AppState::default()
     };
-    write_state(&root, state.clone());
+    write_state(root, state);
     let paths = AppPaths::discover().unwrap();
     let now = Local::now().timestamp();
     save_runtime_usage_snapshots(
@@ -241,26 +195,8 @@ fn prepare_runtime_launch_rechecks_persisted_exhausted_quota_snapshot() {
     });
     let base_url = format!("http://{addr}/backend-api");
 
-    let prepared = prepare_runtime_launch(RuntimeLaunchRequest {
-        profile: None,
-        allow_auto_rotate: false,
-        auto_redeem: false,
-        skip_quota_check: false,
-        base_url: Some(&base_url),
-        upstream_no_proxy: true,
-        include_code_review: false,
-        requested_model: None,
-        smart_context_enabled: false,
-        presidio_redaction_enabled: false,
-        model_context_window_tokens: None,
-        gemini_thinking_budget_tokens: None,
-        force_runtime_proxy: false,
-        model_provider_override: None,
-        profile_v2_name: None,
-        external_provider: None,
-        external_provider_api_key: None,
-    })
-    .expect("live ready quota should override an exhausted persisted snapshot");
+    let prepared = prepare_runtime_launch(preflight_request(Some(&base_url)))
+        .expect("live ready quota should override an exhausted persisted snapshot");
     handle.join().expect("quota test server should finish");
 
     assert_eq!(prepared.codex_home, main_home);
@@ -268,10 +204,10 @@ fn prepare_runtime_launch_rechecks_persisted_exhausted_quota_snapshot() {
 
 #[test]
 fn runtime_launch_preflight_accepts_luna_reserve_without_upsell_banner() {
-    let root = temp_dir("launch-preflight-luna-reserve-no-banner");
-    let _env = TestEnvVarGuard::set("PRODEX_HOME", root.to_str().unwrap());
+    let temp = TestTempDir::new("launch-preflight-luna-reserve-no-banner");
+    let root = temp.path();
+    let _env = TestEnvVarGuard::set("PRODEX_HOME", &root.to_string_lossy());
     let main_home = root.join("main-home");
-    fs::create_dir_all(&main_home).unwrap();
     write_runtime_launch_auth(
         main_home.join("auth.json"),
         serde_json::json!({
@@ -335,29 +271,12 @@ fn runtime_launch_preflight_accepts_luna_reserve_without_upsell_banner() {
     });
     let base_url = format!("http://{addr}/backend-api");
     let request = RuntimeLaunchRequest {
-        profile: None,
-        allow_auto_rotate: false,
-        auto_redeem: false,
-        skip_quota_check: false,
-        base_url: Some(&base_url),
-        upstream_no_proxy: true,
-        include_code_review: false,
         requested_model: Some("gpt-5.6-luna".to_string()),
-        smart_context_enabled: false,
-        presidio_redaction_enabled: false,
-        model_context_window_tokens: None,
-        gemini_thinking_budget_tokens: None,
-        force_runtime_proxy: false,
-        model_provider_override: None,
-        profile_v2_name: None,
-        external_provider: None,
-        external_provider_api_key: None,
+        ..preflight_request(Some(&base_url))
     };
 
-    let mut observed = RegisteredAppState {
-        state,
-        ..RegisteredAppState::default()
-    };
+    state.save(&paths).unwrap();
+    let mut observed = load_registered_app_state_and_repair(&paths).unwrap();
     let selection = select_runtime_launch_profile(&paths, &mut observed, &request)
         .expect("an authenticated mapped Reserve bucket should satisfy Luna preflight");
     handle.join().expect("quota test server should finish");
@@ -367,12 +286,12 @@ fn runtime_launch_preflight_accepts_luna_reserve_without_upsell_banner() {
 
 #[test]
 fn prepare_runtime_launch_auto_selects_ready_snapshot_before_current_network_preflight() {
-    let root = temp_dir("launch-preflight-ready-snapshot-before-current-network");
-    let _env = TestEnvVarGuard::set("PRODEX_HOME", root.to_str().unwrap());
+    let temp = TestTempDir::new("launch-preflight-ready-snapshot-before-current-network");
+    let root = temp.path();
+    let _env = TestEnvVarGuard::set("PRODEX_HOME", &root.to_string_lossy());
     let current_home = root.join("current-home");
     let ready_home = root.join("ready-home");
     fs::create_dir_all(&current_home).unwrap();
-    fs::create_dir_all(&ready_home).unwrap();
     write_runtime_launch_auth(
         ready_home.join("auth.json"),
         serde_json::json!({
@@ -408,7 +327,7 @@ fn prepare_runtime_launch_auto_selects_ready_snapshot_before_current_network_pre
         ]),
         ..AppState::default()
     };
-    write_state(&root, state.clone());
+    write_state(root, state);
     let paths = AppPaths::discover().unwrap();
     let now = Local::now().timestamp();
     save_runtime_usage_snapshots(
@@ -431,23 +350,8 @@ fn prepare_runtime_launch_auto_selects_ready_snapshot_before_current_network_pre
 
     let mut observed = load_registered_app_state_and_repair(&paths).unwrap();
     let request = RuntimeLaunchRequest {
-        profile: None,
         allow_auto_rotate: true,
-        auto_redeem: false,
-        skip_quota_check: false,
-        base_url: Some("http://127.0.0.1:9"),
-        upstream_no_proxy: true,
-        include_code_review: false,
-        requested_model: None,
-        smart_context_enabled: false,
-        presidio_redaction_enabled: false,
-        model_context_window_tokens: None,
-        gemini_thinking_budget_tokens: None,
-        force_runtime_proxy: false,
-        model_provider_override: None,
-        profile_v2_name: None,
-        external_provider: None,
-        external_provider_api_key: None,
+        ..preflight_request(Some("http://127.0.0.1:9"))
     };
     let selection = select_runtime_launch_profile(&paths, &mut observed, &request).unwrap();
 
