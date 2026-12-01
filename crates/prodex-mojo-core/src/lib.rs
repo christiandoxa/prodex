@@ -145,8 +145,6 @@ pub mod gemini_tooling_policy;
 pub mod info_render;
 #[cfg(any(feature = "mojo-runtime", feature = "mojo-provider-constraints"))]
 mod json_scan;
-#[cfg(feature = "mojo-rich")]
-pub mod kiro_acp_update_policy;
 #[cfg(feature = "mojo-runtime")]
 pub mod kiro_import_policy;
 #[cfg(feature = "mojo-runtime")]

@@ -1,8 +1,4 @@
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::kiro_acp_update_policy::{
-    KiroAcpSessionUpdateIssue, KiroAcpSessionUpdateKind, KiroAcpUpdateFieldFacts,
-    kiro_acp_session_update_plan,
-};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -260,156 +256,73 @@ pub(crate) enum RuntimeKiroAcpSessionUpdate {
 
 impl RuntimeKiroAcpSessionUpdate {
     fn parse_value(value: Value) -> Result<Self> {
-        let session_update = value.get("sessionUpdate").and_then(Value::as_str);
-        let plan = kiro_acp_session_update_plan(
-            session_update,
-            KiroAcpUpdateFieldFacts {
-                content: value.get("content").is_some(),
-                tool_call_id: value.get("toolCallId").and_then(Value::as_str).is_some(),
-                title: value.get("title").and_then(Value::as_str).is_some(),
-                entries: value.get("entries").is_some(),
-                used: value.get("used").and_then(Value::as_u64).is_some(),
-                size: value.get("size").and_then(Value::as_u64).is_some(),
-                available_commands: value
-                    .get("availableCommands")
-                    .and_then(Value::as_array)
-                    .is_some(),
-                current_mode_id: value.get("currentModeId").and_then(Value::as_str).is_some(),
-            },
-        )
-        .map_err(|error| {
-            anyhow::anyhow!("compiled Mojo Kiro ACP session/update policy failed: {error:?}")
-        })?;
-        if let Some(issue) = plan.issue {
-            let message = match issue {
-                KiroAcpSessionUpdateIssue::MissingDiscriminator => {
-                    "Kiro ACP session/update is missing sessionUpdate discriminator"
-                }
-                KiroAcpSessionUpdateIssue::UserChunkMissingContent => {
-                    "user_message_chunk is missing content"
-                }
-                KiroAcpSessionUpdateIssue::AgentChunkMissingContent => {
-                    "agent_message_chunk is missing content"
-                }
-                KiroAcpSessionUpdateIssue::ThoughtChunkMissingContent => {
-                    "agent_thought_chunk is missing content"
-                }
-                KiroAcpSessionUpdateIssue::ToolCallMissingId => "tool_call is missing toolCallId",
-                KiroAcpSessionUpdateIssue::ToolCallMissingTitle => "tool_call is missing title",
-                KiroAcpSessionUpdateIssue::ToolCallUpdateMissingId => {
-                    "tool_call_update is missing toolCallId"
-                }
-                KiroAcpSessionUpdateIssue::PlanMissingEntries => "plan update is missing entries",
-                KiroAcpSessionUpdateIssue::UsageMissingUsed => "usage_update is missing used",
-                KiroAcpSessionUpdateIssue::UsageMissingSize => "usage_update is missing size",
-                KiroAcpSessionUpdateIssue::AvailableCommandsMissingList => {
-                    "available_commands_update is missing availableCommands"
-                }
-                KiroAcpSessionUpdateIssue::CurrentModeMissingId => {
-                    "current_mode_update is missing currentModeId"
-                }
-            };
-            bail!("{message}");
-        }
-        let session_update = session_update
-            .expect("compiled Mojo Kiro ACP update plan validated discriminator")
-            .to_owned();
-        Ok(match plan.kind {
-            KiroAcpSessionUpdateKind::UserMessageChunk => Self::UserMessageChunk {
-                message_id: value
-                    .get("messageId")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+        let session_update = value
+            .get("sessionUpdate")
+            .and_then(Value::as_str)
+            .context("Kiro ACP session/update is missing sessionUpdate discriminator")?;
+        let string = |key| value.get(key).and_then(Value::as_str).map(str::to_owned);
+        let array = |key| value.get(key).and_then(Value::as_array).cloned();
+        Ok(match session_update {
+            "user_message_chunk" => Self::UserMessageChunk {
+                message_id: string("messageId"),
                 content: value
                     .get("content")
                     .cloned()
-                    .expect("Mojo checked user_message_chunk content"),
+                    .context("user_message_chunk is missing content")?,
             },
-            KiroAcpSessionUpdateKind::AgentMessageChunk => Self::AgentMessageChunk {
-                message_id: value
-                    .get("messageId")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+            "agent_message_chunk" => Self::AgentMessageChunk {
+                message_id: string("messageId"),
                 content: value
                     .get("content")
                     .cloned()
-                    .expect("Mojo checked agent_message_chunk content"),
+                    .context("agent_message_chunk is missing content")?,
             },
-            KiroAcpSessionUpdateKind::AgentThoughtChunk => Self::AgentThoughtChunk {
-                message_id: value
-                    .get("messageId")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+            "agent_thought_chunk" => Self::AgentThoughtChunk {
+                message_id: string("messageId"),
                 content: value
                     .get("content")
                     .cloned()
-                    .expect("Mojo checked agent_thought_chunk content"),
+                    .context("agent_thought_chunk is missing content")?,
             },
-            KiroAcpSessionUpdateKind::ToolCall => Self::ToolCall {
-                tool_call_id: value
-                    .get("toolCallId")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .expect("Mojo checked tool_call ID"),
-                title: value
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .expect("Mojo checked tool_call title"),
-                status: value
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                content: value.get("content").and_then(Value::as_array).cloned(),
-                kind: value
-                    .get("kind")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+            "tool_call" => Self::ToolCall {
+                tool_call_id: string("toolCallId").context("tool_call is missing toolCallId")?,
+                title: string("title").context("tool_call is missing title")?,
+                status: string("status"),
+                content: array("content"),
+                kind: string("kind"),
                 raw_input: value.get("rawInput").cloned(),
                 raw_output: value.get("rawOutput").cloned(),
-                locations: value.get("locations").and_then(Value::as_array).cloned(),
+                locations: array("locations"),
             },
-            KiroAcpSessionUpdateKind::ToolCallUpdate => Self::ToolCallUpdate {
-                tool_call_id: value
-                    .get("toolCallId")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .expect("Mojo checked tool_call_update ID"),
-                title: value
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                status: value
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                content: value.get("content").and_then(Value::as_array).cloned(),
-                kind: value
-                    .get("kind")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+            "tool_call_update" => Self::ToolCallUpdate {
+                tool_call_id: string("toolCallId")
+                    .context("tool_call_update is missing toolCallId")?,
+                title: string("title"),
+                status: string("status"),
+                content: array("content"),
+                kind: string("kind"),
                 raw_input: value.get("rawInput").cloned(),
                 raw_output: value.get("rawOutput").cloned(),
-                locations: value.get("locations").and_then(Value::as_array).cloned(),
+                locations: array("locations"),
             },
-            KiroAcpSessionUpdateKind::Plan => Self::Plan {
+            "plan" => Self::Plan {
                 entries: serde_json::from_value(
                     value
                         .get("entries")
                         .cloned()
-                        .expect("Mojo checked plan entries"),
+                        .context("plan update is missing entries")?,
                 )
                 .context("failed to parse plan entries")?,
             },
-            KiroAcpSessionUpdateKind::UsageUpdate => Self::UsageUpdate {
+            "usage_update" => Self::UsageUpdate {
                 used: value
                     .get("used")
                     .and_then(Value::as_u64)
-                    .expect("Mojo checked usage_update used"),
+                    .context("usage_update is missing used")?,
                 size: value
                     .get("size")
                     .and_then(Value::as_u64)
-                    .expect("Mojo checked usage_update size"),
+                    .context("usage_update is missing size")?,
                 cost: value
                     .get("cost")
                     .cloned()
@@ -417,32 +330,20 @@ impl RuntimeKiroAcpSessionUpdate {
                     .transpose()
                     .context("failed to parse usage_update cost")?,
             },
-            KiroAcpSessionUpdateKind::SessionInfoUpdate => Self::SessionInfoUpdate {
-                title: value
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                updated_at: value
-                    .get("updatedAt")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+            "session_info_update" => Self::SessionInfoUpdate {
+                title: string("title"),
+                updated_at: string("updatedAt"),
             },
-            KiroAcpSessionUpdateKind::AvailableCommandsUpdate => Self::AvailableCommandsUpdate {
-                available_commands: value
-                    .get("availableCommands")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .expect("Mojo checked available_commands_update list"),
+            "available_commands_update" => Self::AvailableCommandsUpdate {
+                available_commands: array("availableCommands")
+                    .context("available_commands_update is missing availableCommands")?,
             },
-            KiroAcpSessionUpdateKind::CurrentModeUpdate => Self::CurrentModeUpdate {
-                current_mode_id: value
-                    .get("currentModeId")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .expect("Mojo checked current_mode_update ID"),
+            "current_mode_update" => Self::CurrentModeUpdate {
+                current_mode_id: string("currentModeId")
+                    .context("current_mode_update is missing currentModeId")?,
             },
-            KiroAcpSessionUpdateKind::Unknown => Self::Unknown {
-                session_update,
+            _ => Self::Unknown {
+                session_update: session_update.to_owned(),
                 raw: value,
             },
         })
@@ -501,7 +402,7 @@ mod mojo_session_update_tests {
     use serde_json::json;
 
     #[test]
-    fn compiled_kiro_acp_session_update_caller_preserves_protocol_shapes_and_unicode() {
+    fn kiro_acp_session_update_preserves_protocol_shapes_and_unicode() {
         use RuntimeKiroAcpSessionUpdate as Update;
         let user = Update::parse_value(json!({
             "sessionUpdate":"user_message_chunk",
@@ -593,7 +494,7 @@ mod mojo_session_update_tests {
     }
 
     #[test]
-    fn compiled_kiro_acp_session_update_caller_preserves_required_field_failure_precedence() {
+    fn kiro_acp_session_update_preserves_required_field_failure_precedence() {
         let cases = [
             (json!({}), "missing sessionUpdate discriminator"),
             (
