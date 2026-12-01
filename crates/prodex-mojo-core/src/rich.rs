@@ -56,8 +56,7 @@ pub use fallback::{
     RUNTIME_ERROR_MODE_TEXT_WORKSPACE, RUNTIME_ERROR_SESSION_USAGE_LIMIT_MAX_BYTES,
     RUNTIME_RETRY_AFTER_MODE_DURATION_MILLIS, RUNTIME_RETRY_AFTER_MODE_DURATION_SECONDS,
     RUNTIME_RETRY_AFTER_MODE_HEADER_SECONDS, RUNTIME_RETRY_AFTER_TEXT_HEADER,
-    RUNTIME_RETRY_AFTER_TEXT_MESSAGE, RuntimeUsageLimitInputFormat, model_fallback_chain,
-    model_fallback_head, model_fallback_plan, previous_response_error_class,
+    RUNTIME_RETRY_AFTER_TEXT_MESSAGE, RuntimeUsageLimitInputFormat, previous_response_error_class,
     previous_response_json_search, previous_response_plan, previous_response_text_message_span,
     rate_limit_header_class, rate_limit_header_nonempty, runtime_retry_after_millis,
     runtime_retry_after_text_millis, runtime_session_usage_limit_marker,
@@ -439,13 +438,6 @@ fn view(value: &str) -> RichStringView {
     }
 }
 
-fn hash_capacity(count: usize) -> Result<usize, MojoError> {
-    count
-        .checked_mul(2)
-        .and_then(|value| value.max(1).checked_next_power_of_two())
-        .ok_or(MojoError::InvalidInput)
-}
-
 fn rich_abi_ready() -> bool {
     *RICH_ABI_READY.get_or_init(|| {
         let mut layout = [0_u64; 30];
@@ -532,8 +524,6 @@ pub fn gemini_invalid_stream_retry_delay_ms(retry_index: usize) -> Result<u64, M
 }
 
 pub fn rich_self_test() -> bool {
-    let fallback = model_fallback_chain("copilot", " codex ")
-        .is_ok_and(|value| value == ["gpt-6-astra", "gpt-6.1-sol", "gpt-5.3-codex"]);
     let catalog = [
         CatalogModel {
             id: "alpha",
@@ -562,8 +552,6 @@ pub fn rich_self_test() -> bool {
     }];
     let reasoning = resolve_catalog_reasoning(&reasoning_models, Some("luna"), None, None)
         .is_ok_and(|value| value.selected_effort.as_deref() == Some("medium"));
-    let fallback_plan = model_fallback_plan("copilot", &["codex", "gpt-5.3-codex"])
-        .is_ok_and(|value| value == ["gpt-6-astra", "gpt-6.1-sol", "gpt-5.3-codex", "gpt-6-luna"]);
     let deepseek = deepseek_kernel(DeepSeekKernelInput::new(
         DeepSeekKernelOperation::UserMessage,
     ))
@@ -576,7 +564,7 @@ pub fn rich_self_test() -> bool {
             value == br#"{"type":"message","role":"assistant","content":[{"type":"input_text","text":"hello"}]}"#
         })
     };
-    fallback && fallback_plan && catalog && reasoning && deepseek && kiro
+    catalog && reasoning && deepseek && kiro
 }
 
 #[cfg(test)]

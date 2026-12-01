@@ -2162,7 +2162,7 @@ jobs:
           file "${mojo_archive}"
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_abi_version'
           nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_rollout_plan_v1'
-          nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_model_fallback_v2'
+          nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_exactness_plan_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_body_shape_plan_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
           nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_token_usage_summary_batch'

@@ -170,21 +170,16 @@ fn request_transform_maps_models_and_reasoning_in_the_mojo_plan() {
 }
 
 #[test]
-fn request_transform_model_policy_matches_reachable_mojo_fallback() {
-    for requested in [
-        "pro",
-        "flash",
-        "AUTO",
-        " custom-model ",
-        "combo:flash,pro",
-        "combo: , custom-model",
-        "default",
+fn request_transform_model_policy_preserves_provider_fallback_cases() {
+    for (requested, expected) in [
+        ("pro", "deepseek-v4-pro"),
+        ("flash", "deepseek-flash"),
+        ("AUTO", "deepseek-v4-pro"),
+        (" custom-model ", "custom-model"),
+        ("combo:flash,pro", "flash"),
+        ("combo: , custom-model", "custom-model"),
+        ("default", "default"),
     ] {
-        let expected = prodex_mojo_core::rich::model_fallback_chain("deepseek", requested)
-            .expect("DeepSeek fallback plan")
-            .into_iter()
-            .next()
-            .expect("non-empty model fallback");
         let result = deepseek_transform_request(
             ProviderId::DeepSeek,
             ProviderTransformInput::new(

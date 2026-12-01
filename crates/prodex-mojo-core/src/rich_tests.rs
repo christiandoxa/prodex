@@ -499,11 +499,3 @@ fn rich_catalog_planner_rejects_oversized_inputs_without_panicking() {
     }];
     assert_eq!(plan_dynamic_catalog(&model), Err(MojoError::InvalidInput));
 }
-
-#[test]
-fn rich_fallback_plan_deduplicates_multiple_seed_chains() {
-    assert_eq!(
-        model_fallback_plan("copilot", &["codex", "gpt-5.3-codex"]).unwrap(),
-        ["gpt-6-astra", "gpt-6.1-sol", "gpt-5.3-codex", "gpt-6-luna"]
-    );
-}

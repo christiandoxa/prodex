@@ -1,6 +1,3 @@
-mod models;
-pub use models::{model_fallback_chain, model_fallback_head, model_fallback_plan};
-
 use super::*;
 
 pub const RUNTIME_ERROR_MODE_CODE_QUOTA: i64 = 12;
@@ -102,43 +99,6 @@ unsafe extern "C" {
         node_count: i64,
         fields_address: u64,
         output_address: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_model_fallback_v2(
-        abi_version: i64,
-        provider: u64,
-        model: u64,
-        output_records: u64,
-        record_capacity: i64,
-        output: u64,
-        output_capacity: i64,
-        hash_slots: u64,
-        hash_capacity: i64,
-        result: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_model_fallback_head_v1(
-        abi_version: i64,
-        provider: u64,
-        model: u64,
-        output_records: u64,
-        record_capacity: i64,
-        output: u64,
-        output_capacity: i64,
-        hash_slots: u64,
-        hash_capacity: i64,
-        result: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_model_fallback_plan_v1(
-        abi_version: i64,
-        provider: u64,
-        models: u64,
-        model_count: i64,
-        output_records: u64,
-        record_capacity: i64,
-        output: u64,
-        output_capacity: i64,
-        hash_slots: u64,
-        hash_capacity: i64,
-        result: u64,
     ) -> i64;
     fn prodex_mojo_rich_runtime_error_policy_v1(
         abi_version: i64,

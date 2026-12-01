@@ -1,21 +1,64 @@
 //! Provider model fallback chains and canonical model helpers.
 
+mod rules;
+
+use std::collections::HashSet;
+
 use crate::ProviderId;
 
-pub fn provider_model_fallback_chain(provider: ProviderId, model: &str) -> Vec<String> {
-    prodex_mojo_core::rich::model_fallback_chain(
-        provider.label(),
-        provider_wire_model(provider, model),
-    )
-    .expect("Mojo model fallback parser returned an invalid structured result")
+const COMBO_SEPARATORS: [char; 4] = [',', ';', '|', '>'];
+
+fn fallback_models(provider: ProviderId, model: &str) -> impl Iterator<Item = &str> {
+    let model = model.trim();
+    // Only space and tab are ignored when deciding whether the explicit combo
+    // syntax has a component. Each selected model is then Unicode-trimmed.
+    let combo = model.strip_prefix("combo:").filter(|combo| {
+        combo
+            .split(COMBO_SEPARATORS)
+            .any(|part| !part.trim_matches([' ', '\t']).is_empty())
+    });
+    let aliases = if combo.is_none() {
+        rules::configured_models(provider, model)
+    } else {
+        &[]
+    };
+    let explicit = (combo.is_none() && aliases.is_empty() && !model.is_empty()).then_some(model);
+    combo
+        .into_iter()
+        .flat_map(|combo| {
+            combo
+                .split(COMBO_SEPARATORS)
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+        })
+        .chain(aliases.iter().copied())
+        .chain(explicit)
 }
 
-// Preserve generic fallback aliases (such as `sonnet`) while adapting explicit
-// legacy Claude IDs to the provider's reviewed wire ID via compiled identity lookup.
+pub fn provider_model_fallback_chain(provider: ProviderId, model: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    fallback_models(provider, provider_wire_model(provider, model))
+        .filter(|model| seen.insert(model.to_ascii_lowercase()))
+        .map(str::to_owned)
+        .collect()
+}
+
+pub fn provider_canonical_model(provider: ProviderId, model: &str) -> String {
+    let model = provider_wire_model(provider, model);
+    fallback_models(provider, model)
+        .next()
+        .unwrap_or(model)
+        .to_owned()
+}
+
+// Preserve generic aliases while adapting explicit legacy Claude IDs to Copilot wire IDs.
 fn provider_wire_model(provider: ProviderId, model: &str) -> &str {
     if provider == ProviderId::Copilot
-        && prodex_mojo_core::rich::ascii_casefold_starts_with(model.trim(), "claude-")
-            .expect("compiled Copilot model-prefix classification failed")
+        && model
+            .trim()
+            .as_bytes()
+            .get(..b"claude-".len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"claude-"))
     {
         crate::provider_catalog_entry(provider, model)
             .map(|entry| entry.id.as_str())
@@ -32,21 +75,13 @@ pub fn provider_gemini_retain_code_assist_models(model_chain: &mut Vec<String>) 
     });
 }
 
-pub fn provider_canonical_model(provider: ProviderId, model: &str) -> String {
-    prodex_mojo_core::rich::model_fallback_head(
-        provider.label(),
-        provider_wire_model(provider, model),
-    )
-    .expect("Mojo model fallback choice returned an invalid structured result")
-}
-
 pub fn provider_model_allows_session_memory(model: &str) -> bool {
     let model = model.trim();
     model.is_empty() || model.eq_ignore_ascii_case("auto") || model.eq_ignore_ascii_case("default")
 }
 
 #[test]
-fn rich_model_fallback_matches_expected_provider_cases() {
+fn model_fallback_matches_expected_provider_cases() {
     let cases: &[(ProviderId, &str, &[&str])] = &[
         (
             ProviderId::Anthropic,
@@ -174,7 +209,7 @@ fn rich_model_fallback_matches_expected_provider_cases() {
 }
 
 #[test]
-fn rich_model_fallback_preserves_combo_and_unrecognized_model_values() {
+fn model_fallback_preserves_combo_and_unrecognized_model_values() {
     let cases = [
         (
             "combo:Alpha, alpha;Beta|gamma>beta",
@@ -183,6 +218,7 @@ fn rich_model_fallback_preserves_combo_and_unrecognized_model_values() {
         ("combo:,,,", vec!["combo:,,,"]),
         ("combo: \u{3000}Alpha\t, Beta", vec!["Alpha", "Beta"]),
         ("COMBO:Alpha,beta", vec!["COMBO:Alpha,beta"]),
+        ("combo:É|é|A>a", vec!["É", "é", "A"]),
         (" \u{2003}模型-custom\u{3000} ", vec!["模型-custom"]),
     ];
 
@@ -196,7 +232,7 @@ fn rich_model_fallback_preserves_combo_and_unrecognized_model_values() {
 }
 
 #[test]
-fn rich_model_fallback_grows_for_large_values() {
+fn model_fallback_grows_for_large_values() {
     for length in [4_096, 4_097] {
         let long_model = "x".repeat(length);
         assert_eq!(
@@ -235,30 +271,19 @@ fn rich_model_fallback_grows_for_large_values() {
 }
 
 #[test]
-fn rich_model_fallback_batch_matches_expected_values() {
-    assert_eq!(
-        prodex_mojo_core::rich::model_fallback_plan(
-            ProviderId::Copilot.label(),
-            &["codex", "gpt-5.3-codex", "custom-model", " custom-model "],
-        )
-        .unwrap(),
-        vec![
-            "gpt-6-astra",
-            "gpt-6.1-sol",
-            "gpt-5.3-codex",
-            "gpt-6-luna",
-            "custom-model",
-        ]
-    );
-}
-
-#[test]
 fn provider_fallback_head_and_code_assist_filter_reach_callers() {
     assert_eq!(
         provider_canonical_model(ProviderId::Gemini, "flash"),
         "gemini-3.8-flash"
     );
     assert_eq!(provider_canonical_model(ProviderId::OpenAi, "  "), "  ");
+
+    let unicode_empty_combo = " combo:\u{3000},\t ";
+    assert!(provider_model_fallback_chain(ProviderId::OpenAi, unicode_empty_combo).is_empty());
+    assert_eq!(
+        provider_canonical_model(ProviderId::OpenAi, unicode_empty_combo),
+        unicode_empty_combo
+    );
 
     let mut chain = [
         "gemini-3-pro-preview",

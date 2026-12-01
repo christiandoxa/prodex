@@ -587,7 +587,6 @@ jobs:
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_duplicate_text_plan_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_abi_version'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_rollout_plan_v1'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_model_fallback_v2'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_body_shape_plan_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_exactness_plan_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
