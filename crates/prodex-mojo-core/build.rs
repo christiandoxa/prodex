@@ -443,7 +443,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/rich_abi.mojo");
         sources.push("../../mojo/prodex_core/kiro_model_catalog.mojo");
         sources.push("../../mojo/prodex_core/runtime_model_catalog.mojo");
-        sources.push("../../mojo/prodex_core/main_catalog_projection.mojo");
         sources.push("../../mojo/prodex_core/runtime_catalog_plan.mojo");
         sources.push("../../mojo/prodex_core/kiro_acp_update_policy.mojo");
         sources.push("../../mojo/prodex_core/runtime_cookie_policy.mojo");
