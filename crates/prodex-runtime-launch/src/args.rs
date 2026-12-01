@@ -227,7 +227,56 @@ fn rewrite_codex_config_overrides(
     user_args: &[OsString],
     overrides: &[(String, String)],
 ) -> (Vec<OsString>, Vec<bool>) {
-    super::args_mojo::rewrite_config(user_args, overrides)
+    let mut output = user_args.to_vec();
+    let mut replaced = vec![false; overrides.len()];
+    let mut arguments = user_args.iter().enumerate();
+    while let Some((position, argument)) = arguments.next() {
+        let Some(argument) = argument.to_str() else {
+            continue;
+        };
+        let (position, prefix, assignment) = match argument {
+            "--" => break,
+            "-c" | "--config" => {
+                let Some((position, value)) = arguments.next() else {
+                    break;
+                };
+                (position, "", value.to_str())
+            }
+            argument => match argument.strip_prefix("--config=") {
+                Some(value) => (position, "--config=", Some(value)),
+                None => (position, "-c", argument.strip_prefix("-c")),
+            },
+        };
+        let Some((key, _)) = assignment.and_then(|value| value.split_once('=')) else {
+            continue;
+        };
+        let key = key.trim();
+        if key.is_empty() {
+            continue;
+        }
+        if let Some(index) = overrides.iter().position(|(name, _)| name == key) {
+            let value = &overrides[index].1;
+            output[position] = OsString::from(format!("{prefix}{key}={value}"));
+            replaced[index] = true;
+        }
+    }
+    (output, replaced)
+}
+
+#[cfg(test)]
+#[test]
+fn config_rewrite_uses_first_override_and_preserves_literal_tail() {
+    let args = ["-c", "--", "--config=x=old", "--", "-cx=literal"].map(OsString::from);
+    let overrides = [("x".into(), "first".into()), ("x".into(), "second".into())];
+    let expected = ["-c", "--", "--config=x=first", "--", "-cx=literal"].map(OsString::from);
+    assert_eq!(
+        rewrite_codex_config_overrides(&args, &overrides),
+        (expected.to_vec(), vec![true, false])
+    );
+    assert_eq!(
+        rewrite_codex_config_overrides(&args, &[]),
+        (args.to_vec(), vec![])
+    );
 }
 
 fn codex_config_override_insertion_index(args: &[OsString]) -> usize {

@@ -20,7 +20,7 @@ pub use tuning::{
     runtime_config_scalar_compat_bool_default_true, runtime_config_scalar_compat_flag,
     runtime_config_scalar_compat_u64, runtime_config_scalar_positive_i64,
     runtime_config_scalar_positive_u64, runtime_config_scalar_unsigned,
-    runtime_model_provider_is_openai, runtime_web_search_mode_class,
+    runtime_web_search_mode_class,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

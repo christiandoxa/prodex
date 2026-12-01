@@ -52,10 +52,6 @@ pub fn runtime_clock_source_class(
     ))
 }
 
-pub fn runtime_model_provider_is_openai(value: &str) -> Result<bool, crate::MojoError> {
-    Ok(value.eq_ignore_ascii_case("openai"))
-}
-
 #[cfg(test)]
 mod scalar_config_tests {
     use super::*;
@@ -72,7 +68,5 @@ mod scalar_config_tests {
             Some(RuntimeClockSourceClass::External)
         );
         assert_eq!(runtime_clock_source_class(" external ").unwrap(), None);
-        assert!(runtime_model_provider_is_openai("OPENAI").unwrap());
-        assert!(!runtime_model_provider_is_openai(" openai ").unwrap());
     }
 }
