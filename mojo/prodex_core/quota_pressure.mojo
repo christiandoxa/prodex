@@ -6,15 +6,18 @@ from rich_types import ProdexRichStringView
 from runtime_math import (
     INT64_MAX,
     INT64_MIN,
+    RUNTIME_QUOTA_PRESSURE_UNKNOWN,
+    runtime_i64_saturating_sub,
     runtime_precommit_budget_plan,
+    runtime_quota_main_route,
+    runtime_quota_pressure_band_for_route,
     runtime_quota_scale_pressure,
-    runtime_quota_saturating_add,
-    runtime_quota_saturating_mul,
+    runtime_quota_total_pressure,
+    runtime_quota_weekly_weight,
 )
 
 
 comptime RUNTIME_QUOTA_SUMMARY_SORT_KEY_ABI_VERSION: Int64 = 1
-comptime RUNTIME_QUOTA_SUMMARY_SORT_KEY_FIELDS: Int64 = 9
 
 
 def runtime_quota_summary_sort_tag_is_valid(value: Int64) -> Bool:
@@ -301,14 +304,6 @@ def prodex_runtime_compact_retry_decision_v3(
     return 0
 
 
-def runtime_i64_saturating_sub(left: Int64, right: Int64) -> Int64:
-    if right < 0 and left > INT64_MAX + right:
-        return INT64_MAX
-    if right > 0 and left < INT64_MIN + right:
-        return INT64_MIN
-    return left - right
-
-
 def runtime_quota_snapshot_window(
     status: Int64,
     remaining: Int64,
@@ -418,20 +413,6 @@ def prodex_runtime_quota_snapshot_plan_v1(
     return 0
 
 
-def runtime_quota_main_route(route_kind: Int64) -> Bool:
-    return route_kind == 0 or route_kind == 2
-
-
-def runtime_quota_gate_block_reason(
-    five_hour_status: Int64, route_kind: Int64
-) -> Int64:
-    if five_hour_status == 3:
-        return 1
-    if runtime_quota_main_route(route_kind) and five_hour_status == 3:
-        return 2
-    return 0
-
-
 @export("prodex_runtime_quota_gate_plan_v1")
 def prodex_runtime_quota_gate_plan_v1(
     five_hour_status: Int64,
@@ -476,9 +457,7 @@ def prodex_runtime_quota_gate_plan_v1(
         and source != 0
         and (five_hour_status == 4 or weekly_status == 4)
     )
-    var block_reason = runtime_quota_gate_block_reason(
-        five_hour_status, route_kind
-    )
+    var block_reason = Int64(five_hour_status == 3)
     var blocking_reset_at = INT64_MIN
     if five_hour_status == 3 and five_hour_reset_at != INT64_MAX:
         blocking_reset_at = five_hour_reset_at
@@ -516,23 +495,6 @@ def prodex_runtime_quota_gate_plan_v1(
     return 0
 
 
-def prodex_runtime_quota_pressure_band_for_status(
-    remaining_percent: Int64,
-    has_value: Int64,
-    thin_threshold: Int64,
-    critical_threshold: Int64,
-) -> Int64:
-    if has_value == 0:
-        return 0
-    if remaining_percent == 0:
-        return 3
-    if remaining_percent <= critical_threshold:
-        return 2
-    if remaining_percent <= thin_threshold:
-        return 1
-    return 0
-
-
 @export("prodex_runtime_quota_pressure_band_for_route")
 def prodex_runtime_quota_pressure_band_for_route(
     five_hour_remaining_percent: Int64,
@@ -541,38 +503,13 @@ def prodex_runtime_quota_pressure_band_for_route(
     weekly_has_value: Int64,
     route_kind: Int64,
 ) abi("C") -> Int64:
-    if five_hour_has_value == 0 and weekly_has_value == 0:
-        return 4
-    if (five_hour_has_value != 0 and five_hour_remaining_percent == 0) or (
-        weekly_has_value != 0 and weekly_remaining_percent == 0
-    ):
-        return 3
-
-    var thin_weekly: Int64 = 10
-    var thin_five_hour: Int64 = 5
-    var critical_weekly: Int64 = 5
-    var critical_five_hour: Int64 = 3
-    if route_kind == 0 or route_kind == 2:
-        thin_weekly = 20
-        thin_five_hour = 10
-        critical_weekly = 10
-        critical_five_hour = 5
-
-    var weekly_band = prodex_runtime_quota_pressure_band_for_status(
-        weekly_remaining_percent,
-        weekly_has_value,
-        thin_weekly,
-        critical_weekly,
-    )
-    var five_hour_band = prodex_runtime_quota_pressure_band_for_status(
+    return runtime_quota_pressure_band_for_route(
         five_hour_remaining_percent,
         five_hour_has_value,
-        thin_five_hour,
-        critical_five_hour,
+        weekly_remaining_percent,
+        weekly_has_value,
+        route_kind,
     )
-    if weekly_band > five_hour_band:
-        return weekly_band
-    return five_hour_band
 
 
 comptime RUNTIME_QUOTA_SCORE_FIELD_COUNT: Int64 = 8
@@ -607,31 +544,14 @@ def runtime_quota_write_score(
     five_hour_reset_at_value: Int64,
     route_kind: Int64,
 ) -> None:
-    var reserve_bias: Int64 = 0
-    if band == 1:
-        reserve_bias = 250_000
-    elif band == 2:
-        reserve_bias = 1_000_000
-    elif band == 3 or band == 4:
-        reserve_bias = 2305843009213693951
-
-    var weekly_weight: Int64 = 8
-    if route_kind == 0 or route_kind == 2:
-        weekly_weight = 10
-
-    var total = runtime_quota_saturating_add(
-        reserve_bias,
-        runtime_quota_saturating_mul(weekly_pressure_value, weekly_weight),
-    )
-    total = runtime_quota_saturating_add(total, five_hour_pressure_value)
     pressure_band[unsafe_offset=index] = band
-    total_pressure[unsafe_offset=index] = total
+    total_pressure[unsafe_offset=index] = runtime_quota_total_pressure(
+        band, weekly_pressure_value, five_hour_pressure_value,
+        runtime_quota_weekly_weight(route_kind),
+    )
     weekly_pressure[unsafe_offset=index] = weekly_pressure_value
     five_hour_pressure[unsafe_offset=index] = five_hour_pressure_value
-    if weekly_remaining_value < five_hour_remaining_value:
-        reserve_floor[unsafe_offset=index] = weekly_remaining_value
-    else:
-        reserve_floor[unsafe_offset=index] = five_hour_remaining_value
+    reserve_floor[unsafe_offset=index] = min(weekly_remaining_value, five_hour_remaining_value)
     weekly_remaining[unsafe_offset=index] = weekly_remaining_value
     five_hour_remaining[unsafe_offset=index] = five_hour_remaining_value
     weekly_reset_at[unsafe_offset=index] = weekly_reset_at_value
@@ -694,7 +614,7 @@ def prodex_runtime_quota_score_batch(
         ):
             return 2
 
-        var band = prodex_runtime_quota_pressure_band_for_route(
+        var band = runtime_quota_pressure_band_for_route(
             five_hour_remaining_value,
             five_hour_has_value,
             weekly_remaining_value,
@@ -743,8 +663,8 @@ def runtime_quota_route_score_band(
     route_kind: Int64,
 ) -> Int64:
     if five_hour_has_value == 0 or weekly_has_value == 0:
-        return 4
-    return prodex_runtime_quota_pressure_band_for_route(
+        return RUNTIME_QUOTA_PRESSURE_UNKNOWN
+    return runtime_quota_pressure_band_for_route(
         five_hour_remaining_percent,
         five_hour_has_value,
         weekly_remaining_percent,

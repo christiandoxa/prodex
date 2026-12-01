@@ -81,6 +81,13 @@ def main() raises:
         UInt(Int(second.unsafe_ptr())), Int64(second.byte_length()),
         2, out_addr, 3, count_addr,
     ) == 1
+    names[unsafe_offset=5] = UInt64(third.byte_length())
+    priorities[unsafe_offset=2] = -1
+    assert prodex_runtime_profile_rotation_by_current_name_v2(
+        2, names_addr, pri_addr, 3,
+        UInt(Int(second.unsafe_ptr())), Int64(second.byte_length()),
+        2, out_addr, 3, count_addr,
+    ) == 1
     assert written[unsafe_offset=0] == 91
     for i in range(4):
         assert output[unsafe_offset=i] == 79

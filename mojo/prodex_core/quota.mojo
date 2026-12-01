@@ -11,6 +11,14 @@ from json_view import (
 
 from rich_text import rich_codepoint_width, rich_trim_bounds, rich_view_prefix, rich_view_valid
 from rich_types import ProdexRichStringView, rich_view_ptr
+from runtime_math import (
+    runtime_i64_saturating_sub,
+    runtime_quota_pressure_band_for_route,
+    runtime_quota_saturating_mul,
+    runtime_quota_scale_pressure,
+    runtime_quota_total_pressure,
+    runtime_quota_weekly_weight,
+)
 
 comptime INT64_MAX: Int64 = 9223372036854775807
 comptime INT64_MIN: Int64 = -9223372036854775808
@@ -592,22 +600,6 @@ def quota_capacity_field(
     return fields[unsafe_offset=(index * QUOTA_CAPACITY_FIELD_COUNT) + field]
 
 
-def quota_capacity_saturating_mul(left: Int64, right: Int64) -> Int64:
-    if left <= 0 or right <= 0:
-        return 0
-    if left > INT64_MAX / right:
-        return INT64_MAX
-    return left * right
-
-
-def quota_capacity_scale_pressure(pressure: Int64, scale_bps: Int64) -> Int64:
-    if pressure == INT64_MAX:
-        return INT64_MAX
-    if pressure == 0 or scale_bps == 0:
-        return 0
-    return quota_capacity_saturating_mul(pressure, scale_bps) / 10_000
-
-
 def quota_capacity_pressure(
     seconds_until_reset: Int64,
     remaining_percent: Int64,
@@ -615,32 +607,15 @@ def quota_capacity_pressure(
 ) -> Int64:
     if has_value == 0:
         return INT64_MAX
-    var denominator = remaining_percent
-    if denominator < 1:
-        denominator = 1
-    return quota_capacity_saturating_mul(seconds_until_reset, 1_000) / denominator
-
-
-def quota_saturating_sub(left: Int64, right: Int64) -> Int64:
-    if right > 0 and left < INT64_MIN + right:
-        return INT64_MIN
-    if right < 0 and left > INT64_MAX + right:
-        return INT64_MAX
-    return left - right
+    return runtime_quota_saturating_mul(seconds_until_reset, 1_000) / max(remaining_percent, 1)
 
 
 def quota_capacity_reset_seconds(reset_at: Int64, now: Int64) -> Int64:
     if reset_at == INT64_MAX:
         return INT64_MAX
     if reset_at > now:
-        return quota_saturating_sub(reset_at, now)
+        return runtime_i64_saturating_sub(reset_at, now)
     return 0
-
-
-def quota_capacity_weekly_weight(route_kind: Int64) -> Int64:
-    if route_kind == 0 or route_kind == 2:
-        return 10
-    return 8
 
 
 def quota_capacity_admission_allowed(
@@ -681,47 +656,6 @@ def prodex_quota_window_pressure(
         remaining_percent,
         1,
     )
-
-
-def quota_capacity_pressure_band_for_route(
-    five_hour_remaining: Int64,
-    five_hour_has_value: Int64,
-    weekly_remaining: Int64,
-    weekly_has_value: Int64,
-    route_kind: Int64,
-) -> Int64:
-    if five_hour_has_value == 0 and weekly_has_value == 0:
-        return 4
-    if (five_hour_has_value == 1 and five_hour_remaining == 0) or (
-        weekly_has_value == 1 and weekly_remaining == 0
-    ):
-        return 3
-
-    var thin_weekly: Int64 = 10
-    var thin_five_hour: Int64 = 5
-    var critical_weekly: Int64 = 5
-    var critical_five_hour: Int64 = 3
-    if route_kind == 0 or route_kind == 2:
-        thin_weekly = 20
-        thin_five_hour = 10
-        critical_weekly = 10
-        critical_five_hour = 5
-
-    var weekly_band: Int64 = 0
-    if weekly_has_value == 1:
-        if weekly_remaining <= critical_weekly:
-            weekly_band = 2
-        elif weekly_remaining <= thin_weekly:
-            weekly_band = 1
-    var five_hour_band: Int64 = 0
-    if five_hour_has_value == 1:
-        if five_hour_remaining <= critical_five_hour:
-            five_hour_band = 2
-        elif five_hour_remaining <= thin_five_hour:
-            five_hour_band = 1
-    if weekly_band > five_hour_band:
-        return weekly_band
-    return five_hour_band
 
 
 @export("prodex_quota_capacity_batch_v2")
@@ -829,7 +763,7 @@ def prodex_quota_capacity_batch_v2(
             weekly_remaining_value,
             weekly_has_value,
         )
-        var band = quota_capacity_pressure_band_for_route(
+        var band = runtime_quota_pressure_band_for_route(
             five_hour_remaining_value,
             five_hour_has_value,
             weekly_remaining_value,
@@ -864,25 +798,9 @@ def prodex_quota_capacity_batch_v2(
         if usable_value == 1 and (row_lane == 0 or row_lane == 1):
             routing_value = 1
 
-        var reserve_floor_value = five_hour_remaining_value
-        if weekly_remaining_value < reserve_floor_value:
-            reserve_floor_value = weekly_remaining_value
-        var reserve_bias: Int64 = 0
-        if band == 1:
-            reserve_bias = 250_000
-        elif band == 2:
-            reserve_bias = 1_000_000
-        elif band == 3 or band == 4:
-            reserve_bias = INT64_MAX / 4
-        var raw_total = quota_saturating_add(
-            reserve_bias,
-            quota_saturating_add(
-                quota_capacity_saturating_mul(
-                    weekly_pressure_value,
-                    quota_capacity_weekly_weight(route_kind),
-                ),
-                five_hour_pressure_value,
-            ),
+        var raw_total = runtime_quota_total_pressure(
+            band, weekly_pressure_value, five_hour_pressure_value,
+            runtime_quota_weekly_weight(route_kind),
         )
 
         lane[unsafe_offset=index] = row_lane
@@ -896,14 +814,14 @@ def prodex_quota_capacity_batch_v2(
         any_window_exhausted[unsafe_offset=index] = any_window_exhausted_value
         usable[unsafe_offset=index] = usable_value
         routing_eligible[unsafe_offset=index] = routing_value
-        reserve_floor[unsafe_offset=index] = reserve_floor_value
-        five_hour_pressure[unsafe_offset=index] = quota_capacity_scale_pressure(
+        reserve_floor[unsafe_offset=index] = min(weekly_remaining_value, five_hour_remaining_value)
+        five_hour_pressure[unsafe_offset=index] = runtime_quota_scale_pressure(
             five_hour_pressure_value, scale_bps
         )
-        weekly_pressure[unsafe_offset=index] = quota_capacity_scale_pressure(
+        weekly_pressure[unsafe_offset=index] = runtime_quota_scale_pressure(
             weekly_pressure_value, scale_bps
         )
-        total_pressure[unsafe_offset=index] = quota_capacity_scale_pressure(
+        total_pressure[unsafe_offset=index] = runtime_quota_scale_pressure(
             raw_total, scale_bps
         )
     return 0

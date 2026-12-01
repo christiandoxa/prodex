@@ -1,12 +1,14 @@
 from std.memory import Pointer
-from rich_text import rich_view_valid
+from rich_text import rich_view_valid, rich_views_equal
 from rich_types import ProdexRichStringView
 from runtime_math import (
     INT64_MAX,
-    INT64_MIN,
+    RUNTIME_QUOTA_PRESSURE_UNKNOWN,
+    RUNTIME_QUOTA_RESPONSES_ROUTE,
+    runtime_quota_pressure_band_for_route,
     runtime_quota_saturating_add,
-    runtime_quota_saturating_mul,
     runtime_quota_scale_pressure,
+    runtime_quota_total_pressure,
 )
 
 comptime RUNTIME_PROFILE_SCHEDULE_FIELD_COUNT: Int64 = 16
@@ -37,6 +39,30 @@ def runtime_profile_rotation_priority(
     if index == count:
         return INT64_MAX
     return priorities[unsafe_offset=index]
+
+
+def runtime_profile_sort_by_priority(
+    priorities: Pointer[mut=False, Int64, _],
+    ordered_indices: Pointer[mut=True, Int64, _],
+    count: Int64,
+    total_count: Int64,
+):
+    # Stable insertion sort preserves input order within each priority.
+    for position in range(Int64(1), total_count):
+        var selected = ordered_indices[unsafe_offset=position]
+        var selected_priority = runtime_profile_rotation_priority(
+            priorities, selected, count
+        )
+        var insertion = position
+        while insertion > 0:
+            var previous = ordered_indices[unsafe_offset=insertion - 1]
+            if selected_priority >= runtime_profile_rotation_priority(
+                priorities, previous, count
+            ):
+                break
+            ordered_indices[unsafe_offset=insertion] = previous
+            insertion -= 1
+        ordered_indices[unsafe_offset=insertion] = selected
 
 
 @export("prodex_runtime_profile_rotation_order_batch")
@@ -79,25 +105,7 @@ def prodex_runtime_profile_rotation_order_batch(
                 offset, count, current_index
             )
 
-    # ponytail: O(n²) insertion sort is bounded by 256 profiles; use a stable
-    # O(n log n) sort if that cap increases.
-    var position: Int64 = 1
-    while position < total_count:
-        var selected = ordered_indices[unsafe_offset=position]
-        var selected_priority = runtime_profile_rotation_priority(
-            priorities, selected, count
-        )
-        var insertion = position
-        while insertion > 0:
-            var previous = ordered_indices[unsafe_offset=insertion - 1]
-            if selected_priority >= runtime_profile_rotation_priority(
-                priorities, previous, count
-            ):
-                break
-            ordered_indices[unsafe_offset=insertion] = previous
-            insertion -= 1
-        ordered_indices[unsafe_offset=insertion] = selected
-        position += 1
+    runtime_profile_sort_by_priority(priorities, ordered_indices, count, total_count)
     ordered_count[unsafe_offset=0] = total_count
     return 0
 
@@ -118,21 +126,7 @@ def prodex_runtime_profile_provider_order_batch(
         if priorities[unsafe_offset=order_index] < 0:
             return 2
         ordered_indices[unsafe_offset=index] = order_index
-    # ponytail: O(n²) insertion sort is bounded by 256 profiles; use a stable
-    # O(n log n) sort if that cap increases.
-    var position: Int64 = 1
-    while position < count:
-        var selected = ordered_indices[unsafe_offset=position]
-        var selected_priority = priorities[unsafe_offset=selected]
-        var insertion = position
-        while insertion > 0:
-            var previous = ordered_indices[unsafe_offset=insertion - 1]
-            if selected_priority >= priorities[unsafe_offset=previous]:
-                break
-            ordered_indices[unsafe_offset=insertion] = previous
-            insertion -= 1
-        ordered_indices[unsafe_offset=insertion] = selected
-        position += 1
+    runtime_profile_sort_by_priority(priorities, ordered_indices, count, count)
     return 0
 
 
@@ -222,39 +216,18 @@ def runtime_profile_schedule_field(
     ]
 
 
-def runtime_profile_score_within_bps(
-    candidate_score: Int64,
+def runtime_profile_score_threshold(
     best_score: Int64,
     bps: Int64,
-) -> Bool:
-    if candidate_score <= best_score:
-        return True
+) -> Int64:
     if best_score <= 0:
-        return False
+        return best_score
     var extra = (best_score / 10_000) * bps
     extra = runtime_quota_saturating_add(
         extra,
         ((best_score % 10_000) * bps) / 10_000,
     )
-    return candidate_score <= runtime_quota_saturating_add(best_score, extra)
-
-
-def runtime_profile_schedule_near_optimal(
-    fields: Pointer[mut=False, Int64, _],
-    total_pressure: Pointer[mut=False, Int64, _],
-    index: Int64,
-    best_provider_priority: Int64,
-    best_total_pressure: Int64,
-) -> Int64:
-    if runtime_profile_schedule_field(
-        fields, index, 7
-    ) == best_provider_priority and runtime_profile_score_within_bps(
-        total_pressure[unsafe_offset=index],
-        best_total_pressure,
-        1_000,
-    ):
-        return 0
-    return 1
+    return runtime_quota_saturating_add(best_score, extra)
 
 
 def runtime_profile_schedule_less(
@@ -266,57 +239,25 @@ def runtime_profile_schedule_less(
     left: Int64,
     right: Int64,
     best_provider_priority: Int64,
-    best_total_pressure: Int64,
+    near_optimal_threshold: Int64,
 ) -> Bool:
     var left_value = runtime_profile_schedule_field(fields, left, 7)
     var right_value = runtime_profile_schedule_field(fields, right, 7)
     if left_value != right_value:
         return left_value < right_value
 
-    left_value = runtime_profile_schedule_near_optimal(
-        fields,
-        total_pressure,
-        left,
-        best_provider_priority,
-        best_total_pressure,
-    )
-    right_value = runtime_profile_schedule_near_optimal(
-        fields,
-        total_pressure,
-        right,
-        best_provider_priority,
-        best_total_pressure,
-    )
-    if left_value != right_value:
-        return left_value < right_value
+    if left_value == best_provider_priority:
+        var left_near_optimal = total_pressure[unsafe_offset=left] <= near_optimal_threshold
+        var right_near_optimal = total_pressure[unsafe_offset=right] <= near_optimal_threshold
+        if left_near_optimal != right_near_optimal:
+            return left_near_optimal
+        if left_near_optimal:
+            for field in range(Int64(8), Int64(10)):
+                left_value = runtime_profile_schedule_field(fields, left, field)
+                right_value = runtime_profile_schedule_field(fields, right, field)
+                if left_value != right_value:
+                    return left_value < right_value
 
-    var left_recently_used: Int64 = 0
-    if left_value == 0 and runtime_profile_schedule_field(fields, left, 8) != 0:
-        left_recently_used = 1
-    var right_recently_used: Int64 = 0
-    if (
-        right_value == 0
-        and runtime_profile_schedule_field(fields, right, 8) != 0
-    ):
-        right_recently_used = 1
-    if left_recently_used != right_recently_used:
-        return left_recently_used < right_recently_used
-
-    var left_last_selected_at = INT64_MIN
-    if left_value == 0:
-        left_last_selected_at = runtime_profile_schedule_field(fields, left, 9)
-    var right_last_selected_at = INT64_MIN
-    if right_value == 0:
-        right_last_selected_at = runtime_profile_schedule_field(
-            fields, right, 9
-        )
-    if left_last_selected_at != right_last_selected_at:
-        return left_last_selected_at < right_last_selected_at
-
-    left_value = runtime_profile_schedule_field(fields, left, 7)
-    right_value = runtime_profile_schedule_field(fields, right, 7)
-    if left_value != right_value:
-        return left_value < right_value
     left_value = total_pressure[unsafe_offset=left]
     right_value = total_pressure[unsafe_offset=right]
     if left_value != right_value:
@@ -375,6 +316,8 @@ def prodex_runtime_quota_profile_schedule_batch(
     if count < 0 or count > RUNTIME_PROFILE_SCHEDULE_MAX_COUNT:
         return 1
 
+    var best_provider_priority = INT64_MAX
+    var best_total_pressure = INT64_MAX
     for index in range(count):
         var weekly_value = runtime_profile_schedule_field(fields, index, 0)
         var five_hour_value = runtime_profile_schedule_field(fields, index, 1)
@@ -438,49 +381,29 @@ def prodex_runtime_quota_profile_schedule_batch(
         var five_hour_scaled = runtime_quota_scale_pressure(
             five_hour_value, scale_value
         )
-        var weighted_weekly = runtime_quota_saturating_mul(
-            weekly_scaled, weekly_weight_value
+        var band = RUNTIME_QUOTA_PRESSURE_UNKNOWN
+        if windows_complete == 1:
+            band = runtime_quota_pressure_band_for_route(
+                five_hour_remaining_value, 1, weekly_remaining_value, 1,
+                RUNTIME_QUOTA_RESPONSES_ROUTE,
+            )
+        var total = runtime_quota_total_pressure(
+            band, weekly_scaled, five_hour_scaled, weekly_weight_value,
         )
-        var reserve_bias_value = INT64_MAX / 4
-        if (
-            windows_complete == 1
-            and weekly_remaining_value != 0
-            and five_hour_remaining_value != 0
-        ):
-            if weekly_remaining_value <= 10 or five_hour_remaining_value <= 5:
-                reserve_bias_value = 1_000_000
-            elif (
-                weekly_remaining_value <= 20 or five_hour_remaining_value <= 10
-            ):
-                reserve_bias_value = 250_000
-            else:
-                reserve_bias_value = 0
-        var total = runtime_quota_saturating_add(
-            reserve_bias_value, weighted_weekly
-        )
-        total = runtime_quota_saturating_add(total, five_hour_scaled)
         total_pressure[unsafe_offset=index] = total
         scaled_weekly_pressure[unsafe_offset=index] = weekly_scaled
         scaled_five_hour_pressure[unsafe_offset=index] = five_hour_scaled
-        if weekly_remaining_value < five_hour_remaining_value:
-            reserve_floor[unsafe_offset=index] = weekly_remaining_value
-        else:
-            reserve_floor[unsafe_offset=index] = five_hour_remaining_value
+        reserve_floor[unsafe_offset=index] = min(weekly_remaining_value, five_hour_remaining_value)
 
-    var best_provider_priority = INT64_MAX
-    for index in range(count):
-        var provider_priority = runtime_profile_schedule_field(fields, index, 7)
         if provider_priority < best_provider_priority:
             best_provider_priority = provider_priority
-    var best_total_pressure = INT64_MAX
-    for index in range(count):
-        if (
-            runtime_profile_schedule_field(fields, index, 7)
-            == best_provider_priority
-            and total_pressure[unsafe_offset=index] < best_total_pressure
-        ):
-            best_total_pressure = total_pressure[unsafe_offset=index]
+            best_total_pressure = total
+        elif provider_priority == best_provider_priority:
+            best_total_pressure = min(best_total_pressure, total)
 
+    var near_optimal_threshold = runtime_profile_score_threshold(
+        best_total_pressure, 1_000,
+    )
     var sorted_count: Int64 = 0
     for index in range(count):
         var position = sorted_count
@@ -493,7 +416,7 @@ def prodex_runtime_quota_profile_schedule_batch(
             index,
             ordered_indices[unsafe_offset=position - 1],
             best_provider_priority,
-            best_total_pressure,
+            near_optimal_threshold,
         ):
             ordered_indices[unsafe_offset=position] = ordered_indices[
                 unsafe_offset=position - 1
@@ -518,8 +441,7 @@ def prodex_runtime_quota_profile_schedule_batch(
             fields, affinity_index, 7
         ) == runtime_profile_schedule_field(
             fields, selected_index, 7
-        ) and runtime_profile_score_within_bps(
-            total_pressure[unsafe_offset=affinity_index],
+        ) and total_pressure[unsafe_offset=affinity_index] <= runtime_profile_score_threshold(
             total_pressure[unsafe_offset=selected_index],
             500,
         ):
@@ -584,37 +506,19 @@ def prodex_runtime_profile_rotation_by_current_name_v2(
     var priorities = Pointer[mut=False, Int64, ImmUntrackedOrigin](
         unsafe_from_address=Int(priorities_address)
     )
+    var current_index = Int64(-1)
     for index in range(count):
         var offset = index * 2
         var view = ProdexRichStringView(
             UInt(names[unsafe_offset=offset]),
             UInt(names[unsafe_offset=offset + 1]),
         )
-        if not rich_view_valid(
-            view, RUNTIME_PROFILE_CURRENT_NAME_MAX_BYTES,
-        ) or priorities[unsafe_offset=index] < 0:
+        if not rich_view_valid(view, RUNTIME_PROFILE_CURRENT_NAME_MAX_BYTES):
             return 1
-
-    var current_index = Int64(-1)
-    var current_bytes = Pointer[mut=False, UInt8, ImmUntrackedOrigin](
-        unsafe_from_address=Int(current_name_address)
-    )
-    for index in range(count):
-        var offset = index * 2
-        var name_length = Int64(names[unsafe_offset=offset + 1])
-        if name_length != current_name_length:
-            continue
-        var name_ptr = Pointer[mut=False, UInt8, ImmUntrackedOrigin](
-            unsafe_from_address=Int(names[unsafe_offset=offset])
-        )
-        var equal = True
-        for byte_index in range(name_length):
-            if name_ptr[unsafe_offset=byte_index] != current_bytes[unsafe_offset=byte_index]:
-                equal = False
-                break
-        if equal:
-            current_index = index
-            break
+        if current_index < 0:
+            var equal = rich_views_equal(view, current_view)
+            if equal:
+                current_index = index
 
     var include_current = (
         include_mode == RUNTIME_PROFILE_ORDER_INCLUDE
@@ -765,9 +669,6 @@ def prodex_runtime_profile_exact_visibility_v1(
     var names = Pointer[mut=False, UInt64, ImmUntrackedOrigin](
         unsafe_from_address=Int(names_address)
     )
-    var selected_ptr = Pointer[mut=False, UInt8, ImmUntrackedOrigin](
-        unsafe_from_address=Int(selected_address)
-    )
     for index in range(count):
         var name = ProdexRichStringView(
             UInt(names[unsafe_offset=index * 2]),
@@ -779,19 +680,9 @@ def prodex_runtime_profile_exact_visibility_v1(
         unsafe_from_address=Int(output_address)
     )
     for index in range(count):
-        var candidate_address = UInt(names[unsafe_offset=index * 2])
-        var candidate_length = Int64(names[unsafe_offset=index * 2 + 1])
-        var same = candidate_length == selected_length
-        if same and selected_length > 0:
-            var candidate_ptr = Pointer[mut=False, UInt8, ImmUntrackedOrigin](
-                unsafe_from_address=Int(candidate_address)
-            )
-            for position in range(selected_length):
-                if (
-                    selected_ptr[unsafe_offset=position]
-                    != candidate_ptr[unsafe_offset=position]
-                ):
-                    same = False
-                    break
-        output[unsafe_offset=index] = Int64(same)
+        var name = ProdexRichStringView(
+            UInt(names[unsafe_offset=index * 2]),
+            UInt(names[unsafe_offset=index * 2 + 1]),
+        )
+        output[unsafe_offset=index] = Int64(rich_views_equal(name, selected))
     return 0
