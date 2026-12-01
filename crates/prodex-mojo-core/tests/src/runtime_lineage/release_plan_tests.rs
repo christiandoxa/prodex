@@ -11,20 +11,6 @@ fn dead_turn_state_release_requires_matching_owner_and_no_surviving_lineage() {
             );
         }
     }
-    assert_eq!(
-        unsafe { prodex_runtime_lineage_dead_turn_state_plan_v1(0, 1, 0) },
-        -4,
-        "ABI version mismatch must fail closed"
-    );
-    for invalid in [(2, 0), (-1, 0), (0, 2), (0, -1)] {
-        assert_eq!(
-            unsafe {
-                prodex_runtime_lineage_dead_turn_state_plan_v1(ABI_VERSION, invalid.0, invalid.1)
-            },
-            -1,
-            "non-boolean ABI input must fail closed"
-        );
-    }
 }
 
 #[test]

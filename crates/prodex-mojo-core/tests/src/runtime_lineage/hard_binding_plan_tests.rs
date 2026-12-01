@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn identity_fallback_mojo_distinguishes_empty_from_invalid_presence() {
+fn identity_fallback_distinguishes_empty_from_invalid_presence() {
     use RuntimeLineageIdentityFallback::{Empty, Invalid};
     let whitespace = [
         None,
@@ -56,17 +56,17 @@ fn binding_identity_source_prefers_credential_then_profile_fallback() {
         Ok(Credential)
     );
     assert_eq!(
-        unsafe { prodex_runtime_lineage_binding_identity_source_v1(0, 0, 0, 0, 0) },
-        -4,
+        binding_identity_source(false, true, false, false),
+        Err(MojoError::InvalidInput)
     );
     assert_eq!(
-        unsafe { prodex_runtime_lineage_binding_identity_source_v1(ABI_VERSION, 0, 1, 0, 0) },
-        -1,
+        binding_identity_source(true, true, false, true),
+        Err(MojoError::InvalidInput)
     );
 }
 
 #[test]
-fn candidate_and_resolution_precedence_is_mojo_authoritative() {
+fn candidate_and_resolution_precedence_preserves_hard_affinity() {
     assert_eq!(
         candidate_plan(true, false, true, true, false, false).unwrap(),
         RuntimeLineageCandidatePlan {

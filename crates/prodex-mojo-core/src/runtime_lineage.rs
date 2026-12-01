@@ -6,86 +6,12 @@ pub use prompt_cache::{
     PromptCacheUpdatePlan, plan_prompt_cache_update, prepare_prompt_cache_key,
 };
 
-const ABI_VERSION: i64 = 1;
 const COMPONENT_MAX_BYTES: usize = 1_024;
 const KEY_MAX_BYTES: usize = 4_096;
 const COMPACT_SESSION_PREFIX: &str = "__compact_session__:";
 const COMPACT_TURN_PREFIX: &str = "__compact_turn_state__:";
 const RESPONSE_TURN_PREFIX: &str = "__response_turn_state__:";
 const INVALID_SUFFIX: &str = "__invalid__";
-
-unsafe extern "C" {
-    fn prodex_runtime_lineage_latest_turn_binding_v1(
-        abi_version: i64,
-        facts_address: u64,
-        timestamps_address: u64,
-        count: i64,
-        response_address: u64,
-        response_length: i64,
-        profile_address: u64,
-        profile_length: i64,
-        profile_present: i64,
-        result_address: u64,
-    ) -> i64;
-    fn prodex_runtime_lineage_identity_fallback_v1(
-        abi_version: i64,
-        response_address: u64,
-        response_length: i64,
-        turn_state_address: u64,
-        turn_state_length: i64,
-        session_address: u64,
-        session_length: i64,
-    ) -> i64;
-    fn prodex_runtime_lineage_binding_identity_source_v1(
-        abi_version: i64,
-        credential_present: i64,
-        credential_valid: i64,
-        profile_present: i64,
-        profile_valid: i64,
-    ) -> i64;
-    fn prodex_runtime_lineage_candidate_plan_v1(
-        abi_version: i64,
-        profile_valid: i64,
-        conflict_sentinel: i64,
-        profile_available: i64,
-        binding_identity_present: i64,
-        existing_identity_present: i64,
-        binding_identity_matches: i64,
-    ) -> i64;
-    fn prodex_runtime_lineage_resolution_plan_v1(
-        abi_version: i64,
-        conflict: i64,
-        owner_count: i64,
-        unavailable_count: i64,
-    ) -> i64;
-    fn prodex_runtime_lineage_lookup_affinity_v1(
-        abi_version: i64,
-        turn_state_present: i64,
-        bound_present: i64,
-        fallback_present: i64,
-    ) -> i64;
-    fn prodex_runtime_lineage_owner_lookup_v1(
-        abi_version: i64,
-        owner_kind: i64,
-        expected_identity_present: i64,
-        identity_matches: i64,
-    ) -> i64;
-    fn prodex_runtime_lineage_release_plan_v1(
-        abi_version: i64,
-        previous_response_present: i64,
-        previous_response_matches: i64,
-        turn_state_present: i64,
-        turn_state_matches: i64,
-        session_present: i64,
-        session_matches: i64,
-        compact_session_matches: i64,
-    ) -> i64;
-    fn prodex_runtime_lineage_dead_turn_state_plan_v1(
-        abi_version: i64,
-        binding_matches: i64,
-        surviving_lineage: i64,
-    ) -> i64;
-}
 
 #[path = "runtime_lineage/binding_candidate.rs"]
 mod binding_candidate;
@@ -95,9 +21,7 @@ pub use binding_candidate::{
     dispatch_binding_candidate_decision, local_rewrite_candidate_allowed,
 };
 
-/// Original parsed response identity, binding profile, and modification
-/// timestamp. The Rust host only borrows compiled parser output; Mojo
-/// chooses the latest matching candidate with later-input timestamp ties.
+/// Parsed response identity, binding profile, and modification timestamp.
 #[derive(Debug, Clone, Copy)]
 pub struct RuntimeLineageLatestBindingFact<'a> {
     pub response_id: Option<&'a str>,
@@ -105,8 +29,7 @@ pub struct RuntimeLineageLatestBindingFact<'a> {
     pub bound_at: i64,
 }
 
-/// Select the original index of the latest qualifying turn-state binding.
-/// The kernel handles exact response/profile filtering and signed time order.
+/// Select the latest exact response/profile match, preferring the last candidate on ties.
 pub fn runtime_lineage_latest_binding_index(
     candidates: &[RuntimeLineageLatestBindingFact<'_>],
     response_id: &str,
@@ -115,72 +38,15 @@ pub fn runtime_lineage_latest_binding_index(
     if candidates.len() > 65_536 {
         return Err(MojoError::InvalidInput);
     }
-    let mut facts = Vec::<u64>::new();
-    facts
-        .try_reserve_exact(candidates.len().checked_mul(5).ok_or(MojoError::Capacity)?)
-        .map_err(|_| MojoError::Capacity)?;
-    let mut timestamps = Vec::<i64>::new();
-    timestamps
-        .try_reserve_exact(candidates.len())
-        .map_err(|_| MojoError::Capacity)?;
-    for candidate in candidates {
-        let (address, length, present) = match candidate.response_id {
-            Some(response) => (
-                response.as_ptr() as usize as u64,
-                u64::try_from(response.len()).map_err(|_| MojoError::InvalidInput)?,
-                1_u64,
-            ),
-            None => (0_u64, 0_u64, 0_u64),
-        };
-        facts.extend([
-            address,
-            length,
-            candidate.profile_name.as_ptr() as usize as u64,
-            u64::try_from(candidate.profile_name.len()).map_err(|_| MojoError::InvalidInput)?,
-            present,
-        ]);
-        timestamps.push(candidate.bound_at);
-    }
-    let (profile_address, profile_length, profile_present) = match profile_filter {
-        Some(profile) => (
-            profile.as_ptr() as usize as u64,
-            i64::try_from(profile.len()).map_err(|_| MojoError::InvalidInput)?,
-            1_i64,
-        ),
-        None => (0_u64, 0_i64, 0_i64),
-    };
-    let mut selected = -7_i64;
-    match unsafe {
-        prodex_runtime_lineage_latest_turn_binding_v1(
-            ABI_VERSION,
-            facts.as_ptr() as usize as u64,
-            timestamps.as_ptr() as usize as u64,
-            i64::try_from(candidates.len()).map_err(|_| MojoError::InvalidInput)?,
-            response_id.as_ptr() as usize as u64,
-            signed_len(response_id)?,
-            profile_address,
-            profile_length,
-            profile_present,
-            (&mut selected as *mut i64) as usize as u64,
-        )
-    } {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    if selected == -1 {
-        return Ok(None);
-    }
-    let index = usize::try_from(selected).map_err(|_| MojoError::InvalidOutput)?;
-    if index >= candidates.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(Some(index))
-}
-
-fn signed_len(value: &str) -> Result<i64, MojoError> {
-    i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)
+    Ok(candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, candidate)| {
+            candidate.response_id == Some(response_id)
+                && profile_filter.is_none_or(|profile| candidate.profile_name == profile)
+        })
+        .max_by_key(|(_, candidate)| candidate.bound_at)
+        .map(|(index, _)| index))
 }
 
 fn valid_lineage_text(value: &str, max_bytes: usize) -> bool {
@@ -224,29 +90,16 @@ pub fn binding_identity_source(
     profile_present: bool,
     profile_valid: bool,
 ) -> Result<RuntimeLineageBindingIdentitySource, MojoError> {
-    match unsafe {
-        prodex_runtime_lineage_binding_identity_source_v1(
-            ABI_VERSION,
-            i64::from(credential_present),
-            i64::from(credential_valid),
-            i64::from(profile_present),
-            i64::from(profile_valid),
-        )
-    } {
-        0 => Ok(RuntimeLineageBindingIdentitySource::None),
-        1 => Ok(RuntimeLineageBindingIdentitySource::Credential),
-        2 => Ok(RuntimeLineageBindingIdentitySource::Profile),
-        -4 => Err(MojoError::AbiMismatch),
-        -1 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
+    if (credential_valid && !credential_present) || (profile_valid && !profile_present) {
+        return Err(MojoError::InvalidInput);
     }
-}
-
-fn optional_string_parts(value: Option<&str>) -> Result<(u64, i64), MojoError> {
-    match value {
-        Some(value) => Ok((value.as_ptr() as usize as u64, signed_len(value)?)),
-        None => Ok((0, 0)),
-    }
+    Ok(if credential_valid {
+        RuntimeLineageBindingIdentitySource::Credential
+    } else if profile_valid {
+        RuntimeLineageBindingIdentitySource::Profile
+    } else {
+        RuntimeLineageBindingIdentitySource::None
+    })
 }
 
 pub fn identity_fallback_plan(
@@ -254,26 +107,15 @@ pub fn identity_fallback_plan(
     turn_state: Option<&str>,
     session_id: Option<&str>,
 ) -> Result<RuntimeLineageIdentityFallback, MojoError> {
-    let (response_address, response_length) = optional_string_parts(response_id)?;
-    let (turn_state_address, turn_state_length) = optional_string_parts(turn_state)?;
-    let (session_address, session_length) = optional_string_parts(session_id)?;
-    match unsafe {
-        prodex_runtime_lineage_identity_fallback_v1(
-            ABI_VERSION,
-            response_address,
-            response_length,
-            turn_state_address,
-            turn_state_length,
-            session_address,
-            session_length,
-        )
-    } {
-        0 => Ok(RuntimeLineageIdentityFallback::Empty),
-        1 => Ok(RuntimeLineageIdentityFallback::Invalid),
-        -4 => Err(MojoError::AbiMismatch),
-        -1 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    let has_identity = [response_id, turn_state, session_id]
+        .into_iter()
+        .flatten()
+        .any(|value| !value.trim().is_empty());
+    Ok(if has_identity {
+        RuntimeLineageIdentityFallback::Invalid
+    } else {
+        RuntimeLineageIdentityFallback::Empty
+    })
 }
 
 fn compact_key(prefix: &str, value: &str) -> String {
@@ -341,34 +183,24 @@ pub fn candidate_plan(
     existing_identity_present: bool,
     binding_identity_matches: bool,
 ) -> Result<RuntimeLineageCandidatePlan, MojoError> {
-    let result = unsafe {
-        prodex_runtime_lineage_candidate_plan_v1(
-            ABI_VERSION,
-            i64::from(profile_valid),
-            i64::from(conflict_sentinel),
-            i64::from(profile_available),
-            i64::from(binding_identity_present),
-            i64::from(existing_identity_present),
-            i64::from(binding_identity_matches),
-        )
+    let identity_action = match (
+        binding_identity_present,
+        existing_identity_present,
+        binding_identity_matches,
+    ) {
+        (true, false, _) => RuntimeLineageIdentityAction::Set,
+        (true, true, false) => RuntimeLineageIdentityAction::Conflict,
+        (false, _, _) | (true, true, true) => RuntimeLineageIdentityAction::Keep,
     };
-    if result == -4 {
-        return Err(MojoError::AbiMismatch);
-    }
-    if result < 0 {
-        return Err(MojoError::InvalidInput);
-    }
-    let kind = match result & 0xff {
-        1 => RuntimeLineageCandidateKind::Owner,
-        2 => RuntimeLineageCandidateKind::Unavailable,
-        3 => RuntimeLineageCandidateKind::Conflict,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    let identity_action = match (result >> 8) & 0xff {
-        0 => RuntimeLineageIdentityAction::Keep,
-        1 => RuntimeLineageIdentityAction::Set,
-        2 => RuntimeLineageIdentityAction::Conflict,
-        _ => return Err(MojoError::InvalidOutput),
+    let kind = if !profile_valid
+        || conflict_sentinel
+        || identity_action == RuntimeLineageIdentityAction::Conflict
+    {
+        RuntimeLineageCandidateKind::Conflict
+    } else if profile_available {
+        RuntimeLineageCandidateKind::Owner
+    } else {
+        RuntimeLineageCandidateKind::Unavailable
     };
     Ok(RuntimeLineageCandidatePlan {
         kind,
@@ -381,22 +213,14 @@ pub fn resolution_plan(
     owner_count: usize,
     unavailable_count: usize,
 ) -> Result<RuntimeLineageResolutionKind, MojoError> {
-    let result = unsafe {
-        prodex_runtime_lineage_resolution_plan_v1(
-            ABI_VERSION,
-            i64::from(conflict),
-            i64::try_from(owner_count).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(unavailable_count).map_err(|_| MojoError::InvalidInput)?,
-        )
-    };
-    match result {
-        0 => Ok(RuntimeLineageResolutionKind::Unbound),
-        1 => Ok(RuntimeLineageResolutionKind::Owned),
-        2 => Ok(RuntimeLineageResolutionKind::Unavailable),
-        3 => Ok(RuntimeLineageResolutionKind::Conflict),
-        -1 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    let owners = i64::try_from(owner_count).map_err(|_| MojoError::InvalidInput)?;
+    let unavailable = i64::try_from(unavailable_count).map_err(|_| MojoError::InvalidInput)?;
+    Ok(match (conflict, owners, unavailable) {
+        (false, 0, 0) => RuntimeLineageResolutionKind::Unbound,
+        (false, 1, 0) => RuntimeLineageResolutionKind::Owned,
+        (false, 0, 1) => RuntimeLineageResolutionKind::Unavailable,
+        _ => RuntimeLineageResolutionKind::Conflict,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -433,22 +257,14 @@ pub fn lookup_affinity_plan(
     bound_present: bool,
     fallback_present: bool,
 ) -> Result<RuntimeLineageLookupAffinity, MojoError> {
-    let result = unsafe {
-        prodex_runtime_lineage_lookup_affinity_v1(
-            ABI_VERSION,
-            i64::from(turn_state_present),
-            i64::from(bound_present),
-            i64::from(fallback_present),
-        )
-    };
-    match result {
-        0 => Ok(RuntimeLineageLookupAffinity::None),
-        1 => Ok(RuntimeLineageLookupAffinity::Bound),
-        2 => Ok(RuntimeLineageLookupAffinity::Fallback),
-        3 => Ok(RuntimeLineageLookupAffinity::Current),
-        -1 => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(
+        match (turn_state_present, bound_present, fallback_present) {
+            (false, _, _) => RuntimeLineageLookupAffinity::None,
+            (true, true, _) => RuntimeLineageLookupAffinity::Bound,
+            (true, false, true) => RuntimeLineageLookupAffinity::Fallback,
+            (true, false, false) => RuntimeLineageLookupAffinity::Current,
+        },
+    )
 }
 
 pub fn owner_lookup_plan(
@@ -456,35 +272,20 @@ pub fn owner_lookup_plan(
     expected_identity_present: bool,
     identity_matches: bool,
 ) -> Result<RuntimeLineageOwnerLookupPlan, MojoError> {
-    let owner_tag = match owner_kind {
-        RuntimeLineageOwnerKind::Unbound => 0,
-        RuntimeLineageOwnerKind::Owned => 1,
-        RuntimeLineageOwnerKind::Unavailable => 2,
-        RuntimeLineageOwnerKind::Conflict => 3,
+    let owner_kind = if owner_kind == RuntimeLineageOwnerKind::Owned
+        && expected_identity_present
+        && !identity_matches
+    {
+        RuntimeLineageOwnerKind::Unavailable
+    } else {
+        owner_kind
     };
-    let result = unsafe {
-        prodex_runtime_lineage_owner_lookup_v1(
-            ABI_VERSION,
-            owner_tag,
-            i64::from(expected_identity_present),
-            i64::from(identity_matches),
-        )
-    };
-    if result < 0 {
-        return Err(MojoError::InvalidInput);
-    }
-    let owner_kind = match result & 0xff {
-        0 => RuntimeLineageOwnerKind::Unbound,
-        1 => RuntimeLineageOwnerKind::Owned,
-        2 => RuntimeLineageOwnerKind::Unavailable,
-        3 => RuntimeLineageOwnerKind::Conflict,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    let profile_action = match (result >> 8) & 0xff {
-        0 => RuntimeLineageOwnerProfileAction::None,
-        1 => RuntimeLineageOwnerProfileAction::Owner,
-        2 => RuntimeLineageOwnerProfileAction::ConflictSentinel,
-        _ => return Err(MojoError::InvalidOutput),
+    let profile_action = match owner_kind {
+        RuntimeLineageOwnerKind::Unbound => RuntimeLineageOwnerProfileAction::None,
+        RuntimeLineageOwnerKind::Owned => RuntimeLineageOwnerProfileAction::Owner,
+        RuntimeLineageOwnerKind::Unavailable | RuntimeLineageOwnerKind::Conflict => {
+            RuntimeLineageOwnerProfileAction::ConflictSentinel
+        }
     };
     Ok(RuntimeLineageOwnerLookupPlan {
         owner_kind,
@@ -508,50 +309,22 @@ pub fn release_plan(
     session_present: bool,
     session_matches: bool,
     compact_session_matches: bool,
-) -> Result<RuntimeLineageReleasePlan, crate::MojoError> {
-    let mask = unsafe {
-        prodex_runtime_lineage_release_plan_v1(
-            ABI_VERSION,
-            i64::from(previous_response_present),
-            i64::from(previous_response_matches),
-            i64::from(turn_state_present),
-            i64::from(turn_state_matches),
-            i64::from(session_present),
-            i64::from(session_matches),
-            i64::from(compact_session_matches),
-        )
-    };
-    if mask == -4 {
-        return Err(crate::MojoError::AbiMismatch);
-    }
-    if !(0..=15).contains(&mask) {
-        return Err(crate::MojoError::InvalidOutput);
-    }
+) -> Result<RuntimeLineageReleasePlan, MojoError> {
+    let release_session_affinity =
+        session_present && !previous_response_present && !turn_state_present;
     Ok(RuntimeLineageReleasePlan {
-        response: mask & 1 != 0,
-        turn_state: mask & 2 != 0,
-        session: mask & 4 != 0,
-        compact_session: mask & 8 != 0,
+        response: previous_response_present && previous_response_matches,
+        turn_state: turn_state_present && turn_state_matches,
+        session: release_session_affinity && session_matches,
+        compact_session: release_session_affinity && compact_session_matches,
     })
 }
 
 pub fn dead_turn_state_release_plan(
     binding_matches: bool,
     surviving_lineage: bool,
-) -> Result<bool, crate::MojoError> {
-    match unsafe {
-        prodex_runtime_lineage_dead_turn_state_plan_v1(
-            ABI_VERSION,
-            i64::from(binding_matches),
-            i64::from(surviving_lineage),
-        )
-    } {
-        0 => Ok(false),
-        1 => Ok(true),
-        -4 => Err(crate::MojoError::AbiMismatch),
-        -1 => Err(crate::MojoError::InvalidInput),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+) -> Result<bool, MojoError> {
+    Ok(binding_matches && !surviving_lineage)
 }
 
 pub fn response_turn_state_parts(
@@ -594,5 +367,5 @@ pub use session_epoch::{
 pub use session_epoch::session_full_history_reset_allowed;
 
 #[cfg(test)]
-#[path = "../tests/src/runtime_lineage/compiled_lineage_latest_binding_tests.rs"]
-mod compiled_lineage_latest_binding_tests;
+#[path = "../tests/src/runtime_lineage/latest_binding_tests.rs"]
+mod latest_binding_tests;

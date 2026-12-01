@@ -76,7 +76,7 @@ fn drain_plan_includes_only_matching_profile() {
 }
 
 #[test]
-fn compiled_lineage_latest_binding_prefers_last_matching_timestamp_and_exact_unicode_profile() {
+fn latest_binding_prefers_last_matching_timestamp_and_exact_unicode_profile() {
     let first = runtime_response_turn_state_lineage_key("resp:雪", "first");
     let duplicate = runtime_response_turn_state_lineage_key("resp:雪", "last:🦀");
     let other = runtime_response_turn_state_lineage_key("resp:雪", "other-profile");
@@ -115,7 +115,7 @@ fn compiled_lineage_latest_binding_prefers_last_matching_timestamp_and_exact_uni
 }
 
 #[test]
-fn compiled_lineage_latest_binding_reduces_over_65536_rows_with_last_input_tie() {
+fn latest_binding_reduces_over_65536_rows_with_last_input_tie() {
     let old_key = runtime_response_turn_state_lineage_key("resp", "old");
     let new_key = runtime_response_turn_state_lineage_key("resp", "new");
     let malformed = "non-lineage-key";
@@ -142,6 +142,6 @@ fn compiled_lineage_latest_binding_reduces_over_65536_rows_with_last_input_tie()
     assert_eq!(
         runtime_previous_response_turn_state_from_bindings(entries, "resp", Some("main")),
         Some("new".to_owned()),
-        "second-stage compiled Mojo selection resolves cross-batch timestamp ties",
+        "the later input wins ties across batch boundaries",
     );
 }

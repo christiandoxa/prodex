@@ -58,8 +58,6 @@ pub fn runtime_previous_response_turn_state_from_bindings<'a>(
     };
     const BINDING_BATCH: usize = 65_536;
     let originals = bindings.into_iter().collect::<Vec<_>>();
-    // The lineage key parser borrows response components. Mojo filters by response and profile
-    // and selects the greatest bound_at from the parsed facts.
     let facts = originals
         .iter()
         .map(|binding| RuntimeLineageLatestBindingFact {
@@ -73,7 +71,7 @@ pub fn runtime_previous_response_turn_state_from_bindings<'a>(
     for (batch, chunk) in facts.chunks(BINDING_BATCH).enumerate() {
         let index =
             runtime_lineage_latest_binding_index(chunk, previous_response_id, bound_profile)
-                .expect("compiled Mojo lineage turn-state binding selection failed");
+                .expect("lineage turn-state binding selection failed");
         if let Some(index) = index {
             winners.push(batch * BINDING_BATCH + index);
         }
@@ -84,7 +82,7 @@ pub fn runtime_previous_response_turn_state_from_bindings<'a>(
         .collect::<Vec<_>>();
     let selected =
         runtime_lineage_latest_binding_index(&finalists, previous_response_id, bound_profile)
-            .expect("compiled Mojo lineage turn-state finalist selection failed")?;
+            .expect("lineage turn-state finalist selection failed")?;
     let binding = originals[winners[selected]];
     runtime_response_turn_state_lineage_parts(binding.key)
         .map(|(_, turn_state)| turn_state.to_string())
