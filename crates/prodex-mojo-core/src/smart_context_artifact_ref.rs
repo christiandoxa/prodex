@@ -1,19 +1,10 @@
 use crate::MojoError;
 
-const ABI_VERSION: i64 = 1;
-const MAX_CANONICAL_ID_BYTES: usize = 68;
+const MAX_TOKEN_BYTES: usize = 1_048_576;
 const MAX_BODY_MARKER_SCAN_BYTES: usize = 4 * 1024 * 1024;
-
-#[repr(i64)]
-#[derive(Clone, Copy)]
-enum Operation {
-    AliasValid = 0,
-    AliasDeclaration = 1,
-    AliasReference = 2,
-    Reference = 3,
-    IdValid = 4,
-    BodyMarkerPresent = 5,
-}
+const MARKER_PUNCTUATION: [char; 17] = [
+    '"', '\'', '`', ':', ';', '.', ',', '!', '?', '(', '[', '{', '<', ')', ']', '}', '>',
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArtifactLineRange {
@@ -45,206 +36,169 @@ pub struct ArtifactAliasDeclarationPlan {
     pub id: String,
 }
 
-unsafe extern "C" {
-    fn prodex_smart_context_artifact_ref_v1(
-        abi_version: i64,
-        operation: i64,
-        address: u64,
-        length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-        ranges_address: u64,
-        range_capacity: i64,
-        range_count_address: u64,
-        meta_address: u64,
-    ) -> i64;
-}
-
-struct CallResult {
-    output: Vec<u8>,
-    written: usize,
-    ranges: Vec<ArtifactLineRange>,
-    meta: [i64; 4],
-}
-
-fn parse_ranges(raw: &[i64], count: usize) -> Result<Vec<ArtifactLineRange>, MojoError> {
-    raw.as_chunks::<2>()
-        .0
-        .iter()
-        .take(count)
-        .map(|pair| {
-            let start = usize::try_from(pair[0]).map_err(|_| MojoError::InvalidOutput)?;
-            let end = usize::try_from(pair[1]).map_err(|_| MojoError::InvalidOutput)?;
-            if start == 0 || end < start {
-                return Err(MojoError::InvalidOutput);
-            }
-            Ok(ArtifactLineRange { start, end })
-        })
-        .collect()
-}
-
-fn call(token: &str, operation: Operation) -> Result<CallResult, MojoError> {
-    let range_capacity = token.bytes().filter(|byte| *byte == b',').count() + 1;
-    let mut output = vec![0_u8; MAX_CANONICAL_ID_BYTES];
-    let mut written = 0_i64;
-    let mut raw_ranges = vec![0_i64; range_capacity.saturating_mul(2).max(2)];
-    let mut range_count = 0_i64;
-    let mut meta = [-1_i64; 4];
-    let status = unsafe {
-        prodex_smart_context_artifact_ref_v1(
-            ABI_VERSION,
-            operation as i64,
-            token.as_ptr() as usize as u64,
-            i64::try_from(token.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-            raw_ranges.as_mut_ptr() as usize as u64,
-            i64::try_from(range_capacity).map_err(|_| MojoError::InvalidInput)?,
-            (&mut range_count as *mut i64) as usize as u64,
-            meta.as_mut_ptr() as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        3 => return Err(MojoError::Capacity),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    let range_count = usize::try_from(range_count).map_err(|_| MojoError::InvalidOutput)?;
-    if range_count > range_capacity {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(CallResult {
-        output,
-        written,
-        ranges: parse_ranges(&raw_ranges, range_count)?,
-        meta,
-    })
-}
-
-fn span(
-    meta: &[i64; 4],
-    start_slot: usize,
-    end_slot: usize,
-    len: usize,
-) -> Result<Option<(usize, usize)>, MojoError> {
-    if meta[start_slot] < 0 || meta[end_slot] < 0 {
-        return Ok(None);
-    }
-    let start = usize::try_from(meta[start_slot]).map_err(|_| MojoError::InvalidOutput)?;
-    let end = usize::try_from(meta[end_slot]).map_err(|_| MojoError::InvalidOutput)?;
-    if start > end || end > len {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(Some((start, end)))
-}
-
-fn output_string(result: &CallResult) -> Result<String, MojoError> {
-    String::from_utf8(result.output[..result.written].to_vec())
-        .map_err(|_| MojoError::InvalidOutput)
-}
-
 pub fn artifact_alias_valid(alias: &str) -> Result<bool, MojoError> {
-    let result = call(alias, Operation::AliasValid)?;
-    match result.meta[0] {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    validate_token(alias)?;
+    Ok(alias_end(alias) == Some(alias.len()))
 }
 
 pub fn artifact_id_valid(id: &str) -> Result<bool, MojoError> {
-    let result = call(id, Operation::IdValid)?;
-    match result.meta[0] {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    validate_token(id)?;
+    Ok(parse_id(id).is_some_and(|reference| reference.canonical && reference.end == id.len()))
 }
 
 /// Detect known Smart Context artifact markers in a bounded request body.
 pub fn body_may_contain_artifact_ref(body: &[u8]) -> Result<bool, MojoError> {
     let body = &body[..body.len().min(MAX_BODY_MARKER_SCAN_BYTES)];
-    let mut meta = [-1_i64; 4];
-    let mut written = 0_i64;
-    let mut range_count = 0_i64;
-    let output = [0_u8; 1];
-    let mut ranges = [0_i64; 2];
-    let status = unsafe {
-        prodex_smart_context_artifact_ref_v1(
-            ABI_VERSION,
-            Operation::BodyMarkerPresent as i64,
-            body.as_ptr() as usize as u64,
-            i64::try_from(body.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_ptr() as usize as u64,
-            0,
-            (&mut written as *mut i64) as usize as u64,
-            ranges.as_mut_ptr() as usize as u64,
-            1,
-            (&mut range_count as *mut i64) as usize as u64,
-            meta.as_mut_ptr() as usize as u64,
-        )
-    };
-    match status {
-        0 => match meta[0] {
-            0 => Ok(false),
-            1 => Ok(true),
-            _ => Err(MojoError::InvalidOutput),
-        },
-        1 => Err(MojoError::InvalidInput),
-        3 => Err(MojoError::Capacity),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(body.split(|&byte| byte == b'p').skip(1).any(|suffix| {
+        suffix.starts_with(b"sc:")
+            || suffix.starts_with(b"sc2:")
+            || suffix.starts_with(b"rodex-artifact:")
+    }))
 }
 
 pub fn parse_alias_declaration(
     token: &str,
 ) -> Result<Option<ArtifactAliasDeclarationPlan>, MojoError> {
-    let result = call(token, Operation::AliasDeclaration)?;
-    let Some((alias_start, alias_end)) = span(&result.meta, 0, 1, token.len())? else {
+    validate_token(token)?;
+    let (marker_start, marker) = trim_marker(token);
+    let Some((alias, reference)) = marker.split_once('=') else {
+        return Ok(None);
+    };
+    if alias_end(alias) != Some(alias.len()) {
+        return Ok(None);
+    }
+    let Some(reference) = parse_id(reference.trim_matches(MARKER_PUNCTUATION)) else {
         return Ok(None);
     };
     Ok(Some(ArtifactAliasDeclarationPlan {
-        alias_start,
-        alias_end,
-        id: output_string(&result)?,
+        alias_start: marker_start,
+        alias_end: marker_start + alias.len(),
+        id: reference.canonical_id(),
     }))
 }
 
 pub fn parse_alias_reference(token: &str) -> Result<Option<ArtifactAliasReferencePlan>, MojoError> {
-    let result = call(token, Operation::AliasReference)?;
-    let Some((alias_start, alias_end)) = span(&result.meta, 0, 1, token.len())? else {
+    validate_token(token)?;
+    let (marker_start, marker) = trim_marker(token);
+    let Some(alias_len) = alias_end(marker) else {
         return Ok(None);
     };
-    let Some((marker_start, marker_end)) = span(&result.meta, 0, 3, token.len())? else {
-        return Err(MojoError::InvalidOutput);
-    };
     Ok(Some(ArtifactAliasReferencePlan {
-        alias_start,
-        alias_end,
+        alias_start: marker_start,
+        alias_end: marker_start + alias_len,
         marker_start,
-        marker_end,
-        line_ranges: result.ranges,
+        marker_end: marker_start + marker.len(),
+        line_ranges: parse_ranges(&marker[alias_len..]),
     }))
 }
 
 pub fn parse_reference(token: &str) -> Result<Option<ArtifactReferencePlan>, MojoError> {
-    let result = call(token, Operation::Reference)?;
-    let Some((marker_start, marker_end)) = span(&result.meta, 0, 1, token.len())? else {
+    validate_token(token)?;
+    let (marker_start, marker) = trim_marker(token);
+    let Some(reference) = parse_id(marker) else {
         return Ok(None);
     };
     Ok(Some(ArtifactReferencePlan {
-        id: output_string(&result)?,
+        id: reference.canonical_id(),
         marker_start,
-        marker_end,
-        line_ranges: result.ranges,
+        marker_end: marker_start + marker.len(),
+        line_ranges: parse_ranges(&marker[reference.end..]),
     }))
+}
+
+fn validate_token(token: &str) -> Result<(), MojoError> {
+    if token.len() > MAX_TOKEN_BYTES {
+        return Err(MojoError::InvalidInput);
+    }
+    Ok(())
+}
+
+fn trim_marker(token: &str) -> (usize, &str) {
+    let leading_trimmed = token.trim_start_matches(MARKER_PUNCTUATION);
+    let marker_start = token.len() - leading_trimmed.len();
+    (
+        marker_start,
+        leading_trimmed.trim_end_matches(MARKER_PUNCTUATION),
+    )
+}
+
+fn alias_end(token: &str) -> Option<usize> {
+    let digits = token
+        .strip_prefix('@')?
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .count();
+    (digits > 0).then_some(digits + 1)
+}
+
+struct ReferenceId<'a> {
+    digest: &'a str,
+    end: usize,
+    canonical: bool,
+}
+
+impl ReferenceId<'_> {
+    fn canonical_id(&self) -> String {
+        let prefix = if self.digest.len() == 64 {
+            "sc2:"
+        } else {
+            "sc:"
+        };
+        format!("{prefix}{}", self.digest)
+    }
+}
+
+fn parse_id(token: &str) -> Option<ReferenceId<'_>> {
+    let (marker, wrapped) = token
+        .strip_prefix("prodex-artifact:")
+        .map_or((token, false), |id| (id, true));
+    let (digest, width, canonical) = if let Some(digest) = marker.strip_prefix("sc2:") {
+        (digest, 64, true)
+    } else if let Some(digest) = marker.strip_prefix("sc:") {
+        (digest, 16, true)
+    } else if wrapped {
+        return None;
+    } else if let Some(digest) = marker.strip_prefix("psc2:") {
+        (digest, 64, false)
+    } else if let Some(digest) = marker.strip_prefix("psc:sc:") {
+        (digest, 16, true)
+    } else {
+        (marker.strip_prefix("psc:")?, 16, false)
+    };
+    if digest.bytes().take_while(u8::is_ascii_hexdigit).count() != width {
+        return None;
+    }
+    let end = token.len() - digest.len() + width;
+    Some(ReferenceId {
+        digest: &digest[..width],
+        end,
+        canonical,
+    })
+}
+
+fn parse_ranges(suffix: &str) -> Vec<ArtifactLineRange> {
+    let Some(ranges) = suffix.strip_prefix(['#', ':', '?']) else {
+        return Vec::new();
+    };
+    ranges
+        .strip_prefix("lines=")
+        .unwrap_or(ranges)
+        .split(',')
+        .filter_map(|range| {
+            let (start, end) = range.split_once('-').unwrap_or((range, range));
+            let start = parse_line_number(start)?;
+            let end = parse_line_number(end)?;
+            (start > 0 && end >= start).then_some(ArtifactLineRange { start, end })
+        })
+        .collect()
+}
+
+fn parse_line_number(text: &str) -> Option<usize> {
+    let digits = text.strip_prefix(['L', 'l']).unwrap_or(text);
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    usize::try_from(digits.parse::<i64>().ok()?).ok()
 }
 
 #[cfg(test)]
@@ -252,7 +206,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn artifact_ref_kernel_smoke() {
+    fn artifact_reference_parses_marks_and_line_ranges() {
         assert!(artifact_alias_valid("@12").unwrap());
         assert!(!artifact_alias_valid("@12.").unwrap());
         assert!(artifact_id_valid("sc:0123456789abcdef").unwrap());
@@ -321,5 +275,38 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn artifact_reference_preserves_legacy_prefixes_and_checked_line_numbers() {
+        let canonical = "sc:0123456789ABCDEF";
+        assert_eq!(
+            artifact_id_valid(&format!("prodex-artifact:{canonical}")),
+            Ok(true)
+        );
+        assert_eq!(artifact_id_valid(&format!("psc:{canonical}")), Ok(true));
+        let token = format!("({canonical}#lines=l2-L4,0,8-7,1-9223372036854775808,+5,6)");
+        let parsed = parse_reference(&token).unwrap().unwrap();
+        assert_eq!(parsed.id, canonical);
+        assert_eq!(
+            parsed.line_ranges,
+            [
+                ArtifactLineRange { start: 2, end: 4 },
+                ArtifactLineRange { start: 6, end: 6 }
+            ],
+        );
+        assert_eq!(
+            &token[parsed.marker_start..parsed.marker_end],
+            &token[1..token.len() - 1]
+        );
+    }
+
+    #[test]
+    fn artifact_marker_scan_respects_the_raw_body_byte_limit() {
+        let mut body = vec![b'\xff'; MAX_BODY_MARKER_SCAN_BYTES - 3];
+        body.extend_from_slice(b"psc:");
+        assert_eq!(body_may_contain_artifact_ref(&body), Ok(false));
+        body[MAX_BODY_MARKER_SCAN_BYTES - 4..MAX_BODY_MARKER_SCAN_BYTES].copy_from_slice(b"psc:");
+        assert_eq!(body_may_contain_artifact_ref(&body), Ok(true));
     }
 }

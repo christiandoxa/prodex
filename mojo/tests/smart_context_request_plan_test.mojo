@@ -7,7 +7,6 @@ from smart_context_policy import (
     prodex_smart_context_rewrite_outcome_plan_v1,
     prodex_smart_context_telemetry_label_v1,
 )
-from smart_context_artifact_ref import prodex_smart_context_artifact_ref_v1
 
 
 def test_request_plan_edges() raises:
@@ -82,26 +81,6 @@ def test_request_plan_edges() raises:
     assert output[unsafe_offset=0] == 116  # t
     assert output[unsafe_offset=11] == 44  # comma
 
-    var marker = String("unicode café psc:0123456789abcdef")
-    var marker_meta_allocation = alloc(Layout[Int64](count=4))
-    var marker_meta = marker_meta_allocation.unsafe_ptr()
-    status = prodex_smart_context_artifact_ref_v1(
-        1,
-        5,
-        UInt(Int(marker.unsafe_ptr())),
-        Int64(marker.byte_length()),
-        0,
-        0,
-        0,
-        0,
-        1,
-        0,
-        UInt(Int(marker_meta)),
-    )
-    assert status == 0
-    assert marker_meta[unsafe_offset=0] == 1
-
-    dealloc(marker_meta_allocation^)
     dealloc(written_allocation^)
     dealloc(output_allocation^)
     dealloc(outcome_allocation^)
