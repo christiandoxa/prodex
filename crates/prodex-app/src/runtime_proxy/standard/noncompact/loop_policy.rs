@@ -52,19 +52,9 @@ pub(super) fn runtime_noncompact_next_action(
             runtime_selection_trace_log_direct(
                 shared,
                 request_id,
-                RuntimeSelectionTraceDirect {
-                    requested_model: request_model_name,
-                    route_kind: RuntimeRouteKind::Standard,
-                    candidate_key: preferred_profile,
-                    class: if preferred_is_session {
-                        runtime_proxy_crate::RuntimeRouteCandidateClass::Affinity
-                    } else {
-                        runtime_proxy_crate::RuntimeRouteCandidateClass::Current
-                    },
-                    affinity_kind: preferred_is_session
-                        .then_some(runtime_proxy_crate::RuntimeRouteAffinityKind::Session),
-                    hard_affinity: preferred_is_session,
-                },
+                RuntimeRouteKind::Standard,
+                request_model_name,
+                preferred_profile,
             );
             return Ok(RuntimePrecommitLoopAction::Attempt(
                 preferred_profile.to_string(),

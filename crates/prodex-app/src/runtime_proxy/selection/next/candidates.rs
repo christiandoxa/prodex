@@ -1,63 +1,16 @@
 use anyhow::Result;
 use std::collections::BTreeSet;
 
-use super::super::{
-    runtime_selection_log_fields_with_quota, runtime_selection_quota_source_label,
-    runtime_selection_trace_candidate, runtime_selection_trace_planned_candidate,
-    runtime_selection_trace_reject,
-};
+use super::super::{runtime_selection_log_fields_with_quota, runtime_selection_quota_source_label};
 use crate::runtime_proxy::{
-    RuntimeResponseCandidateExecutionPlan, RuntimeResponsePlannedCandidate,
-    RuntimeRotationProxyShared, RuntimeRouteKind, RuntimeRouteSelectionCatalog,
-    active_profile_selection_order_with_view,
+    RuntimeResponsePlannedCandidate, RuntimeRotationProxyShared, RuntimeRouteKind,
+    RuntimeRouteSelectionCatalog, active_profile_selection_order_with_view,
     reserve_runtime_profile_route_circuit_half_open_probe, runtime_best_auto_redeem_profile_name,
     runtime_profile_inflight_hard_limited_for_context, runtime_profile_quota_summary_for_route,
     runtime_proxy_log, runtime_proxy_log_field, runtime_proxy_structured_log_message,
     runtime_quota_source_label, runtime_route_kind_inflight_context, runtime_route_kind_label,
     runtime_route_selection_view, runtime_waitable_candidate_eligible,
 };
-
-pub(super) fn record_runtime_response_candidates(
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
-    candidate_plan: &RuntimeResponseCandidateExecutionPlan,
-) -> usize {
-    let candidate_record_count = candidate_plan
-        .ready_candidates
-        .len()
-        .saturating_add(candidate_plan.fallback_candidates.len());
-    let ready_names = candidate_plan
-        .ready_candidates
-        .iter()
-        .map(|candidate| candidate.name.as_str())
-        .collect::<BTreeSet<_>>();
-    for candidate in &candidate_plan.ready_candidates {
-        let mut traced = runtime_selection_trace_planned_candidate(
-            candidate,
-            runtime_proxy_crate::RuntimeRouteCandidateClass::Ready,
-        );
-        traced.eligibility = runtime_proxy_crate::RuntimeRouteCandidateEligibility::Deferred;
-        if let Some(reason) = candidate.ready_skip_reason {
-            runtime_selection_trace_reject(&mut traced, reason, None);
-        }
-        trace.record_candidate(&candidate.name, traced);
-    }
-    for candidate in &candidate_plan.fallback_candidates {
-        if ready_names.contains(candidate.name.as_str()) {
-            continue;
-        }
-        let mut traced = runtime_selection_trace_planned_candidate(
-            candidate,
-            runtime_proxy_crate::RuntimeRouteCandidateClass::Fallback,
-        );
-        traced.eligibility = runtime_proxy_crate::RuntimeRouteCandidateEligibility::Deferred;
-        trace.record_candidate(&candidate.name, traced);
-    }
-    trace.record_stage(
-        runtime_proxy_crate::RuntimeRouteDecisionStage::Ranking,
-        runtime_proxy_crate::RuntimeRouteDecisionStageOutcome::Passed,
-    );
-    candidate_record_count
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum RuntimeResponseCandidatePass {
@@ -66,13 +19,6 @@ pub(super) enum RuntimeResponseCandidatePass {
 }
 
 impl RuntimeResponseCandidatePass {
-    fn class(self) -> runtime_proxy_crate::RuntimeRouteCandidateClass {
-        match self {
-            Self::Ready => runtime_proxy_crate::RuntimeRouteCandidateClass::Ready,
-            Self::Fallback => runtime_proxy_crate::RuntimeRouteCandidateClass::Fallback,
-        }
-    }
-
     fn mode(self) -> &'static str {
         match self {
             Self::Ready => "ready",
@@ -93,7 +39,6 @@ pub(super) fn select_runtime_response_candidate(
     route_kind: RuntimeRouteKind,
     candidates: Vec<RuntimeResponsePlannedCandidate>,
     pass: RuntimeResponseCandidatePass,
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
 ) -> Result<Option<String>> {
     for candidate in candidates {
         if runtime_profile_inflight_hard_limited_for_context(
@@ -102,16 +47,10 @@ pub(super) fn select_runtime_response_candidate(
             runtime_route_kind_inflight_context(route_kind),
         )? {
             let reason = "profile_inflight_saturated";
-            let mut traced = runtime_selection_trace_planned_candidate(&candidate, pass.class());
-            runtime_selection_trace_reject(&mut traced, reason, None);
-            trace.record_candidate(&candidate.name, traced);
             log_runtime_response_candidate_skip(shared, route_kind, &candidate, pass, reason);
             continue;
         }
         if let Some(reason) = pass.skip_reason(&candidate) {
-            let mut traced = runtime_selection_trace_planned_candidate(&candidate, pass.class());
-            runtime_selection_trace_reject(&mut traced, reason, None);
-            trace.record_candidate(&candidate.name, traced);
             log_runtime_response_candidate_skip(shared, route_kind, &candidate, pass, reason);
             continue;
         }
@@ -123,17 +62,9 @@ pub(super) fn select_runtime_response_candidate(
             let reason =
                 runtime_proxy_crate::RuntimeRouteDecisionReasonKind::RouteCircuitHalfOpenProbeWait
                     .as_str();
-            let mut traced = runtime_selection_trace_planned_candidate(&candidate, pass.class());
-            traced.circuit_state =
-                Some(runtime_proxy_crate::RuntimeRouteCircuitState::HalfOpenWait);
-            runtime_selection_trace_reject(&mut traced, reason, None);
-            trace.record_candidate(&candidate.name, traced);
             log_runtime_response_candidate_skip(shared, route_kind, &candidate, pass, reason);
             continue;
         }
-        let mut traced = runtime_selection_trace_planned_candidate(&candidate, pass.class());
-        traced.selected = true;
-        trace.record_candidate(&candidate.name, traced);
         log_runtime_response_candidate_pick(shared, route_kind, &candidate, pass);
         return Ok(Some(candidate.name));
     }
@@ -216,8 +147,7 @@ pub(super) fn select_runtime_cold_start_candidate(
     excluded_profiles: &BTreeSet<String>,
     route_kind: RuntimeRouteKind,
     inflight_soft_limit: usize,
-    candidate_record_count: usize,
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
+    planned_candidate_count: usize,
 ) -> Result<Option<String>> {
     for name in active_profile_selection_order_with_view(
         runtime_route_selection_view(selection_state),
@@ -268,21 +198,11 @@ pub(super) fn select_runtime_cold_start_candidate(
                     runtime_proxy_log_field("mode", "cold_start"),
                     runtime_proxy_log_field("inflight", entry.inflight_count.to_string()),
                     runtime_proxy_log_field("health", entry.health_sort_key.to_string()),
-                    runtime_proxy_log_field("order", candidate_record_count.to_string()),
+                    runtime_proxy_log_field("order", planned_candidate_count.to_string()),
                     runtime_proxy_log_field("quota_source", "unknown"),
                 ],
             ),
         );
-        let mut traced = runtime_selection_trace_candidate(
-            candidate_record_count,
-            runtime_proxy_crate::RuntimeRouteCandidateClass::Fallback,
-            None,
-            Some(entry.inflight_count),
-            Some(entry.health_sort_key),
-            Some(runtime_proxy_crate::RuntimeRouteCircuitState::Closed),
-        );
-        traced.selected = true;
-        trace.record_candidate(&name, traced);
         return Ok(Some(name));
     }
     Ok(None)
@@ -292,8 +212,6 @@ pub(super) fn select_runtime_auto_redeem_candidate(
     shared: &RuntimeRotationProxyShared,
     excluded_profiles: &BTreeSet<String>,
     route_kind: RuntimeRouteKind,
-    candidate_record_count: usize,
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
 ) -> Result<Option<String>> {
     if let Some(profile) =
         runtime_best_auto_redeem_profile_name(shared, route_kind, excluded_profiles)?
@@ -318,16 +236,6 @@ pub(super) fn select_runtime_auto_redeem_candidate(
                 ),
             ),
         );
-        let mut traced = runtime_selection_trace_candidate(
-            candidate_record_count,
-            runtime_proxy_crate::RuntimeRouteCandidateClass::AutoRedeem,
-            Some(quota_summary),
-            None,
-            None,
-            None,
-        );
-        traced.selected = true;
-        trace.record_candidate(&profile, traced);
         return Ok(Some(profile));
     }
     Ok(None)

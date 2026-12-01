@@ -3,11 +3,11 @@ use anyhow::Result;
 use super::{
     RuntimeAffinitySelectionDecision, RuntimeAffinitySelectionKind,
     RuntimeResponseCandidateSelection, RuntimeRotationProxyShared,
-    next_runtime_previous_response_candidate_with_trace,
+    next_runtime_previous_response_candidate,
     next_runtime_response_candidate_for_route_with_prompt_cache_key,
     runtime_affinity_selection_decision, runtime_previous_response_hard_binding_is_unusable,
     runtime_proxy_optimistic_current_candidate_for_route_with_selection,
-    runtime_selection_trace_builder, runtime_selection_trace_log,
+    runtime_selection_trace_log,
 };
 
 #[cfg(any(test, feature = "bench-support"))]
@@ -23,16 +23,8 @@ pub(crate) fn select_runtime_response_candidate_for_route_without_trace(
     shared: &RuntimeRotationProxyShared,
     selection: RuntimeResponseCandidateSelection<'_>,
 ) -> Result<Option<String>> {
-    let mut trace = runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder::without_recording(
-        selection.route_kind.into(),
-    );
     let mut affinity_exhausted = false;
-    select_runtime_response_candidate_for_route_inner(
-        shared,
-        selection,
-        &mut trace,
-        &mut affinity_exhausted,
-    )
+    select_runtime_response_candidate_for_route_inner(shared, selection, &mut affinity_exhausted)
 }
 
 pub(crate) fn select_runtime_response_candidate_for_route_with_request(
@@ -45,19 +37,15 @@ pub(crate) fn select_runtime_response_candidate_for_route_with_request(
         requested_model,
         ..selection
     };
-    let mut trace = runtime_selection_trace_builder(selection.route_kind, requested_model);
-    if requested_model.is_some() {
-        trace.set_resolved_model(requested_model);
-        trace.record_stage(
-            runtime_proxy_crate::RuntimeRouteDecisionStage::ModelResolution,
-            runtime_proxy_crate::RuntimeRouteDecisionStageOutcome::Passed,
-        );
-    }
+    let mut trace = runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder::new(
+        selection.route_kind.into(),
+        requested_model,
+    );
+    trace.set_resolved_model(requested_model);
     let mut affinity_exhausted = false;
     let result = select_runtime_response_candidate_for_route_inner(
         shared,
         selection,
-        &mut trace,
         &mut affinity_exhausted,
     );
     let (outcome, reason) = match &result {
@@ -91,7 +79,6 @@ pub(crate) fn select_runtime_response_candidate_for_route_with_request(
 fn select_runtime_response_candidate_for_route_inner(
     shared: &RuntimeRotationProxyShared,
     selection: RuntimeResponseCandidateSelection<'_>,
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
     affinity_exhausted: &mut bool,
 ) -> Result<Option<String>> {
     for affinity_kind in [
@@ -99,7 +86,7 @@ fn select_runtime_response_candidate_for_route_inner(
         RuntimeAffinitySelectionKind::Pinned,
         RuntimeAffinitySelectionKind::TurnState,
     ] {
-        match runtime_affinity_selection_decision(shared, selection, affinity_kind, trace)? {
+        match runtime_affinity_selection_decision(shared, selection, affinity_kind)? {
             RuntimeAffinitySelectionDecision::Selected(profile_name) => {
                 return Ok(Some(profile_name));
             }
@@ -119,12 +106,11 @@ fn select_runtime_response_candidate_for_route_inner(
             *affinity_exhausted = true;
             return Ok(None);
         }
-        return next_runtime_previous_response_candidate_with_trace(
+        return next_runtime_previous_response_candidate(
             shared,
             selection.excluded_profiles,
             selection.previous_response_id,
             selection.route_kind,
-            trace,
         );
     }
 
@@ -132,7 +118,6 @@ fn select_runtime_response_candidate_for_route_inner(
         shared,
         selection,
         RuntimeAffinitySelectionKind::Session,
-        trace,
     )? {
         RuntimeAffinitySelectionDecision::Selected(profile_name) => return Ok(Some(profile_name)),
         RuntimeAffinitySelectionDecision::Continue => {}
@@ -148,7 +133,6 @@ fn select_runtime_response_candidate_for_route_inner(
         selection.route_kind,
         selection.prompt_cache_key,
         selection.requested_model,
-        trace,
     )? {
         return Ok(Some(profile_name));
     }
@@ -159,6 +143,5 @@ fn select_runtime_response_candidate_for_route_inner(
         selection.route_kind,
         selection.prompt_cache_key,
         selection.requested_model,
-        trace,
     )
 }

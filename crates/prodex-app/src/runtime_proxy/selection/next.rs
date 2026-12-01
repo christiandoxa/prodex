@@ -4,8 +4,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(test)]
-use super::runtime_selection_trace_builder;
 use crate::runtime_proxy::{
     RuntimeResponseCandidateExecutionOptions, RuntimeResponseCandidateExecutionPlan,
     RuntimeRotationProxyShared, RuntimeRouteKind, active_profile_selection_order_with_view,
@@ -21,9 +19,8 @@ mod candidates;
 mod prepare;
 
 use candidates::{
-    RuntimeResponseCandidatePass, record_runtime_response_candidates,
-    select_runtime_auto_redeem_candidate, select_runtime_cold_start_candidate,
-    select_runtime_response_candidate,
+    RuntimeResponseCandidatePass, select_runtime_auto_redeem_candidate,
+    select_runtime_cold_start_candidate, select_runtime_response_candidate,
 };
 use prepare::{
     RuntimeResponseSelectionPrepared, log_runtime_response_selection_plan,
@@ -36,14 +33,12 @@ pub(crate) fn next_runtime_response_candidate_for_route(
     excluded_profiles: &BTreeSet<String>,
     route_kind: RuntimeRouteKind,
 ) -> Result<Option<String>> {
-    let mut trace = runtime_selection_trace_builder(route_kind, None);
     next_runtime_response_candidate_for_route_with_prompt_cache_key(
         shared,
         excluded_profiles,
         route_kind,
         None,
         None,
-        &mut trace,
     )
 }
 
@@ -53,7 +48,6 @@ pub(super) fn next_runtime_response_candidate_for_route_with_prompt_cache_key(
     route_kind: RuntimeRouteKind,
     prompt_cache_key: Option<&str>,
     requested_model: Option<&str>,
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
 ) -> Result<Option<String>> {
     let prompt_cache_owner = runtime_prompt_cache_bound_profile(prompt_cache_key);
     let selection_started_at = Instant::now();
@@ -86,18 +80,19 @@ pub(super) fn next_runtime_response_candidate_for_route_with_prompt_cache_key(
             &prepared,
             &candidate_plan,
         );
-        let candidate_record_count = record_runtime_response_candidates(trace, &candidate_plan);
         let RuntimeResponseCandidateExecutionPlan {
             ready_candidates,
             fallback_candidates,
         } = candidate_plan;
+        let planned_candidate_count = ready_candidates
+            .len()
+            .saturating_add(fallback_candidates.len());
 
         if let Some(candidate) = select_runtime_response_candidate(
             shared,
             route_kind,
             ready_candidates,
             RuntimeResponseCandidatePass::Ready,
-            trace,
         )? {
             return Ok(Some(candidate));
         }
@@ -106,17 +101,12 @@ pub(super) fn next_runtime_response_candidate_for_route_with_prompt_cache_key(
             route_kind,
             fallback_candidates,
             RuntimeResponseCandidatePass::Fallback,
-            trace,
         )? {
             return Ok(Some(candidate));
         }
-        if let Some(candidate) = select_runtime_auto_redeem_candidate(
-            shared,
-            excluded_profiles,
-            route_kind,
-            candidate_record_count,
-            trace,
-        )? {
+        if let Some(candidate) =
+            select_runtime_auto_redeem_candidate(shared, excluded_profiles, route_kind)?
+        {
             return Ok(Some(candidate));
         }
         if let Some(candidate) = select_runtime_cold_start_candidate(
@@ -125,8 +115,7 @@ pub(super) fn next_runtime_response_candidate_for_route_with_prompt_cache_key(
             excluded_profiles,
             route_kind,
             prepared.inflight_soft_limit,
-            candidate_record_count,
-            trace,
+            planned_candidate_count,
         )? {
             return Ok(Some(candidate));
         }

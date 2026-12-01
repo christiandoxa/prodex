@@ -64,14 +64,9 @@ pub(super) fn try_runtime_responses_direct_current_profile_fallback(
     runtime_selection_trace_log_direct(
         fallback.shared,
         fallback.request_id,
-        RuntimeSelectionTraceDirect {
-            requested_model: requested_model.as_deref(),
-            route_kind: RuntimeRouteKind::Responses,
-            candidate_key: &current_profile,
-            class: runtime_proxy_crate::RuntimeRouteCandidateClass::Fallback,
-            affinity_kind: None,
-            hard_affinity: false,
-        },
+        RuntimeRouteKind::Responses,
+        requested_model.as_deref(),
+        &current_profile,
     );
     runtime_proxy_log(
         fallback.shared,

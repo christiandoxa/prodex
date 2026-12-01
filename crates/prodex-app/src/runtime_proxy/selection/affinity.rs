@@ -18,9 +18,8 @@ use super::{
     runtime_proxy_log_field, runtime_proxy_responses_quota_critical_floor_percent,
     runtime_proxy_structured_log_message, runtime_request_hard_binding_owner,
     runtime_route_kind_label, runtime_selection_log_fields_with_quota,
-    runtime_selection_quota_source_label, runtime_selection_trace_affinity_kind,
-    runtime_selection_trace_candidate, runtime_selection_trace_reject,
-    runtime_soft_affinity_allowed, runtime_soft_affinity_rejection_reason,
+    runtime_selection_quota_source_label, runtime_soft_affinity_allowed,
+    runtime_soft_affinity_rejection_reason,
 };
 
 pub(crate) fn runtime_previous_response_affinity_is_trusted(
@@ -121,7 +120,6 @@ pub(super) fn runtime_affinity_selection_decision(
     shared: &RuntimeRotationProxyShared,
     selection: RuntimeResponseCandidateSelection<'_>,
     affinity_kind: RuntimeAffinitySelectionKind,
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
 ) -> Result<RuntimeAffinitySelectionDecision> {
     let hard_binding_conflict = runtime_proxy_crate::runtime_hard_binding_conflict(
         runtime_proxy_crate::RuntimeHardBindingConflictInput {
@@ -144,14 +142,8 @@ pub(super) fn runtime_affinity_selection_decision(
                 soft_policy_allowed: true,
                 local_rejection: runtime_proxy_crate::RuntimeAffinityLocalRejection::None,
             })? {
-                runtime_proxy_crate::RuntimeAffinityOutcome::Unavailable { reason, hard } => {
-                    record_runtime_unavailable_affinity(
-                        trace,
-                        affinity_kind,
-                        selection,
-                        hard,
-                        reason,
-                    )
+                runtime_proxy_crate::RuntimeAffinityOutcome::Unavailable { hard, .. } => {
+                    unavailable_affinity_decision(hard)
                 }
                 _ => unreachable!("hard-binding conflict must be unavailable"),
             },
@@ -176,26 +168,14 @@ pub(super) fn runtime_affinity_selection_decision(
         soft_policy_allowed: true,
         local_rejection: runtime_proxy_crate::RuntimeAffinityLocalRejection::None,
     })? {
-        runtime_proxy_crate::RuntimeAffinityOutcome::Unavailable { reason, hard } => Ok(
-            record_runtime_unavailable_affinity(trace, affinity_kind, selection, hard, reason),
-        ),
-        runtime_proxy_crate::RuntimeAffinityOutcome::SelectHard => {
-            Ok(record_runtime_selected_affinity(
-                trace,
-                profile_name,
-                true,
-                None,
-                runtime_selection_trace_affinity_kind(affinity_kind),
-            ))
+        runtime_proxy_crate::RuntimeAffinityOutcome::Unavailable { hard, .. } => {
+            Ok(unavailable_affinity_decision(hard))
         }
+        runtime_proxy_crate::RuntimeAffinityOutcome::SelectHard => Ok(
+            RuntimeAffinitySelectionDecision::Selected(profile_name.to_string()),
+        ),
         runtime_proxy_crate::RuntimeAffinityOutcome::SelectSoft => {
-            runtime_soft_affinity_selection_decision(
-                shared,
-                selection,
-                affinity_kind,
-                profile_name,
-                trace,
-            )
+            runtime_soft_affinity_selection_decision(shared, selection, affinity_kind, profile_name)
         }
         runtime_proxy_crate::RuntimeAffinityOutcome::RejectSoftQuota => {
             unreachable!("hard-affinity precheck cannot reject soft quota")
@@ -208,7 +188,6 @@ fn runtime_soft_affinity_selection_decision(
     selection: RuntimeResponseCandidateSelection<'_>,
     affinity_kind: RuntimeAffinitySelectionKind,
     profile_name: &str,
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
 ) -> Result<RuntimeAffinitySelectionDecision> {
     let (quota_summary, quota_source) = runtime_profile_quota_summary_for_route_with_model(
         shared,
@@ -258,22 +237,15 @@ fn runtime_soft_affinity_selection_decision(
         soft_policy_allowed,
         local_rejection,
     })? {
-        runtime_proxy_crate::RuntimeAffinityOutcome::Unavailable { reason, hard } => Ok(
-            record_runtime_unavailable_affinity(trace, affinity_kind, selection, hard, reason),
-        ),
-        runtime_proxy_crate::RuntimeAffinityOutcome::SelectSoft => {
-            Ok(record_runtime_selected_affinity(
-                trace,
-                profile_name,
-                false,
-                Some(quota_summary),
-                runtime_selection_trace_affinity_kind(affinity_kind),
-            ))
+        runtime_proxy_crate::RuntimeAffinityOutcome::Unavailable { hard, .. } => {
+            Ok(unavailable_affinity_decision(hard))
         }
+        runtime_proxy_crate::RuntimeAffinityOutcome::SelectSoft => Ok(
+            RuntimeAffinitySelectionDecision::Selected(profile_name.to_string()),
+        ),
         runtime_proxy_crate::RuntimeAffinityOutcome::RejectSoftQuota => {
-            record_runtime_rejected_affinity(
+            log_runtime_rejected_affinity(
                 shared,
-                trace,
                 affinity_kind,
                 selection.route_kind,
                 profile_name,
@@ -423,42 +395,7 @@ fn runtime_profile_has_exact_binding_identity(
     Ok(found.then_some(exact))
 }
 
-fn record_runtime_unavailable_affinity(
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
-    affinity_kind: RuntimeAffinitySelectionKind,
-    selection: RuntimeResponseCandidateSelection<'_>,
-    hard: bool,
-    reason: &'static str,
-) -> RuntimeAffinitySelectionDecision {
-    let profile_name = runtime_affinity_selection_profile(affinity_kind, selection)
-        .or(selection.pinned_profile)
-        .or(selection.strict_affinity_profile)
-        .unwrap_or(prodex_runtime_state::RUNTIME_HARD_BINDING_CONFLICT_PROFILE);
-    let mut candidate = runtime_selection_trace_candidate(
-        0,
-        runtime_proxy_crate::RuntimeRouteCandidateClass::Affinity,
-        None,
-        None,
-        None,
-        None,
-    );
-    candidate.hard_affinity = hard;
-    runtime_selection_trace_reject(
-        &mut candidate,
-        reason,
-        Some(runtime_proxy_crate::RuntimeRouteDecisionStage::Affinity),
-    );
-    trace.record_candidate(profile_name, candidate);
-    trace.record_affinity(
-        runtime_selection_trace_affinity_kind(affinity_kind),
-        Some(profile_name),
-        hard,
-        if hard {
-            runtime_proxy_crate::RuntimeRouteAffinityOutcome::Exhausted
-        } else {
-            runtime_proxy_crate::RuntimeRouteAffinityOutcome::Rejected
-        },
-    );
+fn unavailable_affinity_decision(hard: bool) -> RuntimeAffinitySelectionDecision {
     if hard {
         RuntimeAffinitySelectionDecision::Exhausted
     } else {
@@ -466,61 +403,14 @@ fn record_runtime_unavailable_affinity(
     }
 }
 
-fn record_runtime_selected_affinity(
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
-    profile_name: &str,
-    hard: bool,
-    quota_summary: Option<RuntimeQuotaSummary>,
-    trace_kind: runtime_proxy_crate::RuntimeRouteAffinityKind,
-) -> RuntimeAffinitySelectionDecision {
-    let mut candidate = runtime_selection_trace_candidate(
-        0,
-        runtime_proxy_crate::RuntimeRouteCandidateClass::Affinity,
-        quota_summary,
-        None,
-        None,
-        None,
-    );
-    candidate.hard_affinity = hard;
-    trace.record_candidate(profile_name, candidate);
-    trace.record_affinity(
-        trace_kind,
-        Some(profile_name),
-        hard,
-        runtime_proxy_crate::RuntimeRouteAffinityOutcome::Retained,
-    );
-    RuntimeAffinitySelectionDecision::Selected(profile_name.to_string())
-}
-
-fn record_runtime_rejected_affinity(
+fn log_runtime_rejected_affinity(
     shared: &RuntimeRotationProxyShared,
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
     affinity_kind: RuntimeAffinitySelectionKind,
     route_kind: RuntimeRouteKind,
     profile_name: &str,
     reason: &'static str,
     quota: RuntimeRejectedAffinityQuota,
 ) {
-    let mut candidate = runtime_selection_trace_candidate(
-        0,
-        runtime_proxy_crate::RuntimeRouteCandidateClass::Affinity,
-        Some(quota.summary),
-        None,
-        None,
-        None,
-    );
-    runtime_selection_trace_reject(
-        &mut candidate,
-        reason,
-        Some(runtime_proxy_crate::RuntimeRouteDecisionStage::Quota),
-    );
-    trace.record_candidate(profile_name, candidate);
-    trace.record_affinity(
-        runtime_selection_trace_affinity_kind(affinity_kind),
-        Some(profile_name),
-        false,
-        runtime_proxy_crate::RuntimeRouteAffinityOutcome::Rejected,
-    );
     runtime_proxy_log(
         shared,
         runtime_proxy_structured_log_message(

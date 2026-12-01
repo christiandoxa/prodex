@@ -1,12 +1,11 @@
 use super::super::*;
-use prodex_quota::{RuntimeQuotaPressureBand, RuntimeQuotaSummary};
+use prodex_quota::RuntimeQuotaPressureBand;
 use prodex_state::ProfileEntry;
 use std::path::PathBuf;
 
 struct RuntimePreviousResponseDiskFallbackEntry {
     name: String,
     codex_home: PathBuf,
-    order_index: usize,
 }
 
 struct RuntimePreviousResponseDiscovery {
@@ -30,12 +29,11 @@ struct RuntimePreviousResponseDiscoveryContext<'a> {
     now: i64,
 }
 
-pub(super) fn discover_runtime_previous_response_candidate(
+pub(crate) fn next_runtime_previous_response_candidate(
     shared: &RuntimeRotationProxyShared,
     excluded_profiles: &BTreeSet<String>,
     previous_response_id: Option<&str>,
     route_kind: RuntimeRouteKind,
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
 ) -> Result<Option<String>> {
     let allow_disk_auth_fallback =
         !runtime_proxy_sync_probe_pressure_mode_active_for_route(shared, route_kind);
@@ -53,29 +51,26 @@ pub(super) fn discover_runtime_previous_response_candidate(
             now,
         )? {
             RuntimeBoundPreviousResponseOwner::Usable(owner) => {
-                record_runtime_previous_response_selection(trace, owner, 0, None, true);
                 return Ok(Some(owner.to_string()));
             }
             RuntimeBoundPreviousResponseOwner::Unusable => return Ok(None),
             RuntimeBoundPreviousResponseOwner::Unbound => {}
         }
-        let discovered = discover_cached_previous_response_candidate(
-            RuntimePreviousResponseDiscoveryContext {
+        let discovered =
+            discover_cached_previous_response_candidate(RuntimePreviousResponseDiscoveryContext {
                 runtime: &runtime,
                 excluded_profiles,
                 previous_response_id,
                 route_kind,
                 allow_disk_auth_fallback,
                 now,
-            },
-            trace,
-        )?;
+            })?;
         if let Some(selected) = discovered.selected {
             return Ok(Some(selected));
         }
         discovered.disk_fallback_entries
     };
-    select_runtime_previous_response_disk_fallback(disk_fallback_entries, trace)
+    select_runtime_previous_response_disk_fallback(disk_fallback_entries)
 }
 
 fn bound_previous_response_owner<'a>(
@@ -178,7 +173,6 @@ fn bound_previous_response_owner<'a>(
 
 fn discover_cached_previous_response_candidate(
     context: RuntimePreviousResponseDiscoveryContext<'_>,
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
 ) -> Result<RuntimePreviousResponseDiscovery> {
     let RuntimePreviousResponseDiscoveryContext {
         runtime,
@@ -189,10 +183,7 @@ fn discover_cached_previous_response_candidate(
         now,
     } = context;
     let mut disk_fallback_entries = Vec::new();
-    for (order_index, (_, name, profile)) in runtime_previous_response_ordered_profiles(runtime)?
-        .into_iter()
-        .enumerate()
-    {
+    for (name, profile) in runtime_previous_response_ordered_profiles(runtime)? {
         if excluded_profiles.contains(name) {
             continue;
         }
@@ -209,11 +200,9 @@ fn discover_cached_previous_response_candidate(
             runtime_profile_auth_failure_active_from_map(&runtime.profile_health, name, now);
         let (quota_summary, _) =
             runtime_profile_quota_summary_for_route_from_state(runtime, name, route_kind, now);
-        let quota_reason =
-            runtime_quota_precommit_guard_reason(quota_summary, route_kind).or_else(|| {
-                (quota_summary.route_band == RuntimeQuotaPressureBand::Exhausted)
-                    .then(|| runtime_quota_pressure_band_reason(quota_summary.route_band))
-            });
+        let quota_exhausted = quota_summary.route_band == RuntimeQuotaPressureBand::Exhausted;
+        let quota_guard = runtime_quota_precommit_guard_reason(quota_summary, route_kind).is_some()
+            || quota_exhausted;
         let cached_summary = runtime_profile_cached_auth_summary_from_maps_for_selection(
             name,
             &runtime.profile_usage_auth,
@@ -223,8 +212,8 @@ fn discover_cached_previous_response_candidate(
             prodex_mojo_core::runtime::RuntimePreviousResponseCandidateInput {
                 negative_cache,
                 auth_failure,
-                quota_exhausted: quota_summary.route_band == RuntimeQuotaPressureBand::Exhausted,
-                quota_guard: quota_reason.is_some(),
+                quota_exhausted,
+                quota_guard,
                 cached_auth_present: cached_summary.is_some(),
                 cached_auth_compatible: cached_summary
                     .as_ref()
@@ -236,50 +225,16 @@ fn discover_cached_previous_response_candidate(
             anyhow::anyhow!("Mojo previous-response candidate planning failed: {error:?}")
         })?;
         match action {
-            prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::RejectNegativeCache => {
-                record_runtime_previous_response_simple_rejection(
-                    trace,
-                    name,
-                    order_index,
-                    "negative_cache",
-                    Some(runtime_proxy_crate::RuntimeRouteDecisionStage::Affinity),
-                );
-            }
-            prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::RejectAuth => {
-                let reason =
-                    runtime_proxy_crate::RuntimeRouteDecisionReasonKind::AuthFailureBackoff.as_str();
-                record_runtime_previous_response_simple_rejection(
-                    trace,
-                    name,
-                    order_index,
-                    reason,
-                    None,
-                );
-            }
-            prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::RejectQuota => {
-                record_runtime_previous_response_quota_rejection(
-                    trace,
-                    name,
-                    order_index,
-                    quota_summary,
-                    quota_reason.unwrap_or_else(|| {
-                        runtime_quota_pressure_band_reason(quota_summary.route_band)
-                    }),
-                );
-            }
+            prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::RejectNegativeCache
+            | prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::RejectAuth
+            | prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::RejectQuota
+            | prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::Skip => {}
             prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::SelectCached => {
                 if cached_summary.is_none() {
                     return Err(anyhow::anyhow!(
                         "Mojo selected cached previous-response auth without a cache"
                     ));
                 }
-                record_runtime_previous_response_selection(
-                    trace,
-                    name,
-                    order_index,
-                    Some(quota_summary),
-                    false,
-                );
                 return Ok(RuntimePreviousResponseDiscovery {
                     selected: Some(name.to_string()),
                     disk_fallback_entries,
@@ -289,21 +244,7 @@ fn discover_cached_previous_response_candidate(
                 disk_fallback_entries.push(RuntimePreviousResponseDiskFallbackEntry {
                     name: name.to_string(),
                     codex_home: profile.codex_home.clone(),
-                    order_index,
                 });
-            }
-            prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::Skip => {
-                if cached_summary
-                    .as_ref()
-                    .is_some_and(|summary| !summary.quota_compatible)
-                {
-                    record_runtime_previous_response_auth_incompatible(
-                        trace,
-                        name,
-                        order_index,
-                        quota_summary,
-                    );
-                }
             }
         }
     }
@@ -313,99 +254,8 @@ fn discover_cached_previous_response_candidate(
     })
 }
 
-fn record_runtime_previous_response_simple_rejection(
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
-    name: &str,
-    order_index: usize,
-    reason: &'static str,
-    stage: Option<runtime_proxy_crate::RuntimeRouteDecisionStage>,
-) {
-    let mut candidate = runtime_selection_trace_candidate(
-        order_index,
-        runtime_proxy_crate::RuntimeRouteCandidateClass::Affinity,
-        None,
-        None,
-        None,
-        None,
-    );
-    runtime_selection_trace_reject(&mut candidate, reason, stage);
-    trace.record_candidate(name, candidate);
-}
-
-fn record_runtime_previous_response_quota_rejection(
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
-    name: &str,
-    order_index: usize,
-    summary: RuntimeQuotaSummary,
-    reason: &'static str,
-) {
-    let mut candidate = runtime_selection_trace_candidate(
-        order_index,
-        runtime_proxy_crate::RuntimeRouteCandidateClass::Affinity,
-        Some(summary),
-        None,
-        None,
-        None,
-    );
-    runtime_selection_trace_reject(
-        &mut candidate,
-        reason,
-        Some(runtime_proxy_crate::RuntimeRouteDecisionStage::Quota),
-    );
-    trace.record_candidate(name, candidate);
-}
-
-fn record_runtime_previous_response_auth_incompatible(
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
-    name: &str,
-    order_index: usize,
-    quota_summary: RuntimeQuotaSummary,
-) {
-    let mut candidate = runtime_selection_trace_candidate(
-        order_index,
-        runtime_proxy_crate::RuntimeRouteCandidateClass::Affinity,
-        Some(quota_summary),
-        None,
-        None,
-        None,
-    );
-    runtime_selection_trace_reject(
-        &mut candidate,
-        runtime_proxy_crate::RuntimeRouteDecisionReasonKind::AuthNotQuotaCompatible.as_str(),
-        None,
-    );
-    trace.record_candidate(name, candidate);
-}
-
-fn record_runtime_previous_response_selection(
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
-    name: &str,
-    order_index: usize,
-    quota_summary: Option<RuntimeQuotaSummary>,
-    hard_affinity: bool,
-) {
-    let mut candidate = runtime_selection_trace_candidate(
-        order_index,
-        runtime_proxy_crate::RuntimeRouteCandidateClass::Affinity,
-        quota_summary,
-        None,
-        None,
-        None,
-    );
-    candidate.hard_affinity = hard_affinity;
-    candidate.selected = true;
-    trace.record_candidate(name, candidate);
-    trace.record_affinity(
-        runtime_proxy_crate::RuntimeRouteAffinityKind::PreviousResponse,
-        Some(name),
-        hard_affinity,
-        runtime_proxy_crate::RuntimeRouteAffinityOutcome::Retained,
-    );
-}
-
 fn select_runtime_previous_response_disk_fallback(
     entries: Vec<RuntimePreviousResponseDiskFallbackEntry>,
-    trace: &mut runtime_proxy_crate::RuntimeRouteDecisionTraceBuilder,
 ) -> Result<Option<String>> {
     for entry in entries {
         let auth = read_auth_summary(&entry.codex_home);
@@ -425,13 +275,6 @@ fn select_runtime_previous_response_disk_fallback(
         })?;
         if action == prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::SelectCached
         {
-            record_runtime_previous_response_selection(
-                trace,
-                &entry.name,
-                entry.order_index,
-                None,
-                false,
-            );
             return Ok(Some(entry.name));
         }
     }
@@ -440,22 +283,18 @@ fn select_runtime_previous_response_disk_fallback(
 
 fn runtime_previous_response_ordered_profiles(
     runtime: &RuntimeRotationState,
-) -> Result<Vec<(usize, &str, &ProfileEntry)>> {
+) -> Result<Vec<(&str, &ProfileEntry)>> {
     let profiles = runtime
         .state
         .profiles
         .iter()
-        .enumerate()
-        .map(|(index, (name, profile))| (index, name.as_str(), profile))
+        .map(|(name, profile)| (name.as_str(), profile))
         .collect::<Vec<_>>();
     let provider_priorities = profiles
         .iter()
-        .map(|(_, _, profile)| profile.provider.runtime_pool_priority())
+        .map(|(_, profile)| profile.provider.runtime_pool_priority())
         .collect::<Vec<_>>();
-    let names = profiles
-        .iter()
-        .map(|(_, name, _)| *name)
-        .collect::<Vec<_>>();
+    let names = profiles.iter().map(|(name, _)| *name).collect::<Vec<_>>();
     let ordered_indices = prodex_mojo_core::runtime::profile_selection_order_by_current_name(
         &names,
         &provider_priorities,

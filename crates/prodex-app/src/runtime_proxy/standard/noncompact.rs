@@ -35,14 +35,9 @@ fn proxy_runtime_noncompact_realtime_request(
     runtime_selection_trace_log_direct(
         shared,
         request_id,
-        RuntimeSelectionTraceDirect {
-            requested_model: request_model_name.as_deref(),
-            route_kind: RuntimeRouteKind::Standard,
-            candidate_key: current_profile,
-            class: runtime_proxy_crate::RuntimeRouteCandidateClass::Current,
-            affinity_kind: Some(runtime_proxy_crate::RuntimeRouteAffinityKind::Strict),
-            hard_affinity: true,
-        },
+        RuntimeRouteKind::Standard,
+        request_model_name.as_deref(),
+        current_profile,
     );
     runtime_proxy_log(
         shared,
