@@ -535,7 +535,7 @@ pub fn deepseek_request_issue_message(issue: i64, detail: &str) -> Result<String
     String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
 }
 
-/// Runs one bounded DeepSeek request, response, or stream JSON builder in Mojo.
+/// Runs one bounded DeepSeek request, response, or stream JSON builder.
 pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
     let strict_schema = input.operation == DeepSeekKernelOperation::StrictFunctionSchema;
     if !strict_schema {

@@ -1,6 +1,15 @@
-//! Shared measured ABI for compiled DeepSeek function-tool policy.
-use super::{JsonNode, StringView, ffi_nodes, signed, status, transform_json_with_views};
+//! Validation, strict-schema normalization, and stable DeepSeek tool selection.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::fmt::Write;
+
+use super::tree::{JsonOutput, JsonTree};
+use super::{JsonKind, JsonNode};
 use crate::MojoError;
+mod wire;
+
+use wire::{canonical_equal, generic_wire, tool_value, value_output};
 
 /// Operations over a canonical Serde context containing input, provider and limit.
 #[derive(Debug, Clone, Copy)]
@@ -17,96 +26,257 @@ pub enum DeepSeekFunctionToolOperation {
     ValidateChoiceTarget = 8,
 }
 
-unsafe extern "C" {
-    fn prodex_mojo_deepseek_function_tools_scratch_v1(
-        abi: i64,
-        operation: i64,
-        flag: i64,
-        nodes: u64,
-        count: i64,
-        raw: u64,
-        length: i64,
-        required: u64,
-    ) -> i64;
-    fn prodex_mojo_deepseek_function_tools_v1(
-        abi: i64,
-        operation: i64,
-        flag: i64,
-        nodes: u64,
-        count: i64,
-        raw: u64,
-        length: i64,
-        scratch: u64,
-        scratch_count: i64,
-        measuring: i64,
-        output: u64,
-        capacity: i64,
-        metadata: u64,
-    ) -> i64;
+#[derive(Clone, Copy)]
+enum Issue {
+    Name,
+    Parameters,
+    StrictDisabled,
+    Schema,
+    Duplicate,
+    ChoiceTarget,
 }
 
-/// Returns a transformed value or the original provider diagnostic as JSON.
-/// Rust retains canonical Serde acquisition; Mojo owns all validation and selection.
+struct Context<'a> {
+    tree: JsonTree<'a>,
+    input: usize,
+    label: &'a str,
+    limit: u64,
+}
+
+impl<'a> Context<'a> {
+    fn new(nodes: &'a [JsonNode<'a>], raw: &'a str) -> Result<Self, MojoError> {
+        if nodes.len() > i64::MAX as usize / 128 {
+            return Err(MojoError::InvalidInput);
+        }
+        let tree = JsonTree::new(nodes, raw)?;
+        let input = tree.field(0, &["input"]).ok_or(MojoError::InvalidInput)?;
+        let label =
+            string_at(&tree, tree.field(0, &["provider_label"])).ok_or(MojoError::InvalidInput)?;
+        let limit = tree
+            .field(0, &["max_name_bytes"])
+            .map(|index| tree.raw_value(index))
+            .filter(|text| text.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|text| text.parse().ok())
+            .ok_or(MojoError::InvalidInput)?;
+        Ok(Self {
+            tree,
+            input,
+            label,
+            limit,
+        })
+    }
+
+    fn error(&self, issue: Issue, name: &str) -> Result<Vec<u8>, MojoError> {
+        let mut output = JsonOutput::default();
+        let render = |output: &mut JsonOutput| -> std::fmt::Result {
+            output.write_str(r#"{"error":""#)?;
+            output.escaped(self.label)?;
+            let template = match issue {
+                Issue::Name => None,
+                Issue::Parameters => Some((" function tool `", "` parameters must be an object")),
+                Issue::StrictDisabled => Some((
+                    " strict function tool `",
+                    "` requires deepseek.strict_tools=true",
+                )),
+                Issue::Schema => Some((" strict tool schema `", "` could not be normalized")),
+                Issue::Duplicate => {
+                    Some((" function tool name `", "` is duplicated after translation"))
+                }
+                Issue::ChoiceTarget => Some((
+                    " named tool_choice `",
+                    "` does not match any translated function tool",
+                )),
+            };
+            if let Some((prefix, suffix)) = template {
+                output.write_str(prefix)?;
+                output.escaped(name)?;
+                output.write_str(suffix)?;
+            } else {
+                write!(
+                    output,
+                    " function tool names must use only letters, numbers, underscores, or dashes and be at most {} bytes",
+                    self.limit
+                )?;
+            }
+            output.write_str(r#""}"#)
+        };
+        render(&mut output).map_err(|_| MojoError::Capacity)?;
+        Ok(output.into_bytes())
+    }
+}
+
+fn valid_name(name: &str, limit: u64) -> bool {
+    !name.is_empty()
+        && name.len() as u64 <= limit
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+}
+
+fn string_at<'a>(tree: &JsonTree<'a>, index: Option<usize>) -> Option<&'a str> {
+    let node = &tree.nodes[index?];
+    matches!(node.kind, JsonKind::String).then_some(node.text)
+}
+
+fn function_name(tree: &JsonTree<'_>, tool: usize) -> Option<usize> {
+    tree.field(tree.field(tool, &["function"])?, &["name"])
+        .filter(|&name| matches!(tree.nodes[name].kind, JsonKind::String))
+}
+
+fn parameters(tree: &JsonTree<'_>, tool: usize) -> Option<usize> {
+    tree.field(tree.field(tool, &["function"])?, &["parameters"])
+}
+
+fn wrong_parameters(tree: &JsonTree<'_>, tool: usize) -> bool {
+    parameters(tree, tool).is_some_and(|index| !matches!(tree.nodes[index].kind, JsonKind::Object))
+}
+
+fn deduplicate(context: &Context<'_>, strict: bool) -> Result<Vec<u8>, MojoError> {
+    let tree = &context.tree;
+    if !matches!(tree.nodes[context.input].kind, JsonKind::Array) {
+        return Err(MojoError::InvalidInput);
+    }
+    let count = tree.children(context.input).count();
+    let mut tools: Vec<Option<Cow<'_, str>>> = Vec::new();
+    tools
+        .try_reserve_exact(count)
+        .map_err(|_| MojoError::Capacity)?;
+    let mut kept: HashMap<&str, usize> = HashMap::new();
+    kept.try_reserve(count).map_err(|_| MojoError::Capacity)?;
+
+    for tool in tree.children(context.input) {
+        let name = string_at(tree, function_name(tree, tool));
+        if let Some(name) = name {
+            if !valid_name(name, context.limit) {
+                return context.error(Issue::Name, name);
+            }
+            if wrong_parameters(tree, tool) {
+                return context.error(Issue::Parameters, name);
+            }
+            let active_strict = tree
+                .field(tool, &["function"])
+                .and_then(|index| tree.field(index, &["strict"]))
+                .is_some_and(|index| matches!(tree.nodes[index].kind, JsonKind::True));
+            if active_strict && !strict {
+                return context.error(Issue::StrictDisabled, name);
+            }
+        }
+        let value = match tool_value(tree, tool, strict && name.is_some()) {
+            Err(MojoError::InvalidInput) => {
+                return context.error(Issue::Schema, name.unwrap_or_default());
+            }
+            result => result?,
+        };
+        if let Some(name) = name {
+            if let Some(&index) = kept.get(name) {
+                let earlier = tools[index].as_deref().ok_or(MojoError::InvalidOutput)?;
+                if canonical_equal(&value, earlier) || generic_wire(&value) {
+                    continue;
+                }
+                if !generic_wire(earlier) {
+                    return context.error(Issue::Duplicate, name);
+                }
+                tools[index] = None;
+            }
+            kept.insert(name, tools.len());
+        }
+        tools.push(Some(value));
+    }
+    let mut output = JsonOutput::default();
+    let render = |output: &mut JsonOutput| -> std::fmt::Result {
+        output.write_str(r#"{"value":["#)?;
+        for (index, tool) in tools.into_iter().flatten().enumerate() {
+            if index > 0 {
+                output.write_char(',')?;
+            }
+            output.write_str(&tool)?;
+        }
+        output.write_str("]}")
+    };
+    render(&mut output).map_err(|_| MojoError::Capacity)?;
+    Ok(output.into_bytes())
+}
+
+/// Returns the selected value or the provider diagnostic as JSON.
 pub fn deepseek_function_tool_policy(
     nodes: &[JsonNode<'_>],
     raw: &str,
     operation: DeepSeekFunctionToolOperation,
     strict: bool,
 ) -> Result<Vec<u8>, MojoError> {
-    let input = ffi_nodes(nodes, raw)?;
-    let mut required = -1_i64;
-    status(unsafe {
-        prodex_mojo_deepseek_function_tools_scratch_v1(
-            1,
-            operation as i64,
-            i64::from(strict),
-            input.as_ptr() as usize as u64,
-            signed(input.len())?,
-            raw.as_ptr() as usize as u64,
-            signed(raw.len())?,
-            (&mut required as *mut i64) as usize as u64,
-        )
-    })?;
-    let required = usize::try_from(required).map_err(|_| MojoError::InvalidOutput)?;
-    if required < input.len().saturating_mul(4) || required > i64::MAX as usize / 16 {
-        return Err(MojoError::InvalidOutput);
+    use DeepSeekFunctionToolOperation as Operation;
+
+    let context = Context::new(nodes, raw)?;
+    let tree = &context.tree;
+    let input = context.input;
+    let name = function_name(tree, input);
+    match operation {
+        Operation::ValidateAndDeduplicate => return deduplicate(&context, strict),
+        Operation::StrictSchema => {
+            return match tool_value(tree, input, true) {
+                Ok(value) => value_output(&value),
+                Err(MojoError::InvalidInput) => {
+                    context.error(Issue::Schema, string_at(tree, name).unwrap_or("function"))
+                }
+                Err(error) => Err(error),
+            };
+        }
+        Operation::Name => return value_output(name.map_or("null", |index| tree.raw_value(index))),
+        Operation::IsGeneric => {
+            let generic = generic_wire(tree.raw_value(input));
+            return value_output(if generic { "true" } else { "false" });
+        }
+        Operation::ObjectName => {
+            let selected = tree
+                .field(input, &["name"])
+                .filter(|&index| matches!(tree.nodes[index].kind, JsonKind::String))
+                .or(name)
+                .filter(|&index| !tree.nodes[index].text.trim().is_empty());
+            return value_output(selected.map_or("null", |index| tree.raw_value(index)));
+        }
+        Operation::ValidateName => {
+            let name = string_at(tree, Some(input)).ok_or(MojoError::InvalidInput)?;
+            if !valid_name(name, context.limit) {
+                return context.error(Issue::Name, name);
+            }
+        }
+        Operation::ValidateParameters => {
+            if wrong_parameters(tree, input) {
+                let name = string_at(tree, tree.field(0, &["name"])).unwrap_or_default();
+                return context.error(Issue::Parameters, name);
+            }
+        }
+        Operation::ValidateChoiceName => {
+            if let Some(name) = string_at(tree, name)
+                && !valid_name(name, context.limit)
+            {
+                return context.error(Issue::Name, name);
+            }
+        }
+        Operation::ValidateChoiceTarget => {
+            let name = tree
+                .field(input, &["tool_choice"])
+                .and_then(|choice| function_name(tree, choice));
+            if let Some(name) = string_at(tree, name) {
+                let found = tree.field(input, &["names"]).is_some_and(|names| {
+                    tree.children(names)
+                        .any(|candidate| string_at(tree, Some(candidate)) == Some(name))
+                });
+                if !found {
+                    return context.error(Issue::ChoiceTarget, name);
+                }
+            }
+        }
     }
-    let mut scratch = Vec::new();
-    scratch
-        .try_reserve_exact(required)
-        .map_err(|_| MojoError::Capacity)?;
-    scratch.resize(required, StringView::default());
-    transform_json_with_views(
-        &input,
-        raw,
-        operation as i64,
-        strict,
-        prodex_mojo_deepseek_function_tools_v1,
-        &mut scratch,
-    )?
-    .ok_or(MojoError::InvalidOutput)
+    value_output("null")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::json::JsonKind;
 
     #[test]
-    fn compiled_function_tool_abi_rejects_version_and_invalid_context_without_output() {
-        let mut output = [71_i64; 2];
-        let address = output.as_mut_ptr() as usize as u64;
-        assert_eq!(
-            unsafe {
-                prodex_mojo_deepseek_function_tools_v1(2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, address)
-            },
-            4
-        );
-        assert_eq!(
-            unsafe { prodex_mojo_deepseek_function_tools_scratch_v1(2, 0, 0, 0, 0, 0, 0, address) },
-            4
-        );
-        assert_eq!(output, [71; 2]);
+    fn function_tool_policy_rejects_invalid_context() {
         let root = JsonNode {
             kind: JsonKind::Object,
             first_child: None,
@@ -129,92 +299,27 @@ mod tests {
     }
 
     #[test]
-    fn compiled_function_tool_abi_checks_scratch_capacity_flags_and_output_metadata() {
-        let raw = r#"{"input":[],"max_name_bytes":64,"provider_label":"DeepSeek"}"#;
-        let root = JsonNode {
-            kind: JsonKind::Object,
-            first_child: Some(1),
-            next_sibling: None,
-            parent: None,
-            key: "",
-            text: "",
-            raw_start: 0,
-            raw_length: raw.len(),
-        };
-        let nodes = [
-            root,
-            JsonNode {
-                kind: JsonKind::Array,
-                first_child: None,
-                next_sibling: Some(2),
-                parent: Some(0),
-                key: "input",
-                text: "",
-                raw_start: raw.find("[]").unwrap(),
-                raw_length: 2,
-            },
-            JsonNode {
-                kind: JsonKind::Number,
-                first_child: None,
-                next_sibling: Some(3),
-                parent: Some(0),
-                key: "max_name_bytes",
-                text: "",
-                raw_start: raw.find("64").unwrap(),
-                raw_length: 2,
-            },
-            JsonNode {
-                kind: JsonKind::String,
-                first_child: None,
-                next_sibling: None,
-                parent: Some(0),
-                key: "provider_label",
-                text: "DeepSeek",
-                raw_start: raw.find("\"DeepSeek\"").unwrap(),
-                raw_length: 10,
-            },
-        ];
-        assert_eq!(
-            deepseek_function_tool_policy(
-                &nodes,
-                raw,
-                DeepSeekFunctionToolOperation::ValidateAndDeduplicate,
-                true
-            )
-            .unwrap(),
-            br#"{"value":[]}"#
-        );
-        let input = ffi_nodes(&nodes, raw).unwrap();
-        let mut scratch = [StringView::default(); 16];
-        let mut metadata = [71_i64; 2];
-        let mut output = [83_u8; 32];
-        for (operation, flag, units, capacity, expected) in [
-            (9, 0, 16, 32, 1),
-            (0, 2, 16, 32, 1),
-            (0, 0, 15, 32, 1),
-            (0, 0, 16, 1, 3),
-        ] {
-            assert_eq!(
-                unsafe {
-                    prodex_mojo_deepseek_function_tools_v1(
-                        1,
-                        operation,
-                        flag,
-                        input.as_ptr() as usize as u64,
-                        input.len() as i64,
-                        raw.as_ptr() as usize as u64,
-                        raw.len() as i64,
-                        scratch.as_mut_ptr() as usize as u64,
-                        units,
-                        0,
-                        output.as_mut_ptr() as usize as u64,
-                        capacity,
-                        metadata.as_mut_ptr() as usize as u64,
-                    )
-                },
-                expected
-            );
-            assert_eq!(metadata, [71; 2]);
-        }
+    fn generic_schema_and_signed_zero_comparisons_preserve_raw_spelling() {
+        assert!(generic_wire(
+            r#"{"function":{"parameters":{"additionalProperties":true}}}"#
+        ));
+        assert!(!generic_wire(
+            r#"{"function":{"parameters":{"additionalProperties":true,"required":null}}}"#
+        ));
+        assert!(canonical_equal(r#"{"enum":[-0.0]}"#, r#"{"enum":[0.0]}"#));
+        assert!(!canonical_equal(r#"{"enum":[0]}"#, r#"{"enum":[0.0]}"#));
+        assert!(!canonical_equal(
+            r#"{"description":"-0.0"}"#,
+            r#"{"description":"0.0"}"#
+        ));
+    }
+
+    #[test]
+    fn function_name_accepts_only_nonempty_bounded_ascii_names() {
+        assert!(valid_name("Lookup_09-test", 14));
+        assert!(!valid_name("", 14));
+        assert!(!valid_name("bad.name", 14));
+        assert!(!valid_name("héllo", 14));
+        assert!(!valid_name("Lookup_09-tests", 14));
     }
 }
