@@ -108,6 +108,34 @@ fn import_auth_update_journal_reader_parses_current_version() {
 }
 
 #[test]
+fn import_auth_update_journal_writer_rejects_malformed_filenames() {
+    let root = profile_export_private_temp_dir("journal-write-name");
+    let journal = ImportedExistingProfileAuthUpdateJournal::new(
+        "main".into(),
+        "/home/test-user/main".into(),
+        None,
+        None,
+        "2026-01-01T00:00:00Z".into(),
+    );
+    for (filename, message) in [
+        (
+            "main.txt",
+            "auth update journal filename must end with .json",
+        ),
+        (
+            ".json",
+            "auth update journal contains an unsafe filename component",
+        ),
+    ] {
+        let path = root.join(filename);
+        let error = write_profile_import_auth_update_journal(&path, &journal).unwrap_err();
+        assert_eq!(error.to_string(), message);
+        assert!(!path.exists());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn import_auth_update_journal_reader_keeps_legacy_auth_rollback_semantics() {
     let root = profile_export_private_temp_dir("journal-legacy");
     let path = root.join("main.json");

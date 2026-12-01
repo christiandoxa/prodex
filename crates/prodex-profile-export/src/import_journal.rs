@@ -88,7 +88,7 @@ pub fn write_profile_import_auth_update_journal(
     journal: &ImportedExistingProfileAuthUpdateJournal,
 ) -> Result<()> {
     let path = path.as_ref();
-    validate_journal_filename(path, "auth update journal")?;
+    validate_profile_import_auth_update_journal_path(path)?;
     validate_filename_component(&journal.profile_name, "profile name")?;
     for file in journal
         .previous_secret_files
