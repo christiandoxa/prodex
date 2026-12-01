@@ -46,10 +46,6 @@ mod external_quota;
 pub use self::external_quota::{ExternalQuotaProjection, external_quota_projection};
 mod gemini_quota;
 #[cfg(feature = "mojo-runtime")]
-mod quota_watch_presentation;
-#[cfg(feature = "mojo-runtime")]
-pub use self::quota_watch_presentation::{QuotaWatchPresentation, quota_watch_presentation};
-#[cfg(feature = "mojo-runtime")]
 mod smart_context_inline;
 #[cfg(feature = "mojo-runtime")]
 mod smart_context_static_request;

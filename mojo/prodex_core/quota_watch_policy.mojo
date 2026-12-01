@@ -46,9 +46,6 @@ comptime WATCH_SNAPSHOT_COPILOT: Int64 = 2
 comptime WATCH_SNAPSHOT_EXTERNAL: Int64 = 3
 comptime WATCH_SNAPSHOT_NONE: Int64 = 4
 
-comptime WATCH_RESET_NORMAL: Int64 = 0
-comptime WATCH_RESET_ERROR: Int64 = 1
-comptime WATCH_RESET_CREDITS: Int64 = 2
 
 comptime WATCH_SNAPSHOT_USE_NEXT: Int64 = 0
 comptime WATCH_SNAPSHOT_KEEP_PREVIOUS: Int64 = 1
@@ -333,41 +330,6 @@ def quota_watch_text_equal(
     if length != expected_length or (length > 0 and address == 0):
         return False
     return quota_watch_text_starts_at(address, length, 0, expected)
-
-
-def quota_watch_text_starts_at_exact(
-    address: UInt64,
-    length: Int64,
-    start: Int64,
-    expected: StringSlice,
-) -> Bool:
-    if start < 0 or start > length:
-        return False
-    var expected_length = Int64(expected.byte_length())
-    if expected_length > length - start:
-        return False
-    var source = Pointer[mut=False, UInt8, ImmUntrackedOrigin](
-        unsafe_from_address=Int(address)
-    )
-    var target = expected.unsafe_ptr()
-    for offset in range(expected_length):
-        if source[unsafe_offset=start + offset] != target[unsafe_offset=offset]:
-            return False
-    return True
-
-
-def quota_watch_text_contains_exact(
-    address: UInt64,
-    length: Int64,
-    expected: StringSlice,
-) -> Bool:
-    var expected_length = Int64(expected.byte_length())
-    if expected_length <= 0 or expected_length > length or address == 0:
-        return False
-    for start in range(length - expected_length + 1):
-        if quota_watch_text_starts_at_exact(address, length, start, expected):
-            return True
-    return False
 
 
 @export("prodex_quota_watch_live_refresh_v1")
@@ -684,46 +646,6 @@ def prodex_quota_watch_action_v1(
         outcome = WATCH_OUTCOME_QUIT
     quota_watch_write_i64(output_address, 0, outcome)
     quota_watch_write_i64(output_address, 1, next_offset)
-    return 0
-
-
-def quota_watch_reset_kind(
-    address: UInt64,
-    length: Int64,
-) -> Int64:
-    var start: Int64 = 0
-    var source = Pointer[mut=False, UInt8, ImmUntrackedOrigin](
-        unsafe_from_address=Int(address)
-    )
-    while start < length and (
-        source[unsafe_offset=start] == 9
-        or source[unsafe_offset=start] == 10
-        or source[unsafe_offset=start] == 13
-        or source[unsafe_offset=start] == 32
-    ):
-        start += 1
-    var kind = WATCH_RESET_NORMAL
-    if quota_watch_text_starts_at_exact(address, length, start, StringSlice("error:")):
-        kind = WATCH_RESET_ERROR
-    elif quota_watch_text_starts_at_exact(address, length, start, StringSlice("resets: ")) and quota_watch_text_contains_exact(
-        address, length, StringSlice("; reset credits:")
-    ):
-        kind = WATCH_RESET_CREDITS
-    return kind
-
-
-@export("prodex_quota_watch_reset_kind_v1")
-def prodex_quota_watch_reset_kind_v1(
-    abi_version: Int64,
-    address: UInt64,
-    length: Int64,
-    result_address: UInt64,
-) abi("C") -> Int64:
-    if abi_version != QUOTA_WATCH_ABI_VERSION:
-        return 4
-    if length < 0 or (length > 0 and address == 0) or result_address == 0:
-        return QUOTA_WATCH_INVALID
-    quota_watch_write_i64(result_address, 0, quota_watch_reset_kind(address, length))
     return 0
 
 

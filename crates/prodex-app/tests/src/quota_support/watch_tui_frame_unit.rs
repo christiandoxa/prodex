@@ -58,10 +58,10 @@
             .as_ref()
             .expect("all quota TUI frame should include a ratatui table");
         assert_eq!(table.rows.len(), 1);
-        assert_eq!(table.rows[0].profile, vec!["main".to_string()]);
-        assert_eq!(table.rows[0].account, vec!["main@example.com".to_string()]);
-        assert_eq!(table.rows[0].status, vec!["Ready".to_string()]);
-        assert_eq!(table.rows[0].remaining, vec!["5h 80% | weekly 90%".to_string()]);
+        assert_eq!(table.rows[0].profile, "main");
+        assert_eq!(table.rows[0].account, "main@example.com");
+        assert_eq!(table.rows[0].status, "Ready");
+        assert_eq!(table.rows[0].remaining, "5h 80% | weekly 90%");
         assert!(!frame.body.contains("sort: current"));
         assert!(frame.footer.contains("u update"));
         assert!(frame.footer.contains("sort current"));
@@ -199,8 +199,8 @@
         );
         let rows = &wide.table.as_ref().expect("wide table").rows;
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].profile, vec!["profile-0".to_string()]);
-        assert_eq!(rows[1].profile, vec!["profile-1".to_string()]);
+        assert_eq!(rows[0].profile, "profile-0");
+        assert_eq!(rows[1].profile, "profile-1");
     }
 
     #[test]
@@ -280,8 +280,8 @@
         let rows = &frame.table.as_ref().expect("table").rows;
         assert_eq!(max_scroll, 2);
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].profile, vec!["profile-2".to_string()]);
-        assert_eq!(rows[1].profile, vec!["profile-3".to_string()]);
+        assert_eq!(rows[0].profile, "profile-2");
+        assert_eq!(rows[1].profile, "profile-3");
     }
 
     #[test]

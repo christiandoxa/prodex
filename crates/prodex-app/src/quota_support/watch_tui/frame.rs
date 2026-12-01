@@ -21,16 +21,16 @@ pub(crate) struct AllQuotaWatchTuiTable {
     pub(crate) rows: Vec<AllQuotaWatchTuiRow>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct AllQuotaWatchTuiRow {
-    pub(crate) profile: Vec<String>,
-    pub(crate) current: Vec<String>,
-    pub(crate) auth: Vec<String>,
-    pub(crate) account: Vec<String>,
-    pub(crate) plan: Vec<String>,
-    pub(crate) status: Vec<String>,
-    pub(crate) remaining: Vec<String>,
-    pub(crate) detail: Vec<String>,
+    pub(crate) profile: String,
+    pub(crate) current: String,
+    pub(crate) auth: String,
+    pub(crate) account: String,
+    pub(crate) plan: String,
+    pub(crate) status: String,
+    pub(crate) remaining: String,
+    pub(crate) detail: Option<String>,
 }
 
 pub(crate) fn build_all_quota_watch_tui_frame(
@@ -279,7 +279,7 @@ pub(crate) fn quota_watch_table_text_with_width(
             lines.push(Line::raw(""));
         }
         lines.push(quota_watch_table_main_line(row, columns));
-        for detail in &row.detail {
+        if let Some(detail) = &row.detail {
             lines.push(Line::styled(detail.clone(), tui_detail_style()));
         }
     }
@@ -332,28 +332,25 @@ fn quota_watch_table_main_line(
     row: &AllQuotaWatchTuiRow,
     columns: QuotaWatchColumns,
 ) -> Line<'static> {
-    let status = quota_watch_first_cell(&row.status);
+    let status = &row.status;
     let cell = quota_watch_table_cell_text;
     Line::from(vec![
-        Span::raw(cell(quota_watch_first_cell(&row.profile), columns.profile)),
+        Span::raw(cell(&row.profile, columns.profile)),
         Span::raw(" "),
-        Span::raw(cell(quota_watch_first_cell(&row.current), columns.current)),
+        Span::raw(cell(&row.current, columns.current)),
         Span::raw(" "),
-        Span::raw(cell(quota_watch_first_cell(&row.auth), columns.auth)),
+        Span::raw(cell(&row.auth, columns.auth)),
         Span::raw(" "),
-        Span::raw(cell(quota_watch_first_cell(&row.account), columns.account)),
+        Span::raw(cell(&row.account, columns.account)),
         Span::raw(" "),
-        Span::raw(cell(quota_watch_first_cell(&row.plan), columns.plan)),
+        Span::raw(cell(&row.plan, columns.plan)),
         Span::raw(" "),
         Span::styled(
             cell(status, columns.status),
             quota_watch_status_style(status),
         ),
         Span::raw(" "),
-        Span::raw(cell(
-            quota_watch_first_cell(&row.remaining),
-            columns.remaining,
-        )),
+        Span::raw(cell(&row.remaining, columns.remaining)),
     ])
 }
 
@@ -373,10 +370,6 @@ fn status_style(status: &str) -> Option<Style> {
     } else {
         None
     }
-}
-
-fn quota_watch_first_cell(lines: &[String]) -> &str {
-    lines.first().map(String::as_str).unwrap_or("")
 }
 
 fn quota_watch_fields_text(title: &str, fields: &[(String, String)]) -> Text<'static> {

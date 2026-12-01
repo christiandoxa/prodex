@@ -2,14 +2,14 @@
 fn quota_watch_table_starts_rows_without_header_padding() {
     let table = AllQuotaWatchTuiTable {
         rows: vec![AllQuotaWatchTuiRow {
-            profile: vec!["main".to_string()],
-            current: vec!["".to_string()],
-            auth: vec!["chatgpt".to_string()],
-            account: vec!["main@example.com".to_string()],
-            plan: vec!["plus".to_string()],
-            status: vec!["Ready".to_string()],
-            remaining: vec!["5h 80% | weekly 90%".to_string()],
-            detail: Vec::new(),
+            profile: "main".to_string(),
+            current: "".to_string(),
+            auth: "chatgpt".to_string(),
+            account: "main@example.com".to_string(),
+            plan: "plus".to_string(),
+            status: "Ready".to_string(),
+            remaining: "5h 80% | weekly 90%".to_string(),
+            detail: None,
         }],
     };
 
@@ -30,14 +30,14 @@ fn quota_watch_table_starts_rows_without_header_padding() {
 fn quota_watch_table_compacts_to_the_available_width() {
     let table = AllQuotaWatchTuiTable {
         rows: vec![AllQuotaWatchTuiRow {
-            profile: vec!["profile".to_string()],
-            current: vec!["".to_string()],
-            auth: vec!["chatgpt".to_string()],
-            account: vec!["user@example.com".to_string()],
-            plan: vec!["plus".to_string()],
-            status: vec!["Ready".to_string()],
-            remaining: vec!["5h 80% | weekly 90%".to_string()],
-            detail: Vec::new(),
+            profile: "profile".to_string(),
+            current: "".to_string(),
+            auth: "chatgpt".to_string(),
+            account: "user@example.com".to_string(),
+            plan: "plus".to_string(),
+            status: "Ready".to_string(),
+            remaining: "5h 80% | weekly 90%".to_string(),
+            detail: None,
         }],
     };
 
@@ -69,14 +69,14 @@ fn quota_watch_table_compacts_to_the_available_width() {
 fn quota_watch_table_column_plan_reaches_the_mojo_linked_caller() {
     let table = AllQuotaWatchTuiTable {
         rows: vec![AllQuotaWatchTuiRow {
-            profile: vec!["profile".to_string()],
-            current: vec!["".to_string()],
-            auth: vec!["chatgpt".to_string()],
-            account: vec!["user@example.com".to_string()],
-            plan: vec!["plus".to_string()],
-            status: vec!["Ready".to_string()],
-            remaining: vec!["5h 80% | weekly 90%".to_string()],
-            detail: Vec::new(),
+            profile: "profile".to_string(),
+            current: "".to_string(),
+            auth: "chatgpt".to_string(),
+            account: "user@example.com".to_string(),
+            plan: "plus".to_string(),
+            status: "Ready".to_string(),
+            remaining: "5h 80% | weekly 90%".to_string(),
+            detail: None,
         }],
     };
 
@@ -128,16 +128,16 @@ fn all_quota_watch_tui_detail_keeps_profile_column_clean() {
     );
 
     let row = &frame.table.as_ref().expect("table").rows[0];
-    assert_eq!(row.profile, vec!["workspace-alpha".to_string()]);
-    assert_eq!(row.remaining[0], "5h 80% | weekly 90%");
-    assert_eq!(row.detail.len(), 1);
-    assert!(row.detail[0].starts_with("resets: 5h "));
-    assert!(row.detail[0].contains(" | weekly "));
-    assert!(row.detail[0].contains(" | workspace: Personal"));
-    assert!(!row.detail[0].contains("workspace-alpha"));
-    assert!(!row.detail[0].contains("acct_workspace"));
-    assert!(row.detail[0].contains(" | reset credits: 1 available"));
-    assert!(row.detail[0].contains("1 available | next expiry: never"));
+    assert_eq!(row.profile, "workspace-alpha");
+    assert_eq!(row.remaining, "5h 80% | weekly 90%");
+    let detail = row.detail.as_deref().expect("quota detail");
+    assert!(detail.starts_with("resets: 5h "));
+    assert!(detail.contains(" | weekly "));
+    assert!(detail.contains(" | workspace: Personal"));
+    assert!(!detail.contains("workspace-alpha"));
+    assert!(!detail.contains("acct_workspace"));
+    assert!(detail.contains(" | reset credits: 1 available"));
+    assert!(detail.contains("1 available | next expiry: never"));
     let narrow = super::watch_tui::quota_watch_table_text_with_width(
         frame.table.as_ref().expect("table"),
         48,
@@ -205,9 +205,9 @@ fn all_quota_watch_tui_marks_weekly_only_profile_ready() {
     );
 
     let row = &frame.table.as_ref().expect("table").rows[0];
-    assert_eq!(row.status, vec!["Ready".to_string()]);
-    assert_eq!(row.remaining, vec!["weekly 99%".to_string()]);
-    assert!(row.detail[0].contains("resets: 5h unavailable | weekly "));
+    assert_eq!(row.status, "Ready");
+    assert_eq!(row.remaining, "weekly 99%");
+    assert!(row.detail.as_deref().expect("quota detail").contains("resets: 5h unavailable | weekly "));
     assert!(
         frame
             .overview_fields
@@ -241,7 +241,7 @@ fn all_quota_watch_tui_error_detail_replaces_resets() {
     );
 
     let row = &frame.table.as_ref().expect("table").rows[0];
-    assert_eq!(row.status, vec!["Blocked unauthorized".to_string()]);
-    assert_eq!(row.detail, vec!["error: unauthorized".to_string()]);
-    assert!(!row.detail[0].contains("resets:"));
+    assert_eq!(row.status, "Blocked unauthorized");
+    assert_eq!(row.detail.as_deref(), Some("error: unauthorized"));
+    assert!(!row.detail.as_deref().expect("quota detail").contains("resets:"));
 }

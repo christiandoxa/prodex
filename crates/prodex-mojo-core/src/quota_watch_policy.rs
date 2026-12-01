@@ -33,10 +33,6 @@ pub const SNAPSHOT_COPILOT: i64 = 2;
 pub const SNAPSHOT_EXTERNAL: i64 = 3;
 pub const SNAPSHOT_NONE: i64 = 4;
 
-pub const RESET_NORMAL: i64 = 0;
-pub const RESET_ERROR: i64 = 1;
-pub const RESET_CREDITS: i64 = 2;
-
 pub const SNAPSHOT_USE_NEXT: i64 = 0;
 pub const SNAPSHOT_KEEP_PREVIOUS: i64 = 1;
 pub const SNAPSHOT_MERGE_REPORTS: i64 = 2;
@@ -128,12 +124,6 @@ unsafe extern "C" {
         scroll_offset: i64,
         max_scroll_offset: i64,
         output_address: u64,
-    ) -> i64;
-    fn prodex_quota_watch_reset_kind_v1(
-        abi_version: i64,
-        address: u64,
-        length: i64,
-        result_address: u64,
     ) -> i64;
     fn prodex_quota_watch_merge_v1(
         abi_version: i64,
@@ -493,24 +483,6 @@ pub fn action(
     ))
 }
 
-pub fn reset_kind(value: &str) -> Result<i64, MojoError> {
-    let (address, length) = text_address(Some(value))?;
-    let mut result = -1_i64;
-    check(unsafe {
-        prodex_quota_watch_reset_kind_v1(
-            ABI_VERSION,
-            address,
-            length,
-            (&mut result as *mut i64) as usize as u64,
-        )
-    })?;
-    if matches!(result, RESET_NORMAL | RESET_ERROR | RESET_CREDITS) {
-        Ok(result)
-    } else {
-        Err(MojoError::InvalidOutput)
-    }
-}
-
 pub fn merge_plan(previous_kind: i64, next_kind: i64) -> Result<i64, MojoError> {
     let mut result = -1_i64;
     check(unsafe {
@@ -695,13 +667,7 @@ mod tests {
     }
 
     #[test]
-    fn quota_watch_error_reset_and_merge_matrix_is_mojo_owned() {
-        assert_eq!(reset_kind("error: unauthorized").unwrap(), RESET_ERROR);
-        assert_eq!(
-            reset_kind("resets: 5h unavailable; reset credits: 1 available").unwrap(),
-            RESET_CREDITS
-        );
-        assert_eq!(reset_kind("resets: 5h unknown").unwrap(), RESET_NORMAL);
+    fn quota_watch_merge_matrix_preserves_active_results() {
         for previous in 0..=3 {
             for next in 0..=3 {
                 let expected = match (previous, next) {

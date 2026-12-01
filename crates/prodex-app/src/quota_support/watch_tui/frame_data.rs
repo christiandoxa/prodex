@@ -1,60 +1,69 @@
 use super::frame::AllQuotaWatchTuiRow;
 use super::*;
-use prodex_mojo_core::json::QuotaWatchPresentation;
 
-fn quota_watch_projection<T: serde::de::DeserializeOwned>(
-    facts: &serde_json::Value,
-    operation: QuotaWatchPresentation,
-    detail: bool,
-) -> T {
-    let tree = crate::json_boundary::app_json_tree(facts)
-        .expect("bounded quota presentation facts must fit the JSON ABI");
-    let raw = std::str::from_utf8(&tree.raw).expect("Serde quota facts remain UTF-8");
-    let output =
-        prodex_mojo_core::json::quota_watch_presentation(&tree.nodes, raw, operation, detail)
-            .expect("compiled Mojo quota presentation returned invalid output");
-    serde_json::from_slice(&output).expect("Mojo quota presentation matches its caller schema")
+struct SnapshotFields<'a> {
+    account: Option<&'a str>,
+    plan: Option<&'a str>,
+    main: String,
+    status: String,
+    reset: Option<String>,
 }
 
-// Existing provider renderers supply observations; Mojo owns display choices and assembly.
-fn quota_watch_snapshot_facts(snapshot: &ProviderQuotaSnapshot) -> serde_json::Value {
+fn snapshot_fields(snapshot: &ProviderQuotaSnapshot, compact: bool) -> SnapshotFields<'_> {
     match snapshot {
-        ProviderQuotaSnapshot::OpenAi(usage) => serde_json::json!({
-            "kind": "openai",
-            "account": usage.email,
-            "plan": usage.plan_type,
-            "main": format_main_windows(usage),
-            "compact_main": format_main_windows_compact(usage),
-            "status": format_openai_quota_status(usage),
-            "reset": prodex_quota::format_main_reset_summary(usage),
-            "reset_credit_summary": usage.rate_limit_reset_credits.as_ref().map(prodex_quota::format_reset_credits),
-            "additional": prodex_quota::format_openai_additional_limit_summaries(usage),
-        }),
-        ProviderQuotaSnapshot::Copilot(info) => serde_json::json!({
-            "kind": "copilot",
-            "account": info.login,
-            "plan": info.copilot_plan,
-            "fallback_plan": info.access_type_sku,
-            "main": format_copilot_main_quota(info),
-            "status": format_copilot_quota_status(info),
-            "reset": format_copilot_reset_summary(info),
-        }),
-        ProviderQuotaSnapshot::Gemini(info) => serde_json::json!({
-            "kind": "gemini",
-            "account": info.email,
-            "plan": info.plan,
-            "main": format_gemini_main_quota(info),
-            "status": format_gemini_quota_status(info),
-            "reset": format_gemini_reset_summary(info),
-        }),
-        ProviderQuotaSnapshot::External(info) => serde_json::json!({
-            "kind": "external",
-            "account": info.account,
-            "plan": info.plan,
-            "main": info.main,
-            "status": info.status,
-            "reset": info.reset,
-        }),
+        ProviderQuotaSnapshot::OpenAi(usage) => SnapshotFields {
+            account: usage.email.as_deref(),
+            plan: usage.plan_type.as_deref(),
+            main: if compact {
+                format_main_windows_compact(usage)
+            } else {
+                format_main_windows(usage)
+            },
+            status: format_openai_quota_status(usage),
+            reset: Some(prodex_quota::format_main_reset_summary(usage)),
+        },
+        ProviderQuotaSnapshot::Copilot(info) => SnapshotFields {
+            account: info.login.as_deref(),
+            plan: info
+                .copilot_plan
+                .as_deref()
+                .or(info.access_type_sku.as_deref()),
+            main: format_copilot_main_quota(info),
+            status: format_copilot_quota_status(info),
+            reset: format_copilot_reset_summary(info),
+        },
+        ProviderQuotaSnapshot::Gemini(info) => SnapshotFields {
+            account: info.email.as_deref(),
+            plan: info.plan.as_deref(),
+            main: format_gemini_main_quota(info),
+            status: format_gemini_quota_status(info),
+            reset: format_gemini_reset_summary(info),
+        },
+        ProviderQuotaSnapshot::External(info) => SnapshotFields {
+            account: info.account.as_deref(),
+            plan: info.plan.as_deref(),
+            main: info.main.clone(),
+            status: info.status.clone(),
+            reset: info.reset.clone(),
+        },
+    }
+}
+
+fn table_value(value: Option<&str>) -> &str {
+    value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("-")
+}
+
+fn reset_credit_summary(snapshot: &ProviderQuotaSnapshot) -> Option<String> {
+    if let ProviderQuotaSnapshot::OpenAi(usage) = snapshot {
+        usage
+            .rate_limit_reset_credits
+            .as_ref()
+            .map(prodex_quota::format_reset_credits)
+    } else {
+        None
     }
 }
 
@@ -62,20 +71,77 @@ pub(super) fn build_all_quota_watch_tui_row(
     report: &QuotaReport,
     detail: bool,
 ) -> AllQuotaWatchTuiRow {
-    let mut facts = match &report.result {
-        Ok(snapshot) => quota_watch_snapshot_facts(snapshot),
-        Err(error) => serde_json::json!({
-            "kind": "error",
-            "status": format_quota_error_status(error),
-            "reset": prodex_quota::format_quota_error_detail(error),
-        }),
+    let (fields, detail) = match &report.result {
+        Ok(snapshot) => {
+            let fields = snapshot_fields(snapshot, true);
+            let detail = detail.then(|| table_detail(report, snapshot, &fields));
+            (fields, detail)
+        }
+        Err(error) => (
+            SnapshotFields {
+                account: None,
+                plan: None,
+                main: "-".to_string(),
+                status: format_quota_error_status(error),
+                reset: None,
+            },
+            detail.then(|| prodex_quota::format_quota_error_detail(error)),
+        ),
     };
-    facts["profile"] = serde_json::json!(report.name);
-    facts["active"] = serde_json::json!(report.active);
-    facts["auth"] = serde_json::json!(report.auth.label);
-    facts["workspace_name"] = serde_json::json!(report.workspace_name);
-    facts["workspace_id"] = serde_json::json!(report.workspace_id);
-    quota_watch_projection(&facts, QuotaWatchPresentation::Row, detail)
+    AllQuotaWatchTuiRow {
+        profile: report.name.clone(),
+        current: if report.active { "*" } else { "" }.to_string(),
+        auth: report.auth.label.clone(),
+        account: table_value(fields.account).to_string(),
+        plan: table_value(fields.plan).to_string(),
+        status: fields.status,
+        remaining: fields.main,
+        detail,
+    }
+}
+
+fn table_detail(
+    report: &QuotaReport,
+    snapshot: &ProviderQuotaSnapshot,
+    fields: &SnapshotFields<'_>,
+) -> String {
+    let mut reset = fields.reset.as_deref().unwrap_or("unavailable").to_string();
+    if let Some(credits) = reset_credit_summary(snapshot) {
+        reset.push_str("; reset credits: ");
+        reset.push_str(&credits);
+    }
+    let (windows, credits) = match reset.split_once("; reset credits:") {
+        Some((windows, credits)) => (windows, Some(credits.trim())),
+        None => (reset.as_str(), None),
+    };
+    let mut detail = format!("resets: {windows}");
+    if matches!(snapshot, ProviderQuotaSnapshot::OpenAi(_))
+        && fields
+            .account
+            .is_some_and(|account| !account.trim().is_empty())
+    {
+        let workspace_name = report.workspace_name.as_deref().unwrap_or("").trim();
+        let workspace_id = report.workspace_id.as_deref().unwrap_or("").trim();
+        if !workspace_name.is_empty() || !workspace_id.is_empty() {
+            detail.push_str(" | workspace: ");
+            detail.push_str(if workspace_name.is_empty() {
+                report.name.trim()
+            } else {
+                workspace_name
+            });
+        }
+    }
+    if let Some(credits) = credits {
+        detail.push_str(" | reset credits: ");
+        detail.push_str(credits);
+    }
+    if let ProviderQuotaSnapshot::OpenAi(usage) = snapshot {
+        for value in prodex_quota::format_openai_additional_limit_summaries(usage) {
+            detail.push_str(" | ");
+            detail.push_str(&value);
+        }
+    }
+    detail
 }
 
 pub(super) fn quota_watch_profile_fields(
@@ -83,9 +149,33 @@ pub(super) fn quota_watch_profile_fields(
     snapshot: &ProviderQuotaSnapshot,
     detail: bool,
 ) -> Vec<(String, String)> {
-    let mut facts = quota_watch_snapshot_facts(snapshot);
-    facts["updated"] = serde_json::json!(updated);
-    quota_watch_projection(&facts, QuotaWatchPresentation::ProfileFields, detail)
+    let display = snapshot_fields(snapshot, false);
+    let mut fields = vec![
+        (
+            "Account".to_string(),
+            table_value(display.account).to_string(),
+        ),
+        ("Plan".to_string(), table_value(display.plan).to_string()),
+        ("Status".to_string(), display.status),
+        ("Main".to_string(), display.main),
+    ];
+    let mut reset = display.reset.unwrap_or_else(|| "unavailable".to_string());
+    if matches!(snapshot, ProviderQuotaSnapshot::OpenAi(_)) {
+        let credits = reset_credit_summary(snapshot);
+        if detail {
+            if let Some(credits) = credits {
+                reset.push_str("; reset credits: ");
+                reset.push_str(&credits);
+            }
+            fields.push(("Reset".to_string(), reset));
+        } else if let Some(credits) = credits {
+            fields.push(("Reset credits".to_string(), credits));
+        }
+    } else {
+        fields.push(("Reset".to_string(), reset));
+    }
+    fields.push(("Last Updated".to_string(), updated.to_string()));
+    fields
 }
 
 #[cfg(test)]

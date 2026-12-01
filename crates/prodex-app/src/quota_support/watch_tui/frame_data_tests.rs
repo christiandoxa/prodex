@@ -1,93 +1,116 @@
 use super::*;
+use prodex_quota::{AuthSummary, CopilotQuotaInfo, ExternalQuotaInfo, UsageResponse};
 
-#[test]
-fn compiled_quota_row_assembly_preserves_workspace_credits_and_provider_order() {
-    let facts = serde_json::json!({
-        "kind": "openai", "profile": " profile ", "active": true, "auth": "chatgpt",
-        "account": "\u{2003}test@example.com\u{3000}", "plan": " plus ",
-        "main": "5h full", "compact_main": "5h compact", "status": "Ready",
-        "reset": "5h 1h", "reset_credit_summary": "2 available | next expiry: 2026-10-23 01:23:45 +07:00",
-        "workspace_name": " \u{2003} ", "workspace_id": " fake-workspace ",
-        "additional": ["extra-one", "extra-東京"], "updated": "now",
-    });
-    let row: serde_json::Value = quota_watch_projection(&facts, QuotaWatchPresentation::Row, true);
-    assert_eq!(
-        row,
-        serde_json::json!({
-            "profile": [" profile "], "current": ["*"], "auth": ["chatgpt"],
-            "account": ["test@example.com"], "plan": ["plus"], "status": ["Ready"],
-            "remaining": ["5h compact"],
-            "detail": ["resets: 5h 1h | workspace: profile | reset credits: 2 available | next expiry: 2026-10-23 01:23:45 +07:00 | extra-one | extra-東京"],
-        })
-    );
-    let fields: Vec<(String, String)> =
-        quota_watch_projection(&facts, QuotaWatchPresentation::ProfileFields, false);
-    assert_eq!(
-        fields,
-        vec![
-            ("Account".to_string(), "test@example.com".to_string()),
-            ("Plan".to_string(), "plus".to_string()),
-            ("Status".to_string(), "Ready".to_string()),
-            ("Main".to_string(), "5h full".to_string()),
-            (
-                "Reset credits".to_string(),
-                "2 available | next expiry: 2026-10-23 01:23:45 +07:00".to_string()
-            ),
-            ("Last Updated".to_string(), "now".to_string()),
-        ]
-    );
-    let fields: serde_json::Value =
-        quota_watch_projection(&facts, QuotaWatchPresentation::ProfileFields, true);
-    assert_eq!(
-        fields[4],
-        serde_json::json!([
-            "Reset",
-            "5h 1h; reset credits: 2 available | next expiry: 2026-10-23 01:23:45 +07:00"
-        ])
-    );
-    let compact: serde_json::Value =
-        quota_watch_projection(&facts, QuotaWatchPresentation::Row, false);
-    assert_eq!(compact["detail"], serde_json::json!([]));
+fn report(result: std::result::Result<ProviderQuotaSnapshot, String>) -> QuotaReport {
+    QuotaReport {
+        name: " profile ".to_string(),
+        active: true,
+        auth: AuthSummary {
+            label: "chatgpt".to_string(),
+            quota_compatible: true,
+        },
+        workspace_name: Some(" \u{2003} ".to_string()),
+        workspace_id: Some(" fake-workspace ".to_string()),
+        result,
+        fetched_at: 0,
+    }
 }
 
 #[test]
-fn compiled_quota_rows_preserve_empty_present_plan_and_error_passthrough() {
-    for (plan, expected) in [
-        (serde_json::Value::Null, "fallback"),
-        (serde_json::json!(" \u{2003} "), "-"),
-    ] {
-        let facts = serde_json::json!({
-            "kind": "copilot", "plan": plan, "fallback_plan": "fallback",
-            "account": null, "status": "Ready", "main": "90%", "reset": null,
-            "updated": "now", "profile": "main", "auth": "oauth", "active": false,
+fn quota_watch_rows_keep_workspace_before_credits_and_additional_limits() {
+    let mut usage: UsageResponse = serde_json::from_value(serde_json::json!({
+        "email": "\u{2003}test@example.com\u{3000}",
+        "plan_type": " plus ",
+    }))
+    .unwrap();
+    usage.rate_limit_reset_credits = Some(prodex_quota::RateLimitResetCreditsSummary {
+        available_count: 2,
+        next_expiry: prodex_quota::RateLimitResetCreditExpiry::Never,
+    });
+    usage
+        .additional_rate_limits
+        .push(prodex_quota::AdditionalRateLimit {
+            limit_id: Some("extra-limit".into()),
+            limit_name: Some("Extra".into()),
+            metered_feature: None,
+            rate_limit: prodex_quota::WindowPair::default(),
+            allowed: Some(true),
+            limit_reached: None,
+            extra: Default::default(),
         });
-        let row: serde_json::Value =
-            quota_watch_projection(&facts, QuotaWatchPresentation::Row, true);
-        assert_eq!(row["plan"], serde_json::json!([expected]));
-        assert_eq!(row["account"], serde_json::json!(["-"]));
-        assert_eq!(row["detail"], serde_json::json!(["resets: unavailable"]));
-        let fields: serde_json::Value =
-            quota_watch_projection(&facts, QuotaWatchPresentation::ProfileFields, false);
-        assert_eq!(fields[4], serde_json::json!(["Reset", "unavailable"]));
+    let reset = prodex_quota::format_main_reset_summary(&usage);
+    let additional = prodex_quota::format_openai_additional_limit_summaries(&usage);
+    let snapshot = ProviderQuotaSnapshot::OpenAi(usage);
+    let report = report(Ok(snapshot));
+    let row = build_all_quota_watch_tui_row(&report, true);
+    assert_eq!(row.profile, " profile ");
+    assert_eq!(row.current, "*");
+    assert_eq!(row.auth, "chatgpt");
+    assert_eq!(row.account, "test@example.com");
+    assert_eq!(row.plan, "plus");
+    assert!(row.detail.as_deref().unwrap().starts_with(&format!(
+        "resets: {reset} | workspace: profile | reset credits: 2 available | next expiry: never"
+    )));
+    for limit in additional {
+        assert!(
+            row.detail
+                .as_deref()
+                .unwrap()
+                .contains(&format!(" | {limit}"))
+        );
     }
-    let facts = serde_json::json!({"kind":"error", "status":"Blocked unauthorized",
-        "reset":"error: bad \"credential\" 🧭", "profile":"broken", "auth":"oauth"});
-    let row: serde_json::Value = quota_watch_projection(&facts, QuotaWatchPresentation::Row, true);
-    assert_eq!(
-        row["detail"],
-        serde_json::json!(["error: bad \"credential\" 🧭"])
+    assert!(
+        build_all_quota_watch_tui_row(&report, false)
+            .detail
+            .is_none()
     );
-    assert_eq!(row["remaining"], serde_json::json!(["-"]));
-    assert!(quota_watch_projection::<bool>(
-        &serde_json::json!("\u{2003}Model provider: example"),
-        QuotaWatchPresentation::CompactLabel,
-        false,
-    ));
-    assert!(!quota_watch_projection::<bool>(
-        &serde_json::json!("model provider: example"),
-        QuotaWatchPresentation::CompactLabel,
-        false,
-    ));
+}
+
+#[test]
+fn quota_watch_rows_keep_present_copilot_plan_and_error_detail() {
+    for (plan, expected) in [(None, "fallback"), (Some(" \u{2003} "), "-")] {
+        let snapshot = ProviderQuotaSnapshot::Copilot(CopilotQuotaInfo {
+            login: None,
+            access_type_sku: Some("fallback".to_string()),
+            copilot_plan: plan.map(str::to_owned),
+            limited_user_quotas: Default::default(),
+            monthly_quotas: Default::default(),
+            limited_user_reset_date: None,
+        });
+        let fields = quota_watch_profile_fields("now", &snapshot, false);
+        let row = build_all_quota_watch_tui_row(&report(Ok(snapshot)), true);
+        assert_eq!(row.plan, expected);
+        assert_eq!(row.account, "-");
+        assert_eq!(row.detail.as_deref(), Some("resets: unavailable"));
+        assert_eq!(fields[4], ("Reset".to_string(), "unavailable".to_string()));
+    }
+
+    let row = build_all_quota_watch_tui_row(&report(Err("bad \"credential\" 🧭".into())), true);
+    assert_eq!(row.detail.as_deref(), Some("error: bad \"credential\" 🧭"));
+    assert_eq!(row.remaining, "-");
+}
+
+#[test]
+fn external_quota_detail_preserves_reset_credit_separator_and_profile_text() {
+    let reset = "  soon; reset credits: \u{2003} 2 left ";
+    let snapshot = ProviderQuotaSnapshot::External(ExternalQuotaInfo {
+        provider: "Example".to_string(),
+        account: Some("test@example.com".to_string()),
+        plan: None,
+        status: "Ready".to_string(),
+        main: "full".to_string(),
+        reset: Some(reset.to_string()),
+        available: None,
+        details: Vec::new(),
+    });
+    let fields = quota_watch_profile_fields("now", &snapshot, true);
+    assert_eq!(fields[4], ("Reset".to_string(), reset.to_string()));
+
+    let row = build_all_quota_watch_tui_row(&report(Ok(snapshot)), true);
+    assert_eq!(
+        row.detail.as_deref(),
+        Some("resets:   soon | reset credits: 2 left")
+    );
 }
 
 #[test]
