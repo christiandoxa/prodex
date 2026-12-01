@@ -151,7 +151,6 @@ pub mod kiro_acp_update_policy;
 pub mod kiro_import_policy;
 #[cfg(feature = "mojo-runtime")]
 pub mod live_log_record;
-#[cfg(feature = "mojo-routing")]
 #[cfg(feature = "mojo-rich")]
 pub mod log;
 #[cfg(feature = "mojo-rich")]
