@@ -33,7 +33,8 @@ mod quota_decisions;
 mod quota_route_score;
 pub use quota_route_score::{
     QuotaProbeOrderInput, QuotaProbeOrderPlan, QuotaSummarySortKey, QuotaSummarySortKeyInput,
-    quota_probe_order, quota_summary_sort_key,
+    pressure_band_for_route, quota_probe_order, quota_route_score_batch, quota_score_batch,
+    quota_summary_sort_key,
 };
 mod selection_planning;
 mod smart_context_pressure;
@@ -99,7 +100,6 @@ pub use quota_decisions::{
     precommit_budget_exhausted, precommit_budget_plan, quota_gate_plan, quota_snapshot_plan,
     recovery_epoch_pending, recovery_watchdog_budget_ms,
 };
-pub use quota_route_score::quota_route_score_batch;
 pub use selection_planning::{
     ADAPTIVE_PLAN_REASON_ADAPTIVE_ENABLED, ADAPTIVE_PLAN_REASON_ADAPTIVE_EXPLORATION,
     ADAPTIVE_PLAN_REASON_INSUFFICIENT_SAMPLES, ADAPTIVE_PLAN_REASON_SHADOW_EXPLORATION,
@@ -231,15 +231,13 @@ pub struct QuotaScore {
     pub five_hour_reset_at: i64,
 }
 
-pub const RUNTIME_QUOTA_SCORE_FIELD_COUNT: usize = 8;
 pub const RUNTIME_QUOTA_SCORE_MAX_COUNT: usize = 256;
 
 /// Raw route-scoring observations resolved by the route-selection adapter.
 ///
 /// Unlike [`QuotaScoreInput`], this contract includes plan scaling and keeps
 /// window presence explicit so route selection can distinguish an incomplete
-/// observation from a healthy complete pair. The Mojo implementation then
-/// shares the same score arithmetic as `quota_score_batch`.
+/// observation from a complete pair. Both inputs share the same score arithmetic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuotaRouteScoreInput {
     pub weekly_pressure: i64,
@@ -252,8 +250,6 @@ pub struct QuotaRouteScoreInput {
     pub weekly_reset_at: i64,
     pub five_hour_reset_at: i64,
 }
-
-pub const RUNTIME_QUOTA_ROUTE_SCORE_FIELD_COUNT: usize = 9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmartContextPressureSnapshot {
@@ -405,41 +401,6 @@ pub fn quota_score_self_test() -> bool {
 }
 
 unsafe extern "C" {
-    fn prodex_runtime_quota_pressure_band_for_route(
-        five_hour_remaining_percent: i64,
-        five_hour_has_value: i64,
-        weekly_remaining_percent: i64,
-        weekly_has_value: i64,
-        route_kind: i64,
-    ) -> i64;
-    fn prodex_runtime_quota_score_batch(
-        fields_address: u64,
-        pressure_band_address: u64,
-        total_pressure_address: u64,
-        weekly_pressure_address: u64,
-        five_hour_pressure_address: u64,
-        reserve_floor_address: u64,
-        weekly_remaining_address: u64,
-        five_hour_remaining_address: u64,
-        weekly_reset_at_address: u64,
-        five_hour_reset_at_address: u64,
-        count: i64,
-        route_kind: i64,
-    ) -> i64;
-    fn prodex_runtime_quota_route_score_resolution_batch(
-        fields_address: u64,
-        pressure_band_address: u64,
-        total_pressure_address: u64,
-        weekly_pressure_address: u64,
-        five_hour_pressure_address: u64,
-        reserve_floor_address: u64,
-        weekly_remaining_address: u64,
-        five_hour_remaining_address: u64,
-        weekly_reset_at_address: u64,
-        five_hour_reset_at_address: u64,
-        count: i64,
-        route_kind: i64,
-    ) -> i64;
     fn prodex_smart_context_estimate_tokens_from_body_bytes(body_bytes: u64) -> u64;
     fn prodex_smart_context_estimate_tokens_from_body_v1(
         body_address: u64,
@@ -487,122 +448,6 @@ unsafe extern "C" {
         scores: u64,
         count: i64,
     ) -> i64;
-}
-
-pub fn pressure_band_for_route(
-    five_hour: Option<(i64, i64)>,
-    weekly: Option<(i64, i64)>,
-    route_kind: i64,
-) -> Result<i64, crate::MojoError> {
-    if five_hour.is_some_and(|(_, has_value)| !matches!(has_value, 0 | 1))
-        || weekly.is_some_and(|(_, has_value)| !matches!(has_value, 0 | 1))
-        || !(0..=3).contains(&route_kind)
-    {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    let (five_hour_remaining_percent, five_hour_has_value) = five_hour.unwrap_or((0, 0));
-    let (weekly_remaining_percent, weekly_has_value) = weekly.unwrap_or((0, 0));
-    let band = unsafe {
-        prodex_runtime_quota_pressure_band_for_route(
-            five_hour_remaining_percent,
-            five_hour_has_value,
-            weekly_remaining_percent,
-            weekly_has_value,
-            route_kind,
-        )
-    };
-    (0..=4)
-        .contains(&band)
-        .then_some(band)
-        .ok_or(crate::MojoError::InvalidOutput)
-}
-
-pub fn quota_score_batch(
-    inputs: &[QuotaScoreInput],
-    route_kind: i64,
-) -> Result<Vec<QuotaScore>, crate::MojoError> {
-    if inputs.len() > RUNTIME_QUOTA_SCORE_MAX_COUNT
-        || !(0..=3).contains(&route_kind)
-        || inputs.iter().any(|input| {
-            input.weekly_pressure < 0
-                || input.five_hour_pressure < 0
-                || input.weekly_remaining < 0
-                || input.weekly_remaining > 100
-                || input.five_hour_remaining < 0
-                || input.five_hour_remaining > 100
-        })
-    {
-        return Err(crate::MojoError::InvalidInput);
-    }
-
-    let mut fields = Vec::with_capacity(inputs.len() * RUNTIME_QUOTA_SCORE_FIELD_COUNT);
-    for input in inputs {
-        fields.extend([
-            input.weekly_pressure,
-            input.five_hour_pressure,
-            input.weekly_remaining,
-            input.five_hour_remaining,
-            i64::from(input.weekly_has_value),
-            i64::from(input.five_hour_has_value),
-            input.weekly_reset_at,
-            input.five_hour_reset_at,
-        ]);
-    }
-
-    let mut pressure_band = vec![0_i64; inputs.len()];
-    let mut total_pressure = vec![0_i64; inputs.len()];
-    let mut weekly_pressure = vec![0_i64; inputs.len()];
-    let mut five_hour_pressure = vec![0_i64; inputs.len()];
-    let mut reserve_floor = vec![0_i64; inputs.len()];
-    let mut weekly_remaining = vec![0_i64; inputs.len()];
-    let mut five_hour_remaining = vec![0_i64; inputs.len()];
-    let mut weekly_reset_at = vec![0_i64; inputs.len()];
-    let mut five_hour_reset_at = vec![0_i64; inputs.len()];
-    let status = unsafe {
-        prodex_runtime_quota_score_batch(
-            fields.as_ptr() as u64,
-            pressure_band.as_mut_ptr() as u64,
-            total_pressure.as_mut_ptr() as u64,
-            weekly_pressure.as_mut_ptr() as u64,
-            five_hour_pressure.as_mut_ptr() as u64,
-            reserve_floor.as_mut_ptr() as u64,
-            weekly_remaining.as_mut_ptr() as u64,
-            five_hour_remaining.as_mut_ptr() as u64,
-            weekly_reset_at.as_mut_ptr() as u64,
-            five_hour_reset_at.as_mut_ptr() as u64,
-            i64::try_from(inputs.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            route_kind,
-        )
-    };
-    if status != 0
-        || pressure_band.iter().any(|value| !(0..=4).contains(value))
-        || total_pressure.iter().any(|value| *value < 0)
-        || weekly_pressure.iter().any(|value| *value < 0)
-        || five_hour_pressure.iter().any(|value| *value < 0)
-        || reserve_floor.iter().any(|value| *value < 0)
-        || weekly_remaining
-            .iter()
-            .any(|value| !(0..=100).contains(value))
-        || five_hour_remaining
-            .iter()
-            .any(|value| !(0..=100).contains(value))
-    {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-
-    Ok((0..inputs.len())
-        .map(|index| QuotaScore {
-            pressure_band: pressure_band[index],
-            total_pressure: total_pressure[index],
-            weekly_pressure: weekly_pressure[index],
-            five_hour_pressure: five_hour_pressure[index],
-            reserve_floor: reserve_floor[index],
-            weekly_remaining: weekly_remaining[index],
-            five_hour_remaining: five_hour_remaining[index],
-            weekly_reset_at: weekly_reset_at[index],
-            five_hour_reset_at: five_hour_reset_at[index],
-        })
-        .collect())
 }
 
 pub fn smart_context_estimate_tokens_from_body_bytes(body_bytes: u64) -> u64 {
