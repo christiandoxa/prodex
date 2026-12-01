@@ -9,8 +9,8 @@ use crate::{
 use chrono::{Local, TimeZone};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use prodex_mojo_core::log::{
-    LogTuiHeaderMode, LogTuiKey, LogTuiQuotaMode, LogTuiSearchAction, log_tui_header_gap,
-    log_tui_header_layout, log_tui_key_plan, log_tui_quota_layout,
+    LogTuiHeaderMode, LogTuiQuotaMode, log_tui_header_gap, log_tui_header_layout,
+    log_tui_quota_layout,
 };
 use prodex_quota::RuntimeQuotaWindowStatus;
 use prodex_runtime_doctor::read_runtime_log_tail;
@@ -189,47 +189,41 @@ pub(super) fn log_tui_header_next_refresh_at(
 
 impl LogTuiState {
     pub(super) fn apply_key(&mut self, key: KeyEvent) -> LogTuiInput {
-        // Decode the terminal API's event shape, not the key's semantics.
-        let decoded = match key.code {
-            KeyCode::Char(ch) => LogTuiKey::Char(ch),
-            KeyCode::Enter => LogTuiKey::Enter,
-            KeyCode::Esc => LogTuiKey::Esc,
-            KeyCode::Backspace => LogTuiKey::Backspace,
-            KeyCode::Up => LogTuiKey::Up,
-            KeyCode::Down => LogTuiKey::Down,
-            KeyCode::PageUp => LogTuiKey::PageUp,
-            KeyCode::PageDown => LogTuiKey::PageDown,
-            KeyCode::Home => LogTuiKey::Home,
-            KeyCode::End => LogTuiKey::End,
-            _ => LogTuiKey::Other,
-        };
-        let plan = log_tui_key_plan(
-            decoded,
-            key.modifiers.contains(KeyModifiers::CONTROL),
-            self.editing_search,
-            self.scroll_from_bottom,
-        )
-        .expect("compiled Mojo log TUI input plan returned invalid output");
-        self.editing_search = plan.editing_search;
-        self.scroll_from_bottom = plan.scroll_from_bottom;
-        match plan.search_action {
-            LogTuiSearchAction::Unchanged => {}
-            LogTuiSearchAction::Clear => self.search.clear(),
-            LogTuiSearchAction::Pop => {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control && matches!(key.code, KeyCode::Char('c' | 'z')) {
+            return LogTuiInput::Quit;
+        }
+
+        let scroll = &mut self.scroll_from_bottom;
+        match (self.editing_search, key.code) {
+            (true, KeyCode::Enter | KeyCode::Esc) => self.editing_search = false,
+            (true, KeyCode::Backspace) => {
                 self.search.pop();
+                *scroll = 0;
             }
-            LogTuiSearchAction::Push => {
-                let KeyCode::Char(ch) = key.code else {
-                    unreachable!("compiled Mojo requested character insertion for a non-char key");
-                };
+            (true, KeyCode::Char('u')) if control => {
+                self.search.clear();
+                *scroll = 0;
+            }
+            (true, KeyCode::Char(ch)) if !control => {
                 self.search.push(ch);
+                *scroll = 0;
             }
+            (false, KeyCode::Esc | KeyCode::Char('q')) => return LogTuiInput::Quit,
+            (false, KeyCode::Char(ch @ ('/' | 'c'))) => {
+                self.editing_search = ch == '/';
+                self.search.clear();
+                *scroll = 0;
+            }
+            (false, KeyCode::Up | KeyCode::Char('k')) => *scroll = scroll.saturating_add(1),
+            (false, KeyCode::Down | KeyCode::Char('j')) => *scroll = scroll.saturating_sub(1),
+            (false, KeyCode::PageUp) => *scroll = scroll.saturating_add(10),
+            (false, KeyCode::PageDown) => *scroll = scroll.saturating_sub(10),
+            (false, KeyCode::Home) => *scroll = usize::MAX,
+            (false, KeyCode::End) => *scroll = 0,
+            _ => {}
         }
-        if plan.quit {
-            LogTuiInput::Quit
-        } else {
-            LogTuiInput::Continue
-        }
+        LogTuiInput::Continue
     }
 
     pub(super) fn query(&self) -> Option<&str> {
@@ -258,9 +252,13 @@ pub(super) fn visible_text(
     max_lines: usize,
     scroll_from_bottom: usize,
 ) -> Text<'static> {
-    let visible = prodex_mojo_core::log::log_tui_window(lines.len(), max_lines, scroll_from_bottom)
-        .expect("compiled Mojo log TUI viewport returned invalid output");
-    Text::from(lines.drain(visible).collect::<Vec<_>>())
+    let len = lines.len();
+    let start = len.saturating_sub(max_lines.saturating_add(scroll_from_bottom));
+    Text::from(
+        lines
+            .drain(start..len.min(start + max_lines))
+            .collect::<Vec<_>>(),
+    )
 }
 
 #[path = "log_search.rs"]
@@ -536,11 +534,13 @@ mod tests {
     }
 
     #[test]
-    fn compiled_log_tui_keyboard_caller_keeps_edit_mode_search_and_control_precedence() {
+    fn keyboard_keeps_edit_mode_search_and_control_precedence() {
         let mut state = LogTuiState::default();
         state.apply_key(key(KeyCode::PageUp));
         assert_eq!(state.scroll_from_bottom(), 10);
         state.apply_key(key(KeyCode::Home));
+        assert_eq!(state.scroll_from_bottom(), usize::MAX);
+        state.apply_key(key(KeyCode::PageUp));
         assert_eq!(state.scroll_from_bottom(), usize::MAX);
         state.apply_key(key(KeyCode::PageDown));
         assert_eq!(state.scroll_from_bottom(), usize::MAX - 10);
