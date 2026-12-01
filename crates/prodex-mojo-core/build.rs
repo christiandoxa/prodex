@@ -387,7 +387,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/redaction_analyzer.mojo");
         sources.push("../../mojo/prodex_core/redaction_findings.mojo");
         sources.push("../../mojo/prodex_core/redaction_local.mojo");
-        sources.push("../../mojo/prodex_core/context.mojo");
         sources.push("../../mojo/prodex_core/context_text.mojo");
         sources.push("../../mojo/prodex_core/structured_json.mojo");
         sources.push("../../mojo/prodex_core/context_critical_signal.mojo");
