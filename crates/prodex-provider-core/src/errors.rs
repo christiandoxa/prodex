@@ -25,7 +25,7 @@ pub fn classify_provider_error(
     text: Option<&str>,
 ) -> ProviderErrorClassification {
     let (class, cooldown_ms) = prodex_mojo_core::rich::provider_error_classify(status, code, text)
-        .expect("Mojo provider error classifier returned invalid output");
+        .expect("provider error classification failed");
     ProviderErrorClassification {
         class: match class {
             0 => ProviderErrorClass::Auth,
@@ -34,7 +34,7 @@ pub fn classify_provider_error(
             3 => ProviderErrorClass::Transient,
             4 => ProviderErrorClass::NotFound,
             5 => ProviderErrorClass::Other,
-            _ => unreachable!("validated Mojo provider error class"),
+            _ => unreachable!("validated provider error class"),
         },
         cooldown_ms,
     }
@@ -102,7 +102,7 @@ mod classifier_tests {
     use super::*;
 
     #[test]
-    fn provider_error_classifier_mojo_matches_expected_policy() {
+    fn provider_error_classifier_matches_expected_policy() {
         let cases = [
             (Some(401), None, None, ProviderErrorClass::Auth, 0_u64),
             (Some(403), None, None, ProviderErrorClass::Auth, 0),
