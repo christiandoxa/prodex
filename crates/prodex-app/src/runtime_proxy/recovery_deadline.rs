@@ -51,11 +51,9 @@ impl RuntimeRotationProxyShared {
         let Some(deadline) = self.precommit_deadline else {
             return Ok(requested);
         };
-        prodex_mojo_core::runtime_proxy_dispatch::precommit_wait_slice(
-            requested,
-            deadline.saturating_duration_since(Instant::now()),
-        )
-        .map_err(|error| anyhow::anyhow!("Mojo precommit wait-slice policy failed: {error:?}"))
+        Ok(requested
+            .min(deadline.saturating_duration_since(Instant::now()))
+            .min(Duration::from_nanos(u64::MAX)))
     }
 }
 

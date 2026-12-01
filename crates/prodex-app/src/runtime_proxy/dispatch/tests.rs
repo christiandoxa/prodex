@@ -1,10 +1,8 @@
 use super::{
     RUNTIME_PROXY_REQUEST_CAPTURE_FAILED_MESSAGE, RUNTIME_PROXY_REQUEST_REWRITE_FAILED_MESSAGE,
-    RuntimeProxyAdmissionRejection, RuntimeRouteKind, capture_runtime_proxy_request_with_memory,
-    runtime_proxy_capture_error_response, runtime_proxy_capture_memory_response,
-    runtime_proxy_content_length_value, runtime_proxy_dispatch_admission_plan,
-    runtime_proxy_dispatch_error_log_value, runtime_proxy_max_request_body_bytes,
-    runtime_proxy_request_body_exceeds_limit, runtime_proxy_upstream_error_response,
+    capture_runtime_proxy_request_with_memory, runtime_proxy_capture_memory_response,
+    runtime_proxy_content_length_value, runtime_proxy_dispatch_error_log_value,
+    runtime_proxy_error_is_body_too_large, runtime_proxy_max_request_body_bytes,
 };
 use std::io::{Read, Write};
 
@@ -71,6 +69,34 @@ fn captured_body_memory_is_bounded_and_released() {
 }
 
 #[test]
+fn capture_applies_the_same_limit_to_declared_and_chunked_bodies() {
+    let budget = crate::runtime_request_memory::RequestMemoryBudget::new(1024);
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let address = server.server_addr().to_ip().unwrap();
+    for (framing, body) in [
+        ("Content-Length: 5\r\n", "abcde"),
+        ("Transfer-Encoding: chunked\r\n", "5\r\nabcde\r\n0\r\n\r\n"),
+    ] {
+        for limit in [4, 5] {
+            let mut client = std::net::TcpStream::connect(address).unwrap();
+            write!(client, "POST /responses HTTP/1.1\r\nHost: localhost\r\n{framing}Connection: close\r\n\r\n{body}").unwrap();
+            let mut request = server.recv().unwrap();
+            match capture_runtime_proxy_request_with_memory(&mut request, limit, budget.guard()) {
+                Ok(captured) => {
+                    assert_eq!(limit, 5);
+                    assert_eq!(captured.request.body, b"abcde");
+                }
+                Err(error) => {
+                    assert_eq!(limit, 4);
+                    assert!(runtime_proxy_error_is_body_too_large(&error));
+                }
+            }
+            request.respond(tiny_http::Response::empty(200)).unwrap();
+        }
+    }
+}
+
+#[test]
 fn runtime_proxy_max_request_body_bytes_rejects_invalid_env_values() {
     for (value, message) in [
         (
@@ -102,19 +128,6 @@ fn runtime_proxy_max_request_body_bytes_rejects_invalid_env_values() {
 }
 
 #[test]
-fn runtime_proxy_body_limit_mojo_is_used_for_declared_and_observed_lengths() {
-    for limit in [0, 1, 64, 65, (1_u64 << 63) - 1, 1_u64 << 63, u64::MAX] {
-        for observed in [0, 1, 64, 65, 1_u64 << 63, u64::MAX] {
-            assert_eq!(
-                runtime_proxy_request_body_exceeds_limit(limit, observed).unwrap(),
-                observed > limit,
-                "limit={limit}, observed={observed}"
-            );
-        }
-    }
-}
-
-#[test]
 fn runtime_proxy_dispatch_consumer_preserves_empty_malformed_and_exact_headers() {
     for value in ["", "  ", "malformed", "18446744073709551616"] {
         assert_eq!(runtime_proxy_content_length_value(value).unwrap(), None);
@@ -130,44 +143,6 @@ fn runtime_proxy_dispatch_consumer_preserves_empty_malformed_and_exact_headers()
     assert_eq!(
         runtime_proxy_content_length_value("18446744073709551615").unwrap(),
         Some(u64::MAX)
-    );
-}
-
-#[test]
-fn runtime_proxy_dispatch_consumer_preserves_admission_and_error_precedence() {
-    let responses_lane = runtime_proxy_dispatch_admission_plan(
-        RuntimeProxyAdmissionRejection::LaneLimit(RuntimeRouteKind::Responses),
-        false,
-        false,
-    );
-    assert_eq!(
-        responses_lane.action,
-        prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyAdmissionAction::CaptureAndRetry
-    );
-    assert!(responses_lane.marks_global_overload);
-
-    let websocket_lane = runtime_proxy_dispatch_admission_plan(
-        RuntimeProxyAdmissionRejection::LaneLimit(RuntimeRouteKind::Websocket),
-        true,
-        false,
-    );
-    assert_eq!(
-        websocket_lane.action,
-        prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyAdmissionAction::Reject
-    );
-    assert!(!websocket_lane.marks_global_overload);
-
-    assert_eq!(
-        runtime_proxy_capture_error_response(true),
-        prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::BodyTooLarge
-    );
-    assert_eq!(
-        runtime_proxy_upstream_error_response(true),
-        prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::TransportFailed
-    );
-    assert_eq!(
-        runtime_proxy_upstream_error_response(false),
-        prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::RewriteFailed
     );
 }
 

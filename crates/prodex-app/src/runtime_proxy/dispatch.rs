@@ -67,46 +67,6 @@ fn runtime_proxy_dispatch_error_log_value(error: &str) -> String {
     redaction_redact_secret_like_text(error)
 }
 
-fn runtime_proxy_dispatch_admission_plan(
-    rejection: RuntimeProxyAdmissionRejection,
-    websocket: bool,
-    capture_attempted: bool,
-) -> prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyAdmissionPlan {
-    let (rejection_kind, lane_kind) = match rejection {
-        RuntimeProxyAdmissionRejection::GlobalLimit => (
-            1,
-            if websocket {
-                RuntimeRouteKind::Websocket
-            } else {
-                RuntimeRouteKind::Standard
-            },
-        ),
-        RuntimeProxyAdmissionRejection::LaneLimit(lane) => (2, lane),
-        RuntimeProxyAdmissionRejection::DeadlineExceeded => (3, RuntimeRouteKind::Standard),
-    };
-    prodex_mojo_core::runtime_proxy_dispatch::admission_plan(
-        rejection_kind,
-        lane_kind as u8,
-        websocket,
-        capture_attempted,
-    )
-    .expect("Mojo runtime proxy dispatch admission plan returned invalid output")
-}
-
-fn runtime_proxy_capture_error_response(
-    body_too_large: bool,
-) -> prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse {
-    prodex_mojo_core::runtime_proxy_dispatch::error_response(if body_too_large { 0 } else { 1 })
-        .expect("Mojo runtime proxy capture error plan returned invalid output")
-}
-
-fn runtime_proxy_upstream_error_response(
-    transport_failure: bool,
-) -> prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse {
-    prodex_mojo_core::runtime_proxy_dispatch::error_response(if transport_failure { 2 } else { 3 })
-        .expect("Mojo runtime proxy upstream error plan returned invalid output")
-}
-
 fn reject_runtime_proxy_capture_error(
     request: tiny_http::Request,
     shared: &RuntimeRotationProxyShared,
@@ -123,30 +83,23 @@ fn reject_runtime_proxy_capture_error(
         let _ = request.respond(response);
         return;
     }
-    match runtime_proxy_capture_error_response(runtime_proxy_error_is_body_too_large(err)) {
-        prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::BodyTooLarge => {
-            runtime_proxy_log_dispatch_error(
-                shared,
-                request_id,
-                "request_body_too_large",
-                "request_body_too_large".to_string(),
-            );
-            let _ = request.respond(build_runtime_proxy_text_response(
-                413,
-                "proxied request body is too large",
-            ));
-        }
-        prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::CaptureFailed => {
-            runtime_proxy_log_dispatch_error(shared, request_id, "capture_error", err.to_string());
-            let _ = request.respond(build_runtime_proxy_text_response(
-                502,
-                RUNTIME_PROXY_REQUEST_CAPTURE_FAILED_MESSAGE,
-            ));
-        }
-        prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::TransportFailed
-        | prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::RewriteFailed => {
-            unreachable!("capture errors cannot select an upstream response class")
-        }
+    if runtime_proxy_error_is_body_too_large(err) {
+        runtime_proxy_log_dispatch_error(
+            shared,
+            request_id,
+            "request_body_too_large",
+            "request_body_too_large".to_string(),
+        );
+        let _ = request.respond(build_runtime_proxy_text_response(
+            413,
+            "proxied request body is too large",
+        ));
+    } else {
+        runtime_proxy_log_dispatch_error(shared, request_id, "capture_error", err.to_string());
+        let _ = request.respond(build_runtime_proxy_text_response(
+            502,
+            RUNTIME_PROXY_REQUEST_CAPTURE_FAILED_MESSAGE,
+        ));
     }
 }
 
@@ -247,38 +200,30 @@ fn acquire_runtime_proxy_request_slot(
     ) {
         Ok(guard) => Ok((guard, request, None)),
         Err(rejection) => {
-            let plan = runtime_proxy_dispatch_admission_plan(rejection, websocket, false);
-            match plan.action {
-                prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyAdmissionAction::CaptureAndRetry => {
-                    let captured = match capture_runtime_proxy_request(
-                        &mut request,
-                        shared.runtime_config.max_request_body_bytes,
-                    ) {
-                        Ok(captured) => captured,
-                        Err(err) => {
-                            reject_runtime_proxy_capture_error(request, shared, request_id, &err);
-                            return Err(());
-                        }
-                    };
-                    match acquire_runtime_proxy_active_request_slot_with_wait_for_request(
-                        shared,
-                        transport,
-                        path,
-                        Some(&captured.request),
-                    ) {
-                        Ok(guard) => Ok((guard, request, Some(captured))),
-                        Err(rejection) => {
-                            reject_runtime_proxy_admission_rejection(request, shared, rejection);
-                            Err(())
-                        }
-                    }
+            if websocket || !matches!(rejection, RuntimeProxyAdmissionRejection::LaneLimit(_)) {
+                reject_runtime_proxy_admission_rejection(request, shared, rejection);
+                return Err(());
+            }
+            let captured = match capture_runtime_proxy_request(
+                &mut request,
+                shared.runtime_config.max_request_body_bytes,
+            ) {
+                Ok(captured) => captured,
+                Err(err) => {
+                    reject_runtime_proxy_capture_error(request, shared, request_id, &err);
+                    return Err(());
                 }
-                prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyAdmissionAction::Reject => {
+            };
+            match acquire_runtime_proxy_active_request_slot_with_wait_for_request(
+                shared,
+                transport,
+                path,
+                Some(&captured.request),
+            ) {
+                Ok(guard) => Ok((guard, request, Some(captured))),
+                Err(rejection) => {
                     reject_runtime_proxy_admission_rejection(request, shared, rejection);
                     Err(())
-                }
-                prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyAdmissionAction::Allow => {
-                    unreachable!("an admission plan cannot allow an already rejected request")
                 }
             }
         }
@@ -401,39 +346,31 @@ fn dispatch_runtime_http_responses_request(
                 ));
                 return;
             }
-            match runtime_proxy_upstream_error_response(is_runtime_proxy_transport_failure(&err)) {
-                prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::TransportFailed => {
-                    runtime_proxy_log_dispatch_error(
-                        shared,
-                        request_id,
-                        "responses_transport_failure",
-                        format!("{err:#}"),
-                    );
-                    let _ = request.respond(build_runtime_proxy_response_from_parts(
-                        build_runtime_proxy_text_response_parts(
-                            503,
-                            runtime_proxy_local_selection_failure_message(),
-                        ),
-                    ));
-                    return;
-                }
-                prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::RewriteFailed => {
-                    runtime_proxy_log_dispatch_error(
-                        shared,
-                        request_id,
-                        "responses_error",
-                        format!("{err:#}"),
-                    );
-                    RuntimeResponsesReply::Buffered(build_runtime_proxy_text_response_parts(
-                        502,
-                        RUNTIME_PROXY_REQUEST_REWRITE_FAILED_MESSAGE,
-                    ))
-                }
-                prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::BodyTooLarge
-                | prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::CaptureFailed => {
-                    unreachable!("upstream responses errors cannot select capture response classes")
-                }
+            if is_runtime_proxy_transport_failure(&err) {
+                runtime_proxy_log_dispatch_error(
+                    shared,
+                    request_id,
+                    "responses_transport_failure",
+                    format!("{err:#}"),
+                );
+                let _ = request.respond(build_runtime_proxy_response_from_parts(
+                    build_runtime_proxy_text_response_parts(
+                        503,
+                        runtime_proxy_local_selection_failure_message(),
+                    ),
+                ));
+                return;
             }
+            runtime_proxy_log_dispatch_error(
+                shared,
+                request_id,
+                "responses_error",
+                format!("{err:#}"),
+            );
+            RuntimeResponsesReply::Buffered(build_runtime_proxy_text_response_parts(
+                502,
+                RUNTIME_PROXY_REQUEST_REWRITE_FAILED_MESSAGE,
+            ))
         }
     };
     respond_runtime_responses_reply(request, response);
@@ -462,32 +399,25 @@ fn dispatch_runtime_http_standard_request(
                 ));
                 return;
             }
-            match runtime_proxy_upstream_error_response(is_runtime_proxy_transport_failure(&err)) {
-                prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::TransportFailed => {
-                    runtime_proxy_log_dispatch_error(
-                        shared,
-                        request_id,
-                        "standard_transport_failure",
-                        format!("{err:#}"),
-                    );
-                    build_runtime_proxy_text_response(
-                        503,
-                        runtime_proxy_local_selection_failure_message(),
-                    )
-                }
-                prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::RewriteFailed => {
-                    runtime_proxy_log_dispatch_error(
-                        shared,
-                        request_id,
-                        "standard_error",
-                        format!("{err:#}"),
-                    );
-                    build_runtime_proxy_text_response(502, RUNTIME_PROXY_REQUEST_REWRITE_FAILED_MESSAGE)
-                }
-                prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::BodyTooLarge
-                | prodex_mojo_core::runtime_proxy_dispatch::RuntimeProxyErrorResponse::CaptureFailed => {
-                    unreachable!("upstream standard errors cannot select capture response classes")
-                }
+            if is_runtime_proxy_transport_failure(&err) {
+                runtime_proxy_log_dispatch_error(
+                    shared,
+                    request_id,
+                    "standard_transport_failure",
+                    format!("{err:#}"),
+                );
+                build_runtime_proxy_text_response(
+                    503,
+                    runtime_proxy_local_selection_failure_message(),
+                )
+            } else {
+                runtime_proxy_log_dispatch_error(
+                    shared,
+                    request_id,
+                    "standard_error",
+                    format!("{err:#}"),
+                );
+                build_runtime_proxy_text_response(502, RUNTIME_PROXY_REQUEST_REWRITE_FAILED_MESSAGE)
             }
         }
     };
@@ -548,7 +478,7 @@ fn capture_runtime_proxy_request_with_memory<'a>(
     mut memory: crate::runtime_request_memory::RequestMemoryGuard<'a>,
 ) -> Result<RuntimeCapturedRequest<'a>> {
     if let Some(content_length) = runtime_proxy_request_content_length(request)?
-        && runtime_proxy_request_body_exceeds_limit(max_body_bytes, content_length)?
+        && content_length > max_body_bytes
     {
         return Err(RuntimeProxyBodyTooLarge {
             limit: max_body_bytes,
@@ -568,7 +498,7 @@ fn capture_runtime_proxy_request_with_memory<'a>(
             Err(error) => return Err(error).context("failed to read proxied Codex request body"),
         };
         let observed = (body.len() as u64).saturating_add(count as u64);
-        if runtime_proxy_request_body_exceeds_limit(max_body_bytes, observed)? {
+        if observed > max_body_bytes {
             return Err(RuntimeProxyBodyTooLarge {
                 limit: max_body_bytes,
                 actual: None,
@@ -612,15 +542,10 @@ fn runtime_proxy_request_content_length(request: &tiny_http::Request) -> Result<
 }
 
 fn runtime_proxy_content_length_value(value: &str) -> Result<Option<u64>> {
-    prodex_mojo_core::runtime_proxy_dispatch::content_length_value(value)
-        .map_err(|error| anyhow::anyhow!("runtime proxy Content-Length plan failed: {error:?}"))
-}
-
-fn runtime_proxy_request_body_exceeds_limit(limit: u64, observed: u64) -> Result<bool> {
-    prodex_mojo_core::runtime_proxy_body_limit::runtime_proxy_body_size_exceeds_limit(
-        limit, observed,
-    )
-    .map_err(|error| anyhow::anyhow!("runtime proxy body-limit plan failed: {error:?}"))
+    if value.len() > 65_536 {
+        anyhow::bail!("runtime proxy Content-Length header exceeds the supported limit");
+    }
+    Ok(value.trim().parse().ok())
 }
 
 pub(crate) fn runtime_proxy_request_headers(request: &tiny_http::Request) -> Vec<(String, String)> {
