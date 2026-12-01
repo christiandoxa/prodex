@@ -2,17 +2,11 @@
 
 use serde_json::{Value, json};
 
-use prodex_mojo_core::rich::{KiroKernelInput, KiroKernelOperation};
+use prodex_mojo_core::rich::KiroKernelInput;
 
 pub(super) fn kiro_mojo_body(input: KiroKernelInput<'_>) -> Vec<u8> {
     prodex_mojo_core::rich::kiro_kernel(input)
         .unwrap_or_else(|error| panic!("Mojo Kiro kernel failed: {error:?}"))
-}
-
-pub(super) fn kiro_mojo_value(input: KiroKernelInput<'_>) -> Value {
-    let body = kiro_mojo_body(input);
-    serde_json::from_slice(&body)
-        .unwrap_or_else(|error| panic!("Mojo Kiro kernel returned invalid JSON: {error}"))
 }
 
 const KIRO_STREAM_MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -296,13 +290,88 @@ pub fn kiro_provider_core_tool_activity_item(
     initial: bool,
     details_omitted: bool,
 ) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ToolActivityItem);
-    input.name = title;
-    input.model = kind;
-    input.status = status;
-    input.include_role = initial;
-    input.has_tool_calls = details_omitted;
-    kiro_mojo_value(input)
+    let kind = kind.and_then(|value| activity_field(value, 48));
+    let title = title.and_then(|value| activity_field(value, 160));
+    let status = status
+        .map(str::trim)
+        .and_then(|status| {
+            [
+                "pending",
+                "in_progress",
+                "running",
+                "completed",
+                "failed",
+                "error",
+                "cancelled",
+                "truncated",
+            ]
+            .into_iter()
+            .find(|known| status.eq_ignore_ascii_case(known))
+        })
+        .unwrap_or("unknown");
+    let phase = match status {
+        "completed" => "completed",
+        "failed" | "error" => "failed",
+        "cancelled" => "cancelled",
+        "truncated" => "truncated",
+        _ if initial => "started",
+        _ => "updated",
+    };
+    json!({
+        "type": "kiro_internal_activity",
+        "name": title.as_deref().or(kind.as_deref()).unwrap_or("Kiro internal activity"),
+        "status": status,
+        "phase": phase,
+        "kind": kind,
+        "details_omitted": details_omitted,
+    })
+}
+
+fn activity_field(value: &str, maximum: usize) -> Option<String> {
+    const SENSITIVE: [&str; 10] = [
+        "authorization",
+        "bearer",
+        "api_key",
+        "apikey",
+        "password",
+        "sk-",
+        "sk_",
+        "secret",
+        "token",
+        "credential",
+    ];
+    if value.trim().is_empty()
+        || value.contains(['/', '\\', '@'])
+        || SENSITIVE.into_iter().any(|needle| {
+            value
+                .as_bytes()
+                .windows(needle.len())
+                .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+        })
+    {
+        return None;
+    }
+
+    let mut normalized = String::with_capacity(value.len().min(maximum));
+    let mut pending_space = false;
+    for ch in value.chars() {
+        if ch.is_whitespace() {
+            pending_space = !normalized.is_empty();
+            continue;
+        }
+        if pending_space {
+            if normalized.len() == maximum {
+                break;
+            }
+            normalized.push(' ');
+            pending_space = false;
+        }
+        if ch.len_utf8() > maximum - normalized.len() {
+            break;
+        }
+        normalized.push(ch);
+    }
+    Some(normalized)
 }
 
 pub fn kiro_provider_core_truncated_tool_activity_item() -> Value {
@@ -316,16 +385,28 @@ pub fn kiro_provider_core_truncated_tool_activity_item() -> Value {
 }
 
 pub fn kiro_provider_core_tool_activity_text(activity: &Value) -> String {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::ToolActivityText);
-    input.name = activity.get("name").and_then(Value::as_str);
-    input.status = activity.get("status").and_then(Value::as_str);
-    input.role = activity.get("phase").and_then(Value::as_str);
-    input.model = activity.get("kind").and_then(Value::as_str);
-    input.has_tool_calls = activity
-        .get("details_omitted")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    String::from_utf8(kiro_mojo_body(input)).expect("Mojo Kiro activity text is UTF-8")
+    let name = activity
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("Kiro internal activity");
+    let status = activity
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let phase = activity
+        .get("phase")
+        .and_then(Value::as_str)
+        .unwrap_or("updated");
+    let mut text = format!("[Kiro activity: {name}; status={status}; phase={phase}");
+    if let Some(kind) = activity.get("kind").and_then(Value::as_str) {
+        text.push_str("; kind=");
+        text.push_str(kind);
+    }
+    if activity.get("details_omitted").and_then(Value::as_bool) == Some(true) {
+        text.push_str("; details=omitted");
+    }
+    text.push_str("]\n");
+    text
 }
 
 pub fn kiro_provider_core_acp_usage_update_json(
