@@ -14,6 +14,7 @@ use prodex_mojo_core::rich::ascii_casefold_equal_exact;
 use prodex_mojo_core::super_provider_config::{
     RuntimeModelProviderClass, runtime_model_provider_class,
 };
+use serde_json::Value;
 use std::env;
 use std::path::Path;
 use std::process::Command;
@@ -88,50 +89,96 @@ pub(super) fn fetch_kiro_quota_info(codex_home: &Path) -> Result<ExternalQuotaIn
     })
 }
 
-#[derive(serde::Deserialize)]
-struct ExternalQuotaAmount {
-    pointer: String,
-    suffix: String,
+pub(super) fn validate_quota_json_size(value: &Value) -> Result<()> {
+    fn count(value: &Value, remaining: &mut usize) -> Option<()> {
+        *remaining = remaining.checked_sub(1)?;
+        match value {
+            Value::Array(items) => items.iter().try_for_each(|item| count(item, remaining)),
+            Value::Object(fields) => fields.values().try_for_each(|item| count(item, remaining)),
+            _ => Some(()),
+        }
+    }
+
+    let mut remaining = crate::json_boundary::APP_JSON_MAX_NODES;
+    count(value, &mut remaining).context("external quota JSON contains too many values")
 }
 
-#[derive(serde::Deserialize)]
-struct AgyQuotaProjection {
-    info: ExternalQuotaInfo,
-    amount: Option<ExternalQuotaAmount>,
-}
-
-pub(super) fn project_external_quota<T: serde::de::DeserializeOwned>(
-    value: &serde_json::Value,
-    operation: prodex_mojo_core::json::ExternalQuotaProjection,
-) -> Result<Option<T>> {
-    let tree = crate::json_boundary::app_json_tree(value)?;
-    let raw = std::str::from_utf8(&tree.raw).context("external quota wire was not UTF-8")?;
-    prodex_mojo_core::json::external_quota_projection(&tree.nodes, raw, operation)
-        .map_err(|error| anyhow::anyhow!("compiled external quota projection failed: {error:?}"))?
-        .map(|output| {
-            serde_json::from_slice(&output).context("invalid compiled external quota projection")
-        })
-        .transpose()
+fn quota_detail_value(value: &Value) -> String {
+    value
+        .as_str()
+        .map_or_else(|| value.to_string(), str::to_owned)
 }
 
 fn parse_agy_quota_json(
-    value: serde_json::Value,
+    value: Value,
     preferred_account: Option<&str>,
 ) -> Result<ExternalQuotaInfo> {
-    let mut input = serde_json::json!({"preferred": preferred_account});
-    input["value"] = value;
-    let mut projection: AgyQuotaProjection =
-        project_external_quota(&input, prodex_mojo_core::json::ExternalQuotaProjection::Agy)?
-            .context("no account found in agy output")?;
-    if let Some(amount) = projection.amount {
-        let number = input["value"]
-            .pointer(&amount.pointer)
-            .and_then(serde_json::Value::as_f64)
-            .context("compiled quota amount did not resolve a number")?;
-        // Mojo 1.1 float formatting imports the unsupported KGEN runtime ABI.
-        projection.info.main = format!("{number:.2}{}", amount.suffix);
+    validate_quota_json_size(&value)?;
+    let selected = if let Some(accounts) = value.as_array() {
+        preferred_account
+            .and_then(|preferred| {
+                accounts.iter().find(|account| {
+                    ["account", "email"]
+                        .into_iter()
+                        .any(|key| account[key].as_str() == Some(preferred))
+                })
+            })
+            .or_else(|| accounts.first())
+            .context("no account found in agy output")?
+    } else {
+        &value
+    };
+    let mut details = Vec::new();
+    if let Some(fields) = selected.as_object() {
+        for (key, value) in fields {
+            match key.as_str() {
+                "account" | "email" | "plan" | "status" | "credits" | "usage" => {}
+                "details" | "models" | "quotas" => match value {
+                    Value::Array(items) => {
+                        details.extend(items.iter().enumerate().map(|(index, item)| {
+                            ExternalQuotaDetail {
+                                label: format!("{key}[{index}]"),
+                                value: quota_detail_value(item),
+                            }
+                        }))
+                    }
+                    Value::Object(items) => {
+                        details.extend(items.iter().map(|(name, item)| ExternalQuotaDetail {
+                            label: format!("{key}:{name}"),
+                            value: quota_detail_value(item),
+                        }));
+                    }
+                    _ => {}
+                },
+                _ => details.push(ExternalQuotaDetail {
+                    label: key.clone(),
+                    value: quota_detail_value(value),
+                }),
+            }
+        }
     }
-    Ok(projection.info)
+    let main = [("credits", " credits available"), ("usage", " usage")]
+        .into_iter()
+        .find_map(|(key, suffix)| {
+            selected[key]
+                .as_f64()
+                .map(|amount| format!("{amount:.2}{suffix}"))
+        })
+        .unwrap_or_else(|| "quota information available".to_owned());
+    Ok(ExternalQuotaInfo {
+        provider: "Anti-Gravity".to_owned(),
+        account: selected
+            .get("account")
+            .or_else(|| selected.get("email"))
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        plan: selected["plan"].as_str().map(str::to_owned),
+        status: selected["status"].as_str().unwrap_or("Ready").to_owned(),
+        main,
+        reset: None,
+        available: Some(true),
+        details,
+    })
 }
 
 pub(super) fn custom_model_provider_quota_info(
@@ -314,20 +361,55 @@ fn fetch_anthropic_rate_limits_json(api_key: &str) -> Result<serde_json::Value> 
     serde_json::from_slice(&body).context("failed to parse Anthropic rate limit response")
 }
 
-fn anthropic_rate_limits_summary(
-    value: &serde_json::Value,
-) -> Result<(String, Vec<ExternalQuotaDetail>)> {
-    #[derive(serde::Deserialize)]
-    struct Projection {
-        main: String,
-        details: Vec<ExternalQuotaDetail>,
+fn anthropic_rate_limits_summary(value: &Value) -> Result<(String, Vec<ExternalQuotaDetail>)> {
+    validate_quota_json_size(value)?;
+    let groups = value["data"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let model_groups = groups
+        .iter()
+        .filter(|entry| entry["group_type"].as_str() == Some("model_group"))
+        .count();
+    let main = if model_groups > 0 {
+        format!("{model_groups} model rate group(s)")
+    } else {
+        format!("{} rate group(s)", groups.len())
+    };
+    let mut details = vec![
+        ExternalQuotaDetail {
+            label: "Rate groups".to_owned(),
+            value: groups.len().to_string(),
+        },
+        ExternalQuotaDetail {
+            label: "Model groups".to_owned(),
+            value: model_groups.to_string(),
+        },
+    ];
+    for entry in groups.iter().take(3) {
+        let Some(limits) = entry["limits"].as_array() else {
+            continue;
+        };
+        let group = entry["group_type"].as_str().unwrap_or("rate_limit");
+        let label = if group == "model_group" {
+            entry["models"][0].as_str().unwrap_or(group)
+        } else {
+            group
+        };
+        let mut rendered = String::new();
+        for limit in limits {
+            if let (Some(kind), Some(value)) = (limit["type"].as_str(), limit.get("value")) {
+                if !rendered.is_empty() {
+                    rendered.push_str(", ");
+                }
+                rendered.push_str(kind);
+                rendered.push('=');
+                rendered.push_str(&quota_detail_value(value));
+            }
+        }
+        details.push(ExternalQuotaDetail {
+            label: label.to_owned(),
+            value: rendered,
+        });
     }
-    let projection: Projection = project_external_quota(
-        value,
-        prodex_mojo_core::json::ExternalQuotaProjection::Anthropic,
-    )?
-    .context("compiled Anthropic quota projection was absent")?;
-    Ok((projection.main, projection.details))
+    Ok((main, details))
 }
 
 #[cfg(test)]

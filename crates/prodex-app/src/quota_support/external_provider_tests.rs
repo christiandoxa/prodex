@@ -16,7 +16,7 @@ fn ready_agy() -> ExternalQuotaInfo {
 }
 
 #[test]
-fn compiled_agy_projection_preserves_account_precedence_and_nested_details() {
+fn agy_quota_preserves_account_precedence_and_nested_details() {
     let value = serde_json::json!([
         {"account":"first", "credits":2},
         {"account":null, "email":"selected@example.com", "plan":"pro", "status":"",
@@ -63,7 +63,7 @@ fn compiled_agy_projection_preserves_account_precedence_and_nested_details() {
 }
 
 #[test]
-fn compiled_agy_projection_preserves_empty_arrays_and_non_object_account_shapes() {
+fn agy_quota_preserves_empty_arrays_and_non_object_account_shapes() {
     assert_eq!(
         parse_agy_quota_json(serde_json::json!([]), None)
             .unwrap_err()
@@ -89,7 +89,7 @@ fn compiled_agy_projection_preserves_empty_arrays_and_non_object_account_shapes(
 }
 
 #[test]
-fn compiled_agy_amount_plan_preserves_original_float_bits_and_fixed_precision() {
+fn agy_quota_amount_preserves_original_float_bits_and_fixed_precision() {
     let mut numbers = vec![
         serde_json::Number::from(u64::MAX),
         serde_json::Number::from(i64::MIN),
@@ -126,7 +126,7 @@ fn compiled_agy_amount_plan_preserves_original_float_bits_and_fixed_precision() 
 }
 
 #[test]
-fn compiled_anthropic_projection_preserves_counts_first_three_and_scalar_details() {
+fn anthropic_quota_preserves_counts_first_three_and_scalar_details() {
     let value = serde_json::json!({"data":[
         {"group_type":"organization"},
         {"group_type":"model_group", "models":[null,"ignored"], "limits":[]},

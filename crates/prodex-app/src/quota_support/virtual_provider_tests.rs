@@ -1,9 +1,8 @@
-use super::project_external_quota;
+use super::{deepseek_quota_from_balance, local_models_quota};
 use crate::quota_support::{ExternalQuotaDetail, ExternalQuotaInfo};
-use prodex_mojo_core::json::ExternalQuotaProjection;
 
 #[test]
-fn compiled_deepseek_quota_preserves_ordered_balances_and_string_defaults() {
+fn deepseek_quota_preserves_ordered_balances_and_string_defaults() {
     let value = serde_json::json!({"is_available":true, "balance_infos":[
         {"currency":"USD", "total_balance":"12.500", "granted_balance":"2.5", "topped_up_balance":"10.000"},
         null,
@@ -31,10 +30,7 @@ fn compiled_deepseek_quota_preserves_ordered_balances_and_string_defaults() {
         })
         .collect(),
     };
-    assert_eq!(
-        project_external_quota(&value, ExternalQuotaProjection::DeepSeekBalance).unwrap(),
-        Some(expected)
-    );
+    assert_eq!(deepseek_quota_from_balance(&value).unwrap(), expected);
     let blocked = ExternalQuotaInfo {
         provider: "DeepSeek".into(),
         account: None,
@@ -53,15 +49,12 @@ fn compiled_deepseek_quota_preserves_ordered_balances_and_string_defaults() {
         serde_json::json!({"is_available":"true"}),
         serde_json::json!({"is_available":false,"balance_infos":[]}),
     ] {
-        assert_eq!(
-            project_external_quota(&value, ExternalQuotaProjection::DeepSeekBalance).unwrap(),
-            Some(blocked.clone())
-        );
+        assert_eq!(deepseek_quota_from_balance(&value).unwrap(), blocked);
     }
 }
 
 #[test]
-fn compiled_local_models_quota_preserves_count_presence_and_host_metadata() {
+fn local_models_quota_preserves_count_presence_and_host_metadata() {
     for (value, main) in [
         (serde_json::json!({"data":[]}), "0 model(s)"),
         (
@@ -71,7 +64,6 @@ fn compiled_local_models_quota_preserves_count_presence_and_host_metadata() {
         (serde_json::Value::Null, "models endpoint reachable"),
         (serde_json::json!({"data":{}}), "models endpoint reachable"),
     ] {
-        let input = serde_json::json!({"value":value,"account":"http://example.com/","models_url":"http://example.com/v1/models"});
         let expected = ExternalQuotaInfo {
             provider: "Local OpenAI-compatible".into(),
             account: Some("http://example.com/".into()),
@@ -86,37 +78,28 @@ fn compiled_local_models_quota_preserves_count_presence_and_host_metadata() {
             }],
         };
         assert_eq!(
-            project_external_quota(&input, ExternalQuotaProjection::LocalModels).unwrap(),
-            Some(expected)
-        );
-    }
-    for input in [
-        serde_json::json!({"value":{},"account":null,"models_url":"http://example.com/models"}),
-        serde_json::json!({"value":{},"account":"http://example.com/"}),
-    ] {
-        assert!(
-            project_external_quota::<ExternalQuotaInfo>(
-                &input,
-                ExternalQuotaProjection::LocalModels
+            local_models_quota(
+                &value,
+                "http://example.com/",
+                "http://example.com/v1/models".into(),
             )
-            .is_err()
+            .unwrap(),
+            expected
         );
     }
 }
 
 #[test]
-fn compiled_virtual_quota_projections_are_isolated_between_threads() {
-    std::thread::scope(|scope| {
-        for worker in 0..4 {
-            scope.spawn(move || {
-                for index in 0..16 {
-                    let currency=format!("C{worker}");
-                    let value=serde_json::json!({"is_available":true,"balance_infos":[{"currency":currency,"total_balance":index.to_string()}]});
-                    let info=project_external_quota::<ExternalQuotaInfo>(&value,ExternalQuotaProjection::DeepSeekBalance).unwrap().unwrap();
-                    assert_eq!(info.main,format!("C{worker} {index}"));
-                    assert_eq!(info.details[0].label,format!("C{worker} balance"));
-                }
-            });
-        }
-    });
+fn deepseek_quota_rejects_responses_over_the_json_value_limit() {
+    use serde_json::Value;
+    let balances = Value::Array(vec![Value::Null; crate::json_boundary::APP_JSON_MAX_NODES]);
+    let value = Value::Object(
+        [("balance_infos".to_owned(), balances)]
+            .into_iter()
+            .collect(),
+    );
+    assert_eq!(
+        deepseek_quota_from_balance(&value).unwrap_err().to_string(),
+        "external quota JSON contains too many values"
+    );
 }

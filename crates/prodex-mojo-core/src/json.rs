@@ -43,10 +43,6 @@ pub use self::response_metadata::{
 };
 mod runtime_proxy_request;
 pub use self::runtime_proxy_request::{RuntimeProxyRequestShapePlan, runtime_proxy_request_shape};
-#[cfg(feature = "mojo-runtime")]
-mod external_quota;
-#[cfg(feature = "mojo-runtime")]
-pub use self::external_quota::{ExternalQuotaProjection, external_quota_projection};
 mod gemini_quota;
 #[cfg(feature = "mojo-runtime")]
 mod smart_context_inline;

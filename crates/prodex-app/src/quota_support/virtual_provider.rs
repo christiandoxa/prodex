@@ -1,11 +1,13 @@
-use super::external_provider::{fetch_agy_quota_info, project_external_quota};
+use super::external_provider::{fetch_agy_quota_info, validate_quota_json_size};
 use super::{
-    AuthSummary, ExternalQuotaInfo, ProviderQuotaSnapshot, QuotaProviderFilter, QuotaReport,
-    build_upstream_blocking_http_client, format_response_body, quota_error_message,
+    AuthSummary, ExternalQuotaDetail, ExternalQuotaInfo, ProviderQuotaSnapshot,
+    QuotaProviderFilter, QuotaReport, build_upstream_blocking_http_client, format_response_body,
+    quota_error_message,
 };
 use crate::{RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES, read_blocking_response_body_with_limit};
 use anyhow::{Context, Result, bail};
 use chrono::Local;
+use serde_json::Value;
 use std::env;
 
 pub(super) fn collect_virtual_quota_reports(
@@ -129,11 +131,47 @@ fn provider_api_keys_from_list(value: &str) -> Option<Vec<String>> {
 
 fn fetch_deepseek_quota_info(api_key: &str, base_url: Option<&str>) -> Result<ExternalQuotaInfo> {
     let value = fetch_deepseek_balance_json(api_key, base_url)?;
-    project_external_quota(
-        &value,
-        prodex_mojo_core::json::ExternalQuotaProjection::DeepSeekBalance,
-    )?
-    .context("compiled DeepSeek quota projection was absent")
+    deepseek_quota_from_balance(&value)
+}
+
+fn deepseek_quota_from_balance(value: &Value) -> Result<ExternalQuotaInfo> {
+    validate_quota_json_size(value)?;
+    let available = value["is_available"].as_bool() == Some(true);
+    let balances = value["balance_infos"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut main = String::new();
+    let mut details = Vec::new();
+    for balance in balances {
+        let currency = balance["currency"].as_str().unwrap_or("balance");
+        let total = balance["total_balance"].as_str().unwrap_or("-");
+        let granted = balance["granted_balance"].as_str().unwrap_or("-");
+        let topped_up = balance["topped_up_balance"].as_str().unwrap_or("-");
+        if !details.is_empty() {
+            main.push_str(" | ");
+        }
+        main.push_str(currency);
+        main.push(' ');
+        main.push_str(total);
+        details.push(ExternalQuotaDetail {
+            label: format!("{currency} balance"),
+            value: format!("total {total}; granted {granted}; topped up {topped_up}"),
+        });
+    }
+    if balances.is_empty() {
+        main.push_str("balance unavailable");
+    }
+    Ok(ExternalQuotaInfo {
+        provider: "DeepSeek".to_owned(),
+        account: None,
+        plan: Some("api-key".to_owned()),
+        status: if available { "Ready" } else { "Blocked" }.to_owned(),
+        main,
+        reset: None,
+        available: Some(available),
+        details,
+    })
 }
 
 fn fetch_deepseek_balance_json(api_key: &str, base_url: Option<&str>) -> Result<serde_json::Value> {
@@ -198,13 +236,31 @@ fn fetch_local_openai_compatible_quota_info(base_url: &str) -> Result<ExternalQu
     }
     let value: serde_json::Value =
         serde_json::from_slice(&body).context("failed to parse local models response")?;
-    let mut input = serde_json::json!({"account": base_url.trim(), "models_url": url});
-    input["value"] = value;
-    project_external_quota(
-        &input,
-        prodex_mojo_core::json::ExternalQuotaProjection::LocalModels,
-    )?
-    .context("compiled local models quota projection was absent")
+    local_models_quota(&value, base_url.trim(), url)
+}
+
+fn local_models_quota(
+    value: &Value,
+    account: &str,
+    models_url: String,
+) -> Result<ExternalQuotaInfo> {
+    validate_quota_json_size(value)?;
+    Ok(ExternalQuotaInfo {
+        provider: "Local OpenAI-compatible".to_owned(),
+        account: Some(account.to_owned()),
+        plan: Some("local".to_owned()),
+        status: "Reachable".to_owned(),
+        main: value["data"].as_array().map_or_else(
+            || "models endpoint reachable".to_owned(),
+            |models| format!("{} model(s)", models.len()),
+        ),
+        reset: None,
+        available: Some(true),
+        details: vec![ExternalQuotaDetail {
+            label: "Models URL".to_owned(),
+            value: models_url,
+        }],
+    })
 }
 
 fn openai_compatible_models_url(base_url: &str) -> Result<String> {
