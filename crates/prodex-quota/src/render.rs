@@ -57,11 +57,3 @@ mod quota_reset_message_tests;
 #[cfg(test)]
 #[path = "../tests/src/render/quota_behavior.rs"]
 mod quota_behavior_tests;
-
-#[cfg(all(test, feature = "mojo"))]
-#[test]
-fn mojo_feature_requires_real_compiled_core() {
-    if prodex_mojo_core::MOJO_REQUIRED && !prodex_mojo_core::MOJO_ACTIVE {
-        panic!("strict Mojo mode did not activate the compiled Mojo core");
-    }
-}

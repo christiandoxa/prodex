@@ -1,7 +1,4 @@
 use super::*;
-use prodex_mojo_core::json::{
-    QuotaPanelExtra, QuotaPanelInput, QuotaPanelKind, quota_profile_panel_json,
-};
 
 #[cfg(test)]
 #[path = "../../tests/src/render/profile_panels.rs"]
@@ -62,62 +59,45 @@ fn render_openai_profile_panel(
     detail: bool,
     total_width: usize,
 ) -> String {
-    let observations = usage
-        .additional_rate_limits
-        .iter()
-        .flat_map(|additional| {
-            [
-                additional.rate_limit.primary_window.as_ref(),
-                additional.rate_limit.secondary_window.as_ref(),
-            ]
-            .into_iter()
-            .flatten()
-            .map(move |window| {
-                (
-                    additional,
-                    window_label(window.limit_window_seconds),
-                    format_window_details(window),
-                )
-            })
-        })
-        .collect::<Vec<_>>();
-    let extras = observations
-        .iter()
-        .map(|(additional, label, value)| QuotaPanelExtra {
-            names: [
-                additional.limit_name.as_deref(),
-                additional.metered_feature.as_deref(),
-                additional.limit_id.as_deref(),
-            ],
-            window_label: label,
-            value,
-        })
-        .collect::<Vec<_>>();
-    let code_review = usage
-        .code_review_rate_limit
-        .as_ref()
-        .map(format_window_pair);
-    let credits = usage
-        .rate_limit_reset_credits
-        .as_ref()
-        .map(format_reset_credits);
-    render_compiled_profile_panel(
-        QuotaPanelKind::OpenAi,
-        QuotaPanelInput {
-            profile: profile_name,
-            account: usage.email.as_deref(),
-            plan: usage.plan_type.as_deref(),
-            status: &format_openai_quota_status(usage),
-            main: &format_main_windows(usage),
-            reset: Some(&format_main_reset_summary(usage)),
-            code_review: code_review.as_deref(),
-            reset_credits: credits.as_deref(),
-            extras: &extras,
-            ..Default::default()
-        },
-        detail,
-        total_width,
-    )
+    let mut fields = panel_fields(
+        profile_name,
+        usage.email.as_deref(),
+        usage.plan_type.as_deref(),
+    );
+    fields.extend([
+        row("Status", format_openai_quota_status(usage)),
+        row("Main", format_main_windows(usage)),
+    ]);
+    if detail {
+        fields.push(row("Reset", format_main_reset_summary(usage)));
+    }
+    if let Some(code_review) = &usage.code_review_rate_limit {
+        fields.push(row("Code review", format_window_pair(code_review)));
+    }
+    if let Some(credits) = &usage.rate_limit_reset_credits {
+        fields.push(row("Reset credits", format_reset_credits(credits)));
+    }
+    for additional in &usage.additional_rate_limits {
+        let name = additional
+            .limit_name
+            .as_deref()
+            .or(additional.metered_feature.as_deref())
+            .or(additional.limit_id.as_deref())
+            .unwrap_or("Additional");
+        for window in [
+            additional.rate_limit.primary_window.as_ref(),
+            additional.rate_limit.secondary_window.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            fields.push((
+                format!("{name} {}", window_label(window.limit_window_seconds)),
+                format_window_details(window),
+            ));
+        }
+    }
+    render_panel_with_width(&format!("Quota {profile_name}"), &fields, total_width)
 }
 
 pub fn render_profile_copilot_quota(profile_name: &str, info: &CopilotQuotaInfo) -> String {
@@ -129,22 +109,20 @@ pub fn render_profile_copilot_quota_with_width(
     info: &CopilotQuotaInfo,
     total_width: usize,
 ) -> String {
-    let reset = format_copilot_reset_summary(info);
-    render_compiled_profile_panel(
-        QuotaPanelKind::Copilot,
-        QuotaPanelInput {
-            profile: profile_name,
-            account: info.login.as_deref(),
-            plan: info.copilot_plan.as_deref(),
-            access: info.access_type_sku.as_deref(),
-            status: &format_copilot_quota_status(info),
-            main: &format_copilot_main_quota(info),
-            reset: reset.as_deref(),
-            ..Default::default()
-        },
-        false,
-        total_width,
-    )
+    let plan = info.copilot_plan.as_deref();
+    let access = info.access_type_sku.as_deref();
+    let mut fields = panel_fields(profile_name, info.login.as_deref(), plan.or(access));
+    if let Some(access) = access.filter(|access| plan != Some(*access)) {
+        fields.push(row("Access", access));
+    }
+    fields.extend([
+        row("Status", format_copilot_quota_status(info)),
+        row("Main", format_copilot_main_quota(info)),
+    ]);
+    if let Some(reset) = format_copilot_reset_summary(info) {
+        fields.push(row("Reset", reset));
+    }
+    render_panel_with_width(&format!("Quota {profile_name}"), &fields, total_width)
 }
 
 pub fn render_profile_gemini_quota(profile_name: &str, info: &GeminiQuotaInfo) -> String {
@@ -156,31 +134,22 @@ pub fn render_profile_gemini_quota_with_width(
     info: &GeminiQuotaInfo,
     total_width: usize,
 ) -> String {
-    let reset = format_gemini_reset_summary(info);
-    let buckets = format_gemini_bucket_summaries(info);
-    let extras = buckets
-        .iter()
-        .map(|value| QuotaPanelExtra {
-            value,
-            ..Default::default()
-        })
-        .collect::<Vec<_>>();
-    render_compiled_profile_panel(
-        QuotaPanelKind::Gemini,
-        QuotaPanelInput {
-            profile: profile_name,
-            account: info.email.as_deref(),
-            plan: info.plan.as_deref(),
-            project: info.project_id.as_deref(),
-            status: &format_gemini_quota_status(info),
-            main: &format_gemini_main_quota(info),
-            reset: reset.as_deref(),
-            extras: &extras,
-            ..Default::default()
-        },
-        false,
-        total_width,
-    )
+    let mut fields = panel_fields(profile_name, info.email.as_deref(), info.plan.as_deref());
+    fields.extend([
+        row("Project", display_optional(info.project_id.as_deref())),
+        row("Status", format_gemini_quota_status(info)),
+        row("Main", format_gemini_main_quota(info)),
+    ]);
+    if let Some(reset) = format_gemini_reset_summary(info) {
+        fields.push(row("Reset", reset));
+    }
+    fields.extend(
+        format_gemini_bucket_summaries(info)
+            .into_iter()
+            .enumerate()
+            .map(|(index, value)| (format!("Bucket {}", index + 1), value)),
+    );
+    render_panel_with_width(&format!("Quota {profile_name}"), &fields, total_width)
 }
 
 pub fn render_profile_external_quota(profile_name: &str, info: &ExternalQuotaInfo) -> String {
@@ -192,44 +161,37 @@ pub fn render_profile_external_quota_with_width(
     info: &ExternalQuotaInfo,
     total_width: usize,
 ) -> String {
-    let extras = info
-        .details
-        .iter()
-        .map(|detail| QuotaPanelExtra {
-            names: [Some(detail.label.as_str()), None, None],
-            value: &detail.value,
-            ..Default::default()
-        })
-        .collect::<Vec<_>>();
-    render_compiled_profile_panel(
-        QuotaPanelKind::External,
-        QuotaPanelInput {
-            profile: profile_name,
-            provider: Some(&info.provider),
-            account: info.account.as_deref(),
-            plan: info.plan.as_deref(),
-            status: &info.status,
-            main: &info.main,
-            reset: info.reset.as_deref(),
-            extras: &extras,
-            ..Default::default()
-        },
-        false,
-        total_width,
-    )
+    let mut fields = panel_fields(profile_name, info.account.as_deref(), info.plan.as_deref());
+    fields.insert(1, row("Provider", info.provider.as_str()));
+    fields.extend([
+        row("Status", info.status.as_str()),
+        row("Main", info.main.as_str()),
+    ]);
+    if let Some(reset) = info.reset.as_deref() {
+        fields.push(row("Reset", reset));
+    }
+    fields.extend(
+        info.details
+            .iter()
+            .map(|detail| (detail.label.clone(), detail.value.clone())),
+    );
+    render_panel_with_width(&format!("Quota {profile_name}"), &fields, total_width)
 }
 
-fn render_compiled_profile_panel(
-    kind: QuotaPanelKind,
-    input: QuotaPanelInput<'_>,
-    detail: bool,
-    total_width: usize,
-) -> String {
-    let json =
-        quota_profile_panel_json(kind, input, detail).expect("Mojo quota panel schema failed");
-    let (title, fields): (String, Vec<(String, String)>) =
-        serde_json::from_str(&json).expect("Mojo quota panel schema returned invalid rows");
-    render_panel_with_width(&title, &fields, total_width)
+fn panel_fields(
+    profile_name: &str,
+    account: Option<&str>,
+    plan: Option<&str>,
+) -> Vec<(String, String)> {
+    vec![
+        row("Profile", profile_name),
+        row("Account", display_optional(account)),
+        row("Plan", display_optional(plan)),
+    ]
+}
+
+fn row(label: &str, value: impl Into<String>) -> (String, String) {
+    (label.to_owned(), value.into())
 }
 
 pub fn render_quota_error_panel_with_width(
@@ -239,7 +201,7 @@ pub fn render_quota_error_panel_with_width(
 ) -> String {
     render_panel_with_width(
         title,
-        &[("Error".to_string(), first_line_of_error(message))],
+        &[row("Error", first_line_of_error(message))],
         total_width,
     )
 }
