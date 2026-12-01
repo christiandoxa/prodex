@@ -416,16 +416,21 @@ fn bounded_output_reader(
             if read == 0 {
                 break;
             }
+            let chunk_start = bytes.len();
             bytes.extend_from_slice(&chunk[..read]);
-            let completed =
-                prodex_mojo_core::launch_config::launch_process_line_ends(&bytes, line_start)
-                    .expect("compiled Mojo child process output line scan returned invalid output");
-            for line_end in completed {
-                if line_match.is_some_and(|matches| matches(&bytes[line_start..line_end])) {
-                    first_match = Some(started.elapsed());
-                    line_match = None;
+            if let Some(matches) = line_match {
+                for (offset, &byte) in chunk[..read].iter().enumerate() {
+                    if byte != b'\n' {
+                        continue;
+                    }
+                    let line_end = chunk_start + offset;
+                    if matches(&bytes[line_start..line_end]) {
+                        first_match = Some(started.elapsed());
+                        line_match = None;
+                        break;
+                    }
+                    line_start = line_end + 1;
                 }
-                line_start = line_end + 1;
             }
         }
         if line_start < bytes.len()
@@ -511,7 +516,7 @@ pub(crate) fn terminate_child_gracefully(
 }
 
 #[cfg(test)]
-mod compiled_child_output_line_tests {
+mod child_output_line_tests {
     use super::*;
 
     struct FragmentedReader {
@@ -550,7 +555,7 @@ mod compiled_child_output_line_tests {
     }
 
     #[test]
-    fn compiled_child_output_lines_detect_first_match_across_fragmented_binary_reads() {
+    fn child_output_lines_detect_first_match_across_fragmented_binary_reads() {
         for step in [1, 2, 3, 8192] {
             let bytes = b"noise\n\xff\xfe\nSTATUS:ready\nSTATUS:ready\nend";
             let handle = bounded_output_reader(
@@ -582,7 +587,7 @@ mod compiled_child_output_line_tests {
     }
 
     #[test]
-    fn compiled_child_output_lines_preserve_bounded_reads_and_nonmatches() {
+    fn child_output_lines_preserve_bounded_reads_and_nonmatches() {
         let bytes = b"plain\ntext\nSTATUS:ready\n";
         let limited = bounded_output_reader(
             fragmented_reader(bytes, 1),
