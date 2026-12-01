@@ -1,6 +1,6 @@
 //! Process classification and runtime-log selection.
 
-use super::{Path, PathBuf, ProcessRow, ProdexProcessInfo, SystemTime};
+use super::{BTreeMap, Path, PathBuf, ProcessRow, ProdexProcessInfo, SystemTime};
 use prodex_cli::Commands;
 
 pub fn parse_ps_process_rows(text: &str) -> Vec<ProcessRow> {
@@ -80,8 +80,9 @@ pub fn process_basename(input: &str) -> &str {
 
 pub fn runtime_log_pid_from_path_with_prefix(path: &Path, prefix: &str) -> Option<u32> {
     let name = path.file_name()?.to_str()?;
-    prodex_mojo_core::log::runtime_log_pid(name, prefix)
-        .expect("compiled Mojo runtime log PID parser returned invalid output")
+    let rest = name.strip_prefix(prefix)?.strip_prefix('-')?;
+    let (pid, _) = rest.split_once('-')?;
+    pid.parse::<u32>().ok()
 }
 
 pub fn select_active_runtime_log_paths_with_prefix<I>(
@@ -92,35 +93,22 @@ pub fn select_active_runtime_log_paths_with_prefix<I>(
 where
     I: IntoIterator<Item = PathBuf>,
 {
-    use prodex_mojo_core::log::{ActiveRuntimeLogProcess, active_runtime_log_plan};
-    let facts = processes
+    let mut active_logs = processes
         .iter()
-        .map(|process| ActiveRuntimeLogProcess {
-            pid: process.pid,
-            runtime: process.runtime,
-        })
-        .collect::<Vec<_>>();
-    let initial = active_runtime_log_plan(&facts, &[])
-        .expect("compiled Mojo active runtime log query returned invalid output");
-    if !initial.runtime_processes_present {
+        .filter(|process| process.runtime)
+        .map(|process| (process.pid, None))
+        .collect::<BTreeMap<_, _>>();
+    if active_logs.is_empty() {
         return Vec::new();
     }
-    let paths = log_paths.into_iter().collect::<Vec<_>>();
-    let path_pids = paths
-        .iter()
-        .map(|path| runtime_log_pid_from_path_with_prefix(path, prefix))
-        .collect::<Vec<_>>();
-    let plan = active_runtime_log_plan(&facts, &path_pids)
-        .expect("compiled Mojo active runtime log selection returned invalid output");
-    let mut paths = paths.into_iter().map(Some).collect::<Vec<_>>();
-    plan.path_indices
-        .into_iter()
-        .map(|index| {
-            paths[index]
-                .take()
-                .expect("validated Mojo active log indices are unique")
-        })
-        .collect()
+    for path in log_paths {
+        if let Some(pid) = runtime_log_pid_from_path_with_prefix(&path, prefix)
+            && let Some(previous) = active_logs.get_mut(&pid)
+        {
+            *previous = Some(path);
+        }
+    }
+    active_logs.into_values().flatten().collect()
 }
 
 pub fn select_recent_runtime_log_paths<I>(log_paths: I, limit: usize) -> Vec<PathBuf>

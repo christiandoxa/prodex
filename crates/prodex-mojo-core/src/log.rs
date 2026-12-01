@@ -1,9 +1,5 @@
 use crate::{MojoError, abi_status as structured_log_status};
 
-mod active_paths;
-pub use active_paths::{
-    ActiveRuntimeLogPlan, ActiveRuntimeLogProcess, active_runtime_log_plan, runtime_log_pid,
-};
 mod follow_selection;
 pub use follow_selection::{
     LogFollowSelectionInput, LogFollowSelectionPlan, log_follow_selection_plan,
