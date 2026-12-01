@@ -13,12 +13,7 @@ where
     D: Deserializer<'de>,
 {
     match Option::<u64>::deserialize(deserializer)? {
-        Some(tokens)
-            if prodex_mojo_core::rich::catalog_context_window_is_positive(tokens)
-                .expect("Mojo catalog context-window validation failed") =>
-        {
-            Ok(Some(tokens))
-        }
+        Some(tokens) if tokens > 0 => Ok(Some(tokens)),
         Some(_) => Err(serde::de::Error::custom(
             "context_window_tokens must be positive",
         )),

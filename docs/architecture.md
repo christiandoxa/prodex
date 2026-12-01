@@ -223,8 +223,8 @@ are not unioned back into it, and a remembered bundled model absent from it is
 not reinserted. Missing/malformed catalogs retain a bounded offline fallback;
 explicit unknown custom IDs remain available. Lifecycle facts are separately
 reviewed per provider and authentication surface in
-`crates/prodex-provider-core/catalog/retired-models.json`, with exact identity
-matching delegated to the compiled Mojo catalog owner. They also filter imported
+`crates/prodex-provider-core/catalog/retired-models.json`. Rust matches the
+exact model identity after resolving aliases. These facts also filter imported
 snapshots and generated provider runtime catalogs, so stale files cannot revive
 published retirements. Deprecation alone, future retirement dates and another
 provider's retirement are not removal evidence.

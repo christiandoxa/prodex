@@ -20,6 +20,18 @@
     },
     {
       "provider": "openai",
+      "scope": "provider",
+      "sources": [
+        "https://learn.chatgpt.com/docs/models"
+      ],
+      "models": [
+        "spark",
+        "gpt-5.3-codex-spark",
+        "gpt-5.3-spark"
+      ]
+    },
+    {
+      "provider": "openai",
       "scope": "chatgpt",
       "sources": [
         "https://learn.chatgpt.com/docs/models"
@@ -143,14 +155,5 @@
         "claude-sonnet-4.0"
       ]
     }
-  ],
-  "legacy_openai_operation": {
-    "owner": "prodex_mojo_rich_catalog_openai_retired_v1",
-    "models": [
-      "spark",
-      "gpt-5.3-codex-spark",
-      "gpt-5.3-spark"
-    ],
-    "source": "https://learn.chatgpt.com/docs/models"
-  }
+  ]
 }

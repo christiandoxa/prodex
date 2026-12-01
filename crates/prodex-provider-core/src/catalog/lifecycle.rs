@@ -1,6 +1,5 @@
-//! Provider-scoped published lifecycle facts, matched by the compiled identity owner.
+//! Provider-scoped published lifecycle facts.
 use super::{ProviderId, provider_catalog_entry};
-use prodex_mojo_core::rich::{CatalogModel, resolve_catalog_model};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -43,36 +42,24 @@ pub fn provider_model_is_retired(provider: ProviderId, model: &str) -> bool {
     provider_model_is_retired_in_scope(provider, model, ModelCatalogScope::Provider)
 }
 
-/// Match retirement facts with the existing Mojo Unicode-trim/casefold identity
-/// contract. ChatGPT-only retirements do not apply to API-key/unknown auth.
+/// Resolve model aliases and match provider and authentication scope.
 pub fn provider_model_is_retired_in_scope(
     provider: ProviderId,
     model: &str,
     scope: ModelCatalogScope,
 ) -> bool {
-    // Preserve the existing authoritative Spark-retirement ABI. Additional
-    // reviewed provider facts use the shared compiled exact-identity planner.
-    if provider == ProviderId::OpenAi
-        && prodex_mojo_core::rich::openai_model_is_retired(model)
-            .expect("compiled OpenAI retirement classification failed")
-    {
-        return true;
-    }
     let canonical = provider_catalog_entry(provider, model)
         .map(|entry| entry.id.as_str())
-        .unwrap_or(model);
-    let entries = retirements()
+        .unwrap_or(model)
+        .trim();
+    retirements()
         .iter()
         .filter(|entry| {
             entry.provider == provider
                 && (entry.scope == ModelCatalogScope::Provider || entry.scope == scope)
         })
-        .flat_map(|entry| entry.models.iter())
-        .map(|id| CatalogModel { id, aliases: &[] })
-        .collect::<Vec<_>>();
-    resolve_catalog_model(&entries, canonical)
-        .expect("compiled provider lifecycle identity matching failed")
-        .is_some()
+        .flat_map(|entry| &entry.models)
+        .any(|id| id.eq_ignore_ascii_case(canonical))
 }
 
 /// Treat a successfully discovered account catalog as the source of selectable
@@ -84,7 +71,9 @@ pub fn resolve_provider_snapshot_model_choices(
     current_model: Option<&str>,
 ) -> Vec<super::ProviderModelChoice> {
     use super::ProviderModelChoice;
-    use prodex_mojo_core::rich::{CatalogChoice, plan_catalog_choices};
+    use prodex_mojo_core::rich::{
+        CatalogChoice, CatalogModel, plan_catalog_choices, resolve_catalog_model,
+    };
     let entries = models
         .iter()
         .filter(|model| !provider_model_is_retired(provider, model))

@@ -166,37 +166,6 @@ unsafe extern "C" {
         count: i64,
         result_address: u64,
     ) -> i64;
-    fn prodex_mojo_rich_ascii_casefold_equal_v1(
-        abi_version: i64,
-        left_address: u64,
-        left_length: i64,
-        right_address: u64,
-        right_length: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_ascii_casefold_relation_v1(
-        abi_version: i64,
-        operation: i64,
-        value_address: u64,
-        value_length: i64,
-        needle_address: u64,
-        needle_length: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_ascii_casefold_find_v1(
-        abi_version: i64,
-        value_address: u64,
-        value_length: i64,
-        needle_address: u64,
-        needle_length: i64,
-        output_offset_address: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_catalog_openai_retired_v1(
-        abi_version: i64,
-        model_address: u64,
-        model_length: i64,
-        output_address: u64,
-    ) -> i64;
     fn prodex_mojo_rich_catalog_resolve_v1(
         abi_version: i64,
         model_ids: u64,
@@ -278,11 +247,6 @@ unsafe extern "C" {
         output: u64,
         output_capacity: i64,
         result: u64,
-    ) -> i64;
-    fn prodex_mojo_rich_catalog_context_window_v1(
-        abi_version: i64,
-        tokens: u64,
-        output: u64,
     ) -> i64;
 }
 
@@ -395,42 +359,6 @@ fn reasoning_views(models: &[CatalogReasoningModel<'_>]) -> Result<ReasoningView
         }
     }
     Ok((catalog, efforts, effort_models, effort_presence, defaults))
-}
-
-pub fn openai_model_is_retired(model: &str) -> Result<bool, MojoError> {
-    ensure_rich_abi()?;
-    let mut output = -1_i64;
-    status(unsafe {
-        prodex_mojo_rich_catalog_openai_retired_v1(
-            RICH_ABI_VERSION,
-            model.as_ptr() as usize as u64,
-            i64::try_from(model.len()).map_err(|_| MojoError::InvalidInput)?,
-            count_address(&mut output),
-        )
-    })?;
-    match output {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Validates the catalog's positive optional context-window rule in Mojo.
-pub fn catalog_context_window_is_positive(tokens: u64) -> Result<bool, MojoError> {
-    ensure_rich_abi()?;
-    let mut output = -1_i64;
-    status(unsafe {
-        prodex_mojo_rich_catalog_context_window_v1(
-            RICH_ABI_VERSION,
-            tokens,
-            count_address(&mut output),
-        )
-    })?;
-    match output {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 pub fn resolve_catalog_model(

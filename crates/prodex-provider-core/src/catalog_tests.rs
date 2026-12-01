@@ -163,6 +163,34 @@ fn omitted_reasoning_metadata_uses_mojo_default_effort_policy() {
 }
 
 #[test]
+fn openai_retirements_preserve_exact_trimmed_ids() {
+    for model in [
+        "spark",
+        "\u{3000}SpArK\n",
+        "gpt-5.3-codex-spark",
+        " GPT-5.3-CODEX-SPARK\t",
+        "gpt-5.3-spark",
+    ] {
+        assert!(
+            provider_model_is_retired(ProviderId::OpenAi, model),
+            "{model:?}"
+        );
+    }
+    for model in [
+        "gpt-5.3-codex",
+        "gpt-5_3-codex-spark",
+        "gpt-5.3 codex-spark",
+        "gpt-5.3-codex-spark-preview",
+        "gpt-5.3-codex-sparκ",
+    ] {
+        assert!(
+            !provider_model_is_retired(ProviderId::OpenAi, model),
+            "{model:?}"
+        );
+    }
+}
+
+#[test]
 fn retired_provider_models_cannot_return_through_configured_or_current_choices_04393() {
     for (provider, retired) in [
         (ProviderId::OpenAi, "gpt-5.3-codex-spark"),
