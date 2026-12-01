@@ -1,3 +1,5 @@
+#[path = "deepseek/events.rs"]
+mod events;
 #[path = "deepseek/input_item_issue.rs"]
 mod input_item_issue;
 pub use input_item_issue::deepseek_input_item_issue_message;
@@ -47,8 +49,6 @@ pub enum DeepSeekKernelOperation {
     CustomToolCallItem = 21,
     FunctionCallArgumentsDeltaSource = 22,
     TextDeltaSource = 23,
-    SseFunctionCallDelta = 24,
-    SseTextDelta = 25,
     ResponseMetadata = 26,
     StrictFunctionSchema = 27,
     PrimitiveRequestFields = 28,
@@ -483,19 +483,25 @@ pub fn deepseek_request_issue_message(issue: i64, detail: &str) -> Result<String
     String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
 }
 
-type StreamProjectionWriter = fn(&mut JsonOutput, DeepSeekKernelInput<'_>) -> Result<(), MojoError>;
+type KernelWriter = fn(&mut JsonOutput, DeepSeekKernelInput<'_>) -> Result<(), MojoError>;
 
 /// Runs one bounded DeepSeek request, response, or stream JSON builder.
 pub fn deepseek_kernel(input: DeepSeekKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
     use DeepSeekKernelOperation::*;
 
-    let project: Option<StreamProjectionWriter> = match input.operation {
+    let project: Option<KernelWriter> = match input.operation {
         StreamToolCallDelta => Some(stream_projection::write_tool_call_delta),
         StreamChunkMetadata => Some(stream_projection::write_chunk_metadata),
         StreamChoiceMetadata => Some(stream_projection::write_choice_metadata),
         StreamChoiceDelta => Some(stream_projection::write_choice_delta),
         StreamResponseMetadata => Some(stream_projection::write_response_metadata),
         StreamErrorClassification => Some(stream_projection::write_error),
+        ResponseCreatedEvent => Some(events::write_created),
+        ResponseCompletedEvent => Some(events::write_completed),
+        OutputItemAddedEvent | OutputItemDoneEvent => Some(events::write_output_item),
+        FunctionCallArgumentsDeltaEvent => Some(events::write_call_delta),
+        OutputTextDeltaEvent => Some(events::write_text_delta),
+        FunctionCallArgumentsDeltaSource | TextDeltaSource => Some(events::write_delta_source),
         _ => None,
     };
     let strict_schema = input.operation == StrictFunctionSchema;

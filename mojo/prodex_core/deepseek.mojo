@@ -69,12 +69,6 @@ comptime DEEPSEEK_TOOL_CALL_MESSAGE: Int64 = 5
 comptime DEEPSEEK_TOOL_MESSAGE: Int64 = 6
 comptime DEEPSEEK_RESPONSE_VALUE: Int64 = 7
 comptime DEEPSEEK_BUFFERED_RESPONSE: Int64 = 8
-comptime DEEPSEEK_RESPONSE_CREATED_EVENT: Int64 = 9
-comptime DEEPSEEK_RESPONSE_COMPLETED_EVENT: Int64 = 10
-comptime DEEPSEEK_OUTPUT_ITEM_ADDED_EVENT: Int64 = 11
-comptime DEEPSEEK_OUTPUT_ITEM_DONE_EVENT: Int64 = 12
-comptime DEEPSEEK_FUNCTION_CALL_ARGUMENTS_DELTA_EVENT: Int64 = 13
-comptime DEEPSEEK_OUTPUT_TEXT_DELTA_EVENT: Int64 = 14
 comptime DEEPSEEK_OUTPUT_TEXT_ITEM: Int64 = 15
 comptime DEEPSEEK_STREAM_RESPONSE_VALUE: Int64 = 16
 comptime DEEPSEEK_STREAM_ASSISTANT_MESSAGE: Int64 = 17
@@ -82,10 +76,6 @@ comptime DEEPSEEK_FUNCTION_CALL_ITEM: Int64 = 18
 comptime DEEPSEEK_ADDED_FUNCTION_CALL_ITEM: Int64 = 19
 comptime DEEPSEEK_TOOL_SEARCH_ITEM: Int64 = 20
 comptime DEEPSEEK_CUSTOM_TOOL_CALL_ITEM: Int64 = 21
-comptime DEEPSEEK_FUNCTION_CALL_ARGUMENTS_DELTA_SOURCE: Int64 = 22
-comptime DEEPSEEK_TEXT_DELTA_SOURCE: Int64 = 23
-comptime DEEPSEEK_SSE_FUNCTION_CALL_DELTA: Int64 = 24
-comptime DEEPSEEK_SSE_TEXT_DELTA: Int64 = 25
 comptime DEEPSEEK_RESPONSE_METADATA: Int64 = 26
 comptime DEEPSEEK_PRIMITIVE_REQUEST_FIELDS: Int64 = 28
 comptime DEEPSEEK_REASONING_PARAMETERS: Int64 = 29
@@ -733,26 +723,6 @@ def deepseek_put_response_tool_call_item(
         ) or not deepseek_put_json_string(writer, input.signature):
             return False
     return deepseek_put_byte(writer, 125)
-
-
-def deepseek_put_event_prefix(
-    writer: Pointer[mut=True, DeepSeekResponseWriter, _],
-    event_type: StringSlice,
-    sequence_number: UInt64,
-    created_at: UInt64,
-    include_created_at: Bool,
-) -> Bool:
-    if not deepseek_put_literal(writer, StringSlice('{"type":"')):
-        return False
-    if not deepseek_put_literal(writer, event_type):
-        return False
-    if not deepseek_put_literal(writer, StringSlice('","sequence_number":')) or not deepseek_put_u64(writer, sequence_number):
-        return False
-    if include_created_at:
-        if not deepseek_put_literal(writer, StringSlice(',"created_at":')) or not deepseek_put_u64(writer, created_at):
-            return False
-    return True
-
 
 
 # Request-policy operation ids are intentionally separate from JSON-shaping ids.
@@ -2898,48 +2868,6 @@ def deepseek_write_operation(
         if not deepseek_put_optional_view(writer, StringSlice(',"metadata":'), input.metadata_present, input.metadata):
             return False
         return deepseek_put_byte(writer, 125)
-    if operation == DEEPSEEK_RESPONSE_CREATED_EVENT:
-        return (
-            deepseek_put_event_prefix(writer, StringSlice("response.created"), input.sequence_number, input.created_at, True)
-            and deepseek_put_literal(writer, StringSlice(',"response":{"id":'))
-            and deepseek_put_json_string(writer, input.response_id)
-            and deepseek_put_literal(writer, StringSlice("}}"))
-        )
-    if operation == DEEPSEEK_RESPONSE_COMPLETED_EVENT:
-        return (
-            deepseek_put_event_prefix(writer, StringSlice("response.completed"), input.sequence_number, input.created_at, True)
-            and deepseek_put_literal(writer, StringSlice(',"response":'))
-            and deepseek_put_view(writer, input.response)
-            and deepseek_put_byte(writer, 125)
-        )
-    if operation == DEEPSEEK_OUTPUT_ITEM_ADDED_EVENT or operation == DEEPSEEK_OUTPUT_ITEM_DONE_EVENT:
-        var event_type = StringSlice("response.output_item.added")
-        if operation == DEEPSEEK_OUTPUT_ITEM_DONE_EVENT:
-            event_type = StringSlice("response.output_item.done")
-        return (
-            deepseek_put_event_prefix(writer, event_type, input.sequence_number, input.created_at, False)
-            and deepseek_put_literal(writer, StringSlice(',"item":'))
-            and deepseek_put_view(writer, input.item)
-            and deepseek_put_byte(writer, 125)
-        )
-    if operation == DEEPSEEK_FUNCTION_CALL_ARGUMENTS_DELTA_EVENT:
-        return (
-            deepseek_put_event_prefix(writer, StringSlice("response.function_call_arguments.delta"), input.sequence_number, input.created_at, False)
-            and deepseek_put_literal(writer, StringSlice(',"call_id":'))
-            and deepseek_put_json_string(writer, input.call_id)
-            and deepseek_put_literal(writer, StringSlice(',"delta":'))
-            and deepseek_put_json_string(writer, input.delta)
-            and deepseek_put_byte(writer, 125)
-        )
-    if operation == DEEPSEEK_OUTPUT_TEXT_DELTA_EVENT:
-        return (
-            deepseek_put_event_prefix(writer, StringSlice("response.output_text.delta"), input.sequence_number, input.created_at, True)
-            and deepseek_put_literal(writer, StringSlice(',"response_id":'))
-            and deepseek_put_json_string(writer, input.response_id)
-            and deepseek_put_literal(writer, StringSlice(',"delta":'))
-            and deepseek_put_json_string(writer, input.delta)
-            and deepseek_put_byte(writer, 125)
-        )
     if operation == DEEPSEEK_OUTPUT_TEXT_ITEM or operation == DEEPSEEK_BUFFERED_OUTPUT_TEXT_ITEM:
         return deepseek_write_output_text_item(writer, input.delta)
     if operation == DEEPSEEK_STREAM_ASSISTANT_MESSAGE:
@@ -2984,35 +2912,6 @@ def deepseek_write_operation(
             and deepseek_put_json_string(writer, input.input)
             and deepseek_put_byte(writer, 125)
         )
-    if operation == DEEPSEEK_FUNCTION_CALL_ARGUMENTS_DELTA_SOURCE:
-        return (
-            deepseek_put_literal(writer, StringSlice('{"choices":[{"delta":{"tool_calls":[{"id":'))
-            and deepseek_put_json_string(writer, input.call_id)
-            and deepseek_put_literal(writer, StringSlice(',"function":{"arguments":'))
-            and deepseek_put_json_string(writer, input.arguments)
-            and deepseek_put_literal(writer, StringSlice("}}]}}]}"))
-        )
-    if operation == DEEPSEEK_TEXT_DELTA_SOURCE or operation == DEEPSEEK_SSE_TEXT_DELTA:
-        if operation == DEEPSEEK_TEXT_DELTA_SOURCE:
-            return (
-                deepseek_put_literal(writer, StringSlice('{"choices":[{"delta":{"content":'))
-                and deepseek_put_json_string(writer, input.delta)
-                and deepseek_put_literal(writer, StringSlice("}}]}"))
-            )
-        return (
-            deepseek_put_literal(writer, StringSlice('{"type":"response.output_text.delta","delta":'))
-            and deepseek_put_json_string(writer, input.delta)
-            and deepseek_put_byte(writer, 125)
-        )
-    if operation == DEEPSEEK_SSE_FUNCTION_CALL_DELTA:
-        if not deepseek_put_literal(writer, StringSlice('{"type":"response.function_call_arguments.delta","delta":')):
-            return False
-        if not deepseek_put_json_string(writer, input.delta):
-            return False
-        if input.call_id_present == 1:
-            if not deepseek_put_literal(writer, StringSlice(',"call_id":')) or not deepseek_put_json_string(writer, input.call_id):
-                return False
-        return deepseek_put_byte(writer, 125)
     if operation == DEEPSEEK_RESPONSE_METADATA:
         return deepseek_put_response_metadata(writer, input)
     if operation == DEEPSEEK_RESPONSE_USAGE:
