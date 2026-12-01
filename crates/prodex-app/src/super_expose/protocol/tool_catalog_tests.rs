@@ -1,43 +1,60 @@
 use super::*;
 
-fn preserved_catalog() -> Vec<Value> {
-    serde_json::from_str(include_str!("tool_catalog_baseline.json")).unwrap()
-}
-
 #[test]
-fn compiled_mcp_catalog_preserves_complete_schemas_order_descriptions_and_annotations() {
+fn tool_catalog_reports_order_event_limit_and_exec_annotations() {
     let optional_tools = ExposeOptionalTools::empty_for_tests();
-    let mut actual = tools(SuperExposeMode::Full, &optional_tools);
-    let metadata = actual[6].as_object_mut().unwrap().remove("_meta");
+    let catalog = tools(SuperExposeMode::Full, &optional_tools);
     assert_eq!(
-        metadata,
-        Some(json!({"prodex/optionalTools":optional_tools.public_manifest()}))
+        catalog
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "prodex_super_start",
+            "prodex_super_status",
+            "prodex_super_events",
+            "prodex_super_result",
+            "prodex_super_cancel",
+            "prodex_super_list",
+            "prodex_super_exec",
+            "prodex_session_prompt_write",
+            "prodex_session_preempt",
+            "prodex_session_output_read",
+        ]
     );
-    assert_eq!(actual, preserved_catalog());
+    assert_eq!(
+        catalog[2]["inputSchema"]["properties"]["limit"]["maximum"],
+        json!(MCP_MAX_EVENT_PAGE)
+    );
+    assert_eq!(
+        catalog[6]["annotations"],
+        json!({"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true})
+    );
+    assert_eq!(
+        catalog[6]["_meta"],
+        json!({"prodex/optionalTools": optional_tools.public_manifest()})
+    );
+    assert!(
+        catalog[6]["description"]
+            .as_str()
+            .unwrap()
+            .ends_with(" No validated Prodex optional-tool aliases are active for this endpoint.")
+    );
 }
 
 #[test]
-fn compiled_mcp_exec_catalog_uses_playwright_aliases_and_keeps_endpoint_metadata_in_rust() {
+fn tool_catalog_exec_mode_reports_available_playwright_aliases() {
     let optional_tools = ExposeOptionalTools::with_tool_for_tests(
         prodex_optional_tools::OptionalToolId::PlaywrightMcp,
         Some(std::path::PathBuf::from("/synthetic/playwright")),
         std::path::PathBuf::from("/synthetic/prodex"),
     );
-    let mut actual = tools(SuperExposeMode::Exec, &optional_tools);
-    assert_eq!(actual.len(), 1);
-    let metadata = actual[0].as_object_mut().unwrap().remove("_meta");
+    let catalog = tools(SuperExposeMode::Exec, &optional_tools);
     assert_eq!(
-        metadata,
-        Some(json!({"prodex/optionalTools":optional_tools.public_manifest()}))
+        catalog,
+        vec![tools(SuperExposeMode::Full, &optional_tools).remove(6)]
     );
-    let mut expected = preserved_catalog().remove(6);
-    let base = expected["description"]
-        .as_str()
-        .unwrap()
-        .strip_suffix(" No validated Prodex optional-tool aliases are active for this endpoint.")
-        .unwrap();
-    expected["description"] = json!(format!(
-        "{base} Validated optional-tool aliases available at endpoint start: optional:playwright-mcp, optional:playwright. Prefer these aliases over guessing PATH locations."
+    assert!(catalog[0]["description"].as_str().unwrap().ends_with(
+        " Validated optional-tool aliases available at endpoint start: optional:playwright-mcp, optional:playwright. Prefer these aliases over guessing PATH locations."
     ));
-    assert_eq!(actual, vec![expected]);
 }

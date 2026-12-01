@@ -73,13 +73,6 @@ pub use gemini_tool_descriptions::{
     GeminiToolDescriptionOperation, gemini_tool_description_policy,
 };
 #[cfg(feature = "mojo-rich")]
-mod super_expose_tools;
-#[cfg(feature = "mojo-rich")]
-pub use super_expose_tools::{
-    SuperExposeOptionalToolOperation, super_expose_optional_tool_presentation,
-    super_expose_tool_catalog,
-};
-#[cfg(feature = "mojo-rich")]
 mod gemini_value_policy;
 #[cfg(feature = "mojo-rich")]
 pub use gemini_value_policy::{
@@ -322,20 +315,9 @@ pub struct SessionReportMetadataPlan {
 pub(crate) type JsonKernel =
     unsafe extern "C" fn(i64, i64, i64, u64, i64, u64, i64, u64, i64, i64, u64, i64, u64) -> i64;
 
-pub(crate) fn transform_json(
-    nodes: &[JsonNode<'_>],
-    raw: &str,
-    operation: i64,
-    flag: bool,
-    kernel: JsonKernel,
-) -> Result<Option<Vec<u8>>, MojoError> {
-    transform_json_with_scratch(nodes, raw, operation, flag, kernel, 1)
-}
-
 // Scratch units are 16-byte, eight-byte-aligned storage owned by the host.
 // Most kernels need one per JSON node; Gemini ordering uses four to host the
 // existing order kernel's typed views, records, ranks and permutations.
-// Static-prompt acquisition uses seven for text spans, IDs and ordering scratch.
 pub(crate) fn transform_json_with_scratch(
     nodes: &[JsonNode<'_>],
     raw: &str,

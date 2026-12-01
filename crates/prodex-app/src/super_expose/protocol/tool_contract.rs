@@ -16,33 +16,52 @@ pub(super) fn validate_tool_arguments(
     Ok(())
 }
 
-#[derive(serde::Deserialize)]
-struct CompiledToolCatalog {
-    tools: Vec<Value>,
-    exec_index: usize,
-}
+static TOOL_CATALOG: std::sync::LazyLock<Vec<Value>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("tool_catalog.json"))
+        .expect("valid built-in MCP tool catalog")
+});
 
 pub(super) fn tools(mode: SuperExposeMode, optional_tools: &ExposeOptionalTools) -> Vec<Value> {
-    let available_ids = json!(optional_tools.available_ids());
-    let source = crate::json_boundary::app_json_tree(&available_ids)
-        .expect("fixed optional-tool identifiers fit the JSON ABI");
-    let body = prodex_mojo_core::json::super_expose_tool_catalog(
-        &source.nodes,
-        std::str::from_utf8(&source.raw).expect("Serde emits UTF-8 JSON"),
-        mode.exec_only(),
-        MCP_MAX_EVENT_PAGE,
-    )
-    .expect("compiled Mojo MCP tool catalog failed");
-    let mut catalog: CompiledToolCatalog = serde_json::from_slice(&body)
-        .expect("compiled Mojo MCP tool catalog returned invalid JSON");
-    let exec = catalog
-        .tools
-        .get_mut(catalog.exec_index)
-        .filter(|tool| tool["name"] == "prodex_super_exec")
-        .expect("compiled Mojo MCP tool catalog returned an invalid exec index");
-    // Operational paths and status details remain in Rust's endpoint boundary.
-    exec["_meta"] = json!({"prodex/optionalTools": optional_tools.public_manifest()});
-    catalog.tools
+    let mut tools: Vec<_> = TOOL_CATALOG
+        .iter()
+        .filter(|tool| !mode.exec_only() || tool["name"] == "prodex_super_exec")
+        .cloned()
+        .collect();
+    for tool in &mut tools {
+        match tool["name"].as_str() {
+            Some("prodex_super_events") => {
+                tool["inputSchema"]["properties"]["limit"]["maximum"] = json!(MCP_MAX_EVENT_PAGE);
+            }
+            Some("prodex_super_exec") => {
+                let ids = optional_tools.available_ids();
+                let mut description = tool["description"]
+                    .as_str()
+                    .expect("the built-in exec tool has a description")
+                    .to_owned();
+                if ids.is_empty() {
+                    description.push_str(
+                        " No validated Prodex optional-tool aliases are active for this endpoint.",
+                    );
+                } else {
+                    let mut aliases = Vec::new();
+                    for id in ids {
+                        aliases.push(format!("optional:{id}"));
+                        if id == "playwright-mcp" {
+                            aliases.push("optional:playwright".to_owned());
+                        }
+                    }
+                    description
+                        .push_str(" Validated optional-tool aliases available at endpoint start: ");
+                    description.push_str(&aliases.join(", "));
+                    description.push_str(". Prefer these aliases over guessing PATH locations.");
+                }
+                tool["description"] = json!(description);
+                tool["_meta"] = json!({"prodex/optionalTools": optional_tools.public_manifest()});
+            }
+            _ => {}
+        }
+    }
+    tools
 }
 
 pub(super) fn required_run_id(arguments: &Value) -> std::result::Result<String, String> {

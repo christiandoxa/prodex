@@ -15,7 +15,7 @@ use super::{
     MojoError, MojoIssue, RICH_ABI_VERSION, RichStringView, ensure_rich_abi,
     mojo_mut_pointer_address, mojo_pointer_address, view,
 };
-use crate::json::{JsonKernel, JsonNode, transform_json};
+use crate::json::{JsonKernel, JsonNode, transform_json_with_scratch};
 
 /// Deterministic DeepSeek request, response, and stream JSON shapes.
 #[repr(i64)]
@@ -494,12 +494,13 @@ pub fn deepseek_responses_request_transform(
     if raw.len() > DEEPSEEK_KERNEL_MAX_BYTES * 2 + 1024 {
         return Err(MojoError::InvalidInput);
     }
-    transform_json(
+    transform_json_with_scratch(
         nodes,
         raw,
         0,
         false,
         prodex_mojo_deepseek_responses_request_v1 as JsonKernel,
+        1,
     )?
     .ok_or(MojoError::InvalidOutput)
 }
