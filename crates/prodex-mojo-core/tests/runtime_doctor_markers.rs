@@ -1,17 +1,6 @@
 #![cfg(feature = "mojo-rich")]
 #![allow(unsafe_code)]
-use prodex_mojo_core::rich::{
-    runtime_doctor_log_value_is_ignored, runtime_doctor_marker_known,
-    runtime_doctor_marker_semantics,
-};
-
-#[test]
-fn log_value_absence_policy_uses_mojo_authority() {
-    assert!(runtime_doctor_log_value_is_ignored("").unwrap());
-    assert!(runtime_doctor_log_value_is_ignored("-").unwrap());
-    assert!(!runtime_doctor_log_value_is_ignored(" - ").unwrap());
-    assert!(!runtime_doctor_log_value_is_ignored("value").unwrap());
-}
+use prodex_mojo_core::rich::{runtime_doctor_marker_known, runtime_doctor_marker_semantics};
 
 #[test]
 fn long_unknown_marker_is_not_an_invalid_event() {

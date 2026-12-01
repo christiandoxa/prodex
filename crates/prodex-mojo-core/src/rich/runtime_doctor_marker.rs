@@ -2,33 +2,11 @@ use super::{ensure_rich_abi, mojo_mut_pointer_address, mojo_pointer_address, vie
 use crate::MojoError;
 
 const RUNTIME_DOCTOR_MARKER_ABI_VERSION: i64 = 1;
-const RUNTIME_DOCTOR_LOG_VALUE_ABI_VERSION: i64 = 1;
-const RUNTIME_DOCTOR_MESSAGE_MARKER_ABI_VERSION: i64 = 1;
-const RUNTIME_DOCTOR_REASON_SPLIT_ABI_VERSION: i64 = 1;
-const RUNTIME_DOCTOR_REASON_SPLIT_MAX_ROWS: usize = 65_536;
 const RUNTIME_DOCTOR_MARKER_SEMANTICS_ABI_VERSION: i64 = 2;
 const RUNTIME_DOCTOR_MESSAGE_PARSE_ABI_VERSION: i64 = 2;
 unsafe extern "C" {
     fn prodex_mojo_runtime_doctor_marker_known_v1(abi_version: i64, marker: u64, known: u64)
     -> i64;
-    fn prodex_mojo_runtime_doctor_reason_spans_v1(
-        abi_version: i64,
-        input: u64,
-        output: u64,
-        capacity: i64,
-        count: u64,
-    ) -> i64;
-    fn prodex_mojo_runtime_doctor_log_message_has_marker_v1(
-        abi_version: i64,
-        message: u64,
-        marker: u64,
-        result: u64,
-    ) -> i64;
-    fn prodex_mojo_runtime_doctor_log_value_is_ignored_v1(
-        abi_version: i64,
-        value: u64,
-        is_ignored: u64,
-    ) -> i64;
     fn prodex_mojo_runtime_doctor_marker_semantics_v2(
         abi_version: i64,
         marker: u64,
@@ -234,115 +212,6 @@ pub fn runtime_doctor_parse_message_offsets(
         marker,
         fields,
     })
-}
-
-/// Return trimmed, non-placeholder diagnostic reason fields using Mojo UTF-8
-/// spans. Rust only copies validated borrowed slices into owned report strings.
-pub fn runtime_doctor_split_reason_field(value: &str) -> Result<Vec<String>, MojoError> {
-    ensure_rich_abi()?;
-    let source = view(value);
-    let mut count = -1_i64;
-    let status = unsafe {
-        prodex_mojo_runtime_doctor_reason_spans_v1(
-            RUNTIME_DOCTOR_REASON_SPLIT_ABI_VERSION,
-            mojo_pointer_address(&source),
-            0,
-            0,
-            mojo_mut_pointer_address(&mut count),
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            3 => MojoError::Capacity,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    let count = usize::try_from(count).map_err(|_| MojoError::InvalidOutput)?;
-    if count > RUNTIME_DOCTOR_REASON_SPLIT_MAX_ROWS {
-        return Err(MojoError::InvalidOutput);
-    }
-    if count == 0 {
-        return Ok(Vec::new());
-    }
-    let mut spans = vec![0_u64; count * 2];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_mojo_runtime_doctor_reason_spans_v1(
-            RUNTIME_DOCTOR_REASON_SPLIT_ABI_VERSION,
-            mojo_pointer_address(&source),
-            mojo_mut_pointer_address(spans.as_mut_ptr()),
-            count as i64,
-            mojo_mut_pointer_address(&mut written),
-        )
-    };
-    if status != 0 || written != count as i64 {
-        return Err(if status == 3 {
-            MojoError::Capacity
-        } else {
-            MojoError::InvalidOutput
-        });
-    }
-    let mut reasons = Vec::with_capacity(count);
-    let mut previous_end = 0;
-    for span in spans.as_chunks::<2>().0 {
-        let start = usize::try_from(span[0]).map_err(|_| MojoError::InvalidOutput)?;
-        let end = usize::try_from(span[1]).map_err(|_| MojoError::InvalidOutput)?;
-        if start < previous_end || end <= start {
-            return Err(MojoError::InvalidOutput);
-        }
-        let slice = value.get(start..end).ok_or(MojoError::InvalidOutput)?;
-        reasons.push(slice.to_string());
-        previous_end = end;
-    }
-    Ok(reasons)
-}
-
-/// Match a complete, punctuation-trimmed whitespace-delimited log marker in Mojo.
-pub fn runtime_doctor_log_message_has_marker(
-    message: &str,
-    marker: &str,
-) -> Result<bool, MojoError> {
-    ensure_rich_abi()?;
-    let message = view(message);
-    let marker = view(marker);
-    let mut result = -1_i64;
-    let status = unsafe {
-        prodex_mojo_runtime_doctor_log_message_has_marker_v1(
-            RUNTIME_DOCTOR_MESSAGE_MARKER_ABI_VERSION,
-            mojo_pointer_address(&message),
-            mojo_pointer_address(&marker),
-            mojo_mut_pointer_address(&mut result),
-        )
-    };
-    match (status, result) {
-        (0, 0) => Ok(false),
-        (0, 1) => Ok(true),
-        (1, _) => Err(MojoError::InvalidInput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Decide whether a parsed runtime-doctor log value is semantically absent.
-pub fn runtime_doctor_log_value_is_ignored(value: &str) -> Result<bool, MojoError> {
-    ensure_rich_abi()?;
-    let value = view(value);
-    let mut is_ignored = 0_i64;
-    let status = unsafe {
-        prodex_mojo_runtime_doctor_log_value_is_ignored_v1(
-            RUNTIME_DOCTOR_LOG_VALUE_ABI_VERSION,
-            mojo_pointer_address(&value),
-            mojo_mut_pointer_address(&mut is_ignored),
-        )
-    };
-    match (status, is_ignored) {
-        (0, 0) => Ok(false),
-        (0, 1) => Ok(true),
-        (1, _) => Err(MojoError::InvalidInput),
-        (2, _) => Err(MojoError::InvalidOutput),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 pub fn runtime_doctor_marker_known(marker: &str) -> Result<bool, MojoError> {

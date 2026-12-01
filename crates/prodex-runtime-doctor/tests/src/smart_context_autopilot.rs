@@ -256,10 +256,26 @@ fn runtime_doctor_smart_context_totals_saturate_at_the_platform_limit() {
 }
 
 #[test]
-fn runtime_doctor_smart_context_reason_lists_trim_unicode_through_mojo() {
+fn runtime_doctor_smart_context_reason_lists_trim_unicode() {
     let event = runtime_doctor_parse_smart_context_autopilot_line(
         r#"{"message":"smart_context_autopilot decision=require_exact","fields":{"reasons":"one,　two, -,東京","policy_reasons":"first,　second,,-"}}"#,
     ).expect("valid unicode reason list");
     assert_eq!(event.reasons, ["one", "two", "東京"]);
     assert_eq!(event.policy_reasons, ["first", "second"]);
+}
+
+#[test]
+fn runtime_doctor_reason_lists_preserve_the_bounded_prefix() {
+    let reasons = format!(" , -, first, {}last, dropped", "m,".repeat(65_534));
+    let line = serde_json::json!({
+        "message": "smart_context_autopilot decision=require_exact",
+        "fields": {"reasons": reasons},
+    })
+    .to_string();
+
+    let event = runtime_doctor_parse_smart_context_autopilot_line(&line)
+        .expect("valid diagnostic marker with a bounded reason list");
+    assert_eq!(event.reasons.len(), 65_536);
+    assert_eq!(event.reasons.first().map(String::as_str), Some("first"));
+    assert_eq!(event.reasons.last().map(String::as_str), Some("last"));
 }

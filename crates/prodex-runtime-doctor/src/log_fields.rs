@@ -2,9 +2,15 @@ use std::collections::BTreeMap;
 
 pub use runtime_proxy_crate::runtime_proxy_log_fields;
 
+const MAX_DIAGNOSTIC_REASONS: usize = 65_536;
+
 pub(crate) fn runtime_doctor_log_message_has_marker(message: &str, marker: &str) -> bool {
-    prodex_mojo_core::rich::runtime_doctor_log_message_has_marker(message, marker)
-        .expect("Mojo runtime-doctor log marker matching returned invalid output")
+    const PUNCTUATION: &[char] = &[
+        '`', '\'', '"', '[', ']', '(', ')', '{', '}', ',', '.', ';', ':',
+    ];
+    message
+        .split_whitespace()
+        .any(|token| token.trim_matches(PUNCTUATION) == marker)
 }
 
 pub(crate) fn runtime_doctor_string_field(
@@ -28,23 +34,33 @@ pub(crate) fn runtime_doctor_split_reason_field(
     fields: &BTreeMap<String, String>,
     key: &str,
 ) -> Vec<String> {
-    fields
-        .get(key)
-        .map(|value| {
-            prodex_mojo_core::rich::runtime_doctor_split_reason_field(value)
-                .expect("Mojo runtime-doctor reason parser returned invalid output")
-        })
-        .unwrap_or_default()
+    let Some(value) = fields.get(key) else {
+        return Vec::new();
+    };
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|reason| !runtime_doctor_ignored_log_value(reason))
+        .take(MAX_DIAGNOSTIC_REASONS)
+        .map(str::to_owned)
+        .collect()
 }
 
 pub(crate) fn runtime_doctor_ignored_log_value(value: &str) -> bool {
-    prodex_mojo_core::rich::runtime_doctor_log_value_is_ignored(value)
-        .expect("Mojo runtime-doctor log-value policy returned invalid output")
+    matches!(value, "" | "-")
 }
 
 #[cfg(test)]
 mod marker_boundary_tests {
-    use super::runtime_doctor_log_message_has_marker;
+    use super::{runtime_doctor_ignored_log_value, runtime_doctor_log_message_has_marker};
+
+    #[test]
+    fn absent_log_values_require_exact_empty_or_placeholder_text() {
+        assert!(runtime_doctor_ignored_log_value(""));
+        assert!(runtime_doctor_ignored_log_value("-"));
+        assert!(!runtime_doctor_ignored_log_value(" - "));
+        assert!(!runtime_doctor_ignored_log_value("value"));
+    }
 
     #[test]
     fn matches_exact_unicode_whitespace_delimited_marker_after_punctuation() {
