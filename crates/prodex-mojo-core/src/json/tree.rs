@@ -52,7 +52,7 @@ impl<'a> JsonTree<'a> {
         Ok(Self { nodes, raw })
     }
 
-    pub(crate) fn children(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn children(&self, index: usize) -> impl Iterator<Item = usize> + Clone + '_ {
         std::iter::successors(self.nodes[index].first_child, |&child| {
             self.nodes[child].next_sibling
         })

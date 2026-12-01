@@ -1,7 +1,7 @@
 use super::ProviderUsagePlan;
 use crate::MojoError;
 
-const MAX_DEPTH: usize = 256;
+use crate::json_scan::{scan_string, scan_value, skip_whitespace};
 
 pub fn extract_json(source: &str) -> Result<ProviderUsagePlan, MojoError> {
     let root = skip_whitespace(source.as_bytes());
@@ -53,76 +53,6 @@ fn unsigned_member(object: &[u8], key: &[u8]) -> Option<u64> {
     std::str::from_utf8(value).ok()?.parse().ok()
 }
 
-fn is_json_whitespace(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
-}
-
-fn skip_whitespace(bytes: &[u8]) -> &[u8] {
-    let end = bytes
-        .iter()
-        .position(|&byte| !is_json_whitespace(byte))
-        .unwrap_or(bytes.len());
-    &bytes[end..]
-}
-
-fn scan_string(bytes: &[u8]) -> Option<&[u8]> {
-    let mut rest = bytes.strip_prefix(b"\"")?;
-    while let Some((&byte, tail)) = rest.split_first() {
-        match byte {
-            b'\\' => {
-                let (_, escaped_tail) = tail.split_first()?;
-                rest = escaped_tail;
-            }
-            b'"' => return Some(tail),
-            0..=31 => return None,
-            _ => rest = tail,
-        }
-    }
-    None
-}
-
-// This is a structural scanner over the provider codec's JSON. Primitive
-// syntax and escape contents remain with the caller's JSON decoder.
-fn scan_value(bytes: &[u8], depth: usize) -> Option<&[u8]> {
-    if depth > MAX_DEPTH {
-        return None;
-    }
-    let bytes = skip_whitespace(bytes);
-    let (&opening, tail) = bytes.split_first()?;
-    match opening {
-        b'"' => return scan_string(bytes),
-        b'[' | b'{' => {}
-        _ => {
-            let end = bytes
-                .iter()
-                .position(|&byte| is_json_whitespace(byte) || matches!(byte, b',' | b']' | b'}'))
-                .unwrap_or(bytes.len());
-            return (end != 0).then_some(&bytes[end..]);
-        }
-    }
-
-    let object = opening == b'{';
-    let closing = if object { b'}' } else { b']' };
-    let mut rest = skip_whitespace(tail);
-    if let Some(tail) = rest.strip_prefix(&[closing]) {
-        return Some(tail);
-    }
-    loop {
-        if object {
-            rest = skip_whitespace(scan_string(rest)?).strip_prefix(b":")?;
-        }
-        rest = skip_whitespace(scan_value(rest, depth + 1)?);
-        let (&separator, tail) = rest.split_first()?;
-        if separator == closing {
-            return Some(tail);
-        }
-        if separator != b',' {
-            return None;
-        }
-        rest = skip_whitespace(tail);
-    }
-}
-
 fn member<'a>(object: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
     let mut rest = skip_whitespace(object.strip_prefix(b"{")?.strip_suffix(b"}")?);
     let mut selected = None;
@@ -147,6 +77,7 @@ fn member<'a>(object: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::json_scan::MAX_DEPTH;
 
     #[test]
     fn usage_aliases_preserve_exact_raw_keys_and_duplicate_precedence() {
