@@ -136,3 +136,31 @@ fn runtime_load_empty_logs_keep_absent_recent_timestamps() {
     );
     assert!(summary.observations.is_empty());
 }
+
+#[test]
+fn runway_uses_the_latest_declining_quota_segment_after_a_reset() {
+    let now = 10_000;
+    let observations = [
+        ("main", now - 3_600, 20),
+        ("main", now - 1_800, 100),
+        ("main", now, 80),
+        ("second", now - 1_800, 90),
+        ("second", now, 60),
+    ]
+    .map(
+        |(profile, timestamp, remaining)| InfoRuntimeQuotaObservation {
+            timestamp,
+            profile: profile.to_string(),
+            five_hour_remaining: remaining,
+            weekly_remaining: 100,
+        },
+    );
+
+    let estimate = estimate_info_runway(&observations, InfoQuotaWindow::FiveHour, 140, now, 900)
+        .expect("estimate should use the post-reset observations");
+
+    assert_eq!(estimate.observed_profiles, 2);
+    assert_eq!(estimate.observed_span_seconds, 1_800);
+    assert_eq!(estimate.burn_per_hour, 100.0);
+    assert_eq!(estimate.exhaust_at, now + 5_040);
+}

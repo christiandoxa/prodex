@@ -23,6 +23,70 @@ fn temp_log_path(name: &str) -> PathBuf {
 }
 
 #[test]
+fn live_continuity_metrics_count_pending_and_flushed_events_once() {
+    let _guard = lock_continuity_cache();
+    let log_path = temp_log_path("live-continuity");
+    let line =
+        "[2026-04-22 10:00:00.000 +00:00] stale_continuation reason=previous_response_not_found\n";
+    fs::write(&log_path, line).unwrap();
+    runtime_proxy_record_continuity_failure_reason_for_log_path(
+        &log_path,
+        "stale_continuation",
+        "previous_response_not_found",
+    );
+    let collect = || {
+        let parsed = runtime_broker_cached_continuity_failure_reason_metrics(&log_path);
+        let snapshot = runtime_proxy_continuity_failure_reason_metrics_snapshot(&log_path).unwrap();
+        prodex_runtime_broker::runtime_broker_continuity_failure_reason_metrics_with_live(
+            parsed,
+            &snapshot.baseline_metrics,
+            snapshot.live_metrics,
+        )
+    };
+
+    let pending = collect();
+    assert_eq!(
+        pending.stale_continuation,
+        BTreeMap::from([("previous_response_not_found".to_string(), 2)])
+    );
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&log_path)
+        .unwrap()
+        .write_all(line.as_bytes())
+        .unwrap();
+    assert_eq!(collect(), pending);
+
+    fs::remove_file(&log_path).unwrap();
+    assert!(runtime_proxy_continuity_failure_reason_metrics_snapshot(&log_path).is_none());
+}
+
+#[test]
+fn live_continuity_metrics_evict_the_least_recently_used_log() {
+    let _guard = lock_continuity_cache();
+    clear_all_runtime_proxy_continuity_failure_reason_metrics_for_test();
+    let limit = DEFAULT_RUNTIME_PROXY_CONTINUITY_FAILURE_REASON_METRICS_STORE_LIMIT;
+    let paths = (0..=limit)
+        .map(|index| temp_log_path(&format!("live-evict-{index}")))
+        .collect::<Vec<_>>();
+    for log_path in &paths {
+        runtime_proxy_record_continuity_failure_reason_for_log_path(
+            log_path,
+            "stale_continuation",
+            "previous_response_not_found",
+        );
+    }
+
+    assert_eq!(
+        runtime_proxy_continuity_failure_reason_metrics_store_entry_count_for_test(),
+        limit
+    );
+    assert!(runtime_proxy_continuity_failure_reason_metrics_snapshot(&paths[0]).is_none());
+    assert!(runtime_proxy_continuity_failure_reason_metrics_snapshot(&paths[limit]).is_some());
+    clear_all_runtime_proxy_continuity_failure_reason_metrics_for_test();
+}
+
+#[test]
 fn continuity_failure_reason_metrics_follow_runtime_log_summary() {
     let _guard = lock_continuity_cache();
     clear_runtime_broker_continuity_failure_reason_cache_for_test();

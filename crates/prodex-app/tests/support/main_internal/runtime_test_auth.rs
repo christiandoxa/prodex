@@ -64,10 +64,6 @@ pub(super) fn write_auth_json_with_tokens(
         .expect("failed to write auth.json");
 }
 
-pub(super) fn fake_jwt_with_exp(exp: i64) -> String {
-    fake_jwt_with_exp_and_account_id(exp, "")
-}
-
 pub(super) fn fake_jwt_with_exp_and_account_id(exp: i64, account_id: &str) -> String {
     let header =
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"alg":"none","typ":"JWT"}"#);
@@ -84,8 +80,7 @@ pub(super) fn fake_jwt_with_exp_and_account_id(exp: i64, account_id: &str) -> St
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum TokenAwareServerMode {
-    RuntimeStatus,
+enum TokenAwareServerMode {
     Usage,
     Responses,
 }
@@ -98,7 +93,7 @@ pub(super) struct TokenAwareServer {
 }
 
 impl TokenAwareServer {
-    pub(super) fn start(
+    fn start(
         mode: TokenAwareServerMode,
         expected_token: &str,
         expected_account_id: &str,
@@ -140,9 +135,6 @@ impl TokenAwareServer {
                             .push(authorization.clone());
 
                         let path_matches = match mode {
-                            TokenAwareServerMode::RuntimeStatus => {
-                                path.ends_with("/backend-api/status")
-                            }
                             TokenAwareServerMode::Usage => {
                                 path.ends_with("/backend-api/wham/usage")
                                     || path.ends_with("/api/codex/usage")
@@ -188,19 +180,6 @@ impl TokenAwareServer {
             auth_headers,
             thread: Some(thread),
         }
-    }
-
-    pub(super) fn start_runtime_status(expected_token: &str, expected_account_id: &str) -> Self {
-        Self::start(
-            TokenAwareServerMode::RuntimeStatus,
-            expected_token,
-            expected_account_id,
-            serde_json::json!({
-                "status": "ok",
-                "account_id": expected_account_id,
-            })
-            .to_string(),
-        )
     }
 
     pub(super) fn start_usage(

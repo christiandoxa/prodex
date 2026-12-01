@@ -73,8 +73,9 @@ fn cold_start_candidate_keeps_failed_probe_fallback_eligible() {
             },
         );
 
-    let excluded_candidate = next_runtime_response_candidate(&shared, &BTreeSet::from(["second".to_string()]))
-        .expect("excluded candidate lookup should succeed");
+    let excluded_candidate =
+        next_runtime_response_candidate(&shared, &BTreeSet::from(["second".to_string()]))
+            .expect("excluded candidate lookup should succeed");
     assert_eq!(excluded_candidate, None);
 
     let candidate = next_runtime_response_candidate(&shared, &BTreeSet::new())
@@ -82,6 +83,30 @@ fn cold_start_candidate_keeps_failed_probe_fallback_eligible() {
     assert_eq!(candidate, Some("second".to_string()));
 
     drop(listener);
+    wait_for_runtime_background_queues_idle();
+}
+
+#[test]
+fn fresh_selection_retries_after_scheduled_cold_start_probe() {
+    let _probe_refresh = RuntimeProbeRefreshTestGuard::new();
+    let temp_dir = TestDir::new();
+    let backend = RuntimeProxyBackend::start();
+    let mut shared = runtime_shared_for_cold_start_probe_selection(&temp_dir, backend.base_url());
+    shared.upstream_no_proxy = true;
+    // Second cannot be selected until the queued authenticated probe clears this penalty.
+    shared.runtime.lock().unwrap().profile_health.insert(
+        runtime_profile_auth_failure_key("second"),
+        RuntimeProfileHealth {
+            score: 12,
+            updated_at: Local::now().timestamp() - 2,
+        },
+    );
+
+    let candidate = next_runtime_response_candidate(&shared, &BTreeSet::from(["main".to_string()]))
+        .expect("candidate lookup should succeed");
+    assert_eq!(candidate.as_deref(), Some("second"));
+    assert_eq!(backend.usage_accounts(), ["second-account"]);
+
     wait_for_runtime_background_queues_idle();
 }
 

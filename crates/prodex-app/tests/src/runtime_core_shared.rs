@@ -196,6 +196,22 @@ fn create_runtime_proxy_log_path_reports_invalid_directory() {
 }
 
 #[test]
+fn parallel_runtime_log_allocation_creates_distinct_files() {
+    let dir = RuntimeProxyLogTestDir::new();
+    std::thread::scope(|scope| {
+        let workers = (0..8)
+            .map(|_| scope.spawn(|| create_runtime_proxy_log_path_in_dir(&dir.path).unwrap()))
+            .collect::<Vec<_>>();
+        let paths = workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(paths.len(), 8);
+        assert!(paths.iter().all(|path| path.is_file()));
+    });
+}
+
+#[test]
 fn runtime_proxy_log_to_path_flushes_async_entries() {
     let _runtime_lock = acquire_test_runtime_lock();
     let dir = RuntimeProxyLogTestDir::new();

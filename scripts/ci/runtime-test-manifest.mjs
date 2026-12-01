@@ -88,6 +88,10 @@ export const RUNTIME_SMOKE_TESTS = [
     label: "tuning-snapshot",
     filter: "runtime_tuning_snapshot_reports_effective_policy_and_env_values",
   },
+  {
+    label: "startup-policy-recovery",
+    filter: "malformed_runtime_policy_leaves_recovery_commands_available",
+  },
 ];
 
 export const RUNTIME_CI_WORKFLOW_SHARDS = [
@@ -839,6 +843,10 @@ export const RUNTIME_CI_TEST_CASES = [
   },
   {
     name: "cold_start_candidate_probe_is_queued_without_blocking_selection",
+    tags: SERIALIZED_TAGS,
+  },
+  {
+    name: "fresh_selection_retries_after_scheduled_cold_start_probe",
     tags: SERIALIZED_TAGS,
   },
   {

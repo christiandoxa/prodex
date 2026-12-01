@@ -30,6 +30,7 @@ worker_count = 8
 responses_active_limit = 9
 profile_inflight_soft_limit = 7
 profile_inflight_hard_limit = 11
+sync_probe_pressure_pause_ms = 2
 "#,
     )
     .expect("policy should be written");
@@ -40,6 +41,7 @@ profile_inflight_hard_limit = 11
     assert_eq!(default.tuning.worker_count, 8);
     assert_eq!(default.tuning.profile_inflight_soft_limit, 7);
     assert_eq!(default.tuning.profile_inflight_hard_limit, 11);
+    assert_eq!(default.sync_probe_pressure_pause_ms, 2);
     assert!(!default.response_chain_trace);
 
     let values = BTreeMap::from([
@@ -47,6 +49,7 @@ profile_inflight_hard_limit = 11
         ("PRODEX_RUNTIME_PROXY_ASYNC_WORKER_COUNT", "1"),
         ("PRODEX_RUNTIME_PROXY_PROFILE_INFLIGHT_SOFT_LIMIT", "13"),
         ("PRODEX_RUNTIME_PROXY_PROFILE_INFLIGHT_HARD_LIMIT", "17"),
+        ("PRODEX_RUNTIME_PROXY_SYNC_PROBE_PRESSURE_PAUSE_MS", "1"),
         ("PRODEX_RUNTIME_RESPONSE_CHAIN_TRACE", "true"),
     ]);
     let environment =
@@ -60,6 +63,7 @@ profile_inflight_hard_limit = 11
     assert_eq!(snapshot.lane_limits.responses, 9);
     assert_eq!(snapshot.profile_inflight_soft_limit, 13);
     assert_eq!(snapshot.profile_inflight_hard_limit, 17);
+    assert_eq!(config.sync_probe_pressure_pause_ms, 1);
     assert!(config.response_chain_trace);
 }
 

@@ -122,3 +122,60 @@ mod minimal_startup_tests {
         assert!(!uses_minimal_startup(&combined));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{TestEnvVarGuard, TestTempDir};
+
+    #[test]
+    fn main_entry_preserves_command_exit_codes_and_ignores_only_broken_pipes() {
+        let command_error = command_dispatch::command_exit_error(42, "command-specific failure");
+        assert_eq!(main_entry_exit_code(&command_error), 42);
+        for (kind, broken_pipe) in [
+            (io::ErrorKind::BrokenPipe, true),
+            (io::ErrorKind::PermissionDenied, false),
+        ] {
+            let error = anyhow::Error::new(io::Error::from(kind)).context("write output");
+            assert_eq!(main_entry_error_is_broken_pipe(&error), broken_pipe);
+            assert_eq!(main_entry_exit_code(&error), 1);
+        }
+    }
+
+    #[test]
+    fn main_entry_redacts_authorization_in_error_chains() {
+        let error =
+            anyhow::anyhow!("Authorization: Bearer startup-test-token").context("command failed");
+        let message = main_entry_error_message(&error);
+        assert!(message.contains("command failed"));
+        assert!(message.contains("Authorization: Bearer <redacted>"));
+        assert!(!message.contains("startup-test-token"));
+    }
+
+    #[test]
+    fn malformed_runtime_policy_leaves_recovery_commands_available() {
+        let directory = TestTempDir::new("prodex-startup-policy");
+        std::fs::write(directory.path().join("policy.toml"), "version = [invalid").unwrap();
+        let (_home, _userprofile) = TestEnvVarGuard::set_home(directory.path());
+        let _prodex_home = TestEnvVarGuard::set("PRODEX_HOME", &directory.path().to_string_lossy());
+        let shared = directory.path().join("shared-codex");
+        let _shared = TestEnvVarGuard::set("PRODEX_SHARED_CODEX_HOME", &shared.to_string_lossy());
+        let _codex = TestEnvVarGuard::set("CODEX_HOME", &shared.to_string_lossy());
+        let claude = directory.path().join("claude");
+        let _claude = TestEnvVarGuard::set("CLAUDE_CONFIG_DIR", &claude.to_string_lossy());
+        let logs = directory.path().join("logs");
+        let _logs = TestEnvVarGuard::set("PRODEX_RUNTIME_LOG_DIR", &logs.to_string_lossy());
+
+        for args in [
+            &["prodex", "doctor", "--runtime", "--json"][..],
+            &["prodex", "profile", "list"][..],
+        ] {
+            let command = parse_cli_command_from(args.iter().copied()).unwrap();
+            assert!(validate_command_runtime_policy(&command).is_ok());
+            let policy = command_dispatch::command_startup_policy(&command);
+            command_dispatch::execute_command(command, &policy).unwrap();
+        }
+        let run = parse_cli_command_from(["prodex", "run"]).unwrap();
+        assert!(validate_command_runtime_policy(&run).is_err());
+    }
+}

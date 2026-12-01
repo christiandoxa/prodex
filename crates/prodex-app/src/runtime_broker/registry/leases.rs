@@ -155,6 +155,43 @@ mod tests {
         );
     }
 
+    #[test]
+    fn child_lease_records_the_requested_pid_and_is_removed_on_drop() {
+        let directory = crate::TestTempDir::new("prodex-child-broker-lease");
+        let lease = create_runtime_broker_lease_in_dir_for_pid(directory.path(), 424_242).unwrap();
+        let path = lease.path.clone();
+        assert!(
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("424242-")
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "pid=424242\n");
+
+        drop(lease);
+
+        assert!(!path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stale_lease_cleanup_removes_only_dead_pid_files() {
+        let directory = crate::TestTempDir::new("prodex-stale-broker-leases");
+        let paths = test_paths(directory.path().to_path_buf());
+        let broker_key = "lease-test";
+        let live = create_runtime_broker_lease(&paths, broker_key).unwrap();
+        let stale = create_runtime_broker_lease_in_dir_for_pid(
+            &runtime_broker_lease_dir(&paths, broker_key),
+            999_999_999,
+        )
+        .unwrap();
+
+        assert_eq!(cleanup_runtime_broker_stale_leases(&paths, broker_key), 1);
+        assert!(live.path.is_file());
+        assert!(!stale.path.exists());
+    }
+
     #[cfg(unix)]
     #[test]
     fn runtime_broker_lease_create_rejects_symlink_dir() {

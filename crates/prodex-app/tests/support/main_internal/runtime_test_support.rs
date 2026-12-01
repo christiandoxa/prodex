@@ -126,7 +126,7 @@ impl TestDir {
                     crate::runtime_core_shared::open_runtime_proxy_private_file(
                         &path.join("runtime-proxy.log"),
                     )
-                        .expect("failed to create private test runtime log");
+                    .expect("failed to create private test runtime log");
                     return Self { path };
                 }
                 Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -226,19 +226,6 @@ pub(super) fn wait_for_runtime_background_queues_idle() {
             );
         }
         thread::sleep(Duration::from_millis(10));
-    }
-}
-
-pub(super) fn stale_critical_runtime_usage_snapshot(now: i64) -> RuntimeProfileUsageSnapshot {
-    RuntimeProfileUsageSnapshot {
-        checked_at: now - (RUNTIME_PROFILE_USAGE_CACHE_STALE_GRACE_SECONDS + 1),
-        plan_type: None,
-        five_hour_status: RuntimeQuotaWindowStatus::Critical,
-        five_hour_remaining_percent: 1,
-        five_hour_reset_at: now + 300,
-        weekly_status: RuntimeQuotaWindowStatus::Ready,
-        weekly_remaining_percent: 70,
-        weekly_reset_at: now + 86_400,
     }
 }
 
@@ -462,64 +449,6 @@ pub(super) fn runtime_shared_for_cold_start_probe_selection(
     )
 }
 
-pub(super) struct TestProbeRefreshBacklogGuard {
-    keys: Vec<(PathBuf, String)>,
-}
-
-impl Drop for TestProbeRefreshBacklogGuard {
-    fn drop(&mut self) {
-        let queue = runtime_probe_refresh_queue();
-        let mut pending = queue
-            .pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        for key in &self.keys {
-            pending.remove(key);
-        }
-    }
-}
-
-pub(super) fn force_runtime_probe_refresh_backlog(
-    shared: &RuntimeRotationProxyShared,
-    backlog: usize,
-) -> TestProbeRefreshBacklogGuard {
-    wait_for_runtime_background_queues_idle();
-    let (state_file, upstream_base_url, root) = {
-        let runtime = shared.runtime.lock().expect("runtime lock should succeed");
-        (
-            runtime.paths.state_file.clone(),
-            runtime.upstream_base_url.clone(),
-            runtime.paths.root.clone(),
-        )
-    };
-    let queue = runtime_probe_refresh_queue();
-    let mut pending = queue
-        .pending
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    assert!(
-        pending.is_empty(),
-        "probe refresh backlog helper requires an idle queue"
-    );
-    let mut keys = Vec::with_capacity(backlog);
-    for index in 0..backlog {
-        let profile_name = format!("probe-pressure-{index}");
-        let key = (state_file.clone(), profile_name.clone());
-        pending.insert(
-            key.clone(),
-            RuntimeProbeRefreshJob {
-                shared: shared.clone(),
-                profile_name,
-                codex_home: root.join(format!("probe-pressure-{index}")),
-                upstream_base_url: upstream_base_url.clone(),
-                queued_at: Instant::now(),
-            },
-        );
-        keys.push(key);
-    }
-    TestProbeRefreshBacklogGuard { keys }
-}
-
 pub(super) fn wait_for_runtime_log_tail_until<F, G>(
     mut read_tail: G,
     predicate: F,
@@ -607,21 +536,4 @@ pub(super) fn tiny_http_response_status_and_body(
         .map(|(_, body)| body.to_string())
         .unwrap_or_default();
     (status, body)
-}
-
-pub(super) fn tiny_http_response_status_content_type_and_body(
-    response: tiny_http::ResponseBox,
-) -> (u16, Option<String>, String) {
-    let status = response.status_code().0;
-    let mut bytes = Vec::new();
-    response
-        .raw_print(&mut bytes, (1, 0).into(), &[], false, None)
-        .expect("response should serialize");
-    let text = String::from_utf8(bytes).expect("response bytes should be utf8");
-    let (headers, body) = text.split_once("\r\n\r\n").unwrap_or((text.as_str(), ""));
-    let content_type = headers.lines().find_map(|line| {
-        line.strip_prefix("Content-Type: ")
-            .map(|value| value.to_string())
-    });
-    (status, content_type, body.to_string())
 }

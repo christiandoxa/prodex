@@ -11,7 +11,6 @@ const DEFAULT_WEIGHT_SECONDS = 1;
 // Duration hints come from local timing and recent CI imbalance. Unknown tests are
 // cheap pure unit tests and use DEFAULT_WEIGHT_SECONDS.
 const TEST_WEIGHT_SECONDS = new Map([
-  ["main_internal_tests::info_and_broker::runtime_no_proxy_policy_does_not_leak_into_default_proxy_mode", 5.5],
   ["main_internal_tests::runtime_broker_registry::find_compatible_runtime_broker_registry_discovers_other_broker_key", 5.5],
   ["main_internal_tests::runtime_broker_registry::runtime_broker_command_registers_follower_when_owner_lock_is_busy", 5.5],
   [
