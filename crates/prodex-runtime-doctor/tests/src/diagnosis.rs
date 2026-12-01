@@ -114,6 +114,76 @@ fn runtime_doctor_finalize_summary_uses_broker_artifact_diagnosis() {
 }
 
 #[test]
+fn runtime_doctor_guidance_uses_the_latest_fields_from_each_pressure_marker() {
+    for (marker, fields, expected) in [
+        (
+            "runtime_proxy_active_limit_reached",
+            &[("active", "12"), ("limit", "12")][..],
+            "Latest load: 12/12.",
+        ),
+        (
+            "profile_inflight_saturated",
+            &[("profile", "main"), ("hard_limit", "8")],
+            "Wait for in-flight work on profile main to drop below hard limit 8",
+        ),
+        (
+            "selection_skip_sync_probe",
+            &[
+                ("route", "responses"),
+                ("reason", "pressure_mode"),
+                ("cold_start_profiles", "2"),
+            ],
+            "pressure mode (pressure_mode) deferred 2 cold-start profile(s)",
+        ),
+        (
+            "compact_final_failure",
+            &[
+                ("exit", "candidate_exhausted"),
+                ("reason", "quota"),
+                ("profile", "main"),
+            ],
+            "Inspect compact budget and candidate-exhausted markers on profile main",
+        ),
+        (
+            "previous_response_fresh_fallback_blocked",
+            &[
+                ("reason", "previous_response_not_found"),
+                ("request_shape", "session_replayable"),
+            ],
+            "session-scoped previous_response_id continuation failed closed",
+        ),
+    ] {
+        let mut summary = RuntimeDoctorSummary {
+            pointer_exists: true,
+            log_exists: true,
+            line_count: 1,
+            marker_counts: [(marker.to_string(), 1)].into(),
+            marker_last_fields: [(
+                marker.to_string(),
+                fields
+                    .iter()
+                    .map(|(key, value)| (key.to_string(), value.to_string()))
+                    .collect(),
+            )]
+            .into(),
+            ..RuntimeDoctorSummary::default()
+        };
+
+        runtime_doctor_finalize_summary(&mut summary);
+
+        assert!(
+            summary.diagnosis.contains(expected),
+            "{marker}: {}",
+            summary.diagnosis
+        );
+        if marker == "selection_skip_sync_probe" {
+            assert_eq!(summary.selection_pressure, "elevated");
+            assert_eq!(summary.quota_freshness_pressure, "stale_risk");
+        }
+    }
+}
+
+#[test]
 fn runtime_doctor_failure_diagnosis_overrides_routine_selection_markers() {
     for (marker, expected) in [
         (
