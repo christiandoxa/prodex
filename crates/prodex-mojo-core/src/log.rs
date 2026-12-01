@@ -32,9 +32,7 @@ pub use transcript::{
     TranscriptProtocolSource, classify_transcript_event, classify_transcript_item,
     sanitize_transcript_tool_name, transcript_operation_span,
 };
-pub use transcript_ansi::{
-    normalize_transcript_visible_text, strip_transcript_ansi_codes, transcript_binary_like,
-};
+pub use transcript_ansi::strip_transcript_ansi_codes;
 pub use tui::{
     LogTuiHeaderLayout, LogTuiHeaderMode, LogTuiKey, LogTuiKeyPlan, LogTuiQuotaLayout,
     LogTuiQuotaMode, LogTuiSearchAction, LogTuiSourceTone, log_tui_header_gap,
