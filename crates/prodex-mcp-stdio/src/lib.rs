@@ -1,12 +1,10 @@
 use anyhow::{Context, Result};
-use prodex_mojo_core::mcp_stdio_policy::{McpLineLimit, line_chunk_plan};
 use serde_json::Value;
 use std::io::{self, BufRead, Write};
 
 const MCP_MESSAGE_MAX_BYTES: usize = 64 * 1024 * 1024;
 // Framing headers are bounded independently so an attacker cannot grow the
 // first-line buffer to the much larger JSON message limit.
-#[cfg(test)]
 const MCP_FIRST_HEADER_LINE_MAX_BYTES: usize = 4 * 1024;
 const MCP_HEADER_LINE_MAX_BYTES: usize = 16 * 1024;
 // Bound the complete framing block, including blank preambles and separators,
@@ -24,9 +22,7 @@ pub fn read_mcp_message<R: BufRead>(reader: &mut R) -> Result<Option<(Value, Mcp
     let Some(first) = read_mcp_first_line(reader, &mut framing_bytes)? else {
         return Ok(None);
     };
-    if prodex_mojo_core::mcp_stdio_policy::header_is_content_length(&first, false)
-        .expect("Mojo MCP header policy returned invalid output")
-    {
+    if is_content_length_header(&first) {
         let content_length = parse_content_length(&first)?;
         if content_length > MCP_MESSAGE_MAX_BYTES {
             anyhow::bail!(
@@ -34,15 +30,15 @@ pub fn read_mcp_message<R: BufRead>(reader: &mut R) -> Result<Option<(Value, Mcp
                 MCP_MESSAGE_MAX_BYTES
             );
         }
-        while let Some(header) = read_limited_line(reader, MCP_HEADER_LINE_MAX_BYTES)? {
+        while let Some((header, _)) =
+            read_mcp_line(reader, McpLineLimit::Fixed(MCP_HEADER_LINE_MAX_BYTES))?
+        {
             charge_mcp_framing_bytes(&mut framing_bytes, header.len())?;
             let trimmed = header.trim();
             if trimmed.is_empty() {
                 break;
             }
-            if prodex_mojo_core::mcp_stdio_policy::header_is_content_length(&header, true)
-                .expect("Mojo MCP header policy returned invalid output")
-            {
+            if is_content_length_header(trimmed) {
                 anyhow::bail!("duplicate MCP Content-Length header");
             }
         }
@@ -55,22 +51,30 @@ pub fn read_mcp_message<R: BufRead>(reader: &mut R) -> Result<Option<(Value, Mcp
     Ok(Some((value, McpMessageFraming::JsonLine)))
 }
 
+fn is_content_length_header(line: &str) -> bool {
+    const PREFIX: &[u8] = b"content-length:";
+    line.as_bytes()
+        .get(..PREFIX.len())
+        .is_some_and(|name| name.eq_ignore_ascii_case(PREFIX))
+}
+
+fn is_json_start(byte: u8) -> bool {
+    matches!(byte, b'{' | b'[')
+}
+
 fn read_mcp_first_line<R: BufRead>(
     reader: &mut R,
     framing_bytes: &mut usize,
 ) -> io::Result<Option<String>> {
     loop {
-        let Some((line, first_non_whitespace)) = read_mcp_physical_first_line(reader)? else {
+        let Some((line, first_non_whitespace)) = read_mcp_line(reader, McpLineLimit::First)? else {
             return Ok(None);
         };
-        let first_line_is_header = first_non_whitespace.is_some_and(|byte| {
-            prodex_mojo_core::mcp_stdio_policy::first_line_is_header(byte)
-                .expect("Mojo MCP first-line policy returned invalid output")
-        });
-        if line.trim().is_empty() || first_line_is_header {
+        let empty = line.trim().is_empty();
+        if empty || first_non_whitespace.is_some_and(|byte| !is_json_start(byte)) {
             charge_mcp_framing_bytes(framing_bytes, line.len())?;
         }
-        if !line.trim().is_empty() {
+        if !empty {
             return Ok(Some(line));
         }
     }
@@ -90,69 +94,22 @@ fn charge_mcp_framing_bytes(total: &mut usize, bytes: usize) -> io::Result<()> {
     Ok(())
 }
 
-fn read_mcp_physical_first_line<R: BufRead>(
+#[derive(Clone, Copy)]
+enum McpLineLimit {
+    First,
+    Fixed(usize),
+}
+
+fn read_mcp_line<R: BufRead>(
     reader: &mut R,
+    line_limit: McpLineLimit,
 ) -> io::Result<Option<(String, Option<u8>)>> {
     let mut bytes = Vec::new();
     let mut first_non_whitespace = None;
-    loop {
-        match append_mcp_first_line_chunk(reader, &mut bytes, &mut first_non_whitespace)? {
-            McpFirstLineRead::Eof => return Ok(None),
-            McpFirstLineRead::More => {}
-            McpFirstLineRead::Complete => break,
-        }
-    }
-    String::from_utf8(bytes)
-        .map(|line| Some((line, first_non_whitespace)))
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
-}
-
-enum McpFirstLineRead {
-    Eof,
-    More,
-    Complete,
-}
-
-fn append_mcp_first_line_chunk<R: BufRead>(
-    reader: &mut R,
-    bytes: &mut Vec<u8>,
-    first_non_whitespace: &mut Option<u8>,
-) -> io::Result<McpFirstLineRead> {
-    let available = reader.fill_buf()?;
-    if available.is_empty() {
-        return Ok(if bytes.is_empty() {
-            McpFirstLineRead::Eof
-        } else {
-            McpFirstLineRead::Complete
-        });
-    }
-    let plan = line_chunk_plan(
-        available,
-        bytes.len(),
-        *first_non_whitespace,
-        McpLineLimit::FirstLine,
-    )
-    .expect("Mojo MCP first-line chunk plan returned invalid output");
-    let limit = plan.limit;
-    if plan.too_large {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("MCP first line exceeds safe size limit ({limit} bytes)"),
-        ));
-    }
-    let take = plan.take;
-    bytes.extend_from_slice(&available[..take]);
-    reader.consume(take);
-    *first_non_whitespace = plan.first_non_whitespace;
-    Ok(if plan.complete {
-        McpFirstLineRead::Complete
-    } else {
-        McpFirstLineRead::More
-    })
-}
-
-fn read_limited_line<R: BufRead>(reader: &mut R, limit: usize) -> io::Result<Option<String>> {
-    let mut bytes = Vec::new();
+    let scan_limit = match line_limit {
+        McpLineLimit::First => MCP_MESSAGE_MAX_BYTES,
+        McpLineLimit::Fixed(limit) => limit,
+    };
     loop {
         let available = reader.fill_buf()?;
         if available.is_empty() {
@@ -161,42 +118,53 @@ fn read_limited_line<R: BufRead>(reader: &mut R, limit: usize) -> io::Result<Opt
             }
             break;
         }
-        let plan = line_chunk_plan(available, bytes.len(), None, McpLineLimit::Fixed(limit))
-            .expect("Mojo MCP bounded-line chunk plan returned invalid output");
-        let take = plan.take;
-        if plan.too_large {
+        let available = &available[..available.len().min(scan_limit.saturating_add(1))];
+        let line_end = available.iter().position(|byte| *byte == b'\n');
+        let take = line_end.map_or(available.len(), |index| index + 1);
+        let chunk = &available[..take];
+        let (limit, description) = match line_limit {
+            McpLineLimit::First => {
+                if first_non_whitespace.is_none() {
+                    first_non_whitespace = chunk
+                        .iter()
+                        .copied()
+                        .find(|byte| !byte.is_ascii_whitespace());
+                }
+                let limit = if first_non_whitespace.is_some_and(is_json_start) {
+                    MCP_MESSAGE_MAX_BYTES
+                } else {
+                    MCP_FIRST_HEADER_LINE_MAX_BYTES
+                };
+                (limit, "first line")
+            }
+            McpLineLimit::Fixed(limit) => (limit, "line"),
+        };
+        if bytes.len().saturating_add(take) > limit {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("MCP line exceeds safe size limit ({limit} bytes)"),
+                format!("MCP {description} exceeds safe size limit ({limit} bytes)"),
             ));
         }
-        bytes.extend_from_slice(&available[..take]);
+        bytes.extend_from_slice(chunk);
         reader.consume(take);
-        if plan.complete {
+        if line_end.is_some() {
             break;
         }
     }
     String::from_utf8(bytes)
-        .map(Some)
+        .map(|line| Some((line, first_non_whitespace)))
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
 }
 
 pub fn parse_content_length(line: &str) -> Result<usize> {
-    use prodex_mojo_core::mcp_stdio_policy::McpContentLengthParse;
-
-    match prodex_mojo_core::mcp_stdio_policy::parse_content_length(line)
-        .expect("Mojo MCP Content-Length policy returned invalid output")
-    {
-        McpContentLengthParse::Value(value) => {
-            usize::try_from(value).context("invalid Content-Length value")
-        }
-        McpContentLengthParse::MissingHeaderSeparator => {
-            anyhow::bail!("invalid Content-Length header")
-        }
-        McpContentLengthParse::InvalidValue => {
-            anyhow::bail!("invalid Content-Length value")
-        }
-    }
+    anyhow::ensure!(
+        line.len() <= MCP_FRAMING_METADATA_MAX_BYTES,
+        "invalid Content-Length header"
+    );
+    let (_, value) = line
+        .split_once(':')
+        .context("invalid Content-Length header")?;
+    value.trim().parse().context("invalid Content-Length value")
 }
 
 pub fn write_mcp_message<W: Write>(
@@ -375,13 +343,64 @@ mod tests {
 
     #[test]
     fn large_json_line_keeps_message_limit_after_first_line_classification() {
-        let body = serde_json::to_string(&json!({"payload": "x".repeat(8 * 1024)})).unwrap();
+        let payload_bytes = MCP_FRAMING_METADATA_MAX_BYTES + 1;
+        let body = serde_json::to_string(&json!({"payload": "x".repeat(payload_bytes)})).unwrap();
         let mut reader = BufReader::new(body.as_bytes());
 
         let (value, framing) = read_mcp_message(&mut reader).unwrap().unwrap();
 
         assert_eq!(framing, McpMessageFraming::JsonLine);
-        assert_eq!(value["payload"].as_str().unwrap().len(), 8 * 1024);
+        assert_eq!(value["payload"].as_str().unwrap().len(), payload_bytes);
+    }
+
+    #[test]
+    fn first_line_keeps_raw_classification_across_buffer_fills() {
+        let mut reader = BufReader::with_capacity(3, b" \t\r {\"a\":1}\nnext\n".as_slice());
+        assert_eq!(
+            read_mcp_line(&mut reader, McpLineLimit::First).unwrap(),
+            Some((" \t\r {\"a\":1}\n".into(), Some(b'{')))
+        );
+        assert_eq!(
+            read_mcp_line(&mut reader, McpLineLimit::First).unwrap(),
+            Some(("next\n".into(), Some(b'n')))
+        );
+        let mut reader = BufReader::with_capacity(1, b"\x0b{\n".as_slice());
+        assert_eq!(
+            read_mcp_line(&mut reader, McpLineLimit::First).unwrap(),
+            Some(("\x0b{\n".into(), Some(b'\x0b')))
+        );
+    }
+
+    #[test]
+    fn content_length_parser_preserves_decimal_syntax_and_header_budget() {
+        assert_eq!(
+            parse_content_length("Content-Length: \u{3000}+01\r\n").unwrap(),
+            1
+        );
+        assert!(
+            parse_content_length("Content-Length 1")
+                .unwrap_err()
+                .to_string()
+                .contains("invalid Content-Length header")
+        );
+        for value in ["1_0", "-1", "+", "18446744073709551616"] {
+            assert!(
+                parse_content_length(&format!("Content-Length: {value}"))
+                    .unwrap_err()
+                    .to_string()
+                    .contains("invalid Content-Length value")
+            );
+        }
+        let oversized = format!(
+            "Content-Length: {}0",
+            " ".repeat(MCP_FRAMING_METADATA_MAX_BYTES)
+        );
+        assert!(
+            parse_content_length(&oversized)
+                .unwrap_err()
+                .to_string()
+                .contains("invalid Content-Length header")
+        );
     }
 
     #[test]
@@ -423,7 +442,7 @@ mod tests {
     #[test]
     fn rejects_duplicate_content_length_header() {
         let mut reader =
-            BufReader::new(b"Content-Length: 1\r\nContent-Length: 2\r\n\r\n{}".as_slice());
+            BufReader::new(b"Content-Length: 1\r\n  CONTENT-LENGTH: 2\r\n\r\n{}".as_slice());
 
         let err = read_mcp_message(&mut reader).expect_err("ambiguous MCP frame should fail");
 
@@ -434,7 +453,8 @@ mod tests {
     fn limited_line_reader_rejects_oversized_json_line() {
         let mut reader = BufReader::new(b"12345\n".as_slice());
 
-        let err = read_limited_line(&mut reader, 4).expect_err("oversized line should fail");
+        let err = read_mcp_line(&mut reader, McpLineLimit::Fixed(4))
+            .expect_err("oversized line should fail");
 
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
     }
@@ -444,8 +464,8 @@ mod tests {
         let mut reader = BufReader::new(b"1234\n".as_slice());
 
         assert_eq!(
-            read_limited_line(&mut reader, 5).unwrap().as_deref(),
-            Some("1234\n")
+            read_mcp_line(&mut reader, McpLineLimit::Fixed(5)).unwrap(),
+            Some(("1234\n".into(), None))
         );
     }
 

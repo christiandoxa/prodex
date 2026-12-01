@@ -175,8 +175,6 @@ pub mod log;
 pub mod log_load;
 #[cfg(feature = "mojo-runtime")]
 pub mod log_throughput_policy;
-#[cfg(feature = "mojo-runtime")]
-pub mod mcp_stdio_policy;
 #[cfg(feature = "mojo-observability")]
 pub mod observability;
 #[cfg(feature = "mojo-observability")]

@@ -2484,7 +2484,6 @@ name = "prodex-mcp-stdio"
 version = "0.172.2"
 dependencies = [
  "anyhow",
- "prodex-mojo-core",
  "serde_json",
 ]
 
