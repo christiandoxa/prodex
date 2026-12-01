@@ -1,5 +1,4 @@
 #![cfg(feature = "mojo-rich")]
-#![allow(unsafe_code)]
 
 use prodex_mojo_core::{
     MojoError,
@@ -90,119 +89,47 @@ fn complete_request_boundary_rejects_invalid_json_tree_before_calling_policy() {
     );
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct View {
-    ptr: u64,
-    len: u64,
-}
-
-#[repr(C)]
-struct Node {
-    kind: i64,
-    child: i64,
-    next: i64,
-    parent: i64,
-    key: View,
-    text: View,
-    start: i64,
-    length: i64,
-}
-
-unsafe extern "C" {
-    fn prodex_mojo_openai_chat_request_v1(
-        abi: i64,
-        operation: i64,
-        flag: i64,
-        nodes: u64,
-        count: i64,
-        raw: u64,
-        raw_length: i64,
-        scratch: u64,
-        scratch_count: i64,
-        measuring: i64,
-        output: u64,
-        capacity: i64,
-        metadata: u64,
-    ) -> i64;
-}
-
 #[test]
-fn raw_request_boundary_rejects_bad_abi_and_capacity_without_writes() {
-    const { assert!(std::mem::size_of::<Node>() == 80) };
-    let empty = View { ptr: 0, len: 0 };
-    let node = Node {
-        kind: 6,
-        child: -1,
-        next: -1,
-        parent: -1,
-        key: empty,
-        text: empty,
-        start: 0,
-        length: 2,
+fn request_array_presence_preserves_empty_first_text_field() {
+    let (mut nodes, raw) = document();
+    nodes[4] = JsonNode {
+        kind: JsonKind::Array,
+        first_child: Some(5),
+        text: "",
+        ..nodes[4]
     };
-    let mut scratch = [empty];
-    let raw = b"{}";
-    // Operation 1 is now the public-field shape validator, not an invalid tag.
-    // Its valid empty object produces no error; unknown operations still fail closed.
-    let mut shape_metadata = [31_i64; 2];
-    let shape_status = unsafe {
-        prodex_mojo_openai_chat_request_v1(
-            1,
-            1,
-            0,
-            &node as *const Node as u64,
-            1,
-            raw.as_ptr() as u64,
-            2,
-            scratch.as_mut_ptr() as u64,
-            1,
-            1,
-            0,
-            0,
-            shape_metadata.as_mut_ptr() as u64,
-        )
+    let part = JsonNode {
+        kind: JsonKind::Object,
+        first_child: Some(6),
+        parent: Some(4),
+        key: "",
+        ..nodes[4]
     };
-    assert_eq!(shape_status, 0);
-    assert_eq!(shape_metadata, [0, 0]);
-    for (abi, operation, flag, measuring, output_address, capacity, expected) in [
-        (2, 0, 0, 1, 0, 0, 4),
-        (1, 2, 0, 1, 0, 0, 1),
-        (1, -1, 0, 1, 0, 0, 1),
-        (1, 0, 1, 1, 0, 0, 1),
-        (1, 0, 0, 2, 0, 0, 1),
-        (1, 0, 0, 0, 0, 8, 1),
-    ] {
-        let mut metadata = [31_i64; 2];
-        let mut output = [0xa5_u8; 8];
-        let status = unsafe {
-            prodex_mojo_openai_chat_request_v1(
-                abi,
-                operation,
-                flag,
-                &node as *const Node as u64,
-                1,
-                raw.as_ptr() as u64,
-                2,
-                scratch.as_mut_ptr() as u64,
-                1,
-                measuring,
-                if output_address == 0 {
-                    output_address
-                } else {
-                    output.as_mut_ptr() as u64
-                },
-                capacity,
-                metadata.as_mut_ptr() as u64,
-            )
-        };
-        assert_eq!(
-            status, expected,
-            "abi={abi} operation={operation} flag={flag} measuring={measuring}"
-        );
-        assert_eq!(metadata, [31, 31]);
-        assert_eq!(output, [0xa5; 8]);
-    }
+    let field = JsonNode {
+        kind: JsonKind::String,
+        first_child: None,
+        parent: Some(5),
+        key: "text",
+        ..part
+    };
+    nodes.extend([
+        part,
+        JsonNode {
+            next_sibling: Some(7),
+            ..field
+        },
+        JsonNode {
+            key: "content",
+            text: "present via content",
+            ..field
+        },
+    ]);
+    let expected =
+        br#"{"messages":[{"content":"","role":"user"}],"model":"default-model","stream":false}"#;
+    assert_eq!(
+        transform_openai_chat_request(&nodes, raw),
+        Ok(OpenAiChatRequestTransform::Body(expected.to_vec()))
+    );
 }
 
 #[test]

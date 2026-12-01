@@ -246,21 +246,6 @@ unsafe extern "C" {
         capacity: i64,
         metadata: u64,
     ) -> i64;
-    fn prodex_mojo_openai_chat_request_v1(
-        abi: i64,
-        operation: i64,
-        flag: i64,
-        nodes: u64,
-        count: i64,
-        raw: u64,
-        raw_length: i64,
-        scratch: u64,
-        scratch_count: i64,
-        measuring: i64,
-        output: u64,
-        capacity: i64,
-        metadata: u64,
-    ) -> i64;
     fn prodex_provider_error_rejects_member_v1(
         abi: i64,
         nodes: u64,

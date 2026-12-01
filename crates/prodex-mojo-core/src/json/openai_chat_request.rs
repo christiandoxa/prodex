@@ -1,6 +1,13 @@
-//! Compiled chat-request mapping and ordered shape validation.
-use super::{JsonNode, prodex_mojo_openai_chat_request_v1, transform_json};
+//! Chat-request mapping and ordered public-field validation.
+
+use std::fmt::{self, Write};
+
+use super::tree::{JsonOutput, JsonTree};
+use super::{JsonKind, JsonNode};
 use crate::MojoError;
+
+mod messages;
+mod validation;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenAiChatRequestTransform {
@@ -12,44 +19,133 @@ pub fn transform_openai_chat_request(
     nodes: &[JsonNode<'_>],
     raw: &str,
 ) -> Result<OpenAiChatRequestTransform, MojoError> {
-    let output = transform_json(nodes, raw, 0, false, prodex_mojo_openai_chat_request_v1)?
-        .ok_or(MojoError::InvalidOutput)?;
-    let Some((&tag, payload)) = output.split_first() else {
-        return Err(MojoError::InvalidOutput);
-    };
-    match tag {
-        b'S' => Ok(OpenAiChatRequestTransform::Body(payload.to_vec())),
-        b'E' => String::from_utf8(payload.to_vec())
-            .map(OpenAiChatRequestTransform::Rejected)
-            .map_err(|_| MojoError::InvalidOutput),
-        _ => Err(MojoError::InvalidOutput),
+    let tree = JsonTree::new(nodes, raw)?;
+    let provider = field_text(&tree, 0, &["provider"]).ok_or(MojoError::InvalidInput)?;
+    let default_model = field_text(&tree, 0, &["default_model"]).ok_or(MojoError::InvalidInput)?;
+    let request = tree.field(0, &["request"]).ok_or(MojoError::InvalidInput)?;
+    if !matches!(tree.nodes[request].kind, JsonKind::Object) {
+        return Ok(OpenAiChatRequestTransform::Rejected(
+            "Responses request body must be a JSON object".to_owned(),
+        ));
     }
+    if let Some(issue) = validation::mapping_issue(&tree, request) {
+        return diagnostic(provider, issue).map(OpenAiChatRequestTransform::Rejected);
+    }
+    let mut messages = messages::read(&tree, request).peekable();
+    if messages.peek().is_none() {
+        return Ok(OpenAiChatRequestTransform::Rejected(
+            "Responses request must include a textual input or messages array".to_owned(),
+        ));
+    }
+    let model = field_text(&tree, request, &["model"])
+        .or_else(|| field_text(&tree, 0, &["input_model"]))
+        .unwrap_or(default_model);
+
+    let mut output = JsonOutput::default();
+    write_body(&mut output, &tree, request, messages, model).map_err(|_| MojoError::Capacity)?;
+    Ok(OpenAiChatRequestTransform::Body(output.into_bytes()))
 }
 
 /// Validate the optional public fields in a borrowed request tree.
-/// Mojo owns error precedence, Unicode blank-model checks and diagnostic text.
 pub fn chat_compatible_request_shape_error(
     nodes: &[JsonNode<'_>],
     provider: &str,
 ) -> Result<Option<String>, MojoError> {
-    transform_json(
-        nodes,
-        provider,
-        1,
-        false,
-        prodex_mojo_openai_chat_request_v1,
-    )?
-    .map(|output| {
-        let payload = output.strip_prefix(b"E").ok_or(MojoError::InvalidOutput)?;
-        String::from_utf8(payload.to_vec()).map_err(|_| MojoError::InvalidOutput)
-    })
-    .transpose()
+    let tree = JsonTree::new(nodes, provider)?;
+    validation::shape_issue(&tree)
+        .map(|issue| diagnostic(provider, issue))
+        .transpose()
+}
+
+fn diagnostic(provider: &str, issue: &str) -> Result<String, MojoError> {
+    let length = provider
+        .len()
+        .checked_add(issue.len())
+        .ok_or(MojoError::Capacity)?;
+    let mut message = String::new();
+    message
+        .try_reserve_exact(length)
+        .map_err(|_| MojoError::Capacity)?;
+    message.push_str(provider);
+    message.push_str(issue);
+    Ok(message)
+}
+
+fn write_body<'a>(
+    output: &mut JsonOutput,
+    tree: &JsonTree<'a>,
+    request: usize,
+    messages: impl Iterator<Item = messages::Message<'a>>,
+    model: &str,
+) -> fmt::Result {
+    let field = |keys: &[&str]| tree.field(request, keys);
+    output.write_char('{')?;
+    for (key, index) in [
+        ("frequency_penalty", field(&["frequency_penalty"])),
+        (
+            "max_tokens",
+            field(&["max_completion_tokens", "max_output_tokens", "max_tokens"]),
+        ),
+    ] {
+        if let Some(index) = index {
+            write!(output, "\"{key}\":{},", tree.raw_value(index))?;
+        }
+    }
+
+    output.write_str(r#""messages":["#)?;
+    for (index, message) in messages.enumerate() {
+        if index != 0 {
+            output.write_char(',')?;
+        }
+        message.write(output, tree)?;
+    }
+    output.write_str(r#"],"model":"#)?;
+    output.quoted(model)?;
+    write_options(
+        output,
+        tree,
+        request,
+        &["parallel_tool_calls", "presence_penalty", "seed", "stop"],
+    )?;
+
+    let stream =
+        field(&["stream"]).is_some_and(|index| matches!(tree.nodes[index].kind, JsonKind::True));
+    write!(output, ",\"stream\":{stream}")?;
+    write_options(
+        output,
+        tree,
+        request,
+        &["temperature", "tool_choice", "tools", "top_p", "user"],
+    )?;
+    output.write_char('}')
+}
+
+fn write_options(
+    output: &mut JsonOutput,
+    tree: &JsonTree<'_>,
+    request: usize,
+    names: &[&str],
+) -> fmt::Result {
+    for &key in names {
+        if let Some(index) = tree.field(request, &[key]) {
+            write!(output, ",\"{key}\":{}", tree.raw_value(index))?;
+        }
+    }
+    Ok(())
+}
+
+fn text<'a>(tree: &JsonTree<'a>, index: Option<usize>) -> Option<&'a str> {
+    let node = &tree.nodes[index?];
+    matches!(node.kind, JsonKind::String).then_some(node.text)
+}
+
+fn field_text<'a>(tree: &JsonTree<'a>, parent: usize, keys: &[&str]) -> Option<&'a str> {
+    text(tree, tree.field(parent, keys))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::json::{JsonKind, ffi_nodes};
 
     fn request(model: &str) -> [JsonNode<'_>; 2] {
         let root = JsonNode {
@@ -122,44 +218,58 @@ mod tests {
     }
 
     #[test]
-    fn compiled_shape_abi_checks_capacity_version_and_alignment_before_writes() {
-        let nodes = ffi_nodes(&request(""), "Gemini").unwrap();
-        let mut scratch = [0_u64; 8];
-        let mut output = [93_u8; 64];
-        let mut metadata = [71_i64; 2];
-        let source = nodes.as_ptr() as u64;
-        let workspace = scratch.as_mut_ptr() as u64;
-        let target = output.as_mut_ptr() as u64;
-        let meta = metadata.as_mut_ptr() as u64;
-        for (version, operation, flag, input, dest_meta, capacity, expected) in [
-            (2, 1, 0, source, meta, 64, 4),
-            (1, 2, 0, source, meta, 64, 1),
-            (1, 1, 1, source, meta, 64, 1),
-            (1, 1, 0, 0, meta, 64, 1),
-            (1, 1, 0, source + 1, meta, 64, 1),
-            (1, 1, 0, source, meta + 1, 64, 1),
-            (1, 1, 0, source, meta, 1, 3),
+    fn chat_request_shape_preserves_error_precedence_and_provider_label() {
+        let [root, model] = request("model");
+        let mut nodes = [
+            root,
+            JsonNode {
+                kind: JsonKind::Null,
+                next_sibling: Some(2),
+                ..model
+            },
+            JsonNode {
+                kind: JsonKind::Null,
+                key: "stream",
+                next_sibling: Some(3),
+                ..model
+            },
+            JsonNode {
+                kind: JsonKind::Number,
+                key: "instructions",
+                next_sibling: Some(4),
+                ..model
+            },
+            JsonNode {
+                kind: JsonKind::Null,
+                key: "previous_response_id",
+                ..model
+            },
+        ];
+        for (index, kind, issue) in [
+            (1, JsonKind::String, "model must be a string"),
+            (2, JsonKind::False, "stream must be a boolean"),
+            (3, JsonKind::String, "instructions must be a string"),
+            (4, JsonKind::String, "previous_response_id must be a string"),
         ] {
-            let status = unsafe {
-                prodex_mojo_openai_chat_request_v1(
-                    version,
-                    operation,
-                    flag,
-                    input,
-                    2,
-                    b"Gemini".as_ptr() as u64,
-                    6,
-                    workspace,
-                    2,
-                    0,
-                    target,
-                    capacity,
-                    dest_meta,
-                )
-            };
-            assert_eq!(status, expected);
-            assert_eq!(output, [93; 64]);
-            assert_eq!(metadata, [71; 2]);
+            assert_eq!(
+                chat_compatible_request_shape_error(&nodes, "Gemini").unwrap(),
+                Some(format!("Gemini {issue}"))
+            );
+            nodes[index].kind = kind;
         }
+        assert_eq!(
+            chat_compatible_request_shape_error(&nodes, "Gemini"),
+            Ok(None)
+        );
+
+        let root = JsonNode {
+            kind: JsonKind::Null,
+            first_child: None,
+            ..root
+        };
+        assert_eq!(
+            chat_compatible_request_shape_error(&[root], " 東京\n\0 ").unwrap(),
+            Some(" 東京\n\0  request body must be a JSON object".to_string())
+        );
     }
 }

@@ -74,6 +74,15 @@ impl<'a> JsonTree<'a> {
     }
 }
 
+pub(crate) fn unsigned(tree: &JsonTree<'_>, index: Option<usize>) -> Option<u64> {
+    let index = index.filter(|&index| matches!(tree.nodes[index].kind, JsonKind::Number))?;
+    let raw = tree.raw_value(index);
+    if !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse().ok()
+}
+
 #[derive(Default)]
 pub(crate) struct JsonOutput(String);
 
