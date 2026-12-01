@@ -270,6 +270,24 @@ pub fn parse_sub_agent_reasoning_effort(value: &str) -> Result<SubAgentReasoning
     value.parse()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderUrlViolation {
+    LocalRequiresUrl,
+    NonLocalRejectsUrl,
+}
+
+/// Validates the relationship between a sub-agent provider and its endpoint.
+pub const fn sub_agent_provider_url_violation(
+    provider: Option<ProviderId>,
+    url_present: bool,
+) -> Option<ProviderUrlViolation> {
+    match (provider, url_present) {
+        (Some(ProviderId::Local), false) => Some(ProviderUrlViolation::LocalRequiresUrl),
+        (Some(ProviderId::Local), true) | (_, false) => None,
+        (_, true) => Some(ProviderUrlViolation::NonLocalRejectsUrl),
+    }
+}
+
 pub fn parse_sub_agent_url(value: &str) -> Result<String, String> {
     crate::runtime_args::parse_credential_free_http_url(value, "--sub-agent-url")?;
     Ok(value.to_owned())
@@ -290,7 +308,7 @@ mod concurrency_tests {
     use super::*;
 
     #[test]
-    fn mojo_concurrency_errors_preserve_public_messages() {
+    fn concurrency_errors_preserve_public_messages() {
         assert_eq!(
             "1e2".parse::<SubAgentMaxConcurrency>().unwrap_err(),
             "invalid maximum active sub-agents: expected default or an integer from 1 to 64"

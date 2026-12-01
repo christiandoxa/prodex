@@ -162,7 +162,7 @@ fn aliases_normalize_and_local_urls_are_typed() {
 }
 
 #[test]
-fn resolver_uses_canonical_mojo_reasoning_compatibility() {
+fn resolver_uses_canonical_model_reasoning() {
     let error = resolve_super_sub_agent_config(
         SubAgentConfig {
             provider: ProviderId::OpenAi,
@@ -194,7 +194,7 @@ fn resolver_uses_canonical_mojo_reasoning_compatibility() {
 }
 
 #[test]
-fn resolver_preserves_mojo_error_precedence_across_facts() {
+fn resolver_checks_model_effort_and_url_in_order() {
     let model_error = resolve_super_sub_agent_config(
         SubAgentConfig {
             model: Some(" \t".to_string()),
@@ -340,9 +340,10 @@ fn child_argv_is_shell_free_exact_and_never_inherits_parent_uuid() {
 
 #[test]
 fn local_child_passes_url_as_one_argument() {
-    let url = "http://127.0.0.1:1234/v1?sample=one%20two";
+    let url = "http://127.0.0.1:1234/v1/some%20path";
     let mut spec = test_spec(ProviderId::Local);
     spec.local_url = Some(url.to_string());
+    validate_child_launch_spec(&spec).unwrap();
 
     assert_eq!(
         child_argv(&spec, "task"),
@@ -437,6 +438,11 @@ fn child_config_rejects_invalid_model_effort_url_and_scalar_values() {
     let error = validate_child_launch_spec(&empty_model).unwrap_err();
     assert!(error.to_string().contains("model must be nonempty"));
 
+    let mut missing_url = test_spec(ProviderId::Local);
+    missing_url.model = Some(" ".to_string());
+    let error = validate_child_launch_spec(&missing_url).unwrap_err();
+    assert_eq!(error.to_string(), "local child provider requires a URL");
+
     let mut model_and_url_error = test_spec(ProviderId::Local);
     model_and_url_error.model = Some(" \t".to_string());
     model_and_url_error.local_url = Some("not-a-url".to_string());
@@ -486,7 +492,7 @@ fn hidden_launcher_revalidates_provider_model_before_slot_admission() {
 }
 
 #[test]
-fn hidden_launcher_uses_mojo_marker_precedence_before_reading_config() {
+fn hidden_launcher_checks_markers_before_reading_config() {
     let _marker = crate::test_support::TestEnvVarGuard::set(SUB_AGENT_RECURSION_MARKER, "1");
     let _launcher = crate::test_support::TestEnvVarGuard::set(SUB_AGENT_LAUNCHER_MARKER, "1");
     let root = temp_test_root("sub-agent-launcher-marker-precedence");

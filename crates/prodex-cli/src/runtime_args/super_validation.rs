@@ -1,6 +1,5 @@
 use super::SuperArgs;
-use prodex_mojo_core::sub_agent_policy::{self, ProviderUrlViolation};
-use prodex_provider_core::ProviderId;
+use crate::{ProviderUrlViolation, sub_agent_provider_url_violation};
 
 pub(super) fn validate_super_mode_compatibility(args: &SuperArgs) -> Result<(), String> {
     validate_sub_agent_flags(args)?;
@@ -57,8 +56,8 @@ pub(super) fn validate_sub_agent_flags(args: &SuperArgs) -> Result<(), String> {
     {
         "--sub-agent-model must be nonempty"
     } else {
-        match sub_agent_policy::provider_url_violation(
-            args.sub_agent_provider == Some(ProviderId::Local),
+        match sub_agent_provider_url_violation(
+            args.sub_agent_provider,
             args.sub_agent_url.is_some(),
         ) {
             Some(ProviderUrlViolation::LocalRequiresUrl) => {
