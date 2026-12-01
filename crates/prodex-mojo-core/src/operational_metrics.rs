@@ -1,68 +1,43 @@
 use crate::MojoError;
 
-mod label_order;
-pub use label_order::operational_metric_label_order;
-
-const OPERATIONAL_METRICS_ABI_VERSION: i64 = 1;
 const MAX_HISTOGRAM_BUCKETS: usize = 16;
-
-unsafe extern "C" {
-    fn prodex_mojo_operational_histogram_bounds_v1(
-        abi_version: i64,
-        name_address: u64,
-        name_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        output_count_address: u64,
-    ) -> i64;
-}
+const MAX_METRIC_NAME_BYTES: usize = 128;
+const MAX_METRIC_LABEL_BYTES: usize = 128;
+const MAX_METRIC_LABEL_PAIRS: usize = 65_536;
 
 /// Plans bounded operational histogram bucket limits from a metric name.
 pub fn histogram_bucket_bounds(metric_name: &str) -> Result<Vec<u64>, MojoError> {
-    let name_length = i64::try_from(metric_name.len()).map_err(|_| MojoError::InvalidInput)?;
-    let mut output = [0_i64; MAX_HISTOGRAM_BUCKETS];
-    let mut output_count = -1_i64;
-    let status = unsafe {
-        prodex_mojo_operational_histogram_bounds_v1(
-            OPERATIONAL_METRICS_ABI_VERSION,
-            metric_name.as_ptr() as usize as u64,
-            name_length,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut output_count as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        2 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
+    if metric_name.len() > MAX_METRIC_NAME_BYTES {
+        return Err(MojoError::InvalidInput);
     }
-    let output_count = usize::try_from(output_count)
-        .ok()
-        .filter(|count| (1..=output.len()).contains(count))
-        .ok_or(MojoError::InvalidOutput)?;
-    output[..output_count]
-        .iter()
-        .map(|bound| u64::try_from(*bound).map_err(|_| MojoError::InvalidOutput))
-        .collect()
-}
-
-unsafe extern "C" {
-    fn prodex_mojo_operational_histogram_observe_v1(
-        abi_version: i64,
-        observation: u64,
-        bounds_address: u64,
-        counts_address: u64,
-        bucket_count: i64,
-        count_address: u64,
-        sum_address: u64,
-    ) -> i64;
+    Ok(if metric_name.ends_with("_microseconds") {
+        vec![
+            100,
+            250,
+            500,
+            1_000,
+            2_500,
+            5_000,
+            10_000,
+            25_000,
+            50_000,
+            100_000,
+            250_000,
+            500_000,
+            1_000_000,
+            5_000_000,
+            30_000_000,
+            120_000_000,
+        ]
+    } else {
+        vec![
+            1, 2, 5, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 30_000, 120_000,
+        ]
+    })
 }
 
 /// Updates cumulative histogram buckets, count, and sum with saturating arithmetic.
-/// Bounds and counts must have equal lengths of at most 16; errors leave state unchanged.
+/// Bounds and counts must have equal lengths of at most 16. Errors leave state unchanged.
 pub fn observe_histogram(
     observation: u64,
     bounds: &[u64],
@@ -73,21 +48,27 @@ pub fn observe_histogram(
     if bounds.len() != counts.len() || bounds.len() > MAX_HISTOGRAM_BUCKETS {
         return Err(MojoError::InvalidInput);
     }
-    let status = unsafe {
-        prodex_mojo_operational_histogram_observe_v1(
-            OPERATIONAL_METRICS_ABI_VERSION,
-            observation,
-            bounds.as_ptr() as usize as u64,
-            counts.as_mut_ptr() as usize as u64,
-            i64::try_from(bounds.len()).map_err(|_| MojoError::InvalidInput)?,
-            (count as *mut u64) as usize as u64,
-            (sum as *mut u64) as usize as u64,
-        )
-    };
-    match status {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
+    *count = count.saturating_add(1);
+    *sum = sum.saturating_add(observation);
+    for (&bound, bucket_count) in bounds.iter().zip(counts) {
+        if observation <= bound {
+            *bucket_count = bucket_count.saturating_add(1);
+        }
     }
+    Ok(())
+}
+
+/// Returns original indices sorted by key, then value, then input order for ties.
+/// Accepts at most 65,536 pairs of UTF-8 strings bounded to 128 bytes each.
+pub fn operational_metric_label_order(labels: &[(&str, &str)]) -> Result<Vec<usize>, MojoError> {
+    if labels.len() > MAX_METRIC_LABEL_PAIRS
+        || labels.iter().any(|(key, value)| {
+            key.len() > MAX_METRIC_LABEL_BYTES || value.len() > MAX_METRIC_LABEL_BYTES
+        })
+    {
+        return Err(MojoError::InvalidInput);
+    }
+    let mut indices: Vec<_> = (0..labels.len()).collect();
+    indices.sort_unstable_by_key(|&index| (labels[index], index));
+    Ok(indices)
 }

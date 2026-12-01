@@ -59,7 +59,7 @@ impl RuntimeOperationalMetricRegistry {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let histogram = histograms.entry(key).or_insert_with(|| {
             let bucket_bounds = histogram_bucket_bounds(name)
-                .expect("Mojo operational histogram bucket planner returned invalid output");
+                .expect("operational histogram metric name exceeds the supported limit");
             RuntimeOperationalHistogram {
                 bucket_counts: vec![0; bucket_bounds.len()],
                 bucket_bounds,
@@ -73,7 +73,7 @@ impl RuntimeOperationalMetricRegistry {
             &mut histogram.count,
             &mut histogram.sum,
         )
-        .expect("Mojo operational histogram observation returned invalid output");
+        .expect("operational histogram bounds and counts must have matching bounded lengths");
     }
 }
 
