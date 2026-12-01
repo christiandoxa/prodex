@@ -226,14 +226,10 @@ fn status_error(status: i64) -> MojoError {
 
 fn output_is_valid(output: &RuntimeDoctorPlan) -> bool {
     if output.abi_version != RUNTIME_DOCTOR_PLAN_ABI_VERSION
-        || !(RUNTIME_DOCTOR_PLAN_NEXT_NONE..=RUNTIME_DOCTOR_PLAN_NEXT_PROBE_REFRESH)
-            .contains(&output.next_step)
-        || !(RUNTIME_DOCTOR_PLAN_NEXT_NONE..=RUNTIME_DOCTOR_PLAN_NEXT_PROBE_REFRESH)
-            .contains(&output.detail)
-        || !(RUNTIME_DOCTOR_PLAN_MARKER_NONE..=RUNTIME_DOCTOR_PLAN_MARKER_TLS_ERROR)
-            .contains(&output.selected_marker)
-        || !(RUNTIME_DOCTOR_PLAN_SOURCE_NONE..=RUNTIME_DOCTOR_PLAN_SOURCE_WEBSOCKET_SKIP)
-            .contains(&output.selected_source)
+        || output.next_step != RUNTIME_DOCTOR_PLAN_NEXT_NONE
+        || output.detail != RUNTIME_DOCTOR_PLAN_NEXT_NONE
+        || output.selected_marker != RUNTIME_DOCTOR_PLAN_MARKER_NONE
+        || output.selected_source != RUNTIME_DOCTOR_PLAN_SOURCE_NONE
         || !(0..=RUNTIME_DOCTOR_PLAN_MAX_SUGGESTIONS as i64).contains(&output.suggestion_count)
     {
         return false;
@@ -267,7 +263,7 @@ fn output_is_valid(output: &RuntimeDoctorPlan) -> bool {
             }
         }
     }
-    output.suggestion_count == 0 || output.next_step == RUNTIME_DOCTOR_PLAN_NEXT_NONE
+    true
 }
 
 /// Run the bounded runtime-doctor diagnosis and policy planning kernel.

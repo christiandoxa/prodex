@@ -6,6 +6,7 @@ mod continuations;
 mod log_summary;
 mod mojo;
 
+pub(super) use continuations::runtime_doctor_has_context_dependent_fail_closed;
 pub use log_summary::runtime_doctor_finalize_log_summary;
 
 pub fn runtime_doctor_top_facet(summary: &RuntimeDoctorSummary, facet: &str) -> Option<String> {

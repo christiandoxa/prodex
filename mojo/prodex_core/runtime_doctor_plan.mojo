@@ -9,20 +9,6 @@ comptime RUNTIME_DOCTOR_PLAN_MAX_SCALAR: Int64 = 4_000_000_000
 comptime RUNTIME_DOCTOR_PLAN_MAX_SUGGESTIONS: Int64 = 7
 comptime RUNTIME_DOCTOR_PLAN_MAX_SETTINGS: Int64 = 3
 
-comptime PLAN_OP_PREVIOUS_RESPONSE: Int64 = 0
-comptime PLAN_OP_COMPACT_FINAL_FAILURE: Int64 = 1
-comptime PLAN_OP_LANE_PRESSURE: Int64 = 2
-comptime PLAN_OP_ACTIVE_PRESSURE: Int64 = 3
-comptime PLAN_OP_PROFILE_INFLIGHT: Int64 = 4
-comptime PLAN_OP_ROUTE_HEALTH: Int64 = 5
-comptime PLAN_OP_WEBSOCKET_CONNECT: Int64 = 6
-comptime PLAN_OP_PROFILE_AUTH: Int64 = 7
-comptime PLAN_OP_PERSISTENCE: Int64 = 8
-comptime PLAN_OP_SYNC_PROBE: Int64 = 9
-comptime PLAN_OP_PROBE_REFRESH: Int64 = 10
-comptime PLAN_OP_TRANSPORT: Int64 = 11
-comptime PLAN_OP_QUOTA: Int64 = 12
-comptime PLAN_OP_PRECOMMIT: Int64 = 13
 comptime PLAN_OP_POLICY_SUGGESTIONS: Int64 = 14
 
 comptime PLAN_LANE_MISSING: Int64 = 0
@@ -39,53 +25,14 @@ comptime PLAN_COMPACT_REASON_TRANSPORT: Int64 = 3
 comptime PLAN_COMPACT_REASON_INFLIGHT: Int64 = 4
 
 comptime PLAN_NEXT_NONE: Int64 = 0
-comptime PLAN_NEXT_CONTEXT_DEPENDENT: Int64 = 1
-comptime PLAN_NEXT_COMPACT_PRESSURE: Int64 = 2
-comptime PLAN_NEXT_COMPACT_QUOTA: Int64 = 3
-comptime PLAN_NEXT_COMPACT_OVERLOAD: Int64 = 4
-comptime PLAN_NEXT_COMPACT_TRANSPORT: Int64 = 5
-comptime PLAN_NEXT_COMPACT_INFLIGHT: Int64 = 6
-comptime PLAN_NEXT_LANE_RESPONSES: Int64 = 7
-comptime PLAN_NEXT_PROFILE_HARD_LIMIT: Int64 = 8
-comptime PLAN_NEXT_WEBSOCKET_REJECTED: Int64 = 9
-comptime PLAN_NEXT_WEBSOCKET_DISPATCH: Int64 = 10
-comptime PLAN_NEXT_WEBSOCKET_ENQUEUE: Int64 = 11
-comptime PLAN_NEXT_AUTH_FAILED: Int64 = 12
-comptime PLAN_NEXT_AUTH_RECOVERED: Int64 = 13
-comptime PLAN_NEXT_SYNC_JOBS: Int64 = 14
-comptime PLAN_NEXT_SYNC_PROFILES: Int64 = 15
-comptime PLAN_NEXT_QUOTA_SYNC: Int64 = 16
-comptime PLAN_NEXT_QUOTA_PROBE: Int64 = 17
-comptime PLAN_NEXT_QUOTA_STALE: Int64 = 18
-comptime PLAN_NEXT_PRECOMMIT_COMPACT: Int64 = 19
-comptime PLAN_NEXT_PRECOMMIT_GENERAL: Int64 = 20
-comptime PLAN_NEXT_ACTIVE_PRESSURE: Int64 = 21
-comptime PLAN_NEXT_ROUTE_HEALTH: Int64 = 22
-comptime PLAN_NEXT_PROBE_REFRESH: Int64 = 23
 
 comptime PLAN_MARKER_NONE: Int64 = 0
 comptime PLAN_MARKER_WEBSOCKET_REJECTED: Int64 = 1
 comptime PLAN_MARKER_WEBSOCKET_REJECT: Int64 = 2
 comptime PLAN_MARKER_WEBSOCKET_ENQUEUE: Int64 = 3
 comptime PLAN_MARKER_WEBSOCKET_DISPATCH: Int64 = 4
-comptime PLAN_MARKER_AUTH_FAILED: Int64 = 5
-comptime PLAN_MARKER_AUTH_RECOVERED: Int64 = 6
-comptime PLAN_MARKER_TRANSPORT_BACKOFF: Int64 = 7
-comptime PLAN_MARKER_PROFILE_TRANSPORT_FAILURE: Int64 = 8
-comptime PLAN_MARKER_STREAM_READ_ERROR: Int64 = 9
-comptime PLAN_MARKER_CONNECT_TIMEOUT: Int64 = 10
-comptime PLAN_MARKER_CONNECT_ERROR: Int64 = 11
-comptime PLAN_MARKER_DNS_ERROR: Int64 = 12
-comptime PLAN_MARKER_TLS_ERROR: Int64 = 13
 
 comptime PLAN_SOURCE_NONE: Int64 = 0
-comptime PLAN_SOURCE_STATE: Int64 = 1
-comptime PLAN_SOURCE_JOURNAL: Int64 = 2
-comptime PLAN_SOURCE_JOBS: Int64 = 3
-comptime PLAN_SOURCE_PROFILES: Int64 = 4
-comptime PLAN_SOURCE_QUOTA: Int64 = 5
-comptime PLAN_SOURCE_RESPONSES_SKIP: Int64 = 6
-comptime PLAN_SOURCE_WEBSOCKET_SKIP: Int64 = 7
 
 comptime PLAN_SUGGESTION_LANE: Int64 = 1
 comptime PLAN_SUGGESTION_ACTIVE: Int64 = 2
@@ -370,8 +317,7 @@ def runtime_doctor_tuning_valid(tuning: ProdexRuntimeDoctorPlanTuning) -> Bool:
 
 def runtime_doctor_input_valid(input: ProdexRuntimeDoctorPlanInput) -> Bool:
     return (
-        input.operation >= PLAN_OP_PREVIOUS_RESPONSE
-        and input.operation <= PLAN_OP_POLICY_SUGGESTIONS
+        input.operation == PLAN_OP_POLICY_SUGGESTIONS
         and input.lane >= PLAN_LANE_MISSING
         and input.lane <= PLAN_LANE_OTHER
         and input.compact_exit_pressure >= 0
@@ -432,24 +378,6 @@ def runtime_doctor_selected_websocket_marker(
     if counts.websocket_enqueue > 0:
         return PLAN_MARKER_WEBSOCKET_ENQUEUE
     return PLAN_MARKER_WEBSOCKET_DISPATCH
-
-
-def runtime_doctor_selected_transport_marker(
-    counts: ProdexRuntimeDoctorPlanMarkerCounts,
-) -> Int64:
-    if counts.transport_backoff > 0:
-        return PLAN_MARKER_TRANSPORT_BACKOFF
-    if counts.profile_transport_failure > 0:
-        return PLAN_MARKER_PROFILE_TRANSPORT_FAILURE
-    if counts.stream_read_error > 0:
-        return PLAN_MARKER_STREAM_READ_ERROR
-    if counts.upstream_connect_timeout > 0:
-        return PLAN_MARKER_CONNECT_TIMEOUT
-    if counts.upstream_connect_error > 0:
-        return PLAN_MARKER_CONNECT_ERROR
-    if counts.upstream_connect_dns_error > 0:
-        return PLAN_MARKER_DNS_ERROR
-    return PLAN_MARKER_TLS_ERROR
 
 
 def runtime_doctor_reset_output(
@@ -526,90 +454,6 @@ def runtime_doctor_add_setting(
     setting_current_values[unsafe_offset=flat] = current
     setting_suggested_values[unsafe_offset=flat] = suggested
     suggestion_setting_counts[unsafe_offset=slot] = setting + 1
-
-
-def runtime_doctor_fill_next(
-    input: ProdexRuntimeDoctorPlanInput,
-    output: Pointer[mut=True, ProdexRuntimeDoctorPlan, _],
-) -> None:
-    if input.operation == PLAN_OP_PREVIOUS_RESPONSE:
-        if input.context_dependent == 1:
-            output[].detail = PLAN_NEXT_CONTEXT_DEPENDENT
-    elif input.operation == PLAN_OP_COMPACT_FINAL_FAILURE:
-        if input.compact_exit_pressure == 1:
-            output[].detail = PLAN_NEXT_COMPACT_PRESSURE
-        elif input.compact_reason == PLAN_COMPACT_REASON_QUOTA:
-            output[].detail = PLAN_NEXT_COMPACT_QUOTA
-        elif input.compact_reason == PLAN_COMPACT_REASON_OVERLOAD:
-            output[].detail = PLAN_NEXT_COMPACT_OVERLOAD
-        elif input.compact_reason == PLAN_COMPACT_REASON_TRANSPORT:
-            output[].detail = PLAN_NEXT_COMPACT_TRANSPORT
-        elif input.compact_reason == PLAN_COMPACT_REASON_INFLIGHT:
-            output[].detail = PLAN_NEXT_COMPACT_INFLIGHT
-    elif input.operation == PLAN_OP_LANE_PRESSURE:
-        if input.lane == PLAN_LANE_RESPONSES:
-            output[].detail = PLAN_NEXT_LANE_RESPONSES
-    elif input.operation == PLAN_OP_ACTIVE_PRESSURE:
-        output[].detail = PLAN_NEXT_ACTIVE_PRESSURE
-    elif input.operation == PLAN_OP_PROFILE_INFLIGHT:
-        if input.observations.inflight_hard_limit >= 0:
-            output[].detail = PLAN_NEXT_PROFILE_HARD_LIMIT
-    elif input.operation == PLAN_OP_ROUTE_HEALTH:
-        output[].detail = PLAN_NEXT_ROUTE_HEALTH
-    elif input.operation == PLAN_OP_WEBSOCKET_CONNECT:
-        output[].selected_marker = runtime_doctor_selected_websocket_marker(input.counts)
-        if output[].selected_marker == PLAN_MARKER_WEBSOCKET_REJECTED or output[].selected_marker == PLAN_MARKER_WEBSOCKET_REJECT:
-            output[].detail = PLAN_NEXT_WEBSOCKET_REJECTED
-        elif output[].selected_marker == PLAN_MARKER_WEBSOCKET_DISPATCH:
-            output[].detail = PLAN_NEXT_WEBSOCKET_DISPATCH
-        else:
-            output[].detail = PLAN_NEXT_WEBSOCKET_ENQUEUE
-    elif input.operation == PLAN_OP_PROFILE_AUTH:
-        if input.counts.auth_failed > 0:
-            output[].selected_marker = PLAN_MARKER_AUTH_FAILED
-            output[].detail = PLAN_NEXT_AUTH_FAILED
-        else:
-            output[].selected_marker = PLAN_MARKER_AUTH_RECOVERED
-            output[].detail = PLAN_NEXT_AUTH_RECOVERED
-    elif input.operation == PLAN_OP_PERSISTENCE:
-        if input.counts.state_backpressure > 0:
-            output[].selected_source = PLAN_SOURCE_STATE
-        elif input.counts.journal_backpressure > 0:
-            output[].selected_source = PLAN_SOURCE_JOURNAL
-    elif input.operation == PLAN_OP_SYNC_PROBE:
-        if input.observations.sync_cold_start_jobs >= 0:
-            output[].detail = PLAN_NEXT_SYNC_JOBS
-            output[].selected_source = PLAN_SOURCE_JOBS
-        elif input.observations.sync_cold_start_profiles >= 0:
-            output[].detail = PLAN_NEXT_SYNC_PROFILES
-            output[].selected_source = PLAN_SOURCE_PROFILES
-    elif input.operation == PLAN_OP_PROBE_REFRESH:
-        output[].detail = PLAN_NEXT_PROBE_REFRESH
-    elif input.operation == PLAN_OP_TRANSPORT:
-        output[].selected_marker = runtime_doctor_selected_transport_marker(input.counts)
-    elif input.operation == PLAN_OP_QUOTA:
-        if input.counts.sync_probe_skip > 0:
-            output[].detail = PLAN_NEXT_QUOTA_SYNC
-            if input.observations.sync_cold_start_jobs >= 0:
-                output[].selected_source = PLAN_SOURCE_JOBS
-            elif input.observations.sync_cold_start_profiles >= 0:
-                output[].selected_source = PLAN_SOURCE_PROFILES
-        elif input.counts.probe_backpressure > 0:
-            output[].detail = PLAN_NEXT_QUOTA_PROBE
-        elif input.quota_stale_risk == 1:
-            output[].detail = PLAN_NEXT_QUOTA_STALE
-        if output[].detail != PLAN_NEXT_QUOTA_SYNC and output[].detail != PLAN_NEXT_QUOTA_PROBE:
-            if input.counts.quota_blocked > 0:
-                output[].selected_source = PLAN_SOURCE_QUOTA
-            elif input.counts.responses_pre_send_skip > 0:
-                output[].selected_source = PLAN_SOURCE_RESPONSES_SKIP
-            elif input.counts.websocket_pre_send_skip > 0:
-                output[].selected_source = PLAN_SOURCE_WEBSOCKET_SKIP
-    elif input.operation == PLAN_OP_PRECOMMIT:
-        if input.counts.compact_precommit_budget > 0 or input.counts.compact_exit_precommit_budget > 0 or input.counts.compact_candidate > 0 or input.counts.compact_exit_candidate > 0:
-            output[].detail = PLAN_NEXT_PRECOMMIT_COMPACT
-        else:
-            output[].detail = PLAN_NEXT_PRECOMMIT_GENERAL
 
 
 def runtime_doctor_fill_suggestions(
@@ -978,10 +822,7 @@ def prodex_mojo_rich_runtime_doctor_plan_v1(
         setting_current_values_address,
         setting_suggested_values_address,
     )
-    if input.operation == PLAN_OP_POLICY_SUGGESTIONS:
-        runtime_doctor_fill_suggestions(input, output, buffers)
-    else:
-        runtime_doctor_fill_next(input, output)
+    runtime_doctor_fill_suggestions(input, output, buffers)
     return 0
 
 

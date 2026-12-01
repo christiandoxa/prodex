@@ -21,7 +21,6 @@ pub struct RuntimeDoctorPolicySuggestion {
 }
 
 mod mojo;
-pub(crate) use mojo::runtime_doctor_plan_input;
 
 pub fn runtime_doctor_policy_suggestions(
     summary: &RuntimeDoctorSummary,

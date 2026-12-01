@@ -33,6 +33,13 @@ pub const RUNTIME_DOCTOR_FACETS: &[&str] = &[
     "policy_reasons",
 ];
 
+pub(crate) const RUNTIME_DOCTOR_WEBSOCKET_CONNECT_OVERFLOW_MARKERS: &[&str] = &[
+    "websocket_connect_overflow_rejected",
+    "websocket_connect_overflow_reject",
+    "websocket_connect_overflow_enqueue",
+    "websocket_connect_overflow_dispatch",
+];
+
 #[cfg(feature = "runtime-log-mojo")]
 pub(crate) fn runtime_doctor_marker_is_known(value: &str) -> bool {
     prodex_mojo_core::rich::runtime_doctor_marker_known(value)

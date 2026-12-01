@@ -1,28 +1,11 @@
+use super::final_summary::runtime_doctor_has_context_dependent_fail_closed;
 use super::marker_accessors::{
-    runtime_doctor_marker_last_field as field, runtime_doctor_marker_last_usize_field,
-    runtime_doctor_marker_scope,
+    runtime_doctor_marker_count, runtime_doctor_marker_last_field as field,
+    runtime_doctor_marker_last_usize_field, runtime_doctor_marker_scope,
 };
 use super::{RuntimeDoctorSummary, runtime_doctor_top_facet};
-use crate::suggestions::runtime_doctor_plan_input;
-use prodex_mojo_core::rich::*;
+use crate::markers::RUNTIME_DOCTOR_WEBSOCKET_CONNECT_OVERFLOW_MARKERS;
 use std::fmt::Write as _;
-
-fn plan(summary: &RuntimeDoctorSummary, operation: i64) -> RuntimeDoctorPlan {
-    runtime_doctor_plan(runtime_doctor_plan_input(summary, operation))
-        .expect("Mojo runtime-doctor plan returned invalid output")
-}
-
-fn selected_marker(marker: i64) -> &'static str {
-    match marker {
-        RUNTIME_DOCTOR_PLAN_MARKER_WEBSOCKET_REJECTED => "websocket_connect_overflow_rejected",
-        RUNTIME_DOCTOR_PLAN_MARKER_WEBSOCKET_REJECT => "websocket_connect_overflow_reject",
-        RUNTIME_DOCTOR_PLAN_MARKER_WEBSOCKET_ENQUEUE => "websocket_connect_overflow_enqueue",
-        RUNTIME_DOCTOR_PLAN_MARKER_WEBSOCKET_DISPATCH => "websocket_connect_overflow_dispatch",
-        RUNTIME_DOCTOR_PLAN_MARKER_AUTH_FAILED => "profile_auth_recovery_failed",
-        RUNTIME_DOCTOR_PLAN_MARKER_AUTH_RECOVERED => "profile_auth_recovered",
-        _ => "websocket_connect_overflow_dispatch",
-    }
-}
 
 fn append_load(message: &mut String, active: Option<&str>, limit: Option<&str>) {
     if let (Some(active), Some(limit)) = (active, limit) {
@@ -40,9 +23,7 @@ pub fn runtime_doctor_previous_response_fail_closed_next_step(
         "reason",
     )
     .unwrap_or("unknown_reason");
-    if plan(summary, RUNTIME_DOCTOR_PLAN_OP_PREVIOUS_RESPONSE).detail
-        == RUNTIME_DOCTOR_PLAN_NEXT_CONTEXT_DEPENDENT
-    {
+    if runtime_doctor_has_context_dependent_fail_closed(summary) {
         return format!(
             "Inspect `previous_response_not_found`, affinity bindings, and owning-profile chain markers before retrying; Prodex failed closed because this follow-up is context-dependent and cannot be replayed safely. Start a fresh turn only if context continuity can be abandoned. Latest guard: {reason}."
         );
@@ -53,36 +34,34 @@ pub fn runtime_doctor_previous_response_fail_closed_next_step(
 }
 
 pub fn runtime_doctor_compact_final_failure_next_step(summary: &RuntimeDoctorSummary) -> String {
-    let detail = plan(summary, RUNTIME_DOCTOR_PLAN_OP_COMPACT_FINAL_FAILURE).detail;
-    let (mut message, ending) = match detail {
-        RUNTIME_DOCTOR_PLAN_NEXT_COMPACT_PRESSURE => {
-            return "Reduce fresh compact volume or wait for continuation-heavy traffic to drain before retrying compact.".to_owned();
-        }
-        RUNTIME_DOCTOR_PLAN_NEXT_COMPACT_QUOTA => (
+    let marker = "compact_final_failure";
+    let exit = field(summary, marker, "exit").unwrap_or("-");
+    if exit == "pressure" {
+        return "Reduce fresh compact volume or wait for continuation-heavy traffic to drain before retrying compact.".to_owned();
+    }
+    let (mut message, ending) = match field(summary, marker, "reason") {
+        Some("quota") => (
             "Inspect compact budget and candidate-exhausted markers".to_owned(),
             ", then retry after compact quota refreshes or another profile becomes eligible.",
         ),
-        RUNTIME_DOCTOR_PLAN_NEXT_COMPACT_OVERLOAD => (
+        Some("overload") => (
             "Inspect compact overload and backoff markers".to_owned(),
             ", then retry after the local pressure clears.",
         ),
-        RUNTIME_DOCTOR_PLAN_NEXT_COMPACT_TRANSPORT => (
+        Some("transport") => (
             "Inspect compact transport markers".to_owned(),
             "; Prodex backed off the failing route, so retry after short transport backoff or let a fresh compact select another eligible profile.",
         ),
-        RUNTIME_DOCTOR_PLAN_NEXT_COMPACT_INFLIGHT => (
+        Some("inflight_saturation") => (
             "Wait for in-flight compact work to drain".to_owned(),
             " before retrying.",
         ),
-        _ => {
-            let exit = field(summary, "compact_final_failure", "exit").unwrap_or("-");
-            (
-                format!("Inspect compact exit markers around `{exit}`"),
-                " and retry after the blocking condition clears.",
-            )
-        }
+        _ => (
+            format!("Inspect compact exit markers around `{exit}`"),
+            " and retry after the blocking condition clears.",
+        ),
     };
-    if let Some(profile) = field(summary, "compact_final_failure", "profile") {
+    if let Some(profile) = field(summary, marker, "profile") {
         write!(message, " on profile {profile}").expect("writing to a String cannot fail");
     }
     message.push_str(ending);
@@ -92,9 +71,7 @@ pub fn runtime_doctor_compact_final_failure_next_step(summary: &RuntimeDoctorSum
 pub fn runtime_doctor_lane_pressure_next_step(summary: &RuntimeDoctorSummary) -> String {
     let marker = "runtime_proxy_lane_limit_reached";
     let lane = field(summary, marker, "lane").unwrap_or("unknown");
-    let mut message = if plan(summary, RUNTIME_DOCTOR_PLAN_OP_LANE_PRESSURE).detail
-        == RUNTIME_DOCTOR_PLAN_NEXT_LANE_RESPONSES
-    {
+    let mut message = if lane == "responses" {
         "Reduce concurrent terminals or bursty side-lane work until the responses lane drains."
             .to_owned()
     } else {
@@ -154,13 +131,16 @@ pub fn runtime_doctor_route_health_next_step(summary: &RuntimeDoctorSummary) -> 
 pub fn runtime_doctor_websocket_connect_overflow_next_step(
     summary: &RuntimeDoctorSummary,
 ) -> String {
-    let selection = plan(summary, RUNTIME_DOCTOR_PLAN_OP_WEBSOCKET_CONNECT);
-    let marker = selected_marker(selection.selected_marker);
-    let guidance = match selection.detail {
-        RUNTIME_DOCTOR_PLAN_NEXT_WEBSOCKET_REJECTED => {
+    let marker = RUNTIME_DOCTOR_WEBSOCKET_CONNECT_OVERFLOW_MARKERS
+        .iter()
+        .copied()
+        .find(|marker| runtime_doctor_marker_count(summary, marker) > 0)
+        .unwrap_or("websocket_connect_overflow_dispatch");
+    let guidance = match marker {
+        "websocket_connect_overflow_rejected" | "websocket_connect_overflow_reject" => {
             "Reduce concurrent websocket session starts or wait for websocket connect workers to drain before retrying."
         }
-        RUNTIME_DOCTOR_PLAN_NEXT_WEBSOCKET_DISPATCH => {
+        "websocket_connect_overflow_dispatch" => {
             "Overflow queued websocket connect work drained back into the bounded workers; inspect earlier enqueue/reject markers if dispatch repeats."
         }
         _ => {
@@ -178,11 +158,15 @@ pub fn runtime_doctor_websocket_connect_overflow_next_step(
 }
 
 pub fn runtime_doctor_profile_auth_recovery_next_step(summary: &RuntimeDoctorSummary) -> String {
-    let selection = plan(summary, RUNTIME_DOCTOR_PLAN_OP_PROFILE_AUTH);
-    let marker = selected_marker(selection.selected_marker);
+    let failed = runtime_doctor_marker_count(summary, "profile_auth_recovery_failed") > 0;
+    let marker = if failed {
+        "profile_auth_recovery_failed"
+    } else {
+        "profile_auth_recovered"
+    };
     let profile = field(summary, marker, "profile").unwrap_or("-");
     let route = field(summary, marker, "route").unwrap_or("-");
-    if selection.detail == RUNTIME_DOCTOR_PLAN_NEXT_AUTH_FAILED {
+    if failed {
         let error = field(summary, marker, "error").unwrap_or("unknown_error");
         return format!(
             "Refresh credentials for profile {profile} with `prodex login --profile {profile}` and retry route {route}; latest recovery error: {error}."
@@ -276,18 +260,22 @@ pub fn runtime_doctor_transport_backoff_next_step(summary: &RuntimeDoctorSummary
 }
 
 pub fn runtime_doctor_quota_pressure_next_step(summary: &RuntimeDoctorSummary) -> String {
-    let detail = plan(summary, RUNTIME_DOCTOR_PLAN_OP_QUOTA).detail;
-    let (mut message, ending) = match detail {
-        RUNTIME_DOCTOR_PLAN_NEXT_QUOTA_SYNC => return runtime_doctor_sync_probe_skip_next_step(summary),
-        RUNTIME_DOCTOR_PLAN_NEXT_QUOTA_PROBE => return runtime_doctor_probe_refresh_backpressure_next_step(summary),
-        RUNTIME_DOCTOR_PLAN_NEXT_QUOTA_STALE => (
+    if runtime_doctor_marker_count(summary, "selection_skip_sync_probe") > 0 {
+        return runtime_doctor_sync_probe_skip_next_step(summary);
+    }
+    if runtime_doctor_marker_count(summary, "profile_probe_refresh_backpressure") > 0 {
+        return runtime_doctor_probe_refresh_backpressure_next_step(summary);
+    }
+    let (mut message, ending) = if summary.quota_freshness_pressure == "stale_risk" {
+        (
             "Refresh quota visibility with `prodex quota --all --once` and let background probes drain".to_owned(),
             " before retrying selection-heavy work.",
-        ),
-        _ => (
+        )
+    } else {
+        (
             "Wait for quota reset or use another eligible profile".to_owned(),
             "; verify current limits with `prodex quota --all --once`.",
-        ),
+        )
     };
     if let Some(profile) = [
         "quota_blocked",
@@ -312,8 +300,14 @@ pub fn runtime_doctor_precommit_budget_next_step(summary: &RuntimeDoctorSummary)
     .into_iter()
     .find_map(|marker| field(summary, marker, "route"))
     .unwrap_or("affected route");
-    if plan(summary, RUNTIME_DOCTOR_PLAN_OP_PRECOMMIT).detail
-        == RUNTIME_DOCTOR_PLAN_NEXT_PRECOMMIT_COMPACT
+    if [
+        "compact_precommit_budget_exhausted",
+        "compact_exit_precommit_budget_exhausted",
+        "compact_candidate_exhausted",
+        "compact_exit_candidate_exhausted",
+    ]
+    .into_iter()
+    .any(|marker| runtime_doctor_marker_count(summary, marker) > 0)
     {
         return format!(
             "Reduce fresh compact volume on {route} or wait for quota/backoff pressure to clear before retrying compact."
