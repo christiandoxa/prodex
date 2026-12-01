@@ -1,5 +1,9 @@
 use super::*;
 use bytes::Bytes;
+use runtime_proxy_crate::{
+    WebsocketResponseFrameAction, WebsocketResponseFrameInput, WebsocketResponseFrameKind,
+    WebsocketResponseFramePlan, websocket_response_frame_plan,
+};
 use std::time::Instant;
 mod commit;
 mod control;
@@ -241,19 +245,14 @@ impl RuntimeWebsocketResponseLoop<'_> {
     fn handle_text(&mut self, text: String) -> Result<RuntimeWebsocketTextResult> {
         let stream_payload = runtime_websocket_stream_payload_from_text(&text);
         let inspected = self.inspect_text(&text)?;
-        let mut plan = self.plan_frame(
-            &text,
-            &inspected,
-            prodex_mojo_core::websocket_response_tracking::FRAME_TEXT,
-            false,
-        )?;
+        let mut plan = self.plan_frame(&text, &inspected, WebsocketResponseFrameKind::Text, false);
         self.observe_generation_start(plan.generation_start);
-        if let Some(attempt) = self.retry_attempt(&plan, &inspected, &text) {
-            return Ok(RuntimeWebsocketTextResult::Attempt(attempt));
+        if let WebsocketResponseFrameAction::Retry(kind) = plan.action {
+            return Ok(RuntimeWebsocketTextResult::Attempt(
+                self.retry_attempt(kind, &inspected, &text),
+            ));
         }
-        let promoted_precommit_hold = if plan.action
-            == prodex_mojo_core::websocket_response_tracking::WebsocketResponseFrameAction::Buffer
-        {
+        let promoted_precommit_hold = if plan.action == WebsocketResponseFrameAction::Buffer {
             match self.buffer_precommit_hold(&inspected, &text)? {
                 Some(false) => return Ok(RuntimeWebsocketTextResult::Continue),
                 Some(true) => true,
@@ -263,18 +262,11 @@ impl RuntimeWebsocketResponseLoop<'_> {
             false
         };
         if promoted_precommit_hold {
-            plan = self.plan_frame(
-                &text,
-                &inspected,
-                prodex_mojo_core::websocket_response_tracking::FRAME_TEXT,
-                true,
-            )?;
+            plan = self.plan_frame(&text, &inspected, WebsocketResponseFrameKind::Text, true);
         }
         if plan.commit {
             self.commit("committed")?;
-            if plan.action
-                == prodex_mojo_core::websocket_response_tracking::WebsocketResponseFrameAction::CommitBuffered
-            {
+            if plan.action == WebsocketResponseFrameAction::CommitBuffered {
                 return Ok(RuntimeWebsocketTextResult::Continue);
             }
         }
@@ -334,53 +326,31 @@ impl RuntimeWebsocketResponseLoop<'_> {
         &self,
         text: &str,
         inspected: &runtime_proxy_crate::RuntimeInspectedWebsocketTextFrame,
-        frame_kind: i64,
+        frame_kind: WebsocketResponseFrameKind,
         promoted_precommit_hold: bool,
-    ) -> Result<prodex_mojo_core::websocket_response_tracking::WebsocketResponseFramePlan> {
-        let retry_kind = match inspected.retry_kind {
-            None => prodex_mojo_core::websocket_response_tracking::RETRY_NONE,
-            Some(RuntimeWebsocketRetryInspectionKind::ConnectionLimitReached) => {
-                prodex_mojo_core::websocket_response_tracking::RETRY_CONNECTION_LIMIT
-            }
-            Some(RuntimeWebsocketRetryInspectionKind::QuotaBlocked) => {
-                prodex_mojo_core::websocket_response_tracking::RETRY_QUOTA
-            }
-            Some(RuntimeWebsocketRetryInspectionKind::RateLimited) => {
-                prodex_mojo_core::websocket_response_tracking::RETRY_RATE_LIMITED
-            }
-            Some(RuntimeWebsocketRetryInspectionKind::Overloaded) => {
-                prodex_mojo_core::websocket_response_tracking::RETRY_OVERLOADED
-            }
-            Some(RuntimeWebsocketRetryInspectionKind::PreviousResponseNotFound) => {
-                prodex_mojo_core::websocket_response_tracking::RETRY_PREVIOUS_RESPONSE_NOT_FOUND
-            }
-        };
-        prodex_mojo_core::websocket_response_tracking::websocket_response_frame_plan(
-            prodex_mojo_core::websocket_response_tracking::WebsocketResponseFrameInput {
-                frame_kind,
-                event_type: inspected.event_type.as_deref(),
-                text_nonempty: !text.is_empty(),
-                committed: self.committed,
-                precommit_hold: inspected.precommit_hold,
-                promoted_precommit_hold,
-                retry_kind,
-                terminal_hint: inspected.terminal_event,
-                realtime_websocket: self.realtime_websocket,
-                generation_started: self.generation_started_at.is_some(),
-            },
-        )
-        .map_err(|error| anyhow::anyhow!("Mojo websocket response-frame planner failed: {error:?}"))
+    ) -> WebsocketResponseFramePlan {
+        websocket_response_frame_plan(WebsocketResponseFrameInput {
+            frame_kind,
+            event_type: inspected.event_type.as_deref(),
+            text_nonempty: !text.is_empty(),
+            committed: self.committed,
+            precommit_hold: inspected.precommit_hold,
+            promoted_precommit_hold,
+            retry_kind: inspected.retry_kind,
+            terminal_hint: inspected.terminal_event,
+            realtime_websocket: self.realtime_websocket,
+            generation_started: self.generation_started_at.is_some(),
+        })
     }
 
     fn retry_attempt(
         &mut self,
-        plan: &prodex_mojo_core::websocket_response_tracking::WebsocketResponseFramePlan,
+        kind: RuntimeWebsocketRetryInspectionKind,
         inspected: &runtime_proxy_crate::RuntimeInspectedWebsocketTextFrame,
         text: &str,
-    ) -> Option<RuntimeWebsocketAttempt> {
-        use prodex_mojo_core::websocket_response_tracking::WebsocketResponseFrameAction;
-        match plan.action {
-            WebsocketResponseFrameAction::RetryConnectionLimit => {
+    ) -> RuntimeWebsocketAttempt {
+        match kind {
+            RuntimeWebsocketRetryInspectionKind::ConnectionLimitReached => {
                 runtime_proxy_log(
                     self.shared,
                     format!(
@@ -390,34 +360,34 @@ impl RuntimeWebsocketResponseLoop<'_> {
                 );
                 let _ = self.upstream_socket.close(None);
                 self.websocket_session.reset();
-                Some(RuntimeWebsocketAttempt::ReuseWatchdogTripped {
+                RuntimeWebsocketAttempt::ReuseWatchdogTripped {
                     profile_name: self.profile_name.to_string(),
                     event: "connection_limit_reached",
-                })
+                }
             }
-            WebsocketResponseFrameAction::RetryQuota => {
+            RuntimeWebsocketRetryInspectionKind::QuotaBlocked => {
                 self.close_and_reset();
-                Some(RuntimeWebsocketAttempt::QuotaBlocked {
+                RuntimeWebsocketAttempt::QuotaBlocked {
                     profile_name: self.profile_name.to_string(),
                     payload: RuntimeWebsocketErrorPayload::Text(text.to_string()),
-                })
+                }
             }
-            WebsocketResponseFrameAction::RetryRateLimited => {
+            RuntimeWebsocketRetryInspectionKind::RateLimited => {
                 self.close_and_reset();
-                Some(RuntimeWebsocketAttempt::RateLimited {
+                RuntimeWebsocketAttempt::RateLimited {
                     profile_name: self.profile_name.to_string(),
                     payload: RuntimeWebsocketErrorPayload::Text(text.to_string()),
                     retry_after: inspected.retry_after,
-                })
+                }
             }
-            WebsocketResponseFrameAction::RetryOverloaded => {
+            RuntimeWebsocketRetryInspectionKind::Overloaded => {
                 self.close_and_reset();
-                Some(RuntimeWebsocketAttempt::Overloaded {
+                RuntimeWebsocketAttempt::Overloaded {
                     profile_name: self.profile_name.to_string(),
                     payload: RuntimeWebsocketErrorPayload::Text(text.to_string()),
-                })
+                }
             }
-            WebsocketResponseFrameAction::RetryPreviousResponseNotFound => {
+            RuntimeWebsocketRetryInspectionKind::PreviousResponseNotFound => {
                 let invalid_previous_response_id =
                     runtime_proxy_crate::runtime_proxy_body_is_invalid_previous_response_id(
                         text.as_bytes(),
@@ -426,18 +396,13 @@ impl RuntimeWebsocketResponseLoop<'_> {
                     self.log_continuation_trace(None, 0, false);
                 }
                 self.close_and_reset();
-                Some(RuntimeWebsocketAttempt::PreviousResponseNotFound {
+                RuntimeWebsocketAttempt::PreviousResponseNotFound {
                     profile_name: self.profile_name.to_string(),
                     payload: RuntimeWebsocketErrorPayload::Text(text.to_string()),
                     turn_state: self.upstream_turn_state.clone(),
                     invalid_previous_response_id,
-                })
+                }
             }
-            WebsocketResponseFrameAction::Forward
-            | WebsocketResponseFrameAction::ForwardUncommitted
-            | WebsocketResponseFrameAction::Buffer
-            | WebsocketResponseFrameAction::CommitBuffered
-            | WebsocketResponseFrameAction::Keepalive => None,
         }
     }
 
@@ -517,7 +482,7 @@ impl RuntimeWebsocketResponseLoop<'_> {
     fn record_text(
         &mut self,
         inspected: &runtime_proxy_crate::RuntimeInspectedWebsocketTextFrame,
-        plan: &prodex_mojo_core::websocket_response_tracking::WebsocketResponseFramePlan,
+        plan: &WebsocketResponseFramePlan,
     ) -> Result<bool> {
         let event_type = inspected.event_type.as_deref();
         let generation_ms = prodex_mojo_core::json::runtime_response_event_is_completed(event_type)
@@ -706,12 +671,7 @@ impl RuntimeWebsocketResponseLoop<'_> {
     fn handle_binary(&mut self, payload: Bytes) -> Result<()> {
         self.mark_progress()?;
         let inspected = runtime_proxy_crate::RuntimeInspectedWebsocketTextFrame::default();
-        let plan = self.plan_frame(
-            "binary",
-            &inspected,
-            prodex_mojo_core::websocket_response_tracking::FRAME_BINARY,
-            false,
-        )?;
+        let plan = self.plan_frame("", &inspected, WebsocketResponseFrameKind::Binary, false);
         if plan.commit {
             self.commit("committed_binary")?;
         }
@@ -735,12 +695,7 @@ impl RuntimeWebsocketResponseLoop<'_> {
 
     fn handle_keepalive(&mut self) -> Result<()> {
         let inspected = runtime_proxy_crate::RuntimeInspectedWebsocketTextFrame::default();
-        let plan = self.plan_frame(
-            "",
-            &inspected,
-            prodex_mojo_core::websocket_response_tracking::FRAME_KEEPALIVE,
-            false,
-        )?;
+        let plan = self.plan_frame("", &inspected, WebsocketResponseFrameKind::Keepalive, false);
         if plan.commit {
             self.commit("committed_keepalive")?;
         }

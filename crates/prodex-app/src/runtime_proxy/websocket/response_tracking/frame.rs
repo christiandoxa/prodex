@@ -7,6 +7,7 @@ use tungstenite::{Error as WsError, Message as WsMessage};
 
 use crate::{RuntimeUpstreamWebSocket, runtime_set_upstream_websocket_io_timeout};
 use anyhow::{Context, Result};
+use runtime_proxy_crate::response_wait_plan;
 use std::time::{Duration, Instant};
 
 pub(super) fn mark_runtime_websocket_upstream_frame_seen(
@@ -208,12 +209,12 @@ fn prepare_response_read(
             .tuning
             .websocket_precommit_progress_timeout_ms
     };
-    let plan = prodex_mojo_core::websocket_response_tracking::response_wait_plan(
+    let plan = response_wait_plan(
         u64::try_from(last_upstream_frame.elapsed().as_millis()).unwrap_or(u64::MAX),
         timeout_ms,
         u64::try_from(last_client_heartbeat.elapsed().as_millis()).unwrap_or(u64::MAX),
     )
-    .map_err(|error| anyhow::anyhow!("Mojo WebSocket liveness plan failed: {error:?}"))?;
+    .context("runtime WebSocket liveness timeout must be positive")?;
     if plan.expired {
         return flow
             .handle_read_error(WsError::Io(std::io::Error::new(

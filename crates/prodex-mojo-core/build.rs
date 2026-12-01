@@ -428,9 +428,7 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/runtime_health.mojo");
         sources.push("../../mojo/prodex_core/continuation_status.mojo");
         sources.push("../../mojo/prodex_core/compatibility_surface.mojo");
-        sources.push("../../mojo/prodex_core/response_forwarding.mojo");
         sources.push("../../mojo/prodex_core/websocket_proxy_policy.mojo");
-        sources.push("../../mojo/prodex_core/websocket_response_tracking.mojo");
         sources.push("../../mojo/prodex_core/websocket_failure.mojo");
         sources.push("../../mojo/prodex_core/websocket_loop_control.mojo");
         sources.push("../../mojo/prodex_core/sse_line.mojo");
