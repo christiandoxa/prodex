@@ -1,5 +1,6 @@
 use prodex_mojo_core::MojoError;
 use serde::Serialize;
+use std::borrow::Cow;
 use std::collections::{HashMap, hash_map::Entry};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -255,9 +256,59 @@ fn select_lost_line_ranges(
     Ok(ranges)
 }
 
+/// Normalize terminal output for critical signal comparisons.
+pub fn normalize_command_output(input: &str) -> Result<String, MojoError> {
+    let cleaned = if let Some(first_control) = input
+        .bytes()
+        .position(|byte| matches!(byte, b'\x1b' | b'\r'))
+    {
+        let mut cleaned = Vec::with_capacity(input.len());
+        cleaned.extend_from_slice(&input.as_bytes()[..first_control]);
+        let mut bytes = input.as_bytes()[first_control..].iter().copied().peekable();
+        while let Some(byte) = bytes.next() {
+            match byte {
+                b'\x1b' => match bytes.next() {
+                    Some(b'[') => {
+                        let _ = bytes.find(|byte| (0x40..=0x7e).contains(byte));
+                    }
+                    Some(b']') => {
+                        let mut previous_was_escape = false;
+                        for byte in bytes.by_ref() {
+                            if byte == b'\x07' || (previous_was_escape && byte == b'\\') {
+                                break;
+                            }
+                            previous_was_escape = byte == b'\x1b';
+                        }
+                    }
+                    _ => {}
+                },
+                b'\r' if bytes.peek() == Some(&b'\n') => {}
+                b'\r' => cleaned.push(b'\n'),
+                _ => cleaned.push(byte),
+            }
+        }
+        Cow::Owned(String::from_utf8(cleaned).map_err(|_| MojoError::InvalidOutput)?)
+    } else {
+        Cow::Borrowed(input)
+    };
+
+    let mut output = String::with_capacity(cleaned.len());
+    for line in cleaned.split_terminator('\n') {
+        output.push_str(line.trim_end());
+        // A final line without a terminator keeps the original output byte budget.
+        if output.len() < input.len() {
+            output.push('\n');
+        }
+    }
+    while output.ends_with("\n\n") {
+        output.pop();
+    }
+    Ok(output)
+}
+
 fn critical_signal_rows(before: &str, after: &str) -> Result<SignalRows, MojoError> {
-    let before = prodex_mojo_core::context::normalize_command_output(before)?;
-    let after = prodex_mojo_core::context::normalize_command_output(after)?;
+    let before = normalize_command_output(before)?;
+    let after = normalize_command_output(after)?;
     let before_text = signal_lines(&before).collect::<Vec<_>>();
     let after_text = signal_lines(&after).collect::<Vec<_>>();
     let before_counts = prodex_mojo_core::rich::signal_counts_batch(&before_text)?;
@@ -330,6 +381,27 @@ fn signal_key<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_output_normalization_preserves_unicode_and_embedded_nul() {
+        let input = "\x1b[31m账户🙂e\u{301}\0東京 \r\n";
+        assert_eq!(
+            normalize_command_output(input).unwrap(),
+            "账户🙂e\u{301}\0東京\n"
+        );
+        let input = "\x1b]title\x07a\r\x1b]title\x1b\\b\r\n\n";
+        assert_eq!(normalize_command_output(input).unwrap(), "a\nb\n");
+    }
+
+    #[test]
+    fn command_output_normalization_keeps_the_original_byte_budget() {
+        assert_eq!(normalize_command_output("plain").unwrap(), "plain");
+        assert_eq!(
+            normalize_command_output("plain\u{2003}").unwrap(),
+            "plain\n"
+        );
+        assert_eq!(normalize_command_output("\x1b[31m").unwrap(), "");
+    }
 
     #[test]
     fn mojo_counts_and_diff_match_expected_fixture() {

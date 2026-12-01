@@ -188,7 +188,7 @@ jobs:
           test -s "${archive}"
           llvm-nm -g "${archive}" | grep -F 'prodex_runtime_candidate_plan_batch_v2'
           llvm-nm -g "${archive}" | grep -F 'prodex_mojo_abi_version'
-          llvm-nm -g "${archive}" | grep -F 'prodex_context_truncate_command_output_v1'
+          llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_context_signal_counts_batch_v1'
           llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_catalog_resolve_v1'
           if llvm-nm -u "${archive}" | grep -F 'KGEN_CompilerRT_'; then
             echo "Linux Mojo archive unexpectedly needs the Mojo compiler runtime" >&2
@@ -294,7 +294,7 @@ jobs:
           test -s "${archive}"
           llvm-nm -g "${archive}" | grep -F 'prodex_runtime_candidate_plan_batch_v2'
           llvm-nm -g "${archive}" | grep -F 'prodex_mojo_abi_version'
-          llvm-nm -g "${archive}" | grep -F 'prodex_context_truncate_command_output_v1'
+          llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_context_signal_counts_batch_v1'
           llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_catalog_resolve_v1'
           if [[ "${target}" == *-pc-windows-msvc ]]; then
             duplicate_weak="$(llvm-nm --format=posix "${archive}" \

@@ -58,7 +58,6 @@ pub fn self_test() -> bool {
     let provider_constraints_ok = provider_constraints::self_test();
     let provider_upstream_ok = provider_upstream::self_test();
     let deepseek_local_rewrite_ok = deepseek_local_rewrite::self_test();
-    let context_ok = context::self_test();
     let smart_context_usage_ok = runtime_decisions::smart_context_token_usage_summary_self_test();
     let smart_context_policy_ok = runtime_decisions::smart_context_policy_self_test();
     let rich_ok = rich::rich_self_test();
@@ -73,7 +72,6 @@ pub fn self_test() -> bool {
         provider_constraints_ok,
         provider_upstream_ok,
         deepseek_local_rewrite_ok,
-        context_ok,
         smart_context_usage_ok,
         smart_context_policy_ok,
         rich_ok,
@@ -107,8 +105,6 @@ pub mod codex_auth_headers;
 pub mod codex_config;
 #[cfg(feature = "mojo-runtime")]
 pub mod confirmation_policy;
-#[cfg(feature = "mojo-runtime")]
-pub mod context;
 #[cfg(feature = "mojo-provider-constraints")]
 pub mod copilot_request_policy;
 #[cfg(feature = "mojo-provider-constraints")]

@@ -267,7 +267,9 @@ fn mojo_core_json_value() -> serde_json::Value {
             == [prodex_context::CriticalSignalLineRange { start: 1, end: 1 }];
     let rich_domain = real_mojo && prodex_mojo_core::rich::rich_self_test();
     let log_semantics = real_mojo && prodex_mojo_core::log::self_test();
-    let context_text = context_signal_diff && prodex_mojo_core::context::self_test();
+    let context_text = context_signal_diff
+        && prodex_context::normalize_command_output("\x1b[31merror\x1b[0m  \r\n")
+            .is_ok_and(|normalized| normalized == "error\n");
     serde_json::json!({
         "feature_enabled": true,
         "active": prodex_mojo_core::MOJO_ACTIVE,
