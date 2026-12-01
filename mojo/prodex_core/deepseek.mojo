@@ -38,9 +38,6 @@ from json_view import (
 comptime PRODEX_RICH_ABI_VERSION: Int64 = 6
 comptime DEEPSEEK_KERNEL_MAX_BYTES: Int64 = 4_194_304
 comptime DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES: Int64 = 16_777_216
-comptime DEEPSEEK_RESPONSE_METADATA_MAX_BYTES: Int64 = (
-    DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES + DEEPSEEK_KERNEL_MAX_BYTES
-)
 comptime DEEPSEEK_SIMPLE_REQUEST_MAX_BYTES: Int64 = DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES
 comptime DEEPSEEK_KERNEL_ABI_VERSION: Int64 = 6
 comptime DEEPSEEK_KERNEL_STATUS_OK: Int64 = 0
@@ -48,18 +45,6 @@ comptime DEEPSEEK_KERNEL_STATUS_INVALID: Int64 = 1
 comptime DEEPSEEK_KERNEL_STATUS_UTF8: Int64 = 2
 comptime DEEPSEEK_KERNEL_STATUS_CAPACITY: Int64 = 3
 comptime DEEPSEEK_KERNEL_STATUS_ABI: Int64 = 4
-
-# The local rewrite planner has its own small ABI because it combines the
-# request route with the provider translation result before any stream starts.
-comptime DEEPSEEK_LOCAL_REWRITE_ABI_VERSION: Int64 = 1
-comptime DEEPSEEK_LOCAL_REWRITE_CHAT: Int64 = 0
-comptime DEEPSEEK_LOCAL_REWRITE_NATIVE_MESSAGES: Int64 = 1
-comptime DEEPSEEK_LOCAL_REWRITE_AUTO_CHAT_FALLBACK: Int64 = 2
-comptime DEEPSEEK_LOCAL_REWRITE_INCOMPATIBLE: Int64 = 3
-comptime DEEPSEEK_TRANSLATION_LOSSLESS: Int64 = 0
-comptime DEEPSEEK_TRANSLATION_DEGRADED: Int64 = 1
-comptime DEEPSEEK_TRANSLATION_REJECTED: Int64 = 2
-comptime DEEPSEEK_TRANSLATION_UNSUPPORTED: Int64 = 3
 
 comptime DEEPSEEK_RAW_COMMON_REQUEST: Int64 = 37
 comptime DEEPSEEK_RAW_BRIDGE_INPUT_ITEM: Int64 = 39
@@ -388,10 +373,6 @@ comptime DEEPSEEK_POLICY_RESPONSES_REQUEST_PARAMS: Int64 = 12
 comptime DEEPSEEK_POLICY_RESPONSE_FORMAT_SHAPE: Int64 = 13
 comptime DEEPSEEK_POLICY_METADATA_SHAPE: Int64 = 14
 comptime DEEPSEEK_POLICY_JSON_GUIDANCE: Int64 = 15
-comptime DEEPSEEK_POLICY_NATIVE_WEB_SEARCH: Int64 = 16
-comptime DEEPSEEK_POLICY_NATIVE_FALLBACK_SAFE: Int64 = 17
-comptime DEEPSEEK_POLICY_AUTO_CHAT_FALLBACK: Int64 = 18
-comptime DEEPSEEK_POLICY_STRICT_BINDING_ROUTE: Int64 = 19
 
 
 def deepseek_policy_set(
@@ -1977,140 +1958,6 @@ def deepseek_tools_shape_plan(
     return True
 
 
-def deepseek_native_web_search_plan(
-    view: ProdexRichStringView, mode: Int64, output: Pointer[mut=True, Int64, _]
-) -> Bool:
-    if mode < 0 or mode > 3:
-        return False
-    # Runtime mode tags: 0 auto, 1 off, 2 OpenAI-chat, 3 Anthropic.
-    var native_mode = mode == 0 or mode == 3
-    if not native_mode:
-        deepseek_policy_set(output, 0)
-        return True
-    var root = deepseek_input_object_bounds(view)
-    if root[0] < 0:
-        return False
-    var search = deepseek_json_object_member(
-        view, root[0], root[1], StringSlice("web_search_options")
-    )
-    deepseek_policy_set(output, Int64(1) if search[0] >= 0 else Int64(0))
-    return True
-
-
-def deepseek_plain_starts_with(
-    view: ProdexRichStringView, prefix: StringSlice
-) -> Bool:
-    var prefix_length = Int64(prefix.byte_length())
-    if Int64(view.len) < prefix_length:
-        return False
-    var ptr = rich_view_ptr(view)
-    var expected = prefix.unsafe_ptr()
-    for offset in range(prefix_length):
-        if ptr[unsafe_offset=offset] != expected[unsafe_offset=offset]:
-            return False
-    return True
-
-
-def deepseek_native_fallback_safe_plan(
-    view: ProdexRichStringView, output: Pointer[mut=True, Int64, _]
-) -> Bool:
-    var safe = (
-        deepseek_plain_starts_with(
-            view, StringSlice("Anthropic Messages does not translate chat field ")
-        )
-        or deepseek_plain_starts_with(
-            view, StringSlice("Anthropic Messages does not translate web_search_options field ")
-        )
-        or deepseek_plain_starts_with(
-            view, StringSlice("Anthropic web search ")
-        )
-    )
-    deepseek_policy_set(output, Int64(1) if safe else Int64(0))
-    return True
-
-
-def deepseek_auto_chat_fallback_plan(
-    mode: Int64, output: Pointer[mut=True, Int64, _]
-) -> Bool:
-    if mode < 0 or mode > 3:
-        return False
-    deepseek_policy_set(output, Int64(1) if mode == 0 else Int64(0))
-    return True
-
-
-def deepseek_strict_binding_route_plan(
-    strict_tools: Bool,
-    endpoint_tag: Int64,
-    output: Pointer[mut=True, Int64, _],
-) -> Bool:
-    # Endpoint tag 0=responses, all other provider endpoint tags stay on primary.
-    if endpoint_tag < 0:
-        return False
-    deepseek_policy_set(output, Int64(1) if strict_tools and endpoint_tag == 0 else Int64(0))
-    return True
-
-
-@export("prodex_deepseek_local_rewrite_route_v1")
-def prodex_deepseek_local_rewrite_route_v1(
-    abi_version: Int64,
-    mode: Int64,
-    body_address: UInt,
-    body_length: Int64,
-    translation_status: Int64,
-    reason_address: UInt,
-    reason_length: Int64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != DEEPSEEK_LOCAL_REWRITE_ABI_VERSION:
-        return DEEPSEEK_KERNEL_STATUS_ABI
-    if (
-        mode < 0
-        or mode > 3
-        or body_length < 0
-        or body_length > DEEPSEEK_KERNEL_MAX_BYTES
-        or translation_status < DEEPSEEK_TRANSLATION_LOSSLESS
-        or translation_status > DEEPSEEK_TRANSLATION_UNSUPPORTED
-        or reason_length < 0
-        or reason_length > DEEPSEEK_KERNEL_MAX_BYTES
-        or (body_length > 0 and body_address == 0)
-        or (reason_length > 0 and reason_address == 0)
-        or output_address == 0
-    ):
-        return DEEPSEEK_KERNEL_STATUS_INVALID
-
-    var output = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var body = ProdexRichStringView(body_address, UInt(body_length))
-    if not rich_view_valid(body, DEEPSEEK_KERNEL_MAX_BYTES):
-        return DEEPSEEK_KERNEL_STATUS_UTF8
-    var native = Array[Int64, 1](fill=0)
-    if not deepseek_native_web_search_plan(body, mode, native.unsafe_ptr()):
-        return DEEPSEEK_KERNEL_STATUS_INVALID
-    if native[0] == 0:
-        output[] = DEEPSEEK_LOCAL_REWRITE_CHAT
-        return DEEPSEEK_KERNEL_STATUS_OK
-
-    if (
-        translation_status == DEEPSEEK_TRANSLATION_LOSSLESS
-        or translation_status == DEEPSEEK_TRANSLATION_DEGRADED
-    ):
-        output[] = DEEPSEEK_LOCAL_REWRITE_NATIVE_MESSAGES
-        return DEEPSEEK_KERNEL_STATUS_OK
-
-    var reason = ProdexRichStringView(reason_address, UInt(reason_length))
-    if not rich_view_valid(reason, DEEPSEEK_KERNEL_MAX_BYTES):
-        return DEEPSEEK_KERNEL_STATUS_UTF8
-    var safe = Array[Int64, 1](fill=0)
-    if not deepseek_native_fallback_safe_plan(reason, safe.unsafe_ptr()):
-        return DEEPSEEK_KERNEL_STATUS_INVALID
-    if mode == 0 and safe[0] == 1:
-        output[] = DEEPSEEK_LOCAL_REWRITE_AUTO_CHAT_FALLBACK
-    else:
-        output[] = DEEPSEEK_LOCAL_REWRITE_INCOMPATIBLE
-    return DEEPSEEK_KERNEL_STATUS_OK
-
-
 def deepseek_request_policy_v1(
     abi_version: Int64,
     operation: Int64,
@@ -2167,14 +2014,6 @@ def deepseek_request_policy_v1(
         ok = deepseek_metadata_shape_plan(view, output)
     elif operation == DEEPSEEK_POLICY_JSON_GUIDANCE:
         ok = deepseek_json_guidance_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_NATIVE_WEB_SEARCH:
-        ok = deepseek_native_web_search_plan(view, scalar, output)
-    elif operation == DEEPSEEK_POLICY_NATIVE_FALLBACK_SAFE:
-        ok = deepseek_native_fallback_safe_plan(view, output)
-    elif operation == DEEPSEEK_POLICY_AUTO_CHAT_FALLBACK:
-        ok = deepseek_auto_chat_fallback_plan(scalar, output)
-    elif operation == DEEPSEEK_POLICY_STRICT_BINDING_ROUTE:
-        ok = deepseek_strict_binding_route_plan(flag == 1, scalar, output)
     else:
         return DEEPSEEK_KERNEL_STATUS_INVALID
     return DEEPSEEK_KERNEL_STATUS_OK if ok else DEEPSEEK_KERNEL_STATUS_INVALID

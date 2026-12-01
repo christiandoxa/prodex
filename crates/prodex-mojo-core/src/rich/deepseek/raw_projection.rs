@@ -1,15 +1,12 @@
 use crate::{
     MojoError,
-    json_scan::{output::JsonOutput, root_value_span},
+    json_scan::{output::JsonOutput, raw},
 };
 
 pub(super) fn exact_object(input: Option<&str>) -> Result<&str, MojoError> {
-    let input = input.ok_or(MojoError::InvalidInput)?;
-    let span = root_value_span(input.as_bytes()).ok_or(MojoError::InvalidInput)?;
-    if span.end != input.len() || !input[span.start..].starts_with('{') {
-        return Err(MojoError::InvalidInput);
-    }
-    Ok(&input[span])
+    input
+        .and_then(raw::exact_object)
+        .ok_or(MojoError::InvalidInput)
 }
 
 pub(super) fn append_members<const N: usize>(

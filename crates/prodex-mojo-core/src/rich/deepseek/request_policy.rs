@@ -3,6 +3,10 @@ use super::{
     RICH_ABI_VERSION, ensure_rich_abi, mojo_mut_pointer_address,
 };
 
+use crate::deepseek_local_rewrite::{
+    auto_chat_fallback_allowed, native_fallback_safe, uses_native_web_search,
+};
+
 #[repr(i64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeepSeekRequestPolicyOperation {
@@ -52,7 +56,6 @@ pub fn deepseek_request_policy(
     flag: bool,
     scalar: i64,
 ) -> Result<DeepSeekRequestPolicyPlan, MojoError> {
-    ensure_rich_abi()?;
     let max_input_bytes = match operation {
         DeepSeekRequestPolicyOperation::SimpleRequest => DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES,
         _ => DEEPSEEK_KERNEL_MAX_BYTES,
@@ -60,6 +63,26 @@ pub fn deepseek_request_policy(
     if input.len() > max_input_bytes || scalar < 0 {
         return Err(MojoError::InvalidInput);
     }
+    let routing = match operation {
+        DeepSeekRequestPolicyOperation::NativeWebSearch => {
+            Some(uses_native_web_search(scalar, input)?)
+        }
+        DeepSeekRequestPolicyOperation::NativeFallbackSafe => Some(native_fallback_safe(input)),
+        DeepSeekRequestPolicyOperation::AutoChatFallback => {
+            Some(auto_chat_fallback_allowed(scalar)?)
+        }
+        DeepSeekRequestPolicyOperation::StrictBindingRoute => Some(flag && scalar == 0),
+        _ => None,
+    };
+    if let Some(enabled) = routing {
+        return Ok(DeepSeekRequestPolicyPlan {
+            tag: i64::from(enabled),
+            detail_start: None,
+            detail_end: None,
+        });
+    }
+
+    ensure_rich_abi()?;
     let mut output = [0_i64; 3];
     let status = unsafe {
         prodex_mojo_deepseek_request_policy_v1(

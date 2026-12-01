@@ -103,6 +103,14 @@ pub(crate) fn unsigned_integer(token: &str) -> Option<u64> {
     }
 }
 
+/// Validates one raw object, allowing leading JSON space and requiring the closing brace at EOF.
+#[cfg(feature = "mojo-rich")]
+pub(crate) fn exact_object(raw: &str) -> Option<&str> {
+    let span = super::root_value_span(raw.as_bytes()).filter(|span| span.end == raw.len())?;
+    let object = &raw[span];
+    object.starts_with('{').then_some(object)
+}
+
 /// Match original key spellings and keep the last value for each requested field.
 #[cfg(feature = "mojo-rich")]
 pub(crate) fn last_members<'a, const N: usize>(

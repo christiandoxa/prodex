@@ -1,27 +1,10 @@
-//! Required-Mojo DeepSeek local rewrite route selection.
-//!
-//! Rust performs JSON parsing and the provider translation itself. Mojo owns
-//! the bounded choice between the native Messages route, the safe automatic
-//! chat fallback, and a terminal incompatibility before any upstream response
-//! is committed.
+//! Bounded DeepSeek route choice before an upstream response is committed.
 
-use crate::MojoError;
-
-const ABI_VERSION: i64 = 1;
-const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
-
-unsafe extern "C" {
-    fn prodex_deepseek_local_rewrite_route_v1(
-        abi_version: i64,
-        mode: i64,
-        body_address: u64,
-        body_length: i64,
-        translation_status: i64,
-        reason_address: u64,
-        reason_length: i64,
-        output_address: u64,
-    ) -> i64;
-}
+use crate::{
+    MojoError,
+    json_scan::raw::{exact_object, last_member},
+    rich::DEEPSEEK_KERNEL_MAX_BYTES,
+};
 
 /// The provider translation result supplied to the route planner.
 #[repr(i64)]
@@ -33,7 +16,7 @@ pub enum DeepSeekTranslationStatus {
     Unsupported = 3,
 }
 
-/// The pre-commit upstream route selected by Mojo.
+/// The pre-commit upstream route selected for the request.
 #[repr(i64)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeepSeekLocalRewriteRoute {
@@ -50,41 +33,53 @@ pub fn route(
     translation_status: DeepSeekTranslationStatus,
     rejection_reason: Option<&str>,
 ) -> Result<DeepSeekLocalRewriteRoute, MojoError> {
-    if body.len() > MAX_BODY_BYTES {
+    let reason = rejection_reason.unwrap_or_default();
+    if body.len() > DEEPSEEK_KERNEL_MAX_BYTES || reason.len() > DEEPSEEK_KERNEL_MAX_BYTES {
         return Err(MojoError::InvalidInput);
     }
-    let reason_length = rejection_reason.map_or(0, str::len);
-    if reason_length > MAX_BODY_BYTES {
-        return Err(MojoError::InvalidInput);
+    let body = std::str::from_utf8(body).map_err(|_| MojoError::InvalidInput)?;
+    if !uses_native_web_search(mode, body)? {
+        return Ok(DeepSeekLocalRewriteRoute::Chat);
     }
-    let mut output = -1_i64;
-    let status = unsafe {
-        prodex_deepseek_local_rewrite_route_v1(
-            ABI_VERSION,
-            mode,
-            if body.is_empty() {
-                0
-            } else {
-                body.as_ptr() as usize as u64
-            },
-            i64::try_from(body.len()).map_err(|_| MojoError::InvalidInput)?,
-            translation_status as i64,
-            rejection_reason.map_or(0, |value| value.as_ptr() as usize as u64),
-            i64::try_from(reason_length).map_err(|_| MojoError::InvalidInput)?,
-            (&mut output as *mut i64) as usize as u64,
-        )
-    };
-    match status {
-        0 => match output {
-            0 => Ok(DeepSeekLocalRewriteRoute::Chat),
-            1 => Ok(DeepSeekLocalRewriteRoute::NativeMessages),
-            2 => Ok(DeepSeekLocalRewriteRoute::AutoChatFallback),
-            3 => Ok(DeepSeekLocalRewriteRoute::Incompatible),
-            _ => Err(MojoError::InvalidOutput),
-        },
-        1 | 2 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
+    if matches!(
+        translation_status,
+        DeepSeekTranslationStatus::Lossless | DeepSeekTranslationStatus::Degraded
+    ) {
+        return Ok(DeepSeekLocalRewriteRoute::NativeMessages);
+    }
+    if mode == 0 && native_fallback_safe(reason) {
+        Ok(DeepSeekLocalRewriteRoute::AutoChatFallback)
+    } else {
+        Ok(DeepSeekLocalRewriteRoute::Incompatible)
+    }
+}
+
+pub(crate) fn uses_native_web_search(mode: i64, body: &str) -> Result<bool, MojoError> {
+    match mode {
+        0 | 3 => {
+            let object = exact_object(body).ok_or(MojoError::InvalidInput)?;
+            Ok(last_member(object, "web_search_options").is_some())
+        }
+        1 | 2 => Ok(false),
+        _ => Err(MojoError::InvalidInput),
+    }
+}
+
+pub(crate) fn native_fallback_safe(reason: &str) -> bool {
+    [
+        "Anthropic Messages does not translate chat field ",
+        "Anthropic Messages does not translate web_search_options field ",
+        "Anthropic web search ",
+    ]
+    .into_iter()
+    .any(|prefix| reason.starts_with(prefix))
+}
+
+pub(crate) fn auto_chat_fallback_allowed(mode: i64) -> Result<bool, MojoError> {
+    match mode {
+        0 => Ok(true),
+        1..=3 => Ok(false),
+        _ => Err(MojoError::InvalidInput),
     }
 }
 
@@ -197,9 +192,17 @@ mod tests {
             Err(MojoError::InvalidInput)
         );
         assert_eq!(
+            route(1, &[0xff], DeepSeekTranslationStatus::Lossless, None),
+            Err(MojoError::InvalidInput),
+        );
+        assert_eq!(
+            route(0, b"{} ", DeepSeekTranslationStatus::Lossless, None),
+            Err(MojoError::InvalidInput),
+        );
+        assert_eq!(
             route(
                 0,
-                &vec![b'x'; MAX_BODY_BYTES + 1],
+                &vec![b'x'; DEEPSEEK_KERNEL_MAX_BYTES + 1],
                 DeepSeekTranslationStatus::Lossless,
                 None,
             ),
