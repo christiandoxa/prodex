@@ -3,9 +3,8 @@
 Prodex reads `policy.toml` from the Prodex root, usually `~/.prodex/policy.toml` unless `PRODEX_HOME` is set.
 Environment variables override policy values, and unset values fall back to built-in defaults.
 
-The current `prodex-runtime-policy` parser reads only `version`, `[runtime]`,
-`[runtime_proxy]`, and `[secrets]`. The enterprise gateway/control-plane
-material below records the retired service's configuration and security design.
+The `prodex-runtime-policy` parser recognizes `version`, `[runtime]`,
+`[runtime_proxy]`, and `[secrets]`.
 
 Runtime and proxy settings are captured in typed startup snapshots. Active
 requests and broker polling loops do not re-read those inputs. Configuration
@@ -47,358 +46,17 @@ lazily migrates an existing runtime broker capability file only after the
 keyring write succeeds; keyring account names use a bounded hash instead of the
 source path.
 
-## Retained enterprise service-mode design (not active runtime policy)
+## Enterprise gateway history
 
-This section preserves former enterprise security requirements. The current
-workspace has no dedicated gateway or control-plane executable, and the current
-policy parser does not recognize `service_mode`.
+The [enterprise gateway and identity design](enterprise-governance/19-unified-gateway-and-identity.md)
+records the former service roles, credentials, and identity model. The
+[provider registry and routing design](enterprise-governance/06-provider-registry-and-routing.md)
+and [storage and recovery design](enterprise-governance/09-storage-ha-backup-and-dr.md)
+record their respective boundaries. Retired configuration keys and examples
+remain available in Git history.
 
-| Policy key | Default | Meaning |
-| --- | --- | --- |
-| `service_mode` | `gateway` | Typed process role in the former design. `gateway` preserved the data-plane policy contract. `control-plane` was accepted only by a dedicated control-plane entrypoint and required production projected secrets, a projected `role = "admin"` token, shared PostgreSQL or Redis state, and a `required_scope = "control_plane"` workload-identity block as the native mTLS transport identity. Control-plane policies rejected provider, data-plane auth, virtual-key, routing, SSO, outbound observability, request-constraint, and guardrail capabilities. Bank control-plane policies additionally required at least two distinct projected admin principals per explicit tenant. |
-
-The former gateway executable rejected `service_mode = "control-plane"`.
-Conversely, `prodex-control-plane serve` required that explicit mode; an absent
-policy could not silently start a control-plane listener. The current workspace
-does not provide either dedicated executable.
-
-## Retained enterprise gateway settings (not active runtime policy)
-
-The settings and endpoint behavior in this section describe the former enterprise
-gateway design. They are retained for security/design traceability only; they are
-not read or enforced by the current runtime policy parser or `prodex gateway`.
-
-The former enterprise design used explicit projected gateway credential settings:
-
-| Policy key | Default | Meaning |
-| --- | --- | --- |
-| `secrets.production` | `false` | When `true`, gateway CLI/environment credential inputs and all gateway `*_env` secret sources are rejected. `gateway.require_auth=true`, `gateway.auth_token_ref` or a referenced virtual key, and `gateway.provider_api_key_ref` are required. |
-| `secrets.projected_root` | empty | Read-only directory projected by External Secrets, Secrets Store CSI, or an equivalent workload-identity adapter. Relative paths resolve under the Prodex root. Required with `projected_provider`. |
-| `secrets.projected_provider` | empty | Exact provider name that every production `SecretRef.provider` must match. Required with `projected_root`. |
-
-Each `*_ref` in the former gateway design was a TOML object with exact `provider`, `name`, and optional
-`version` fields. Resolution happens during gateway startup, before request
-serving; secret files are not read on the request hot path.
-
-The current file/keyring selector does not change Codex-owned profile `auth.json`
-or MCP credentials; its behavior is documented above under Runtime Keys.
-
-| Policy key | Environment override | Default | Meaning |
-| --- | --- | --- | --- |
-| `gateway.listen_addr` | none | `127.0.0.1:4000` | Gateway bind address. Non-loopback binds require `--auth-token`, `PRODEX_GATEWAY_TOKEN`, `gateway.auth_token_ref`, or `gateway.virtual_keys`. |
-| `gateway.expected_host` | none | Exact loopback listen authority on loopback; required otherwise | Exact HTTP `Host` authority accepted by the control-plane/admin edge. Values are bounded and must not contain a scheme, path, query, userinfo, comma, or whitespace. |
-| `gateway.provider` | CLI `--provider` | OpenAI-compatible upstream | Exact provider preset: `anthropic`, `copilot`, `deepseek`, `gemini`, or `kiro`. Unsupported values fail closed instead of falling back to the OpenAI-compatible default. |
-| `gateway.harness` | CLI `--harness` | `native` | Model-facing request policy: `native`, `minimal`, or `evaluated`. CLI selection wins; the resolved mode is fixed for the gateway lifetime. |
-| `gateway.base_url` | CLI `--base-url`; `OPENAI_BASE_URL` for OpenAI-compatible mode | Provider default, or `https://api.openai.com/v1` | Upstream base URL. Explicit values must be non-empty and whitespace-free. OpenAI-compatible mode appends `/v1` when the URL has no path. |
-| OpenAI-compatible upstream API keys | CLI `--api-key`; `OPENAI_API_KEYS`; `OPENAI_API_KEY` | empty unless gateway auth is enabled | Optional upstream provider credentials. Explicit values must resolve to at least one non-empty key; singular `--api-key` and `OPENAI_API_KEY` values must be whitespace-free, while `OPENAI_API_KEYS` may contain comma-, semicolon-, or newline-separated keys. The Mem0 memory gateway applies the same env boundary and treats selected-profile `auth.json` `OPENAI_API_KEY` as an exact singular key. |
-| `gateway.require_auth` | none | `false` | Require gateway bearer auth even on loopback. Token value comes from non-empty, whitespace-free `--auth-token`, non-empty, whitespace-free `PRODEX_GATEWAY_TOKEN`, `gateway.auth_token_ref`, or configured virtual keys. |
-| `gateway.auth_token_ref` | none | empty | Projected data-plane bearer-token reference. Required in production unless at least one `gateway.virtual_keys[].token_ref` exists. |
-| `gateway.provider_api_key_ref` | none | empty | Projected upstream provider API-key reference. Required in production. |
-| `gateway.adaptive_routing.enabled` | none | `false` | Enable bounded adaptive recommendations for configured route aliases. At least one `gateway.route_aliases` entry is required. |
-| `gateway.adaptive_routing.shadow_mode` | none | `true` | When enabled, compute and log recommendations without changing live selection. When `false`, a recommendation may reorder only fresh pre-commit fallback candidates. |
-| `gateway.adaptive_routing.window_size` | none | `128` | Maximum recent outcome/latency observations retained per model, from `1` through `4096`. |
-| `gateway.adaptive_routing.min_samples` | none | `8` | Minimum observations required before quality-based recommendation; it cannot exceed `window_size`. |
-| `gateway.adaptive_routing.exploration_rate` | none | `0.0` | Deterministic bounded exploration probability from `0.0` through `1.0`. Hard affinity and quota exclusions still win. |
-| `gateway.state.backend` | none | `file` | Gateway admin/usage state backend. Valid values: `file`, `sqlite`, `postgres`, `redis`. Governance artifact lifecycle is available only with `sqlite` or `postgres`; file/Redis requests receive the documented `501 governance_policy_operation_unsupported`. `postgres` stores admin-managed virtual keys, cumulative per-key/grouped request counts, token/cost reservations, usage counters, and billing ledger rows in a shared database. `redis` stores compatibility state and is not a durable production accounting backend. |
-| `gateway.state.sqlite_path` | none | `gateway-state.sqlite` under the Prodex root when `backend=sqlite` | Optional non-empty SQLite database path for admin-managed virtual keys, usage counters, and schema migrations. Relative paths are resolved under the Prodex root and non-blank values are preserved exactly. |
-| `gateway.state.postgres_url_env` | none | empty | Environment variable containing a non-empty, whitespace-free Postgres connection URL. Required when `backend="postgres"`. |
-| `gateway.state.postgres_url_ref` | none | empty | Projected Postgres connection-URL reference. Use instead of `postgres_url_env`; required for the production Postgres backend. |
-| `gateway.state.postgres_tls_mode` | none | `verify-full` in production; `disable` otherwise | PostgreSQL transport mode. `verify-full` forces TLS plus certificate-chain and hostname verification for pooled, blocking, and migration connections. `disable` is rejected when `secrets.production=true`. |
-| `gateway.state.postgres_tls_ca_path` | none | native trust store only | Optional PEM CA bundle added to native roots when `postgres_tls_mode="verify-full"`. Relative paths resolve under the Prodex root. It is invalid with `disable`. |
-| `gateway.state.redis_url_env` | none | empty | Environment variable containing a non-empty, whitespace-free Redis connection URL. Required when `backend="redis"`; optional Redis coordination source when `backend="postgres"`. |
-| `gateway.state.redis_url_ref` | none | empty | Projected Redis connection-URL reference. Use instead of `redis_url_env` in production; with `backend="postgres"`, configures rebuildable coordination beside durable PostgreSQL state. |
-| `gateway.admin_tokens` | env vars named by `token_env` | empty | Additional admin-plane bearer tokens. Each configured `token_env` name must be exact and whitespace-free and resolve to a non-empty, whitespace-free secret. They protect `/v1/prodex/gateway/*` only and do not authorize model traffic. |
-| `gateway.admin_tokens[].name` | none | required per token | Exact non-empty admin-token identifier without whitespace. |
-| `gateway.admin_tokens[].token_ref` | none | empty | Projected control-plane bearer-token reference. Exactly one of `token_ref` or development-only `token_env` is required. Resolved admin credential values must be distinct so two configured names cannot collapse into one effective principal. |
-| `gateway.admin_tokens[].role` | none | `viewer` | Admin-plane role: `admin` can create/update/delete keys; `viewer` can read keys, usage, metrics, and OpenAPI only. |
-| `gateway.admin_tokens[].allowed_key_prefixes` | none | empty | Optional virtual-key name prefixes this admin token can see and mutate. Empty means global access. |
-| `gateway.admin_tokens[].tenant_id` | none | empty | Optional tenant boundary for this admin token. Tenant-scoped admins only see and mutate keys, SCIM users, usage, ledger rows, summaries, CSV exports, and metrics in that tenant. |
-| `gateway.admin_tokens[].team_id` / `project_id` / `user_id` / `budget_id` | none | empty | Optional governance boundaries for this admin token. Scoped admins only see, create, mutate, and export virtual keys, usage, ledger rows, summaries, CSV exports, and metrics matching those dimensions. |
-| `gateway.sso.proxy_token_env` | named env var | empty | Enable trusted reverse-proxy SSO for admin endpoints. The env-var name and resolved secret value must be exact and whitespace-free. The proxy must send this shared token in `gateway.sso.token_header`; Prodex then trusts the configured identity headers. |
-| `gateway.sso.proxy_token_ref` | none | empty | Projected trusted-proxy token reference. Mutually exclusive with `proxy_token_env`. |
-| `gateway.sso.token_header` | none | `x-prodex-sso-token` | Exact whitespace-free header carrying the trusted proxy shared token. |
-| `gateway.sso.user_header` | none | `x-prodex-sso-user` | Exact whitespace-free header carrying the authenticated user name/email from the upstream SSO proxy. |
-| `gateway.sso.role_header` | none | `x-prodex-sso-role` | Exact whitespace-free optional header carrying `admin` or `viewer`; missing/invalid values fall back to an active matching SCIM user's role, then `viewer`. |
-| `gateway.sso.key_prefixes_header` | none | `x-prodex-sso-key-prefixes` | Exact whitespace-free optional comma/semicolon/newline-separated virtual-key prefixes visible to the SSO principal. Empty means global access. |
-| `gateway.sso.tenant_header` | none | `x-prodex-sso-tenant` | Exact whitespace-free optional tenant id header from a trusted SSO proxy. Missing values fall back to an active matching SCIM user's tenant. SCIM users can also carry `team_id`, `project_id`, `user_id`, and `budget_id`; SSO/OIDC admin requests inherit those dimensions from the matching active SCIM user. |
-| `gateway.sso.require_tenant` | none | `false` | Reject SSO/OIDC admin authentication when no tenant is supplied by the trusted header, OIDC claim, or active SCIM user. Enable for multi-tenant deployments. |
-| `gateway.sso.oidc_issuer` | none | empty | Enable native OIDC/JWT admin auth for bearer tokens issued by this exact normalized HTTPS issuer. The bounded URL must include a permitted host and no userinfo, query, or fragment. Requires `oidc_audience`; Prodex discovers JWKS from this issuer when `oidc_jwks_url` is omitted. |
-| `gateway.sso.oidc_audience` | none | empty | Exact whitespace-free required audience for OIDC/JWT admin bearer tokens. |
-| `gateway.sso.oidc_jwks_url` | none | issuer discovery | Optional exact HTTPS JWKS URL used to verify OIDC/JWT admin bearer token signatures. It must use the issuer origin unless its full origin and effective port appear in `oidc_jwks_origin_allowlist`. |
-| `gateway.sso.oidc_jwks_origin_allowlist` | none | empty | Up to 16 exact HTTPS origins permitted for cross-origin JWKS. Entries contain only scheme, normalized host, and optional explicit port; paths, userinfo, queries, fragments, and private/loopback/metadata IP literals are rejected. Redirects remain disabled. |
-| `gateway.sso.oidc_user_claim` | none | `email` | Exact whitespace-free claim used as the admin principal name before SCIM lookup. Runtime falls back to `email`, `preferred_username`, then `sub` only when the configured claim is absent from the token. |
-| `gateway.sso.oidc_role_claim` | none | `prodex_role` | Exact whitespace-free optional claim carrying `admin` or `viewer`; missing values fall back to an active matching SCIM user's role, then `viewer`, while malformed/unknown explicit values resolve to `viewer`. |
-| `gateway.sso.oidc_tenant_claim` | none | `prodex_tenant` | Exact whitespace-free optional claim carrying the admin tenant id; missing values fall back to an active matching SCIM user's tenant. |
-| `gateway.sso.oidc_key_prefixes_claim` | none | `prodex_key_prefixes` | Exact whitespace-free optional string or string-array claim carrying visible virtual-key prefixes; missing values fall back to SCIM user prefixes. |
-| `gateway.sso.default_role` | none | `viewer` | Compatibility setting retained for existing policy files. Missing or invalid role claims resolve to `viewer`; configure an explicit SSO/OIDC or SCIM admin role instead. |
-| `gateway.sso.remote_human` | none | `false` | Declare remote human administration. When enabled, the policy requires the control-plane OIDC scope and complete browser-edge settings. |
-| `gateway.sso.required_scope` | none | `control_plane` for human OIDC | Exact credential scope for human OIDC. Values other than `control_plane` fail closed. |
-| `gateway.sso.authentication_strength` | none | empty | Optional exact required OIDC `acr`: `mfa` or `phishing_resistant`. Verified values become trusted governance MFA/authentication-strength evidence. |
-| `gateway.sso.reauthentication_max_age_seconds` | none | empty | Optional fresh-authentication window from 1 through 86400 seconds. Tokens must carry a valid `auth_time` within this window; browser login sends the matching OIDC `max_age`. Bank mode requires at most 900 seconds. |
-| `gateway.sso.browser_flow` | none | `false` | Enable OIDC Authorization Code browser login at `/v1/prodex/gateway/auth/login`, callback, CSRF-protected POST-only logout, and signed POST-only back-channel logout routes. State/session records are bounded in-process for local mode and shared through coordination Redis in the accepted multi-replica topology. State and session cookies are Secure, HttpOnly, and SameSite; the session-bound CSRF cookie is Secure and `SameSite=Strict` but intentionally script-readable so the dashboard can echo it in `x-csrf-token`. Sessions created before CSRF binding must authenticate again. |
-| `gateway.sso.pkce_method` | none | required with browser flow | Must be exact `S256`; weaker or missing PKCE fails closed. |
-| `gateway.sso.oidc_authorization_url` / `oidc_token_url` | none | required with browser flow | Exact issuer-origin HTTPS endpoints. Redirects, userinfo, query/fragment policy violations, and unsafe origins are rejected. |
-| `gateway.sso.oidc_client_id` | none | required with browser flow | Exact non-empty OIDC client identifier. |
-| `gateway.sso.oidc_client_secret_ref` | none | empty | Optional projected confidential-client secret. The token exchange uses a bounded no-redirect/no-proxy transport and never places the secret in a URL or log. |
-| `gateway.sso.oidc_redirect_uri` | none | required with browser flow | Exact HTTPS callback URI whose path is `/prodex/gateway/auth/callback` or `/v1/prodex/gateway/auth/callback`. |
-| `gateway.workload_identity.enabled` | none | `false` | Enable service JWT verification before data-plane authorization. With `service_mode = "control-plane"`, this block is instead a transport-only native mTLS listener identity and does not enable workload JWT authentication. |
-| `gateway.workload_identity.issuer` / `audience` | none | required for gateway service identity | Exact permitted HTTPS issuer and whitespace-free audience for data-plane workload tokens. These fields are forbidden in the control-plane transport-only form. |
-| `gateway.workload_identity.jwks_url` | none | issuer discovery | Optional exact HTTPS JWKS endpoint; cross-origin keys require the explicit bounded `jwks_origin_allowlist`. Redirects remain disabled. |
-| `gateway.workload_identity.subject_claim` / `tenant_claim` / `scope_claim` | none | `sub` / `prodex_tenant` / `scope` | Exact claims used to construct the service principal, tenant, and credential scope. |
-| `gateway.workload_identity.required_scope` | none | `data_plane` for gateway | Exact role-scoped value: `data_plane` for the gateway service-identity form or `control_plane` for the dedicated transport-only form. Other combinations fail validation. |
-| `gateway.workload_identity.mtls_required` | none | `false` | Require a verified client certificate. Data-plane workload authentication additionally binds the verified leaf to JWT `cnf.x5t#S256`; the control plane uses the certificate as its authenticated transport hop before admin bearer authorization. |
-| `gateway.workload_identity.mtls_ca_ref` / `tls_identity_ref` | none | required when mTLS is enabled | Projected client trust bundle and combined server certificate/private-key PEM identity. The Rustls listener verifies the client chain and exposes only the SHA-256 peer-certificate fingerprint where workload JWT authentication is active. Bank gateway mode requires the JWT+mTLS form; bank control-plane mode requires the transport-only form. |
-| `gateway.route_aliases` | none | empty | Declarative exact model aliases. Matching request `model` values are rewritten according to each alias `strategy`; alias names and model IDs must be non-empty and whitespace-free. |
-| `gateway.route_aliases[].strategy` | none | `fallback` | Routing strategy for the alias: `fallback` rewrites to `combo:...`, `round-robin` selects one target by request id, `least-busy` selects the target with the fewest in-flight gateway requests, `first` always picks the first target. |
-| `gateway.route_aliases[].model_metrics` | none | catalog defaults where known | Optional per-model routing hints for metric strategies: cost, latency, RPM limit, and TPM limit. Metric model IDs must exactly match one configured alias model. Policy values override the embedded provider/model catalog. |
-| `gateway.request_constraints.enabled` | none | `false` | Enable catalog-backed endpoint, feature, context-window, output-limit, and known reasoning-reserve admission before gateway ranking. Disabled preserves legacy alias selection. |
-| `gateway.request_constraints.unknown_context` | none | `allow` | Handling for an unknown context window: `allow`, `safe_window`, or `reject`. Unknown values stay explicit in the decision trace. |
-| `gateway.request_constraints.safe_window_tokens` | none | `128000` | Positive admission boundary used only when `unknown_context="safe_window"`. |
-| `gateway.request_constraints.oversized_output` | none | `passthrough` | Handling for an explicit output limit above a known model limit: `passthrough`, `reject`, or `clamp_with_notice`. Clamping is never silent. |
-| `gateway.virtual_keys` | env vars named by `token_env` | empty | Static virtual gateway keys. Each key can enforce model allowlists, persisted request/spend budgets, RPM, and TPM, and can carry governance dimensions for admin and FinOps reporting. |
-| `gateway.virtual_keys[].name` | none | required per key | Exact non-empty virtual-key identifier without whitespace. |
-| `gateway.virtual_keys[].token_env` | named env var | required per key | Environment variable containing the bearer token for this virtual key. Missing, empty, or whitespace-bearing env vars are configuration errors. |
-| `gateway.virtual_keys[].token_ref` | none | empty | Projected data-plane bearer-token reference. Exactly one of `token_ref` or development-only `token_env` is required. |
-| `gateway.virtual_keys[].tenant_id` | none | empty | Optional tenant id assigned to this policy-backed key for tenant-scoped admin visibility. |
-| `gateway.virtual_keys[].team_id` / `project_id` / `user_id` / `budget_id` | none | empty | Optional governance dimensions returned by the admin API and SDK for team, project, user, and budget attribution. When multiple virtual keys share a non-empty `budget_id`, `request_budget` and `budget_usd` also act as shared caps for that budget bucket. |
-| `gateway.virtual_keys[].allowed_models` | none | empty | Optional model allowlist checked against the request `model` before route alias rewrite. |
-| `gateway.virtual_keys[].budget_usd` | none | empty | Optional persisted spend cap for estimated request cost when catalog or policy cost is available. In enforcement modes, authoritative input and output prices are mandatory; requests without an explicit output limit reserve the selected model's full known token ceiling and unknown ceilings fail closed. |
-| `gateway.virtual_keys[].request_budget` | none | empty | Optional persisted total request cap for the virtual key name. |
-| `gateway.virtual_keys[].rpm_limit` / `gateway.virtual_keys[].tpm_limit` | none | empty | Optional per-minute request/token caps. Personal/observe modes retain the semantic estimator. Enforcement modes use the explicit output limit when present; otherwise they conservatively reserve the selected model's full known token ceiling and fail closed for unknown ceilings. |
-| `gateway.observability.sinks` | none | `runtime-log` | Exact whitespace-free enabled gateway observability sinks. `runtime-log` is always enabled; `jsonl` and `http` are enabled automatically when their target fields are set. |
-| `gateway.observability.call_id_header` | none | `x-prodex-call-id` | Response header containing a stable per-request UUIDv7 call id such as `prodex-018f2f9a-...`. |
-| `gateway.observability.jsonl_path` | none | empty | Optional non-empty JSONL export path for structured `gateway_spend` events. Relative paths are resolved under the Prodex root and preserved exactly. |
-| `gateway.observability.http_endpoint` | none | empty | Optional exact HTTP(S) JSON export endpoint with host and no userinfo for structured `gateway_spend` events. |
-| `gateway.observability.http_schema` | none | `generic` | Exact HTTP export payload schema: `generic`, `otel`, `datadog`, or `langfuse`. Unsupported values fail closed. |
-| `gateway.observability.http_bearer_token_env` | none | empty | Exact whitespace-free environment variable name containing a bearer token for `gateway.observability.http_endpoint`; configured refs must resolve to a non-empty, whitespace-free token. |
-| `gateway.observability.http_bearer_token_ref` | none | empty | Projected telemetry-export bearer-token reference. Mutually exclusive with `http_bearer_token_env`. |
-| `gateway.guardrails.blocked_keywords` | none | empty | Case-insensitive pre-call keyword blocks applied before upstream send; at most 128 entries and 4096 bytes per entry. |
-| `gateway.guardrails.blocked_output_keywords` | none | empty | Case-insensitive output keyword blocks; at most 128 entries and 4096 bytes per entry. Buffered responses are replaced with `403 policy_violation`; streaming responses hold possible match prefixes, then terminate with an error when a keyword is observed. |
-| `gateway.guardrails.allowed_models` | none | empty | Optional pre-call allowlist for request `model` values, checked before route alias rewrite. |
-| `gateway.guardrails.presidio_redaction` | CLI `--presidio` / `--no-presidio` | `false` | Enable Presidio request-body redaction for gateway traffic. |
-| `gateway.guardrails.prompt_injection_detection` | none | `false` | Enable built-in prompt-injection heuristic checks before upstream send. |
-| `gateway.guardrails.pii_redaction` | none | `false` | Enable local best-effort request-body redaction for emails, secret-like bearer/API-key values, and long digit groups before upstream send. |
-| `gateway.guardrails.webhook_url` | none | empty | Optional external guardrail HTTP endpoint. Prodex sends base64 request/response bodies and expects JSON such as `{"allow": false, "reason": "...", "message": "..."}` to block. |
-| `gateway.guardrails.webhook_host_allowlist` | none | empty | Exact bounded DNS host allowlist for the guardrail endpoint. Required with HTTPS in `bank_enforce`; redirects are not followed. |
-| `gateway.guardrails.webhook_phases` | none | both phases | External guardrail phases: `pre` for requests before upstream send, `post` for buffered responses before returning to caller. |
-| `gateway.guardrails.webhook_bearer_token_env` | none | empty | Exact whitespace-free environment variable name containing a non-empty, whitespace-free bearer token for `gateway.guardrails.webhook_url`. |
-| `gateway.guardrails.webhook_bearer_token_ref` | none | empty | Projected webhook bearer-token reference. Mutually exclusive with `webhook_bearer_token_env`. |
-| `gateway.guardrails.webhook_fail_closed` | none | `false` | Block when the external guardrail endpoint fails, returns non-2xx, cannot be read, or returns invalid JSON/`allow` schema. Every endpoint failure emits a redacted `gateway_guardrail_webhook_failed` runtime-log marker; an explicit `allow=false` remains a separate policy denial. |
-
-### Route decisions and request constraints
-
-Fresh pre-commit selection emits one schema-versioned `route_decision` event for each decision. Its typed stages are ordered as affinity, model resolution, endpoint capability, request constraints, governance, authentication, quota, circuit/backoff, admission, ranking, and final selection when those stages apply. Schema v1 retains at most 11 stage summaries and 32 candidate records, caps safe identifiers at 96 bytes, and reports every omission or truncation. Candidate identities are trace-local opaque values; traces never contain request bodies, prompts, tool arguments, cookies, bearer values, credentials, tenant secrets, or filesystem paths. Request and configured call-ID correlation stays in log fields and is not added to metric labels.
-
-When `[gateway.request_constraints] enabled = true`, Prodex resolves aliases to concrete upstream models, evaluates each concrete candidate against known endpoint/features, estimated input, output reservation, context window, and provider reasoning reservation, then applies governance and runtime ranking only to eligible candidates. Catalog values remain optional: `unknown_context` controls unknown windows, while unknown output limits are reported rather than guessed. `passthrough` preserves an oversized explicit output request, `reject` returns a pre-commit no-route result, and `clamp_with_notice` rewrites the limit once before the first upstream attempt and records both requested and applied values. The default disabled/passthrough policy does not reject malformed legacy limits or alter existing route selection.
-
-Hard continuation ownership remains authoritative. `previous_response_id`, turn-state, and session-scoped unary ownership are validated only against their owner; constraint failure does not turn a continuation into a fresh request or select a larger alternate. Rotation and output adjustment occur only before commitment. After unary or streaming commitment, Prodex preserves the natural upstream/transport failure and never replays against another provider.
-
-Responses WebSocket transport recovery keeps three clocks separate: upstream
-progress/idle time, the original precommit request deadline, and downstream
-transport liveness. A compiled Mojo wait plan schedules one-second Ping
-control frames while waiting for upstream frames. These heartbeats do not
-commit buffered response metadata, generate output, renew upstream progress,
-extend the request deadline, reserve extra profile capacity, or change quota
-or affinity. Realtime duplex traffic keeps its existing lifecycle.
-
-Before response commitment, connect/send/read/close failures become typed
-attempt outcomes for the outer affinity-aware recovery owner, rather than
-closing the native client's socket in the transport layer. A turn-state-bound
-request with complete reconstructable history and a recoverable Ready
-alternative may clear the failed transport binding and retry that full request
-on the alternative. This uses the same compiled full-history safety proof as
-quota recovery. Delta-only input, a previous-response dependency, and strict
-compact-followup ownership cannot cross profiles through this path. A bound
-previous response instead uses the existing native full-context retry signal
-when eligible. After output commitment, transport failure remains terminal:
-no profile rotation, duplicated output, or invented response completion.
-
-Codex 0.170 can switch an oversized Responses request to HTTP when it receives
-WebSocket close code `1009` before any upstream text frame. Prodex preserves that
-signal without retrying another WebSocket or marking the profile as unhealthy.
-It also checks the final serialized upstream request against the optional
-`x-codex-websocket-max-message-bytes` handshake limit before sending it. A request
-that exceeds the limit receives the same early close signal, including during
-prewarming. Missing or invalid limits leave the existing transport behavior in
-place. A size close after an upstream text frame follows the ordinary recovery
-and commitment rules. Native Codex owns the HTTP fallback; the normal HTTP path
-retains configured proxy routing and continuation ownership.
-
-Authenticated `admin` and read-only `viewer` principals can `POST /v1/prodex/gateway/routes/explain` or use **Route Workbench** in `/v1/prodex/gateway/admin`. The bounded JSON response uses the same pure planner as live routing and includes alias resolution, requirements, candidate decisions, adjustments, warnings, and trace truncation. The optional global current-load snapshot is available only to unscoped principals; the dashboard uses the side-effect-free catalog-only view. Explain authenticates and authorizes through the normal admin control-plane boundary and writes only redacted audit metadata. It does not call upstreams, refresh credentials, reserve billing/quota, increment request/model/inflight counters, mutate affinity/round-robin/circuit/prompt-cache state, or persist runtime state. Submitted request JSON is neither logged nor stored by the dashboard. Historical trace storage is not provided; explain results are on-demand and non-durable.
-
-For production multi-replica accounting, set `gateway.state.backend =
-"postgres"`, configure `gateway.state.redis_url_ref`, run PostgreSQL migration
-v2, set `PRODEX_REQUIRE_MULTI_REPLICA_ACCOUNTING_CHECKS=true`, and set
-`PRODEX_GATEWAY_REPLICA_COUNT` to at least `2`. This topology uses PostgreSQL for
-atomic cumulative request/token/cost admission and Redis for distributed
-RPM/TPM. Production policy defaults PostgreSQL to `verify-full`; set a custom
-CA path when the database certificate is issued by a private trust root.
-
-Admin-managed virtual keys and SCIM users default to file state under the Prodex root as `gateway-virtual-keys.json`; request/spend usage defaults to `gateway-virtual-key-usage.json`, and response-reconciled billing ledger records default to `gateway-billing-ledger.jsonl`. Set `[gateway.state] backend = "sqlite"` to store admin-managed keys, SCIM users, usage counters, billing ledger records, and schema migrations in one SQLite database, `backend = "postgres"` with `postgres_url_env` to store the same admin/usage/ledger/SCIM state in a shared Postgres database, or `backend = "redis"` with `redis_url_env` to store gateway state in Redis. New SCIM users receive typed UUIDv7 `PrincipalId` resource IDs, and missing create-time `user_id` defaults to that generated resource ID when no admin user scope supplies one. Stored virtual-key token hashes/names/governance/model scopes and SCIM authentication fields must pass exact validation, file key-store scope fields must be strings when present, active SCIM loads omit malformed persisted authorization rows, file/SQL/Redis key-store budget/rate-limit/timestamp fields and Redis usage hash counters must be exact unsigned integers when present, file key-store `disabled` fields must be JSON booleans when present, SQLite/Redis key-store boolean fields must be exact `0` or `1`, and SQL/Redis key-store JSON array fields must contain non-empty whitespace-free string entries; malformed present fields fail the load instead of silently becoming absent, false, zero, renamed, rescaled, or empty unrestricted policy. The configured gateway admin token from `--auth-token` or `PRODEX_GATEWAY_TOKEN` has admin role and can `GET`/`POST` `/v1/prodex/gateway/keys`, `GET`/`PATCH`/`DELETE` `/v1/prodex/gateway/keys/{name}`, `GET`/`POST` `/v1/prodex/gateway/scim/v2/Users`, `GET`/`PATCH`/`PUT`/`DELETE` `/v1/prodex/gateway/scim/v2/Users/{id}`, read `/v1/prodex/gateway/usage`, read `/v1/prodex/gateway/ledger`, read aggregated billing totals from `/v1/prodex/gateway/ledger/summary`, export billing CSV from `/v1/prodex/gateway/ledger.csv` and `/v1/prodex/gateway/ledger/summary.csv`, scrape Prometheus text metrics from `/v1/prodex/gateway/metrics`, inspect provider adapter contracts through `/v1/prodex/gateway/providers`, inspect active observability and guardrail configuration through `/v1/prodex/gateway/observability` and `/v1/prodex/gateway/guardrails`, fetch `/v1/prodex/gateway/openapi.json`, and use the built-in gateway admin dashboard at `/v1/prodex/gateway/admin`. Prometheus virtual-key metrics are aggregate counters and gauges for the caller's authorized view; they do not expose virtual-key hashes, names, or tenant, team, project, user, or budget identifiers as labels. The same endpoint exports closed-label authentication, authorization, tenant-isolation, policy-lifecycle, and runtime secret-provider counters. Additional `[[gateway.admin_tokens]]` entries can be `admin` or read-only `viewer`, and can set `allowed_key_prefixes`, `tenant_id`, `team_id`, `project_id`, `user_id`, and/or `budget_id` to restrict key list/read/mutation, SCIM user management, usage, ledger, summary, CSV, and metrics visibility. `[gateway.sso]` can trust an authenticated reverse proxy by requiring a shared proxy token header and mapping user, role, tenant, and key-prefix headers to the same admin RBAC model. It can also verify native OIDC/JWT bearer tokens against a configured issuer and audience, using either a configured JWKS URL or the issuer discovery document; role, tenant, key-prefix, and governance dimensions can come from an active matching SCIM user when token/header values are absent. An inactive matching SCIM user is rejected. Virtual-key bearer tokens cannot use these admin endpoints. `POST /keys` returns a generated bearer token once when `token` is omitted, while persisted state stores only its hash. Keys configured by `policy.toml` stay source `policy` and are read-only through the admin API. Admin-managed key create, update, rotate, delete, and SCIM user mutations are recorded as `gateway_admin` events in `prodex audit` without storing bearer token material. Gateway observability emits `gateway_spend` with `phase=request` after upstream response headers and `phase=response` after buffered response completion or streaming EOF/drop. Provider catalog edits should pass `node scripts/catalog/provider-catalog-check.mjs`; runtime catalog numeric overrides such as `model_context_window` and `model_auto_compact_token_limit` must be exact positive integers greater than one.
-
-For the single-node file backend, `gateway-billing-ledger.jsonl` and its
-migration baseline together form the accounting source. Usage is rebuilt from
-the baseline and idempotent call entries during startup and before applying
-a batch. Each changed file is replaced atomically; startup rebuilding recovers
-a crash between ledger and usage-snapshot replacement. Any malformed non-empty
-ledger line fails closed instead of being silently omitted. When the ledger,
-usage snapshot, and baseline are all absent, startup treats that as canonical
-zero state and does not materialize them. A ledger path that is a directory or
-symlink fails startup without being followed or creating the snapshot or
-baseline. New entries preserve `reserved_tokens`; older entries that
-lack it remain compatible by using `input_tokens` during rebuild. The
-`gateway-virtual-key-usage.ledger-baseline.json` migration baseline preserves
-pre-existing counters and binds them to the ordered identities of the migrated
-ledger prefix. A shorter, changed, or reordered prefix fails closed, even when
-the restored ledger has the same number of entries. Include the baseline with
-file-backend backups. The Redis compatibility backend applies the ledger
-identity gate, usage increments, and ledger insertion in one Lua operation, so
-retry and concurrency cannot count one request twice. Legacy list-form ledgers
-are migrated on first access into ordered indexed entries, with a hard limit of
-100,000 records. Stop legacy Redis-backed gateway writers before upgrading. If
-the legacy usage blob changes during migration, Prodex fails closed and
-preserves it for operator recovery. After this failure, never delete only the
-`<usage-key>:legacy_usage_migration_v1` key: restore a coherent pre-migration
-snapshot, or atomically reconcile the blob, usage index/hashes, migrated-key
-set, in-progress key, and completion marker. Redis remains rebuildable
-compatibility state, not the durable production accounting authority.
-
-Governance policy conditions can select `group_id` and `department_id`.
-Data-plane virtual keys receive those attributes from the Prodex SCIM extension
-`urn:prodex:params:scim:schemas:gateway:2.0:User` only when one active SCIM row
-matches the key's exact `tenant_id` and `user_id`. Missing, malformed,
-cross-tenant, or ambiguous linkage fails closed to empty organization
-attributes; the request path uses the preloaded credential cache and performs
-no identity-store I/O.
-
-Gateway OIDC discovery/JWKS startup prefetch is bounded by
-`PRODEX_GATEWAY_OIDC_PREFETCH_TIMEOUT_MS`, defaulting to 2000 ms. Request-path
-OIDC authentication reads only the startup cache and fails closed when the cache
-is unavailable. OIDC timing overrides retain their legacy compatibility rule:
-valid unsigned values are bounded, HTTP cache TTL and last-known-good may be zero
-for diagnostics, and malformed values use the default while logging only the
-affected key name. Values are snapshotted before the listener is bound and do
-not change until restart.
-
-Dedicated `prodex-gateway serve` and `prodex-control-plane serve` processes can
-consume configuration publication continuously from either a replicated file
-transport with `--config-publication-transport <PATH>` or the configured
-PostgreSQL authority with `--config-publication-postgres`. Supply the consumer
-identity with `--config-publication-replica <ID>` or
-`PRODEX_CONFIG_PUBLICATION_REPLICA_ID`; every concurrently running process must
-have a unique stable ID. Each replica polls once per second, validates and
-loads the policy already deployed at its runtime root, constructs a replacement
-application, reloads edge/TLS configuration, swaps the live application
-atomically, and drains the previous instance. An acknowledgement is persisted
-only after all activation steps succeed; failures preserve the active
-application and remain eligible for retry. Publication records intentionally
-contain revision IDs and targets rather than policy content or credentials, so
-deploy the candidate `policy.toml` to every runtime root before publishing its
-notification.
-
-Kubernetes consumers must expose `policy.toml` through an updateable directory
-projection rather than a ConfigMap `subPath` mount. The tracked manifest mounts
-the ConfigMap at `/var/lib/prodex/policy-source` and links the projected file into
-the writable Prodex root before startup, so later atomic ConfigMap updates remain
-visible when a PostgreSQL publication notification triggers reload.
-
-Example:
-
-```toml
-[gateway]
-listen_addr = "127.0.0.1:4000"
-expected_host = "127.0.0.1:4000"
-provider = "gemini"
-harness = "minimal"
-require_auth = true
-
-[gateway.state]
-backend = "sqlite"
-sqlite_path = "gateway-state.sqlite"
-
-[[gateway.admin_tokens]]
-name = "ops"
-token_env = "PRODEX_GATEWAY_OPS_TOKEN"
-role = "admin"
-
-[[gateway.admin_tokens]]
-name = "auditor"
-token_env = "PRODEX_GATEWAY_AUDITOR_TOKEN"
-role = "viewer"
-allowed_key_prefixes = ["team-a-"]
-tenant_id = "tenant-a"
-team_id = "platform"
-project_id = "codex-gateway"
-user_id = "alice@example.com"
-budget_id = "budget-platform"
-
-[gateway.sso]
-proxy_token_env = "PRODEX_GATEWAY_SSO_PROXY_TOKEN"
-user_header = "x-auth-request-email"
-role_header = "x-prodex-role"
-key_prefixes_header = "x-prodex-key-prefixes"
-tenant_header = "x-prodex-tenant"
-require_tenant = true
-default_role = "viewer"
-
-# Or verify native OIDC/JWT admin bearer tokens directly.
-# oidc_issuer = "https://idp.example"
-# oidc_audience = "prodex-gateway"
-# oidc_jwks_url = "https://idp.example/.well-known/jwks.json" # optional
-# oidc_jwks_origin_allowlist = ["https://keys.idp.example:8443"] # only for cross-origin JWKS
-# oidc_user_claim = "email"
-# oidc_role_claim = "prodex_role"
-# oidc_tenant_claim = "prodex_tenant"
-# oidc_key_prefixes_claim = "prodex_key_prefixes"
-
-[[gateway.route_aliases]]
-alias = "prodex-fast"
-models = ["gemini-3-flash", "gemini-2.5-flash"]
-strategy = "fallback"
-
-[[gateway.route_aliases.model_metrics]]
-model = "gemini-3-flash"
-input_cost_per_million_microusd = 100
-output_cost_per_million_microusd = 200
-latency_ms = 300
-rpm_limit = 60
-tpm_limit = 100000
-
-[[gateway.virtual_keys]]
-name = "team-a"
-token_env = "PRODEX_GATEWAY_TEAM_A_TOKEN"
-tenant_id = "tenant-a"
-team_id = "platform"
-project_id = "codex-gateway"
-user_id = "alice@example.com"
-budget_id = "budget-platform"
-allowed_models = ["prodex-fast"]
-budget_usd = 10.0
-request_budget = 1000
-rpm_limit = 60
-tpm_limit = 100000
-
-[gateway.observability]
-sinks = ["runtime-log", "jsonl", "http"]
-call_id_header = "x-prodex-call-id"
-jsonl_path = "gateway-spend.jsonl"
-http_endpoint = "https://otel-collector.example/v1/events"
-http_schema = "otel"
-http_bearer_token_env = "PRODEX_GATEWAY_OBSERVABILITY_TOKEN"
-
-[gateway.guardrails]
-blocked_keywords = ["secret project"]
-blocked_output_keywords = ["do not reveal"]
-allowed_models = ["prodex-fast"]
-presidio_redaction = true
-prompt_injection_detection = true
-pii_redaction = true
-webhook_url = "https://guardrails.example/check"
-webhook_host_allowlist = ["guardrails.example"]
-webhook_phases = ["pre", "post"]
-webhook_bearer_token_env = "PRODEX_GATEWAY_GUARDRAIL_TOKEN"
-webhook_fail_closed = true
-```
+The former gateway scoped Prometheus virtual-key metrics to aggregate counters
+and gauges. Their documented privacy contract states that they do not expose virtual-key hashes, names, or tenant, team, project, user, or budget identifiers as labels.
 
 ## Retained enterprise governance authority schemas (not active runtime policy)
 
@@ -935,6 +593,37 @@ include `attempts_without_progress`, `retry_wait_ms` and
 workflow recovery.
 
 ### WebSocket readiness and transport liveness
+
+Responses WebSocket transport recovery keeps three clocks separate: upstream
+progress/idle time, the original precommit request deadline, and downstream
+transport liveness. A compiled Mojo wait plan schedules one-second Ping
+control frames while waiting for upstream frames. These heartbeats do not
+commit buffered response metadata, generate output, renew upstream progress,
+extend the request deadline, reserve extra profile capacity, or change quota
+or affinity.
+
+Before response commitment, connect/send/read/close failures become typed
+attempt outcomes for the outer affinity-aware recovery owner, rather than
+closing the native client's socket in the transport layer. A turn-state-bound
+request with complete reconstructable history and a recoverable Ready
+alternative may clear the failed transport binding and retry that full request
+on the alternative. This uses the same compiled full-history safety proof as
+quota recovery. Delta-only input, a previous-response dependency, and strict
+compact-followup ownership cannot cross profiles through this path. A bound
+previous response instead uses the existing native full-context retry signal
+when eligible. After output commitment, transport failure remains terminal:
+no profile rotation, duplicated output, or invented response completion.
+
+Codex 0.170 can switch an oversized Responses request to HTTP when it receives
+WebSocket close code `1009` before any upstream text frame. Prodex preserves that
+signal without retrying another WebSocket or marking the profile as unhealthy.
+It also checks the final serialized upstream request against the optional
+`x-codex-websocket-max-message-bytes` handshake limit before sending it. A request
+that exceeds the limit receives the same early close signal, including during
+prewarming. Missing or invalid limits leave the existing transport behavior in
+place. A size close after an upstream text frame follows the ordinary recovery
+and commitment rules. Native Codex owns the HTTP fallback; the normal HTTP path
+retains configured proxy routing and continuation ownership.
 
 The Responses read loop consumes buffered TLS/WebSocket bytes with a
 nonblocking read, then waits for OS readability only when the library reports
