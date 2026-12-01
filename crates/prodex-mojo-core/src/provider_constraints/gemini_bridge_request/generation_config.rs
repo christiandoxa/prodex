@@ -62,7 +62,8 @@ fn non_null(value: Option<&[u8]>) -> Option<&[u8]> {
 }
 
 fn write_original_fields(output: &mut JsonOutput, start: usize, original: &[u8]) -> Result<()> {
-    const FIELDS: &[(&[u8], Option<&[u8]>, &[u8])] = &[
+    type FieldAlias = (&'static [u8], Option<&'static [u8]>, &'static [u8]);
+    const FIELDS: &[FieldAlias] = &[
         (b"topK", Some(b"top_k"), b"\"topK\":"),
         (b"seed", None, b"\"seed\":"),
         (
