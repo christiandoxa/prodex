@@ -137,32 +137,32 @@ impl RuntimeSmartContextArtifactStore {
     }
 
     pub(in crate::runtime_state_shared::artifact_store) fn enforce_limits(&mut self) {
-        // Mojo chooses the entire oldest-first removal plan under both
-        // persisted item-count and byte limits. Rust only applies it to
-        // original BTreeMap entries and updates its tracked byte count.
-        let artifacts = self.artifacts.values().collect::<Vec<_>>();
-        let inputs = artifacts
-            .iter()
-            .map(
-                |artifact| prodex_mojo_core::runtime_repo_map::RepoArtifactEvictionInput {
-                    order: artifact.order,
-                    id: &artifact.id,
-                    byte_len: artifact.byte_len,
-                },
-            )
-            .collect::<Vec<_>>();
-        let selected = prodex_mojo_core::runtime_repo_map::repo_artifact_eviction_plan(
-            &inputs,
-            self.total_bytes,
-            RUNTIME_SMART_CONTEXT_MAX_ARTIFACTS,
-            RUNTIME_SMART_CONTEXT_MAX_TOTAL_BYTES,
-        )
-        .expect("compiled Mojo persisted artifact eviction returned invalid output");
-        let ids = selected
-            .into_iter()
-            .map(|index| artifacts[index].id.clone())
-            .collect::<Vec<_>>();
-        for id in ids {
+        let mut remaining = self.artifacts.len();
+        let mut tracked_bytes = self.total_bytes;
+        if remaining <= RUNTIME_SMART_CONTEXT_MAX_ARTIFACTS
+            && tracked_bytes <= RUNTIME_SMART_CONTEXT_MAX_TOTAL_BYTES
+        {
+            return;
+        }
+
+        let mut oldest = self.artifacts.values().collect::<Vec<_>>();
+        oldest.sort_by(|left, right| {
+            left.order
+                .cmp(&right.order)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        let mut evicted = Vec::new();
+        for artifact in oldest {
+            if remaining <= RUNTIME_SMART_CONTEXT_MAX_ARTIFACTS
+                && tracked_bytes <= RUNTIME_SMART_CONTEXT_MAX_TOTAL_BYTES
+            {
+                break;
+            }
+            remaining -= 1;
+            tracked_bytes = tracked_bytes.saturating_sub(artifact.byte_len);
+            evicted.push(artifact.id.clone());
+        }
+        for id in evicted {
             if let Some(removed) = self.artifacts.remove(&id) {
                 self.total_bytes = self.total_bytes.saturating_sub(removed.byte_len);
             }
@@ -309,7 +309,7 @@ fn runtime_smart_context_artifact_key(
 }
 
 #[cfg(test)]
-mod compiled_eviction_caller_tests {
+mod eviction_tests {
     use super::super::super::RuntimeSmartContextArtifact;
     use super::*;
 
@@ -330,7 +330,7 @@ mod compiled_eviction_caller_tests {
     }
 
     #[test]
-    fn compiled_artifact_eviction_enforces_count_limit_in_oldest_first_order() {
+    fn artifact_eviction_enforces_count_limit_in_oldest_first_order() {
         let mut store = RuntimeSmartContextArtifactStore::default();
         for index in 0..RUNTIME_SMART_CONTEXT_MAX_ARTIFACTS + 3 {
             put(&mut store, &format!("artifact-{index:04}"), index as u64, 1);
@@ -347,7 +347,7 @@ mod compiled_eviction_caller_tests {
     }
 
     #[test]
-    fn compiled_artifact_eviction_enforces_byte_limit_and_equal_order_id_ties() {
+    fn artifact_eviction_enforces_byte_limit_and_equal_order_id_ties() {
         let mut store = RuntimeSmartContextArtifactStore::default();
         let each = RUNTIME_SMART_CONTEXT_MAX_TOTAL_BYTES / 2;
         put(&mut store, "z", 1, each);

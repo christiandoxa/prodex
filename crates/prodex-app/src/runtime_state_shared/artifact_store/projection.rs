@@ -78,21 +78,14 @@ impl RuntimeSmartContextArtifactStore {
             RuntimeSmartContextArtifactRepoMapEntry,
         >::new();
         let mut complete = true;
-        let artifacts = self.artifacts.values().collect::<Vec<_>>();
-        let ordering = artifacts
-            .iter()
-            .map(
-                |artifact| prodex_mojo_core::runtime_repo_map::RepoArtifactOrderInput {
-                    order: artifact.order,
-                    id: &artifact.id,
-                },
-            )
-            .collect::<Vec<_>>();
-        let selected = prodex_mojo_core::runtime_repo_map::repo_artifact_order(&ordering)
-            .expect("compiled Mojo artifact repo-map projection ordering returned invalid output");
-
-        for index in selected {
-            let artifact = artifacts[index];
+        let mut artifacts = self.artifacts.values().collect::<Vec<_>>();
+        artifacts.sort_by(|left, right| {
+            right
+                .order
+                .cmp(&left.order)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        for artifact in artifacts {
             let Some(line_index) = artifact.line_index.as_ref() else {
                 complete = false;
                 continue;
@@ -294,11 +287,11 @@ impl RuntimeSmartContextArtifactStore {
 }
 
 #[cfg(test)]
-mod compiled_projection_artifact_order_tests {
+mod projection_order_tests {
     use super::*;
 
     #[test]
-    fn compiled_repo_map_projection_prioritizes_latest_artifact_over_id_sort() {
+    fn repo_map_projection_prioritizes_latest_artifact_over_id_sort() {
         let mut store = RuntimeSmartContextArtifactStore::default();
         let alpha = store
             .insert_text("src/shared.rs:1:1\nfn first_symbol() {}\n")
@@ -331,7 +324,7 @@ mod compiled_projection_artifact_order_tests {
     }
 
     #[test]
-    fn compiled_repo_map_projection_tie_breaks_equal_order_by_artifact_id() {
+    fn repo_map_projection_tie_breaks_equal_order_by_artifact_id() {
         let mut store = RuntimeSmartContextArtifactStore::default();
         let first = store
             .insert_text("src/shared.rs:1:1\npub fn one() {}\n")

@@ -32,26 +32,6 @@ unsafe extern "C" {
         target_line: i64,
         result_address: u64,
     ) -> i64;
-    fn prodex_runtime_repo_artifact_eviction_v1(
-        abi_version: i64,
-        rows_address: u64,
-        count: i64,
-        max_count: i64,
-        total_bytes: u64,
-        max_bytes: u64,
-        scratch_address: u64,
-        scratch_capacity: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_runtime_repo_artifact_order_v1(
-        abi_version: i64,
-        rows_address: u64,
-        count: i64,
-        output_address: u64,
-        output_capacity: i64,
-    ) -> i64;
     fn prodex_runtime_repo_chunk_plan_v1(
         abi_version: i64,
         current_count: i64,
@@ -90,131 +70,6 @@ unsafe extern "C" {
         output_capacity: i64,
         written_address: u64,
     ) -> i64;
-}
-
-/// Borrowed artifact identity and source ordering facts. The caller retains
-/// artifact ownership; the compiled repo-map kernel alone chooses priority.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RepoArtifactOrderInput<'a> {
-    pub order: u64,
-    pub id: &'a str,
-}
-
-/// Newest artifact order first, bytewise ID ascending on equal order, and
-/// stable original index for exact equality. No per-compare Rust fallback.
-pub fn repo_artifact_order(inputs: &[RepoArtifactOrderInput<'_>]) -> Result<Vec<usize>, MojoError> {
-    if inputs.len() > 65_536 {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut rows = Vec::<u64>::new();
-    rows.try_reserve_exact(inputs.len().checked_mul(3).ok_or(MojoError::Capacity)?)
-        .map_err(|_| MojoError::Capacity)?;
-    for input in inputs {
-        rows.extend([
-            input.order,
-            input.id.as_ptr() as usize as u64,
-            u64::try_from(input.id.len()).map_err(|_| MojoError::InvalidInput)?,
-        ]);
-    }
-    let mut output = vec![-1_i64; inputs.len()];
-    match unsafe {
-        prodex_runtime_repo_artifact_order_v1(
-            ABI_VERSION,
-            rows.as_ptr() as usize as u64,
-            i64::try_from(inputs.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-        )
-    } {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let mut seen = vec![false; inputs.len()];
-    let mut indices = Vec::with_capacity(inputs.len());
-    for value in output {
-        let index = usize::try_from(value).map_err(|_| MojoError::InvalidOutput)?;
-        let slot = seen.get_mut(index).ok_or(MojoError::InvalidOutput)?;
-        if *slot {
-            return Err(MojoError::InvalidOutput);
-        }
-        *slot = true;
-        indices.push(index);
-    }
-    Ok(indices)
-}
-
-/// Original persisted artifact and tracked size. The host only supplies
-/// borrowed facts and later removes the Mojo-selected original records.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RepoArtifactEvictionInput<'a> {
-    pub order: u64,
-    pub id: &'a str,
-    pub byte_len: usize,
-}
-
-/// The compiled repo-map owner selects the oldest artifacts to evict until
-/// both the size and count limits are satisfied. No Rust min_by policy.
-pub fn repo_artifact_eviction_plan(
-    inputs: &[RepoArtifactEvictionInput<'_>],
-    total_bytes: usize,
-    max_count: usize,
-    max_bytes: usize,
-) -> Result<Vec<usize>, MojoError> {
-    if inputs.len() > 1_048_576 {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut rows = Vec::<u64>::new();
-    rows.try_reserve_exact(inputs.len().checked_mul(4).ok_or(MojoError::Capacity)?)
-        .map_err(|_| MojoError::Capacity)?;
-    for input in inputs {
-        rows.extend([
-            input.order,
-            input.id.as_ptr() as usize as u64,
-            u64::try_from(input.id.len()).map_err(|_| MojoError::InvalidInput)?,
-            u64::try_from(input.byte_len).map_err(|_| MojoError::InvalidInput)?,
-        ]);
-    }
-    let mut scratch = vec![-1_i64; inputs.len()];
-    let mut output = vec![-1_i64; inputs.len()];
-    let mut written = -1_i64;
-    match unsafe {
-        prodex_runtime_repo_artifact_eviction_v1(
-            ABI_VERSION,
-            rows.as_ptr() as usize as u64,
-            i64::try_from(inputs.len()).map_err(|_| MojoError::InvalidInput)?,
-            i64::try_from(max_count).map_err(|_| MojoError::InvalidInput)?,
-            u64::try_from(total_bytes).map_err(|_| MojoError::InvalidInput)?,
-            u64::try_from(max_bytes).map_err(|_| MojoError::InvalidInput)?,
-            scratch.as_mut_ptr() as usize as u64,
-            i64::try_from(scratch.len()).map_err(|_| MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    } {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let count = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if count > inputs.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut seen = vec![false; inputs.len()];
-    let mut indices = Vec::with_capacity(count);
-    for value in output.into_iter().take(count) {
-        let index = usize::try_from(value).map_err(|_| MojoError::InvalidOutput)?;
-        let used = seen.get_mut(index).ok_or(MojoError::InvalidOutput)?;
-        if *used {
-            return Err(MojoError::InvalidOutput);
-        }
-        *used = true;
-        indices.push(index);
-    }
-    Ok(indices)
 }
 
 /// Borrowed source-range geometry. Path ownership stays with the host
@@ -597,14 +452,6 @@ pub fn repo_module_from_path(path: &str) -> Result<Option<String>, MojoError> {
 #[cfg(test)]
 #[path = "../tests/src/runtime_repo_map/tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../tests/src/runtime_repo_map/compiled_artifact_order_tests.rs"]
-mod compiled_artifact_order_tests;
-
-#[cfg(test)]
-#[path = "../tests/src/runtime_repo_map/compiled_artifact_eviction_tests.rs"]
-mod compiled_artifact_eviction_tests;
 
 #[cfg(test)]
 #[path = "../tests/src/runtime_repo_map/compiled_nearest_path_tests.rs"]
