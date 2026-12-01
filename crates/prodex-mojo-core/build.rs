@@ -11,8 +11,6 @@ use std::{
 fn main() {
     emit_cargo_directives();
     let sources = selected_sources();
-    let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    emit_source_rerun_directives(&sources, &manifest_dir);
     let strict = mojo_required();
     if sources.is_empty() {
         if strict {
@@ -22,6 +20,12 @@ fn main() {
         }
         return;
     }
+    let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    // Compile units import helpers from the same tree.
+    println!(
+        "cargo:rerun-if-changed={}",
+        manifest_dir.join("../../mojo/prodex_core").display()
+    );
     build_mojo_archive(sources, manifest_dir, strict);
 }
 
@@ -38,96 +42,6 @@ fn emit_cargo_directives() {
     println!("cargo:rerun-if-env-changed=PRODEX_MOJO_VERSION");
     println!("cargo:rustc-check-cfg=cfg(prodex_mojo_active)");
     println!("cargo:rustc-check-cfg=cfg(prodex_mojo_required)");
-}
-
-fn emit_source_rerun_directives(sources: &[&str], manifest_dir: &Path) {
-    for source in [
-        "parsed_json.mojo",
-        "provider_boolean_tokens.mojo",
-        "json_sink.mojo",
-        "rich_types.mojo",
-        "rich_text.mojo",
-        "chat_tool_names.mojo",
-        "chat_tool_shapes.mojo",
-        "deepseek_message_index.mojo",
-        "deepseek_message_common.mojo",
-        "deepseek_message_adjacency.mojo",
-        "deepseek_message_metadata.mojo",
-        "openai_chat_request_validation.mojo",
-        "openai_chat_request_messages.mojo",
-        "anthropic_chat_common.mojo",
-        "anthropic_chat_messages.mojo",
-        "anthropic_chat_tools.mojo",
-        "provider_binding_identity.mojo",
-        "provider_upstream.mojo",
-        "runtime_local_rewrite_transport.mojo",
-        "status_resource.mojo",
-        "runtime_active_logs.mojo",
-        "info_provider.mojo",
-        "info_runtime_load.mojo",
-        "info_token_usage.mojo",
-        "info_token_summary.mojo",
-        "info_decimal.mojo",
-        "log_number.mojo",
-        "log_transcript_operation.mojo",
-        "index_order.mojo",
-    ] {
-        println!(
-            "cargo:rerun-if-changed={}",
-            manifest_dir
-                .join("../../mojo/prodex_core")
-                .join(source)
-                .display()
-        );
-    }
-    for source in sources {
-        println!(
-            "cargo:rerun-if-changed={}",
-            manifest_dir.join(source).display()
-        );
-    }
-    if sources
-        .iter()
-        .any(|source| source.contains("rich_") || source.ends_with("runtime_thread_index.mojo"))
-    {
-        for source in [
-            "../../mojo/prodex_core/rich_types.mojo",
-            "../../mojo/prodex_core/rich_text.mojo",
-            "../../mojo/prodex_core/openai_compat.mojo",
-            "../../mojo/prodex_core/kiro.mojo",
-            "../../mojo/prodex_core/kiro_model_catalog.mojo",
-            "../../mojo/prodex_core/deepseek.mojo",
-            "../../mojo/prodex_core/json_view.mojo",
-            "../../mojo/prodex_core/gemini_config.mojo",
-            "../../mojo/prodex_core/gemini_response.mojo",
-            "../../mojo/prodex_core/gemini_response_media.mojo",
-            "../../mojo/prodex_core/provider_constraints.mojo",
-            "../../mojo/prodex_core/gemini_chat_response.mojo",
-            "../../mojo/prodex_core/gemini_sse_state.mojo",
-            "../../mojo/prodex_core/anthropic_request.mojo",
-            "../../mojo/prodex_core/context_command_output_common.mojo",
-            "../../mojo/prodex_core/context_command_output_file_list.mojo",
-            "../../mojo/prodex_core/context_command_output_git_log.mojo",
-            "../../mojo/prodex_core/context_command_output_search.mojo",
-        ] {
-            println!(
-                "cargo:rerun-if-changed={}",
-                manifest_dir.join(source).display()
-            );
-        }
-    }
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir
-            .join("../../mojo/prodex_core/launch_args_common.mojo")
-            .display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir
-            .join("../../mojo/prodex_core/runtime_math.mojo")
-            .display()
-    );
 }
 
 fn build_mojo_archive(sources: Vec<&'static str>, manifest_dir: PathBuf, strict: bool) {
@@ -252,6 +166,7 @@ fn link_prebuilt_archive(
     target: &str,
 ) {
     let prebuilt_archive = resolve_archive_path(prebuilt_archive, manifest_dir);
+    println!("cargo:rerun-if-changed={}", prebuilt_archive.display());
     if !prebuilt_archive.is_file() {
         panic!(
             "PRODEX_MOJO_ARCHIVE was required but does not exist: {}",
