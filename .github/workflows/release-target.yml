@@ -586,7 +586,7 @@ jobs:
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_abi_version'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_redaction_local_inspection_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_abi_version'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_redaction_secret_like_v1'
+            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_runtime_repo_map_path_set_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_model_fallback_v2'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_runtime_thread_index_protocol_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_log_level_classify_v1'

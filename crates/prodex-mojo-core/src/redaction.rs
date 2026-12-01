@@ -42,16 +42,6 @@ impl LocalInspectionFindingKind {
 }
 
 unsafe extern "C" {
-    fn prodex_redaction_secret_like_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        scratch_one_address: u64,
-        scratch_two_address: u64,
-        output_address: u64,
-        capacity: i64,
-        written_address: u64,
-    ) -> i64;
     fn prodex_redaction_local_inspection_v1(
         abi_version: i64,
         input_address: u64,
@@ -64,44 +54,6 @@ unsafe extern "C" {
         match_count_address: u64,
         written_address: u64,
     ) -> i64;
-}
-
-fn buffer_capacity(input_len: usize) -> Result<usize, MojoError> {
-    input_len
-        .checked_mul(3)
-        .and_then(|value| value.checked_add(32))
-        .map(|value| value.max(32))
-        .ok_or(MojoError::Capacity)
-}
-
-fn output_string(output: Vec<u8>, written: i64) -> Result<String, MojoError> {
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
-}
-
-pub fn redact_secret_like_text(value: &str) -> Result<String, MojoError> {
-    let capacity = buffer_capacity(value.len())?;
-    let mut scratch_one = vec![0_u8; capacity];
-    let mut scratch_two = vec![0_u8; capacity];
-    let mut output = vec![0_u8; capacity];
-    let mut written = 0_i64;
-    let result = unsafe {
-        prodex_redaction_secret_like_v1(
-            REDACTION_ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-            scratch_one.as_mut_ptr() as usize as u64,
-            scratch_two.as_mut_ptr() as usize as u64,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(capacity).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    status(result)?;
-    output_string(output, written)
 }
 
 /// One local detector result, encoded with the stable `FindingKind` ABI tag.

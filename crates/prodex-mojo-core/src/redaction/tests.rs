@@ -1,14 +1,6 @@
 use super::*;
 
 #[test]
-fn redaction_kernel_smoke() {
-    assert_eq!(
-        redact_secret_like_text("Authorization: Bearer synthetic-token").unwrap(),
-        "Authorization: Bearer <redacted>"
-    );
-}
-
-#[test]
 fn local_inspection_masks_supported_values_and_returns_byte_ranges() {
     let value = "héllo user@example.test | Bearer token-123 | sk-proj-1234567890 | card 4111-1111-1111-1111";
     let redaction = local_inspect_and_redact(value, None, 8).unwrap();

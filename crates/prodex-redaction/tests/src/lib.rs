@@ -236,9 +236,13 @@ fn redaction_mojo_boundary_matrix_preserves_exact_fail_closed_contracts() {
 
     for (input, expected) in [
         ("Authorization: BASIC x", "Authorization: BASIC <redacted>"),
+        (
+            "Authorization:\u{000b}Bearer\u{000b}fixture",
+            "Authorization:\u{000b}Bearer <redacted>",
+        ),
         ("Token x", "Token <redacted>"),
         ("password='x'", "password='<redacted>'"),
-        ("password='x", "password='<redacted>'"),
+        ("password='fixture\\", "password='<redacted>'"),
         ("Cookie: a=b; c=d", "Cookie: <redacted>"),
         ("SK-12345678", "sk-<redacted>"),
         ("sk-proj-12345678", "sk-proj-<redacted>"),
