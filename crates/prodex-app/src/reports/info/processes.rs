@@ -127,48 +127,29 @@ pub fn select_recent_runtime_log_paths<I>(log_paths: I, limit: usize) -> Vec<Pat
 where
     I: IntoIterator<Item = (PathBuf, SystemTime)>,
 {
-    use prodex_mojo_core::log::{
-        RecentLogPathInput, RecentLogPathOrderMode, recent_log_path_order,
-    };
-    let paths = log_paths.into_iter().collect::<Vec<_>>();
-    let facts = paths
-        .iter()
-        .map(|(path, modified)| {
-            let (before_epoch, absolute) = match modified.duration_since(std::time::UNIX_EPOCH) {
-                Ok(duration) => (false, duration),
-                Err(error) => (true, error.duration()),
-            };
-            RecentLogPathInput {
-                path: path.as_os_str().as_encoded_bytes(),
-                modified_before_unix_epoch: before_epoch,
-                modified_high: 0,
-                modified_low: absolute.as_secs(),
-                modified_nanos: absolute.subsec_nanos(),
-            }
+    let mut paths: Vec<_> = log_paths.into_iter().collect();
+    paths.sort_by(|(lhs_path, lhs_time), (rhs_path, rhs_time)| {
+        lhs_time.cmp(rhs_time).then_with(|| {
+            lhs_path
+                .as_os_str()
+                .as_encoded_bytes()
+                .cmp(rhs_path.as_os_str().as_encoded_bytes())
         })
-        .collect::<Vec<_>>();
-    let indices = recent_log_path_order(RecentLogPathOrderMode::RuntimeSystemTime, &facts, limit)
-        .expect("compiled Mojo recent runtime-info log ordering returned invalid output");
-    let mut paths = paths
+    });
+    paths
         .into_iter()
-        .map(|(path, _)| Some(path))
-        .collect::<Vec<_>>();
-    indices
-        .into_iter()
-        .map(|index| {
-            paths[index]
-                .take()
-                .expect("validated Mojo log path indices are unique")
-        })
+        .rev()
+        .take(limit)
+        .map(|(path, _)| path)
         .collect()
 }
 
 #[cfg(test)]
-mod compiled_recent_runtime_log_tests {
+mod recent_runtime_log_tests {
     use super::*;
 
     #[test]
-    fn compiled_runtime_info_log_order_preserves_subsecond_pre_epoch_and_unicode_path_ties() {
+    fn runtime_info_log_order_preserves_subsecond_pre_epoch_and_unicode_path_ties() {
         let base = std::time::UNIX_EPOCH;
         let newer = base + std::time::Duration::from_secs(6);
         let same = base + std::time::Duration::from_secs(5);

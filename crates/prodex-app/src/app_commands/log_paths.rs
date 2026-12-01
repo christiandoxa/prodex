@@ -24,36 +24,19 @@ pub(crate) fn recent_session_log_paths() -> Result<Vec<PathBuf>> {
     ))
 }
 
-/// The host keeps original PathBufs and metadata; the compiled log policy
-/// decides the millisecond-precision order and the top-N limit.
-fn order_recent_session_log_paths(paths: Vec<(u128, PathBuf)>, limit: usize) -> Vec<PathBuf> {
-    use prodex_mojo_core::log::{
-        RecentLogPathInput, RecentLogPathOrderMode, recent_log_path_order,
-    };
-    let inputs = paths
-        .iter()
-        .map(|(modified, path)| RecentLogPathInput {
-            path: path.as_os_str().as_encoded_bytes(),
-            modified_before_unix_epoch: false,
-            modified_high: (*modified >> 64) as u64,
-            modified_low: *modified as u64,
-            modified_nanos: 0,
+fn order_recent_session_log_paths(mut paths: Vec<(u128, PathBuf)>, limit: usize) -> Vec<PathBuf> {
+    paths.sort_by(|(lhs_time, lhs_path), (rhs_time, rhs_path)| {
+        rhs_time.cmp(lhs_time).then_with(|| {
+            lhs_path
+                .as_os_str()
+                .as_encoded_bytes()
+                .cmp(rhs_path.as_os_str().as_encoded_bytes())
         })
-        .collect::<Vec<_>>();
-    let indices =
-        recent_log_path_order(RecentLogPathOrderMode::SessionMilliseconds, &inputs, limit)
-            .expect("compiled Mojo recent session log ordering returned invalid output");
-    let mut original = paths
+    });
+    paths
         .into_iter()
-        .map(|(_, path)| Some(path))
-        .collect::<Vec<_>>();
-    indices
-        .into_iter()
-        .map(|index| {
-            original[index]
-                .take()
-                .expect("validated Mojo log path indices are unique")
-        })
+        .take(limit)
+        .map(|(_, path)| path)
         .collect()
 }
 
@@ -92,11 +75,11 @@ fn path_modified_key(path: &Path) -> u128 {
 }
 
 #[cfg(test)]
-mod compiled_recent_session_log_tests {
+mod recent_session_log_tests {
     use super::*;
 
     #[test]
-    fn compiled_session_log_order_keeps_millisecond_ties_ascending_by_path() {
+    fn session_log_order_keeps_millisecond_ties_ascending_by_path() {
         let cases = vec![
             (2_500_u128, PathBuf::from("z-session.jsonl")),
             (2_500, PathBuf::from("雪-session.jsonl")),
@@ -125,7 +108,7 @@ mod compiled_recent_session_log_tests {
     }
 
     #[test]
-    fn compiled_session_log_order_preserves_large_millisecond_epoch_and_io_acquisition() {
+    fn session_log_order_preserves_large_millisecond_epoch_and_io_acquisition() {
         let root = std::env::temp_dir().join(format!(
             "prodex-session-order-{}-{}",
             std::process::id(),
