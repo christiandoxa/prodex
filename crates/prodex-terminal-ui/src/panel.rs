@@ -316,18 +316,6 @@ fn panel_inline_height(lines: usize) -> u16 {
     lines.clamp(4, usize::from(u16::MAX)) as u16
 }
 
-#[cfg(test)]
-mod tests {
-    use super::panel_inline_height;
-
-    #[test]
-    fn terminal_panel_inline_height_keeps_ratatui_viewports_bounded() {
-        for (rows, expected) in [(0, 4), (4, 4), (20, 20), (usize::MAX, u16::MAX)] {
-            assert_eq!(panel_inline_height(rows), expected);
-        }
-    }
-}
-
 fn draw_panel_terminal<B: Backend>(
     terminal: &mut Terminal<B>,
     title: &str,
@@ -393,4 +381,16 @@ where
         frame.render_widget(body, frame.area());
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::panel_inline_height;
+
+    #[test]
+    fn terminal_panel_inline_height_keeps_ratatui_viewports_bounded() {
+        for (rows, expected) in [(0, 4), (4, 4), (20, 20), (usize::MAX, u16::MAX)] {
+            assert_eq!(panel_inline_height(rows), expected);
+        }
+    }
 }
