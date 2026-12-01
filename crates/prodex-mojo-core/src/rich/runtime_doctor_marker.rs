@@ -2,47 +2,21 @@ use super::{ensure_rich_abi, mojo_mut_pointer_address, mojo_pointer_address, vie
 use crate::MojoError;
 
 const RUNTIME_DOCTOR_MARKER_ABI_VERSION: i64 = 1;
-const RUNTIME_DOCTOR_SMART_CONTEXT_DECISION_ABI_VERSION: i64 = 1;
 const RUNTIME_DOCTOR_LOG_VALUE_ABI_VERSION: i64 = 1;
 const RUNTIME_DOCTOR_MESSAGE_MARKER_ABI_VERSION: i64 = 1;
 const RUNTIME_DOCTOR_REASON_SPLIT_ABI_VERSION: i64 = 1;
 const RUNTIME_DOCTOR_REASON_SPLIT_MAX_ROWS: usize = 65_536;
-const RUNTIME_DOCTOR_SMART_CONTEXT_BYTES_ABI_VERSION: i64 = 1;
-const RUNTIME_DOCTOR_SMART_CONTEXT_TOTALS_ABI_VERSION: i64 = 1;
-const RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_ABI_VERSION: i64 = 1;
 const RUNTIME_DOCTOR_MARKER_SEMANTICS_ABI_VERSION: i64 = 2;
 const RUNTIME_DOCTOR_MESSAGE_PARSE_ABI_VERSION: i64 = 2;
 unsafe extern "C" {
     fn prodex_mojo_runtime_doctor_marker_known_v1(abi_version: i64, marker: u64, known: u64)
     -> i64;
-    fn prodex_mojo_runtime_doctor_smart_context_decision_is_fallback_v1(
-        abi_version: i64,
-        decision: u64,
-        is_fallback: u64,
-    ) -> i64;
     fn prodex_mojo_runtime_doctor_reason_spans_v1(
         abi_version: i64,
         input: u64,
         output: u64,
         capacity: i64,
         count: u64,
-    ) -> i64;
-    fn prodex_mojo_runtime_doctor_smart_context_bytes_v1(
-        abi_version: i64,
-        present: i64,
-        before: u64,
-        after: u64,
-        supplied_saved: u64,
-        result: u64,
-    ) -> i64;
-    fn prodex_mojo_runtime_doctor_smart_context_totals_v1(
-        abi_version: i64,
-        current: u64,
-        delta: u64,
-        decision: u64,
-        decision_present: i64,
-        result: u64,
-        result_capacity: i64,
     ) -> i64;
     fn prodex_mojo_runtime_doctor_log_message_has_marker_v1(
         abi_version: i64,
@@ -54,13 +28,6 @@ unsafe extern "C" {
         abi_version: i64,
         value: u64,
         is_ignored: u64,
-    ) -> i64;
-    fn prodex_mojo_runtime_doctor_smart_context_fallback_reason_source_v1(
-        abi_version: i64,
-        decision: u64,
-        has_self_check: i64,
-        reason_count: i64,
-        source: u64,
     ) -> i64;
     fn prodex_mojo_runtime_doctor_marker_semantics_v2(
         abi_version: i64,
@@ -106,10 +73,6 @@ pub const RUNTIME_DOCTOR_MARKER_FAILURE_CLASS_CONTINUATION: i64 = 3;
 pub const RUNTIME_DOCTOR_MARKER_FAILURE_CLASS_PERSISTENCE: i64 = 4;
 pub const RUNTIME_DOCTOR_MARKER_FAILURE_CLASS_QUOTA: i64 = 5;
 pub const RUNTIME_DOCTOR_MARKER_FAILURE_CLASS_TRANSPORT: i64 = 6;
-
-pub const RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_EVENT_REASONS: i64 = 1;
-pub const RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_SELF_CHECK: i64 = 2;
-pub const RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_DECISION: i64 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeDoctorMarkerSemantics {
@@ -336,108 +299,6 @@ pub fn runtime_doctor_split_reason_field(value: &str) -> Result<Vec<String>, Moj
     Ok(reasons)
 }
 
-/// Values for the seven Smart Context diagnostic counters plus event and
-/// decision counts, ordered as event, rewritten, fallback, before, after,
-/// saved, estimated tokens, repeat refs, static deltas, and repo state facts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RuntimeDoctorSmartContextTotalsPlan {
-    pub counters: [usize; 10],
-    pub decision_kind: u64,
-}
-
-pub const RUNTIME_DOCTOR_SMART_CONTEXT_DECISION_FALLBACK: u64 = 3;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RuntimeDoctorSmartContextBytesPlan {
-    pub saved_bytes: Option<usize>,
-    pub estimated_tokens_saved: Option<usize>,
-}
-
-/// Mojo exclusively decides supplied-vs-derived savings and ceil(bytes / 4).
-pub fn runtime_doctor_smart_context_bytes_plan(
-    before: Option<usize>,
-    after: Option<usize>,
-    supplied_saved: Option<usize>,
-) -> Result<RuntimeDoctorSmartContextBytesPlan, MojoError> {
-    ensure_rich_abi()?;
-    let present = i64::from(before.is_some())
-        | (i64::from(after.is_some()) << 1)
-        | (i64::from(supplied_saved.is_some()) << 2);
-    let mut result = [0_u64; 3];
-    let status = unsafe {
-        prodex_mojo_runtime_doctor_smart_context_bytes_v1(
-            RUNTIME_DOCTOR_SMART_CONTEXT_BYTES_ABI_VERSION,
-            present,
-            before.unwrap_or(0) as u64,
-            after.unwrap_or(0) as u64,
-            supplied_saved.unwrap_or(0) as u64,
-            mojo_mut_pointer_address(result.as_mut_ptr()),
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    match result[0] {
-        0 if result[1] == 0 && result[2] == 0 => Ok(RuntimeDoctorSmartContextBytesPlan {
-            saved_bytes: None,
-            estimated_tokens_saved: None,
-        }),
-        1 => Ok(RuntimeDoctorSmartContextBytesPlan {
-            saved_bytes: Some(usize::try_from(result[1]).map_err(|_| MojoError::InvalidOutput)?),
-            estimated_tokens_saved: Some(
-                usize::try_from(result[2]).map_err(|_| MojoError::InvalidOutput)?,
-            ),
-        }),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Accumulate diagnostic totals and classify rewrite/fallback once in compiled Mojo.
-pub fn runtime_doctor_smart_context_totals_plan(
-    current: [usize; 10],
-    delta: [usize; 7],
-    decision: Option<&str>,
-) -> Result<RuntimeDoctorSmartContextTotalsPlan, MojoError> {
-    ensure_rich_abi()?;
-    let current = current.map(|value| value as u64);
-    let delta = delta.map(|value| value as u64);
-    let decision_view = view(decision.unwrap_or(""));
-    let mut output = [0_u64; 11];
-    let status = unsafe {
-        prodex_mojo_runtime_doctor_smart_context_totals_v1(
-            RUNTIME_DOCTOR_SMART_CONTEXT_TOTALS_ABI_VERSION,
-            mojo_pointer_address(current.as_ptr()),
-            mojo_pointer_address(delta.as_ptr()),
-            mojo_pointer_address(&decision_view),
-            i64::from(decision.is_some()),
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-            output.len() as i64,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    if output[10] > RUNTIME_DOCTOR_SMART_CONTEXT_DECISION_FALLBACK {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut counters = [0; 10];
-    for (index, counter) in counters.iter_mut().enumerate() {
-        *counter = usize::try_from(output[index]).map_err(|_| MojoError::InvalidOutput)?;
-    }
-    Ok(RuntimeDoctorSmartContextTotalsPlan {
-        counters,
-        decision_kind: output[10],
-    })
-}
-
 /// Match a complete, punctuation-trimmed whitespace-delimited log marker in Mojo.
 pub fn runtime_doctor_log_message_has_marker(
     message: &str,
@@ -476,63 +337,6 @@ pub fn runtime_doctor_log_value_is_ignored(value: &str) -> Result<bool, MojoErro
         )
     };
     match (status, is_ignored) {
-        (0, 0) => Ok(false),
-        (0, 1) => Ok(true),
-        (1, _) => Err(MojoError::InvalidInput),
-        (2, _) => Err(MojoError::InvalidOutput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Select which parsed Smart Context field supplies fallback reason labels.
-pub fn runtime_doctor_smart_context_fallback_reason_source(
-    decision: &str,
-    has_self_check: bool,
-    reason_count: usize,
-) -> Result<i64, MojoError> {
-    ensure_rich_abi()?;
-    let decision = view(decision);
-    let reason_count = i64::try_from(reason_count).map_err(|_| MojoError::InvalidInput)?;
-    let mut source = 0_i64;
-    let status = unsafe {
-        prodex_mojo_runtime_doctor_smart_context_fallback_reason_source_v1(
-            RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_ABI_VERSION,
-            mojo_pointer_address(&decision),
-            i64::from(has_self_check),
-            reason_count,
-            mojo_mut_pointer_address(&mut source),
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => MojoError::InvalidInput,
-            2 => MojoError::InvalidOutput,
-            _ => MojoError::InvalidOutput,
-        });
-    }
-    match source {
-        RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_EVENT_REASONS
-        | RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_SELF_CHECK
-        | RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_DECISION => Ok(source),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Classify Smart Context autopilot decision labels through the Mojo authority.
-pub fn runtime_doctor_smart_context_decision_is_fallback(
-    decision: &str,
-) -> Result<bool, MojoError> {
-    ensure_rich_abi()?;
-    let decision = view(decision);
-    let mut is_fallback = 0_i64;
-    let status = unsafe {
-        prodex_mojo_runtime_doctor_smart_context_decision_is_fallback_v1(
-            RUNTIME_DOCTOR_SMART_CONTEXT_DECISION_ABI_VERSION,
-            mojo_pointer_address(&decision),
-            mojo_mut_pointer_address(&mut is_fallback),
-        )
-    };
-    match (status, is_fallback) {
         (0, 0) => Ok(false),
         (0, 1) => Ok(true),
         (1, _) => Err(MojoError::InvalidInput),

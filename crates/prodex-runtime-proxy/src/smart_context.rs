@@ -24,6 +24,10 @@ pub use scope::*;
 pub use static_context::*;
 pub use token_accounting::*;
 pub use tokenizer::*;
+
+/// Logged decision when a rewrite self-check keeps the original request.
+pub const SMART_CONTEXT_SELF_CHECK_PASSTHROUGH: &str = "self_check_passthrough";
+
 #[cfg(test)]
 #[path = "../tests/src/smart_context.rs"]
 mod tests;

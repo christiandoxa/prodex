@@ -39,97 +39,6 @@ fn runtime_doctor_reason_spans_are_mojo_owned_with_strict_abi() {
 }
 
 #[test]
-fn runtime_doctor_smart_context_numeric_plans_use_compiled_mojo() {
-    let plan = runtime_doctor_smart_context_bytes_plan(Some(40), Some(15), None).unwrap();
-    assert_eq!(plan.saved_bytes, Some(25));
-    assert_eq!(plan.estimated_tokens_saved, Some(7));
-    assert_eq!(
-        runtime_doctor_smart_context_bytes_plan(Some(2), Some(50), None)
-            .unwrap()
-            .saved_bytes,
-        Some(0),
-    );
-    assert_eq!(
-        runtime_doctor_smart_context_bytes_plan(None, Some(50), None)
-            .unwrap()
-            .saved_bytes,
-        None,
-    );
-    assert_eq!(
-        runtime_doctor_smart_context_bytes_plan(None, None, Some(usize::MAX))
-            .unwrap()
-            .estimated_tokens_saved,
-        Some(4_611_686_018_427_387_904),
-    );
-    assert_eq!(
-        runtime_doctor_smart_context_bytes_plan(Some(40), Some(15), Some(3))
-            .unwrap()
-            .saved_bytes,
-        Some(3),
-    );
-
-    let initial = [0, 0, 0, usize::MAX - 1, 0, 0, 0, 0, 0, 0];
-    let delta = [8, 3, 5, 2, 7, 11, 13];
-    let rewritten =
-        runtime_doctor_smart_context_totals_plan(initial, delta, Some("rewritten")).unwrap();
-    assert_eq!(
-        rewritten.counters,
-        [1, 1, 0, usize::MAX, 3, 5, 2, 7, 11, 13]
-    );
-    assert_eq!(rewritten.decision_kind, 1);
-    let pass =
-        runtime_doctor_smart_context_totals_plan(rewritten.counters, delta, Some("pass_through"))
-            .unwrap();
-    assert_eq!(pass.counters[1], 1);
-    assert_eq!(pass.counters[2], 0);
-    assert_eq!(pass.decision_kind, 2);
-    let fallback =
-        runtime_doctor_smart_context_totals_plan(pass.counters, delta, Some("require_exact"))
-            .unwrap();
-    assert_eq!(fallback.counters[2], 1);
-    assert_eq!(
-        fallback.decision_kind,
-        RUNTIME_DOCTOR_SMART_CONTEXT_DECISION_FALLBACK
-    );
-    let no_decision =
-        runtime_doctor_smart_context_totals_plan(fallback.counters, delta, None).unwrap();
-    assert_eq!(no_decision.decision_kind, 0);
-    assert_eq!(no_decision.counters[1], 1);
-    assert_eq!(no_decision.counters[2], 1);
-
-    let mut bytes_output = [77_u64; 3];
-    let bytes_out = mojo_mut_pointer_address(bytes_output.as_mut_ptr());
-    assert_eq!(
-        unsafe { prodex_mojo_runtime_doctor_smart_context_bytes_v1(2, 7, 20, 4, 5, bytes_out) },
-        4
-    );
-    assert_eq!(
-        unsafe { prodex_mojo_runtime_doctor_smart_context_bytes_v1(1, 8, 20, 4, 5, bytes_out) },
-        1
-    );
-    assert_eq!(bytes_output, [77; 3]);
-    let current = [0_u64; 10];
-    let delta = [0_u64; 7];
-    let decision = view("rewritten");
-    let mut totals_output = [77_u64; 11];
-    let mut invoke = |version, count, present| unsafe {
-        prodex_mojo_runtime_doctor_smart_context_totals_v1(
-            version,
-            mojo_pointer_address(current.as_ptr()),
-            mojo_pointer_address(delta.as_ptr()),
-            mojo_pointer_address(&decision),
-            present,
-            mojo_mut_pointer_address(totals_output.as_mut_ptr()),
-            count,
-        )
-    };
-    assert_eq!(invoke(2, 11, 1), 4);
-    assert_eq!(invoke(1, 10, 1), 1);
-    assert_eq!(invoke(1, 11, 2), 1);
-    assert_eq!(totals_output, [77; 11]);
-}
-
-#[test]
 fn runtime_doctor_log_marker_token_matching_has_strict_compiled_abi() {
     for (message, marker, expected) in [
         (
@@ -187,38 +96,6 @@ fn runtime_doctor_log_value_filter_is_mojo_owned() {
     assert!(runtime_doctor_log_value_is_ignored("-").unwrap());
     assert!(!runtime_doctor_log_value_is_ignored(" - ").unwrap());
     assert!(!runtime_doctor_log_value_is_ignored("value").unwrap());
-}
-
-#[test]
-fn runtime_doctor_smart_context_fallback_reason_source_is_mojo_owned() {
-    assert_eq!(
-        runtime_doctor_smart_context_fallback_reason_source("self_check_passthrough", true, 1,)
-            .unwrap(),
-        RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_EVENT_REASONS,
-    );
-    assert_eq!(
-        runtime_doctor_smart_context_fallback_reason_source("self_check_passthrough", true, 0,)
-            .unwrap(),
-        RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_SELF_CHECK,
-    );
-    assert_eq!(
-        runtime_doctor_smart_context_fallback_reason_source("require_exact", true, 0).unwrap(),
-        RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_DECISION,
-    );
-    assert_eq!(
-        runtime_doctor_smart_context_fallback_reason_source("self_check_passthrough", false, 0,)
-            .unwrap(),
-        RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_DECISION,
-    );
-}
-
-#[test]
-fn runtime_doctor_smart_context_decision_fallback_classification_is_mojo_owned() {
-    assert!(!runtime_doctor_smart_context_decision_is_fallback("rewritten").unwrap());
-    assert!(!runtime_doctor_smart_context_decision_is_fallback("pass_through").unwrap());
-    assert!(runtime_doctor_smart_context_decision_is_fallback("self_check_passthrough").unwrap());
-    assert!(runtime_doctor_smart_context_decision_is_fallback("require_exact").unwrap());
-    assert!(runtime_doctor_smart_context_decision_is_fallback("").unwrap());
 }
 
 #[test]

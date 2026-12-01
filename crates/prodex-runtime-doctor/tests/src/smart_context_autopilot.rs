@@ -157,7 +157,7 @@ fn runtime_doctor_tail_summary_counts_smart_context_marker_and_facets() {
     );
 }
 #[test]
-fn runtime_doctor_smart_context_fallback_reason_source_is_mojo_owned_at_summary_boundary() {
+fn runtime_doctor_smart_context_fallback_reasons_prefer_event_fields() {
     let log = br#"
 [2026-10-05T00:00:00Z] smart_context_autopilot request=1 decision=self_check_passthrough reasons=- self_check=critical_signal_loss
 [2026-10-05T00:00:01Z] smart_context_autopilot request=2 decision=require_exact reasons=previous_response self_check=pass_through_exact
@@ -176,7 +176,7 @@ fn runtime_doctor_smart_context_fallback_reason_source_is_mojo_owned_at_summary_
 }
 
 #[test]
-fn runtime_doctor_smart_context_savings_and_numeric_log_fields_use_mojo() {
+fn runtime_doctor_smart_context_savings_preserve_explicit_and_derived_values() {
     let cases = [
         ("body_bytes_before=10 body_bytes_after=99", Some(0), Some(0)),
         ("body_bytes_before=10", None, None),
@@ -203,7 +203,55 @@ fn runtime_doctor_smart_context_savings_and_numeric_log_fields_use_mojo() {
     assert_eq!(runtime_doctor_estimate_smart_context_tokens_saved(5), 2);
     assert_eq!(
         runtime_doctor_estimate_smart_context_tokens_saved(usize::MAX),
-        4_611_686_018_427_387_904,
+        usize::MAX / 4 + 1,
+    );
+}
+
+#[test]
+fn runtime_doctor_smart_context_totals_saturate_at_the_platform_limit() {
+    let near_max = usize::MAX - 1;
+    let mut summary = RuntimeDoctorSmartContextAutopilotSummary {
+        event_count: near_max,
+        rewrite_count: near_max,
+        fallback_count: near_max,
+        total_body_bytes_before: near_max,
+        total_body_bytes_after: near_max,
+        total_body_bytes_saved: near_max,
+        estimated_tokens_saved: near_max,
+        total_repeat_tool_output_refs: near_max,
+        total_static_context_deltas: near_max,
+        total_repo_state_facts: near_max,
+        ..Default::default()
+    };
+    let mut event = RuntimeDoctorSmartContextAutopilotEvent {
+        decision: Some("rewritten".to_owned()),
+        body_bytes_before: Some(12),
+        body_bytes_after: Some(4),
+        body_bytes_saved: Some(8),
+        estimated_tokens_saved: Some(2),
+        repeat_tool_output_refs: Some(2),
+        static_context_deltas: Some(3),
+        repo_state_facts: Some(4),
+        ..Default::default()
+    };
+    runtime_doctor_add_smart_context_autopilot_event(&mut summary, event.clone());
+    event.decision = Some("quota_fallback".to_owned());
+    runtime_doctor_add_smart_context_autopilot_event(&mut summary, event);
+
+    assert_eq!(
+        [
+            summary.event_count,
+            summary.rewrite_count,
+            summary.fallback_count,
+            summary.total_body_bytes_before,
+            summary.total_body_bytes_after,
+            summary.total_body_bytes_saved,
+            summary.estimated_tokens_saved,
+            summary.total_repeat_tool_output_refs,
+            summary.total_static_context_deltas,
+            summary.total_repo_state_facts,
+        ],
+        [usize::MAX; 10]
     );
 }
 

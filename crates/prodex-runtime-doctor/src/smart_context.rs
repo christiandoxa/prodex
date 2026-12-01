@@ -8,7 +8,9 @@ use crate::log_fields::{
 use crate::parsing::RuntimeDoctorParsedLogLine;
 #[cfg(all(test, feature = "runtime-log-mojo"))]
 use crate::summarize_runtime_log_tail;
-use runtime_proxy_crate::runtime_proxy_redact_log_field_value;
+use runtime_proxy_crate::{
+    SMART_CONTEXT_SELF_CHECK_PASSTHROUGH, runtime_proxy_redact_log_field_value,
+};
 
 #[derive(Debug, Clone, Default, serde::Serialize, PartialEq, Eq)]
 pub struct RuntimeDoctorSmartContextAutopilotEvent {
@@ -64,10 +66,7 @@ pub struct RuntimeDoctorSmartContextAutopilotSummary {
 }
 
 pub fn runtime_doctor_estimate_smart_context_tokens_saved(saved_bytes: usize) -> usize {
-    prodex_mojo_core::rich::runtime_doctor_smart_context_bytes_plan(None, None, Some(saved_bytes))
-        .expect("Mojo Smart Context token estimate returned invalid output")
-        .estimated_tokens_saved
-        .expect("supplied saved bytes must produce a token estimate")
+    saved_bytes.div_ceil(4)
 }
 
 pub fn runtime_doctor_parse_smart_context_autopilot_line(
@@ -101,14 +100,10 @@ pub fn runtime_doctor_parse_smart_context_autopilot_line(
 
     let body_bytes_before = runtime_doctor_parse_usize_field(&fields, "body_bytes_before");
     let body_bytes_after = runtime_doctor_parse_usize_field(&fields, "body_bytes_after");
-    let savings = prodex_mojo_core::rich::runtime_doctor_smart_context_bytes_plan(
-        body_bytes_before,
-        body_bytes_after,
-        runtime_doctor_parse_usize_field(&fields, "body_bytes_saved"),
-    )
-    .expect("Mojo Smart Context savings plan returned invalid output");
-    let body_bytes_saved = savings.saved_bytes;
-    let estimated_tokens_saved = savings.estimated_tokens_saved;
+    let body_bytes_saved = runtime_doctor_parse_usize_field(&fields, "body_bytes_saved")
+        .or_else(|| Some(body_bytes_before?.saturating_sub(body_bytes_after?)));
+    let estimated_tokens_saved =
+        body_bytes_saved.map(runtime_doctor_estimate_smart_context_tokens_saved);
 
     Some(RuntimeDoctorSmartContextAutopilotEvent {
         request: runtime_doctor_string_field(&fields, "request"),
@@ -172,49 +167,39 @@ fn runtime_doctor_add_smart_context_autopilot_event(
     summary: &mut RuntimeDoctorSmartContextAutopilotSummary,
     event: RuntimeDoctorSmartContextAutopilotEvent,
 ) {
-    let plan = prodex_mojo_core::rich::runtime_doctor_smart_context_totals_plan(
-        [
-            summary.event_count,
-            summary.rewrite_count,
-            summary.fallback_count,
-            summary.total_body_bytes_before,
-            summary.total_body_bytes_after,
-            summary.total_body_bytes_saved,
-            summary.estimated_tokens_saved,
-            summary.total_repeat_tool_output_refs,
-            summary.total_static_context_deltas,
-            summary.total_repo_state_facts,
-        ],
-        [
-            event.body_bytes_before.unwrap_or(0),
-            event.body_bytes_after.unwrap_or(0),
-            event.body_bytes_saved.unwrap_or(0),
-            event.estimated_tokens_saved.unwrap_or(0),
-            event.repeat_tool_output_refs.unwrap_or(0),
-            event.static_context_deltas.unwrap_or(0),
-            event.repo_state_facts.unwrap_or(0),
-        ],
-        event.decision.as_deref(),
-    )
-    .expect("Mojo Smart Context diagnostic counters returned invalid output");
-    [
-        summary.event_count,
-        summary.rewrite_count,
-        summary.fallback_count,
-        summary.total_body_bytes_before,
-        summary.total_body_bytes_after,
-        summary.total_body_bytes_saved,
-        summary.estimated_tokens_saved,
-        summary.total_repeat_tool_output_refs,
-        summary.total_static_context_deltas,
-        summary.total_repo_state_facts,
-    ] = plan.counters;
+    summary.event_count = summary.event_count.saturating_add(1);
+    for (total, value) in [
+        (
+            &mut summary.total_body_bytes_before,
+            event.body_bytes_before,
+        ),
+        (&mut summary.total_body_bytes_after, event.body_bytes_after),
+        (&mut summary.total_body_bytes_saved, event.body_bytes_saved),
+        (
+            &mut summary.estimated_tokens_saved,
+            event.estimated_tokens_saved,
+        ),
+        (
+            &mut summary.total_repeat_tool_output_refs,
+            event.repeat_tool_output_refs,
+        ),
+        (
+            &mut summary.total_static_context_deltas,
+            event.static_context_deltas,
+        ),
+        (&mut summary.total_repo_state_facts, event.repo_state_facts),
+    ] {
+        *total = total.saturating_add(value.unwrap_or_default());
+    }
     if let Some(decision) = event.decision.as_deref() {
         runtime_doctor_increment_string_count(&mut summary.decision_counts, decision);
-        if plan.decision_kind
-            == prodex_mojo_core::rich::RUNTIME_DOCTOR_SMART_CONTEXT_DECISION_FALLBACK
-        {
-            runtime_doctor_count_smart_context_fallback_reasons(summary, decision, &event);
+        match decision {
+            "rewritten" => summary.rewrite_count = summary.rewrite_count.saturating_add(1),
+            "pass_through" => {}
+            _ => {
+                summary.fallback_count = summary.fallback_count.saturating_add(1);
+                runtime_doctor_count_smart_context_fallback_reasons(summary, decision, &event);
+            }
         }
     }
     if let Some(self_check) = event.self_check.as_deref() {
@@ -238,29 +223,16 @@ fn runtime_doctor_count_smart_context_fallback_reasons(
     decision: &str,
     event: &RuntimeDoctorSmartContextAutopilotEvent,
 ) {
-    let source = prodex_mojo_core::rich::runtime_doctor_smart_context_fallback_reason_source(
-        decision,
-        event.self_check.is_some(),
-        event.reasons.len(),
-    )
-    .expect("Mojo Smart Context fallback-reason policy returned invalid output");
-    match source {
-        prodex_mojo_core::rich::RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_EVENT_REASONS => {
-            for reason in &event.reasons {
-                runtime_doctor_increment_string_count(&mut summary.fallback_reason_counts, reason);
-            }
+    if event.reasons.is_empty() {
+        let reason = match (decision, event.self_check.as_deref()) {
+            (SMART_CONTEXT_SELF_CHECK_PASSTHROUGH, Some(self_check)) => self_check,
+            _ => decision,
+        };
+        runtime_doctor_increment_string_count(&mut summary.fallback_reason_counts, reason);
+    } else {
+        for reason in &event.reasons {
+            runtime_doctor_increment_string_count(&mut summary.fallback_reason_counts, reason);
         }
-        prodex_mojo_core::rich::RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_SELF_CHECK => {
-            let self_check = event
-                .self_check
-                .as_deref()
-                .expect("Mojo selected self-check fallback reason without a self-check value");
-            runtime_doctor_increment_string_count(&mut summary.fallback_reason_counts, self_check);
-        }
-        prodex_mojo_core::rich::RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_DECISION => {
-            runtime_doctor_increment_string_count(&mut summary.fallback_reason_counts, decision);
-        }
-        _ => unreachable!("validated Mojo fallback-reason source"),
     }
 }
 

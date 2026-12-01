@@ -147,10 +147,7 @@ pub(super) fn runtime_smart_context_log(input: RuntimeSmartContextLogInput<'_>) 
                 token_count_source,
                 rewrite_kind: decision.to_string(),
                 status: self_check.to_string(),
-                fallback_reason: runtime_smart_context_telemetry_fallback_reason(
-                    decision, self_check,
-                )
-                .map(str::to_string),
+                fallback_reason: None,
                 upstream_context_errors: 0,
                 previous_response_not_found: false,
                 invalid_tool_call_continuation: false,
@@ -271,8 +268,11 @@ pub(super) fn runtime_smart_context_log(input: RuntimeSmartContextLogInput<'_>) 
                 ),
                 runtime_proxy_log_field(
                     "fallback_reason",
-                    runtime_smart_context_telemetry_fallback_reason(decision, self_check)
-                        .unwrap_or("-"),
+                    if decision == runtime_proxy_crate::SMART_CONTEXT_SELF_CHECK_PASSTHROUGH {
+                        self_check
+                    } else {
+                        "-"
+                    },
                 ),
                 runtime_proxy_log_field("available_tokens", budget.available_tokens.to_string()),
                 runtime_proxy_log_field(
@@ -429,16 +429,6 @@ fn runtime_smart_context_record_rewrite_telemetry(
             .saturating_sub(SMART_CONTEXT_REWRITE_TELEMETRY_HISTORY_LIMIT);
         state.rewrite_telemetry_history.drain(0..overflow);
     }
-}
-
-fn runtime_smart_context_telemetry_fallback_reason<'a>(
-    decision: &str,
-    self_check: &'a str,
-) -> Option<&'a str> {
-    (prodex_mojo_core::rich::runtime_doctor_smart_context_fallback_reason_source(decision, true, 0)
-        .ok()
-        == Some(prodex_mojo_core::rich::RUNTIME_DOCTOR_FALLBACK_REASON_SOURCE_SELF_CHECK))
-    .then_some(self_check)
 }
 
 pub(super) fn runtime_smart_context_rewrite_self_check(

@@ -495,7 +495,7 @@ fn finish_runtime_smart_context_body<'a>(
             route_kind,
             transport,
             tier: runtime_smart_context_tier_label(prepared.budget.tier),
-            decision: "self_check_passthrough",
+            decision: runtime_proxy_crate::SMART_CONTEXT_SELF_CHECK_PASSTHROUGH,
             reasons: prepared.rewrite_reason_label,
             body_bytes_before: request.body.len(),
             body_bytes_after: request.body.len(),
