@@ -218,34 +218,5 @@ pub fn pressure_band(five_hour_status: i64, weekly_status: i64) -> i64 {
     unsafe { prodex_quota_pressure_band(five_hour_status, weekly_status) }
 }
 
-unsafe extern "C" {
-    fn prodex_quota_report_compare_v1(
-        abi_version: i64,
-        sort: i64,
-        left_active: i64,
-        right_active: i64,
-        left_status_rank: i64,
-        right_status_rank: i64,
-        left_reset_epoch: i64,
-        right_reset_epoch: i64,
-        left_profile_address: u64,
-        left_profile_length: i64,
-        right_profile_address: u64,
-        right_profile_length: i64,
-        left_auth_address: u64,
-        left_auth_length: i64,
-        right_auth_address: u64,
-        right_auth_length: i64,
-        left_account_address: u64,
-        left_account_length: i64,
-        right_account_address: u64,
-        right_account_length: i64,
-        left_plan_address: u64,
-        left_plan_length: i64,
-        right_plan_address: u64,
-        right_plan_length: i64,
-    ) -> i64;
-}
-
 #[cfg(all(test, feature = "mojo-quota"))]
 mod tests;
