@@ -134,6 +134,9 @@ pub mod deepseek_local_rewrite;
 pub mod deepseek_stream_policy;
 #[cfg(feature = "mojo-rich")]
 pub mod gemini_code_assist_policy;
+#[cfg(any(feature = "mojo-rich", feature = "mojo-provider-constraints"))]
+#[path = "provider_constraints/gemini_failure_policy.rs"]
+mod gemini_failure_policy;
 #[cfg(feature = "mojo-rich")]
 pub mod gemini_guardrails;
 #[cfg(feature = "mojo-rich")]

@@ -8,6 +8,7 @@ pub use chat_assistant::{
     GEMINI_CHAT_ASSISTANT_MAX_INPUT_BYTES, GeminiChatAssistantResponseOperation,
     gemini_chat_assistant_response_kernel,
 };
+pub(super) use chat_assistant::{first_candidate, parts};
 
 /// Deterministic JSON shapes emitted by the Gemini response kernel.
 #[repr(i64)]

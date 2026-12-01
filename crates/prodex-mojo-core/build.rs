@@ -449,9 +449,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/smart_context_markers.mojo");
         sources.push("../../mojo/prodex_core/smart_context_symbols.mojo");
         sources.push("../../mojo/prodex_core/rich_abi.mojo");
-        sources.push("../../mojo/prodex_core/gemini_chat_response.mojo");
-        sources.push("../../mojo/prodex_core/gemini_response_media.mojo");
-        sources.push("../../mojo/prodex_core/gemini_precommit.mojo");
         sources.push("../../mojo/prodex_core/kiro_model_catalog.mojo");
         sources.push("../../mojo/prodex_core/runtime_model_catalog.mojo");
         sources.push("../../mojo/prodex_core/main_catalog_projection.mojo");

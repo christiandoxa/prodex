@@ -135,49 +135,8 @@ fn compiled_precommit_preserves_flags_and_finish_reason_bytes() {
 }
 
 #[test]
-fn compiled_precommit_rejects_invalid_tree_and_abi_without_output_writes() {
+fn precommit_rejects_an_invalid_part_link() {
     let nodes = response("text", false, "STOP");
-    let input = ffi_nodes(&nodes, "").unwrap();
-    let mut scratch = [0_u8; 4];
-    for (
-        abi,
-        count,
-        raw,
-        raw_length,
-        corpus,
-        corpus_length,
-        visible,
-        scratch_length,
-        output_offset,
-    ) in [
-        (2, 9, 0, 0, 0, 0, 0, 4, 0),
-        (1, 0, 0, 0, 0, 0, 0, 4, 0),
-        (1, 9, 0, 1, 0, 0, 0, 4, 0),
-        (1, 9, 0, 0, 0, 1, 0, 4, 0),
-        (1, 9, 0, 0, 0, 0, 2, 4, 0),
-        (1, 9, 0, 0, 0, 0, 0, 3, 0),
-        (1, 9, 0, 0, 0, 0, 0, 4, 1),
-    ] {
-        let mut output = [71_i64; 4];
-        let status = unsafe {
-            prodex_mojo_gemini_precommit_v1(
-                abi,
-                input.as_ptr() as u64,
-                count,
-                raw,
-                raw_length,
-                corpus,
-                corpus_length,
-                visible,
-                0,
-                scratch.as_mut_ptr() as u64,
-                scratch_length,
-                output.as_mut_ptr() as u64 + output_offset,
-            )
-        };
-        assert_eq!(status, if abi == 2 { 4 } else { 1 });
-        assert_eq!(output, [71; 4]);
-    }
     let mut invalid = nodes;
     invalid[4].first_child = Some(2);
     assert_eq!(
@@ -218,28 +177,5 @@ fn compiled_precommit_frame_decisions_preserve_terminal_and_acquisition_preceden
                 Ok(expected)
             );
         }
-    }
-}
-
-#[test]
-fn compiled_precommit_frame_abi_rejects_invalid_utf8_flags_and_versions() {
-    let invalid = [0xff_u8];
-    for (abi, address, length, parsed_any, visible, reasoning, expected) in [
-        (2, 0, 0, 0, 0, 0, -4),
-        (1, 0, -1, 0, 0, 0, -1),
-        (1, 0, 1, 0, 0, 0, -1),
-        (1, invalid.as_ptr() as u64, 1, 0, 0, 0, -1),
-        (1, 0, 0, 2, 0, 0, -1),
-        (1, 0, 0, 0, -1, 0, -1),
-        (1, 0, 0, 0, 0, 2, -1),
-    ] {
-        assert_eq!(
-            unsafe {
-                prodex_mojo_gemini_precommit_frame_v1(
-                    abi, address, length, parsed_any, visible, reasoning,
-                )
-            },
-            expected
-        );
     }
 }

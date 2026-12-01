@@ -13,18 +13,17 @@ pub use quota_headers::{
     provider_quota_openai_used_percent,
 };
 mod gemini_bridge_request;
-mod gemini_failure_policy;
 mod gemini_request;
 mod gemini_request_content;
 mod gemini_retry_policy;
 mod gemini_signature_choice;
 mod gemini_sse_tool_call_index;
 
+pub use crate::gemini_failure_policy::{GeminiFailureOperation, gemini_failure_policy};
 pub use gemini_bridge_request::{
     GeminiBridgeRequestKernelInput, GeminiBridgeRequestOperation, gemini_bridge_request_kernel,
     gemini_builtin_tool_positions,
 };
-pub use gemini_failure_policy::{GeminiFailureOperation, gemini_failure_policy};
 pub use gemini_request::{
     GEMINI_REQUEST_FIELD_PLAN_MAX_FIELDS, GeminiRequestField, GeminiRequestFieldTarget,
     gemini_request_field_plan,

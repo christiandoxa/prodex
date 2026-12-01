@@ -51,23 +51,3 @@ fn compiled_gemini_data_url_keeps_large_payload_and_segment_counts_unbounded() {
         Ok(Some(("application/octet-stream", "AA==")))
     );
 }
-
-#[test]
-fn compiled_gemini_data_url_abi_rejects_invalid_inputs_without_output_writes() {
-    let text = "data:;BASE64,x";
-    let mut output = [71_i64; 6];
-    let address = text.as_ptr() as usize as u64;
-    let dest = output.as_mut_ptr() as usize as u64;
-    let call = |version, source, length, out| unsafe {
-        prodex_mojo_gemini_data_url_parts_v1(version, source, length, out)
-    };
-    assert_eq!(call(2, address, text.len() as i64, dest), 4);
-    assert_eq!(call(1, address, -1, dest), 1);
-    assert_eq!(call(1, address, text.len() as i64, 1), 1);
-    assert_eq!(call(1, 0, 1, dest), 2);
-    let invalid = [0xff_u8];
-    assert_eq!(call(1, invalid.as_ptr() as usize as u64, 1, dest), 2);
-    assert_eq!(output, [71; 6]);
-    assert_eq!(call(1, address, text.len() as i64, dest), 0);
-    assert_eq!(output, [1, 1, 0, 0, 13, 14]);
-}

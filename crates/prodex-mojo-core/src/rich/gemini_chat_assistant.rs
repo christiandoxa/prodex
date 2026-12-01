@@ -80,7 +80,7 @@ pub fn gemini_chat_assistant_response_kernel(
     Ok(Some(output.into_bytes()))
 }
 
-pub(super) fn first_candidate(tree: &JsonTree<'_>, response: usize) -> Option<usize> {
+pub(crate) fn first_candidate(tree: &JsonTree<'_>, response: usize) -> Option<usize> {
     let candidates = tree.field(response, &["candidates"])?;
     if !matches!(tree.nodes[candidates].kind, JsonKind::Array) {
         return None;
@@ -88,7 +88,7 @@ pub(super) fn first_candidate(tree: &JsonTree<'_>, response: usize) -> Option<us
     tree.nodes[candidates].first_child
 }
 
-pub(super) fn parts(tree: &JsonTree<'_>, response: usize) -> Option<usize> {
+pub(crate) fn parts(tree: &JsonTree<'_>, response: usize) -> Option<usize> {
     let candidate = first_candidate(tree, response)?;
     let content = tree.field(candidate, &["content"])?;
     tree.field(content, &["parts"])

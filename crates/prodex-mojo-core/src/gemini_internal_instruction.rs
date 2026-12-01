@@ -76,19 +76,24 @@ pub fn leak_text(text: &str) -> Result<bool, MojoError> {
     }
 }
 
-pub fn sanitize_text(text: &str) -> Result<Option<String>, MojoError> {
-    let mut output = vec![0_u8; text.len()];
-    let (decision, output_length) = call(SANITIZE_TEXT, text, "", &mut output)?;
+pub(crate) fn sanitize_into(text: &str, output: &mut [u8]) -> Result<Option<usize>, MojoError> {
+    let (decision, output_length) = call(SANITIZE_TEXT, text, "", output)?;
     match decision {
-        0 | 1 => {
-            output.truncate(output_length);
-            String::from_utf8(output)
-                .map(Some)
-                .map_err(|_| MojoError::InvalidOutput)
-        }
+        0 | 1 => Ok(Some(output_length)),
         2 if output_length == 0 => Ok(None),
         _ => Err(MojoError::InvalidOutput),
     }
+}
+
+pub fn sanitize_text(text: &str) -> Result<Option<String>, MojoError> {
+    let mut output = vec![0_u8; text.len()];
+    let Some(length) = sanitize_into(text, &mut output)? else {
+        return Ok(None);
+    };
+    output.truncate(length);
+    String::from_utf8(output)
+        .map(Some)
+        .map_err(|_| MojoError::InvalidOutput)
 }
 
 pub fn normalize_corpus(text: &str) -> Result<String, MojoError> {
