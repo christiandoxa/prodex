@@ -129,9 +129,7 @@ fn routine_load_telemetry_is_distinguished_from_failures() {
 }
 
 #[test]
-fn routine_load_telemetry_classification_is_required_mojo_and_input_sensitive() {
-    const { assert!(prodex_mojo_core::MOJO_REQUIRED) };
-
+fn routine_load_telemetry_requires_an_exact_event_name() {
     for event in [
         "profile_inflight_saturated",
         "runtime_proxy_active_limit_reached",

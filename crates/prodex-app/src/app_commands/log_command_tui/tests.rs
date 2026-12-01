@@ -73,6 +73,31 @@ fn hides_repeated_profile_busy_observations_from_default_timeline() {
 }
 
 #[test]
+fn hides_oversized_routine_load_from_tui() {
+    let profile = "x".repeat(16_385);
+    let line =
+        format!("[2026-08-31 10:00:00.000 +07:00] profile_inflight_saturated profile={profile}");
+    let observations = super::super::log_stream::collect_runtime_log_line(
+        Path::new("/home/test-user/runtime.log"),
+        &line,
+        true,
+        None,
+        true,
+    )
+    .expect("parse routine runtime telemetry");
+    let [LogStreamItem::LoadObservation(observation)] = observations.as_slice() else {
+        panic!("expected one load observation");
+    };
+    assert_eq!(observation.fields.get("profile"), Some(&profile));
+
+    let mut items = VecDeque::new();
+    for item in observations {
+        push_log_stream_item_at(&mut items, item, Instant::now());
+    }
+    assert!(items.is_empty());
+}
+
+#[test]
 fn routine_load_telemetry_cannot_evict_a_real_error() {
     let mut items = VecDeque::new();
     let now = Instant::now();

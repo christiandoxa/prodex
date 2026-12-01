@@ -1,11 +1,7 @@
-#![cfg(feature = "mojo-rich")]
-
-use prodex_mojo_core::log_load::{
-    LogLoadAggregateInput, aggregate_summary, aggregate_update, try_is_routine_event,
-};
+use super::*;
 
 #[test]
-fn required_mojo_classifies_routine_load_events_exactly() {
+fn classifies_routine_load_events_exactly() {
     for event_name in [
         "profile_inflight_saturated",
         "runtime_proxy_active_limit_reached",
@@ -39,9 +35,7 @@ fn required_mojo_classifies_routine_load_events_exactly() {
 }
 
 #[test]
-fn required_mojo_routine_event_classifier_rejects_mutated_names() {
-    const { assert!(prodex_mojo_core::MOJO_REQUIRED) };
-
+fn routine_event_classifier_rejects_mutated_names() {
     assert!(try_is_routine_event("profile_inflight_saturated").unwrap());
     assert!(!try_is_routine_event("profile_inflight_saturatedly").unwrap());
     assert!(!try_is_routine_event("runtime_proxy_lane_limit_reached_extra").unwrap());
@@ -49,7 +43,25 @@ fn required_mojo_routine_event_classifier_rejects_mutated_names() {
 }
 
 #[test]
-fn required_mojo_plans_freshness_deduplication_and_saturation() {
+fn oversized_aggregate_key_is_rejected_even_for_routine_events() {
+    let key = "x".repeat(16_385);
+    assert_eq!(
+        aggregate_update(LogLoadAggregateInput {
+            event_name: "profile_inflight_saturated",
+            previous_key: None,
+            observation_key: &key,
+            elapsed_ns: 0,
+            occurrences: 0,
+            unique_run_ids: &[],
+            run_count_overflow: false,
+            run_id: None,
+        }),
+        Err(InvalidLogLoadInput)
+    );
+}
+
+#[test]
+fn plans_freshness_deduplication_and_saturation() {
     let previous_runs = vec!["r0001".to_string()];
     let boundary = aggregate_update(LogLoadAggregateInput {
         event_name: "profile_inflight",
@@ -104,7 +116,7 @@ fn required_mojo_plans_freshness_deduplication_and_saturation() {
 }
 
 #[test]
-fn required_mojo_formats_bounded_aggregate_summaries_exactly() {
+fn formats_bounded_aggregate_summaries_exactly() {
     assert_eq!(aggregate_summary(2, 2, false).unwrap(), " · ×2 · 2 runs");
     assert_eq!(
         aggregate_summary(256, 256, true).unwrap(),

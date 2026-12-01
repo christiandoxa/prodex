@@ -1,10 +1,15 @@
 mod live;
+mod load;
 mod retention;
 
 use live::RuntimeLiveLogStore;
 pub use live::{
     DEFAULT_RUNTIME_LIVE_LOG_MAX_BYTES, DEFAULT_RUNTIME_LIVE_LOG_MAX_ENTRIES, RuntimeLiveLogEntry,
     RuntimeLiveLogSnapshot,
+};
+pub use load::{
+    InvalidLogLoadInput, LogLoadAggregateInput, LogLoadAggregatePlan, aggregate_summary,
+    aggregate_update, try_is_routine_event,
 };
 #[cfg(test)]
 use retention::RUNTIME_LOG_FILE_PREFIX;
@@ -45,7 +50,7 @@ pub fn runtime_log_message_is_routine_load(message: &str) -> bool {
     let event = runtime_proxy::runtime_proxy_parse_log_message(message);
     event
         .event()
-        .and_then(|name| prodex_mojo_core::log_load::try_is_routine_event(name).ok())
+        .and_then(|name| try_is_routine_event(name).ok())
         .unwrap_or(false)
 }
 

@@ -537,25 +537,27 @@ fn push_log_stream_item(items: &mut VecDeque<LogStreamItem>, item: LogStreamItem
 
 fn push_log_stream_item_at(items: &mut VecDeque<LogStreamItem>, item: LogStreamItem, now: Instant) {
     if let LogStreamItem::LoadObservation(observation) = item {
+        if super::is_routine_load_event(&observation.event_name) {
+            return;
+        }
         let key = load_observation_key(&observation);
         let previous = match items.back() {
             Some(LogStreamItem::LoadAggregate(aggregate)) => Some(aggregate),
             _ => None,
         };
-        let plan = LogLoadAggregate::plan_observation(
+        let Ok(plan) = LogLoadAggregate::plan_observation(
             previous,
             &observation.event_name,
             &key,
             observation.run_id.as_deref(),
             now,
-        );
-        if plan.routine {
+        ) else {
             return;
-        }
+        };
         // ponytail: keep run IDs in a bounded vector; use a counter if identity detail stops helping.
         if plan.coalesce {
             let Some(LogStreamItem::LoadAggregate(aggregate)) = items.back_mut() else {
-                panic!("Mojo log-load plan selected a missing aggregate");
+                panic!("log-load plan selected a missing aggregate");
             };
             aggregate.apply_plan(observation.event, key, observation.run_id, now, plan);
             return;
