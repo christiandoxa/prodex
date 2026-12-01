@@ -1,3 +1,5 @@
+use std::fmt::{Arguments, Write};
+
 use crate::{
     RuntimePreviousResponseFreshFallbackShape, RuntimePreviousResponseNotFoundDecision,
     runtime_previous_response_fresh_fallback_shape_label,
@@ -13,31 +15,27 @@ pub struct RuntimePreviousResponseLogContext<'a> {
     pub via: Option<&'a str>,
 }
 
-fn render_previous_response_log(
-    operation: i64,
+fn render_previous_response_event(
     context: RuntimePreviousResponseLogContext<'_>,
-    profile_name: &str,
-    retry_index: usize,
-    detail_one: &str,
-    detail_two: &str,
-    blocked: bool,
+    event: &str,
+    fields: Arguments<'_>,
 ) -> String {
-    prodex_mojo_core::log::render_previous_response_log(
-        prodex_mojo_core::log::PreviousResponseLogRenderInput {
-            operation,
-            request_id: context.request_id,
-            transport: context.transport,
-            route: context.route,
-            websocket_session: context.websocket_session,
-            via: context.via,
-            profile: profile_name,
-            retry_index,
-            detail_one,
-            detail_two,
-            blocked,
-        },
-    )
-    .expect("Mojo previous-response log renderer returned invalid output")
+    let mut message = match context.websocket_session {
+        Some(session) => format!("request={} websocket_session={session}", context.request_id),
+        None => format!(
+            "request={} transport={}",
+            context.request_id, context.transport
+        ),
+    };
+    let _ = write!(message, " {event} {fields}");
+    append_via(&mut message, context.via);
+    message
+}
+
+fn append_via(message: &mut String, via: Option<&str>) {
+    if let Some(via) = via {
+        let _ = write!(message, " via={via}");
+    }
 }
 
 pub fn runtime_previous_response_not_found_log_message(
@@ -46,16 +44,19 @@ pub fn runtime_previous_response_not_found_log_message(
     retry_index: usize,
     turn_state: Option<&str>,
 ) -> String {
-    let turn_state_debug = format!("{turn_state:?}");
-    render_previous_response_log(
-        prodex_mojo_core::log::PREVIOUS_RESPONSE_LOG_NOT_FOUND,
-        context,
-        profile_name,
-        retry_index,
-        &turn_state_debug,
-        "",
-        false,
-    )
+    let mut message = format!(
+        "request={} transport={} route={}",
+        context.request_id, context.transport, context.route
+    );
+    if let Some(session) = context.websocket_session {
+        let _ = write!(message, " websocket_session={session}");
+    }
+    let _ = write!(
+        message,
+        " previous_response_not_found profile={profile_name} retry_index={retry_index} replay_turn_state={turn_state:?}"
+    );
+    append_via(&mut message, context.via);
+    message
 }
 
 pub fn runtime_previous_response_retry_immediate_log_message(
@@ -64,15 +65,10 @@ pub fn runtime_previous_response_retry_immediate_log_message(
     delay_ms: u128,
     reason: &str,
 ) -> String {
-    let delay_ms = delay_ms.to_string();
-    render_previous_response_log(
-        prodex_mojo_core::log::PREVIOUS_RESPONSE_LOG_RETRY_IMMEDIATE,
+    render_previous_response_event(
         context,
-        profile_name,
-        0,
-        &delay_ms,
-        reason,
-        false,
+        "previous_response_retry_immediate",
+        format_args!("profile={profile_name} delay_ms={delay_ms} reason={reason}"),
     )
 }
 
@@ -80,14 +76,10 @@ pub fn runtime_previous_response_stale_continuation_log_message(
     context: RuntimePreviousResponseLogContext<'_>,
     profile_name: &str,
 ) -> String {
-    render_previous_response_log(
-        prodex_mojo_core::log::PREVIOUS_RESPONSE_LOG_STALE_CONTINUATION,
+    render_previous_response_event(
         context,
-        profile_name,
-        0,
-        "",
-        "",
-        false,
+        "stale_continuation",
+        format_args!("reason=previous_response_not_found_locked_affinity profile={profile_name}"),
     )
 }
 
@@ -101,14 +93,18 @@ pub fn runtime_previous_response_not_found_fresh_fallback_log_message(
     let outcome =
         runtime_previous_response_not_found_observability_outcome(decision, fresh_fallback_shape)
             .unwrap_or("-");
-    render_previous_response_log(
-        prodex_mojo_core::log::PREVIOUS_RESPONSE_LOG_FRESH_FALLBACK,
+    let shape = runtime_previous_response_fresh_fallback_shape_label(fresh_fallback_shape);
+    let event = if blocked {
+        "previous_response_fresh_fallback_blocked"
+    } else {
+        "previous_response_fresh_fallback"
+    };
+    render_previous_response_event(
         context,
-        profile_name,
-        0,
-        runtime_previous_response_fresh_fallback_shape_label(fresh_fallback_shape),
-        outcome,
-        blocked,
+        event,
+        format_args!(
+            "reason=previous_response_not_found request_shape={shape} outcome={outcome} profile={profile_name}"
+        ),
     )
 }
 
@@ -116,14 +112,10 @@ pub fn runtime_previous_response_affinity_released_log_message(
     context: RuntimePreviousResponseLogContext<'_>,
     profile_name: &str,
 ) -> String {
-    render_previous_response_log(
-        prodex_mojo_core::log::PREVIOUS_RESPONSE_LOG_AFFINITY_RELEASED,
+    render_previous_response_event(
         context,
-        profile_name,
-        0,
-        "",
-        "",
-        false,
+        "previous_response_affinity_released",
+        format_args!("profile={profile_name}"),
     )
 }
 

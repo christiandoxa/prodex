@@ -75,3 +75,27 @@ fn http_previous_response_logs_keep_existing_fields() {
         "request=41 transport=http previous_response_fresh_fallback_blocked reason=previous_response_not_found request_shape=continuation_only outcome=blocked_nonreplayable_without_affinity profile=beta"
     );
 }
+
+#[test]
+fn previous_response_logs_preserve_empty_via_and_escape_turn_state() {
+    let context = RuntimePreviousResponseLogContext {
+        request_id: u64::MAX,
+        transport: "websocket",
+        route: "responses",
+        websocket_session: Some(0),
+        via: Some(""),
+    };
+    assert_eq!(
+        runtime_previous_response_not_found_log_message(
+            context,
+            "test-profile",
+            usize::MAX,
+            Some("雪\nfixture")
+        ),
+        format!(
+            r#"request={} transport=websocket route=responses websocket_session=0 previous_response_not_found profile=test-profile retry_index={} replay_turn_state=Some("雪\nfixture") via="#,
+            u64::MAX,
+            usize::MAX
+        )
+    );
+}
