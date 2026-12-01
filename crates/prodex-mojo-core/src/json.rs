@@ -263,12 +263,6 @@ unsafe extern "C" {
         session_present: i64,
         output: u64,
     ) -> i64;
-    fn prodex_runtime_response_metadata_json_v1(
-        abi_version: i64,
-        raw_address: u64,
-        raw_length: i64,
-        output_address: u64,
-    ) -> i64;
     fn prodex_mojo_gemini_grounding_v1(
         abi_version: i64,
         operation: i64,

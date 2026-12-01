@@ -1,6 +1,8 @@
 //! Bounded structural scanning for provider JSON fragments.
 
 #[cfg(feature = "mojo-runtime")]
+pub(crate) mod raw;
+#[cfg(feature = "mojo-runtime")]
 pub(crate) mod strict;
 
 pub(crate) const MAX_DEPTH: usize = 256;

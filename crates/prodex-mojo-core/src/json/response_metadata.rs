@@ -1,16 +1,9 @@
-use super::*;
+mod fields;
 
-const RUNTIME_RESPONSE_EVENT_KIND_ABI_VERSION: i64 = 1;
-
-unsafe extern "C" {
-    fn prodex_runtime_response_metadata_event_kind_v1(
-        abi_version: i64,
-        event_address: u64,
-        event_length: i64,
-        event_present: i64,
-        output_address: u64,
-    ) -> i64;
-}
+use crate::MojoError;
+use crate::json_scan::raw::{last_member, string_body, trim_start};
+use crate::json_scan::{scan_value, skip_whitespace};
+use fields::{headers_state, nonblank, scan_usage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeResponseMetadataJsonPlan {
@@ -23,94 +16,70 @@ pub struct RuntimeResponseMetadataJsonPlan {
 }
 
 pub fn runtime_response_event_is_completed(event_type: Option<&str>) -> Result<bool, MojoError> {
-    let event_present = i64::from(event_type.is_some());
-    let event_type = event_type.unwrap_or_default();
-    let mut output = [-1_i64; 1];
-    status(unsafe {
-        prodex_runtime_response_metadata_event_kind_v1(
-            RUNTIME_RESPONSE_EVENT_KIND_ABI_VERSION,
-            event_type.as_ptr() as u64,
-            signed(event_type.len())?,
-            event_present,
-            output.as_mut_ptr() as u64,
-        )
-    })?;
-    match output[0] {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(event_type == Some("response.completed"))
 }
 
-fn validated_optional_number_span(
-    start: i64,
-    end: i64,
-    raw: &str,
-) -> Result<Option<(usize, usize)>, MojoError> {
-    if start == -1 && end == -1 {
-        return Ok(None);
+fn response_ids<'a>(root: &'a str, response: Option<&'a str>) -> [Option<&'a str>; 3] {
+    let root_id = last_member(root, "object")
+        .and_then(string_body)
+        .filter(|object| *object == "response" || object.ends_with(".response"))
+        .and_then(|_| last_member(root, "id"));
+    let candidates = [
+        response.and_then(|response| last_member(response, "id")),
+        last_member(root, "response_id"),
+        root_id,
+    ];
+    let mut selected = [None; 3];
+    let mut count = 0;
+    for candidate in candidates
+        .into_iter()
+        .flatten()
+        .filter(|token| string_body(token).is_some())
+    {
+        if !selected[..count].contains(&Some(candidate)) {
+            selected[count] = Some(candidate);
+            count += 1;
+        }
     }
-    let start = usize::try_from(start).map_err(|_| MojoError::InvalidOutput)?;
-    let end = usize::try_from(end).map_err(|_| MojoError::InvalidOutput)?;
-    if end <= start || end > raw.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    let token = raw.get(start..end).ok_or(MojoError::InvalidOutput)?;
-    if token.is_empty() {
-        return Err(MojoError::InvalidOutput);
-    }
-    Ok(Some((start, end)))
+    selected
+}
+
+fn body_turn_state(object: &str) -> Option<&str> {
+    ["turn_state", "turnState"]
+        .into_iter()
+        .find_map(|key| last_member(object, key).filter(nonblank))
 }
 
 pub fn runtime_response_metadata_json(
     raw: &str,
 ) -> Result<RuntimeResponseMetadataJsonPlan, MojoError> {
-    let mut output = [-1_i64; 22];
-    status(unsafe {
-        prodex_runtime_response_metadata_json_v1(
-            1,
-            raw.as_ptr() as u64,
-            signed(raw.len())?,
-            output.as_mut_ptr() as u64,
-        )
-    })?;
+    let trimmed = trim_start(raw);
+    let tail = scan_value(trimmed.as_bytes(), 0)
+        .filter(|tail| skip_whitespace(tail).is_empty())
+        .ok_or(MojoError::InvalidInput)?;
+    let root = &trimmed[..trimmed.len() - tail.len()];
 
-    let response_id_count = usize::try_from(output[0]).map_err(|_| MojoError::InvalidOutput)?;
-    if response_id_count > 3 {
-        return Err(MojoError::InvalidOutput);
-    }
-    let mut response_ids = [None; 3];
-    for (slot, output_slot) in response_ids.iter_mut().enumerate() {
-        let span = validated_optional_raw_span(output[1 + slot * 2], output[2 + slot * 2], raw)?;
-        if (slot < response_id_count) != span.is_some() {
-            return Err(MojoError::InvalidOutput);
-        }
-        *output_slot = span;
-    }
-
-    let event_type = validated_optional_raw_span(output[7], output[8], raw)?;
-    let turn_state = validated_optional_raw_span(output[9], output[10], raw)?;
-    let headers_turn_state = validated_optional_raw_span(output[11], output[12], raw)?;
-    let token_usage_present = match output[13] {
-        0 => false,
-        1 => true,
-        _ => return Err(MojoError::InvalidOutput),
+    // Every selected token is borrowed verbatim from the original argument.
+    let span = |token: &str| {
+        let start = token.as_ptr() as usize - raw.as_ptr() as usize;
+        (start, start + token.len())
     };
-    let mut token_usage_spans = [None; 4];
-    for (slot, output_slot) in token_usage_spans.iter_mut().enumerate() {
-        *output_slot =
-            validated_optional_number_span(output[14 + slot * 2], output[15 + slot * 2], raw)?;
-    }
-    if token_usage_present != token_usage_spans.iter().any(Option::is_some) {
-        return Err(MojoError::InvalidOutput);
-    }
-
+    let response = last_member(root, "response");
+    let turn_state = response
+        .and_then(|response| last_member(response, "headers"))
+        .and_then(headers_state)
+        .or_else(|| last_member(root, "headers").and_then(headers_state))
+        .or_else(|| response.and_then(body_turn_state))
+        .or_else(|| body_turn_state(root));
+    let token_usage_spans = scan_usage(root)
+        .unwrap_or_default()
+        .map(|token| token.map(span));
     Ok(RuntimeResponseMetadataJsonPlan {
-        response_ids,
-        event_type,
-        turn_state,
-        headers_turn_state,
-        token_usage_present,
+        response_ids: response_ids(root, response).map(|token| token.map(span)),
+        event_type: last_member(root, "type").filter(nonblank).map(span),
+        turn_state: turn_state.map(span),
+        headers_turn_state: headers_state(root).map(span),
+        token_usage_present: token_usage_spans.iter().any(Option::is_some),
         token_usage_spans,
     })
 }
@@ -172,5 +141,32 @@ mod response_metadata_tests {
         assert_eq!(empty.headers_turn_state, None);
         assert!(!empty.token_usage_present);
         assert_eq!(empty.token_usage_spans, [None; 4]);
+    }
+
+    #[test]
+    fn turn_state_uses_the_first_usable_header_and_nested_response_precedence() {
+        let raw = r#"{
+            "x-codex-turn-state":["\t","direct"],
+            "headers":[["x-codex-turn-state",""],{"key":"x-codex-turn-state","values":[null,"outer"]}],
+            "response":{
+                "headers":{"X-Codex-Turn-State":["\u3000",["first"]],"x-codex-turn-state":"second"},
+                "turn_state":"body"
+            }
+        }"#;
+        let plan = runtime_response_metadata_json(raw).unwrap();
+        assert_eq!(token(raw, plan.turn_state), Some(r#""first""#));
+        assert_eq!(token(raw, plan.headers_turn_state), Some(r#""direct""#));
+    }
+
+    #[test]
+    fn token_usage_scan_stops_at_the_node_budget() {
+        for (count, expected) in [(2_045, Some("7")), (2_046, None)] {
+            let prefix = vec!["null"; count].join(",");
+            let raw =
+                format!(r#"{{"before":[{prefix}],"later":{{"usage":{{"prompt_tokens":7}}}}}}"#);
+            let plan = runtime_response_metadata_json(&raw).unwrap();
+            assert_eq!(token(&raw, plan.token_usage_spans[0]), expected);
+            assert_eq!(plan.token_usage_present, expected.is_some());
+        }
     }
 }

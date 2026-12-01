@@ -2,29 +2,18 @@ use std::borrow::Cow;
 use std::fmt::Write;
 
 use super::{JsonKind, JsonOutput, JsonTree, MojoError};
-use crate::deepseek_strict_schema::{members, normalize};
-
-// Compare raw key spellings and select the last duplicate.
-fn raw_member<'a>(raw: &'a str, key: &str) -> Option<&'a str> {
-    let mut selected = None;
-    for member in members(raw, 0).ok()? {
-        let (name, value) = member.ok()?;
-        if name == key {
-            selected = Some(value);
-        }
-    }
-    selected
-}
+use crate::deepseek_strict_schema::normalize;
+use crate::json_scan::raw::last_member;
 
 pub(super) fn generic_wire(tool: &str) -> bool {
-    let Some(parameters) = raw_member(tool, r#""function""#)
-        .and_then(|function| raw_member(function, r#""parameters""#))
+    let Some(parameters) =
+        last_member(tool, "function").and_then(|function| last_member(function, "parameters"))
     else {
         return false;
     };
-    raw_member(parameters, r#""additionalProperties""#) == Some("true")
-        && raw_member(parameters, r#""properties""#).is_none()
-        && raw_member(parameters, r#""required""#).is_none()
+    last_member(parameters, "additionalProperties") == Some("true")
+        && last_member(parameters, "properties").is_none()
+        && last_member(parameters, "required").is_none()
 }
 
 fn zero_magnitude(raw: &[u8]) -> &[u8] {
