@@ -31,6 +31,7 @@ mod protocol;
 mod request;
 mod turn;
 mod turn_state;
+pub(crate) use self::turn_state::RuntimeKiroToolActivityLedger;
 
 #[cfg(test)]
 #[path = "runtime_kiro_acp/tests.rs"]

@@ -1,8 +1,9 @@
 use super::super::provider_sse_events::runtime_provider_sse_event;
-use super::stream::{RuntimeKiroStreamingActivityState, runtime_kiro_stream_notification};
+use super::stream::runtime_kiro_stream_notification;
 use crate::runtime_kiro_acp::{
     RuntimeKiroAcpEnvelope, RuntimeKiroAcpInitializeResult, RuntimeKiroAcpNewSessionResult,
-    runtime_kiro_acp_reject_unsupported_server_request, runtime_kiro_acp_session_prompt_request,
+    RuntimeKiroToolActivityLedger, runtime_kiro_acp_reject_unsupported_server_request,
+    runtime_kiro_acp_session_prompt_request,
 };
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -23,7 +24,7 @@ pub(super) struct RuntimeKiroStreamingState {
     pub(super) message_item_id: String,
     pub(super) message_item_open: bool,
     pub(super) assistant_text: String,
-    pub(super) tool_activities: RuntimeKiroStreamingActivityState,
+    pub(super) tool_activities: RuntimeKiroToolActivityLedger,
     pub(super) prompt_sent: bool,
     pub(super) chat_delta_started: bool,
     pub(super) chat_completion_id: String,
@@ -45,7 +46,7 @@ impl RuntimeKiroStreamingState {
             message_item_id: format!("msg_kiro_{request_id}_0"),
             message_item_open: false,
             assistant_text: String::new(),
-            tool_activities: RuntimeKiroStreamingActivityState::default(),
+            tool_activities: RuntimeKiroToolActivityLedger::default(),
             prompt_sent: false,
             chat_delta_started: false,
             chat_completion_id: format!("chatcmpl_{response_id}"),

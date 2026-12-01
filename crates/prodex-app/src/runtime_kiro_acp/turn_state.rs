@@ -28,8 +28,7 @@ struct RuntimeKiroAcpTurnStateBuilder {
     session_title: Option<String>,
     session_updated_at: Option<String>,
     tool_activities: Vec<Value>,
-    tool_activities_truncated: bool,
-    tool_activity_labels: BTreeMap<String, (String, Option<String>)>,
+    tool_activity_ledger: RuntimeKiroToolActivityLedger,
 }
 
 impl RuntimeKiroAcpTurnStateBuilder {
@@ -134,57 +133,16 @@ impl RuntimeKiroAcpTurnStateBuilder {
         initial: bool,
         details_omitted: bool,
     ) {
-        let previous = self.tool_activity_labels.get(tool_call_id).cloned();
-        let plan = prodex_mojo_core::rich::kiro_acp_tool_activity_plan(
-            prodex_mojo_core::rich::KiroAcpToolActivityFacts {
-                tool_call_id,
-                already_truncated: self.tool_activities_truncated,
-                activity_count: self.tool_activities.len(),
-                label_count: self.tool_activity_labels.len(),
-                previous_present: previous.is_some(),
-                title_present: title.is_some(),
-                kind_present: kind.is_some(),
-            },
-        )
-        .expect("compiled Mojo Kiro ACP tool-activity ledger returned invalid output");
-        let resolved_title = if plan.use_previous_title {
-            previous.as_ref().map(|(name, _)| name.clone())
-        } else {
-            title.map(str::to_string)
+        let Some(activity) = self.tool_activity_ledger.next(
+            tool_call_id,
+            title,
+            status,
+            kind,
+            initial,
+            details_omitted,
+        ) else {
+            return;
         };
-        let resolved_kind = if plan.use_previous_kind {
-            previous.as_ref().and_then(|(_, kind)| kind.clone())
-        } else {
-            kind.map(str::to_string)
-        };
-        let activity = match plan.action {
-            prodex_mojo_core::rich::KiroAcpToolActivityAction::Ignore => return,
-            prodex_mojo_core::rich::KiroAcpToolActivityAction::Append => {
-                prodex_provider_core::kiro_provider_core_tool_activity_item(
-                    resolved_title.as_deref(),
-                    status,
-                    resolved_kind.as_deref(),
-                    initial,
-                    details_omitted,
-                )
-            }
-            prodex_mojo_core::rich::KiroAcpToolActivityAction::AppendTruncated => {
-                self.tool_activities_truncated = true;
-                prodex_provider_core::kiro_provider_core_truncated_tool_activity_item()
-            }
-        };
-        if plan.record_label {
-            self.tool_activity_labels.insert(
-                tool_call_id.to_string(),
-                (
-                    activity["name"]
-                        .as_str()
-                        .expect("compiled Mojo Kiro tool activity omitted name")
-                        .to_string(),
-                    activity["kind"].as_str().map(str::to_string),
-                ),
-            );
-        }
         self.assistant_text
             .push_str(&prodex_provider_core::kiro_provider_core_tool_activity_text(&activity));
         self.tool_activities.push(activity);
@@ -244,12 +202,63 @@ pub(super) struct RuntimeKiroAcpTurnState {
     pub(super) tool_activities: Vec<Value>,
 }
 
+#[derive(Default)]
+pub(crate) struct RuntimeKiroToolActivityLedger {
+    events: usize,
+    labels: BTreeMap<String, (String, Option<String>)>,
+}
+
+impl RuntimeKiroToolActivityLedger {
+    pub(crate) fn next(
+        &mut self,
+        tool_call_id: &str,
+        title: Option<&str>,
+        status: Option<&str>,
+        kind: Option<&str>,
+        initial: bool,
+        details_omitted: bool,
+    ) -> Option<Value> {
+        const MAX_ACTIVITY_EVENTS: usize = 128;
+        const MAX_TOOL_ID_BYTES: usize = 256;
+        if self.events == MAX_ACTIVITY_EVENTS {
+            return None;
+        }
+        self.events += 1;
+        if self.events == MAX_ACTIVITY_EVENTS {
+            return Some(prodex_provider_core::kiro_provider_core_truncated_tool_activity_item());
+        }
+        let can_cache = tool_call_id.len() <= MAX_TOOL_ID_BYTES;
+        let previous = can_cache.then(|| self.labels.get(tool_call_id)).flatten();
+        let activity = prodex_provider_core::kiro_provider_core_tool_activity_item(
+            title.or_else(|| previous.map(|(name, _)| name.as_str())),
+            status,
+            kind.or_else(|| previous.and_then(|(_, kind)| kind.as_deref())),
+            initial,
+            details_omitted,
+        );
+        if can_cache {
+            // Each regular event contributes at most one label.
+            self.labels.insert(
+                tool_call_id.to_owned(),
+                (
+                    activity["name"]
+                        .as_str()
+                        .expect("Kiro tool activity omitted name")
+                        .to_owned(),
+                    activity["kind"].as_str().map(str::to_owned),
+                ),
+            );
+        }
+        Some(activity)
+    }
+}
+
 #[cfg(test)]
 mod tool_activity_ledger_tests {
     use super::*;
 
     #[test]
-    fn kiro_acp_tool_activity_ledger_uses_compiled_mojo_cap_and_title_inheritance() {
+    fn kiro_acp_tool_activity_ledger_caps_events_and_inherits_labels() {
         let mut state = RuntimeKiroAcpTurnStateBuilder::default();
         state.apply_tool_activity(
             "call-1",
@@ -265,7 +274,7 @@ mod tool_activity_ledger_tests {
         assert_eq!(state.tool_activities[1]["name"], "Read file");
         assert_eq!(state.tool_activities[1]["kind"], "read");
         assert_eq!(state.tool_activities[1]["phase"], "completed");
-        assert_eq!(state.tool_activity_labels.len(), 1);
+        assert_eq!(state.tool_activity_ledger.labels.len(), 1);
 
         for index in 0..130 {
             state.apply_tool_activity(
@@ -278,32 +287,31 @@ mod tool_activity_ledger_tests {
             );
         }
         assert_eq!(state.tool_activities.len(), 128);
-        assert!(state.tool_activities_truncated);
         assert_eq!(
             state.tool_activities[127]["name"],
             "Additional Kiro activities omitted",
         );
         // The generated call-1 updates the existing label rather than adding a new ID.
-        assert_eq!(state.tool_activity_labels.len(), 125);
+        assert_eq!(state.tool_activity_ledger.labels.len(), 125);
     }
 
     #[test]
-    fn kiro_acp_tool_activity_ledger_never_caches_oversized_unicode_ids() {
-        let mut state = RuntimeKiroAcpTurnStateBuilder::default();
-        let oversized_id = "東京".repeat(86);
-        assert_eq!(oversized_id.len(), 516);
-        state.apply_tool_activity(
-            &oversized_id,
-            Some("Private activity"),
-            Some("in_progress"),
-            Some("read"),
-            true,
-            true,
-        );
-        state.apply_tool_activity(&oversized_id, None, Some("completed"), None, false, false);
-        assert_eq!(state.tool_activities.len(), 2);
-        assert!(state.tool_activity_labels.is_empty());
-        assert_ne!(state.tool_activities[1]["name"], "Private activity");
-        assert!(!state.tool_activities_truncated);
+    fn kiro_acp_tool_activity_ledger_bounds_label_ids_by_utf8_bytes() {
+        let mut state = RuntimeKiroToolActivityLedger::default();
+        for (id, caches) in [
+            ("東".repeat(85) + "a", true),
+            ("東".repeat(85) + "aa", false),
+        ] {
+            let first = state
+                .next(&id, Some("Private label"), None, Some("read"), true, true)
+                .expect("initial activity");
+            let second = state
+                .next(&id, None, Some("completed"), None, false, true)
+                .expect("follow-up activity");
+            assert_eq!(first["name"], "Private label");
+            assert_eq!(second["name"] == "Private label", caches);
+            assert_eq!(second["kind"] == "read", caches);
+        }
+        assert_eq!(state.labels.len(), 1);
     }
 }
