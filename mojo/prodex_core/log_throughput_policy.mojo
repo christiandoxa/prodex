@@ -1,7 +1,6 @@
 from std.memory import Pointer
 from std.math import isfinite
 from log_number import log_parse_u64_text as log_retention_parse_u64_text, log_completed_rate
-from info_token_usage import info_token_usage_numbers
 
 comptime LOG_THROUGHPUT_ABI_VERSION: Int64 = 1
 comptime LOG_THROUGHPUT_STATE_ABI_VERSION: Int64 = 1
@@ -791,13 +790,3 @@ def prodex_log_retention_candidates_v1(
     for position in range(selected_count, count):
         output[unsafe_offset=position] = LOG_RETENTION_UINT64_MAX
     return LOG_THROUGHPUT_OK
-
-
-@export("prodex_info_token_usage_numbers_v1")
-def prodex_info_token_usage_numbers_v1(
-    abi_version: Int64, kind: Int64, text_address: UInt, text_count: Int64,
-    presence: UInt64, output_address: UInt, output_words: Int64,
-) abi("C") -> Int64:
-    if abi_version != LOG_THROUGHPUT_ABI_VERSION:
-        return LOG_THROUGHPUT_ABI
-    return info_token_usage_numbers(kind, text_address, text_count, presence, output_address, output_words)

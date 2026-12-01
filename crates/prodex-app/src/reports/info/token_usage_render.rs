@@ -68,27 +68,33 @@ fn info_token_usage_event_from_line_with_event(
         return None;
     }
     let fields = info_runtime_parse_fields(line);
-    use prodex_mojo_core::log_throughput_policy::{InfoTokenUsageFields, InfoTokenUsageKind};
-    let kind = match event_name {
-        "token_usage_progress" => InfoTokenUsageKind::Progress,
-        _ => InfoTokenUsageKind::Completed,
+    let count = |key| fields.get(key).and_then(|value| value.parse::<u64>().ok());
+    let progress = event_name == "token_usage_progress";
+    let input_tokens = if progress {
+        count("input_tokens").unwrap_or_default()
+    } else {
+        count("input_tokens")?
     };
-    let numbers = prodex_mojo_core::log_throughput_policy::info_token_usage_numbers(
-        kind,
-        InfoTokenUsageFields {
-            input_tokens: fields.get("input_tokens").map(String::as_str),
-            cached_input_tokens: fields.get("cached_input_tokens").map(String::as_str),
-            output_tokens: fields.get("output_tokens").map(String::as_str),
-            reasoning_tokens: fields.get("reasoning_tokens").map(String::as_str),
-            request: fields.get("request").map(String::as_str),
-            generation_ms: fields.get("generation_ms").map(String::as_str),
-            output_tokens_per_second: fields.get("output_tokens_per_second").map(String::as_str),
-        },
-    )
-    .expect("Mojo info token-usage number policy returned invalid output")?;
+    let output_tokens = match fields.get("output_tokens") {
+        Some(value) => value.parse::<u64>().ok()?,
+        None if progress => return None,
+        None => 0,
+    };
+    let generation_ms = count("generation_ms").filter(|duration| {
+        *duration > 0
+            && fields.get("output_tokens_per_second").is_none_or(|value| {
+                value
+                    .parse::<f64>()
+                    .is_ok_and(|rate| rate.is_finite() && rate > 0.0)
+            })
+    });
+    let output_tokens_per_second = generation_ms.and_then(|duration| {
+        prodex_mojo_core::log_throughput_policy::completed_rate(output_tokens, duration)
+            .expect("Mojo log-throughput completed-rate policy returned invalid output")
+    });
     Some(InfoTokenUsageEvent {
         timestamp: info_token_usage_timestamp(line),
-        request: numbers.request,
+        request: count("request"),
         profile: fields
             .get("profile")
             .cloned()
@@ -101,12 +107,12 @@ fn info_token_usage_event_from_line_with_event(
             .get("source")
             .cloned()
             .unwrap_or_else(|| "unknown".to_string()),
-        input_tokens: numbers.input_tokens,
-        cached_input_tokens: numbers.cached_input_tokens,
-        output_tokens: numbers.output_tokens,
-        reasoning_tokens: numbers.reasoning_tokens,
-        generation_ms: numbers.generation_ms,
-        output_tokens_per_second: numbers.output_tokens_per_second,
+        input_tokens,
+        cached_input_tokens: count("cached_input_tokens").unwrap_or_default(),
+        output_tokens,
+        reasoning_tokens: count("reasoning_tokens").unwrap_or_default(),
+        generation_ms,
+        output_tokens_per_second,
     })
 }
 
