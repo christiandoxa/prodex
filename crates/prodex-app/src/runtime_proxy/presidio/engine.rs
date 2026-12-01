@@ -11,7 +11,7 @@ use super::json_body::{
     replace_json_string_values,
 };
 use super::registry::RuntimePresidioRedactionState;
-use crate::presidio_runtime::PresidioLanguageMode;
+use crate::PresidioLanguageMode;
 use crate::{RuntimePresidioRedactionConfig, read_async_response_body_with_limit};
 use anyhow::{Context, Result, anyhow};
 use prodex_domain::{InspectionCoverage, MAX_INSPECTION_FINDINGS};

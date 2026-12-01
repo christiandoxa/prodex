@@ -16,7 +16,7 @@ use super::telemetry::{
     runtime_inspection_error_outcome, runtime_inspection_failure_type,
     runtime_inspection_metric_message,
 };
-use crate::presidio_runtime::PresidioLanguageMode;
+use crate::PresidioLanguageMode;
 use crate::{
     AppPaths, AppState, RuntimeConfig, RuntimeContinuationStatuses, RuntimePresidioRedactionConfig,
     RuntimeProxyLaneAdmission, RuntimeProxyLaneLimits, RuntimeProxyRequest,

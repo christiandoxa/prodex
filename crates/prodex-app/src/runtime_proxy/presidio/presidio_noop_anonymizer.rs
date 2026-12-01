@@ -2,7 +2,7 @@ use super::{
     InspectionExecutionOutcome, RuntimePresidioRedactionConfig, RuntimePresidioRedactionState,
     runtime_presidio_redact_body, start_presidio_fixture,
 };
-use crate::presidio_runtime::PresidioLanguageMode;
+use crate::PresidioLanguageMode;
 use std::sync::Arc;
 use tokio::runtime::Builder as TokioRuntimeBuilder;
 

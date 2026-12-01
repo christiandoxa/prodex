@@ -376,9 +376,8 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
     register_runtime_presidio_redaction_proxy_state(
         &log_path,
         if presidio_redaction_enabled {
-            Some(runtime_governed_presidio_redaction_config(
-                paths,
-                &runtime_config,
+            Some(prodex_presidio::runtime_presidio_redaction_config(
+                &paths.root,
             )?)
         } else {
             None

@@ -12,16 +12,9 @@ use crate::{
 #[cfg(test)]
 use crate::{AppState, AppStateIoExt};
 
-pub(crate) use prodex_runtime_store::compact_runtime_profile_backoffs;
-
-pub(crate) fn merge_runtime_profile_backoffs(
-    existing: &RuntimeProfileBackoffs,
-    incoming: &RuntimeProfileBackoffs,
-    profiles: &BTreeMap<String, ProfileEntry>,
-    now: i64,
-) -> RuntimeProfileBackoffs {
-    prodex_runtime_store::merge_runtime_profile_backoffs(existing, incoming, profiles, now)
-}
+pub(crate) use prodex_runtime_store::{
+    compact_runtime_profile_backoffs, merge_runtime_profile_backoffs,
+};
 
 #[cfg(test)]
 pub(crate) fn load_runtime_profile_backoffs(

@@ -207,12 +207,8 @@ where
     let existing = runtime_load_json_file_or_default(path, valid_existing);
     let merged = merge(existing, incoming);
     let bytes = serde_json::to_vec(&merged).context("failed to encode JSON")?;
-    runtime_write_json_file_atomic(path, &bytes)
+    crate::runtime_store::write_private_file_atomic(path, &bytes)
         .with_context(|| format!("failed to write {}", path.display()))
-}
-
-fn runtime_write_json_file_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    crate::runtime_store::write_private_file_atomic(path, bytes)
 }
 
 #[cfg(test)]

@@ -32,7 +32,6 @@ pub(super) use super::local_rewrite_upstream::{
 };
 use super::provider_bridge::runtime_provider_label;
 use super::recovery::runtime_startup_recovery_or_default;
-use crate::presidio_runtime::runtime_governed_presidio_redaction_config;
 use crate::proxy_config::{
     build_runtime_upstream_async_http_client, build_runtime_upstream_async_http_compact_client,
     build_runtime_upstream_http_client_without_redirects, runtime_upstream_proxy_mode_label,
@@ -363,9 +362,8 @@ fn prepare_runtime_local_rewrite_application(
     register_runtime_presidio_redaction_proxy_state(
         &log_path,
         if presidio_redaction_enabled {
-            Some(runtime_governed_presidio_redaction_config(
-                paths,
-                &runtime_config,
+            Some(prodex_presidio::runtime_presidio_redaction_config(
+                &paths.root,
             )?)
         } else {
             None
