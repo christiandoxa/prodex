@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
@@ -24,12 +25,17 @@ test("Windows application shards share one exact-run compiled executable", () =>
   assert.match(producer, /overwrite: true/);
 });
 
+test("Linux runtime manifest validation uses the producer bundle before upload", () => {
+  assert.match(job("linux-app-test-build"), /id: pack[\s\S]*PRODEX_TEST_BUNDLE: \.prodex-ci\/linux-app-tests\s+TEST_MANIFEST_SHA256: \$\{\{ steps\.pack\.outputs\.manifest_sha256 \}\}\s+run: node scripts\/ci\/runtime-test-manifest-guard\.mjs[\s\S]*actions\/upload-artifact@/u);
+  assert.doesNotMatch(readFileSync("scripts/ci/static-guards-parallel.mjs", "utf8"), /runtime-test-manifest-guard\.mjs/u);
+});
 
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync as readFile, symlinkSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { WINDOWS_SKIPS, selectTestExecutable, testInventory, testPlan, validateManifest, runBundle } from "./native-test-artifact.mjs";
+import { WINDOWS_SKIPS, command, identity, selectTestExecutable, testInventory, testPlan, validateManifest, runBundle } from "./native-test-artifact.mjs";
+import { RUNTIME_CI_TEST_CASES } from "./runtime-test-manifest.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const expected = { source_sha: "a".repeat(40), run_id: "42", attempt: 2, platform: "linux", arch: "x64", checkout_path_sha256: "c".repeat(64) };
@@ -69,14 +75,14 @@ test("all original Windows skips, shard exclusions and serial scheduling are pre
   assert.deepEqual(testPlan("", "one"), [{filter:null, args:["--test-threads=1", "--skip", "one"]}]);
 });
 
-function fixture(t) {
+function fixture(t, { listing = "a::case: test\nb::case: test", runIdentity } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "prodex-test-bundle-"));
   t.after(() => rmSync(dir, {recursive:true, force:true}));
   mkdirSync(path.join(dir,"crates/prodex-app"), {recursive:true});
   const source = `#!/usr/bin/env node
 import fs from 'node:fs';
 const args=process.argv.slice(2);
-if(args.includes('--list')) {console.log('a::case: test\\nb::case: test');process.exit(0);}
+if(args.includes('--list')) {console.log(${JSON.stringify(listing)});process.exit(0);}
 fs.appendFileSync(${JSON.stringify(path.join(dir, "calls"))}, JSON.stringify({args,cwd:process.cwd()})+'\\n');
 if(args.includes('fail')) {console.error('synthetic failure');process.exit(2);}
 if(args.includes('zero')) {console.log('running 0 tests');process.exit(0);}
@@ -84,10 +90,40 @@ console.log('running 1 test\\ntest result: ok. 1 passed; 0 failed; 0 ignored');
 `;
   const payload=Buffer.from(source);
   writeFileSync(path.join(dir,"prodex-app-tests"), payload, {mode:0o700});
-  const record=JSON.stringify({...manifest,binary_sha256:hash(payload)});
+  const record=JSON.stringify({...manifest,...runIdentity,binary_sha256:hash(payload),inventory:testInventory(listing)});
   writeFileSync(path.join(dir,"manifest.json"),record);
   return {dir, record, digest:hash(record)};
 }
+
+test("runtime manifest guard reads the verified listing without Cargo", {skip: process.platform === "win32"}, (t) => {
+  const cwd = process.cwd();
+  const env = {
+    ...process.env,
+    GITHUB_SHA: command("git", ["rev-parse", "HEAD"], cwd).trim(),
+    GITHUB_RUN_ID: "42",
+    GITHUB_RUN_ATTEMPT: "1",
+  };
+  const unownedTest = "main_internal_tests::runtime_proxy_unowned_inventory_fixture";
+  const outsideTest = RUNTIME_CI_TEST_CASES.find(({name}) => name).name;
+  const listing = `${unownedTest}: test\noutside_scope::${outsideTest}: test`;
+  const {dir, digest} = fixture(t, { listing, runIdentity: identity(env, cwd) });
+  writeFileSync(path.join(dir, "cargo"), "#!/bin/sh\necho 'unexpected Cargo invocation' >&2\nexit 77\n", {mode: 0o700});
+  const result = spawnSync(process.execPath, ["scripts/ci/runtime-test-manifest-guard.mjs"], {
+    cwd, encoding: "utf8", timeout: 10_000,
+    env: {
+      ...env,
+      PATH: `${dir}${path.delimiter}${env.PATH}`,
+      PRODEX_TEST_BUNDLE: dir,
+      TEST_MANIFEST_SHA256: digest,
+    },
+  });
+
+  assert.ifError(result.error);
+  assert.equal(result.status, 1, "fixture inventory must fail manifest validation");
+  assert.doesNotMatch(result.stderr, /unexpected Cargo invocation/);
+  assert.ok(result.stderr.includes(unownedTest), "the guard must validate the bundled test list");
+  assert.ok(result.stderr.includes(`name "${outsideTest}" does not appear`), "other test modules are outside the guard's scope");
+});
 
 test("verified bundle runs every filter from Cargo package cwd and fails closed on zero or failed tests", {skip:process.platform==='win32'}, async (t) => {
   const {dir,digest}=fixture(t);

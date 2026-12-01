@@ -21,7 +21,6 @@ const steps = [
   ["container-build-context", "--test", "scripts/ci/container-build-context-fixture-tests.mjs"],
   ["provider-subprocess", "--test", "scripts/lib/checked-subprocess.test.mjs"],
   ["provider-capabilities", "scripts/catalog/provider-capability-matrix.mjs"],
-  ["runtime-manifest", "scripts/ci/runtime-test-manifest-guard.mjs"],
   ["runtime-hotpath-self-test", "scripts/ci/runtime-hotpath-guard.mjs", "--self-test"],
   ["runtime-hotpath", "scripts/ci/runtime-hotpath-guard.mjs"],
   ["super-wildcard", "scripts/ci/super-wildcard-guard.mjs"],

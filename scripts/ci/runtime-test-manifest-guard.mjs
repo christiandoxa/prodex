@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { formatCommand } from "./guard-common.mjs";
+import { environmentBundle } from "./native-test-artifact.mjs";
 import {
   RUNTIME_CI_BROAD_SHARD_FILTERS,
   RUNTIME_CI_TEST_CASES,
@@ -11,7 +12,8 @@ import {
   RUNTIME_TEST_TAGS,
 } from "./runtime-test-manifest.mjs";
 
-const CARGO_LIST_ARGS = ["test", "--locked", "-p", "prodex-app", "--lib", "main_internal_tests::", "--", "--list"];
+const MAIN_INTERNAL_TEST_FILTER = "main_internal_tests::";
+const CARGO_LIST_ARGS = ["test", "--locked", "-p", "prodex-app", "--lib", MAIN_INTERNAL_TEST_FILTER, "--", "--list"];
 const CI_WORKFLOW_PATH = ".github/workflows/ci.yml";
 const MAIN_INTERNAL_RUNTIME_PROXY_PREFIX = "main_internal_tests::runtime_proxy_";
 const MAIN_INTERNAL_RUNTIME_CI_PREFIXES = Object.freeze([
@@ -650,7 +652,7 @@ function printHelp() {
       "Usage: node scripts/ci/runtime-test-manifest-guard.mjs",
       "",
       "Validates scripts/ci/runtime-test-manifest.mjs against:",
-      `  ${formatCommand("cargo", CARGO_LIST_ARGS)}`,
+      `  verified PRODEX_TEST_BUNDLE, or ${formatCommand("cargo", CARGO_LIST_ARGS)}`,
       `  ${CI_WORKFLOW_PATH}`,
       "",
       "Checks:",
@@ -676,13 +678,15 @@ async function main() {
     return;
   }
 
-  process.stdout.write(`runtime manifest guard: ${formatCommand("cargo", CARGO_LIST_ARGS)}\n`);
+  const bundle = environmentBundle();
+  const source = bundle ? "verified native test inventory" : formatCommand("cargo", CARGO_LIST_ARGS);
+  process.stdout.write(`runtime manifest guard: ${source}\n`);
   const workflowText = await readFile(CI_WORKFLOW_PATH, "utf8");
   const parsedWorkflowFilters = parseRuntimeProxyWorkflowShardFilters(workflowText);
-  const { stdout } = await run("cargo", CARGO_LIST_ARGS);
-  const cargoTestNames = parseCargoTestList(stdout);
+  const listing = bundle ? bundle.listing : (await run("cargo", CARGO_LIST_ARGS)).stdout;
+  const cargoTestNames = parseCargoTestList(listing).filter((name) => name.includes(MAIN_INTERNAL_TEST_FILTER));
   if (cargoTestNames.length === 0) {
-    throw new Error("cargo test list returned zero parsed tests; expected main_internal_tests entries");
+    throw new Error("compiled test inventory returned zero main_internal_tests entries");
   }
 
   const { coverage, issues } = validateManifest(
