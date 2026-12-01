@@ -1,7 +1,11 @@
 use super::*;
 
+#[cfg(test)]
+pub(crate) use runtime_proxy_crate::runtime_proxy_lane_limit_marks_global_overload;
 pub(crate) use runtime_proxy_crate::{
     RuntimeProfileInFlightReleaseSnapshot, RuntimeProxyQueueRejection,
+    runtime_proxy_pressure_mode_for_route, runtime_proxy_should_shed_fresh_compact_request,
+    runtime_proxy_sync_probe_pressure_mode_for_route,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,18 +188,6 @@ pub(crate) fn runtime_proxy_pressure_mode_active(shared: &RuntimeRotationProxySh
         || runtime_proxy_background_queue_pressure_active()
 }
 
-pub(crate) fn runtime_proxy_pressure_mode_for_route(
-    route_kind: RuntimeRouteKind,
-    local_overload_pressure: bool,
-    background_queue_pressure: bool,
-) -> bool {
-    runtime_proxy_crate::runtime_proxy_pressure_mode_for_route(
-        route_kind,
-        local_overload_pressure,
-        background_queue_pressure,
-    )
-}
-
 pub(crate) fn runtime_proxy_pressure_mode_active_for_route(
     shared: &RuntimeRotationProxyShared,
     route_kind: RuntimeRouteKind,
@@ -218,18 +210,6 @@ pub(crate) fn runtime_proxy_pressure_mode_active_for_request_path(
     )
 }
 
-pub(crate) fn runtime_proxy_sync_probe_pressure_mode_for_route(
-    route_kind: RuntimeRouteKind,
-    local_overload_pressure: bool,
-    background_queue_pressure: bool,
-) -> bool {
-    runtime_proxy_crate::runtime_proxy_sync_probe_pressure_mode_for_route(
-        route_kind,
-        local_overload_pressure,
-        background_queue_pressure,
-    )
-}
-
 pub(crate) fn runtime_proxy_sync_probe_pressure_mode_active_for_route(
     shared: &RuntimeRotationProxyShared,
     route_kind: RuntimeRouteKind,
@@ -238,21 +218,6 @@ pub(crate) fn runtime_proxy_sync_probe_pressure_mode_active_for_route(
         route_kind,
         runtime_proxy_local_overload_pressure_active(shared),
         runtime_proxy_background_queue_pressure_active(),
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn runtime_proxy_lane_limit_marks_global_overload(lane: RuntimeRouteKind) -> bool {
-    runtime_proxy_crate::runtime_proxy_lane_limit_marks_global_overload(lane)
-}
-
-pub(crate) fn runtime_proxy_should_shed_fresh_compact_request(
-    pressure_mode: bool,
-    session_profile: Option<&str>,
-) -> bool {
-    runtime_proxy_crate::runtime_proxy_should_shed_fresh_compact_request(
-        pressure_mode,
-        session_profile,
     )
 }
 

@@ -14,12 +14,6 @@ use crate::{
     runtime_proxy_continuity_failure_reason_metrics_snapshot, runtime_proxy_persistence_enabled,
 };
 
-fn runtime_broker_continuity_failure_reason_metrics(
-    log_path: &Path,
-) -> RuntimeBrokerContinuityFailureReasonMetrics {
-    prodex_runtime_broker_log::runtime_broker_cached_continuity_failure_reason_metrics(log_path)
-}
-
 fn runtime_broker_live_continuity_failure_reason_metrics(
     log_path: &Path,
     parsed_metrics: &RuntimeBrokerContinuityFailureReasonMetrics,
@@ -92,7 +86,9 @@ pub(crate) fn runtime_broker_metrics_snapshot(
     let now = Local::now().timestamp();
     let now_u64 = now.max(0) as u64;
     let parsed_continuity_failure_reasons =
-        runtime_broker_continuity_failure_reason_metrics(&shared.log_path);
+        prodex_runtime_broker_log::runtime_broker_cached_continuity_failure_reason_metrics(
+            &shared.log_path,
+        );
     let continuity_failure_reasons = runtime_broker_live_continuity_failure_reason_metrics(
         &shared.log_path,
         &parsed_continuity_failure_reasons,

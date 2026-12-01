@@ -1,5 +1,4 @@
 use anyhow::Result;
-use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 
 #[cfg(test)]
@@ -12,6 +11,10 @@ pub(crate) use prodex_runtime_store::{
     runtime_profile_route_bad_pairing_key, runtime_profile_route_health_key,
     runtime_profile_route_performance_key, runtime_profile_route_performance_score,
     runtime_profile_route_success_streak_key, runtime_route_kind_label,
+};
+pub(crate) use runtime_proxy_crate::{
+    runtime_profile_inflight_effective_hard_limit, runtime_profile_inflight_sort_key,
+    runtime_profile_inflight_weight, runtime_route_kind_inflight_context,
 };
 
 pub(crate) fn runtime_proxy_current_profile(shared: &RuntimeRotationProxyShared) -> Result<String> {
@@ -97,28 +100,6 @@ pub(crate) fn runtime_profile_selection_jitter(
         profile_name,
         route_kind,
     )
-}
-
-pub(crate) fn runtime_profile_inflight_sort_key(
-    profile_name: &str,
-    profile_inflight: &BTreeMap<String, usize>,
-) -> usize {
-    runtime_proxy_crate::runtime_profile_inflight_sort_key(profile_name, profile_inflight)
-}
-
-pub(crate) fn runtime_profile_inflight_weight(context: &str) -> usize {
-    runtime_proxy_crate::runtime_profile_inflight_weight(context)
-}
-
-pub(crate) fn runtime_profile_inflight_effective_hard_limit(
-    context: &str,
-    configured_limit: usize,
-) -> usize {
-    runtime_proxy_crate::runtime_profile_inflight_effective_hard_limit(context, configured_limit)
-}
-
-pub(crate) fn runtime_route_kind_inflight_context(route_kind: RuntimeRouteKind) -> &'static str {
-    runtime_proxy_crate::runtime_route_kind_inflight_context(route_kind)
 }
 
 pub(crate) fn runtime_profile_inflight_soft_limit_for_shared(
