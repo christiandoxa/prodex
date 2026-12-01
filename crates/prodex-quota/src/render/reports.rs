@@ -52,16 +52,7 @@ pub fn render_quota_reports_window_with_sort(
 ) -> RenderedQuotaReportWindow {
     let sorted = sort_quota_reports_for_display_with_sort(reports, sort);
     let total_profiles = sorted.len();
-    let start_profile = prodex_mojo_core::quota::quota_report_page_plan(
-        total_profiles,
-        start_profile,
-        0,
-        0,
-        0,
-        max_lines,
-    )
-    .expect("Mojo quota pagination initial plan failed")
-    .start_profile;
+    let start_profile = start_profile.min(total_profiles.saturating_sub(1));
     let mut lines = quota_report_header_lines(reports, total_width);
     let header_lines = lines.len();
     let shown_profiles = append_quota_profile_sections(
@@ -72,26 +63,23 @@ pub fn render_quota_reports_window_with_sort(
         total_width,
         start_profile,
     );
-    let page = prodex_mojo_core::quota::quota_report_page_plan(
-        total_profiles,
-        start_profile,
-        shown_profiles,
-        lines.len(),
-        0,
-        max_lines,
-    )
-    .expect("Mojo quota pagination visibility plan failed");
-    let hidden_before = page.hidden_before;
-    let hidden_after = page.hidden_after;
-
-    append_quota_visibility_notice(
-        &mut lines,
-        interactive_scroll_hint,
-        total_profiles,
-        start_profile,
-        shown_profiles,
-        page,
-    );
+    let hidden_before = start_profile;
+    let hidden_after = total_profiles - start_profile - shown_profiles;
+    if (hidden_before > 0 || hidden_after > 0) && max_lines.is_none_or(|limit| lines.len() < limit)
+    {
+        let notice = if interactive_scroll_hint {
+            format!(
+                "profiles {}-{} of {total_profiles}; {hidden_before} above, {hidden_after} below",
+                start_profile.saturating_add(1),
+                start_profile.saturating_add(shown_profiles)
+            )
+        } else {
+            format!(
+                "showing {shown_profiles} of {total_profiles} profile(s) due to terminal height"
+            )
+        };
+        lines.push(notice);
+    }
     if lines.len() == header_lines && total_profiles == 0 {
         lines.push("No quota profiles.".to_string());
     }
@@ -133,20 +121,13 @@ fn append_quota_profile_sections(
     total_width: usize,
     start_profile: usize,
 ) -> usize {
-    let total_profiles = sorted.len();
-    let mut shown_profiles = 0usize;
+    let mut shown_profiles = 0;
     for report in sorted.iter().skip(start_profile) {
         let section = render_quota_report_section(report, detail, total_width);
-        let plan = prodex_mojo_core::quota::quota_report_page_plan(
-            total_profiles,
-            start_profile,
-            shown_profiles,
-            lines.len(),
-            section.len(),
-            max_lines,
-        )
-        .expect("Mojo quota pagination section-capacity plan failed");
-        if !plan.append_section {
+        let needs_notice = start_profile > 0 || shown_profiles + 1 < sorted.len() - start_profile;
+        if max_lines.is_some_and(|limit| {
+            !quota_section_fits(limit, lines.len(), section.len(), needs_notice)
+        }) {
             break;
         }
         lines.extend(section);
@@ -155,29 +136,11 @@ fn append_quota_profile_sections(
     shown_profiles
 }
 
-fn append_quota_visibility_notice(
-    lines: &mut Vec<String>,
-    interactive_scroll_hint: bool,
-    total_profiles: usize,
-    start_profile: usize,
-    shown_profiles: usize,
-    page: prodex_mojo_core::quota::QuotaReportPagePlan,
-) {
-    if !page.show_notice {
-        return;
-    }
-    let hidden_before = page.hidden_before;
-    let hidden_after = page.hidden_after;
-    let notice = if interactive_scroll_hint {
-        format!(
-            "profiles {}-{} of {total_profiles}; {hidden_before} above, {hidden_after} below",
-            start_profile.saturating_add(1),
-            start_profile.saturating_add(shown_profiles)
-        )
-    } else {
-        format!("showing {shown_profiles} of {total_profiles} profile(s) due to terminal height")
-    };
-    lines.push(notice);
+fn quota_section_fits(limit: usize, existing: usize, section: usize, needs_notice: bool) -> bool {
+    limit
+        .saturating_sub(existing)
+        .checked_sub(section)
+        .is_some_and(|remaining| !needs_notice || remaining > 0)
 }
 
 fn render_quota_report_section(
@@ -211,11 +174,33 @@ fn render_quota_report_section(
     lines
 }
 
+fn quota_report_account_and_plan(report: &QuotaReport) -> (&str, &str) {
+    let (account, plan) = match &report.result {
+        Ok(ProviderQuotaSnapshot::OpenAi(usage)) => {
+            (usage.email.as_deref(), usage.plan_type.as_deref())
+        }
+        Ok(ProviderQuotaSnapshot::Copilot(info)) => (
+            info.login.as_deref(),
+            info.copilot_plan
+                .as_deref()
+                .or(info.access_type_sku.as_deref()),
+        ),
+        Ok(ProviderQuotaSnapshot::Gemini(info)) => (info.email.as_deref(), info.plan.as_deref()),
+        Ok(ProviderQuotaSnapshot::External(info)) => {
+            (info.account.as_deref(), info.plan.as_deref())
+        }
+        Err(_) => (None, None),
+    };
+    (display_optional(account), display_optional(plan))
+}
+
 fn quota_report_view_data(report: &QuotaReport) -> QuotaReportViewData {
+    let (account, plan) = quota_report_account_and_plan(report);
+    let (account, plan) = (account.to_owned(), plan.to_owned());
     match &report.result {
         Ok(ProviderQuotaSnapshot::OpenAi(usage)) => QuotaReportViewData {
-            account: display_optional(usage.email.as_deref()).to_string(),
-            plan: display_optional(usage.plan_type.as_deref()).to_string(),
+            account,
+            plan,
             remaining: format_main_windows_compact(usage),
             status: format_openai_quota_status(usage),
             resets: Some(match usage.rate_limit_reset_credits.as_ref() {
@@ -228,34 +213,29 @@ fn quota_report_view_data(report: &QuotaReport) -> QuotaReportViewData {
             }),
         },
         Ok(ProviderQuotaSnapshot::Copilot(info)) => QuotaReportViewData {
-            account: display_optional(info.login.as_deref()).to_string(),
-            plan: display_optional(
-                info.copilot_plan
-                    .as_deref()
-                    .or(info.access_type_sku.as_deref()),
-            )
-            .to_string(),
+            account,
+            plan,
             remaining: format_copilot_main_quota(info),
             status: format_copilot_quota_status(info),
             resets: format_copilot_reset_summary(info).map(|reset| format!("resets: {reset}")),
         },
         Ok(ProviderQuotaSnapshot::Gemini(info)) => QuotaReportViewData {
-            account: display_optional(info.email.as_deref()).to_string(),
-            plan: display_optional(info.plan.as_deref()).to_string(),
+            account,
+            plan,
             remaining: format_gemini_main_quota(info),
             status: format_gemini_quota_status(info),
             resets: format_gemini_reset_summary(info).map(|reset| format!("resets: {reset}")),
         },
         Ok(ProviderQuotaSnapshot::External(info)) => QuotaReportViewData {
-            account: display_optional(info.account.as_deref()).to_string(),
-            plan: display_optional(info.plan.as_deref()).to_string(),
+            account,
+            plan,
             remaining: info.main.clone(),
             status: info.status.clone(),
             resets: info.reset.as_ref().map(|reset| format!("resets: {reset}")),
         },
         Err(error) => QuotaReportViewData {
-            account: "-".to_string(),
-            plan: "-".to_string(),
+            account,
+            plan,
             remaining: "-".to_string(),
             status: format_quota_error_status(error),
             resets: Some(format_quota_error_detail(error)),
@@ -342,99 +322,73 @@ pub fn sorted_quota_report_indexes_by(
     reports: &[QuotaReport],
     sort: QuotaReportSort,
 ) -> Vec<usize> {
-    let records = reports
-        .iter()
-        .map(quota_report_sort_record)
-        .collect::<Vec<_>>();
-    let fields = records
-        .iter()
-        .map(
-            |record| prodex_mojo_core::quota::QuotaReportSortBatchInput {
-                active: record.active,
-                status_rank: record.status_rank,
-                reset_epoch: record.reset_epoch,
-                profile: &record.profile,
-                auth: &record.auth,
-                account: &record.account,
-                plan: &record.plan,
-            },
-        )
-        .collect::<Vec<_>>();
-    prodex_mojo_core::quota::quota_report_sort_batch(sort as i64, &fields)
-        .expect("compiled Mojo quota report batch ordering returned invalid output")
+    let mut indexes = (0..reports.len()).collect::<Vec<_>>();
+    indexes.sort_by_cached_key(|index| {
+        let report = &reports[*index];
+        let key = match sort {
+            QuotaReportSort::Current => {
+                QuotaSortKey::Current(!report.active, quota_report_rank(report))
+            }
+            QuotaReportSort::Remaining => {
+                QuotaSortKey::Remaining(quota_report_rank(report), quota_report_reset(report))
+            }
+            QuotaReportSort::Profile => QuotaSortKey::Text(report.name.trim().to_ascii_lowercase()),
+            QuotaReportSort::Auth => {
+                QuotaSortKey::Text(report.auth.label.trim().to_ascii_lowercase())
+            }
+            QuotaReportSort::Account => QuotaSortKey::Text(
+                quota_report_account_and_plan(report)
+                    .0
+                    .trim()
+                    .to_ascii_lowercase(),
+            ),
+            QuotaReportSort::Plan => QuotaSortKey::Text(
+                quota_report_account_and_plan(report)
+                    .1
+                    .trim()
+                    .to_ascii_lowercase(),
+            ),
+        };
+        (key, report.name.as_str())
+    });
+    indexes
 }
 
-#[derive(Debug)]
-struct QuotaReportSortRecord {
-    active: bool,
-    status_rank: i64,
-    reset_epoch: i64,
-    profile: String,
-    auth: String,
-    account: String,
-    plan: String,
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum QuotaSortKey {
+    Current(bool, QuotaReportRank),
+    Remaining(QuotaReportRank, i64),
+    Text(String),
 }
 
-fn quota_report_sort_record(report: &QuotaReport) -> QuotaReportSortRecord {
-    let view = quota_report_view_data(report);
-    let (provider_kind, ready, available, first_reset, second_reset) = match report.result.as_ref()
-    {
-        Ok(ProviderQuotaSnapshot::OpenAi(usage)) => {
-            let pair = usage.rate_limit.as_ref();
-            (
-                prodex_mojo_core::quota::QUOTA_REPORT_PROJECTION_OPENAI,
-                openai_quota_has_ready_limit(usage),
-                false,
-                pair.and_then(|pair| find_main_window(pair, "5h"))
-                    .and_then(|window| window.reset_at),
-                pair.and_then(|pair| find_main_window(pair, "weekly"))
-                    .and_then(|window| window.reset_at),
-            )
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum QuotaReportRank {
+    Ready,
+    Unavailable,
+    Error,
+}
+
+fn quota_report_rank(report: &QuotaReport) -> QuotaReportRank {
+    match &report.result {
+        Ok(snapshot) if super::pool::provider_quota_snapshot_is_available(snapshot) => {
+            QuotaReportRank::Ready
         }
-        Ok(ProviderQuotaSnapshot::Copilot(info)) => (
-            prodex_mojo_core::quota::QUOTA_REPORT_PROJECTION_COPILOT,
-            copilot_quota_is_ready(info),
-            false,
-            copilot_reset_epoch(info),
-            None,
-        ),
-        Ok(ProviderQuotaSnapshot::Gemini(info)) => (
-            prodex_mojo_core::quota::QUOTA_REPORT_PROJECTION_GEMINI,
-            gemini_quota_is_ready(info),
-            false,
-            gemini_reset_epoch(info),
-            None,
-        ),
-        Ok(ProviderQuotaSnapshot::External(info)) => (
-            prodex_mojo_core::quota::QUOTA_REPORT_PROJECTION_EXTERNAL,
-            false,
-            info.available.unwrap_or(false),
-            None,
-            None,
-        ),
-        Err(_) => (
-            prodex_mojo_core::quota::QUOTA_REPORT_PROJECTION_ERROR,
-            false,
-            false,
-            None,
-            None,
-        ),
-    };
-    let projection = prodex_mojo_core::quota::quota_report_sort_projection(
-        provider_kind,
-        ready,
-        available,
-        first_reset,
-        second_reset,
-    )
-    .expect("Mojo quota report sort projection returned invalid output");
-    QuotaReportSortRecord {
-        active: report.active,
-        status_rank: projection.status_rank,
-        reset_epoch: projection.reset_epoch.unwrap_or(i64::MAX),
-        profile: report.name.clone(),
-        auth: report.auth.label.clone(),
-        account: view.account,
-        plan: view.plan,
+        Ok(_) => QuotaReportRank::Unavailable,
+        Err(_) => QuotaReportRank::Error,
     }
+}
+
+fn quota_report_reset(report: &QuotaReport) -> i64 {
+    match &report.result {
+        Ok(ProviderQuotaSnapshot::OpenAi(usage)) => usage.rate_limit.as_ref().and_then(|pair| {
+            ["5h", "weekly"]
+                .into_iter()
+                .filter_map(|label| find_main_window(pair, label)?.reset_at)
+                .min()
+        }),
+        Ok(ProviderQuotaSnapshot::Copilot(info)) => copilot_reset_epoch(info),
+        Ok(ProviderQuotaSnapshot::Gemini(info)) => gemini_reset_epoch(info),
+        Ok(ProviderQuotaSnapshot::External(_)) | Err(_) => None,
+    }
+    .unwrap_or(i64::MAX)
 }

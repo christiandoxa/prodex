@@ -21,12 +21,6 @@ pub use reset_credits::{
     QuotaResetCreditExpiry, QuotaResetCreditInput, quota_reset_credit_expiry,
     quota_reset_credit_text,
 };
-mod report_sort;
-pub use report_sort::{
-    QuotaReportPagePlan, QuotaReportSortBatchInput, QuotaReportSortProjection,
-    quota_report_compare, quota_report_page_plan, quota_report_sort_batch,
-    quota_report_sort_projection,
-};
 mod window_display;
 pub use window_display::{
     QuotaResetWindowDisplayInput, QuotaWindowDisplayInput, quota_reset_summary_display,
@@ -50,12 +44,6 @@ pub const QUOTA_MODEL_PAIR_REGULAR: i64 = 1;
 pub const QUOTA_MODEL_PAIR_RESERVE: i64 = 2;
 pub const QUOTA_MODEL_PAIR_DEFAULT: i64 = 3;
 pub const QUOTA_MODEL_CAPACITY_OBSERVATION_ABI_VERSION: i64 = 1;
-
-pub const QUOTA_REPORT_PROJECTION_OPENAI: i64 = 0;
-pub const QUOTA_REPORT_PROJECTION_COPILOT: i64 = 1;
-pub const QUOTA_REPORT_PROJECTION_GEMINI: i64 = 2;
-pub const QUOTA_REPORT_PROJECTION_EXTERNAL: i64 = 3;
-pub const QUOTA_REPORT_PROJECTION_ERROR: i64 = 4;
 
 /// Shape of an admission field preserved from the upstream quota payload.
 #[repr(i64)]

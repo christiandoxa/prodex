@@ -450,7 +450,7 @@ fn quota_report_sort_modes_order_by_selected_columns() {
 
 #[cfg(feature = "mojo")]
 #[test]
-fn quota_report_sort_projects_provider_status_and_reset_facts_through_mojo() {
+fn quota_report_sort_projects_provider_status_and_reset_facts() {
     let external = |name: &str, available: Option<bool>| QuotaReport {
         name: name.to_string(),
         active: false,
@@ -697,7 +697,7 @@ fn quota_report_pagination_mojo_clamps_extreme_scroll_and_respects_tight_height(
 
 #[cfg(feature = "mojo")]
 #[test]
-fn compiled_quota_report_batch_sorts_large_live_report_sets_and_stable_duplicates() {
+fn quota_report_sort_keeps_large_duplicate_sets_stable() {
     let report = |name: String, fetched_at: i64| QuotaReport {
         name,
         active: false,

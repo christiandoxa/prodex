@@ -187,7 +187,7 @@ pub(super) fn collect_quota_pool_aggregate(reports: &[QuotaReport]) -> QuotaPool
     aggregate
 }
 
-fn provider_quota_snapshot_is_available(snapshot: &ProviderQuotaSnapshot) -> bool {
+pub(super) fn provider_quota_snapshot_is_available(snapshot: &ProviderQuotaSnapshot) -> bool {
     match snapshot {
         ProviderQuotaSnapshot::OpenAi(usage) => openai_quota_has_ready_limit(usage),
         ProviderQuotaSnapshot::Copilot(info) => copilot_quota_is_ready(info),
