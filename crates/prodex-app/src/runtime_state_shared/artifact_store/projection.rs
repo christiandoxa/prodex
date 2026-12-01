@@ -96,13 +96,18 @@ impl RuntimeSmartContextArtifactStore {
             let primary_path = (paths.len() == 1).then(|| paths[0].clone());
             if projection_kind.includes_paths() {
                 for path in paths {
+                    let Ok(module) = runtime_smart_context_repo_map_module_from_path(Some(&path))
+                    else {
+                        complete = false;
+                        continue;
+                    };
                     let first_path_range =
                         runtime_smart_context_repo_map_first_path_range(line_index, &path);
                     runtime_smart_context_insert_repo_map_entry(
                         &mut entries,
                         RuntimeSmartContextArtifactRepoMapEntry {
                             kind: RuntimeSmartContextArtifactRepoMapEntryKind::Path,
-                            module: runtime_smart_context_repo_map_module_from_path(&path),
+                            module,
                             symbol: None,
                             code: None,
                             line: first_path_range.and_then(|range| {
@@ -122,18 +127,23 @@ impl RuntimeSmartContextArtifactStore {
                 let Some(symbol) = range.symbol.clone() else {
                     continue;
                 };
-                let kind = runtime_smart_context_repo_map_symbol_kind(range);
+                let Ok(kind) = runtime_smart_context_repo_map_symbol_kind(range) else {
+                    complete = false;
+                    continue;
+                };
                 let path = runtime_smart_context_repo_map_nearest_path(line_index, range.start)
                     .or_else(|| primary_path.clone());
+                let Ok(module) =
+                    runtime_smart_context_repo_map_symbol_module(kind, path.as_deref(), &symbol)
+                else {
+                    complete = false;
+                    continue;
+                };
                 runtime_smart_context_insert_repo_map_entry(
                     &mut entries,
                     RuntimeSmartContextArtifactRepoMapEntry {
                         kind,
-                        module: runtime_smart_context_repo_map_symbol_module(
-                            kind,
-                            path.as_deref(),
-                            &symbol,
-                        ),
+                        module,
                         symbol: Some(symbol),
                         code: None,
                         line: range.line,
@@ -152,13 +162,16 @@ impl RuntimeSmartContextArtifactStore {
                 };
                 let path = runtime_smart_context_repo_map_nearest_path(line_index, range.start)
                     .or_else(|| primary_path.clone());
+                let Ok(module) = runtime_smart_context_repo_map_module_from_path(path.as_deref())
+                else {
+                    complete = false;
+                    continue;
+                };
                 runtime_smart_context_insert_repo_map_entry(
                     &mut entries,
                     RuntimeSmartContextArtifactRepoMapEntry {
                         kind: RuntimeSmartContextArtifactRepoMapEntryKind::Error,
-                        module: path
-                            .as_deref()
-                            .and_then(runtime_smart_context_repo_map_module_from_path),
+                        module,
                         symbol: None,
                         code: Some(code),
                         line: Some(range.start),

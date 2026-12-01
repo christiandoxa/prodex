@@ -318,38 +318,106 @@ pub(super) fn runtime_smart_context_repo_map_nearest_path(
     ranges[index].path.clone()
 }
 
+const REPO_MAP_INPUT_LIMIT: usize = 4 * 1024 * 1024;
+const REPO_MODULE_BYTES_LIMIT: usize = 512;
+
+#[derive(Debug)]
+pub(super) struct RepoMapInputTooLong;
+
+fn repo_symbol_is_module_like(text: &str) -> bool {
+    let Some(line) = text
+        .lines()
+        .map(str::trim_start)
+        .find(|line| !line.is_empty() && !line.starts_with(['#', '@']) && !line.starts_with("//"))
+    else {
+        return false;
+    };
+    let line = ["pub(crate) ", "pub(super) ", "pub "]
+        .into_iter()
+        .find_map(|prefix| line.strip_prefix(prefix))
+        .unwrap_or(line);
+    let line = ["export default ", "export ", "async "]
+        .into_iter()
+        .find_map(|prefix| line.strip_prefix(prefix))
+        .unwrap_or(line);
+    let token = line
+        .split(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+        .find(|token| !token.is_empty());
+    matches!(token, Some("mod" | "class"))
+}
+
+pub(super) fn runtime_smart_context_repo_map_module_from_path(
+    path: Option<&str>,
+) -> Result<Option<String>, RepoMapInputTooLong> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    if path.len() > REPO_MAP_INPUT_LIMIT {
+        return Err(RepoMapInputTooLong);
+    }
+    let path = path.strip_prefix("a/").unwrap_or(path);
+    let path = path.strip_prefix("b/").unwrap_or(path);
+    let path = path.strip_prefix("./").unwrap_or(path).trim_matches('"');
+    let path = path.rsplit_once('.').map_or(path, |(stem, _)| stem);
+    let mut parts = path
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty() && *part != ".")
+        .peekable();
+    let Some(mut head) = parts.next() else {
+        return Ok(None);
+    };
+    if head == "src"
+        && let Some(next) = parts.next()
+    {
+        head = next;
+    }
+    if head.len() > REPO_MODULE_BYTES_LIMIT {
+        return Ok(None);
+    }
+    let mut module = head.to_owned();
+    while let Some(part) = parts.next() {
+        if parts.peek().is_none() && matches!(part, "mod" | "lib" | "main" | "index") {
+            break;
+        }
+        if module.len() + 2 + part.len() > REPO_MODULE_BYTES_LIMIT {
+            return Ok(None);
+        }
+        module.push_str("::");
+        module.push_str(part);
+    }
+    Ok(Some(module))
+}
+
 pub(super) fn runtime_smart_context_repo_map_symbol_kind(
     range: &RuntimeSmartContextArtifactSemanticLineRange,
-) -> RuntimeSmartContextArtifactRepoMapEntryKind {
-    match prodex_mojo_core::runtime_repo_map::repo_symbol_kind(range.label.as_deref(), &range.text)
-        .expect("Mojo repo-map symbol-kind policy returned invalid output")
+) -> Result<RuntimeSmartContextArtifactRepoMapEntryKind, RepoMapInputTooLong> {
+    let label = range.label.as_deref();
+    if label.is_some_and(|label| label.len() > REPO_MAP_INPUT_LIMIT)
+        || range.text.len() > REPO_MAP_INPUT_LIMIT
     {
-        prodex_mojo_core::runtime_repo_map::RepoSymbolKind::Module => {
+        return Err(RepoMapInputTooLong);
+    }
+    Ok(match label {
+        Some("test_symbol") => RuntimeSmartContextArtifactRepoMapEntryKind::Test,
+        Some("symbol") if repo_symbol_is_module_like(&range.text) => {
             RuntimeSmartContextArtifactRepoMapEntryKind::Module
         }
-        prodex_mojo_core::runtime_repo_map::RepoSymbolKind::Symbol => {
-            RuntimeSmartContextArtifactRepoMapEntryKind::Symbol
-        }
-        prodex_mojo_core::runtime_repo_map::RepoSymbolKind::Test => {
-            RuntimeSmartContextArtifactRepoMapEntryKind::Test
-        }
-    }
+        _ => RuntimeSmartContextArtifactRepoMapEntryKind::Symbol,
+    })
 }
 
 pub(super) fn runtime_smart_context_repo_map_symbol_module(
     kind: RuntimeSmartContextArtifactRepoMapEntryKind,
     path: Option<&str>,
     symbol: &str,
-) -> Option<String> {
+) -> Result<Option<String>, RepoMapInputTooLong> {
     if kind == RuntimeSmartContextArtifactRepoMapEntryKind::Module {
-        return runtime_smart_context_bounded_string(symbol);
+        if path.is_some_and(|path| path.len() > REPO_MAP_INPUT_LIMIT) {
+            return Err(RepoMapInputTooLong);
+        }
+        return Ok(runtime_smart_context_bounded_string(symbol));
     }
-    path.and_then(runtime_smart_context_repo_map_module_from_path)
-}
-
-pub(super) fn runtime_smart_context_repo_map_module_from_path(path: &str) -> Option<String> {
-    prodex_mojo_core::runtime_repo_map::repo_module_from_path(path)
-        .expect("Mojo repo-map path normalizer returned invalid output")
+    runtime_smart_context_repo_map_module_from_path(path)
 }
 
 pub(super) fn runtime_smart_context_insert_repo_map_entry(
@@ -378,6 +446,51 @@ pub(super) fn runtime_smart_context_insert_repo_map_entry(
                 slot.insert(entry);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod repo_map_name_tests {
+    use super::*;
+
+    #[test]
+    fn module_names_preserve_legacy_prefix_quote_and_extension_rules() {
+        for (path, expected) in [
+            ("src/foo/mod.rs", Some("foo")),
+            ("src/lib.rs", Some("lib")),
+            ("a/src/api/client.ts", Some("api::client")),
+            ("b/app/index.js", Some("app")),
+            ("./pkg/main.py", Some("pkg")),
+            ("src\\api\\mod.rs", Some("api")),
+            ("\"a/src/foo.rs\"", Some("a::src::foo")),
+            ("dir.name/file", Some("dir")),
+            ("a/b/./src/雪.rs", Some("雪")),
+            (".", None),
+            ("", None),
+        ] {
+            assert_eq!(
+                runtime_smart_context_repo_map_module_from_path(Some(path))
+                    .unwrap()
+                    .as_deref(),
+                expected,
+                "{path:?}"
+            );
+        }
+
+        let module = "é".repeat(256);
+        let path = format!("src/{module}/index.rs");
+        assert_eq!(
+            runtime_smart_context_repo_map_module_from_path(Some(&path))
+                .unwrap()
+                .as_deref(),
+            Some(module.as_str()),
+        );
+        let too_long = format!("src/{module}x/index.rs");
+        assert!(
+            runtime_smart_context_repo_map_module_from_path(Some(&too_long))
+                .unwrap()
+                .is_none()
+        );
     }
 }
 

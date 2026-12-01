@@ -132,6 +132,77 @@ mod tests {
         assert_eq!(index.chunks[0].byte_len, text.len());
     }
 
+    #[test]
+    fn artifact_projection_keeps_healthy_entries_when_persisted_names_are_oversized() {
+        let directory = TestTempDir::new("artifact-projection-size");
+        let path = directory.path().join("artifacts.json");
+        let text = "synthetic artifact";
+        let id = runtime_proxy_crate::smart_context_hash_text(text);
+        let oversized = "x".repeat(4 * 1024 * 1024 + 1);
+        let healthy_path = "src/healthy.rs";
+        let range = |line, path: Option<&str>, label: Option<&str>, symbol: Option<&str>| {
+            let source = "fn healthy() {}";
+            serde_json::json!({
+                "start": line,
+                "end": line,
+                "line": line,
+                "byte_len": source.len(),
+                "content_hash": runtime_proxy_crate::smart_context_hash_text(source),
+                "text": source,
+                "path": path,
+                "label": label,
+                "symbol": symbol,
+            })
+        };
+        fs::write(
+            &path,
+            serde_json::json!({
+                "schema_version": 3,
+                "total_bytes": text.len(),
+                "artifacts": {
+                    (&id): {
+                        "id": id,
+                        "content_hash": id,
+                        "byte_len": text.len(),
+                        "text": text,
+                        "order": 1,
+                        "line_index": {
+                            "semantic_schema_version": RUNTIME_SMART_CONTEXT_SEMANTIC_SCHEMA_VERSION,
+                            "semantic_complete": true,
+                            "symbol_complete": true,
+                            "file_location_ranges": [
+                                range(1, Some(healthy_path), None, None),
+                                range(20, Some(&oversized), None, None),
+                            ],
+                            "symbol_ranges": [
+                                range(1, None, Some("symbol"), Some("healthy")),
+                                range(1, None, Some(&oversized), Some("oversized-label")),
+                                range(20, None, Some("symbol"), Some("oversized-path")),
+                            ],
+                        },
+                    },
+                },
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let loaded = RuntimeSmartContextArtifactStore::load_from_path(&path);
+        assert_eq!(loaded.get_text(&id).as_deref(), Some(text));
+        let map = loaded.repo_map_projection(32);
+        assert!(!map.complete);
+        assert_eq!(map.entries.len(), 2);
+        assert!(map.entries.iter().all(|entry| {
+            entry.path.as_deref() == Some(healthy_path)
+                && entry.module.as_deref() == Some("healthy")
+        }));
+        assert!(
+            map.entries
+                .iter()
+                .any(|entry| entry.symbol.as_deref() == Some("healthy"))
+        );
+    }
+
     fn smart_context_artifact_temp_path(name: &str) -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
