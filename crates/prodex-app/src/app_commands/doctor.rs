@@ -262,12 +262,12 @@ fn mojo_core_json_value() -> serde_json::Value {
         real_mojo && prodex_mojo_core::runtime_decisions::rehydrate_plan_self_test();
     let provider_constraints = real_mojo && prodex_mojo_core::provider_constraints::self_test();
     let runtime_profile_order = runtime_quota;
-    let context_signal_diff = real_mojo && prodex_mojo_core::context::self_test();
+    let context_signal_diff = real_mojo
+        && prodex_context::critical_signal_lost_line_ranges("error: context probe\n", "")
+            == [prodex_context::CriticalSignalLineRange { start: 1, end: 1 }];
     let rich_domain = real_mojo && prodex_mojo_core::rich::rich_self_test();
     let log_semantics = real_mojo && prodex_mojo_core::log::self_test();
-    let context_text = context_signal_diff
-        && prodex_mojo_core::context::text_abi_version().is_ok()
-        && prodex_mojo_core::context::text_abi_layout_matches();
+    let context_text = context_signal_diff && prodex_mojo_core::context::self_test();
     serde_json::json!({
         "feature_enabled": true,
         "active": prodex_mojo_core::MOJO_ACTIVE,
@@ -593,7 +593,10 @@ mod install_only_tests {
 
     #[test]
     fn doctor_reports_mojo_compiler_as_build_time_only() {
-        assert_eq!(mojo_core_json_value()["compiler_required"], false);
+        let report = mojo_core_json_value();
+        assert_eq!(report["compiler_required"], false);
+        assert_eq!(report["context_signal_diff"], prodex_mojo_core::MOJO_ACTIVE);
+        assert_eq!(report["context_text"], prodex_mojo_core::MOJO_ACTIVE);
     }
 
     #[test]

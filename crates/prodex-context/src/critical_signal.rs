@@ -1,4 +1,6 @@
+use prodex_mojo_core::MojoError;
 use serde::Serialize;
+use std::collections::{HashMap, hash_map::Entry};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct CriticalSignalCounts {
@@ -144,51 +146,50 @@ pub fn critical_signal_lost_line_ranges_with_options(
         return Vec::new();
     }
 
-    let (before_rows, mut after_available, line_count) =
-        critical_signal_rows(before, after).expect("critical-signal rows fit the Mojo ABI");
+    let mut rows =
+        critical_signal_rows(before, after).expect("critical signal rows could not be prepared");
     select_lost_line_ranges(
-        &before_rows,
-        &mut after_available,
+        &rows.before,
+        &mut rows.after_available,
         check.lost.values(),
-        line_count,
         options,
     )
     .unwrap_or_else(|error| {
         panic!(
             "critical signal range selection failed: {error:?}; before_rows={} after_available={} line_count={} lost={:?} options={options:?}",
-            before_rows.len(),
-            after_available.len(),
-            line_count,
+            rows.before.len() * 8,
+            rows.after_available.len(),
+            rows.before.len(),
             check.lost.values(),
         )
     })
 }
 
+const MAX_SIGNAL_LINES: usize = 65_536;
+const MAX_SIGNAL_KEYS: usize = 65_536;
+const MAX_SIGNAL_RANGES: usize = 1_024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SignalRow {
+    key: Option<usize>,
+    counts: [usize; 7],
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct SignalRows {
+    before: Vec<SignalRow>,
+    after_available: Vec<usize>,
+}
+
 fn select_lost_line_ranges(
-    before_rows: &[i64],
-    after_available: &mut [i64],
+    before_rows: &[SignalRow],
+    after_available: &mut [usize],
     mut remaining: [usize; 7],
-    line_count: usize,
     options: CriticalSignalLineRangeOptions,
-) -> Result<Vec<CriticalSignalLineRange>, prodex_mojo_core::MojoError> {
-    use prodex_mojo_core::MojoError;
-
-    const MAX_LINES: usize = 65_536;
-    const MAX_KEYS: usize = 65_536;
-    const MAX_RANGES: usize = 1_024;
-
-    let (rows, unaligned) = before_rows.as_chunks::<8>();
-    if line_count > MAX_LINES
-        || after_available.len() > MAX_KEYS
-        || options.max_ranges > MAX_RANGES
-        || options.context_lines > MAX_LINES
-        || options.max_range_lines > MAX_LINES
-        || rows.len() != line_count
-        || !unaligned.is_empty()
-        || rows
-            .iter()
-            .any(|[key, counts @ ..]| *key < -1 || counts.iter().any(|count| *count < 0))
-        || after_available.iter().any(|count| *count < 0)
+) -> Result<Vec<CriticalSignalLineRange>, MojoError> {
+    if options.max_ranges > MAX_SIGNAL_RANGES
+        || options.context_lines > MAX_SIGNAL_LINES
+        || options.max_range_lines > MAX_SIGNAL_LINES
     {
         return Err(MojoError::InvalidInput);
     }
@@ -199,17 +200,17 @@ fn select_lost_line_ranges(
         return Err(MojoError::InvalidInput);
     }
 
+    let line_count = before_rows.len();
     let mut ranges: Vec<CriticalSignalLineRange> = Vec::new();
-    for (index, [key, counts @ ..]) in rows.iter().enumerate() {
+    for (index, row) in before_rows.iter().enumerate() {
         if remaining.iter().all(|count| *count == 0) {
             break;
         }
-        if *key == -1 {
+        let Some(key) = row.key else {
             continue;
-        }
-        let available = usize::try_from(*key)
-            .ok()
-            .and_then(|key| after_available.get_mut(key))
+        };
+        let available = after_available
+            .get_mut(key)
             .ok_or(MojoError::InvalidOutput)?;
         if *available > 0 {
             *available -= 1;
@@ -217,7 +218,7 @@ fn select_lost_line_ranges(
         }
         if !remaining
             .iter()
-            .zip(counts)
+            .zip(&row.counts)
             .any(|(lost, count)| *lost > 0 && *count > 0)
         {
             continue;
@@ -247,61 +248,83 @@ fn select_lost_line_ranges(
             break;
         }
 
-        for (lost, count) in remaining.iter_mut().zip(counts) {
-            *lost = lost.saturating_sub(usize::try_from(*count).unwrap_or(usize::MAX));
+        for (lost, count) in remaining.iter_mut().zip(row.counts) {
+            *lost = lost.saturating_sub(count);
         }
     }
     Ok(ranges)
 }
 
-fn critical_signal_rows(
-    before: &str,
-    after: &str,
-) -> Result<(Vec<i64>, Vec<i64>, usize), prodex_mojo_core::MojoError> {
+fn critical_signal_rows(before: &str, after: &str) -> Result<SignalRows, MojoError> {
     let before = prodex_mojo_core::context::normalize_command_output(before)?;
     let after = prodex_mojo_core::context::normalize_command_output(after)?;
-    let before_lines = lines(&before);
-    let after_lines = lines(&after);
-    let before_text = before_lines
-        .iter()
-        .map(|line| line.trim())
-        .collect::<Vec<_>>();
-    let after_text = after_lines
-        .iter()
-        .map(|line| line.trim())
-        .collect::<Vec<_>>();
+    let before_text = signal_lines(&before).collect::<Vec<_>>();
+    let after_text = signal_lines(&after).collect::<Vec<_>>();
     let before_counts = prodex_mojo_core::rich::signal_counts_batch(&before_text)?;
     let after_counts = prodex_mojo_core::rich::signal_counts_batch(&after_text)?;
-    let before_input = before_lines
-        .iter()
-        .zip(before_counts)
-        .map(
-            |(line, counts)| prodex_mojo_core::context::ContextSignalLine {
-                text: line.trim(),
-                counts,
-            },
-        )
-        .collect::<Vec<_>>();
-    let after_input = after_lines
-        .iter()
-        .zip(after_counts)
-        .map(
-            |(line, counts)| prodex_mojo_core::context::ContextSignalLine {
-                text: line.trim(),
-                counts,
-            },
-        )
-        .collect::<Vec<_>>();
-    let rows = prodex_mojo_core::context::prepare_signal_rows(&before_input, &after_input)?;
-    Ok((rows.before_rows, rows.after_available, before_lines.len()))
+    prepare_signal_rows(
+        before_text.into_iter().zip(before_counts),
+        after_text.into_iter().zip(after_counts),
+    )
 }
 
-fn lines(input: &str) -> Vec<&str> {
+fn signal_lines(input: &str) -> impl Iterator<Item = &str> {
     input
         .trim_end_matches('\n')
         .split('\n')
-        .filter(|line| !(line.is_empty() && input.is_empty()))
-        .collect()
+        .filter(move |line| !(line.is_empty() && input.is_empty()))
+        .map(str::trim)
+}
+
+fn prepare_signal_rows<'a>(
+    before: impl ExactSizeIterator<Item = (&'a str, [usize; 7])>,
+    after: impl ExactSizeIterator<Item = (&'a str, [usize; 7])>,
+) -> Result<SignalRows, MojoError> {
+    if before.len() > MAX_SIGNAL_LINES || after.len() > MAX_SIGNAL_LINES {
+        return Err(MojoError::InvalidInput);
+    }
+    let mut indices = HashMap::new();
+    let mut after_available = Vec::new();
+    // After rows reserve their keys before the before-only rows.
+    for (text, counts) in after {
+        if let Some(key) = signal_key(text, counts, &mut indices, &mut after_available)? {
+            after_available[key] += 1;
+        }
+    }
+
+    let mut before_rows = Vec::with_capacity(before.len());
+    for (text, counts) in before {
+        let key = signal_key(text, counts, &mut indices, &mut after_available)?;
+        before_rows.push(SignalRow { key, counts });
+    }
+    Ok(SignalRows {
+        before: before_rows,
+        after_available,
+    })
+}
+
+fn signal_key<'a>(
+    text: &'a str,
+    counts: [usize; 7],
+    indices: &mut HashMap<&'a str, usize>,
+    after_available: &mut Vec<usize>,
+) -> Result<Option<usize>, MojoError> {
+    if counts.iter().any(|count| i64::try_from(*count).is_err()) {
+        return Err(MojoError::InvalidInput);
+    }
+    if counts.iter().all(|count| *count == 0) {
+        return Ok(None);
+    }
+    match indices.entry(text) {
+        Entry::Occupied(entry) => Ok(Some(*entry.get())),
+        Entry::Vacant(entry) if after_available.len() < MAX_SIGNAL_KEYS => {
+            let key = after_available.len();
+            entry.insert(key);
+            after_available.push(0);
+            Ok(Some(key))
+        }
+        Entry::Vacant(_) => Err(MojoError::InvalidInput),
+    }
 }
 
 #[cfg(test)]
@@ -386,6 +409,73 @@ mod tests {
             },
         );
         assert_eq!(ranges, [CriticalSignalLineRange { start: 5, end: 7 }]);
+        assert_eq!(
+            critical_signal_lost_line_ranges("error: context probe\n", ""),
+            [CriticalSignalLineRange { start: 1, end: 1 }]
+        );
+    }
+
+    #[test]
+    fn signal_rows_reserve_after_keys_and_compare_bytes_after_nul() {
+        let counts = [1, 0, 0, 0, 0, 0, 0];
+        let before = [
+            ("error: 🙂\0a", counts),
+            ("error: 🙂\0b", counts),
+            ("error: 🙂\0a", counts),
+            ("no signal", [0; 7]),
+        ];
+        let after = [
+            ("after only", counts),
+            ("error: 🙂\0a", counts),
+            ("error: 🙂\0a", counts),
+        ];
+        let rows = prepare_signal_rows(before.into_iter(), after.into_iter()).unwrap();
+        assert_eq!(rows.after_available, [1, 2, 0]);
+        assert_eq!(
+            rows.before.iter().map(|row| row.key).collect::<Vec<_>>(),
+            [Some(1), Some(2), Some(1), None]
+        );
+    }
+
+    #[test]
+    fn prepare_signal_rows_is_reentrant() {
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    let signal = ("error: 并行🙂\0", [1, 0, 0, 0, 0, 0, 0]);
+                    for _ in 0..100 {
+                        let rows =
+                            prepare_signal_rows([signal, signal].into_iter(), [signal].into_iter())
+                                .unwrap();
+                        assert_eq!(rows.after_available, [1]);
+                        assert!(rows.before.iter().all(|row| row.key == Some(0)));
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn prepare_signal_rows_rejects_oversized_line_and_key_sets() {
+        let noise = ("noise", [0; 7]);
+        assert_eq!(
+            prepare_signal_rows(
+                std::iter::repeat_n(noise, MAX_SIGNAL_LINES + 1),
+                std::iter::empty()
+            ),
+            Err(MojoError::InvalidInput)
+        );
+
+        let counts = [1, 0, 0, 0, 0, 0, 0];
+        let keys = (0..MAX_SIGNAL_KEYS)
+            .map(|key| key.to_string())
+            .collect::<Vec<_>>();
+        let signal_keys = || keys.iter().map(|key| (key.as_str(), counts));
+        assert!(prepare_signal_rows([("0", counts)].into_iter(), signal_keys()).is_ok());
+        assert_eq!(
+            prepare_signal_rows([("new", counts)].into_iter(), signal_keys()),
+            Err(MojoError::InvalidInput)
+        );
     }
 
     #[test]
@@ -395,20 +485,19 @@ mod tests {
             max_ranges: 2,
             max_range_lines: 4,
         };
-        let signal = [0, 1, 0, 0, 0, 0, 0, 0];
-        let noise = [-1, 0, 0, 0, 0, 0, 0, 0];
+        let signal = SignalRow {
+            key: Some(0),
+            counts: [1, 0, 0, 0, 0, 0, 0],
+        };
+        let noise = SignalRow {
+            key: None,
+            counts: [0; 7],
+        };
         let mut rows = [noise; 8];
         rows[3] = signal;
         rows[6] = signal;
-        let select = |rows: &[[i64; 8]; 8]| {
-            select_lost_line_ranges(
-                rows.as_flattened(),
-                &mut [0],
-                [2, 0, 0, 0, 0, 0, 0],
-                rows.len(),
-                options,
-            )
-            .unwrap()
+        let select = |rows: &[SignalRow]| {
+            select_lost_line_ranges(rows, &mut [0], [2, 0, 0, 0, 0, 0, 0], options).unwrap()
         };
         assert_eq!(
             select(&rows),

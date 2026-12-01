@@ -2,18 +2,9 @@ from std.collections import Array
 
 from std.memory import Pointer
 from std.sys.info import align_of, size_of
-from rich_text import rich_view_compare
-from rich_types import ProdexRichStringView
 
 
-comptime CONTEXT_SIGNAL_COUNTER_COUNT: Int64 = 7
-comptime CONTEXT_SIGNAL_ROW_WIDTH: Int64 = 8
-comptime CONTEXT_SIGNAL_MAX_LINES: Int64 = 65_536
-comptime CONTEXT_SIGNAL_MAX_KEYS: Int64 = 65_536
 comptime CONTEXT_TEXT_ABI_VERSION: Int64 = 1
-comptime CONTEXT_TEXT_SOURCE_AFTER: Int64 = 0
-comptime CONTEXT_TEXT_SOURCE_BEFORE: Int64 = 1
-comptime CONTEXT_TEXT_HASH_SEED: UInt64 = 1469598103934665603
 comptime CONTEXT_GIT_SEARCH_MAX_BYTES: Int64 = 9_223_372_036_854_775_807
 comptime CONTEXT_GIT_SEARCH_RESULT_WIDTH: Int64 = 4
 comptime CONTEXT_GIT_SEARCH_DIRECT_MATCH: Int64 = 1
@@ -163,102 +154,6 @@ def context_text_view_is_valid(view: ProdexStringView) -> Bool:
     if not view.ptr or view.len > UInt(9223372036854775807):
         return False
     return context_text_is_valid_utf8(view.ptr.unsafe_value(), Int64(view.len))
-
-
-def context_text_hash(view: ProdexStringView) -> UInt64:
-    var value = CONTEXT_TEXT_HASH_SEED ^ UInt64(view.len)
-    if view.len == 0:
-        return value
-    ref ptr = view.ptr.unsafe_value()
-    # Avoid Mojo 1.2's recursive CStringSpan constructor resolution for borrowed bytes.
-    for index in range(Int64(view.len)):
-        value = value ^ UInt64(ptr[unsafe_offset=index])
-        value = (value << 7) | (value >> 57)
-        value = value ^ (value >> 17)
-    return value
-
-
-def context_text_views_equal(
-    left: ProdexStringView, right: ProdexStringView
-) -> Bool:
-    if left.len != right.len:
-        return False
-    if left.len == 0:
-        return True
-    return rich_view_compare(
-        ProdexRichStringView(UInt(Int(left.ptr.unsafe_value())), left.len),
-        ProdexRichStringView(UInt(Int(right.ptr.unsafe_value())), right.len),
-    ) == 0
-
-
-def context_text_key_matches(
-    view: ProdexStringView,
-    key_id: Int64,
-    before_views: Pointer[mut=False, ProdexStringView, _],
-    after_views: Pointer[mut=False, ProdexStringView, _],
-    key_sources: Pointer[mut=False, Int64, _],
-    key_indices: Pointer[mut=False, Int64, _],
-) -> Bool:
-    var source = key_sources[unsafe_offset=key_id]
-    var index = key_indices[unsafe_offset=key_id]
-    if source == CONTEXT_TEXT_SOURCE_AFTER:
-        return context_text_views_equal(view, after_views[unsafe_offset=index])
-    return context_text_views_equal(view, before_views[unsafe_offset=index])
-
-
-def context_text_intern(
-    view: ProdexStringView,
-    source: Int64,
-    source_index: Int64,
-    before_views: Pointer[mut=False, ProdexStringView, _],
-    after_views: Pointer[mut=False, ProdexStringView, _],
-    hash_slots: Pointer[mut=True, Int64, _],
-    key_hashes: Pointer[mut=True, UInt64, _],
-    key_sources: Pointer[mut=True, Int64, _],
-    key_indices: Pointer[mut=True, Int64, _],
-    after_available: Pointer[mut=True, Int64, _],
-    key_count: Pointer[mut=True, Int64, _],
-    key_capacity: Int64,
-    hash_capacity: Int64,
-) -> Int64:
-    var hash = context_text_hash(view)
-    var slot = Int64(hash % UInt64(hash_capacity))
-    for _ in range(hash_capacity):
-        var key_id = hash_slots[unsafe_offset=slot]
-        if key_id < 0:
-            key_id = key_count[]
-            if key_id >= key_capacity:
-                return -1
-            hash_slots[unsafe_offset=slot] = key_id
-            key_hashes[unsafe_offset=key_id] = hash
-            key_sources[unsafe_offset=key_id] = source
-            key_indices[unsafe_offset=key_id] = source_index
-            after_available[unsafe_offset=key_id] = 0
-            key_count[] = key_id + 1
-            return key_id
-        if key_hashes[
-            unsafe_offset=key_id
-        ] == hash and context_text_key_matches(
-            view,
-            key_id,
-            before_views,
-            after_views,
-            key_sources,
-            key_indices,
-        ):
-            return key_id
-        slot += 1
-        if slot == hash_capacity:
-            slot = 0
-    return -1
-
-
-def context_text_required_hash_capacity(key_capacity: Int64) -> Int64:
-    var required: Int64 = 1
-    var target = key_capacity * 2
-    while required < target:
-        required *= 2
-    return required
 
 
 comptime CONTEXT_OUTPUT_MAX_BYTES: Int64 = 131_072
@@ -3527,33 +3422,6 @@ def context_search_classify_line(
     return context_search_heading_match_result(
         ptr, length, heading_present, text_output, text_capacity
     )^
-
-
-def context_text_line_counts(
-    counts: Pointer[mut=False, Int64, _], line: Int64
-) -> Array[Int64, 7]:
-    var offset = line * CONTEXT_SIGNAL_COUNTER_COUNT
-    var values = Array[Int64, 7](fill=0)
-    values[0] = counts[unsafe_offset=offset]
-    values[1] = counts[unsafe_offset=offset + 1]
-    values[2] = counts[unsafe_offset=offset + 2]
-    values[3] = counts[unsafe_offset=offset + 3]
-    values[4] = counts[unsafe_offset=offset + 4]
-    values[5] = counts[unsafe_offset=offset + 5]
-    values[6] = counts[unsafe_offset=offset + 6]
-    return values^
-
-
-def context_text_counts_have_signal(values: Array[Int64, 7]) -> Bool:
-    return (
-        values[0] > 0
-        or values[1] > 0
-        or values[2] > 0
-        or values[3] > 0
-        or values[4] > 0
-        or values[5] > 0
-        or values[6] > 0
-    )
 
 
 comptime CONTEXT_GEMINI_GLOB_MAX_BYTES: Int64 = 131_072

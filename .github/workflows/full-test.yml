@@ -96,7 +96,7 @@ jobs:
           for symbol in \
             prodex_runtime_candidate_plan_batch_v2 \
             prodex_mojo_abi_version \
-            prodex_context_prepare_signal_rows_v1 \
+            prodex_context_truncate_command_output_v1 \
             prodex_mojo_rich_catalog_resolve_v1; do
             nm -g "${archive}" | grep -F "${symbol}"
           done

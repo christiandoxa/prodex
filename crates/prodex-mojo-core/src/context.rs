@@ -47,31 +47,8 @@ const _: () = {
 unsafe extern "C" {
     fn prodex_mojo_text_abi_version() -> i64;
     fn prodex_mojo_text_abi_layout(output: *mut u64, output_count: i64) -> i64;
-    fn prodex_context_prepare_signal_rows_v1(
-        abi_version: i64,
-        before_views: *const ProdexStringView,
-        before_counts: *const i64,
-        before_count: i64,
-        after_views: *const ProdexStringView,
-        after_counts: *const i64,
-        after_count: i64,
-        before_rows: *mut i64,
-        before_rows_capacity: i64,
-        after_available: *mut i64,
-        key_capacity: i64,
-        hash_slots: *mut i64,
-        hash_capacity: i64,
-        key_hashes: *mut u64,
-        key_sources: *mut i64,
-        key_indices: *mut i64,
-        result: *mut ContextTextRowsResult,
-    ) -> i64;
 }
 
-const CRITICAL_SIGNAL_COUNTER_COUNT: usize = 7;
-const CRITICAL_SIGNAL_ROW_WIDTH: usize = 8;
-const CRITICAL_SIGNAL_MAX_LINES: usize = 65_536;
-const CRITICAL_SIGNAL_MAX_KEYS: usize = 65_536;
 pub const CONTEXT_METADATA_MAX_BYTES: usize = 16_384;
 pub const CONTEXT_TEXT_ABI_VERSION: i64 = 1;
 pub const CONTEXT_GIT_SEARCH_MAX_BYTES: usize = i64::MAX as usize;
@@ -102,28 +79,6 @@ mod command_output_ops;
 pub use command_output_ops::{
     classify_command_output_kind, normalize_command_output, truncate_command_output,
 };
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ContextSignalLine<'a> {
-    pub text: &'a str,
-    pub counts: [usize; CRITICAL_SIGNAL_COUNTER_COUNT],
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ContextSignalRows {
-    pub before_rows: Vec<i64>,
-    pub after_available: Vec<i64>,
-}
-
-fn counters_to_i64(
-    values: &[usize; CRITICAL_SIGNAL_COUNTER_COUNT],
-) -> Result<[i64; CRITICAL_SIGNAL_COUNTER_COUNT], crate::MojoError> {
-    let mut converted = [0_i64; CRITICAL_SIGNAL_COUNTER_COUNT];
-    for (slot, value) in converted.iter_mut().zip(values) {
-        *slot = i64::try_from(*value).map_err(|_| crate::MojoError::InvalidInput)?;
-    }
-    Ok(converted)
-}
-
 pub fn text_abi_version() -> Result<i64, crate::MojoError> {
     let version = unsafe { prodex_mojo_text_abi_version() };
     (version == CONTEXT_TEXT_ABI_VERSION)
@@ -167,156 +122,9 @@ pub struct ContextWatcherLineSemantics {
     pub key: Option<String>,
 }
 
-/// Classifies deterministic CI log metadata and returns byte spans into `line`.
-pub fn prepare_signal_rows(
-    before: &[ContextSignalLine<'_>],
-    after: &[ContextSignalLine<'_>],
-) -> Result<ContextSignalRows, crate::MojoError> {
-    if !text_abi_is_ready() {
-        return Err(crate::MojoError::AbiMismatch);
-    }
-    if before.len() > CRITICAL_SIGNAL_MAX_LINES || after.len() > CRITICAL_SIGNAL_MAX_LINES {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    let before_views = string_views(before);
-    let after_views = string_views(after);
-    let before_counts = signal_counts(before)?;
-    let after_counts = signal_counts(after)?;
-    let before_rows_len = before
-        .len()
-        .checked_mul(CRITICAL_SIGNAL_ROW_WIDTH)
-        .ok_or(crate::MojoError::InvalidInput)?;
-    let total_lines = before
-        .len()
-        .checked_add(after.len())
-        .ok_or(crate::MojoError::InvalidInput)?;
-    let key_capacity = total_lines.min(CRITICAL_SIGNAL_MAX_KEYS);
-    let hash_capacity = key_capacity.saturating_mul(2).max(1).next_power_of_two();
-    let mut before_rows = vec![0_i64; before_rows_len];
-    let mut after_available = vec![0_i64; key_capacity];
-    let mut hash_slots = vec![-1_i64; hash_capacity];
-    let mut key_hashes = vec![0_u64; key_capacity];
-    let mut key_sources = vec![0_i64; key_capacity];
-    let mut key_indices = vec![0_i64; key_capacity];
-    let mut result = ContextTextRowsResult::default();
-    let status = unsafe {
-        prodex_context_prepare_signal_rows_v1(
-            CONTEXT_TEXT_ABI_VERSION,
-            before_views.as_ptr(),
-            before_counts.as_ptr(),
-            i64::try_from(before.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            after_views.as_ptr(),
-            after_counts.as_ptr(),
-            i64::try_from(after.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            before_rows.as_mut_ptr(),
-            i64::try_from(before_rows.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            after_available.as_mut_ptr(),
-            i64::try_from(key_capacity).map_err(|_| crate::MojoError::InvalidInput)?,
-            hash_slots.as_mut_ptr(),
-            i64::try_from(hash_capacity).map_err(|_| crate::MojoError::InvalidInput)?,
-            key_hashes.as_mut_ptr(),
-            key_sources.as_mut_ptr(),
-            key_indices.as_mut_ptr(),
-            &mut result,
-        )
-    };
-    if status == 4 {
-        return Err(crate::MojoError::AbiMismatch);
-    }
-    if status != 0 {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    let key_count =
-        usize::try_from(result.key_count).map_err(|_| crate::MojoError::InvalidOutput)?;
-    let expected_after_signals = after
-        .iter()
-        .filter(|line| line.counts.iter().any(|count| *count > 0))
-        .count();
-    if result.abi_version != CONTEXT_TEXT_ABI_VERSION
-        || result.before_line_count != before.len() as i64
-        || result.after_line_count != after.len() as i64
-        || result.before_rows_written != before_rows_len as i64
-        || result.required_before_rows != before_rows_len as i64
-        || result.required_key_capacity != key_capacity as i64
-        || result.required_hash_capacity != hash_capacity as i64
-        || result.after_signal_line_count != expected_after_signals as i64
-        || key_count > key_capacity
-    {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    validate_signal_rows(before, &before_rows, key_count)?;
-    after_available.truncate(key_count);
-    if after_available.iter().any(|count| *count < 0)
-        || after_available.iter().sum::<i64>() != expected_after_signals as i64
-    {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    Ok(ContextSignalRows {
-        before_rows,
-        after_available,
-    })
-}
-
-fn string_views(lines: &[ContextSignalLine<'_>]) -> Vec<ProdexStringView> {
-    lines
-        .iter()
-        .map(|line| ProdexStringView {
-            ptr: line.text.as_ptr(),
-            len: line.text.len(),
-        })
-        .collect()
-}
-
-fn signal_counts(lines: &[ContextSignalLine<'_>]) -> Result<Vec<i64>, crate::MojoError> {
-    let mut values = Vec::with_capacity(lines.len() * CRITICAL_SIGNAL_COUNTER_COUNT);
-    for line in lines {
-        values.extend(counters_to_i64(&line.counts)?);
-    }
-    Ok(values)
-}
-
-fn validate_signal_rows(
-    before: &[ContextSignalLine<'_>],
-    rows: &[i64],
-    key_count: usize,
-) -> Result<(), crate::MojoError> {
-    for (line, row) in before
-        .iter()
-        .zip(rows.as_chunks::<CRITICAL_SIGNAL_ROW_WIDTH>().0)
-    {
-        let has_signal = line.counts.iter().any(|count| *count > 0);
-        if (has_signal && !(0..key_count as i64).contains(&row[0]))
-            || (!has_signal && row[0] != -1)
-            || row[1..]
-                != counters_to_i64(&line.counts).map_err(|_| crate::MojoError::InvalidOutput)?
-        {
-            return Err(crate::MojoError::InvalidOutput);
-        }
-    }
-    Ok(())
-}
-
 pub fn self_test() -> bool {
-    let signal = ContextSignalLine {
-        text: "error: 火\0🔥",
-        counts: [1, 0, 0, 0, 0, 0, 0],
-    };
-    let noise = ContextSignalLine {
-        text: "noise🙂",
-        counts: [0; 7],
-    };
-    text_abi_version() == Ok(CONTEXT_TEXT_ABI_VERSION)
-        && text_abi_layout_matches()
-        && prepare_signal_rows(&[signal, signal, noise], &[signal]).is_ok_and(|rows| {
-            rows.after_available == [1]
-                && rows
-                    .before_rows
-                    .as_chunks::<8>()
-                    .0
-                    .iter()
-                    .map(|row| row[0])
-                    .eq([0, 0, -1])
-        })
+    normalize_command_output("\x1b[31merror\x1b[0m  \r\n")
+        .is_ok_and(|normalized| normalized == "error\n")
 }
 
 #[cfg(all(test, feature = "mojo-runtime"))]
