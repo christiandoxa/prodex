@@ -88,6 +88,36 @@ pub(super) fn codex_session_id_from_path(path: &Path) -> Option<String> {
     session_path_id(path, |candidate| full_codex_session_id(candidate).is_some())
 }
 
+/// Detects the SQLite thread ID in a Codex rollout filename and preserves its spelling.
+pub fn thread_index_session_id(path: &Path) -> anyhow::Result<Option<&str>> {
+    let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+        return Ok(None);
+    };
+    let file_name = file_name
+        .strip_suffix(".jsonl.zst")
+        .or_else(|| file_name.strip_suffix(".jsonl"))
+        .unwrap_or(file_name);
+    let Some(stem) = Path::new(file_name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+    else {
+        return Ok(None);
+    };
+    if stem.len() > 4_096 {
+        anyhow::bail!("thread index rollout stem exceeds the allowed size");
+    }
+    let hyphenated = stem
+        .strip_prefix("urn:uuid:")
+        .or_else(|| stem.strip_prefix('{')?.strip_suffix('}'))
+        .unwrap_or(stem);
+    if full_codex_session_id(hyphenated).is_some()
+        || (stem.len() == 32 && stem.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
+        return Ok(Some(stem));
+    }
+    Ok(session_id_candidates(stem).find_map(full_codex_session_id))
+}
+
 fn session_path_id(path: &Path, matches: impl FnMut(&str) -> bool) -> Option<String> {
     let name = path.file_name().and_then(|name| name.to_str())?;
     let stem = session_metadata_file_stem(name)
@@ -156,5 +186,46 @@ mod tests {
             }),
             Some("-prefix-a-b-c")
         );
+    }
+
+    #[test]
+    fn thread_index_session_id_preserves_rollout_filename_forms_and_bounds() {
+        let id = "01900000-0000-7000-8000-000000fedcba";
+        let second_id = "01900000-0000-7000-8000-000000000807";
+        let uppercase = id.to_ascii_uppercase();
+        let simple = id.replace('-', "");
+        let braced = format!("{{{id}}}");
+        let urn = format!("urn:uuid:{id}");
+        for (filename, expected) in [
+            (format!("é--{id}--{second_id}.jsonl.zst"), Some(id)),
+            (
+                format!("rollout-{uppercase}.jsonl"),
+                Some(uppercase.as_str()),
+            ),
+            (format!("{simple}.jsonl"), Some(simple.as_str())),
+            (format!("{braced}.jsonl"), Some(braced.as_str())),
+            (format!("{urn}.jsonl"), Some(urn.as_str())),
+            (format!("URN:UUID:{id}.jsonl"), None),
+            (format!("rollout-{id}tail.jsonl"), None),
+            (format!("rollout-{simple}-suffix.jsonl"), None),
+            (
+                "rollout-01900000-0000-7000-8000-00000000000g.jsonl".to_string(),
+                None,
+            ),
+            (String::new(), None),
+        ] {
+            assert_eq!(
+                thread_index_session_id(Path::new(&filename)).unwrap(),
+                expected,
+                "{filename}"
+            );
+        }
+
+        let stem = format!("{}-{id}", "x".repeat(4_096 - id.len() - 1));
+        assert_eq!(
+            thread_index_session_id(Path::new(&format!("{stem}.jsonl.zst"))).unwrap(),
+            Some(id)
+        );
+        assert!(thread_index_session_id(Path::new(&format!("é{stem}.jsonl"))).is_err());
     }
 }

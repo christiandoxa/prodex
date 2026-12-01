@@ -28,6 +28,7 @@ pub use report::{
 pub use resolve_error::*;
 pub use resume_metadata::{collect_resume_launch_reports, resolve_resume_launch_report};
 pub use session_root::{SessionResumeTarget, resolve_native_resume_target, resolve_session_root};
+pub use session_selector::thread_index_session_id;
 
 use repair_candidates::{
     collect_exact_repair_candidates, collect_prefix_repair_candidates,

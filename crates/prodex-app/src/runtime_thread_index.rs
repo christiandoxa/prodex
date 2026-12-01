@@ -222,7 +222,7 @@ pub(crate) fn latest_thread_index_state(
     child: &ChildProcessPlan,
     session_file: &Path,
 ) -> Result<LatestThreadIndexState> {
-    let Some(session_id) = codex_session_id_from_path(session_file)? else {
+    let Some(session_id) = prodex_session_store::thread_index_session_id(session_file)? else {
         return Ok(LatestThreadIndexState::Unavailable);
     };
     let sqlite_home = child
@@ -237,7 +237,7 @@ pub(crate) fn latest_thread_index_state(
     let mut state = LatestThreadIndexState::Unavailable;
     for entry in entries.flatten() {
         let observation =
-            inspect_thread_index_database(&entry, sqlite_home, session_file, &session_id);
+            inspect_thread_index_database(&entry, sqlite_home, session_file, session_id);
         state = mojo_result(thread_index_mojo::combine_state(state, observation))?;
         if state == LatestThreadIndexState::Present {
             return Ok(state);
@@ -475,20 +475,6 @@ fn plain_rollout_path(path: &Path) -> PathBuf {
     };
     name.strip_suffix(".zst")
         .map_or_else(|| path.to_path_buf(), |name| path.with_file_name(name))
-}
-
-fn codex_session_id_from_path(path: &Path) -> Result<Option<String>> {
-    let Some(file_name) = path.file_name().and_then(OsStr::to_str) else {
-        return Ok(None);
-    };
-    let file_name = file_name
-        .strip_suffix(".jsonl.zst")
-        .or_else(|| file_name.strip_suffix(".jsonl"))
-        .unwrap_or(file_name);
-    let Some(stem) = Path::new(file_name).file_stem().and_then(OsStr::to_str) else {
-        return Ok(None);
-    };
-    mojo_result(thread_index_mojo::session_id_from_stem(stem))
 }
 
 pub(crate) fn repair_dirty_thread_index(paths: &AppPaths, child: &ChildProcessPlan) {
