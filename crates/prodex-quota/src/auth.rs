@@ -1,5 +1,4 @@
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::quota::QuotaAuthSummaryKind;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
@@ -44,60 +43,70 @@ pub fn auth_summary_from_stored_auth(stored_auth: &StoredAuth) -> AuthSummary {
         .as_ref()
         .and_then(|tokens| tokens.access_token.as_deref())
         .is_some_and(|token| !token.trim().is_empty());
-    let has_api_key = stored_auth
-        .openai_api_key
-        .as_deref()
-        .is_some_and(|key| !key.trim().is_empty());
-    let has_bedrock_api_key = stored_auth.bedrock_api_key.as_ref().is_some_and(|auth| {
-        auth.api_key
-            .as_deref()
-            .is_some_and(|key| !key.trim().is_empty())
-    });
-    let kind = prodex_mojo_core::quota::quota_auth_summary_kind(
-        stored_auth.auth_mode.as_deref(),
-        has_chatgpt_token,
-        has_api_key,
-        has_bedrock_api_key,
-    )
-    .expect("Mojo quota auth-summary policy returned invalid output");
-    let label = match kind {
-        QuotaAuthSummaryKind::Other => stored_auth.auth_mode.as_deref().unwrap_or("auth-present"),
-        QuotaAuthSummaryKind::Chatgpt => "chatgpt",
-        QuotaAuthSummaryKind::BedrockApiKey => "bedrock-api-key",
-        QuotaAuthSummaryKind::ApiKey => "api-key",
+    let quota_compatible =
+        has_chatgpt_token || auth_mode_matches(stored_auth.auth_mode.as_deref(), "chatgpt");
+    let label = if quota_compatible {
+        "chatgpt"
+    } else {
+        match stored_key_auth(stored_auth) {
+            Some(StoredKeyAuth::BedrockApiKey) => "bedrock-api-key",
+            Some(StoredKeyAuth::ApiKey) => "api-key",
+            None => stored_auth.auth_mode.as_deref().unwrap_or("auth-present"),
+        }
     };
     AuthSummary {
         label: label.to_owned(),
-        quota_compatible: kind == QuotaAuthSummaryKind::Chatgpt,
+        quota_compatible,
     }
 }
 
-pub fn usage_auth_from_stored_auth(stored_auth: &StoredAuth) -> Result<UsageAuth> {
-    let has_api_key = stored_auth
-        .openai_api_key
-        .as_deref()
-        .is_some_and(|key| !key.trim().is_empty());
+enum StoredKeyAuth {
+    BedrockApiKey,
+    ApiKey,
+}
+
+fn auth_mode_matches(raw: Option<&str>, expected: &str) -> bool {
+    raw.is_some_and(|mode| {
+        mode.trim()
+            .bytes()
+            .filter(|byte| !matches!(byte, b' ' | b'-' | b'_'))
+            .map(|byte| byte.to_ascii_lowercase())
+            .eq(expected.bytes())
+    })
+}
+
+fn stored_key_auth(stored_auth: &StoredAuth) -> Option<StoredKeyAuth> {
+    let mode = stored_auth.auth_mode.as_deref();
     let has_bedrock_api_key = stored_auth.bedrock_api_key.as_ref().is_some_and(|auth| {
         auth.api_key
             .as_deref()
             .is_some_and(|key| !key.trim().is_empty())
     });
-    match prodex_mojo_core::quota::quota_usage_auth_kind(
-        stored_auth.auth_mode.as_deref(),
-        has_api_key,
-        has_bedrock_api_key,
-    )
-    .expect("Mojo quota usage-auth compatibility policy returned invalid output")
-    {
-        prodex_mojo_core::quota::QuotaUsageAuthKind::BedrockApiKey => {
+    if has_bedrock_api_key || auth_mode_matches(mode, "bedrockapikey") {
+        return Some(StoredKeyAuth::BedrockApiKey);
+    }
+
+    let has_api_key = stored_auth
+        .openai_api_key
+        .as_deref()
+        .is_some_and(|key| !key.trim().is_empty());
+    if has_api_key || auth_mode_matches(mode, "apikey") {
+        return Some(StoredKeyAuth::ApiKey);
+    }
+    None
+}
+
+pub fn usage_auth_from_stored_auth(stored_auth: &StoredAuth) -> Result<UsageAuth> {
+    match stored_key_auth(stored_auth) {
+        Some(StoredKeyAuth::BedrockApiKey) => {
             bail!(
                 "quota endpoint requires a ChatGPT access token. Amazon Bedrock API key auth is provider-managed."
             );
         }
-        prodex_mojo_core::quota::QuotaUsageAuthKind::ApiKey => {
+        Some(StoredKeyAuth::ApiKey) => {
             bail!("quota endpoint requires a ChatGPT access token. Run `codex login` first.");
         }
-        prodex_mojo_core::quota::QuotaUsageAuthKind::ChatgptEligible => {}
+        None => {}
     }
 
     let tokens = stored_auth
@@ -158,14 +167,12 @@ pub fn usage_auth_needs_proactive_refresh_with_policy(
     expiry_skew_seconds: i64,
     refresh_interval_days: i64,
 ) -> bool {
-    prodex_mojo_core::quota::quota_auth_needs_proactive_refresh(
-        auth.expires_at,
-        auth.last_refresh,
-        now,
-        expiry_skew_seconds,
-        refresh_interval_days,
-    )
-    .expect("Mojo quota auth-refresh policy returned invalid output")
+    if let Some(expires_at) = auth.expires_at {
+        return expires_at <= now.saturating_add(expiry_skew_seconds);
+    }
+    auth.last_refresh.is_some_and(|last_refresh| {
+        i128::from(now) - i128::from(last_refresh) >= i128::from(refresh_interval_days) * 86_400
+    })
 }
 
 pub fn usage_auth_sync_source_label(source: UsageAuthSyncSource) -> &'static str {

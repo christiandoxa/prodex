@@ -38,30 +38,6 @@ fn quota_model_policy_kernel_preserves_expected_contracts() {
         .unwrap(),
         0
     );
-    assert_eq!(
-        quota_auth_summary_kind(Some(" Bedrock_API-Key "), false, false, false).unwrap(),
-        QuotaAuthSummaryKind::BedrockApiKey
-    );
-    assert_eq!(
-        quota_auth_summary_kind(Some("api-key"), true, true, false).unwrap(),
-        QuotaAuthSummaryKind::Chatgpt
-    );
-    assert_eq!(
-        quota_usage_auth_kind(Some("chatgpt"), true, false).unwrap(),
-        QuotaUsageAuthKind::ApiKey
-    );
-    assert_eq!(
-        quota_usage_auth_kind(Some("api-key"), false, true).unwrap(),
-        QuotaUsageAuthKind::BedrockApiKey
-    );
-    assert!(quota_auth_needs_proactive_refresh(Some(110), None, 100, 10, 8).unwrap());
-    assert!(quota_auth_needs_proactive_refresh(None, Some(0), 8 * 86_400, 10, 8).unwrap());
-    let filter = quota_auth_filter_parse(" CHATGPT ").expect("filter parse");
-    assert_eq!(filter, QuotaAuthFilterPlan::Label("chatgpt".to_string()));
-    assert_eq!(
-        quota_auth_filter_matches(1, "chatgpt", "ChatGPT", true),
-        Ok(true)
-    );
 }
 
 #[cfg(all(test, feature = "mojo-quota"))]

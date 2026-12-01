@@ -1,8 +1,3 @@
-mod auth_policy;
-pub use auth_policy::{
-    quota_auth_filter_matches, quota_auth_filter_parse, quota_auth_needs_proactive_refresh,
-    quota_auth_summary_kind, quota_usage_auth_kind,
-};
 mod model_capacity;
 pub use model_capacity::{
     OpenAiModelCapacityInput, OpenAiModelCapacityObservation, OpenAiModelCapacityObservedInput,
@@ -256,14 +251,6 @@ pub fn pressure_band(five_hour_status: i64, weekly_status: i64) -> i64 {
 
 const QUOTA_MODEL_POLICY_ABI_VERSION: i64 = 1;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum QuotaAuthFilterPlan {
-    All,
-    Label(String),
-    QuotaCompatible,
-    NonQuotaCompatible,
-}
-
 unsafe extern "C" {
     fn prodex_quota_plan_capacity_pressure_scale_bps_v1(
         abi_version: i64,
@@ -275,51 +262,6 @@ unsafe extern "C" {
         pressure: i64,
         scale_bps: i64,
         output_address: u64,
-    ) -> i64;
-    fn prodex_quota_auth_summary_kind_v1(
-        abi_version: i64,
-        auth_mode_address: u64,
-        auth_mode_length: i64,
-        auth_mode_present: i64,
-        has_chatgpt_token: i64,
-        has_api_key: i64,
-        has_bedrock_api_key: i64,
-    ) -> i64;
-    fn prodex_quota_usage_auth_kind_v1(
-        abi_version: i64,
-        auth_mode_address: u64,
-        auth_mode_length: i64,
-        auth_mode_present: i64,
-        has_api_key: i64,
-        has_bedrock_api_key: i64,
-    ) -> i64;
-    fn prodex_quota_auth_proactive_refresh_v1(
-        abi_version: i64,
-        expires_at_present: i64,
-        expires_at: i64,
-        last_refresh_present: i64,
-        last_refresh: i64,
-        now: i64,
-        expiry_skew_seconds: i64,
-        refresh_interval_days: i64,
-    ) -> i64;
-    fn prodex_quota_auth_filter_parse_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-        kind_address: u64,
-    ) -> i64;
-    fn prodex_quota_auth_filter_matches_v1(
-        abi_version: i64,
-        kind: i64,
-        filter_address: u64,
-        filter_length: i64,
-        auth_address: u64,
-        auth_length: i64,
-        quota_compatible: i64,
     ) -> i64;
     fn prodex_quota_report_compare_v1(
         abi_version: i64,
@@ -389,15 +331,5 @@ pub fn scale_quota_pressure_for_plan(
     Ok(output)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QuotaAuthSummaryKind {
-    Chatgpt,
-    BedrockApiKey,
-    ApiKey,
-    Other,
-}
-
 #[cfg(all(test, feature = "mojo-quota"))]
 mod tests;
-
-pub use auth_policy::QuotaUsageAuthKind;

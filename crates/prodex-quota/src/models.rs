@@ -169,35 +169,27 @@ pub enum QuotaAuthFilter {
 
 impl QuotaAuthFilter {
     pub fn parse(raw: &str) -> Result<Self> {
-        use prodex_mojo_core::quota::QuotaAuthFilterPlan;
-        Ok(
-            match prodex_mojo_core::quota::quota_auth_filter_parse(raw) {
-                Ok(QuotaAuthFilterPlan::All) => Self::All,
-                Ok(QuotaAuthFilterPlan::Label(label)) => Self::Label(label),
-                Ok(QuotaAuthFilterPlan::QuotaCompatible) => Self::QuotaCompatible,
-                Ok(QuotaAuthFilterPlan::NonQuotaCompatible) => Self::NonQuotaCompatible,
-                Err(prodex_mojo_core::MojoError::InvalidInput) => {
-                    bail!("quota auth filter cannot be empty")
-                }
-                Err(error) => panic!("Mojo quota auth filter parser failed: {error:?}"),
-            },
-        )
+        let normalized = raw.trim().to_ascii_lowercase();
+        let filter = match normalized.as_str() {
+            "" => bail!("quota auth filter cannot be empty"),
+            "all" | "*" => Self::All,
+            "quota-compatible" | "compatible" => Self::QuotaCompatible,
+            "non-quota-compatible"
+            | "not-quota-compatible"
+            | "quota-incompatible"
+            | "incompatible" => Self::NonQuotaCompatible,
+            _ => Self::Label(normalized),
+        };
+        Ok(filter)
     }
 
     pub fn matches(&self, auth: &AuthSummary) -> bool {
-        let (kind, label) = match self {
-            Self::All => (0, ""),
-            Self::Label(label) => (1, label.as_str()),
-            Self::QuotaCompatible => (2, ""),
-            Self::NonQuotaCompatible => (3, ""),
-        };
-        prodex_mojo_core::quota::quota_auth_filter_matches(
-            kind,
-            label,
-            &auth.label,
-            auth.quota_compatible,
-        )
-        .expect("Mojo quota auth filter matcher returned invalid output")
+        match self {
+            Self::All => true,
+            Self::Label(label) => label.eq_ignore_ascii_case(&auth.label),
+            Self::QuotaCompatible => auth.quota_compatible,
+            Self::NonQuotaCompatible => !auth.quota_compatible,
+        }
     }
 }
 
