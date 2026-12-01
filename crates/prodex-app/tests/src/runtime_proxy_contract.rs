@@ -44,7 +44,7 @@ fn runtime_proxy_contract_has_source_level_evidence() {
                 "crates/prodex-app/src/runtime_proxy/health_backoff.rs",
                 "crates/prodex-runtime-proxy/src/error_policy.rs",
                 "crates/prodex-runtime-proxy/src/quota.rs",
-                "mojo/prodex_core/rich_fallback.mojo",
+                "crates/prodex-runtime-proxy/tests/src/error_policy.rs",
                 "crates/prodex-app/src/app_commands/log_event_source.rs",
             ],
             required: &[
@@ -59,12 +59,12 @@ fn runtime_proxy_contract_has_source_level_evidence() {
             files: &[
                 "crates/prodex-app/src/runtime_proxy/precommit_loop.rs",
                 "crates/prodex-app/src/runtime_proxy/health_performance.rs",
-                "crates/prodex-runtime-doctor/tests/src/marker_guard.rs",
+                "crates/prodex-runtime-doctor/tests/src/parsing.rs",
             ],
             required: &[
                 "runtime_proxy_structured_log_message",
                 "runtime_proxy_log_field",
-                "runtime_doctor_mojo_classifier_covers_runtime_log_markers",
+                "runtime_doctor_marker_classification_matches_fixed_values_at_log_boundary",
             ],
         },
         ContractEvidence {
