@@ -82,36 +82,6 @@ unsafe extern "C" {
         index_capacity: i64,
         written_address: u64,
     ) -> i64;
-    fn prodex_runtime_overlay_transport_flags_v1(
-        abi_version: i64,
-        arguments_address: u64,
-        count: i64,
-        result_address: u64,
-    ) -> i64;
-    fn prodex_runtime_overlay_app_server_config_v1(
-        abi_version: i64,
-        arguments_address: u64,
-        count: i64,
-        include_inline_config: i64,
-        records_address: u64,
-        record_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_runtime_overlay_fresh_projection_v1(
-        abi_version: i64,
-        arguments_address: u64,
-        count: i64,
-        records_address: u64,
-        record_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-    fn prodex_runtime_overlay_optional_tool_plan_v1(
-        abi_version: i64,
-        availability_mask: i64,
-        required_mask: i64,
-        count: i64,
-        result_address: u64,
-    ) -> i64;
 }
 
 fn views(arguments: &[Option<&str>]) -> Result<Vec<ArgumentView>, MojoError> {
@@ -221,28 +191,18 @@ pub fn workspace_trust_indices(arguments: &[Option<&str>]) -> Result<Vec<usize>,
 }
 
 pub fn transport_flags(arguments: &[Option<&str>]) -> Result<OverlayTransportFlags, MojoError> {
-    let views = views(arguments)?;
-    let mut result = [0_i64; 2];
-    let status = unsafe {
-        prodex_runtime_overlay_transport_flags_v1(
-            ABI_VERSION,
-            views.as_ptr() as usize as u64,
-            i64::try_from(views.len()).map_err(|_| MojoError::InvalidInput)?,
-            result.as_mut_ptr() as usize as u64,
-        )
+    let mut flags = OverlayTransportFlags {
+        remote: false,
+        no_daemon: false,
     };
-    validate_status(status)?;
-    let remote = match result[0] {
-        0 => false,
-        1 => true,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    let no_daemon = match result[1] {
-        0 => false,
-        1 => true,
-        _ => return Err(MojoError::InvalidOutput),
-    };
-    Ok(OverlayTransportFlags { remote, no_daemon })
+    for &argument in arguments.iter().flatten() {
+        if argument == "--" {
+            break;
+        }
+        flags.remote |= argument == "--remote" || argument.starts_with("--remote=");
+        flags.no_daemon |= argument == "--no-daemon";
+    }
+    Ok(flags)
 }
 
 /// Plans the app-server-safe subset of runtime arguments; Rust materializes the returned args.
@@ -250,62 +210,39 @@ pub fn app_server_config_plan(
     arguments: &[Option<&str>],
     include_inline_config: bool,
 ) -> Result<Vec<AppServerConfigAction>, MojoError> {
-    let views = views(arguments)?;
-    let capacity = arguments.len();
-    let mut records = vec![-1_i64; capacity.saturating_mul(3)];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_runtime_overlay_app_server_config_v1(
-            ABI_VERSION,
-            views.as_ptr() as usize as u64,
-            i64::try_from(views.len()).map_err(|_| MojoError::InvalidInput)?,
-            i64::from(include_inline_config),
-            records.as_mut_ptr() as usize as u64,
-            i64::try_from(capacity).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    validate_status(status)?;
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > capacity {
-        return Err(MojoError::InvalidOutput);
+    const INLINE_MODEL: &str = "--model=";
+    let mut actions = Vec::new();
+    let mut arguments = arguments.iter().copied().enumerate();
+    while let Some((index, argument)) = arguments.next() {
+        let Some(argument) = argument else { continue };
+        match argument {
+            "-c" | "--config" | "--enable" | "--disable" | "--code-mode-host" => {
+                if arguments.next().is_some() {
+                    actions.push(AppServerConfigAction::KeepPair(index));
+                }
+            }
+            "--strict-config" => actions.push(AppServerConfigAction::Keep(index)),
+            "-m" | "--model" => {
+                if let Some((value, Some(_))) = arguments.next() {
+                    actions.push(AppServerConfigAction::ModelPair { flag: index, value });
+                }
+            }
+            argument if argument.starts_with(INLINE_MODEL) => {
+                actions.push(AppServerConfigAction::ModelInline {
+                    index,
+                    value_start: INLINE_MODEL.len(),
+                });
+            }
+            argument
+                if include_inline_config
+                    && (argument.starts_with("--config=") || argument.starts_with("-c=")) =>
+            {
+                actions.push(AppServerConfigAction::Keep(index));
+            }
+            _ => {}
+        }
     }
-    (0..written)
-        .map(|record| {
-            let base = record * 3;
-            let kind = records[base];
-            let index = usize::try_from(records[base + 1]).map_err(|_| MojoError::InvalidOutput)?;
-            if index >= arguments.len() {
-                return Err(MojoError::InvalidOutput);
-            }
-            match kind {
-                0 => Ok(AppServerConfigAction::Keep(index)),
-                1 => {
-                    if index + 1 >= arguments.len() {
-                        return Err(MojoError::InvalidOutput);
-                    }
-                    Ok(AppServerConfigAction::KeepPair(index))
-                }
-                2 => {
-                    let value =
-                        usize::try_from(records[base + 2]).map_err(|_| MojoError::InvalidOutput)?;
-                    if value >= arguments.len() {
-                        return Err(MojoError::InvalidOutput);
-                    }
-                    Ok(AppServerConfigAction::ModelPair { flag: index, value })
-                }
-                3 => {
-                    let value_start =
-                        usize::try_from(records[base + 2]).map_err(|_| MojoError::InvalidOutput)?;
-                    arguments[index]
-                        .and_then(|value| value.get(value_start..))
-                        .ok_or(MojoError::InvalidOutput)?;
-                    Ok(AppServerConfigAction::ModelInline { index, value_start })
-                }
-                _ => Err(MojoError::InvalidOutput),
-            }
-        })
-        .collect()
+    Ok(actions)
 }
 
 pub fn fresh_projection(
@@ -314,47 +251,41 @@ pub fn fresh_projection(
     if arguments.iter().any(Option::is_none) {
         return Err(MojoError::InvalidInput);
     }
-    let views = views(arguments)?;
-    let capacity = arguments.len();
-    let mut records = vec![-1_i64; capacity.saturating_mul(3)];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_runtime_overlay_fresh_projection_v1(
-            ABI_VERSION,
-            views.as_ptr() as usize as u64,
-            i64::try_from(views.len()).map_err(|_| MojoError::InvalidInput)?,
-            records.as_mut_ptr() as usize as u64,
-            i64::try_from(capacity).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    validate_status(status)?;
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > capacity {
-        return Err(MojoError::InvalidOutput);
-    }
-    (0..written)
-        .map(|record| {
-            let base = record * 3;
-            let index = usize::try_from(records[base + 1]).map_err(|_| MojoError::InvalidOutput)?;
-            if index >= arguments.len() {
-                return Err(MojoError::InvalidOutput);
-            }
-            match records[base] {
-                0 => Ok(FreshProjectionAction::Keep(index)),
-                1 => Ok(FreshProjectionAction::ConfigArg(index)),
-                2 => {
-                    let enabled = match records[base + 2] {
-                        0 => false,
-                        1 => true,
-                        _ => return Err(MojoError::InvalidOutput),
-                    };
-                    Ok(FreshProjectionAction::Feature { index, enabled })
+    let mut actions = Vec::with_capacity(arguments.len());
+    let mut arguments = arguments.iter().flatten().copied().enumerate();
+    while let Some((index, argument)) = arguments.next() {
+        match argument {
+            "-c" | "--config" => {
+                if let Some((value, _)) = arguments.next() {
+                    actions.extend([
+                        FreshProjectionAction::ConfigArg(index),
+                        FreshProjectionAction::ConfigArg(value),
+                    ]);
+                    continue;
                 }
-                _ => Err(MojoError::InvalidOutput),
             }
-        })
-        .collect()
+            "--enable" | "--disable" => {
+                if let Some((value, _)) = arguments.next() {
+                    actions.push(FreshProjectionAction::Feature {
+                        index: value,
+                        enabled: argument == "--enable",
+                    });
+                    continue;
+                }
+            }
+            "--dangerously-bypass-approvals-and-sandbox" => continue,
+            argument
+                if argument.starts_with("--config=")
+                    || (argument.starts_with("-c") && argument.len() > 2) =>
+            {
+                actions.push(FreshProjectionAction::ConfigArg(index));
+                continue;
+            }
+            _ => {}
+        }
+        actions.push(FreshProjectionAction::Keep(index));
+    }
+    Ok(actions)
 }
 
 /// Plans required-tool failure precedence and optional-incompatible notices for one launch.
@@ -362,58 +293,27 @@ pub fn fresh_projection(
 pub fn optional_tool_plan_decision(
     statuses: &[(OverlayToolAvailability, bool)],
 ) -> Result<OverlayToolPlanDecision, MojoError> {
-    if statuses.len() > MAX_OPTIONAL_TOOLS {
+    if statuses.len() > MAX_OPTIONAL_TOOLS
+        || statuses
+            .iter()
+            .any(|&(status, _)| status == OverlayToolAvailability::Installed)
+    {
         return Err(MojoError::InvalidInput);
     }
-    let (availability_mask, required_mask) = statuses.iter().enumerate().fold(
-        (0_i64, 0_i64),
-        |(availability_mask, required_mask), (index, (status, required))| {
-            (
-                availability_mask | ((*status as i64) << (index * 2)),
-                required_mask | (i64::from(*required) << index),
-            )
-        },
-    );
-    let mut result = [-1_i64; 3];
-    let status = unsafe {
-        prodex_runtime_overlay_optional_tool_plan_v1(
-            ABI_VERSION,
-            availability_mask,
-            required_mask,
-            i64::try_from(statuses.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut result as *mut i64) as usize as u64,
-        )
-    };
-    validate_status(status)?;
-    match result[0] {
-        0 if result[1] == -1 && result[2] == 0 => Ok(OverlayToolPlanDecision::Ready),
-        1 if result[2] == 0 => {
-            let index = usize::try_from(result[1]).map_err(|_| MojoError::InvalidOutput)?;
-            if statuses.get(index).is_some_and(|(status, required)| {
-                *required && *status != OverlayToolAvailability::Installed
-            }) {
-                Ok(OverlayToolPlanDecision::RequiredUnavailable(index))
-            } else {
-                Err(MojoError::InvalidOutput)
-            }
+    let mut incompatible = 0_u8;
+    for (index, &(availability, required)) in statuses.iter().enumerate() {
+        if required {
+            return Ok(OverlayToolPlanDecision::RequiredUnavailable(index));
         }
-        2 if result[1] == -1 && result[2] > 0 => {
-            let mask = u8::try_from(result[2]).map_err(|_| MojoError::InvalidOutput)?;
-            if mask >> statuses.len() != 0
-                || statuses
-                    .iter()
-                    .enumerate()
-                    .any(|(index, (status, required))| {
-                        mask & (1_u8 << index) != 0
-                            && (*status != OverlayToolAvailability::Invalid || *required)
-                    })
-            {
-                return Err(MojoError::InvalidOutput);
-            }
-            Ok(OverlayToolPlanDecision::SkipIncompatible(mask))
+        if availability == OverlayToolAvailability::Invalid {
+            incompatible |= 1_u8 << index;
         }
-        _ => Err(MojoError::InvalidOutput),
     }
+    Ok(if incompatible == 0 {
+        OverlayToolPlanDecision::Ready
+    } else {
+        OverlayToolPlanDecision::SkipIncompatible(incompatible)
+    })
 }
 
 #[cfg(test)]
@@ -536,6 +436,25 @@ mod tests {
     }
 
     #[test]
+    fn app_server_and_fresh_projection_preserve_non_utf8_input_controls() {
+        let args = [
+            Some("--model"),
+            None,
+            Some("--config"),
+            None,
+            Some("--strict-config"),
+        ];
+        assert_eq!(
+            app_server_config_plan(&args, false),
+            Ok(vec![
+                AppServerConfigAction::KeepPair(2),
+                AppServerConfigAction::Keep(4),
+            ])
+        );
+        assert_eq!(fresh_projection(&args), Err(MojoError::InvalidInput));
+    }
+
+    #[test]
     fn optional_tool_plan_decision_keeps_required_failure_precedence() {
         let outcomes = [
             (OverlayToolAvailability::Invalid, false),
@@ -567,6 +486,13 @@ mod tests {
         );
         assert_eq!(
             optional_tool_plan_decision(&[(OverlayToolAvailability::Installed, false)]),
+            Err(MojoError::InvalidInput)
+        );
+        assert_eq!(
+            optional_tool_plan_decision(&[
+                (OverlayToolAvailability::Missing, true),
+                (OverlayToolAvailability::Installed, false),
+            ]),
             Err(MojoError::InvalidInput)
         );
         assert_eq!(
