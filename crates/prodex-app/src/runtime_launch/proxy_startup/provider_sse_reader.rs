@@ -19,6 +19,11 @@ pub(super) trait RuntimeProviderSseJsonState {
     fn failed_event(&mut self, code: &str, message: &str) -> Option<String>;
 }
 
+enum RuntimeProviderSseEnd {
+    Eof,
+    Done,
+}
+
 pub(super) struct RuntimeProviderSseJsonReader<R: Read, S> {
     reader: std::io::BufReader<R>,
     at_stream_start: bool,
@@ -102,10 +107,11 @@ impl<R: Read, S: RuntimeProviderSseJsonState> RuntimeProviderSseJsonReader<R, S>
             }
         };
         let Some(data_lines) = data_lines else {
-            return Ok(self.finish_at_eof());
+            self.finish_stream(RuntimeProviderSseEnd::Eof);
+            return Ok(false);
         };
         if data_lines.iter().any(|data| data.trim() == "[DONE]") {
-            self.finish_done_event();
+            self.finish_stream(RuntimeProviderSseEnd::Done);
             return Ok(false);
         }
         let events = match self.observe_sse_data_lines(&data_lines) {
@@ -154,47 +160,20 @@ impl<R: Read, S: RuntimeProviderSseJsonState> RuntimeProviderSseJsonReader<R, S>
         }
     }
 
-    fn finish_at_eof(&mut self) -> bool {
-        if !self.accumulated_json.trim().is_empty() {
-            if let Some(events) = self.flush_accumulated_json() {
-                self.pending = events.into_bytes();
-                return true;
+    fn finish_stream(&mut self, end: RuntimeProviderSseEnd) {
+        let event = if self.accumulated_json.is_empty() {
+            match end {
+                RuntimeProviderSseEnd::Eof => self
+                    .state
+                    .failed_event("provider_stream_error", "unexpected end of stream"),
+                RuntimeProviderSseEnd::Done => self.state.complete_event(),
             }
-            if let Some(event) = self
-                .state
+        } else {
+            self.state
                 .failed_event("provider_stream_error", "incomplete JSON segment")
-            {
-                self.pending = event.into_bytes();
-            }
-        } else if self.state.eof() {
-            if let Some(event) = self.state.complete_event() {
-                self.pending = event.into_bytes();
-            }
-        } else if let Some(event) = self
-            .state
-            .failed_event("provider_stream_error", "unexpected end of stream")
-        {
+        };
+        if let Some(event) = event {
             self.pending = event.into_bytes();
-        }
-        self.state.set_eof(true);
-        false
-    }
-
-    fn finish_done_event(&mut self) {
-        if !self.accumulated_json.trim().is_empty() {
-            if let Some(events) = self.flush_accumulated_json() {
-                self.pending.extend_from_slice(events.as_bytes());
-            } else if let Some(event) = self
-                .state
-                .failed_event("provider_stream_error", "incomplete JSON segment")
-            {
-                self.pending.extend_from_slice(event.as_bytes());
-                self.state.set_eof(true);
-                return;
-            }
-        }
-        if let Some(event) = self.state.complete_event() {
-            self.pending.extend_from_slice(event.as_bytes());
         }
         self.state.set_eof(true);
     }
@@ -239,10 +218,11 @@ impl<R: Read, S: RuntimeProviderSseJsonState> RuntimeProviderSseJsonReader<R, S>
             )),
             SseJsonFrameDecision::Accumulate => {
                 self.accumulated_json.push_str(trimmed);
-                Ok(self
-                    .flush_accumulated_json()
-                    .map(|events| vec![events])
-                    .unwrap_or_default())
+                let Ok(value) = serde_json::from_str(&self.accumulated_json) else {
+                    return Ok(Vec::new());
+                };
+                self.accumulated_json.clear();
+                Ok(self.observe_parsed_value(&value))
             }
         }
     }
@@ -264,17 +244,6 @@ impl<R: Read, S: RuntimeProviderSseJsonState> RuntimeProviderSseJsonReader<R, S>
             observer(value);
         }
         self.state.observe_value(value)
-    }
-
-    fn flush_accumulated_json(&mut self) -> Option<String> {
-        if self.accumulated_json.trim().is_empty() {
-            self.accumulated_json.clear();
-            return None;
-        }
-        let value = serde_json::from_str::<serde_json::Value>(&self.accumulated_json).ok()?;
-        self.accumulated_json.clear();
-        let events = self.observe_parsed_value(&value);
-        (!events.is_empty()).then(|| events.join(""))
     }
 }
 
@@ -414,6 +383,20 @@ mod tests {
         let partial = concat!("data: {\"n\":\n\n", "data: 4}\n\n", "data: [DONE]\n\n",);
         assert_eq!(read_echo(partial, 64), "value:4;completed;");
         assert_eq!(read_echo("data:    \n\ndata: [DONE]\n\n", 0), "completed;");
+    }
+
+    #[test]
+    fn provider_sse_preserves_terminal_errors_at_eof_and_done() {
+        assert_eq!(
+            read_echo("data: {\"n\":1}", 64),
+            "value:1;failed:provider_stream_error:unexpected end of stream;"
+        );
+        for input in ["data: {\"n\":", "data: {\"n\":\n\ndata: [DONE]\n\n"] {
+            assert_eq!(
+                read_echo(input, 64),
+                "failed:provider_stream_error:incomplete JSON segment;"
+            );
+        }
     }
 
     #[test]
