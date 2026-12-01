@@ -316,7 +316,7 @@ fn exec_request_validation_preserves_bounds_and_error_order() {
     );
 }
 #[test]
-fn compiled_shared_text_cut_preserves_exec_output_at_multibyte_cap() {
+fn shared_text_cut_preserves_exec_output_at_multibyte_cap() {
     let bytes = format!("{}🦀tail", "x".repeat(EXEC_MAX_OUTPUT_BYTES - 1)).into_bytes();
     let (text, truncated) = render_output(CapturedOutput {
         bytes,

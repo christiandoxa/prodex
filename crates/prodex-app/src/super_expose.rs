@@ -570,10 +570,11 @@ pub(super) fn now_millis() -> u64 {
 }
 
 fn bounded_text(text: &str, max_bytes: usize) -> String {
-    let Ok(end) = prodex_mojo_core::rich::super_expose_text_cut(text, max_bytes) else {
-        return String::new();
-    };
-    text[..end].to_string()
+    text[..text.floor_char_boundary(max_bytes)].to_owned()
+}
+
+fn bounded_text_valid(text: &str, max_bytes: usize) -> bool {
+    !text.is_empty() && text.len() <= max_bytes && !text.chars().any(char::is_control)
 }
 
 #[cfg(test)]

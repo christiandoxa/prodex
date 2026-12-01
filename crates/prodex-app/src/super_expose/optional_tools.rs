@@ -33,20 +33,6 @@ pub(super) struct ResolvedExecProgram {
     pub(super) optional_tool: Option<OptionalToolId>,
 }
 
-#[derive(serde::Deserialize)]
-struct OptionalExecAliasPlan {
-    tool: String,
-    program: OptionalExecProgramPlan,
-    prefix: Vec<String>,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum OptionalExecProgramPlan {
-    ToolPath { missing_path_message: String },
-    Prodex,
-}
-
 impl ExposeOptionalTools {
     pub(super) fn discover() -> Self {
         let prodex_program = std::env::current_exe()
@@ -180,7 +166,6 @@ impl ExposeOptionalTools {
         requested_program: &str,
         args: Vec<OsString>,
     ) -> Result<ResolvedExecProgram, String> {
-        // Keep OS program paths outside the alias-planning text ABI.
         let Some(alias) = requested_program.strip_prefix(OPTIONAL_ALIAS_PREFIX) else {
             return Ok(ResolvedExecProgram {
                 program: PathBuf::from(requested_program),
@@ -189,13 +174,8 @@ impl ExposeOptionalTools {
             });
         };
 
-        let body = prodex_mojo_core::rich::super_expose_optional_alias_plan(alias)
-            .map_err(|error| format!("optional-tool Mojo alias planning failed: {error:?}"))?;
-        let plan: Option<OptionalExecAliasPlan> = serde_json::from_slice(&body)
-            .map_err(|error| format!("optional-tool Mojo alias plan was invalid: {error}"))?;
-        let plan = plan.ok_or_else(|| format!("unknown optional-tool exec alias: {alias}"))?;
-        let id = OptionalToolId::from_str(&plan.tool)
-            .map_err(|_| "optional-tool Mojo alias plan returned an unknown tool".to_string())?;
+        let id = OptionalToolId::from_str(alias)
+            .map_err(|_| format!("unknown optional-tool exec alias: {alias}"))?;
         let tool = self
             .tool(id)
             .ok_or_else(|| format!("optional tool {id} is not known"))?;
@@ -206,21 +186,53 @@ impl ExposeOptionalTools {
             ));
         }
 
-        let program = match plan.program {
-            OptionalExecProgramPlan::ToolPath {
-                missing_path_message,
-            } => tool.path.clone().ok_or(missing_path_message)?,
-            OptionalExecProgramPlan::Prodex => self.prodex_program.clone(),
+        let (program, prefix): (_, &[&str]) = match id {
+            OptionalToolId::Rtk | OptionalToolId::CodebaseMemoryMcp => (
+                tool.path.clone().ok_or_else(|| {
+                    format!("validated optional tool {id} has no executable path")
+                })?,
+                &[],
+            ),
+            OptionalToolId::PlaywrightMcp if alias != "playwright" => (
+                tool.path.clone().ok_or_else(|| {
+                    "validated Playwright MCP has no npx executable path".to_owned()
+                })?,
+                &["--prefer-offline", "--no-install", "@playwright/mcp"],
+            ),
+            OptionalToolId::PlaywrightMcp => (
+                self.prodex_program.clone(),
+                &[
+                    "super",
+                    "--no-sub-agent",
+                    "--no-presidio",
+                    "--tool",
+                    "playwright",
+                ],
+            ),
+            OptionalToolId::Ponytail => (
+                self.prodex_program.clone(),
+                &[
+                    "super",
+                    "--no-sub-agent",
+                    "--no-presidio",
+                    "--tool",
+                    "ponytail",
+                ],
+            ),
+            OptionalToolId::Presidio => (
+                self.prodex_program.clone(),
+                &["super", "--no-sub-agent", "--presidio"],
+            ),
         };
-        let mut prefix = plan
-            .prefix
-            .into_iter()
+        let args = prefix
+            .iter()
+            .copied()
             .map(OsString::from)
-            .collect::<Vec<_>>();
-        prefix.extend(args);
+            .chain(args)
+            .collect();
         Ok(ResolvedExecProgram {
             program,
-            args: prefix,
+            args,
             optional_tool: Some(id),
         })
     }

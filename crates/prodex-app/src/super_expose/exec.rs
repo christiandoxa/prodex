@@ -1,6 +1,6 @@
-use super::bounded_text;
 use super::logging::ExposeAuditLog;
 use super::optional_tools::ExposeOptionalTools;
+use super::{bounded_text, bounded_text_valid};
 use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -19,6 +19,10 @@ pub(super) const EXEC_MAX_CWD_BYTES: usize = 4 * 1024;
 pub(super) const EXEC_MAX_ENV_ENTRIES: usize = 128;
 pub(super) const EXEC_MAX_STDIN_BYTES: usize = 256 * 1024;
 pub(super) const EXEC_MAX_OUTPUT_BYTES: usize = 128 * 1024;
+const EXEC_MAX_PROGRAM_BYTES: usize = 4 * 1024;
+const EXEC_MAX_ARGUMENT_BYTES: usize = 16 * 1024;
+const EXEC_MAX_ENV_KEY_BYTES: usize = 256;
+const EXEC_MAX_ENV_VALUE_BYTES: usize = 16 * 1024;
 const EXEC_LOG_COMMAND_MAX_BYTES: usize = 2 * 1024;
 
 struct ExecRequest {
@@ -235,13 +239,9 @@ fn parse_request(
         .get("program")
         .and_then(Value::as_str)
         .ok_or_else(|| "program is required".to_string())?;
-    ensure_exec_validation(
-        prodex_mojo_core::rich::super_expose_exec_validate_text(
-            program,
-            prodex_mojo_core::rich::SuperExposeExecTextKind::Program,
-        ),
-        "program is empty, contains control characters, or is too large",
-    )?;
+    if !bounded_text_valid(program, EXEC_MAX_PROGRAM_BYTES) {
+        return Err("program is empty, contains control characters, or is too large".to_string());
+    }
     let resolved = optional_tools.resolve_exec(program, parse_args(object.get("args"))?)?;
 
     Ok(ExecRequest {
@@ -263,35 +263,25 @@ fn parse_args(value: Option<&Value>) -> std::result::Result<Vec<OsString>, Strin
     let Some(values) = value.as_array() else {
         return Err("args must be an array".to_string());
     };
-    ensure_exec_validation(
-        prodex_mojo_core::rich::super_expose_exec_validate_count(
-            values.len(),
-            prodex_mojo_core::rich::SuperExposeExecCountKind::Arguments,
-        ),
-        format!("args must contain at most {EXEC_MAX_ARGUMENTS} items"),
-    )?;
+    if values.len() > EXEC_MAX_ARGUMENTS {
+        return Err(format!(
+            "args must contain at most {EXEC_MAX_ARGUMENTS} items"
+        ));
+    }
     let mut args = Vec::with_capacity(values.len());
     let mut args_bytes = 0;
     for value in values {
         let Some(value) = value.as_str() else {
             return Err("args must contain only strings".to_string());
         };
-        let (validation, next_bytes) =
-            prodex_mojo_core::rich::super_expose_exec_validate_argument(value, args_bytes)
-                .map_err(exec_validation_error)?;
-        match validation {
-            prodex_mojo_core::rich::SuperExposeExecValidation::Valid => {
-                args_bytes = next_bytes;
-            }
-            prodex_mojo_core::rich::SuperExposeExecValidation::ArgumentLimit => {
-                return Err("argument contains NUL or is too large".to_string());
-            }
-            prodex_mojo_core::rich::SuperExposeExecValidation::TotalArgumentLimit => {
-                return Err(format!(
-                    "total argument bytes must be at most {EXEC_MAX_ARGUMENTS_BYTES}"
-                ));
-            }
-            _ => return Err(exec_validation_error_code(validation)),
+        if value.len() > EXEC_MAX_ARGUMENT_BYTES || value.as_bytes().contains(&0) {
+            return Err("argument contains NUL or is too large".to_string());
+        }
+        args_bytes += value.len();
+        if args_bytes > EXEC_MAX_ARGUMENTS_BYTES {
+            return Err(format!(
+                "total argument bytes must be at most {EXEC_MAX_ARGUMENTS_BYTES}"
+            ));
         }
         args.push(OsString::from(value));
     }
@@ -305,13 +295,11 @@ fn parse_cwd(value: Option<&Value>, default_cwd: &Path) -> std::result::Result<P
             let Some(value) = value.as_str() else {
                 return Err("cwd must be a string".to_string());
             };
-            ensure_exec_validation(
-                prodex_mojo_core::rich::super_expose_exec_validate_text(
-                    value,
-                    prodex_mojo_core::rich::SuperExposeExecTextKind::Cwd,
-                ),
-                "cwd is empty, contains control characters, or is too large",
-            )?;
+            if !bounded_text_valid(value, EXEC_MAX_CWD_BYTES) {
+                return Err(
+                    "cwd is empty, contains control characters, or is too large".to_string()
+                );
+            }
             PathBuf::from(value)
         }
     })
@@ -325,20 +313,13 @@ fn parse_env(value: Option<&Value>) -> std::result::Result<Vec<(OsString, OsStri
     let Some(values) = value.as_object() else {
         return Err("env must be an object".to_string());
     };
-    ensure_exec_validation(
-        prodex_mojo_core::rich::super_expose_exec_validate_count(
-            values.len(),
-            prodex_mojo_core::rich::SuperExposeExecCountKind::Environment,
-        ),
-        format!("env must contain at most {EXEC_MAX_ENV_ENTRIES} entries"),
-    )?;
+    if values.len() > EXEC_MAX_ENV_ENTRIES {
+        return Err(format!(
+            "env must contain at most {EXEC_MAX_ENV_ENTRIES} entries"
+        ));
+    }
     for (key, value) in values {
-        let key_validation = prodex_mojo_core::rich::super_expose_exec_validate_env_entry(key, "")
-            .map_err(exec_validation_error)?;
-        if !matches!(
-            key_validation,
-            prodex_mojo_core::rich::SuperExposeExecValidation::Valid
-        ) {
+        if !bounded_text_valid(key, EXEC_MAX_ENV_KEY_BYTES) || key.contains('=') {
             return Err(
                 "env key is empty, contains '=', control characters, or is too large".to_string(),
             );
@@ -346,20 +327,8 @@ fn parse_env(value: Option<&Value>) -> std::result::Result<Vec<(OsString, OsStri
         let Some(value) = value.as_str() else {
             return Err("env values must be strings".to_string());
         };
-        let validation = prodex_mojo_core::rich::super_expose_exec_validate_env_entry(key, value)
-            .map_err(exec_validation_error)?;
-        match validation {
-            prodex_mojo_core::rich::SuperExposeExecValidation::Valid => {}
-            prodex_mojo_core::rich::SuperExposeExecValidation::EnvironmentKey => {
-                return Err(
-                    "env key is empty, contains '=', control characters, or is too large"
-                        .to_string(),
-                );
-            }
-            prodex_mojo_core::rich::SuperExposeExecValidation::EnvironmentValue => {
-                return Err(format!("env value for {key} is too large or contains NUL"));
-            }
-            _ => return Err(exec_validation_error_code(validation)),
+        if value.len() > EXEC_MAX_ENV_VALUE_BYTES || value.as_bytes().contains(&0) {
+            return Err(format!("env value for {key} is too large or contains NUL"));
         }
         env.push((OsString::from(key), OsString::from(value)));
     }
@@ -373,10 +342,11 @@ fn parse_stdin(value: Option<&Value>) -> std::result::Result<Vec<u8>, String> {
             let Some(value) = value.as_str() else {
                 return Err("stdin must be a string".to_string());
             };
-            ensure_exec_validation(
-                prodex_mojo_core::rich::super_expose_exec_validate_stdin(value.len()),
-                format!("stdin must be at most {EXEC_MAX_STDIN_BYTES} bytes"),
-            )?;
+            if value.len() > EXEC_MAX_STDIN_BYTES {
+                return Err(format!(
+                    "stdin must be at most {EXEC_MAX_STDIN_BYTES} bytes"
+                ));
+            }
             value.as_bytes().to_vec()
         }
     })
@@ -389,34 +359,12 @@ fn parse_timeout(value: Option<&Value>) -> std::result::Result<Duration, String>
             .as_u64()
             .ok_or_else(|| "timeout_ms must be a nonnegative integer".to_string())?,
     };
-    ensure_exec_validation(
-        prodex_mojo_core::rich::super_expose_exec_validate_timeout(timeout_ms),
-        format!("timeout_ms must be between 1 and {EXEC_MAX_TIMEOUT_MS}"),
-    )?;
-    Ok(Duration::from_millis(timeout_ms))
-}
-
-fn ensure_exec_validation(
-    validation: Result<
-        prodex_mojo_core::rich::SuperExposeExecValidation,
-        prodex_mojo_core::MojoError,
-    >,
-    invalid_message: impl Into<String>,
-) -> std::result::Result<(), String> {
-    match validation.map_err(exec_validation_error)? {
-        prodex_mojo_core::rich::SuperExposeExecValidation::Valid => Ok(()),
-        _ => Err(invalid_message.into()),
+    if !(1..=EXEC_MAX_TIMEOUT_MS).contains(&timeout_ms) {
+        return Err(format!(
+            "timeout_ms must be between 1 and {EXEC_MAX_TIMEOUT_MS}"
+        ));
     }
-}
-
-fn exec_validation_error(error: prodex_mojo_core::MojoError) -> String {
-    format!("exec request validation failed: {error:?}")
-}
-
-fn exec_validation_error_code(
-    validation: prodex_mojo_core::rich::SuperExposeExecValidation,
-) -> String {
-    format!("exec request validation returned unexpected result: {validation:?}")
+    Ok(Duration::from_millis(timeout_ms))
 }
 
 fn run(

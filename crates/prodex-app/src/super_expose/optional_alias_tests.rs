@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn compiled_optional_alias_plans_preserve_executables_prefixes_and_playwright_spelling() {
+fn optional_alias_plans_preserve_executables_prefixes_and_playwright_spelling() {
     let cases: &[(&str, OptionalToolId, &str, &[&str])] = &[
         (
             "optional:rtk",
@@ -90,7 +90,7 @@ fn compiled_optional_alias_plans_preserve_executables_prefixes_and_playwright_sp
 }
 
 #[test]
-fn compiled_optional_alias_preserves_unknown_unavailable_and_missing_path_errors() {
+fn optional_alias_preserves_unknown_unavailable_and_missing_path_errors() {
     let context = ExposeOptionalTools::empty_for_tests();
     assert_eq!(
         context
@@ -138,7 +138,7 @@ fn compiled_optional_alias_preserves_unknown_unavailable_and_missing_path_errors
 }
 
 #[test]
-fn compiled_optional_alias_boundary_preserves_plain_os_programs() {
+fn optional_alias_boundary_preserves_plain_os_programs() {
     let context = ExposeOptionalTools::empty_for_tests();
     for program in ["/synthetic/🧭/program", "OPTIONAL:rtk", " optional:rtk"] {
         let args = vec![OsString::from("kept")];
@@ -151,7 +151,7 @@ fn compiled_optional_alias_boundary_preserves_plain_os_programs() {
 
 #[cfg(unix)]
 #[test]
-fn compiled_optional_alias_keeps_non_utf8_os_argument_bytes() {
+fn optional_alias_keeps_non_utf8_os_argument_bytes() {
     use std::os::unix::ffi::OsStringExt;
     let context = ExposeOptionalTools::with_tool_for_tests(
         OptionalToolId::Ponytail,

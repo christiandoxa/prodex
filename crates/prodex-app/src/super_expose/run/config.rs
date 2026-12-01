@@ -162,9 +162,7 @@ fn optional_bounded_string(
     let Some(value) = value.as_str() else {
         return Err(format!("{name} must be a string"));
     };
-    let valid = prodex_mojo_core::rich::super_expose_bounded_text_valid(value, max_bytes)
-        .map_err(|error| format!("failed to validate {name}: {error:?}"))?;
-    if !valid {
+    if !super::super::bounded_text_valid(value, max_bytes) {
         return Err(format!("{name} is empty or too large"));
     }
     Ok(Some(value.to_string()))

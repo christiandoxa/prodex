@@ -13,15 +13,6 @@ pub use origin::{SuperExposeParsedOriginUrl, super_expose_origin_allowed};
 #[path = "super_expose/tunnel.rs"]
 mod tunnel;
 pub use tunnel::{super_expose_tunnel_id_valid, super_expose_tunnel_supported_version};
-#[path = "super_expose/exec.rs"]
-mod exec;
-pub use exec::{
-    SuperExposeExecCountKind, SuperExposeExecTextKind, SuperExposeExecValidation,
-    super_expose_bounded_text_valid, super_expose_exec_validate_argument,
-    super_expose_exec_validate_count, super_expose_exec_validate_env_entry,
-    super_expose_exec_validate_stdin, super_expose_exec_validate_text,
-    super_expose_exec_validate_timeout, super_expose_optional_alias_plan, super_expose_text_cut,
-};
 
 const SUPER_EXPOSE_ABI_VERSION: i64 = 1;
 const SUPER_EXPOSE_MAX_NAME_BYTES: usize = 128;

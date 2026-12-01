@@ -394,7 +394,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/live_log_record.mojo");
         sources.push("../../mojo/prodex_core/super_expose.mojo");
         sources.push("../../mojo/prodex_core/super_expose_tools.mojo");
-        sources.push("../../mojo/prodex_core/super_expose_exec.mojo");
     }
     if env::var_os("CARGO_FEATURE_MOJO_ROUTING").is_some()
         || env::var_os("CARGO_FEATURE_MOJO_CORE").is_some()
