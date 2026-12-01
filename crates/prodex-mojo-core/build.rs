@@ -520,7 +520,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/runtime_doctor_marker_summary.mojo");
         sources.push("../../mojo/prodex_core/runtime_doctor_degraded_routes.mojo");
         sources.push("../../mojo/prodex_core/runtime_doctor_render.mojo");
-        sources.push("../../mojo/prodex_core/runtime_doctor_report_render.mojo");
         sources.push("../../mojo/prodex_core/super_expose.mojo");
         sources.push("../../mojo/prodex_core/super_expose_tunnel_version.mojo");
         sources.push("../../mojo/prodex_core/super_expose_tools.mojo");

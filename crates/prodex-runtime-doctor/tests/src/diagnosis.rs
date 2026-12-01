@@ -38,7 +38,7 @@ fn runtime_doctor_top_facet_uses_mojo_count_and_lexical_tie_at_caller_boundary()
 }
 
 #[test]
-fn runtime_doctor_report_fields_use_mojo_optional_row_plan_at_caller_boundary() {
+fn runtime_doctor_report_fields_preserve_optional_order_and_jobs_precedence() {
     let summary = RuntimeDoctorSummary {
         marker_counts: BTreeMap::from([
             ("previous_response_fresh_fallback".to_string(), 1),
@@ -92,6 +92,71 @@ fn runtime_doctor_report_fields_use_mojo_optional_row_plan_at_caller_boundary() 
             ("Hot reason", "quota (2)"),
         ],
     );
+}
+
+#[test]
+fn runtime_doctor_report_fields_preserve_default_rows_and_list_limit() {
+    let data = ["", "東京", "duplicate", "duplicate", "fifth", "omitted"];
+    let summary = RuntimeDoctorSummary {
+        pointer_exists: true,
+        diagnosis: "quote\"slash\\line\n\0".to_owned(),
+        degraded_routes: data.map(str::to_owned).into(),
+        ..RuntimeDoctorSummary::default()
+    };
+    let fields = runtime_doctor_fields_for_summary(&summary, Path::new("fixture"));
+    assert_eq!(
+        fields
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Log pointer",
+            "Latest log",
+            "Log sample",
+            "Diagnosis",
+            "Selection pressure",
+            "Transport pressure",
+            "Persistence pressure",
+            "Quota freshness pressure",
+            "Profiles",
+            "Binding state",
+            "Degraded routes",
+            "Suspect continuations",
+            "Runtime brokers",
+        ]
+    );
+    assert_eq!(fields[0].1, "fixture (exists)");
+    assert_eq!(fields[1].1, "- (missing)");
+    assert_eq!(fields[2].1, "0 lines");
+    assert_eq!(fields[3].1, summary.diagnosis);
+    assert_eq!(fields[10].1, "; 東京; duplicate; duplicate; fifth");
+    assert_eq!(fields[11].1, "-");
+    assert_eq!(fields[12].1, "-");
+}
+
+#[test]
+fn runtime_doctor_report_fields_distinguish_empty_and_absent_deferred_counts() {
+    let marker = "selection_skip_sync_probe";
+    for (jobs, profiles, expected) in [
+        (Some(""), Some("2"), " job(s)"),
+        (None, Some("2"), "2 profile(s)"),
+        (None, None, "-"),
+    ] {
+        let fields = [("cold_start_jobs", jobs), ("cold_start_profiles", profiles)]
+            .into_iter()
+            .filter_map(|(key, value)| Some((key.to_owned(), value?.to_owned())))
+            .collect();
+        let summary = RuntimeDoctorSummary {
+            marker_counts: BTreeMap::from([(marker.to_owned(), 1)]),
+            marker_last_fields: BTreeMap::from([(marker.to_owned(), fields)]),
+            ..RuntimeDoctorSummary::default()
+        };
+        let report = runtime_doctor_fields_for_summary(&summary, Path::new("fixture"));
+        assert_eq!(
+            report[13..],
+            [("Sync-probe deferred".to_owned(), expected.to_owned())]
+        );
+    }
 }
 
 #[test]
