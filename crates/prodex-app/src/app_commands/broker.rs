@@ -22,25 +22,7 @@ use crate::{
 pub(crate) fn handle_runtime_broker(_args: RuntimeBrokerArgs) -> Result<()> {
     let bootstrap = read_runtime_broker_bootstrap(std::io::stdin().lock())?;
     let paths = AppPaths::discover()?;
-    let (state, registrations) =
-        crate::app_state::load_app_state_with_registration_recovery(&paths)?.value;
-    let mut proxy = start_runtime_rotation_proxy_with_options(RuntimeRotationProxyStartOptions {
-        paths: &paths,
-        state: &state,
-        profile_registrations: Some(&registrations),
-        current_profile: &bootstrap.current_profile,
-        upstream_base_url: bootstrap.upstream_base_url.clone(),
-        include_code_review: bootstrap.include_code_review,
-        upstream_no_proxy: bootstrap.upstream_no_proxy,
-        auto_redeem: false,
-        smart_context_enabled: bootstrap.smart_context_enabled,
-        presidio_redaction_enabled: false,
-        model_context_window_tokens: bootstrap.model_context_window_tokens,
-        listen: bootstrap
-            .listen_addr
-            .as_deref()
-            .map(RuntimeRotationProxyListen::Preferred),
-    })?;
+    let mut proxy = start_runtime_broker_proxy(&paths, &bootstrap)?;
     if proxy.owner_lock.is_none() {
         runtime_proxy_log_to_path(
             &proxy.log_path,
@@ -82,6 +64,36 @@ pub(crate) fn handle_runtime_broker(_args: RuntimeBrokerArgs) -> Result<()> {
         &bootstrap.admin_token,
     );
     Ok(())
+}
+
+fn start_runtime_broker_proxy(
+    paths: &AppPaths,
+    bootstrap: &RuntimeBrokerBootstrap,
+) -> Result<RuntimeRotationProxy> {
+    let (state, registrations) =
+        crate::app_state::load_app_state_with_registration_recovery(paths)?.value;
+    anyhow::ensure!(
+        state.profiles.contains_key(&bootstrap.current_profile),
+        "profile '{}' is missing from the runtime broker startup state",
+        bootstrap.current_profile
+    );
+    start_runtime_rotation_proxy_with_options(RuntimeRotationProxyStartOptions {
+        paths,
+        state: &state,
+        profile_registrations: Some(&registrations),
+        current_profile: &bootstrap.current_profile,
+        upstream_base_url: bootstrap.upstream_base_url.clone(),
+        include_code_review: bootstrap.include_code_review,
+        upstream_no_proxy: bootstrap.upstream_no_proxy,
+        auto_redeem: false,
+        smart_context_enabled: bootstrap.smart_context_enabled,
+        presidio_redaction_enabled: false,
+        model_context_window_tokens: bootstrap.model_context_window_tokens,
+        listen: bootstrap
+            .listen_addr
+            .as_deref()
+            .map(RuntimeRotationProxyListen::Preferred),
+    })
 }
 
 fn wait_for_runtime_broker_idle(
@@ -284,6 +296,44 @@ fn runtime_broker_persistence_promotion_error_log(err: &anyhow::Error) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_broker_rejects_missing_bootstrap_profile() {
+        let root = crate::test_support::TestTempDir::new("runtime-broker-bootstrap-profile");
+        let _logs = crate::TestEnvVarGuard::set(
+            "PRODEX_RUNTIME_LOG_DIR",
+            &root.path().join("logs").to_string_lossy(),
+        );
+        let paths = AppPaths {
+            root: root.path().to_path_buf(),
+            state_file: root.path().join("state.json"),
+            managed_profiles_root: root.path().join("profiles"),
+            shared_codex_root: root.path().join("shared"),
+            legacy_shared_codex_root: root.path().join("legacy-shared"),
+        };
+        let bootstrap = RuntimeBrokerBootstrap {
+            current_profile: "missing".to_string(),
+            upstream_base_url: "http://127.0.0.1:9".to_string(),
+            include_code_review: false,
+            upstream_no_proxy: true,
+            smart_context_enabled: false,
+            model_context_window_tokens: None,
+            broker_key: "fixture-broker".to_string(),
+            instance_id: "fixture-instance".to_string(),
+            admin_token: crate::runtime_broker_test_secret("fixture-admin"),
+            listen_addr: None,
+        };
+
+        let error = match start_runtime_broker_proxy(&paths, &bootstrap) {
+            Ok(proxy) => {
+                drop(proxy);
+                panic!("broker proxy started without its bootstrap profile");
+            }
+            Err(error) => error,
+        };
+        assert!(error.to_string().contains("profile 'missing'"), "{error:#}");
+        assert!(!paths.root.join("logs").exists());
+    }
 
     #[test]
     fn broker_persistence_promotion_error_log_redacts_secret_like_chain() {

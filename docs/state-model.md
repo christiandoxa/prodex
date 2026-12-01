@@ -52,8 +52,9 @@ removed and recreated under the same name, journal and snapshot saves discard
 incoming bindings recorded under the earlier registration. Existing state
 without registration identities remains readable.
 Launch preparation carries the selected registration from quota preflight
-through proxy startup. If that profile is replaced during preparation, the
-launch stops before restoring its previous bindings.
+through proxy startup. Native startup reads the checkpoint and journal, then
+checks the registry again before restoring bindings. Startup stops if a
+profile in that snapshot was removed or replaced.
 
 ## Quota And Health
 

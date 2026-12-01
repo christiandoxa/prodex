@@ -50,6 +50,8 @@ mod provider_sse_events;
 mod provider_sse_reader;
 mod provider_tools;
 mod recovery;
+#[cfg(test)]
+mod registration_tests;
 mod workers;
 pub(crate) use anthropic_rewrite::{
     RuntimeAnthropicOAuthProfileAuth, RuntimeAnthropicProviderAuth,
@@ -135,7 +137,7 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
     let RuntimeRotationProxyStartOptions {
         paths,
         state,
-        profile_registrations,
+        profile_registrations: observed_profile_registrations,
         current_profile,
         upstream_base_url,
         include_code_review,
@@ -147,20 +149,9 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
         listen,
     } = options;
     validate_credential_free_http_url(&upstream_base_url, "runtime upstream base URL")?;
-    let loaded = crate::app_state::load_app_state_with_registration_recovery(paths);
-    let loaded = if let Some(observed_registrations) = profile_registrations {
-        let loaded = loaded?;
-        let (current, registrations) = &loaded.value;
-        for (name, profile) in &state.profiles {
-            anyhow::ensure!(
-                current.profiles.get(name) == Some(profile)
-                    && registrations.get(name) == observed_registrations.get(name),
-                "profile '{name}' was removed or changed during runtime proxy startup"
-            );
-        }
-        Ok(loaded)
-    } else {
-        loaded
+    let loaded = match crate::app_state::load_app_state_with_registration_recovery(paths) {
+        Err(error) if observed_profile_registrations.is_some() => return Err(error),
+        loaded => loaded,
     };
     let runtime_config = Arc::new(RuntimeConfig::from_env_policy_and_cli(paths)?);
     let log_path = initialize_runtime_proxy_log_path_from_config(&runtime_config)?;
@@ -203,9 +194,11 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
         (state.clone(), BTreeMap::new()),
     );
     let (persisted_state, persisted_registrations) = persisted.value;
-    let profile_registrations = profile_registrations
-        .cloned()
-        .unwrap_or(persisted_registrations);
+    // Use the registry from the same source as the restored profile map.
+    let profile_registrations = match observed_profile_registrations {
+        Some(registrations) if !state.profiles.is_empty() => registrations.clone(),
+        _ => persisted_registrations,
+    };
     let mut restored_state = merge_runtime_state_snapshot(state.clone(), &persisted_state);
     let persisted_continuations = runtime_startup_recovery_or_default(
         &log_path,
@@ -221,6 +214,22 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
         "empty",
         RuntimeContinuationJournal::default(),
     );
+    #[cfg(test)]
+    if let Some(after_load) = registration_tests::AFTER_CONTINUATION_LOAD.take() {
+        after_load();
+    }
+    if observed_profile_registrations.is_some() {
+        // Profile lifecycle can change while the checkpoint and journal are read.
+        let registry =
+            crate::app_state::load_app_state_registry_read_only(paths)?.unwrap_or_default();
+        for (name, profile) in &restored_state.profiles {
+            anyhow::ensure!(
+                registry.profiles.get(name) == Some(profile)
+                    && !registry.registration_changed(name, &profile_registrations),
+                "profile '{name}' was removed or changed during runtime proxy startup"
+            );
+        }
+    }
     let restored_continuations = continuation_restore::restore_session_continuations(
         state,
         &persisted_state,
