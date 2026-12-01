@@ -1,16 +1,8 @@
 use super::{ensure_rich_abi, mojo_mut_pointer_address};
 use crate::MojoError;
 
-#[path = "ping_protocol/diagnostic.rs"]
-mod diagnostic;
-pub use diagnostic::{
-    PING_ERROR_DETAIL_MAX_BYTES, PingChildExit, ping_bounded_detail, ping_output_failure_detail,
-    ping_process_error,
-};
-
 const PING_PROTOCOL_ABI_VERSION: i64 = 1;
 const PING_PROTOCOL_MAX_BYTES: usize = 4 * 1024 * 1024;
-const PING_STATUS_DETAIL_MAX_BYTES: usize = 128;
 
 pub const PING_STATUS_OK: i64 = 0;
 pub const PING_STATUS_PROTOCOL_FAILED: i64 = 1;
@@ -35,32 +27,16 @@ unsafe extern "C" {
         input_length: i64,
         status_address: u64,
     ) -> i64;
-    fn prodex_mojo_ping_classify_failure_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        status_address: u64,
-    ) -> i64;
-    fn prodex_mojo_ping_status_detail_v1(
-        abi_version: i64,
-        status: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
 }
 
-fn call(
-    input: &str,
-    function: unsafe extern "C" fn(i64, u64, i64, u64) -> i64,
-) -> Result<i64, MojoError> {
+pub fn ping_validate_jsonl(input: &str) -> Result<i64, MojoError> {
     ensure_rich_abi()?;
     if input.len() > PING_PROTOCOL_MAX_BYTES {
         return Err(MojoError::InvalidInput);
     }
     let mut status = PING_STATUS_PROCESS_FAILED;
     let code = unsafe {
-        function(
+        prodex_mojo_ping_validate_jsonl_v1(
             PING_PROTOCOL_ABI_VERSION,
             input.as_ptr() as u64,
             i64::try_from(input.len()).map_err(|_| MojoError::InvalidInput)?,
@@ -73,40 +49,6 @@ fn call(
         4 => Err(MojoError::AbiMismatch),
         _ => Err(MojoError::InvalidOutput),
     }
-}
-
-pub fn ping_validate_jsonl(input: &str) -> Result<i64, MojoError> {
-    call(input, prodex_mojo_ping_validate_jsonl_v1)
-}
-
-pub fn ping_classify_failure(input: &str) -> Result<i64, MojoError> {
-    call(input, prodex_mojo_ping_classify_failure_v1)
-}
-
-pub fn ping_status_detail(status: i64) -> Result<String, MojoError> {
-    let mut output = vec![0_u8; PING_STATUS_DETAIL_MAX_BYTES];
-    let mut written = -1_i64;
-    let code = unsafe {
-        prodex_mojo_ping_status_detail_v1(
-            PING_PROTOCOL_ABI_VERSION,
-            status,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            (&mut written as *mut i64) as usize as u64,
-        )
-    };
-    match code {
-        0 => {}
-        1 => return Err(MojoError::InvalidInput),
-        3 => return Err(MojoError::Capacity),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    String::from_utf8(output[..written].to_vec()).map_err(|_| MojoError::InvalidOutput)
 }
 
 #[cfg(test)]
@@ -166,30 +108,6 @@ mod tests {
     }
 
     #[test]
-    fn ping_failure_taxonomy_preserves_precedence() {
-        assert_eq!(
-            ping_classify_failure("HTTP 503 quota exceeded").unwrap(),
-            PING_STATUS_UPSTREAM_OVERLOADED
-        );
-        assert_eq!(
-            ping_classify_failure("HTTP 429 insufficient_quota").unwrap(),
-            PING_STATUS_QUOTA_EXHAUSTED
-        );
-        assert_eq!(
-            ping_classify_failure("HTTP 429 quota exceeded").unwrap(),
-            PING_STATUS_RATE_LIMITED
-        );
-        assert_eq!(
-            ping_classify_failure("usage_limit_reached").unwrap(),
-            PING_STATUS_QUOTA_EXHAUSTED
-        );
-        assert_eq!(
-            ping_classify_failure("failed to start codex child").unwrap(),
-            PING_STATUS_SPAWN_FAILED
-        );
-    }
-
-    #[test]
     fn structured_turn_failure_classifies_quota() {
         let input = r#"{"type":"thread.started","thread_id":"t"}
 {"type":"turn.started"}
@@ -197,22 +115,6 @@ mod tests {
         assert_eq!(
             ping_validate_jsonl(input).unwrap(),
             PING_STATUS_QUOTA_EXHAUSTED
-        );
-    }
-
-    #[test]
-    fn status_details_are_owned_by_the_ping_protocol_kernel() {
-        assert_eq!(
-            ping_status_detail(PING_STATUS_OK).unwrap(),
-            "valid model response received"
-        );
-        assert_eq!(
-            ping_status_detail(PING_STATUS_QUOTA_EXHAUSTED).unwrap(),
-            "OpenAI reported quota exhaustion"
-        );
-        assert_eq!(
-            ping_status_detail(PING_STATUS_UNEXPECTED_RESPONSE).unwrap(),
-            "completed turn did not return a model response"
         );
     }
 }

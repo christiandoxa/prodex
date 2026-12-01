@@ -5,7 +5,7 @@ use super::super::{
 };
 use super::{
     PING_OUTPUT_MAX_BYTES, PING_PROMPT, PING_TIMEOUT, PingProbeOptions, PingStatus, PingTarget,
-    ping_status_from_mojo,
+    classify_ping_failure_status,
 };
 use anyhow::{Context, Result, bail};
 use redaction::redaction_redact_secret_like_text;
@@ -15,13 +15,25 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+pub(super) const PING_ERROR_DETAIL_MAX_BYTES: usize = 4096;
+
 pub(super) fn classify_ping_process_error(error: &anyhow::Error) -> (PingStatus, String) {
-    // anyhow's native error chain stays in Rust; Mojo receives acquired text.
     let message = format!("{error:#}");
-    let redacted = redaction_redact_secret_like_text(&message);
-    let (status, detail) = prodex_mojo_core::rich::ping_process_error(&message, &redacted)
-        .expect("Mojo ping process diagnostic returned invalid output");
-    (ping_status_from_mojo(status), detail)
+    let status = classify_ping_failure_status(&message);
+    let label = match status {
+        PingStatus::ProcessFailed if message.contains("clean the diagnostic directory") => {
+            "OpenAI application ping cleanup failed"
+        }
+        PingStatus::ProcessFailed => "OpenAI application ping process failed",
+        _ => status.detail(),
+    };
+    let message = bounded_ping_detail(&message);
+    let detail = if message.is_empty() || message == label {
+        label.to_owned()
+    } else {
+        format!("{label}: {message}")
+    };
+    (status, detail)
 }
 
 pub(super) fn ping_command_args(options: &PingProbeOptions) -> Vec<OsString> {
@@ -154,21 +166,23 @@ fn ping_stdout_line_is_model_response(line: &[u8]) -> bool {
 }
 
 pub(super) fn ping_output_failure_detail(base: &str, output: &Output) -> String {
-    use prodex_mojo_core::rich::PingChildExit;
-    let exit = if output.status.success() {
-        PingChildExit::Success
-    } else {
-        PingChildExit::Failed(crate::child_exit_code(&output.status))
-    };
-    let stderr = redaction_redact_secret_like_text(&String::from_utf8_lossy(&output.stderr));
-    prodex_mojo_core::rich::ping_output_failure_detail(base, exit, &stderr)
-        .expect("Mojo ping output diagnostic returned invalid output")
+    let mut detail = base.to_owned();
+    if !output.status.success() {
+        let code = crate::child_exit_code(&output.status);
+        detail.push_str(&format!(" (exit code {code})"));
+    }
+    let stderr = bounded_ping_detail(&String::from_utf8_lossy(&output.stderr));
+    if !stderr.is_empty() {
+        detail.push_str(": stderr: ");
+        detail.push_str(&stderr);
+    }
+    detail
 }
 
 pub(super) fn bounded_ping_detail(text: &str) -> String {
     let text = redaction_redact_secret_like_text(text);
-    prodex_mojo_core::rich::ping_bounded_detail(&text)
-        .expect("Mojo bounded ping diagnostic returned invalid output")
+    let text = text.trim();
+    text[..text.floor_char_boundary(PING_ERROR_DETAIL_MAX_BYTES)].replace(['\r', '\n'], " ")
 }
 
 fn cleanup_ping_cwd(path: &Path) -> std::io::Result<()> {

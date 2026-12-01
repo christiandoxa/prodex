@@ -49,6 +49,26 @@ impl PingStatus {
     fn is_failure(self) -> bool {
         self != Self::Pass
     }
+
+    fn detail(self) -> &'static str {
+        match self {
+            Self::Pass => "valid model response received",
+            Self::AuthFailed => "OpenAI authentication failed",
+            Self::DnsFailed => "OpenAI hostname resolution failed",
+            Self::TlsFailed => "OpenAI TLS connection failed",
+            Self::Timeout => "OpenAI diagnostic timed out",
+            Self::RateLimited => "OpenAI temporarily rate limited the profile",
+            Self::QuotaExhausted => "OpenAI reported quota exhaustion",
+            Self::UpstreamOverloaded => "OpenAI upstream is temporarily unavailable",
+            Self::ModelUnavailable => "selected OpenAI model is unavailable",
+            Self::ProtocolFailed => "Codex did not complete a structured turn",
+            Self::TurnFailed => "Codex turn failed",
+            Self::ProcessFailed => "Codex diagnostic process failed",
+            Self::SpawnFailed => "OpenAI application ping could not start",
+            Self::Cancelled => "OpenAI ping was cancelled",
+            Self::UnexpectedResponse => "completed turn did not return a model response",
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -269,10 +289,9 @@ fn ping_result_from_output(
 ) -> PingResult {
     let no_stdout = output.stdout.iter().all(u8::is_ascii_whitespace);
     let (status, detail) = match validate_ping_output(output) {
-        Ok(()) if output.status.success() => (
-            PingStatus::Pass,
-            ping_status_detail(prodex_mojo_core::rich::PING_STATUS_OK),
-        ),
+        Ok(()) if output.status.success() => {
+            (PingStatus::Pass, PingStatus::Pass.detail().to_owned())
+        }
         Ok(()) => classify_failure(output),
         Err(failure) if no_stdout => {
             let classified = classify_failure(output);
@@ -327,11 +346,6 @@ fn ping_status_from_mojo(value: i64) -> PingStatus {
     }
 }
 
-fn ping_status_detail(status: i64) -> String {
-    prodex_mojo_core::rich::ping_status_detail(status)
-        .expect("Mojo ping status detail formatter returned invalid output")
-}
-
 fn validate_ping_output(output: &Output) -> std::result::Result<(), PingValidationFailure> {
     let text = String::from_utf8_lossy(&output.stdout);
     let status_value = prodex_mojo_core::rich::ping_validate_jsonl(&text)
@@ -341,7 +355,7 @@ fn validate_ping_output(output: &Output) -> std::result::Result<(), PingValidati
         return Ok(());
     }
     let detail =
-        ping_structured_failure_detail(&text).unwrap_or_else(|| ping_status_detail(status_value));
+        ping_structured_failure_detail(&text).unwrap_or_else(|| status.detail().to_owned());
     Err(PingValidationFailure { status, detail })
 }
 
@@ -383,17 +397,79 @@ fn classify_failure(output: &Output) -> (PingStatus, String) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let (status, detail) = classify_failure_text(&text);
-    (status, detail)
+    classify_failure_text(&text)
 }
 
 fn classify_failure_text(text: &str) -> (PingStatus, String) {
-    let status_value = prodex_mojo_core::rich::ping_classify_failure(text)
-        .expect("Mojo ping failure classifier returned invalid output");
-    (
-        ping_status_from_mojo(status_value),
-        ping_status_detail(status_value),
-    )
+    let status = classify_ping_failure_status(text);
+    (status, status.detail().to_owned())
+}
+
+fn classify_ping_failure_status(text: &str) -> PingStatus {
+    use PingStatus::*;
+
+    let text = text.to_ascii_lowercase();
+    let contains_any = |markers: &[&str]| markers.iter().any(|&marker| text.contains(marker));
+    for (status, markers) in [
+        (
+            SpawnFailed,
+            &[
+                "failed to start",
+                "could not start",
+                "failed to execute",
+                "failed to resolve prodex executable",
+            ][..],
+        ),
+        (
+            ProtocolFailed,
+            &[
+                "structured turn",
+                "malformed jsonl",
+                "unsupported event",
+                "protocol failure",
+            ][..],
+        ),
+        (
+            UpstreamOverloaded,
+            &["503", "502", "504", "overloaded", "temporarily unavailable"][..],
+        ),
+    ] {
+        if contains_any(markers) {
+            return status;
+        }
+    }
+    if contains_any(&[
+        "insufficient_quota",
+        "usage_limit_reached",
+        "quota_exceeded",
+    ]) || (!text.contains("429")
+        && contains_any(&["quota exceeded", "quota exhausted", "insufficient quota"]))
+    {
+        return QuotaExhausted;
+    }
+    for (status, markers) in [
+        (
+            AuthFailed,
+            &["401", "unauthorized", "invalid api key", "authentication"][..],
+        ),
+        (RateLimited, &["429", "rate_limit", "rate limit"][..]),
+        (
+            DnsFailed,
+            &["dns", "resolve", "name or service not known", "getaddrinfo"][..],
+        ),
+        (TlsFailed, &["tls", "certificate", "handshake"][..]),
+        (
+            ModelUnavailable,
+            &["unsupported model", "model_not_found"][..],
+        ),
+        (Cancelled, &["cancel"][..]),
+        (Timeout, &["timeout", "timed out"][..]),
+    ] {
+        if contains_any(markers) {
+            return status;
+        }
+    }
+    ProcessFailed
 }
 
 #[cfg(test)]

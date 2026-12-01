@@ -1,5 +1,5 @@
 use super::ping_output::ping_summary_text;
-use super::ping_process::ping_command_args;
+use super::ping_process::{PING_ERROR_DETAIL_MAX_BYTES, ping_command_args};
 #[cfg(unix)]
 use super::ping_process::{run_ping_child, run_ping_child_in_test_cwd};
 use super::{
@@ -9,7 +9,6 @@ use super::{
 };
 #[cfg(unix)]
 use crate::ChildProcessPlan;
-use prodex_mojo_core::rich::PING_ERROR_DETAIL_MAX_BYTES;
 #[cfg(unix)]
 use std::ffi::OsString;
 #[cfg(unix)]
@@ -191,29 +190,14 @@ fn exact_ping_text_uses_the_canonical_codex_exec_path() {
 }
 
 #[test]
-fn exit_zero_without_completed_turn_is_not_success() {
-    let result = validate_ping_output(&output(
-        r#"{"type":"thread.started","thread_id":"t"}"#,
-        true,
-    ));
-    assert_eq!(result.unwrap_err().status, PingStatus::ProtocolFailed);
-}
-
-#[test]
-fn incomplete_turn_uses_mojo_status_detail_in_the_ping_caller() {
+fn incomplete_turn_has_structured_protocol_detail() {
     let result = validate_ping_output(&output(
         r#"{"type":"thread.started","thread_id":"t"}"#,
         true,
     ));
     let failure = result.unwrap_err();
     assert_eq!(failure.status, PingStatus::ProtocolFailed);
-    assert_eq!(
-        failure.detail,
-        prodex_mojo_core::rich::ping_status_detail(
-            prodex_mojo_core::rich::PING_STATUS_PROTOCOL_FAILED
-        )
-        .unwrap()
-    );
+    assert_eq!(failure.detail, "Codex did not complete a structured turn");
 }
 
 #[test]
