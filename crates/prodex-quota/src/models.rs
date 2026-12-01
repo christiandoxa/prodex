@@ -6,21 +6,10 @@ pub use openai_usage::{
 };
 pub use reset_credits::RateLimitResetCreditExpiry;
 
-use prodex_mojo_core::quota::QuotaAdmissionValue;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 use zeroize::{Zeroize, ZeroizeOnDrop};
-
-pub(crate) fn quota_admission_value(value: Option<&serde_json::Value>) -> QuotaAdmissionValue {
-    match value {
-        None => QuotaAdmissionValue::Missing,
-        Some(serde_json::Value::Null) => QuotaAdmissionValue::Null,
-        Some(serde_json::Value::Bool(true)) => QuotaAdmissionValue::True,
-        Some(serde_json::Value::Bool(false)) => QuotaAdmissionValue::False,
-        Some(_) => QuotaAdmissionValue::Other,
-    }
-}
 
 pub fn deserialize_null_default<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
 where

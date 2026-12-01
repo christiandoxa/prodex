@@ -1,5 +1,4 @@
 mod auth;
-mod capacity;
 mod models;
 mod render;
 

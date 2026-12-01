@@ -21,17 +21,23 @@ pub(super) fn required_window_snapshot_at(
     now: i64,
 ) -> Option<MainWindowSnapshot> {
     let window = find_main_window(pair, label)?;
-    let capacity = crate::capacity::quota_capacity_for_window_pair(pair)
-        .expect("quota capacity classification failed");
-    if !capacity.admission_allowed && !capacity.any_window_exhausted {
+    if window_pair_has_blocking_admission(pair)
+        && ![pair.primary_window.as_ref(), pair.secondary_window.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|window| window.used_percent.is_some_and(|used| used >= 100))
+    {
         return None;
     }
 
     let remaining_percent = remaining_percent(Some(window.used_percent?));
     let reset_at = window.reset_at.unwrap_or(i64::MAX);
-    let pressure_score =
-        prodex_mojo_core::quota::quota_window_pressure(remaining_percent, reset_at, now)
-            .expect("quota window pressure failed");
+    let seconds_until_reset = if reset_at == i64::MAX {
+        i64::MAX
+    } else {
+        reset_at.saturating_sub(now).max(0)
+    };
+    let pressure_score = seconds_until_reset.saturating_mul(1_000) / remaining_percent.max(1);
     Some(MainWindowSnapshot {
         remaining_percent,
         reset_at,
@@ -39,60 +45,51 @@ pub(super) fn required_window_snapshot_at(
     })
 }
 
-pub use crate::capacity::additional_rate_limit_is_usable;
+/// Check the bucket's admission flags and available quota windows.
+pub fn additional_rate_limit_is_usable(additional: &AdditionalRateLimit) -> bool {
+    additional.allowed != Some(false)
+        && additional.limit_reached != Some(true)
+        && window_pair_has_ready_limit(&additional.rate_limit)
+}
 
 pub fn window_pair_has_ready_limit(pair: &WindowPair) -> bool {
-    crate::capacity::quota_capacity_for_window_pair(pair)
-        .expect("quota capacity classification failed")
-        .usable
+    if window_pair_has_blocking_admission(pair) {
+        return false;
+    }
+    let used = ["5h", "weekly"]
+        .map(|label| find_main_window(pair, label).and_then(|window| window.used_percent));
+    used.iter().any(Option::is_some) && used.into_iter().flatten().all(|used| used < 100)
 }
 
 pub(crate) fn window_pair_has_blocking_admission(pair: &WindowPair) -> bool {
-    !crate::capacity::quota_capacity_for_window_pair(pair)
-        .expect("quota capacity classification failed")
-        .admission_allowed
+    pair.allowed == Some(false)
+        || pair.limit_reached == Some(true)
+        || ["rate_limit_reached_type", "rateLimitReachedType"]
+            .into_iter()
+            .any(|key| pair.extra.get(key).is_some_and(|value| !value.is_null()))
+        || ["spend_control_reached", "spendControlReached"]
+            .into_iter()
+            .any(|key| pair.extra.get(key).and_then(serde_json::Value::as_bool) == Some(true))
+        || pair
+            .extra
+            .get("ordinaryUsageAllowed")
+            .is_some_and(|value| value.as_bool() != Some(true))
 }
 
 pub fn openai_quota_runtime_window_pair(usage: &UsageResponse) -> Option<&WindowPair> {
-    let candidates = quota_window_capacity_candidates_at(usage, Local::now().timestamp())
-        .expect("quota capacity classification failed");
-    candidates
-        .iter()
-        .find(|candidate| candidate.output.routing_eligible)
-        .or_else(|| {
-            candidates.iter().find(|candidate| {
-                candidate.output.lane == prodex_mojo_core::quota::QUOTA_CAPACITY_LANE_MAIN
-            })
-        })
-        .map(|candidate| candidate.pair)
+    usage.rate_limit.as_ref()
 }
 
 pub fn openai_quota_has_ready_limit(usage: &UsageResponse) -> bool {
-    let candidates = quota_window_capacity_candidates_at(usage, Local::now().timestamp())
-        .expect("quota capacity classification failed");
-    candidates
-        .iter()
-        .any(|candidate| candidate.output.routing_eligible)
-}
-
-fn quota_window_capacity_candidates_at(
-    usage: &UsageResponse,
-    now: i64,
-) -> Result<Vec<crate::capacity::QuotaCapacityCandidate<'_>>, prodex_mojo_core::MojoError> {
-    crate::capacity::quota_capacity_candidates_for_usage_at(
-        usage,
-        prodex_runtime_state::RuntimeRouteKind::Standard,
-        now,
-    )
+    usage
+        .rate_limit
+        .as_ref()
+        .is_some_and(window_pair_has_ready_limit)
 }
 
 #[cfg(test)]
 #[path = "../../tests/src/render/windows.rs"]
 mod tests;
-
-fn openai_quota_has_ready_runtime_limit(usage: &UsageResponse) -> bool {
-    openai_quota_has_ready_limit(usage)
-}
 
 pub fn quota_window_summary(usage: &UsageResponse, label: &str) -> RuntimeQuotaWindowSummary {
     let Some(window) = required_main_window_snapshot(usage, label) else {
@@ -327,7 +324,7 @@ pub fn collect_blocked_limits(
     include_code_review: bool,
 ) -> Vec<BlockedLimit> {
     let mut blocked = Vec::new();
-    if !openai_quota_has_ready_runtime_limit(usage) {
+    if !openai_quota_has_ready_limit(usage) {
         if let Some(main) = usage.rate_limit.as_ref() {
             for label in ["5h", "weekly"] {
                 let Some(window) = find_main_window(main, label) else {

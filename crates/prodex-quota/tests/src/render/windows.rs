@@ -271,33 +271,6 @@ fn additional_capacity_preserves_unicode_label_rendering() {
 }
 
 #[test]
-fn quota_capacity_adapter_batches_past_256_rows() {
-    let main = pair(Some(window(Some(10), Some(2_000), Some(18_000))), None);
-    let extra = AdditionalRateLimit {
-        limit_id: None,
-        limit_name: None,
-        metered_feature: None,
-        rate_limit: main.clone(),
-        allowed: None,
-        limit_reached: None,
-        extra: BTreeMap::new(),
-    };
-    for (additional_count, expected_count) in [(255, 256), (256, 257), (512, 513)] {
-        let usage = usage(
-            Some(main.clone()),
-            (0..additional_count).map(|_| extra.clone()).collect(),
-        );
-        let candidates = quota_window_capacity_candidates_at(&usage, 1_000)
-            .expect("rows are split into bounded Mojo batches");
-        assert_eq!(candidates.len(), expected_count);
-        assert!(std::ptr::eq(
-            openai_quota_runtime_window_pair(&usage).unwrap(),
-            usage.rate_limit.as_ref().unwrap()
-        ));
-    }
-}
-
-#[test]
 fn quota_windows_prefer_the_first_routing_eligible_pair_and_fall_back_to_main() {
     let no_windows = usage(None, vec![]);
     assert!(openai_quota_runtime_window_pair(&no_windows).is_none());

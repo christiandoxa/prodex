@@ -142,24 +142,13 @@ fn quota_capacity_keeps_unknown_reserve_non_routable() {
         extra: BTreeMap::new(),
     });
 
-    let candidates = crate::capacity::quota_capacity_candidates_for_usage_at(
-        &usage,
-        prodex_runtime_state::RuntimeRouteKind::Responses,
-        now,
-    )
-    .expect("normalized capacity rows should classify");
-    assert_eq!(candidates.len(), 2);
-    assert_eq!(
-        candidates[0].output.lane,
-        prodex_mojo_core::quota::QUOTA_CAPACITY_LANE_MAIN
-    );
-    assert!(!candidates[0].output.routing_eligible);
-    assert_eq!(
-        candidates[1].output.lane,
-        prodex_mojo_core::quota::QUOTA_CAPACITY_LANE_UNKNOWN_ADDITIONAL
-    );
-    assert!(candidates[1].output.usable);
-    assert!(!candidates[1].output.routing_eligible);
+    assert!(additional_rate_limit_is_usable(
+        &usage.additional_rate_limits[0]
+    ));
+    assert!(std::ptr::eq(
+        openai_quota_runtime_window_pair(&usage).unwrap(),
+        usage.rate_limit.as_ref().unwrap()
+    ));
     assert!(!openai_quota_has_ready_limit(&usage));
 }
 #[test]
