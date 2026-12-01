@@ -2,13 +2,14 @@
 
 #[cfg(any(feature = "mojo-runtime", feature = "mojo-provider-constraints"))]
 pub(crate) mod raw;
-#[cfg(feature = "mojo-runtime")]
+#[cfg(any(feature = "mojo-runtime", feature = "mojo-provider-constraints"))]
 pub(crate) mod strict;
 
 mod escapes;
 #[cfg(feature = "mojo-provider-constraints")]
 pub(crate) use escapes::{
     consume_legacy_codepoint, consume_literal_codepoint, legacy_unicode_space,
+    trim_legacy_whitespace,
 };
 pub(crate) use escapes::{consume_unicode_unit, escaped_char};
 

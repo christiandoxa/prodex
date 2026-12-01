@@ -1,19 +1,22 @@
-//! JSON argument syntax shared by the DeepSeek stream and OpenAI RTK adapters.
+//! Bounded JSON argument syntax for provider adapters.
 
 pub(crate) use super::consume_unicode_unit;
-use super::skip_whitespace;
+use super::{scan_string, skip_whitespace};
 
 #[derive(Clone, Copy)]
 pub(crate) struct JsonArgumentSyntax {
     max_value_depth: usize,
     max_container_depth: usize,
+    strict_escapes: bool,
     decode_limits: bool,
 }
 
 // OpenAI's command adapter checks lexical shape and preserves the source text.
+#[cfg(feature = "mojo-runtime")]
 pub(crate) const OPENAI_ARGUMENTS: JsonArgumentSyntax = JsonArgumentSyntax {
     max_value_depth: 128,
     max_container_depth: 128,
+    strict_escapes: true,
     decode_limits: false,
 };
 
@@ -22,7 +25,18 @@ pub(crate) const OPENAI_ARGUMENTS: JsonArgumentSyntax = JsonArgumentSyntax {
 pub(crate) const DEEPSEEK_ARGUMENTS: JsonArgumentSyntax = JsonArgumentSyntax {
     max_value_depth: 127,
     max_container_depth: 126,
+    strict_escapes: true,
     decode_limits: true,
+};
+
+// Gemini validates primitive syntax and retains the structural string grammar
+// inside JSON fragments decoded from tool-call arguments and tool responses.
+#[cfg(feature = "mojo-provider-constraints")]
+pub(crate) const GEMINI_ARGUMENTS: JsonArgumentSyntax = JsonArgumentSyntax {
+    max_value_depth: super::MAX_DEPTH,
+    max_container_depth: super::MAX_DEPTH,
+    strict_escapes: false,
+    decode_limits: false,
 };
 
 impl JsonArgumentSyntax {
@@ -69,6 +83,9 @@ impl JsonArgumentSyntax {
     }
 
     pub(crate) fn consume_string(self, input: &[u8]) -> Option<&[u8]> {
+        if !self.strict_escapes {
+            return scan_string(input);
+        }
         let mut remaining = input.strip_prefix(b"\"")?;
         while let Some((&byte, tail)) = remaining.split_first() {
             remaining = tail;

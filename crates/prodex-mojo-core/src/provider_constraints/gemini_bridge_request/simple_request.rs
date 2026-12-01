@@ -1,9 +1,7 @@
-use std::borrow::Cow;
-
-use super::super::gemini_request_json::member;
+use super::super::gemini_request_json::{decode_string_bytes, member};
 use super::{GeminiBridgeRequestKernelInput, builtin_tools::builtin_tool};
 use crate::MojoError;
-use crate::json_scan::{escaped_char, raw::array_spans, root_value_span};
+use crate::json_scan::{raw::array_spans, root_value_span};
 
 pub(super) fn simple_request(
     input: GeminiBridgeRequestKernelInput<'_>,
@@ -80,23 +78,4 @@ fn tool_call(call: &[u8]) -> bool {
         && member(function, b"arguments")
             .and_then(decode_string_bytes)
             .is_some_and(|arguments| root_value_span(&arguments).is_some())
-}
-
-// Decode escapes strictly and retain literal bytes for the structural scan.
-fn decode_string_bytes(raw: &[u8]) -> Option<Cow<'_, [u8]>> {
-    let raw = raw.strip_prefix(b"\"")?.strip_suffix(b"\"")?;
-    if !raw.contains(&b'\\') {
-        return Some(Cow::Borrowed(raw));
-    }
-
-    let mut decoded = Vec::with_capacity(raw.len());
-    let mut remaining = raw;
-    while let Some(escape) = remaining.iter().position(|&byte| byte == b'\\') {
-        decoded.extend_from_slice(&remaining[..escape]);
-        let (character, tail) = escaped_char(&remaining[escape + 1..])?;
-        decoded.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
-        remaining = tail;
-    }
-    decoded.extend_from_slice(remaining);
-    Some(Cow::Owned(decoded))
 }

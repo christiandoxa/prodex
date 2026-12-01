@@ -6,18 +6,15 @@ mod generation_config;
 mod request_options;
 mod rewrites;
 mod simple_request;
+mod text_contents;
 mod thought_signatures;
 mod validation;
 pub use builtin_tools::gemini_builtin_tool_positions;
 
-const GEMINI_BRIDGE_REQUEST_ABI_VERSION: i64 = 1;
-const GEMINI_BRIDGE_REQUEST_STATUS_INVALID: i64 = 1;
-const GEMINI_BRIDGE_REQUEST_STATUS_CAPACITY: i64 = 2;
-const GEMINI_BRIDGE_REQUEST_STATUS_ABI_MISMATCH: i64 = 3;
 const GEMINI_BRIDGE_REQUEST_MAX_BYTES: usize = 4 * 1024 * 1024;
 const GEMINI_SIGNATURE_PRESERVATION_MAX_BYTES: usize = 16 * 1024 * 1024;
 
-/// Deterministic request operations that remain after the Gemini content kernel.
+/// Deterministic operations used to assemble and validate Gemini requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i64)]
 pub enum GeminiBridgeRequestOperation {
@@ -35,12 +32,6 @@ pub enum GeminiBridgeRequestOperation {
     PreserveToolCallSignatures = 12,
     HardenToolCallThoughtSignatures = 13,
     ValidateToolArray = 14,
-}
-
-impl GeminiBridgeRequestOperation {
-    const fn code(self) -> i64 {
-        self as i64
-    }
 }
 
 /// Borrowed JSON fragments for one bounded Gemini bridge request operation.
@@ -73,66 +64,6 @@ impl<'a> GeminiBridgeRequestKernelInput<'a> {
             kind: 0,
         }
     }
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-struct GeminiBridgeRequestStringView {
-    ptr: u64,
-    len: u64,
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-struct GeminiBridgeRequestFfiInput {
-    operation: i64,
-    primary: GeminiBridgeRequestStringView,
-    secondary: GeminiBridgeRequestStringView,
-    tertiary: GeminiBridgeRequestStringView,
-    quaternary: GeminiBridgeRequestStringView,
-    quinary: GeminiBridgeRequestStringView,
-    senary: GeminiBridgeRequestStringView,
-    septenary: GeminiBridgeRequestStringView,
-    octonary: GeminiBridgeRequestStringView,
-    primary_present: i64,
-    secondary_present: i64,
-    tertiary_present: i64,
-    quaternary_present: i64,
-    quinary_present: i64,
-    senary_present: i64,
-    septenary_present: i64,
-    octonary_present: i64,
-    kind: i64,
-}
-
-const _: () = assert!(std::mem::size_of::<GeminiBridgeRequestStringView>() == 16);
-const _: () = assert!(std::mem::size_of::<GeminiBridgeRequestFfiInput>() == 208);
-
-unsafe extern "C" {
-    fn prodex_gemini_bridge_request_kernel_v1(
-        abi_version: i64,
-        input: u64,
-        output: u64,
-        output_capacity: i64,
-        written: u64,
-    ) -> i64;
-}
-
-fn pointer_address<T>(pointer: *const T) -> u64 {
-    pointer as usize as u64
-}
-
-fn mutable_pointer_address<T>(pointer: *mut T) -> u64 {
-    pointer as usize as u64
-}
-
-fn view(value: Option<&[u8]>) -> GeminiBridgeRequestStringView {
-    value
-        .map(|value| GeminiBridgeRequestStringView {
-            ptr: pointer_address(value.as_ptr()),
-            len: value.len() as u64,
-        })
-        .unwrap_or_default()
 }
 
 fn output_capacity(input: &GeminiBridgeRequestKernelInput<'_>) -> Result<usize, MojoError> {
@@ -177,91 +108,26 @@ fn output_capacity(input: &GeminiBridgeRequestKernelInput<'_>) -> Result<usize, 
 pub fn gemini_bridge_request_kernel(
     input: GeminiBridgeRequestKernelInput<'_>,
 ) -> Result<Vec<u8>, MojoError> {
+    use GeminiBridgeRequestOperation as Operation;
+
     let capacity = output_capacity(&input)?;
     match input.operation {
-        GeminiBridgeRequestOperation::GenerateContentRequest => {
-            return assembly::generate_content(input, capacity);
+        Operation::GenerateContentRequest => assembly::generate_content(input, capacity),
+        Operation::GenerateContentBody => rewrites::generate_content_body(input, capacity),
+        Operation::GenerationConfig => generation_config::generation_config(input, capacity),
+        Operation::NativeProject => rewrites::native_project(input, capacity),
+        Operation::RequestBodyWithoutTool => rewrites::without_tool(input, capacity),
+        Operation::SimpleRequest => simple_request::simple_request(input),
+        Operation::ValidateCandidateCount => request_options::validate_candidate_count(input),
+        Operation::ToolConfig => request_options::tool_config(input, capacity),
+        Operation::TextContents => text_contents::text_contents(input, capacity),
+        Operation::RawTranslatorRequest => assembly::raw_translator(input, capacity),
+        Operation::ValidateTranslatorRequest | Operation::ValidateToolArray => {
+            validation::validate(input, capacity)
         }
-        GeminiBridgeRequestOperation::GenerateContentBody => {
-            return rewrites::generate_content_body(input, capacity);
-        }
-        GeminiBridgeRequestOperation::GenerationConfig => {
-            return generation_config::generation_config(input, capacity);
-        }
-        GeminiBridgeRequestOperation::NativeProject => {
-            return rewrites::native_project(input, capacity);
-        }
-        GeminiBridgeRequestOperation::RequestBodyWithoutTool => {
-            return rewrites::without_tool(input, capacity);
-        }
-        GeminiBridgeRequestOperation::SimpleRequest => {
-            return simple_request::simple_request(input);
-        }
-        GeminiBridgeRequestOperation::ValidateCandidateCount => {
-            return request_options::validate_candidate_count(input);
-        }
-        GeminiBridgeRequestOperation::ToolConfig => {
-            return request_options::tool_config(input, capacity);
-        }
-        GeminiBridgeRequestOperation::RawTranslatorRequest => {
-            return assembly::raw_translator(input, capacity);
-        }
-        GeminiBridgeRequestOperation::ValidateTranslatorRequest
-        | GeminiBridgeRequestOperation::ValidateToolArray => {
-            return validation::validate(input, capacity);
-        }
-        GeminiBridgeRequestOperation::HardenToolCallThoughtSignatures => {
-            return thought_signatures::harden(input, capacity);
-        }
-        GeminiBridgeRequestOperation::PreserveToolCallSignatures => {
-            return thought_signatures::preserve(input, capacity);
-        }
-        _ => {}
+        Operation::HardenToolCallThoughtSignatures => thought_signatures::harden(input, capacity),
+        Operation::PreserveToolCallSignatures => thought_signatures::preserve(input, capacity),
     }
-    let mut output = vec![0_u8; capacity];
-    let ffi_input = GeminiBridgeRequestFfiInput {
-        operation: input.operation.code(),
-        primary: view(input.primary),
-        secondary: view(input.secondary),
-        tertiary: view(input.tertiary),
-        quaternary: view(input.quaternary),
-        quinary: view(input.quinary),
-        senary: view(input.senary),
-        septenary: view(input.septenary),
-        octonary: view(input.octonary),
-        primary_present: i64::from(input.primary.is_some()),
-        secondary_present: i64::from(input.secondary.is_some()),
-        tertiary_present: i64::from(input.tertiary.is_some()),
-        quaternary_present: i64::from(input.quaternary.is_some()),
-        quinary_present: i64::from(input.quinary.is_some()),
-        senary_present: i64::from(input.senary.is_some()),
-        septenary_present: i64::from(input.septenary.is_some()),
-        octonary_present: i64::from(input.octonary.is_some()),
-        kind: input.kind,
-    };
-    let mut written = 0_i64;
-    let status = unsafe {
-        prodex_gemini_bridge_request_kernel_v1(
-            GEMINI_BRIDGE_REQUEST_ABI_VERSION,
-            pointer_address(&ffi_input),
-            mutable_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mutable_pointer_address(&mut written),
-        )
-    };
-    match status {
-        0 => {}
-        GEMINI_BRIDGE_REQUEST_STATUS_INVALID => return Err(MojoError::InvalidInput),
-        GEMINI_BRIDGE_REQUEST_STATUS_CAPACITY => return Err(MojoError::Capacity),
-        GEMINI_BRIDGE_REQUEST_STATUS_ABI_MISMATCH => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
-    }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output.truncate(written);
-    Ok(output)
 }
 
 #[cfg(test)]

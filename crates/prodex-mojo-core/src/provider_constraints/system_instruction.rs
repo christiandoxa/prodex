@@ -7,12 +7,12 @@ use crate::json_scan::{
 type Result<T> = std::result::Result<T, MojoError>;
 
 #[derive(Clone, Copy)]
-enum MessageText<'a> {
+pub(super) enum MessageText<'a> {
     String(&'a [u8]),
     Parts(&'a [u8]),
 }
 
-fn message_text(message: &[u8]) -> Option<MessageText<'_>> {
+pub(super) fn message_text(message: &[u8]) -> Option<MessageText<'_>> {
     if let Some(content) = member(message, b"content") {
         match content.first() {
             Some(b'"') => return Some(MessageText::String(content)),
@@ -26,13 +26,13 @@ fn message_text(message: &[u8]) -> Option<MessageText<'_>> {
 }
 
 #[derive(Default)]
-struct TextPresence {
-    nonempty: bool,
-    nonblank: bool,
+pub(super) struct TextPresence {
+    pub(super) nonempty: bool,
+    pub(super) nonblank: bool,
 }
 
 impl MessageText<'_> {
-    fn for_each_token(self, mut visit: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
+    pub(super) fn for_each_token(self, mut visit: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
         match self {
             Self::String(token) => visit(token),
             Self::Parts(parts) => {
@@ -50,7 +50,7 @@ impl MessageText<'_> {
         }
     }
 
-    fn presence(self) -> Result<TextPresence> {
+    pub(super) fn presence(self) -> Result<TextPresence> {
         let mut count = 0;
         let mut presence = TextPresence::default();
         self.for_each_token(|token| {
@@ -63,7 +63,7 @@ impl MessageText<'_> {
         Ok(presence)
     }
 
-    fn write_inner(self, output: &mut JsonOutput) -> Result<()> {
+    pub(super) fn write_inner(self, output: &mut JsonOutput) -> Result<()> {
         let mut written = false;
         self.for_each_token(|token| {
             if written {
@@ -158,7 +158,11 @@ fn is_contextual_text(inner: &[u8]) -> bool {
     !decoded_nonblank(last) || has_contextual_prefix(last)
 }
 
-fn contextual_user(message: &[u8], plan: MessageText<'_>, output: &mut JsonOutput) -> bool {
+pub(super) fn contextual_user(
+    message: &[u8],
+    plan: MessageText<'_>,
+    output: &mut JsonOutput,
+) -> bool {
     if member(message, b"role").is_some_and(|role| role.starts_with(b"\"") && role != b"\"user\"") {
         return false;
     }
@@ -175,7 +179,11 @@ fn contextual_user(message: &[u8], plan: MessageText<'_>, output: &mut JsonOutpu
 
 pub(super) fn write_from_request(output: &mut JsonOutput, source: &[u8]) -> Result<()> {
     let root = &source[root_value_span(source).ok_or(InvalidInput)?];
-    let Some(items) = member(root, b"input").filter(|value| value.starts_with(b"[")) else {
+    write_input_instruction(output, member(root, b"input"))
+}
+
+pub(super) fn write_input_instruction(output: &mut JsonOutput, input: Option<&[u8]>) -> Result<()> {
+    let Some(items) = input.filter(|value| value.starts_with(b"[")) else {
         return output.append(b"null");
     };
     let mut has_nonblank = false;

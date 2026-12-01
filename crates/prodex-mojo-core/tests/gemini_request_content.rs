@@ -545,6 +545,43 @@ fn system_instruction_from_request_joins_system_and_contextual_user_text() {
 }
 
 #[test]
+fn text_contents_groups_tool_responses_and_uses_the_latest_call_declaration() {
+    let operation = GeminiBridgeRequestOperation::TextContents;
+    let input = GeminiBridgeRequestKernelInput {
+        primary: Some(br#"{"input":[
+            {"role":"assistant","tool_calls":[{"id":"call-a","function":{"name":"sample","arguments":"true"}}]},
+            {"role":"tool","tool_call_id":"call-a","content":"plain text"},
+            {"role":"assistant","tool_calls":[{"id":"call-a","function":null}]},
+            {"role":"tool","tool_call_id":"call-a","content":"null"},
+            {"role":"tool","tool_call_id":"call-a","name":"","content":"{\"status\":\"ok\"}"}
+        ]}"#),
+        ..GeminiBridgeRequestKernelInput::new(operation)
+    };
+    assert_eq!(
+        gemini_bridge_request_kernel(input).unwrap(),
+        br#"{"systemInstruction":null,"contents":[{"role":"model","parts":[{"functionCall":{"name":"sample","args":true,"id":"call-a"}}]},{"role":"user","parts":[{"functionResponse":{"name":"sample","response":{"output":"plain text"},"id":"call-a"}}]},{"role":"model","parts":[{"functionCall":{"name":"tool_call","args":{},"id":"call-a"}}]},{"role":"user","parts":[{"functionResponse":{"name":"tool_call","response":null,"id":"call-a"}},{"functionResponse":{"name":"","response":{"status":"ok"},"id":"call-a"}}]}]}"#
+    );
+}
+
+#[test]
+fn text_contents_preserves_escaped_uri_regions_and_media_fallbacks() {
+    let operation = GeminiBridgeRequestOperation::TextContents;
+    let input = GeminiBridgeRequestKernelInput {
+        primary: Some(br#"{"input":[{"role":"user","content":[
+            {"type":"input_text","text":"describe media"},
+            {"type":"input_image","image_url":{"url":"\u001c https:\/\/example.com/file.\u0050NG\u003fq=1\u3000"}},
+            {"type":"input_file","data":"data:\u0020;BASE64,YQ==","fileUrl":"https://example.com/ignored"},
+            {"type":"input_file","data":"\u001c","fileUri":"https://example.com/sample.MOV#tail","mime_type":null,"mimeType":"ignored"}
+        ]}]}"#),
+        ..GeminiBridgeRequestKernelInput::new(operation)
+    };
+    assert_eq!(
+        gemini_bridge_request_kernel(input).unwrap(),
+        br#"{"systemInstruction":null,"contents":[{"role":"user","parts":[{"text":"describe media"},{"fileData":{"fileUri":"https:\/\/example.com/file.\u0050NG\u003fq=1","mimeType":"image/png"}},{"inlineData":{"mimeType":"application/octet-stream","data":"YQ=="}},{"fileData":{"fileUri":"https://example.com/sample.MOV#tail","mimeType":"video/quicktime"}}]}]}"#
+    );
+}
+
+#[test]
 fn system_instruction_retains_empty_parts_and_contextual_escape_spelling() {
     let operation = GeminiRequestContentOperation::SystemInstructionFromRequest;
     let input = GeminiRequestContentKernelInput {

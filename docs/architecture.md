@@ -299,10 +299,11 @@ When a rule fires, prefer one of these fixes:
 versioned borrowed OS-string views, retaining native ownership in Rust. Provider
 JSON transformations use a shared Serde acquisition module, parent-checked
 borrowed JSON records, caller-owned scratch and an exactly measured output arena.
-Mojo owns complete tool shaping and DeepSeek message/adjacency/metadata semantics;
-Rust owns JSON compatibility parsing and materialization. A validation error does
-not trigger a Rust semantic fallback. Transport, affinity, process supervision,
-credentials and durable state remain outside these pure transformation calls.
+DeepSeek tool shaping, messages, adjacency, and metadata use Mojo. Rust parses
+the compatibility inputs and materializes the validated result. Gemini request
+validation, generation configuration, and content projection run directly in
+Rust. The app handles transport, affinity, process supervision, credentials,
+and durable state.
 Provider error class/cooldown and rejected-request-member decisions use Mojo in
 every feature mode. Rust retains bounded Serde error-body parsing and structured
 code selection; Mojo receives the 64 KiB-bounded error tree for member matching.

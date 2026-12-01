@@ -96,3 +96,19 @@ pub(crate) fn consume_legacy_codepoint(input: &[u8]) -> Option<(u32, &[u8])> {
 pub(crate) fn legacy_unicode_space(value: u32) -> bool {
     matches!(value, 28..=31) || char::from_u32(value).is_some_and(char::is_whitespace)
 }
+
+#[cfg(feature = "mojo-provider-constraints")]
+pub(crate) fn trim_legacy_whitespace(input: &[u8]) -> Option<&[u8]> {
+    let mut text = input;
+    let mut start = None;
+    let mut end = 0;
+    while !text.is_empty() {
+        let (value, tail) = consume_legacy_codepoint(text)?;
+        if !legacy_unicode_space(value) {
+            start.get_or_insert(input.len() - text.len());
+            end = input.len() - tail.len();
+        }
+        text = tail;
+    }
+    Some(&input[start?..end])
+}

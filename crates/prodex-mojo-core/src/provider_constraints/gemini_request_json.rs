@@ -1,6 +1,8 @@
+use std::borrow::Cow;
+
 use crate::MojoError::{self, Capacity, InvalidInput};
 use crate::json_scan::{
-    MAX_DEPTH, consume_literal_codepoint, consume_unicode_unit, legacy_unicode_space,
+    MAX_DEPTH, consume_literal_codepoint, consume_unicode_unit, escaped_char, legacy_unicode_space,
     raw::{array_spans, last_member_span, object_spans},
 };
 
@@ -149,4 +151,23 @@ pub(super) fn write_sanitized_schema(
         }
         _ => output.append(source),
     }
+}
+
+// Decode escapes strictly and retain literal bytes for the structural scan.
+pub(super) fn decode_string_bytes(raw: &[u8]) -> Option<Cow<'_, [u8]>> {
+    let raw = string_body(raw)?;
+    if !raw.contains(&b'\\') {
+        return Some(Cow::Borrowed(raw));
+    }
+
+    let mut decoded = Vec::with_capacity(raw.len());
+    let mut remaining = raw;
+    while let Some(escape) = remaining.iter().position(|&byte| byte == b'\\') {
+        decoded.extend_from_slice(&remaining[..escape]);
+        let (character, tail) = escaped_char(&remaining[escape + 1..])?;
+        decoded.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
+        remaining = tail;
+    }
+    decoded.extend_from_slice(remaining);
+    Some(Cow::Owned(decoded))
 }

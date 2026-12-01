@@ -1,8 +1,8 @@
 use crate::MojoError;
 use crate::json_scan::{
-    consume_legacy_codepoint, escaped_char, legacy_unicode_space,
+    consume_legacy_codepoint, escaped_char,
     raw::{array_entries, object_members, string_body},
-    root_value_span,
+    root_value_span, trim_legacy_whitespace,
 };
 
 #[derive(Clone, Copy)]
@@ -54,19 +54,7 @@ pub(super) fn object_member<'a>(object: &'a str, name: &[u8]) -> Option<&'a str>
 }
 
 fn trimmed_inner(token: &str) -> Option<&[u8]> {
-    let input = string_body(token)?.as_bytes();
-    let mut text = input;
-    let mut start = None;
-    let mut end = 0;
-    while !text.is_empty() {
-        let (value, tail) = consume_legacy_codepoint(text)?;
-        if !legacy_unicode_space(value) {
-            start.get_or_insert(input.len() - text.len());
-            end = input.len() - tail.len();
-        }
-        text = tail;
-    }
-    Some(&input[start?..end])
+    trim_legacy_whitespace(string_body(token)?.as_bytes())
 }
 
 fn any_entry(array: Option<&str>, mut predicate: impl FnMut(&str) -> bool) -> bool {

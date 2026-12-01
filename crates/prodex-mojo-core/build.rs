@@ -401,10 +401,6 @@ fn selected_sources() -> Vec<&'static str> {
     {
         sources.push("../../mojo/prodex_core/routing_score.mojo");
     }
-    let provider_constraints = env::var_os("CARGO_FEATURE_MOJO_PROVIDER_CONSTRAINTS").is_some();
-    if provider_constraints || env::var_os("CARGO_FEATURE_MOJO_CORE").is_some() {
-        sources.push("../../mojo/prodex_core/provider_constraints.mojo");
-    }
     sources
 }
 
