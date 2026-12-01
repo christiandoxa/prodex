@@ -59,21 +59,3 @@ pub fn self_test() -> bool {
         && window_pressure
         && gemini
 }
-
-pub fn main_quota_aggregation_self_test() -> bool {
-    main_quota_aggregate_batch(&[
-        MainQuotaAggregationInput {
-            remaining_percent: Some(80),
-            reset_at: Some(20),
-        },
-        MainQuotaAggregationInput {
-            remaining_percent: Some(30),
-            reset_at: Some(10),
-        },
-    ])
-    .is_ok_and(|result| {
-        result.profiles_with_data == 2
-            && result.pool_remaining == 110
-            && result.earliest_reset_at == Some(10)
-    })
-}

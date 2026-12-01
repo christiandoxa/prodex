@@ -298,8 +298,6 @@ fn mojo_core_json_value() -> serde_json::Value {
     let real_mojo = prodex_mojo_core::MOJO_ACTIVE;
     let self_test = prodex_mojo_core::self_test();
     let quota = real_mojo && prodex_mojo_core::quota::self_test();
-    let quota_aggregation =
-        real_mojo && prodex_mojo_core::quota::main_quota_aggregation_self_test();
     let runtime_quota = real_mojo && prodex_mojo_core::runtime::profile_schedule_self_test();
     let routing = real_mojo && prodex_mojo_core::routing::self_test();
     let smart_context_pressure =
@@ -338,7 +336,6 @@ fn mojo_core_json_value() -> serde_json::Value {
         "self_test": if self_test { "passed" } else { "failed" },
         "modules": {
             "quota": quota,
-            "quota_aggregation": quota_aggregation,
             "runtime_quota": runtime_quota,
             "routing_score": routing,
             "candidate_filter": routing,

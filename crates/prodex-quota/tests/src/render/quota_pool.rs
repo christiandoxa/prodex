@@ -71,7 +71,7 @@ fn openai_quota_pool_summary_handles_more_than_1024_profiles() {
 }
 
 #[test]
-fn main_quota_pool_uses_mojo_aggregation_for_present_and_absent_rows() {
+fn main_quota_pool_counts_only_reports_with_remaining_capacity() {
     let absent = QuotaReport {
         name: "copilot-empty".to_string(),
         active: false,
@@ -139,6 +139,19 @@ fn main_quota_pool_uses_mojo_aggregation_for_present_and_absent_rows() {
             "Remaining pool".to_string(),
             "140% across 2 profile(s)".to_string(),
         )
+    );
+}
+
+#[test]
+fn main_quota_pool_handles_more_than_1024_profiles() {
+    let reports = (0..1_025).map(|_| copilot_report(None)).collect::<Vec<_>>();
+    let fields = quota_pool_summary_fields(&reports);
+    assert_eq!(
+        fields[2],
+        (
+            "Remaining pool".to_owned(),
+            "92250% across 1025 profile(s)".to_owned(),
+        ),
     );
 }
 

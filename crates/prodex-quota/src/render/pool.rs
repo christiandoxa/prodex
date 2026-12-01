@@ -38,16 +38,20 @@ pub struct StatusQuotaSummary {
     pub five_hour: StatusQuotaWindowAggregation,
     pub weekly: StatusQuotaWindowAggregation,
 }
+impl QuotaPoolWindowInput {
+    fn known_reset(self) -> Option<i64> {
+        (self.reset_at != i64::MAX).then_some(self.reset_at)
+    }
+}
+
 impl StatusQuotaWindowAggregation {
-    fn record(&mut self, window: QuotaPoolWindowInput) {
+    fn record(&mut self, remaining_percent: i64, reset_at: Option<i64>) {
         self.profiles += 1;
-        self.total_remaining = self
-            .total_remaining
-            .saturating_add(window.remaining_percent);
-        if window.reset_at != i64::MAX {
+        self.total_remaining = self.total_remaining.saturating_add(remaining_percent);
+        if let Some(reset_at) = reset_at {
             self.earliest_reset_at = Some(
                 self.earliest_reset_at
-                    .map_or(window.reset_at, |current| current.min(window.reset_at)),
+                    .map_or(reset_at, |current| current.min(reset_at)),
             );
         }
     }
@@ -92,10 +96,14 @@ pub fn status_quota_summary_batch(
             summary.snapshot_profiles += 1;
         }
         if let Some(window) = five_hour {
-            summary.five_hour.record(window);
+            summary
+                .five_hour
+                .record(window.remaining_percent, window.known_reset());
         }
         if let Some(window) = weekly {
-            summary.weekly.record(window);
+            summary
+                .weekly
+                .record(window.remaining_percent, window.known_reset());
         }
     }
     Ok(summary)
@@ -115,9 +123,7 @@ pub(super) struct QuotaPoolAggregate {
     ready_profiles_with_data: usize,
     five_hour: PoolWindow,
     weekly: PoolWindow,
-    main_profiles_with_data: usize,
-    main_pool_remaining: i64,
-    earliest_main_reset_at: Option<i64>,
+    main: StatusQuotaWindowAggregation,
     last_updated_at: Option<i64>,
 }
 
@@ -126,7 +132,6 @@ pub(super) fn collect_quota_pool_aggregate(reports: &[QuotaReport]) -> QuotaPool
         total_profiles: reports.len(),
         ..QuotaPoolAggregate::default()
     };
-    let mut main_quota_rows = Vec::new();
 
     for report in reports {
         aggregate.last_updated_at = Some(
@@ -139,7 +144,7 @@ pub(super) fn collect_quota_pool_aggregate(reports: &[QuotaReport]) -> QuotaPool
         };
         let available = provider_quota_snapshot_is_available(snapshot);
         aggregate.available_profiles += usize::from(available);
-        match snapshot {
+        let main_window = match snapshot {
             ProviderQuotaSnapshot::OpenAi(usage) => {
                 let five_hour = required_main_window_snapshot(usage, "5h");
                 let weekly = required_main_window_snapshot(usage, "weekly");
@@ -157,34 +162,28 @@ pub(super) fn collect_quota_pool_aggregate(reports: &[QuotaReport]) -> QuotaPool
                             remaining_percent: window.remaining_percent,
                             reset_at: window.reset_at,
                         };
-                        totals.all.record(window);
+                        totals
+                            .all
+                            .record(window.remaining_percent, window.known_reset());
                         if available {
-                            totals.ready.record(window);
+                            totals
+                                .ready
+                                .record(window.remaining_percent, window.known_reset());
                         }
                     }
                 }
+                None
             }
-            ProviderQuotaSnapshot::Gemini(info) => {
-                main_quota_rows.push(prodex_mojo_core::quota::MainQuotaAggregationInput {
-                    remaining_percent: super::gemini_main_remaining_percent(info),
-                    reset_at: gemini_reset_epoch(info),
-                });
-            }
-            ProviderQuotaSnapshot::Copilot(info) => {
-                main_quota_rows.push(prodex_mojo_core::quota::MainQuotaAggregationInput {
-                    remaining_percent: copilot_main_remaining_percent(info),
-                    reset_at: copilot_reset_epoch(info),
-                });
-            }
-            ProviderQuotaSnapshot::External(_) => {}
+            ProviderQuotaSnapshot::Gemini(info) => super::gemini_main_remaining_percent(info)
+                .map(|remaining| (remaining, gemini_reset_epoch(info))),
+            ProviderQuotaSnapshot::Copilot(info) => copilot_main_remaining_percent(info)
+                .map(|remaining| (remaining, copilot_reset_epoch(info))),
+            ProviderQuotaSnapshot::External(_) => None,
+        };
+        if let Some((remaining, reset)) = main_window {
+            aggregate.main.record(remaining, reset);
         }
     }
-
-    let main = prodex_mojo_core::quota::main_quota_aggregate_batch(&main_quota_rows)
-        .expect("Mojo main quota aggregation rejected normalized rows");
-    aggregate.main_profiles_with_data = main.profiles_with_data;
-    aggregate.main_pool_remaining = main.pool_remaining;
-    aggregate.earliest_main_reset_at = main.earliest_reset_at;
     aggregate
 }
 
@@ -228,13 +227,13 @@ fn quota_pool_summary_fields_for_aggregate(
                 aggregate.weekly.ready.profiles,
             ),
         ));
-    } else if aggregate.main_profiles_with_data > 0 {
+    } else if aggregate.main.profiles > 0 {
         fields.push((
             "Remaining pool".to_owned(),
             format_info_pool_remaining(
-                aggregate.main_pool_remaining,
-                aggregate.main_profiles_with_data,
-                aggregate.earliest_main_reset_at,
+                aggregate.main.total_remaining,
+                aggregate.main.profiles,
+                aggregate.main.earliest_reset_at,
             ),
         ));
         return fields;
@@ -332,7 +331,7 @@ mod overview_tests {
         assert_eq!(aggregate.available_profiles, 2);
         assert_eq!(aggregate.last_updated_at, Some(100));
         assert_eq!(aggregate.profiles_with_data, 0);
-        assert_eq!(aggregate.main_profiles_with_data, 0);
+        assert_eq!(aggregate.main.profiles, 0);
 
         let no_reports = collect_quota_pool_aggregate(&[]);
         assert_eq!(no_reports.total_profiles, 0);

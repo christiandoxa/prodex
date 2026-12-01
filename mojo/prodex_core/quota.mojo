@@ -80,61 +80,6 @@ def prodex_quota_pressure_band(
     return weekly_band
 
 
-comptime QUOTA_MAIN_AGGREGATION_MAX_COUNT: Int64 = 1_024
-
-
-def quota_saturating_add(left: Int64, right: Int64) -> Int64:
-    if right > 0 and left > INT64_MAX - right:
-        return INT64_MAX
-    if right < 0 and left < INT64_MIN - right:
-        return INT64_MIN
-    return left + right
-
-
-@export("prodex_quota_main_aggregate_batch")
-def prodex_quota_main_aggregate_batch(
-    remaining_percent: Pointer[mut=False, Int64, _],
-    remaining_present: Pointer[mut=False, Int64, _],
-    reset_at: Pointer[mut=False, Int64, _],
-    reset_present: Pointer[mut=False, Int64, _],
-    profiles_with_data: Pointer[mut=True, Int64, _],
-    pool_remaining: Pointer[mut=True, Int64, _],
-    earliest_reset_at: Pointer[mut=True, Int64, _],
-    earliest_present: Pointer[mut=True, Int64, _],
-    count: Int64,
-) abi("C") -> Int64:
-    if count < 0 or count > QUOTA_MAIN_AGGREGATION_MAX_COUNT:
-        return 1
-
-    var profile_count: Int64 = 0
-    var remaining_total: Int64 = 0
-    var has_earliest: Int64 = 0
-    var earliest: Int64 = 0
-    for index in range(count):
-        var has_remaining = remaining_present[unsafe_offset=index]
-        var has_reset = reset_present[unsafe_offset=index]
-        if (has_remaining != 0 and has_remaining != 1) or (
-            has_reset != 0 and has_reset != 1
-        ):
-            return 2
-        if has_remaining == 1:
-            profile_count += 1
-            remaining_total = quota_saturating_add(
-                remaining_total,
-                remaining_percent[unsafe_offset=index],
-            )
-            if has_reset == 1:
-                var reset = reset_at[unsafe_offset=index]
-                if has_earliest == 0 or reset < earliest:
-                    earliest = reset
-                    has_earliest = 1
-    profiles_with_data[unsafe_offset=0] = profile_count
-    pool_remaining[unsafe_offset=0] = remaining_total
-    earliest_reset_at[unsafe_offset=0] = earliest
-    earliest_present[unsafe_offset=0] = has_earliest
-    return 0
-
-
 comptime QUOTA_CAPACITY_FIELD_COUNT: Int64 = 22
 comptime QUOTA_CAPACITY_BATCH_MAX_COUNT: Int64 = 256
 
