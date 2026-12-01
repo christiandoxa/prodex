@@ -49,12 +49,7 @@ pub struct AuditLogQuery {
 
 impl AuditLogQuery {
     pub fn has_filters(&self) -> bool {
-        prodex_mojo_core::audit_log_policy::query_has_filters(
-            self.component.as_deref(),
-            self.action.as_deref(),
-            self.outcome.as_deref(),
-        )
-        .expect("Mojo audit query filter-presence policy returned invalid output")
+        self.component.is_some() || self.action.is_some() || self.outcome.is_some()
     }
 }
 
@@ -203,12 +198,12 @@ impl UsageLedgerMetadata {
         email: Option<&str>,
     ) -> Self {
         Self {
-            profile_name: prodex_mojo_core::audit_log_policy::profile_name(profile_name)
-                .expect("Mojo audit profile-name policy returned invalid output"),
-            account_hint: prodex_mojo_core::audit_log_policy::account_hint(account_id)
-                .expect("Mojo audit account-hint policy returned invalid output"),
-            email_domain: prodex_mojo_core::audit_log_policy::email_domain(email)
-                .expect("Mojo audit email-domain policy returned invalid output"),
+            profile_name: profile_name
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(|value| value.chars().take(100).collect()),
+            account_hint: redacted_account_hint(account_id),
+            email_domain: email_domain(email),
         }
     }
 }
@@ -259,13 +254,12 @@ impl UsageLedgerRow {
             .request_id
             .map(|value| normalize_usage_token(&value, "", 128))
             .filter(|value| !value.is_empty());
-        self.total_tokens = prodex_mojo_core::audit_log_policy::normalized_total_tokens(
-            self.total_tokens,
-            self.input_tokens,
-            self.output_tokens,
-            self.reasoning_tokens,
-        )
-        .expect("Mojo audit usage total policy returned invalid output");
+        if self.total_tokens == 0 {
+            self.total_tokens = self
+                .input_tokens
+                .saturating_add(self.output_tokens)
+                .saturating_add(self.reasoning_tokens);
+        }
         self
     }
 }
@@ -282,19 +276,20 @@ pub enum BudgetWindow {
 
 impl BudgetWindow {
     pub fn start_epoch(self, now_epoch: i64) -> i64 {
-        let plan = prodex_mojo_core::audit_log_policy::budget_window_plan(self as i64, now_epoch)
-            .expect("Mojo audit budget-window policy returned invalid output");
-        if !plan.calendar_month {
-            return plan.fallback_start_epoch;
+        match self {
+            Self::Hour => floor_epoch(now_epoch, 60 * 60),
+            Self::Day => floor_epoch(now_epoch, 24 * 60 * 60),
+            Self::Week => floor_epoch(now_epoch, 7 * 24 * 60 * 60),
+            Self::Month => Utc
+                .timestamp_opt(now_epoch, 0)
+                .single()
+                .and_then(|now| {
+                    Utc.with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
+                        .single()
+                })
+                .map(|start| start.timestamp())
+                .unwrap_or_else(|| floor_epoch(now_epoch, 30 * 24 * 60 * 60)),
         }
-        Utc.timestamp_opt(now_epoch, 0)
-            .single()
-            .and_then(|now| {
-                Utc.with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
-                    .single()
-            })
-            .map(|start| start.timestamp())
-            .unwrap_or(plan.fallback_start_epoch)
     }
 }
 
@@ -413,34 +408,28 @@ pub fn summarize_usage_for_window(
     now_epoch: i64,
 ) -> UsageLedgerSummary {
     let since_epoch = window.start_epoch(now_epoch);
-    let mojo_rows = rows
-        .iter()
-        .map(
-            |row| prodex_mojo_core::audit_log_policy::AuditUsageRowInput {
-                recorded_at_epoch: row.recorded_at_epoch,
-                input_tokens: row.input_tokens,
-                output_tokens: row.output_tokens,
-                cached_input_tokens: row.cached_input_tokens,
-                reasoning_tokens: row.reasoning_tokens,
-                total_tokens: row.total_tokens,
-                cost_micros: row.cost_micros,
-            },
-        )
-        .collect::<Vec<_>>();
-    let summary =
-        prodex_mojo_core::audit_log_policy::summarize_usage(&mojo_rows, since_epoch, now_epoch)
-            .expect("Mojo audit usage summary policy returned invalid output");
-    UsageLedgerSummary {
+    let mut summary = UsageLedgerSummary {
         since_epoch,
         until_epoch: now_epoch,
-        requests: summary.requests,
-        input_tokens: summary.input_tokens,
-        output_tokens: summary.output_tokens,
-        cached_input_tokens: summary.cached_input_tokens,
-        reasoning_tokens: summary.reasoning_tokens,
-        total_tokens: summary.total_tokens,
-        cost_micros: summary.cost_micros,
+        ..UsageLedgerSummary::default()
+    };
+    for row in rows {
+        if row.recorded_at_epoch < since_epoch || row.recorded_at_epoch > now_epoch {
+            continue;
+        }
+        summary.requests = summary.requests.saturating_add(1);
+        summary.input_tokens = summary.input_tokens.saturating_add(row.input_tokens);
+        summary.output_tokens = summary.output_tokens.saturating_add(row.output_tokens);
+        summary.cached_input_tokens = summary
+            .cached_input_tokens
+            .saturating_add(row.cached_input_tokens);
+        summary.reasoning_tokens = summary
+            .reasoning_tokens
+            .saturating_add(row.reasoning_tokens);
+        summary.total_tokens = summary.total_tokens.saturating_add(row.total_tokens);
+        summary.cost_micros = summary.cost_micros.saturating_add(row.cost_micros);
     }
+    summary
 }
 
 pub fn evaluate_budget_limit(
@@ -449,27 +438,36 @@ pub fn evaluate_budget_limit(
     now_epoch: i64,
 ) -> BudgetEvaluation {
     let summary = summarize_usage_for_window(rows, limit.window, now_epoch);
-    let plan = prodex_mojo_core::audit_log_policy::budget_evaluation(
-        prodex_mojo_core::audit_log_policy::AuditUsageSummary {
-            requests: summary.requests,
-            input_tokens: summary.input_tokens,
-            output_tokens: summary.output_tokens,
-            cached_input_tokens: summary.cached_input_tokens,
-            reasoning_tokens: summary.reasoning_tokens,
-            total_tokens: summary.total_tokens,
-            cost_micros: summary.cost_micros,
-        },
-        limit.max_requests,
-        limit.max_tokens,
-        limit.max_cost_micros,
-    )
-    .expect("Mojo audit budget evaluation policy returned invalid output");
-
+    let mut reasons = Vec::new();
+    if let Some(max_requests) = limit.max_requests
+        && summary.requests >= max_requests
+    {
+        reasons.push(format!(
+            "request limit reached ({}/{})",
+            summary.requests, max_requests
+        ));
+    }
+    if let Some(max_tokens) = limit.max_tokens
+        && summary.total_tokens >= max_tokens
+    {
+        reasons.push(format!(
+            "token limit reached ({}/{})",
+            summary.total_tokens, max_tokens
+        ));
+    }
+    if let Some(max_cost_micros) = limit.max_cost_micros
+        && summary.cost_micros >= max_cost_micros
+    {
+        reasons.push(format!(
+            "cost limit reached ({}/{})",
+            summary.cost_micros, max_cost_micros
+        ));
+    }
     BudgetEvaluation {
         key: normalize_usage_token(&limit.key, "global", 100),
         window: limit.window,
-        allowed: plan.allowed,
-        reasons: plan.reasons,
+        allowed: reasons.is_empty(),
+        reasons,
         summary,
     }
 }
@@ -532,9 +530,10 @@ pub fn read_recent_audit_events_with_scope(
         }
     }
 
-    let keep_from = prodex_mojo_core::audit_log_policy::tail_start_index(matches.len(), query.tail)
-        .map_err(|error| anyhow::anyhow!("Mojo audit tail policy failed: {error:?}"))?;
-    matches = matches.split_off(keep_from);
+    if matches.len() > query.tail {
+        let keep_from = matches.len().saturating_sub(query.tail);
+        matches = matches.split_off(keep_from);
+    }
 
     Ok(AuditLogReadResult {
         events: matches,
@@ -582,26 +581,34 @@ pub fn render_audit_events_human_with_scope(
 }
 
 pub fn format_audit_search_scope(scope: &AuditLogSearchScope) -> String {
-    prodex_mojo_core::audit_log_policy::format_search_scope(
-        scope.searched_bytes,
-        scope.log_size_bytes,
-        scope.search_start_byte,
-        scope.read_limit_bytes,
-        scope.limited,
-    )
-    .expect("Mojo audit search-scope formatter returned invalid output")
+    let search_end_byte = scope.search_start_byte.saturating_add(scope.searched_bytes);
+    let mut rendered = format!(
+        "searched {} of {} bytes (byte range {}..{})",
+        scope.searched_bytes, scope.log_size_bytes, scope.search_start_byte, search_end_byte
+    );
+    if scope.limited {
+        rendered.push_str(&format!(
+            " limited to last {} bytes",
+            scope.read_limit_bytes
+        ));
+    }
+    rendered
 }
 
 fn audit_log_query_matches(query: &AuditLogQuery, event: &AuditLogEventRecord) -> bool {
-    prodex_mojo_core::audit_log_policy::query_matches(
-        query.component.as_deref(),
-        query.action.as_deref(),
-        query.outcome.as_deref(),
-        &event.component,
-        &event.action,
-        &event.outcome,
-    )
-    .expect("Mojo audit query matcher returned invalid output")
+    let component_matches = query
+        .component
+        .as_deref()
+        .is_none_or(|component| event.component == component);
+    let action_matches = query
+        .action
+        .as_deref()
+        .is_none_or(|action| event.action == action);
+    let outcome_matches = query
+        .outcome
+        .as_deref()
+        .is_none_or(|outcome| event.outcome == outcome);
+    component_matches && action_matches && outcome_matches
 }
 
 pub fn render_audit_events_human(
@@ -613,12 +620,21 @@ pub fn render_audit_events_human(
 }
 
 pub fn format_audit_query(query: &AuditLogQuery) -> String {
-    prodex_mojo_core::audit_log_policy::format_query(
-        query.component.as_deref(),
-        query.action.as_deref(),
-        query.outcome.as_deref(),
-    )
-    .expect("Mojo audit query formatter returned invalid output")
+    let mut parts = Vec::new();
+    if let Some(component) = query.component.as_deref() {
+        parts.push(format!("component={component}"));
+    }
+    if let Some(action) = query.action.as_deref() {
+        parts.push(format!("action={action}"));
+    }
+    if let Some(outcome) = query.outcome.as_deref() {
+        parts.push(format!("outcome={outcome}"));
+    }
+    if parts.is_empty() {
+        "none".to_string()
+    } else {
+        parts.join(" ")
+    }
 }
 
 fn summarize_audit_details(details: &Value) -> String {
@@ -630,13 +646,61 @@ fn summarize_audit_details(details: &Value) -> String {
 }
 
 fn truncate_audit_details(value: &str, max_chars: usize) -> String {
-    prodex_mojo_core::audit_log_policy::truncate_text(value, max_chars)
-        .expect("Mojo audit detail truncation policy returned invalid output")
+    let mut chars = value.chars();
+    let truncated = chars.by_ref().take(max_chars).collect::<String>();
+    if chars.next().is_some() {
+        format!("{truncated}...")
+    } else {
+        truncated
+    }
 }
 
 fn normalize_usage_token(value: &str, fallback: &str, max_chars: usize) -> String {
-    prodex_mojo_core::audit_log_policy::normalize_usage_token(value, fallback, max_chars)
-        .expect("Mojo audit usage-token policy returned invalid output")
+    let normalized = value
+        .trim()
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':' | '/') {
+                ch.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .take(max_chars)
+        .collect::<String>()
+        .trim_matches('-')
+        .to_string();
+    if normalized.is_empty() {
+        fallback.to_string()
+    } else {
+        normalized
+    }
+}
+
+fn redacted_account_hint(account_id: Option<&str>) -> Option<String> {
+    let account_id = account_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())?;
+    let start = account_id
+        .char_indices()
+        .rev()
+        .nth(3)
+        .map_or(0, |(index, _)| index);
+    Some(format!("...{}", &account_id[start..]))
+}
+
+fn email_domain(email: Option<&str>) -> Option<String> {
+    let email = email.map(str::trim).filter(|value| !value.is_empty())?;
+    let (_, domain) = email.rsplit_once('@')?;
+    let domain = domain.trim().to_ascii_lowercase();
+    (!domain.is_empty()).then_some(domain.chars().take(100).collect())
+}
+
+fn floor_epoch(value: i64, unit: i64) -> i64 {
+    if unit <= 0 {
+        return value;
+    }
+    value.div_euclid(unit).saturating_mul(unit)
 }
 
 struct AuditLogLineRead {
@@ -664,13 +728,23 @@ fn read_recent_audit_lines(path: &Path, tail: Option<usize>) -> Result<AuditLogL
         .with_context(|| format!("failed to seek {}", path.display()))?;
     let content = read_utf8_bounded(&mut reader, AUDIT_LOG_READ_MAX_BYTES, "audit log")
         .with_context(|| format!("failed to read {}", path.display()))?;
-    let line_start =
-        prodex_mojo_core::audit_log_policy::line_window_start(&content, start > 0, tail)
-            .map_err(|error| anyhow::anyhow!("Mojo audit line-window policy failed: {error:?}"))?;
-    let lines = content[line_start..]
-        .lines()
-        .map(ToOwned::to_owned)
-        .collect::<Vec<_>>();
+    let visible_content = if start > 0 && !content.starts_with('\n') {
+        content.split_once('\n').map_or("", |(_, rest)| rest)
+    } else {
+        &content
+    };
+    let lines = if let Some(tail) = tail {
+        let mut lines = visible_content
+            .lines()
+            .rev()
+            .take(tail)
+            .map(ToOwned::to_owned)
+            .collect::<Vec<_>>();
+        lines.reverse();
+        lines
+    } else {
+        visible_content.lines().map(ToOwned::to_owned).collect()
+    };
     Ok(AuditLogLineRead {
         lines,
         search_scope: AuditLogSearchScope::searched_window(

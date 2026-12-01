@@ -379,6 +379,19 @@ fn usage_ledger_row_serialization_redacts_account_metadata() {
 }
 
 #[test]
+fn usage_ledger_metadata_bounds_unicode_without_exposing_account_prefix() {
+    let profile = "雪".repeat(101);
+    let metadata = UsageLedgerMetadata::redacted(
+        Some(&profile),
+        Some("opaque-é雪🙂✶\u{3000}"),
+        Some("member@Team@ ExAMPLE.COM \u{3000}"),
+    );
+    assert_eq!(metadata.profile_name.as_deref(), Some(&profile[..300]));
+    assert_eq!(metadata.account_hint.as_deref(), Some("...é雪🙂✶"));
+    assert_eq!(metadata.email_domain.as_deref(), Some("example.com"));
+}
+
+#[test]
 fn usage_ledger_read_rejects_malformed_lines() {
     let dir = temp_dir("usage-ledger");
     let path = dir.join(USAGE_LEDGER_FILE_NAME);
@@ -554,7 +567,7 @@ fn usage_budget_evaluation_blocks_when_limits_are_reached() {
 }
 
 #[test]
-fn budget_window_start_uses_mojo_fixed_windows_and_rust_calendar_month() {
+fn budget_window_start_preserves_calendar_and_signed_bounds() {
     assert_eq!(BudgetWindow::Hour.start_epoch(3_800), 3_600);
     assert_eq!(BudgetWindow::Hour.start_epoch(-1), -3_600);
     assert_eq!(BudgetWindow::Hour.start_epoch(i64::MIN), i64::MIN);

@@ -121,8 +121,6 @@ fn compiled_core_self_test_passes() {
 pub mod anthropic_stream_policy;
 #[cfg(feature = "mojo-runtime")]
 pub mod app_command_policy;
-#[cfg(feature = "mojo-runtime")]
-pub mod audit_log_policy;
 #[cfg(feature = "mojo-rich")]
 pub mod chat_tool_name_policy;
 #[cfg(feature = "mojo-runtime")]

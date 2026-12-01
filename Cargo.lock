@@ -2401,7 +2401,6 @@ version = "0.172.2"
 dependencies = [
  "anyhow",
  "libc",
- "prodex-mojo-core",
  "prodex-redaction",
  "prodex-time",
  "serde",
