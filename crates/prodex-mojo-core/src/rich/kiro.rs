@@ -6,6 +6,8 @@ pub use anthropic_response::{kiro_anthropic_sse_body, kiro_rewrite_anthropic_res
 mod chat_response;
 pub use chat_response::{kiro_chat_response_input_plan, kiro_rewrite_chat_response_json};
 
+#[path = "kiro/anthropic_request.rs"]
+mod anthropic_request;
 #[path = "kiro/chat_items.rs"]
 mod chat_items;
 #[path = "kiro/chat_request.rs"]
@@ -278,6 +280,7 @@ pub fn kiro_kernel(input: KiroKernelInput<'_>) -> Result<Vec<u8>, MojoError> {
         KiroKernelOperation::PromptFromChatMessages => Some(prompt::from_chat_messages),
         KiroKernelOperation::LegacyFunctionTool => Some(chat_items::legacy_function),
         KiroKernelOperation::LegacyToolChoice => Some(chat_items::legacy_choice),
+        KiroKernelOperation::AnthropicRequestRewrite => Some(anthropic_request::rewrite),
         KiroKernelOperation::RawResponsesItemsFromChatMessage => {
             Some(chat_items::chat_message_items)
         }
