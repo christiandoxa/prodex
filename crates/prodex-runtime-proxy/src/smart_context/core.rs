@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) const SMART_CONTEXT_MODEL_SCAN_MAX_BYTES: usize =
-    prodex_mojo_core::smart_context_model_registry::SMART_CONTEXT_MODEL_PREFIX_SCAN_MAX_BYTES;
+pub(super) const SMART_CONTEXT_MODEL_SCAN_MAX_BYTES: usize = 4 * 1024;
+const SMART_CONTEXT_MODEL_NAME_MAX_BYTES: usize = 128;
 
 pub fn smart_context_model_name_from_body(body: &[u8]) -> Option<String> {
     if body.is_empty() {
@@ -22,10 +22,18 @@ pub fn smart_context_model_name_from_body(body: &[u8]) -> Option<String> {
 }
 
 pub fn smart_context_normalized_model_name(value: Option<&str>) -> Option<String> {
-    value.and_then(|value| {
-        prodex_mojo_core::smart_context_model_registry::normalize_model_name(value)
-            .expect("Mojo Smart Context model-name normalizer returned invalid output")
-    })
+    value.and_then(normalized_model_name).map(str::to_owned)
+}
+
+pub(super) fn normalized_model_name(value: &str) -> Option<&str> {
+    if value.len() > SMART_CONTEXT_MODEL_SCAN_MAX_BYTES {
+        return None;
+    }
+    let value = value.trim();
+    (!value.is_empty()
+        && value.len() <= SMART_CONTEXT_MODEL_NAME_MAX_BYTES
+        && !value.chars().any(char::is_control))
+    .then_some(value)
 }
 
 pub(super) fn smart_context_model_name_from_value(value: &serde_json::Value) -> Option<String> {
@@ -33,10 +41,26 @@ pub(super) fn smart_context_model_name_from_value(value: &serde_json::Value) -> 
 }
 
 pub(super) fn smart_context_model_name_from_json_prefix(text: &str) -> Option<String> {
-    let model =
-        prodex_mojo_core::smart_context_model_registry::extract_model_name_from_json_prefix(text)
-            .expect("Mojo Smart Context model-prefix scanner returned invalid output");
-    smart_context_normalized_model_name(model.as_deref())
+    let (_, after_key) = text.split_once("\"model\"")?;
+    let after_colon = after_key.trim_start().strip_prefix(':')?.trim_start();
+    let mut chars = after_colon.strip_prefix('"')?.chars();
+    let mut model = String::new();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => model.push(chars.next()?),
+            '"' => {
+                let normalized = normalized_model_name(&model)?;
+                return if normalized.len() == model.len() {
+                    Some(model)
+                } else {
+                    Some(normalized.to_owned())
+                };
+            }
+            ch if ch.is_control() => return None,
+            ch => model.push(ch),
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +137,30 @@ fn smart_context_exactness_reasons_from_bits(bits: u64) -> Vec<SmartContextExact
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_prefix_scan_preserves_compatibility_with_truncated_bodies() {
+        for (text, expected) in [
+            (
+                "{\"model\"\u{2003}:\u{3000}\"gpt-5.5-mini\"",
+                Some("gpt-5.5-mini"),
+            ),
+            (r#"{"model":"gpt\"5""#, Some("gpt\"5")),
+            (r#"{"message":"model","model":"ignored""#, None),
+            ("{\"model\":\"bad\u{0007}model\"", None),
+            (r#"{"model":"unterminated"#, None),
+        ] {
+            assert_eq!(
+                smart_context_model_name_from_body(text.as_bytes()).as_deref(),
+                expected
+            );
+        }
+        let padded = format!(r#"{{"model":"{}gpt-5.4""#, " ".repeat(200));
+        assert_eq!(
+            smart_context_model_name_from_body(padded.as_bytes()).as_deref(),
+            Some("gpt-5.4")
+        );
+    }
 
     #[test]
     fn exactness_planner_preserves_expected_reasons_in_every_feature_mode() {

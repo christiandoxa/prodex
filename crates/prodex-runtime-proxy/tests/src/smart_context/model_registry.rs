@@ -28,6 +28,14 @@ fn model_registry_normalization_rejects_controls_and_keeps_exact_bound() {
         smart_context_normalized_model_name(Some("gpt-5\u{0007}")),
         None
     );
+    assert_eq!(
+        smart_context_normalized_model_name(Some("\u{00a0}雪-model\u{202f}")).as_deref(),
+        Some("雪-model")
+    );
+    assert_eq!(
+        smart_context_normalized_model_name(Some(&format!("{}gpt-5.4", " ".repeat(4 * 1024)))),
+        None
+    );
 }
 
 #[test]
@@ -36,6 +44,7 @@ fn model_registry_resolves_catalogued_openai_windows() {
         "gpt-5.6-luna",
         "gpt-6-astra",
         "gpt-6.1-sol",
+        "gpt-6.1-terra",
         "gpt-6-sol",
         "gpt-6-luna",
     ] {
