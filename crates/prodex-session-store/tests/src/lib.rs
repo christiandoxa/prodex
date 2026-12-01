@@ -476,6 +476,28 @@ fn session_resolver_handles_unique_ambiguous_and_missing_ids() {
 }
 
 #[test]
+fn session_resolver_prefers_exact_legacy_ids_over_longer_prefix_matches() {
+    let exact = SessionReport::from_path(Path::new("legacy-session.jsonl"), 0);
+    let reports = [
+        SessionReport::from_path(Path::new("legacy-session-longer.jsonl"), 0),
+        exact.clone(),
+        exact,
+    ];
+
+    assert_eq!(
+        resolve_session_report_by_id(&reports[..2], "legacy-session"),
+        Ok(&reports[1])
+    );
+    assert_eq!(
+        resolve_session_report_by_id(&reports, "legacy-session"),
+        Err(SessionResolveError::Ambiguous {
+            selector: "legacy-session".to_owned(),
+            matches: vec!["legacy-session".to_owned(); 2],
+        })
+    );
+}
+
+#[test]
 fn session_resolve_error_response_is_stable_and_redacted() {
     let missing = SessionResolveError::Missing {
         selector: "99999999-secret-selector".to_string(),

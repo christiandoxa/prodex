@@ -180,32 +180,22 @@ pub fn resolve_session_report_by_id<'a>(
     let (exact_indices, prefix_indices) =
         prodex_mojo_core::json::session_selector_match_plan(&ids, selector)
             .expect("Mojo session selector match planner failed");
-    let exact_matches = exact_indices
-        .into_iter()
-        .map(|index| &reports[index])
-        .collect::<Vec<_>>();
-    if exact_matches.len() == 1 {
-        return Ok(exact_matches[0]);
-    }
-    if exact_matches.len() > 1 {
-        return Err(SessionResolveError::Ambiguous {
-            selector: selector.to_string(),
-            matches: session_match_ids(&exact_matches),
-        });
-    }
-
-    let prefix_matches = prefix_indices
-        .into_iter()
-        .map(|index| &reports[index])
-        .collect::<Vec<_>>();
-    match prefix_matches.len() {
-        0 => Err(SessionResolveError::Missing {
+    let indices = if exact_indices.is_empty() {
+        prefix_indices
+    } else {
+        exact_indices
+    };
+    match indices.as_slice() {
+        [] => Err(SessionResolveError::Missing {
             selector: selector.to_string(),
         }),
-        1 => Ok(prefix_matches[0]),
-        _ => Err(SessionResolveError::Ambiguous {
+        [index] => Ok(&reports[*index]),
+        matches => Err(SessionResolveError::Ambiguous {
             selector: selector.to_string(),
-            matches: session_match_ids(&prefix_matches),
+            matches: matches
+                .iter()
+                .map(|&index| reports[index].id.clone())
+                .collect(),
         }),
     }
 }
@@ -361,10 +351,6 @@ pub fn find_unrepairable_resume_session(
     }
 
     Ok(None)
-}
-
-fn session_match_ids(matches: &[&SessionReport]) -> Vec<String> {
-    matches.iter().map(|report| report.id.clone()).collect()
 }
 
 fn resolve_session_report_by_id_in_store_slow(
