@@ -18,13 +18,12 @@ pub use catalog_planner::{
 const CATALOG_MAX_MODELS: usize = 1_024;
 const CATALOG_MAX_INPUT_MODELS: usize = 65_536;
 const CATALOG_MAX_IDENTIFIER_BYTES: usize = 4_096;
+const CATALOG_MAX_QUERY_BYTES: usize = 65_536;
 const CATALOG_DEFAULT_REASONING_EFFORT_COUNT: usize = 8;
 // Mojo's canonical omitted-metadata labels require this much output storage.
 const CATALOG_DEFAULT_REASONING_EFFORT_BYTES: usize = 37;
 const CATALOG_CHOICE_PROVIDER_DEFAULT: i64 = 0;
 const CATALOG_CHOICE_CATALOG: i64 = 1;
-const CATALOG_CHOICE_CONFIGURED: i64 = 2;
-const CATALOG_CHOICE_CURRENT: i64 = 3;
 const CATALOG_CHOICE_CUSTOM: i64 = 4;
 
 #[derive(Debug, Clone, Copy)]
@@ -62,22 +61,6 @@ pub enum CatalogChoice {
 }
 
 unsafe extern "C" {
-    fn prodex_mojo_rich_catalog_choices_v1(
-        abi_version: i64,
-        model_ids: u64,
-        model_count: i64,
-        aliases: u64,
-        alias_models: u64,
-        alias_count: i64,
-        configured: u64,
-        configured_count: i64,
-        current: u64,
-        current_present: i64,
-        output_kinds: u64,
-        output_indices: u64,
-        output_capacity: i64,
-        output_count: u64,
-    ) -> i64;
     fn prodex_mojo_rich_catalog_reasoning_v2(
         abi_version: i64,
         model_ids: u64,
@@ -165,18 +148,6 @@ fn address<T>(values: &[T]) -> u64 {
     }
 }
 
-fn status(status: i64) -> Result<(), MojoError> {
-    if status == 0 {
-        Ok(())
-    } else {
-        Err(status_error(status, 6, 0, 0, 0))
-    }
-}
-
-fn count_address(value: &mut i64) -> u64 {
-    mojo_mut_pointer_address(value)
-}
-
 fn reasoning_views(models: &[CatalogReasoningModel<'_>]) -> Result<ReasoningViews, MojoError> {
     let catalog = views(
         &models
@@ -234,16 +205,31 @@ pub fn resolve_catalog_model_exact(
         return Ok(None);
     }
     validate_catalog_identities(models)?;
+    Ok(find_catalog_model(models, model))
+}
+
+fn find_catalog_model(models: &[CatalogModel<'_>], model: &str) -> Option<usize> {
     if model.is_empty() {
-        return Ok(None);
+        return None;
     }
-    Ok(models.iter().position(|entry| {
+    models.iter().position(|entry| {
         entry.id.eq_ignore_ascii_case(model)
             || entry
                 .aliases
                 .iter()
                 .any(|alias| alias.eq_ignore_ascii_case(model))
-    }))
+    })
+}
+
+fn catalog_choice<'a>(
+    models: &[CatalogModel<'a>],
+    query: &'a str,
+    otherwise: CatalogChoice,
+) -> (CatalogChoice, &'a str) {
+    match find_catalog_model(models, query.trim()) {
+        Some(index) => (CatalogChoice::Catalog(index), models[index].id),
+        None => (otherwise, query),
+    }
 }
 
 pub fn plan_catalog_choices(
@@ -251,62 +237,50 @@ pub fn plan_catalog_choices(
     configured_models: &[&str],
     current_model: Option<&str>,
 ) -> Result<Vec<CatalogChoice>, MojoError> {
-    ensure_rich_abi()?;
     if configured_models.len() > CATALOG_MAX_INPUT_MODELS {
         return Err(MojoError::InvalidInput);
     }
-    let views = views(models)?;
-    let configured = configured_models
-        .iter()
-        .map(|model| view(model))
-        .collect::<Vec<_>>();
+    validate_catalog_identities(models)?;
     let current_model = current_model.filter(|model| !model.trim().is_empty());
-    let current = current_model.map(view).unwrap_or_default();
-    let mut kinds = vec![0_i64; CATALOG_MAX_MODELS + 2];
-    let mut indices = vec![-1_i64; CATALOG_MAX_MODELS + 2];
-    let mut output_count = 0_i64;
-    status(unsafe {
-        prodex_mojo_rich_catalog_choices_v1(
-            RICH_ABI_VERSION,
-            address(&views.model_ids),
-            i64::try_from(views.model_ids.len()).map_err(|_| MojoError::InvalidInput)?,
-            address(&views.aliases),
-            address(&views.alias_models),
-            i64::try_from(views.aliases.len()).map_err(|_| MojoError::InvalidInput)?,
-            address(&configured),
-            i64::try_from(configured.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_pointer_address(&current),
-            i64::from(current_model.is_some()),
-            mojo_mut_pointer_address(kinds.as_mut_ptr()),
-            mojo_mut_pointer_address(indices.as_mut_ptr()),
-            i64::try_from(kinds.len()).map_err(|_| MojoError::InvalidInput)?,
-            count_address(&mut output_count),
-        )
-    })?;
-    let output_count = usize::try_from(output_count).map_err(|_| MojoError::InvalidOutput)?;
-    if output_count > kinds.len() {
-        return Err(MojoError::InvalidOutput);
+    if current_model
+        .into_iter()
+        .chain(configured_models.iter().copied())
+        .any(|model| model.len() > CATALOG_MAX_QUERY_BYTES)
+    {
+        return Err(status_error(RICH_STATUS_UTF8, 6, 0, 0, 0));
     }
-    kinds[..output_count]
-        .iter()
-        .zip(&indices[..output_count])
-        .map(|(&kind, &index)| match kind {
-            CATALOG_CHOICE_PROVIDER_DEFAULT if index == -1 => Ok(CatalogChoice::ProviderDefault),
-            CATALOG_CHOICE_CATALOG => usize::try_from(index)
-                .ok()
-                .filter(|index| *index < models.len())
-                .map(CatalogChoice::Catalog)
-                .ok_or(MojoError::InvalidOutput),
-            CATALOG_CHOICE_CONFIGURED => usize::try_from(index)
-                .ok()
-                .filter(|index| *index < configured_models.len())
-                .map(CatalogChoice::Configured)
-                .ok_or(MojoError::InvalidOutput),
-            CATALOG_CHOICE_CURRENT if index == -1 => Ok(CatalogChoice::Current),
-            CATALOG_CHOICE_CUSTOM if index == -1 => Ok(CatalogChoice::Custom),
-            _ => Err(MojoError::InvalidOutput),
-        })
-        .collect()
+
+    let mut choices = vec![CatalogChoice::ProviderDefault];
+    let mut seen = HashSet::new();
+    for (index, model) in models.iter().enumerate() {
+        if seen.insert(AsciiModelId(model.id)) {
+            choices.push(CatalogChoice::Catalog(index));
+        }
+    }
+    let current = current_model
+        .map(|model| catalog_choice(models, model, CatalogChoice::Current))
+        .filter(|(_, id)| !seen.contains(&AsciiModelId(id)));
+    let configured_limit = CATALOG_MAX_MODELS + 1 - usize::from(current.is_some());
+    for (index, model) in configured_models.iter().enumerate() {
+        if choices.len() >= configured_limit {
+            break;
+        }
+        if model.trim().is_empty() {
+            continue;
+        }
+        let (choice, id) = catalog_choice(models, model, CatalogChoice::Configured(index));
+        if current.is_some_and(|(_, current_id)| current_id.eq_ignore_ascii_case(id)) {
+            continue;
+        }
+        if seen.insert(AsciiModelId(id)) {
+            choices.push(choice);
+        }
+    }
+    if choices.len() <= CATALOG_MAX_MODELS {
+        choices.extend(current.map(|(choice, _)| choice));
+    }
+    choices.push(CatalogChoice::Custom);
+    Ok(choices)
 }
 
 fn validate_catalog_identities(models: &[CatalogModel<'_>]) -> Result<(), MojoError> {
