@@ -45,44 +45,56 @@ pub(crate) fn collect_info_quota_aggregate(
 }
 
 pub(crate) fn format_info_provider_summary(profiles: &BTreeMap<String, ProfileEntry>) -> String {
-    let labels = profiles
-        .values()
-        .map(|profile| profile.provider.label())
-        .collect::<Vec<_>>();
-    prodex_mojo_core::info_render::format_provider_summary(&labels)
-        .expect("compiled Mojo provider summary failed")
+    let mut counts = BTreeMap::new();
+    for profile in profiles.values() {
+        *counts.entry(profile.provider.label()).or_default() += 1;
+    }
+    format_info_group_counts(counts)
 }
 
 pub(crate) fn format_info_provider_capabilities_summary(
     profiles: &BTreeMap<String, ProfileEntry>,
 ) -> String {
-    use prodex_mojo_core::info_render::{InfoProviderCapability, InfoProviderRoutePolicy};
-    let facts = profiles
-        .values()
-        .map(|profile| {
-            let capabilities = profile.provider.capabilities();
-            InfoProviderCapability {
-                route_policy: match capabilities.runtime_route_policy {
-                    prodex_state::RuntimeRoutePolicy::NativeCodex => {
-                        InfoProviderRoutePolicy::NativeCodex
-                    }
-                    prodex_state::RuntimeRoutePolicy::ResponsesAdapter => {
-                        InfoProviderRoutePolicy::ResponsesAdapter
-                    }
-                    prodex_state::RuntimeRoutePolicy::ExternalCli => {
-                        InfoProviderRoutePolicy::ExternalCli
-                    }
-                    prodex_state::RuntimeRoutePolicy::Unsupported => {
-                        InfoProviderRoutePolicy::Unsupported
-                    }
-                },
-                uses_openai_client_format: capabilities.uses_openai_client_format,
-                quota_shape: capabilities.quota_shape.label(),
-            }
-        })
-        .collect::<Vec<_>>();
-    prodex_mojo_core::info_render::format_provider_capabilities_summary(&facts)
-        .expect("compiled Mojo provider capability summary failed")
+    if profiles.is_empty() {
+        return "none".to_string();
+    }
+
+    let mut native = 0_usize;
+    let mut adapter = 0_usize;
+    let mut external_cli = 0_usize;
+    let mut unsupported = 0_usize;
+    let mut openai_format = 0_usize;
+    let mut quota_shapes = BTreeMap::new();
+    for profile in profiles.values() {
+        let capabilities = profile.provider.capabilities();
+        match capabilities.runtime_route_policy {
+            prodex_state::RuntimeRoutePolicy::NativeCodex => native += 1,
+            prodex_state::RuntimeRoutePolicy::ResponsesAdapter => adapter += 1,
+            prodex_state::RuntimeRoutePolicy::ExternalCli => external_cli += 1,
+            prodex_state::RuntimeRoutePolicy::Unsupported => unsupported += 1,
+        }
+        openai_format += usize::from(capabilities.uses_openai_client_format);
+        *quota_shapes
+            .entry(capabilities.quota_shape.label())
+            .or_default() += 1;
+    }
+
+    let quota_shapes = format_info_group_counts(quota_shapes);
+    format!(
+        "routes native={native}, adapter={adapter}, external-cli={external_cli}, unsupported={unsupported}; openai-format={openai_format}; quota {quota_shapes}"
+    )
+}
+
+fn format_info_group_counts(counts: BTreeMap<&str, usize>) -> String {
+    if counts.is_empty() {
+        return "none".to_string();
+    }
+
+    counts
+        .into_iter()
+        .map(|(label, count)| format!("{label}={count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub(crate) fn build_info_quota_aggregate(

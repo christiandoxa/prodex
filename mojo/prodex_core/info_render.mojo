@@ -4,7 +4,6 @@ from std.math import isfinite
 from rich_text import rich_view_ptr, rich_view_valid
 from rich_types import ProdexRichStringView
 from runtime_math import INT64_MAX, INT64_MIN, UINT64_MAX
-from info_provider import info_provider_render
 from info_decimal import info_decimal_one
 
 comptime INFO_RENDER_ABI_VERSION: Int64 = 1
@@ -43,8 +42,6 @@ comptime INFO_RENDER_STATUS_RESOURCE_HISTORY: Int64 = 26
 comptime INFO_RENDER_STATUS_QUOTA_GAUGE: Int64 = 27
 comptime INFO_RENDER_DOCTOR_VALUE_COLOR: Int64 = 28
 comptime INFO_RENDER_DOCTOR_VIEWPORT: Int64 = 29
-comptime INFO_RENDER_PROVIDER_SUMMARY: Int64 = 30
-comptime INFO_RENDER_PROVIDER_CAPABILITIES: Int64 = 31
 comptime INFO_RENDER_LAUNCH_NO_READY: Int64 = 32
 comptime INFO_RENDER_LAUNCH_BLOCKED: Int64 = 33
 comptime INFO_RENDER_INFO_RUNWAY: Int64 = 34
@@ -1762,18 +1759,6 @@ def prodex_terminal_info_render_v1(
     var required_signed: Int64 = 0
     var required_unsigned: Int64 = 0
     var required_text: Int64 = 0
-    if operation == INFO_RENDER_PROVIDER_SUMMARY or operation == INFO_RENDER_PROVIDER_CAPABILITIES:
-        if signed_count != 0 or presence != 0 or text_count > INT64_MAX // 48:
-            return INFO_RENDER_INVALID
-        var expected_unsigned: Int64 = 0
-        if operation == INFO_RENDER_PROVIDER_CAPABILITIES:
-            expected_unsigned = text_count * 2
-        if unsigned_count != expected_unsigned:
-            return INFO_RENDER_INVALID
-        return info_provider_render(
-            operation == INFO_RENDER_PROVIDER_CAPABILITIES, unsigned_address, text_address, text_count,
-            output_address, output_capacity, written_address,
-        )
     if operation == INFO_RENDER_LAUNCH_NO_READY or operation == INFO_RENDER_LAUNCH_BLOCKED:
         required_text = 4
         if signed_count != 0 or unsigned_count != 0 or presence > 1 or text_count < 4:
@@ -1946,10 +1931,12 @@ def prodex_terminal_info_render_v1(
         required_unsigned = 2
     elif operation == INFO_RENDER_TEXT_SPARKLINE:
         required_unsigned = 0
-    else:
+    elif operation == INFO_RENDER_TOKEN_USAGE:
         required_unsigned = 6
         if text_count > 4 or unsigned_count < 6 + text_count * 4:
             return INFO_RENDER_INVALID
+    else:
+        return INFO_RENDER_INVALID
     if (
         signed_count < required_signed
         or unsigned_count < required_unsigned
@@ -2101,7 +2088,7 @@ def prodex_terminal_info_render_v1(
         ok = info_render_info_panel_visible(
             Pointer(to=writer), unsigned_address, text_address
         )
-    else:
+    elif operation == INFO_RENDER_TOKEN_USAGE:
         ok = info_render_token_usage(
             Pointer(to=writer), unsigned_address, text_address, text_count
         )

@@ -39,6 +39,12 @@ fn info_provider_summaries_keep_empty_output() {
 }
 
 #[test]
+fn info_provider_groups_preserve_label_order_and_bytes() {
+    let counts = BTreeMap::from([("z", 2), ("é", 1), ("a", 1), ("\0", 1)]);
+    assert_eq!(format_info_group_counts(counts), "\0=1, a=1, z=2, é=1");
+}
+
+#[test]
 fn info_provider_summaries_group_all_provider_kinds_and_duplicate_labels() {
     let providers = profile_providers();
     let profiles = providers

@@ -4,17 +4,12 @@ mod doctor;
 mod panel;
 pub use panel::{InfoPanelValueColor, info_panel_field_visible, info_panel_value_color};
 mod launch_quota;
-mod provider;
 mod runway;
 mod status;
 pub use doctor::{InfoDoctorViewportPlan, doctor_value_color, doctor_viewport_plan};
 pub use launch_quota::{
     RuntimeLaunchBlockedSelectedProfilePlan, RuntimeLaunchNoReadyProfilesPlan,
     blocked_selected_runtime_profile_plan, no_ready_runtime_profiles_plan,
-};
-pub use provider::{
-    InfoProviderCapability, InfoProviderRoutePolicy, format_provider_capabilities_summary,
-    format_provider_summary,
 };
 pub use runway::{InfoRunwayEstimate, InfoRunwayObservation, estimate_info_runway};
 pub use status::{
@@ -128,9 +123,6 @@ fn render_bytes(
     let output_extra = match operation {
         launch_quota::LAUNCH_NO_READY | launch_quota::LAUNCH_BLOCKED => {
             text_bytes.checked_mul(2).ok_or(MojoError::InvalidInput)?
-        }
-        provider::PROVIDER_SUMMARY | provider::PROVIDER_CAPABILITIES => {
-            texts.len().checked_mul(48).ok_or(MojoError::InvalidInput)?
         }
         status::STATUS_PROFILE_FILTER => unsigned
             .len()
