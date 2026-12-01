@@ -1,4 +1,4 @@
-use crate::MojoError;
+use crate::{MojoError, abi_status as validate_status};
 #[path = "runtime_overlay_policy/hook_trust.rs"]
 mod hook_trust;
 pub use hook_trust::{hook_config_write_succeeded, untrusted_hook_indices};
@@ -130,16 +130,6 @@ fn views(arguments: &[Option<&str>]) -> Result<Vec<ArgumentView>, MojoError> {
             }),
         })
         .collect()
-}
-
-fn validate_status(status: i64) -> Result<(), MojoError> {
-    match status {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        2 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 fn argument_slice(

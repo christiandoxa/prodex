@@ -1,4 +1,4 @@
-use crate::MojoError;
+use crate::{MojoError, abi_status as status};
 
 const ABI_VERSION: i64 = 1;
 const OPERATION_UPDATE: i64 = 0;
@@ -192,16 +192,6 @@ pub fn try_is_routine_event(event_name: &str) -> Result<bool, MojoError> {
 pub fn is_routine_event(event_name: &str) -> bool {
     try_is_routine_event(event_name)
         .unwrap_or_else(|error| panic!("Mojo log-load classification failed: {error:?}"))
-}
-
-fn status(value: i64) -> Result<(), MojoError> {
-    match value {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        2 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 fn bool_output(value: u64) -> Result<bool, MojoError> {

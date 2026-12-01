@@ -1,4 +1,4 @@
-use crate::MojoError;
+use crate::{MojoError, abi_status as structured_log_status};
 
 mod active_paths;
 pub use active_paths::{
@@ -165,16 +165,6 @@ unsafe extern "C" {
         output_capacity: i64,
         written_address: u64,
     ) -> i64;
-}
-
-fn structured_log_status(status: i64) -> Result<(), MojoError> {
-    match status {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        2 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 pub fn structured_log_field_policy(

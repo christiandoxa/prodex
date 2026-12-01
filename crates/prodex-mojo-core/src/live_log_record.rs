@@ -1,5 +1,5 @@
-use crate::MojoError;
 use crate::json::{JsonNode, transform_json_with_scratch};
+use crate::{MojoError, abi_status as status};
 
 const ABI_VERSION: i64 = 1;
 const MAX_RECORD_BYTES: usize = 128 * 1024;
@@ -107,16 +107,6 @@ unsafe extern "C" {
         dropped_address: u64,
         pending_gap_address: u64,
     ) -> i64;
-}
-
-fn status(value: i64) -> Result<(), MojoError> {
-    match value {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        2 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 fn input_length(length: usize) -> Result<i64, MojoError> {

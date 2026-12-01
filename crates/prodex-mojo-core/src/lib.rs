@@ -27,6 +27,22 @@ pub enum MojoError {
     Structured(MojoIssue),
 }
 
+/// Decode status codes for ABIs where code 2 reports capacity exhaustion.
+#[cfg(any(
+    feature = "mojo-quota",
+    feature = "mojo-runtime",
+    feature = "mojo-observability"
+))]
+fn abi_status(code: i64) -> Result<(), MojoError> {
+    match code {
+        0 => Ok(()),
+        1 => Err(MojoError::InvalidInput),
+        2 => Err(MojoError::Capacity),
+        4 => Err(MojoError::AbiMismatch),
+        _ => Err(MojoError::InvalidOutput),
+    }
+}
+
 /// A deterministic semantic issue reported by a rich Mojo operation.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

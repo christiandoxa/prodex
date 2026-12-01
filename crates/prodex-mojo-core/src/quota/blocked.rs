@@ -1,8 +1,5 @@
 //! Borrowed observations for Mojo-owned blocked quota messages.
-use crate::{
-    MojoError,
-    text_output::{render_measured_string, status},
-};
+use crate::{MojoError, abi_status, text_output::render_measured_string};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i64)]
@@ -107,7 +104,7 @@ pub fn quota_blocked_windows_json(
         };
         let mut written = -1_i64;
         // Rows and borrowed UTF-8 remain live; the output allocation is distinct.
-        status(unsafe {
+        abi_status(unsafe {
             prodex_quota_blocked_windows_json_v1(
                 1,
                 i64::from(runtime_ready),

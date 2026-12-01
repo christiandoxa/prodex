@@ -1,4 +1,4 @@
-use crate::MojoError;
+use crate::{MojoError, abi_status as status};
 use std::collections::HashSet;
 
 const ABI_VERSION: i64 = 1;
@@ -75,16 +75,6 @@ unsafe extern "C" {
         network_count: i64,
         output_address: u64,
     ) -> i64;
-}
-
-fn status(value: i64) -> Result<(), MojoError> {
-    match value {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        2 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 fn pointer_address<T>(pointer: *const T) -> u64 {

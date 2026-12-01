@@ -1,6 +1,6 @@
 use super::super::{ensure_rich_abi, mojo_mut_pointer_address};
 use super::SUPER_EXPOSE_ABI_VERSION;
-use crate::MojoError;
+use crate::{MojoError, abi_status as status};
 
 const OP_PROGRAM: i64 = 0;
 const OP_CWD: i64 = 1;
@@ -63,16 +63,6 @@ unsafe extern "C" {
         numeric_value: u64,
         output_address: u64,
     ) -> i64;
-}
-
-fn status(value: i64) -> Result<(), MojoError> {
-    match value {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        2 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 fn call(

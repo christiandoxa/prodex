@@ -1,4 +1,4 @@
-use crate::MojoError;
+use crate::{MojoError, abi_status as status};
 use std::sync::OnceLock;
 
 const ABI_VERSION: i64 = 1;
@@ -22,16 +22,6 @@ unsafe extern "C" {
         length: i64,
     ) -> i64;
     fn prodex_transport_failure_health_penalty_v1(abi_version: i64, kind: i64) -> i64;
-}
-
-fn status(status: i64) -> Result<(), MojoError> {
-    match status {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        2 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 fn load_text(operation: i64, present: bool, kind: i64) -> Result<String, MojoError> {

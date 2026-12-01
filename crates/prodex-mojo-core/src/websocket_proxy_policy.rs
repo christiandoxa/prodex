@@ -1,4 +1,4 @@
-use crate::MojoError;
+use crate::{MojoError, abi_status as status};
 
 const ABI_VERSION: i64 = 1;
 
@@ -68,16 +68,6 @@ unsafe extern "C" {
 
 fn signed_len(value: &str) -> Result<i64, MojoError> {
     i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)
-}
-
-fn status(status: i64) -> Result<(), MojoError> {
-    match status {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        2 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 fn bool_result(value: i64) -> Result<bool, MojoError> {

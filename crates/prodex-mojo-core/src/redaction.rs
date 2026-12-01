@@ -1,4 +1,4 @@
-use crate::MojoError;
+use crate::{MojoError, abi_status as status};
 mod analyzer;
 pub use analyzer::{AnalyzerFinding, AnalyzerSelection, analyzer_merge_plan};
 mod findings;
@@ -149,16 +149,6 @@ unsafe extern "C" {
         match_count_address: u64,
         written_address: u64,
     ) -> i64;
-}
-
-fn status(status: i64) -> Result<(), MojoError> {
-    match status {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        2 => Err(MojoError::Capacity),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
