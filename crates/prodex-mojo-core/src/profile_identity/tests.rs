@@ -3,11 +3,6 @@ use super::*;
 #[test]
 fn profile_identity_kernel_smoke() {
     assert_eq!(
-        normalize_email(" User@Example.COM ").unwrap(),
-        "user@example.com"
-    );
-    assert_eq!(normalize_account_id(" acct ").unwrap(), "acct");
-    assert_eq!(
         profile_name_from_email(" User+Work@example.com ").unwrap(),
         "user-work_example.com"
     );
@@ -33,10 +28,6 @@ fn profile_identity_kernel_smoke() {
     );
     assert_eq!(sanitize_profile_slug("...").unwrap(), "api_key");
     assert_eq!(sanitize_profile_slug(" A/B ").unwrap(), "a-b");
-    assert_eq!(
-        canonical_profile_identity_key(Some(" acct "), Some(" User@Example.COM ")).unwrap(),
-        Some("account:acct|email:user@example.com".to_string())
-    );
     assert_eq!(
         validate_profile_name("bad/name").unwrap(),
         ProfileNameValidation::PathSeparator
@@ -72,21 +63,5 @@ fn profile_identity_kernel_smoke() {
     assert_eq!(
         removed_active_profile_choice(true, false, true).unwrap(),
         RemovedActiveProfileChoice::Current
-    );
-    assert_eq!(
-        profile_import_email(None, Some("\u{2003} User@Example.com \u{3000}")).unwrap(),
-        Some("User@Example.com".to_string())
-    );
-    assert_eq!(
-        profile_import_email(Some("auth@example.com"), Some("fallback@example.com")).unwrap(),
-        Some("auth@example.com".to_string())
-    );
-    assert_eq!(
-        profile_import_email(None, Some(" \u{2003} ")).unwrap(),
-        None
-    );
-    assert_eq!(
-        profile_import_email(Some(""), Some("fallback")).unwrap(),
-        Some(String::new())
     );
 }

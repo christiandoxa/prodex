@@ -504,7 +504,7 @@ fn profile_home_delete_and_removed_state_are_planned() {
 }
 
 #[test]
-fn profile_identity_mojo_kernel_preserves_unicode_trim_and_ascii_case_rules() {
+fn profile_identity_preserves_unicode_trim_and_ascii_case_rules() {
     assert_eq!(
         normalize_email("\u{2003}ÜSER@Example.COM\u{3000}"),
         "Üser@example.com"
@@ -513,6 +513,14 @@ fn profile_identity_mojo_kernel_preserves_unicode_trim_and_ascii_case_rules() {
     assert_eq!(
         normalize_account_id("\u{00a0} acct-unicode \u{202f}"),
         "acct-unicode"
+    );
+    assert_eq!(
+        canonical_profile_identity_key(
+            Some("\u{00a0} ÄcCt-Test \u{202f}"),
+            Some("\u{2003}ÜSER@Example.COM\u{3000}")
+        )
+        .as_deref(),
+        Some("account:ÄcCt-Test|email:Üser@example.com")
     );
 
     let discovered = vec![(

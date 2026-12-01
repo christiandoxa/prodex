@@ -142,52 +142,6 @@ fn default_api_key_profile_name_abi_owns_prefix_fallback_and_validation() {
     assert_eq!(result, 93);
 }
 
-#[test]
-fn profile_import_email_abi_preserves_auth_and_rejects_invalid_flags() {
-    const { assert!(prodex_mojo_core::MOJO_REQUIRED) }
-
-    let primary = b"auth@example.com";
-    let fallback = "\u{2003} fallback@example.com \u{3000}".as_bytes();
-    let mut output = [0_u8; 64];
-    let mut written = -1_i64;
-    let mut result = -1_i64;
-    assert_eq!(
-        raw_profile_identity_call(
-            21,
-            primary,
-            fallback,
-            1,
-            &mut output,
-            &mut written,
-            &mut result,
-        ),
-        0
-    );
-    assert_eq!(&output[..written as usize], primary);
-    assert_eq!(result, 1);
-
-    let mut output = [0_u8; 64];
-    written = -1;
-    result = -1;
-    assert_eq!(
-        raw_profile_identity_call(21, &[], fallback, 2, &mut output, &mut written, &mut result,),
-        0
-    );
-    assert_eq!(&output[..written as usize], b"fallback@example.com");
-    assert_eq!(result, 1);
-
-    let mut output = [91_u8; 8];
-    written = 92;
-    result = 93;
-    assert_eq!(
-        raw_profile_identity_call(21, &[], fallback, 4, &mut output, &mut written, &mut result,),
-        1
-    );
-    assert_eq!(output, [91; 8]);
-    assert_eq!(written, 0);
-    assert_eq!(result, 0);
-}
-
 fn rust_status_oracle(
     active_profile_present: bool,
     inputs: &[ProfileManagementStatusInput],

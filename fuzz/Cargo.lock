@@ -789,11 +789,23 @@ dependencies = [
  "base64",
  "getrandom",
  "pbkdf2",
- "prodex-mojo-core",
+ "prodex-profile-identity",
  "prodex-secret-store",
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "zeroize",
+]
+
+[[package]]
+name = "prodex-profile-identity"
+version = "0.172.2"
+dependencies = [
+ "anyhow",
+ "base64",
+ "prodex-mojo-core",
+ "serde",
+ "serde_json",
  "zeroize",
 ]
 

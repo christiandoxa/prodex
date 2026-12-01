@@ -550,14 +550,14 @@ fn import_identity_falls_back_to_exported_email() {
     assert_eq!(
         resolve_profile_import_identity(
             ProfileImportIdentity {
-                email: Some("auth@example.com".to_string()),
+                email: Some("\u{2003} Auth@Example.COM \u{3000}".to_string()),
                 account_id: None,
             },
             Some("fallback@example.com"),
         )
         .email
         .as_deref(),
-        Some("auth@example.com")
+        Some("\u{2003} Auth@Example.COM \u{3000}")
     );
     assert_eq!(
         resolve_profile_import_identity(

@@ -270,33 +270,37 @@ where
 }
 
 pub fn normalize_email(email: &str) -> String {
-    mojo_profile_identity::normalize_email(email)
-        .expect("Mojo profile email normalization returned invalid output")
+    email.trim().to_ascii_lowercase()
 }
 
 pub fn normalize_optional_email(email: impl AsRef<str>) -> Option<String> {
-    let normalized = mojo_profile_identity::normalize_email(email.as_ref())
-        .expect("Mojo optional email normalization returned invalid output");
+    let normalized = normalize_email(email.as_ref());
     (!normalized.is_empty()).then_some(normalized)
 }
 
 pub fn normalize_optional_account_id(account_id: impl AsRef<str>) -> Option<String> {
-    let normalized = mojo_profile_identity::normalize_account_id(account_id.as_ref())
-        .expect("Mojo optional account normalization returned invalid output");
+    let normalized = normalize_account_id(account_id.as_ref());
     (!normalized.is_empty()).then_some(normalized)
 }
 
 pub fn normalize_account_id(account_id: &str) -> String {
-    mojo_profile_identity::normalize_account_id(account_id)
-        .expect("Mojo profile account normalization returned invalid output")
+    account_id.trim().to_owned()
 }
 
 pub fn canonical_profile_identity_key(
     account_id: Option<&str>,
     email: Option<&str>,
 ) -> Option<String> {
-    mojo_profile_identity::canonical_profile_identity_key(account_id, email)
-        .expect("Mojo canonical profile identity key returned invalid output")
+    let account_id = account_id
+        .map(str::trim)
+        .filter(|account| !account.is_empty());
+    let email = email.and_then(normalize_optional_email);
+    match (account_id, email) {
+        (Some(account), Some(email)) => Some(format!("account:{account}|email:{email}")),
+        (Some(account), None) => Some(format!("account:{account}")),
+        (None, Some(email)) => Some(format!("email:{email}")),
+        (None, None) => None,
+    }
 }
 
 pub fn profile_name_from_email(email: &str) -> String {

@@ -1,13 +1,5 @@
 use super::{MojoError, ProfileIdentityOperation, call_kernel, string_result};
 
-pub fn normalize_email(value: &str) -> Result<String, MojoError> {
-    string_result(ProfileIdentityOperation::NormalizeEmail, value, 1)
-}
-
-pub fn normalize_account_id(value: &str) -> Result<String, MojoError> {
-    string_result(ProfileIdentityOperation::NormalizeAccount, value, 1)
-}
-
 pub fn profile_name_from_email(value: &str) -> Result<String, MojoError> {
     string_result(
         ProfileIdentityOperation::ProfileName,

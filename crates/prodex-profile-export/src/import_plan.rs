@@ -8,6 +8,8 @@ use crate::{
     ProfileImportPlan, ProfileImportPlanAction, ProfileImportPlanInput,
 };
 
+pub use prodex_profile_identity::canonical_profile_identity_key as profile_import_identity_parts_target_key;
+
 pub fn plan_profile_import(
     profiles: &[ProfileImportPlanInput],
     existing_profile_supports_codex_runtime: impl Fn(&str) -> Option<bool>,
@@ -15,14 +17,8 @@ pub fn plan_profile_import(
 ) -> Result<ProfileImportPlan> {
     let identity_keys = profiles
         .iter()
-        .map(|profile| {
-            prodex_mojo_core::profile_identity::canonical_profile_identity_key(
-                profile.identity.account_id.as_deref(),
-                profile.identity.email.as_deref(),
-            )
-            .map_err(|error| anyhow::anyhow!("Mojo profile-import identity failed: {error:?}"))
-        })
-        .collect::<Result<Vec<_>>>()?;
+        .map(|profile| profile.identity.target_key())
+        .collect::<Vec<_>>();
     let existing_profiles = profiles
         .iter()
         .map(|profile| existing_profile_supports_codex_runtime(&profile.profile_name))
@@ -36,9 +32,8 @@ pub fn plan_profile_import(
     if profiles
         .iter()
         .any(|profile| profile.profile_name.is_empty())
-        || identity_keys.iter().flatten().any(String::is_empty)
     {
-        bail!("profile import requires nonempty profile names and identity keys");
+        bail!("profile import requires nonempty profile names");
     }
 
     let mut seen_names = BTreeSet::new();
@@ -124,14 +119,6 @@ pub fn profile_import_identity_target_key(identity: &ProfileImportIdentity) -> O
     identity.target_key()
 }
 
-pub fn profile_import_identity_parts_target_key(
-    account_id: Option<&str>,
-    email: Option<&str>,
-) -> Option<String> {
-    prodex_mojo_core::profile_identity::canonical_profile_identity_key(account_id, email)
-        .expect("Mojo profile-import identity-key policy returned invalid output")
-}
-
 pub fn validate_profile_import_source_names<'a>(
     profile_names: impl IntoIterator<Item = &'a str>,
 ) -> Result<()> {
@@ -157,11 +144,12 @@ pub fn resolve_profile_import_identity(
     mut auth_identity: ProfileImportIdentity,
     fallback_email: Option<&str>,
 ) -> ProfileImportIdentity {
-    auth_identity.email = prodex_mojo_core::profile_identity::profile_import_email(
-        auth_identity.email.as_deref(),
-        fallback_email,
-    )
-    .expect("Mojo profile-import identity resolution returned invalid output");
+    if auth_identity.email.is_none() {
+        auth_identity.email = fallback_email
+            .map(str::trim)
+            .filter(|email| !email.is_empty())
+            .map(str::to_owned);
+    }
     auth_identity
 }
 

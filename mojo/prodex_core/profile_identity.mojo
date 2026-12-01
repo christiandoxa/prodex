@@ -9,10 +9,7 @@ comptime PROFILE_IDENTITY_INVALID: Int64 = 1
 comptime PROFILE_IDENTITY_CAPACITY: Int64 = 2
 comptime PROFILE_IDENTITY_ABI: Int64 = 4
 
-comptime PROFILE_IDENTITY_NORMALIZE_EMAIL: Int64 = 0
-comptime PROFILE_IDENTITY_NORMALIZE_ACCOUNT: Int64 = 1
 comptime PROFILE_IDENTITY_PROFILE_NAME: Int64 = 2
-comptime PROFILE_IDENTITY_CANONICAL_KEY: Int64 = 3
 comptime PROFILE_IDENTITY_VALIDATE_PROFILE_NAME: Int64 = 4
 comptime PROFILE_IDENTITY_ADD_PROFILE_SOURCE: Int64 = 5
 comptime PROFILE_IDENTITY_SHOULD_ACTIVATE: Int64 = 6
@@ -30,7 +27,6 @@ comptime PROFILE_IDENTITY_FIRST_PRESENT_SOURCE: Int64 = 17
 comptime PROFILE_IDENTITY_REMOVED_ACTIVE_CHOICE: Int64 = 18
 comptime PROFILE_IDENTITY_NAME_CANDIDATE: Int64 = 19
 comptime PROFILE_IDENTITY_TRIMMED_NONEMPTY: Int64 = 20
-comptime PROFILE_IDENTITY_IMPORT_EMAIL: Int64 = 21
 comptime PROFILE_IDENTITY_DEFAULT_API_KEY_NAME: Int64 = 22
 
 comptime PROFILE_MANAGEMENT_STATUS_ABI_VERSION: Int64 = 1
@@ -150,19 +146,6 @@ def profile_write_normalized_range(
         output[unsafe_offset=written[]] = value
         written[] += 1
     return True
-
-
-def profile_write_normalized(
-    view: ProdexRichStringView,
-    output: Pointer[mut=True, UInt8, _],
-    capacity: Int64,
-    written: Pointer[mut=True, Int64, _],
-    lowercase: Bool,
-) -> Bool:
-    var bounds = rich_trim_bounds(view)
-    return profile_write_normalized_range(
-        view, bounds[0], bounds[1], output, capacity, written, lowercase
-    )
 
 
 def profile_normalized_equal(
@@ -669,39 +652,6 @@ def profile_optional_nonempty_casefold_equal(
     return profile_normalized_equal(left, right, True)
 
 
-def profile_import_email(
-    primary: ProdexRichStringView,
-    secondary: ProdexRichStringView,
-    primary_present: Bool,
-    secondary_present: Bool,
-    output: Pointer[mut=True, UInt8, _],
-    capacity: Int64,
-    written: Pointer[mut=True, Int64, _],
-) -> Int64:
-    if primary_present:
-        if not profile_write_normalized_range(
-            primary,
-            0,
-            Int64(primary.len),
-            output,
-            capacity,
-            written,
-            False,
-        ):
-            return PROFILE_IDENTITY_CAPACITY
-        return 1
-    if not secondary_present:
-        return 0
-    var bounds = rich_trim_bounds(secondary)
-    if not profile_write_normalized_range(
-        secondary, bounds[0], bounds[1], output, capacity, written, False
-    ):
-        return PROFILE_IDENTITY_CAPACITY
-    if written[] == 0:
-        return 0
-    return 1
-
-
 @export("prodex_mojo_profile_identity_v2")
 def prodex_mojo_profile_identity_v2(
     abi_version: Int64,
@@ -759,20 +709,6 @@ def prodex_mojo_profile_identity_v2(
     written[] = 0
     result[] = 0
 
-    if operation == PROFILE_IDENTITY_NORMALIZE_EMAIL:
-        if not profile_write_normalized(
-            primary, output, output_capacity, written, True
-        ):
-            return PROFILE_IDENTITY_CAPACITY
-        return PROFILE_IDENTITY_OK
-
-    if operation == PROFILE_IDENTITY_NORMALIZE_ACCOUNT:
-        if not profile_write_normalized(
-            primary, output, output_capacity, written, False
-        ):
-            return PROFILE_IDENTITY_CAPACITY
-        return PROFILE_IDENTITY_OK
-
     if operation == PROFILE_IDENTITY_PROFILE_NAME:
         if not profile_name_from_email(
             primary, output, output_capacity, written
@@ -787,56 +723,6 @@ def prodex_mojo_profile_identity_v2(
             primary, secondary, flags, output, output_capacity, written
         ):
             return PROFILE_IDENTITY_CAPACITY
-        return PROFILE_IDENTITY_OK
-
-    if operation == PROFILE_IDENTITY_CANONICAL_KEY:
-        var account_bounds = rich_trim_bounds(primary)
-        var email_bounds = rich_trim_bounds(secondary)
-        var account_present = (
-            flags & PROFILE_PRIMARY_PRESENT
-            and account_bounds[1] > account_bounds[0]
-        )
-        var email_present = (
-            flags & PROFILE_SECONDARY_PRESENT
-            and email_bounds[1] > email_bounds[0]
-        )
-        if not account_present and not email_present:
-            result[] = 0
-            return PROFILE_IDENTITY_OK
-        if account_present:
-            if not profile_write_literal(
-                output, output_capacity, written, StringSlice("account:")
-            ) or not profile_write_normalized_range(
-                primary,
-                account_bounds[0],
-                account_bounds[1],
-                output,
-                output_capacity,
-                written,
-                False,
-            ):
-                return PROFILE_IDENTITY_CAPACITY
-        if email_present:
-            if account_present:
-                if not profile_write_literal(
-                    output, output_capacity, written, StringSlice("|email:")
-                ):
-                    return PROFILE_IDENTITY_CAPACITY
-            elif not profile_write_literal(
-                output, output_capacity, written, StringSlice("email:")
-            ):
-                return PROFILE_IDENTITY_CAPACITY
-            if not profile_write_normalized_range(
-                secondary,
-                email_bounds[0],
-                email_bounds[1],
-                output,
-                output_capacity,
-                written,
-                True,
-            ):
-                return PROFILE_IDENTITY_CAPACITY
-        result[] = 1
         return PROFILE_IDENTITY_OK
 
     if operation == PROFILE_IDENTITY_VALIDATE_PROFILE_NAME:
@@ -997,22 +883,6 @@ def prodex_mojo_profile_identity_v2(
     if operation == PROFILE_IDENTITY_TRIMMED_NONEMPTY:
         var bounds = rich_trim_bounds(primary)
         result[] = Int64(bounds[1] > bounds[0])
-        return PROFILE_IDENTITY_OK
-
-    if operation == PROFILE_IDENTITY_IMPORT_EMAIL:
-        if flags < 0 or flags > 3:
-            return PROFILE_IDENTITY_INVALID
-        result[] = profile_import_email(
-            primary,
-            secondary,
-            (flags & PROFILE_PRIMARY_PRESENT) != 0,
-            (flags & PROFILE_SECONDARY_PRESENT) != 0,
-            output,
-            output_capacity,
-            written,
-        )
-        if result[] == PROFILE_IDENTITY_CAPACITY:
-            return PROFILE_IDENTITY_CAPACITY
         return PROFILE_IDENTITY_OK
 
     return PROFILE_IDENTITY_INVALID

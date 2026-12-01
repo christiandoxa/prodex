@@ -1,8 +1,5 @@
 mod names;
-pub use names::{
-    normalize_account_id, normalize_email, profile_name_candidate, profile_name_from_email,
-    sanitize_profile_slug,
-};
+pub use names::{profile_name_candidate, profile_name_from_email, sanitize_profile_slug};
 
 use crate::MojoError;
 
@@ -16,10 +13,7 @@ const PROFILE_MANAGEMENT_STATUS_ABI_VERSION: i64 = 1;
 #[repr(i64)]
 #[derive(Clone, Copy)]
 enum ProfileIdentityOperation {
-    NormalizeEmail = 0,
-    NormalizeAccount = 1,
     ProfileName = 2,
-    CanonicalKey = 3,
     ValidateProfileName = 4,
     AddProfileSource = 5,
     ShouldActivate = 6,
@@ -37,7 +31,6 @@ enum ProfileIdentityOperation {
     RemovedActiveChoice = 18,
     NameCandidate = 19,
     TrimmedNonempty = 20,
-    ImportEmail = 21,
     DefaultApiKeyName = 22,
 }
 
@@ -301,37 +294,6 @@ pub fn default_api_key_profile_name(host: Option<&str>) -> Result<String, MojoEr
         .map_err(|_| MojoError::InvalidOutput)
 }
 
-pub fn canonical_profile_identity_key(
-    account_id: Option<&str>,
-    email: Option<&str>,
-) -> Result<Option<String>, MojoError> {
-    let account = account_id.unwrap_or_default();
-    let email_value = email.unwrap_or_default();
-    let capacity = account
-        .len()
-        .checked_add(email_value.len())
-        .and_then(|value| value.checked_add("account:|email:".len()))
-        .ok_or(MojoError::InvalidInput)?;
-    let flags = optional_flag(account_id, PROFILE_PRIMARY_PRESENT)
-        | optional_flag(email, PROFILE_SECONDARY_PRESENT);
-    let result = call_kernel(
-        ProfileIdentityOperation::CanonicalKey,
-        account,
-        email_value,
-        flags,
-        0,
-        0,
-        capacity,
-    )?;
-    match result.result {
-        0 if result.written == 0 => Ok(None),
-        1 => String::from_utf8(result.output[..result.written].to_vec())
-            .map(Some)
-            .map_err(|_| MojoError::InvalidOutput),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 pub fn validate_profile_name(value: &str) -> Result<ProfileNameValidation, MojoError> {
     let result = call_kernel(
         ProfileIdentityOperation::ValidateProfileName,
@@ -499,35 +461,6 @@ pub fn is_trimmed_nonempty(value: &str) -> Result<bool, MojoError> {
     match result.result {
         0 => Ok(false),
         1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-/// Resolve an imported profile email, preserving an auth email verbatim and
-/// trimming only the exported fallback email.
-pub fn profile_import_email(
-    auth_email: Option<&str>,
-    exported_email: Option<&str>,
-) -> Result<Option<String>, MojoError> {
-    let primary = auth_email.unwrap_or_default();
-    let secondary = exported_email.unwrap_or_default();
-    let capacity = primary.len().max(secondary.len()).max(1);
-    let flags = optional_flag(auth_email, PROFILE_PRIMARY_PRESENT)
-        | optional_flag(exported_email, PROFILE_SECONDARY_PRESENT);
-    let result = call_kernel(
-        ProfileIdentityOperation::ImportEmail,
-        primary,
-        secondary,
-        flags,
-        0,
-        0,
-        capacity,
-    )?;
-    match result.result {
-        0 if result.written == 0 => Ok(None),
-        1 => String::from_utf8(result.output[..result.written].to_vec())
-            .map(Some)
-            .map_err(|_| MojoError::InvalidOutput),
         _ => Err(MojoError::InvalidOutput),
     }
 }
