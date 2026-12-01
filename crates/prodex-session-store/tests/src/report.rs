@@ -16,10 +16,6 @@ fn parses_session_metadata_from_jsonl_values() {
 
 #[test]
 fn session_file_name_policy_preserves_extension_precedence() {
-    let mojo_plan = prodex_mojo_core::json::session_file_name_plan("session.jsonl.zst").unwrap();
-    assert!(mojo_plan.is_metadata);
-    assert_eq!(mojo_plan.stem_length, "session".len());
-
     assert_eq!(
         session_id_from_path(Path::new("/home/test-user/session-a.jsonl")),
         "session-a"
@@ -48,6 +44,10 @@ fn session_file_name_policy_preserves_extension_precedence() {
     assert!(!is_session_metadata_file(Path::new(
         "/home/test-user/session-a.txt"
     )));
+    assert_eq!(
+        session_id_from_path(Path::new("/home/test-user/セッション.jsonl.zst")),
+        "セッション"
+    );
 }
 
 #[test]

@@ -23,23 +23,6 @@ struct SessionRecentWorkspaceCandidate(Copyable):
     var workspace: ProdexRichStringView
 
 
-def session_file_name_suffix_length(
-    view: ProdexRichStringView,
-    literal: StringSlice,
-) -> Int64:
-    var suffix_length = Int64(literal.byte_length())
-    var view_length = Int64(view.len)
-    if suffix_length > view_length:
-        return -1
-    var source = rich_view_ptr(view)
-    var suffix = literal.unsafe_ptr()
-    var start = view_length - suffix_length
-    for index in range(suffix_length):
-        if source[unsafe_offset=start + index] != suffix[unsafe_offset=index]:
-            return -1
-    return suffix_length
-
-
 def session_selector_ascii_lower(value: UInt8) -> UInt8:
     if value >= 65 and value <= 90:
         return value + 32
@@ -528,40 +511,6 @@ def prodex_session_report_query_matches_v1(
     return SESSION_SELECTOR_OK
 
 
-@export("prodex_session_file_name_policy_v1")
-def prodex_session_file_name_policy_v1(
-    abi_version: Int64,
-    name_address: UInt,
-    name_length: Int64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if (
-        abi_version != SESSION_SELECTOR_ABI_VERSION
-        or name_length < 0
-        or output_address == 0
-        or (name_length > 0 and name_address == 0)
-    ):
-        return SESSION_SELECTOR_INVALID
-    var name = ProdexRichStringView(name_address, UInt(name_length))
-    if not rich_view_valid(name, 0x7FFFFFFFFFFFFFFF):
-        return SESSION_SELECTOR_INVALID
-    var output = Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    var stem_length = Int64(name.len)
-    var is_metadata = False
-    var suffix_length = session_file_name_suffix_length(name, StringSlice(".jsonl.zst"))
-    if suffix_length < 0:
-        suffix_length = session_file_name_suffix_length(name, StringSlice(".jsonl"))
-    if suffix_length < 0:
-        suffix_length = session_file_name_suffix_length(name, StringSlice(".json"))
-    if suffix_length >= 0:
-        is_metadata = True
-        stem_length -= suffix_length
-    output[unsafe_offset=0] = Int64(is_metadata)
-    output[unsafe_offset=1] = stem_length
-    return SESSION_SELECTOR_OK
-
 # Session report filter ownership. Host supplies path-equality and
 # Unicode-lowercased query/fields, while Mojo chooses all filter gates.
 # facts: has_dir, dir_match, include_subagents, is_subagent,
@@ -634,85 +583,3 @@ def prodex_session_report_filter_v1(
         unsafe_from_address=Int(output_address)
     )[] = Int64(matches)
     return SESSION_SELECTOR_OK
-
-# Decoded JSONL cursor arithmetic and newline completion decisions.
-# Rust owns buffered reads and visitor callbacks, compiled Mojo owns progress.
-comptime SESSION_FILE_FRAME_ABI_VERSION: Int64 = 1
-comptime SESSION_FILE_FRAME_UINT64_MAX: UInt64 = 18_446_744_073_709_551_615
-
-
-@export("prodex_session_file_line_frame_v1")
-def prodex_session_file_line_frame_v1(
-    abi_version: Int64,
-    decoded_before: UInt64,
-    scan_start: UInt64,
-    maximum_scan_bytes: UInt64,
-    line_address: UInt,
-    line_length: UInt64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != SESSION_FILE_FRAME_ABI_VERSION:
-        return 4
-    if (
-        line_length > UInt64(0x7FFFFFFFFFFFFFFF)
-        or (line_length > 0 and line_address == 0)
-        or output_address == 0 or output_address % 8 != 0
-    ):
-        return 1
-    var output = Pointer[mut=True, UInt64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )
-    # Action 0 EOF, 1 TooLarge, 2 Incomplete, 3 Complete.
-    if line_length == 0:
-        output[unsafe_offset=0] = 0
-        output[unsafe_offset=1] = decoded_before
-        return 0
-    var next_offset = (
-        SESSION_FILE_FRAME_UINT64_MAX
-        if line_length > SESSION_FILE_FRAME_UINT64_MAX - decoded_before
-        else decoded_before + line_length
-    )
-    var scanned = next_offset - scan_start if next_offset >= scan_start else UInt64(0)
-    if scanned > maximum_scan_bytes:
-        output[unsafe_offset=0] = 1
-        output[unsafe_offset=1] = next_offset
-        return 0
-    var bytes = Pointer[mut=False, UInt8, ImmUntrackedOrigin](
-        unsafe_from_address=Int(line_address)
-    )
-    if bytes[unsafe_offset=Int64(line_length) - 1] != 10:
-        output[unsafe_offset=0] = 2
-        output[unsafe_offset=1] = (
-            UInt64(0) if next_offset < line_length else next_offset - line_length
-        )
-        return 0
-    output[unsafe_offset=0] = 3
-    output[unsafe_offset=1] = next_offset
-    return 0
-
-
-@export("prodex_session_file_compressed_suffix_v1")
-def prodex_session_file_compressed_suffix_v1(
-    abi_version: Int64,
-    name_address: UInt,
-    name_length: Int64,
-    output_address: UInt,
-) abi("C") -> Int64:
-    if abi_version != SESSION_FILE_FRAME_ABI_VERSION:
-        return 4
-    if (
-        name_length < 0 or name_length > 1_048_576
-        or (name_length > 0 and name_address == 0)
-        or output_address == 0 or output_address % 8 != 0
-    ):
-        return 1
-    var view = ProdexRichStringView(name_address, UInt(name_length))
-    if not rich_view_valid(view, 1_048_576):
-        return 1
-    var compressed = session_file_name_suffix_length(
-        view, StringSlice(".jsonl.zst")
-    ) >= 0
-    Pointer[mut=True, Int64, MutUntrackedOrigin](
-        unsafe_from_address=Int(output_address)
-    )[] = Int64(compressed)
-    return 0

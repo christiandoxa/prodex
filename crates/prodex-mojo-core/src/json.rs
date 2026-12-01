@@ -76,18 +76,13 @@ pub use self::session_report::{
 };
 #[cfg(feature = "mojo-runtime")]
 pub(crate) use native_text::render_native_text;
-mod session_file_scan;
 mod session_selector;
-pub use self::session_file_scan::{
-    SessionLineFrameAction, SessionLineFramePlan, session_file_is_compressed_name,
-    session_line_frame_plan,
-};
 pub use self::session_selector::{
-    SessionFileNamePlan, SessionRecentWorkspaceCandidate, SessionReportFilterInput,
-    SessionStateDbRowMatchKind, SessionStateDbRowMatchPlan, SessionStateDbRowSessionIdSource,
-    session_file_name_plan, session_recent_workspace_plan, session_report_filter_matches,
-    session_report_query_matches, session_selector_is_full, session_selector_match_plan,
-    session_selector_matches, session_selector_path_span, session_state_db_row_match_plan,
+    SessionRecentWorkspaceCandidate, SessionReportFilterInput, SessionStateDbRowMatchKind,
+    SessionStateDbRowMatchPlan, SessionStateDbRowSessionIdSource, session_recent_workspace_plan,
+    session_report_filter_matches, session_report_query_matches, session_selector_is_full,
+    session_selector_match_plan, session_selector_matches, session_selector_path_span,
+    session_state_db_row_match_plan,
 };
 #[cfg(feature = "mojo-rich")]
 mod deepseek_function_tools;

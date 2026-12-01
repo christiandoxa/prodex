@@ -1,3 +1,4 @@
+use super::session_file::session_metadata_file_stem;
 use chrono::{Local, TimeZone};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -144,11 +145,8 @@ pub fn sort_session_reports(reports: &mut [SessionReport]) {
 pub fn is_session_metadata_file(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| {
-            prodex_mojo_core::json::session_file_name_plan(name)
-                .expect("Mojo session-file name policy returned invalid output")
-                .is_metadata
-        })
+        .and_then(session_metadata_file_stem)
+        .is_some()
 }
 
 pub fn apply_session_json_lines<'a>(
@@ -245,9 +243,7 @@ pub fn session_id_from_path(path: &Path) -> String {
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return "unknown-session".to_string();
     };
-    let plan = prodex_mojo_core::json::session_file_name_plan(name)
-        .expect("Mojo session-file name policy returned invalid output");
-    name[..plan.stem_length].to_string()
+    session_metadata_file_stem(name).unwrap_or(name).to_owned()
 }
 
 pub fn timestamp_label_sort_key(value: &str) -> Option<i64> {

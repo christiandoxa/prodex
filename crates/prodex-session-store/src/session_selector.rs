@@ -1,4 +1,5 @@
 use super::report::session_value_metadata;
+use super::session_file::session_metadata_file_stem;
 use std::path::Path;
 
 pub(super) fn session_lines_start_resume_metadata<'a>(
@@ -83,13 +84,8 @@ fn session_path_id_span(
     require_full: bool,
 ) -> Option<String> {
     let name = path.file_name().and_then(|name| name.to_str())?;
-    let name_plan = prodex_mojo_core::json::session_file_name_plan(name)
-        .expect("Mojo session-file name policy returned invalid output");
-    let stem = if name_plan.is_metadata {
-        name.get(..name_plan.stem_length)?
-    } else {
-        path.file_stem().and_then(|stem| stem.to_str())?
-    };
+    let stem = session_metadata_file_stem(name)
+        .or_else(|| path.file_stem().and_then(|stem| stem.to_str()))?;
     let (start, end) =
         prodex_mojo_core::json::session_selector_path_span(stem, selector, exact, require_full)
             .expect("Mojo session selector path scan failed")?;

@@ -4,16 +4,20 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
+const COMPRESSED_SESSION_SUFFIX: &str = ".jsonl.zst";
+const MAX_COMPRESSED_SESSION_NAME_BYTES: usize = 1_048_576;
+
 pub(super) fn read_session_file_to_string(path: &Path) -> Result<String> {
     let file = open_session_regular_file(path)?;
-    if !is_compressed_session_file(path) && file.metadata()?.len() > SESSION_STORE_FILE_MAX_BYTES {
+    let compressed = is_compressed_session_file(path);
+    if !compressed && file.metadata()?.len() > SESSION_STORE_FILE_MAX_BYTES {
         bail!(
             "session {} exceeds safe size limit ({} bytes)",
             path.display(),
             SESSION_STORE_FILE_MAX_BYTES
         );
     }
-    let mut input: Box<dyn Read> = if is_compressed_session_file(path) {
+    let mut input: Box<dyn Read> = if compressed {
         Box::new(zstd::stream::read::Decoder::new(file)?)
     } else {
         Box::new(file)
@@ -172,51 +176,53 @@ fn visit_session_lines_from_reader<R: Read>(
     scan_start: u64,
     mut visit: impl FnMut(&str) -> bool,
 ) -> Result<SessionFileScan> {
-    use prodex_mojo_core::json::{SessionLineFrameAction, session_line_frame_plan};
     let mut line = String::new();
     loop {
         line.clear();
-        reader
+        let read = reader
             .read_line(&mut line)
             .with_context(|| format!("failed to read session {}", path.display()))?;
-        let plan = session_line_frame_plan(
-            decoded_bytes,
-            scan_start,
-            SESSION_STORE_FILE_MAX_BYTES,
-            &line,
-        )
-        .expect("compiled Mojo session JSONL frame plan failed");
-        match plan.action {
-            SessionLineFrameAction::Eof | SessionLineFrameAction::Incomplete => {
-                return Ok(SessionFileScan {
-                    matched: false,
-                    complete_offset: plan.complete_offset,
-                });
-            }
-            SessionLineFrameAction::TooLarge => bail!(
+        if read == 0 {
+            return Ok(SessionFileScan {
+                matched: false,
+                complete_offset: decoded_bytes,
+            });
+        }
+        decoded_bytes = decoded_bytes.saturating_add(read as u64);
+        if decoded_bytes.saturating_sub(scan_start) > SESSION_STORE_FILE_MAX_BYTES {
+            bail!(
                 "session exceeds safe size limit ({} bytes)",
                 SESSION_STORE_FILE_MAX_BYTES
-            ),
-            SessionLineFrameAction::Complete => {
-                decoded_bytes = plan.complete_offset;
-                if visit(&line) {
-                    return Ok(SessionFileScan {
-                        matched: true,
-                        complete_offset: plan.complete_offset,
-                    });
-                }
-            }
+            );
+        }
+        if !line.ends_with('\n') {
+            return Ok(SessionFileScan {
+                matched: false,
+                complete_offset: decoded_bytes.saturating_sub(read as u64),
+            });
+        }
+        if visit(&line) {
+            return Ok(SessionFileScan {
+                matched: true,
+                complete_offset: decoded_bytes,
+            });
         }
     }
 }
 
+pub(super) fn session_metadata_file_stem(name: &str) -> Option<&str> {
+    name.strip_suffix(COMPRESSED_SESSION_SUFFIX)
+        .or_else(|| name.strip_suffix(".jsonl"))
+        .or_else(|| name.strip_suffix(".json"))
+}
+
 pub(super) fn is_compressed_session_file(path: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-        // Non-UTF-8 file names stay owned by the OS-aware Rust host.
-        return false;
-    };
-    prodex_mojo_core::json::session_file_is_compressed_name(name)
-        .expect("compiled Mojo session compression suffix classification failed")
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.len() <= MAX_COMPRESSED_SESSION_NAME_BYTES
+                && name.ends_with(COMPRESSED_SESSION_SUFFIX)
+        })
 }
 
 pub(super) fn open_session_regular_file(path: &Path) -> Result<fs::File> {
@@ -245,7 +251,7 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
-    fn compiled_session_compression_classifier_preserves_suffix_and_opaque_names() {
+    fn session_compression_classifier_preserves_suffix_and_opaque_names() {
         assert!(is_compressed_session_file(Path::new(
             "/tmp/rollout-1.jsonl.zst"
         )));
@@ -258,6 +264,8 @@ mod tests {
         assert!(!is_compressed_session_file(Path::new(
             "/tmp/ROLLout.JSONL.ZST"
         )));
+        let oversized_name = "a".repeat(MAX_COMPRESSED_SESSION_NAME_BYTES) + ".jsonl.zst";
+        assert!(!is_compressed_session_file(Path::new(&oversized_name)));
         #[cfg(unix)]
         {
             use std::os::unix::ffi::OsStrExt;
@@ -265,6 +273,35 @@ mod tests {
                 std::ffi::OsStr::from_bytes(b"/tmp/name-\xff.jsonl.zst",)
             )));
         }
+    }
+
+    #[test]
+    fn decoded_scan_checks_oversized_partial_frames_and_saturates_offsets() {
+        let path = Path::new("/home/test-user/session.jsonl");
+        let oversized_line = vec![b'a'; SESSION_STORE_FILE_MAX_BYTES as usize + 1];
+        let mut reader = BufReader::new(oversized_line.as_slice());
+        let error = visit_session_lines_from_reader(path, &mut reader, 0, 0, |_| {
+            panic!("an oversized record must not reach the visitor")
+        })
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!("session exceeds safe size limit ({SESSION_STORE_FILE_MAX_BYTES} bytes)")
+        );
+
+        let partial = b"partial";
+        let mut reader = BufReader::new(partial.as_slice());
+        let scan = visit_session_lines_from_reader(path, &mut reader, u64::MAX, u64::MAX, |_| {
+            panic!("an incomplete record must not reach the visitor")
+        })
+        .unwrap();
+        assert_eq!(
+            scan,
+            SessionFileScan {
+                matched: false,
+                complete_offset: u64::MAX - partial.len() as u64,
+            }
+        );
     }
 
     #[test]
