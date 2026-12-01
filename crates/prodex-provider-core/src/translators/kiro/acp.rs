@@ -1,18 +1,9 @@
 //! Kiro ACP compatibility helpers.
 
-use super::stream::kiro_mojo_body;
-use prodex_mojo_core::rich::{KiroKernelInput, KiroKernelOperation};
-use serde_json::{Value, json};
-
-fn kiro_acp_mojo_value(input: KiroKernelInput<'_>) -> Value {
-    serde_json::from_slice(&kiro_mojo_body(input)).expect("Mojo Kiro ACP shape is valid JSON")
-}
-
-fn kiro_acp_mojo_optional_value(input: KiroKernelInput<'_>) -> Option<Value> {
-    let body = kiro_mojo_body(input);
-    (!body.is_empty())
-        .then(|| serde_json::from_slice(&body).expect("Mojo Kiro optional ACP shape is valid JSON"))
-}
+use super::stream::{
+    KIRO_PROVIDER_CORE_MAX_TOOL_ACTIVITY_EVENTS, kiro_provider_core_truncated_tool_activity_item,
+};
+use serde_json::{Map, Value, json};
 
 pub fn kiro_provider_core_acp_initialize_request(
     id: u64,
@@ -20,19 +11,29 @@ pub fn kiro_provider_core_acp_initialize_request(
     client_title: &str,
     client_version: &str,
 ) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpInitializeRequest);
-    input.request_id = id;
-    input.name = Some(client_name);
-    input.content = Some(client_title);
-    input.model = Some(client_version);
-    kiro_acp_mojo_value(input)
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": 1,
+            "clientCapabilities": {
+                "fs": {"readTextFile": false, "writeTextFile": false},
+                "terminal": false,
+                "auth": {"terminal": false},
+            },
+            "clientInfo": {"name": client_name, "title": client_title, "version": client_version},
+        },
+    })
 }
 
 pub fn kiro_provider_core_acp_session_new_request(id: u64, cwd: &str) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpSessionNewRequest);
-    input.request_id = id;
-    input.content = Some(cwd);
-    kiro_acp_mojo_value(input)
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "session/new",
+        "params": {"cwd": cwd, "mcpServers": []},
+    })
 }
 
 pub fn kiro_provider_core_acp_session_prompt_request(
@@ -40,24 +41,24 @@ pub fn kiro_provider_core_acp_session_prompt_request(
     session_id: &str,
     prompt: &str,
 ) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpSessionPromptRequest);
-    input.request_id = id;
-    input.response_id = Some(session_id);
-    input.content = Some(prompt);
-    kiro_acp_mojo_value(input)
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "session/prompt",
+        "params": {"sessionId": session_id, "prompt": [{"type": "text", "text": prompt}]},
+    })
 }
 
 pub fn kiro_provider_core_acp_model_value(model_id: &str, name: &str) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpModel);
-    input.model = Some(model_id);
-    input.name = Some(name);
-    kiro_acp_mojo_value(input)
+    json!({"id": model_id, "name": name, "object": "model", "owned_by": "kiro-cli"})
 }
 
 pub fn kiro_provider_core_acp_assistant_output_message(text: &str) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpAssistantOutput);
-    input.content = Some(text);
-    kiro_acp_mojo_value(input)
+    json!({
+        "type": "message",
+        "role": "assistant",
+        "content": [{"type": "output_text", "text": text}],
+    })
 }
 
 pub fn kiro_provider_core_acp_response_value(
@@ -66,13 +67,10 @@ pub fn kiro_provider_core_acp_response_value(
     model: &str,
     output: Vec<Value>,
 ) -> Value {
-    let output = serde_json::to_string(&output).expect("Kiro ACP output serializes");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpResponse);
-    input.response_id = Some(response_id);
-    input.created_at = created_at;
-    input.model = Some(model);
-    input.output = Some(&output);
-    kiro_acp_mojo_value(input)
+    let mut response =
+        json!({"id": response_id, "object": "response", "created_at": created_at, "model": model});
+    response["output"] = Value::Array(output);
+    response
 }
 
 pub fn kiro_provider_core_acp_chat_assistant_message(
@@ -80,28 +78,27 @@ pub fn kiro_provider_core_acp_chat_assistant_message(
     reasoning_text: &str,
     tool_calls: Vec<Value>,
 ) -> Option<Value> {
-    let tool_calls = serde_json::to_string(&tool_calls).expect("Kiro ACP tool calls serialize");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpChatAssistant);
-    input.content = Some(assistant_text);
-    input.reason = Some(reasoning_text);
-    input.tool_calls = Some(&tool_calls);
-    kiro_acp_mojo_optional_value(input)
+    let has_tools = !tool_calls.is_empty();
+    if assistant_text.is_empty() && reasoning_text.is_empty() && !has_tools {
+        return None;
+    }
+    let content = (!assistant_text.is_empty() || has_tools).then_some(assistant_text);
+    let mut assistant = json!({"role": "assistant", "content": content});
+    if !reasoning_text.is_empty() {
+        assistant["reasoning_content"] = Value::from(reasoning_text);
+    }
+    if has_tools {
+        assistant["tool_calls"] = Value::Array(tool_calls);
+    }
+    Some(assistant)
 }
 
 pub fn kiro_provider_core_acp_plan_entry(content: &str, priority: &str, status: &str) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpPlanEntry);
-    input.content = Some(content);
-    input.reason = Some(priority);
-    input.status = Some(status);
-    kiro_acp_mojo_value(input)
+    json!({"content": content, "priority": priority, "status": status})
 }
 
 pub fn kiro_provider_core_acp_error_value(code: i64, message: &str) -> Value {
-    let code = code.to_string();
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpError);
-    input.call_id = Some(&code);
-    input.content = Some(message);
-    kiro_acp_mojo_value(input)
+    json!({"code": code.to_string(), "message": message})
 }
 
 pub fn kiro_provider_core_acp_mark_failed_response(response: &mut Value, code: i64, message: &str) {
@@ -110,10 +107,7 @@ pub fn kiro_provider_core_acp_mark_failed_response(response: &mut Value, code: i
 }
 
 pub fn kiro_provider_core_acp_session_info(title: Option<&str>, updated_at: Option<&str>) -> Value {
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpSessionInfo);
-    input.name = title;
-    input.status = updated_at;
-    kiro_acp_mojo_value(input)
+    json!({"title": title, "updated_at": updated_at})
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -126,30 +120,40 @@ pub fn kiro_provider_core_acp_metadata(
     session_title: Option<&str>,
     session_updated_at: Option<&str>,
     stop_reason: Option<&str>,
-    tool_activities: Vec<Value>,
+    mut tool_activities: Vec<Value>,
 ) -> Option<Value> {
-    let usage_update = usage_update
-        .as_ref()
-        .map(|value| serde_json::to_string(value).expect("Kiro ACP usage serializes"));
-    let plan_entries = plan_entries
-        .as_ref()
-        .map(|value| serde_json::to_string(value).expect("Kiro ACP plan serializes"));
-    let available_commands = available_commands
-        .as_ref()
-        .map(|value| serde_json::to_string(value).expect("Kiro ACP commands serialize"));
-    let tool_activities =
-        serde_json::to_string(&tool_activities).expect("Kiro ACP tool activities serialize");
-    let mut input = KiroKernelInput::new(KiroKernelOperation::AcpMetadata);
-    input.reason = Some(reasoning_text);
-    input.input = usage_update.as_deref();
-    input.output = plan_entries.as_deref();
-    input.tool_calls = available_commands.as_deref();
-    input.model = current_mode_id;
-    input.name = session_title;
-    input.status = session_updated_at;
-    input.finish_reason = stop_reason;
-    input.extra = Some(&tool_activities);
-    kiro_acp_mojo_optional_value(input)
+    let session_info = (session_title.is_some() || session_updated_at.is_some())
+        .then(|| kiro_provider_core_acp_session_info(session_title, session_updated_at));
+    if tool_activities.len() > KIRO_PROVIDER_CORE_MAX_TOOL_ACTIVITY_EVENTS {
+        tool_activities.truncate(KIRO_PROVIDER_CORE_MAX_TOOL_ACTIVITY_EVENTS - 1);
+        tool_activities.push(kiro_provider_core_truncated_tool_activity_item());
+    }
+    let kiro: Map<String, Value> = [
+        (
+            "reasoning_content",
+            (!reasoning_text.is_empty()).then(|| Value::from(reasoning_text)),
+        ),
+        ("usage_update", usage_update),
+        ("plan", plan_entries.map(Value::Array)),
+        ("available_commands", available_commands.map(Value::Array)),
+        ("current_mode_id", current_mode_id.map(Value::from)),
+        ("session_info", session_info),
+        ("stop_reason", stop_reason.map(Value::from)),
+        (
+            "tool_activities",
+            (!tool_activities.is_empty()).then_some(Value::Array(tool_activities)),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| Some((key.to_owned(), value?)))
+    .collect();
+    (!kiro.is_empty()).then(|| {
+        Value::Object(
+            [("kiro".to_owned(), Value::Object(kiro))]
+                .into_iter()
+                .collect(),
+        )
+    })
 }
 
 pub fn kiro_provider_core_acp_stop_reason(result: Option<&Value>) -> Option<String> {

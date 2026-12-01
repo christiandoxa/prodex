@@ -2,13 +2,6 @@
 
 use serde_json::{Value, json};
 
-use prodex_mojo_core::rich::KiroKernelInput;
-
-pub(super) fn kiro_mojo_body(input: KiroKernelInput<'_>) -> Vec<u8> {
-    prodex_mojo_core::rich::kiro_kernel(input)
-        .unwrap_or_else(|error| panic!("Mojo Kiro kernel failed: {error:?}"))
-}
-
 const KIRO_STREAM_MAX_BYTES: usize = 4 * 1024 * 1024;
 const KIRO_STREAM_CONTENT_DEPTH: usize = 128;
 
