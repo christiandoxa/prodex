@@ -1,8 +1,13 @@
 use chrono::{DateTime, Local};
 
 pub(super) fn log_latest_timestamp_wins(current: Option<&str>, incoming: &str) -> bool {
-    prodex_mojo_core::log::log_timestamp_should_replace(current, incoming)
-        .expect("compiled Mojo log newest-timestamp plan returned invalid output")
+    const MAX_TIMESTAMP_BYTES: usize = 1024 * 1024;
+    assert!(
+        incoming.len() <= MAX_TIMESTAMP_BYTES
+            && current.is_none_or(|timestamp| timestamp.len() <= MAX_TIMESTAMP_BYTES),
+        "log timestamp exceeds byte bounds"
+    );
+    current.is_none_or(|timestamp| incoming >= timestamp)
 }
 
 pub(super) fn local_log_timestamp(timestamp: &str) -> String {
@@ -164,7 +169,7 @@ fn render_body(body: &[String], width: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn compiled_log_newest_timestamp_policy_preserves_equal_event_precedence() {
+    fn log_newest_timestamp_preserves_equal_event_precedence() {
         assert!(super::log_latest_timestamp_wins(None, "2026-10-21"));
         assert!(super::log_latest_timestamp_wins(
             Some("2026-10-20"),
@@ -178,6 +183,16 @@ mod tests {
             Some("2026-10-22"),
             "2026-10-21"
         ));
+        assert!(super::log_latest_timestamp_wins(Some("🚀"), "🧭"));
+        assert!(!super::log_latest_timestamp_wins(Some("🧭"), "🚀"));
+    }
+
+    #[test]
+    #[should_panic(expected = "log timestamp exceeds byte bounds")]
+    fn log_newest_timestamp_checks_the_incoming_byte_limit() {
+        let largest = "é".repeat(512 * 1024);
+        assert!(super::log_latest_timestamp_wins(None, &largest));
+        super::log_latest_timestamp_wins(None, &format!("{largest}x"));
     }
 
     use super::*;

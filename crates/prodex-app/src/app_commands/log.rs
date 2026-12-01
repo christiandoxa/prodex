@@ -23,6 +23,8 @@ use crate::app_commands::log_format::local_log_timestamp;
 #[cfg(test)]
 use crate::reports::InfoTokenUsageEvent;
 use anyhow::Result;
+use std::cmp::Reverse;
+use std::collections::HashSet;
 #[cfg(test)]
 use std::collections::VecDeque;
 #[cfg(test)]
@@ -85,42 +87,81 @@ pub(super) fn bounded_followed_log_paths(
     runtime_paths: &[PathBuf],
     session_paths: &[PathBuf],
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    // Filesystem metadata and original PathBufs remain host-owned. Mojo
-    // exclusively orders and balances runtime/session descriptor candidates.
-    let input = runtime_paths
+    const MAX_CANDIDATES: usize = 65_536;
+    let count = runtime_paths.len().saturating_add(session_paths.len());
+    assert!(count <= MAX_CANDIDATES, "too many log follow candidates");
+    if count <= LOG_FOLLOW_MAX_FILES {
+        return (runtime_paths.to_vec(), session_paths.to_vec());
+    }
+
+    let mut candidates = runtime_paths
         .iter()
-        .map(|path| (path, 0_u8))
-        .chain(session_paths.iter().map(|path| (path, 1_u8)))
-        .map(|(path, source)| {
-            let modified = path_modified_time(path);
-            let (before_epoch, absolute) = match modified.duration_since(UNIX_EPOCH) {
-                Ok(duration) => (false, duration),
-                Err(error) => (true, error.duration()),
-            };
-            prodex_mojo_core::log::LogFollowSelectionInput {
-                path: path.as_os_str().as_encoded_bytes(),
-                source,
-                modified_before_unix_epoch: before_epoch,
-                modified_abs_seconds: absolute.as_secs(),
-                modified_abs_nanos: absolute.subsec_nanos(),
-            }
+        .map(|path| (path, LogFollowSource::Runtime))
+        .chain(
+            session_paths
+                .iter()
+                .map(|path| (path, LogFollowSource::Session)),
+        )
+        .map(|(path, source)| LogFollowCandidate {
+            path: path.as_os_str().as_encoded_bytes(),
+            source,
+            modified: path_modified_time(path),
         })
         .collect::<Vec<_>>();
-    let plan = prodex_mojo_core::log::log_follow_selection_plan(&input, LOG_FOLLOW_MAX_FILES)
-        .expect("compiled Mojo combined log-follow selection returned invalid output");
-    let runtime = runtime_paths
-        .iter()
-        .zip(&plan.selected[..runtime_paths.len()])
-        .filter(|(_, selected)| **selected)
-        .map(|(path, _)| path.clone())
-        .collect();
-    let sessions = session_paths
-        .iter()
-        .zip(&plan.selected[runtime_paths.len()..])
-        .filter(|(_, selected)| **selected)
-        .map(|(path, _)| path.clone())
-        .collect();
-    (runtime, sessions)
+    let selected = select_followed_log_candidates(&mut candidates, LOG_FOLLOW_MAX_FILES);
+    let retain = |paths: &[PathBuf], source| {
+        paths
+            .iter()
+            .filter(|path| selected.contains(&(source, path.as_os_str().as_encoded_bytes())))
+            .cloned()
+            .collect()
+    };
+    (
+        retain(runtime_paths, LogFollowSource::Runtime),
+        retain(session_paths, LogFollowSource::Session),
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum LogFollowSource {
+    Runtime,
+    Session,
+}
+
+struct LogFollowCandidate<'a> {
+    path: &'a [u8],
+    source: LogFollowSource,
+    modified: SystemTime,
+}
+
+fn select_followed_log_candidates<'a>(
+    candidates: &mut [LogFollowCandidate<'a>],
+    maximum_files: usize,
+) -> HashSet<(LogFollowSource, &'a [u8])> {
+    // Rank and deduplicate the observed bytes, including non-UTF-8 paths and
+    // distinct spellings that Path comparisons would normalize.
+    candidates.sort_unstable_by_key(|row| (Reverse(row.modified), row.path, row.source));
+    let mut selected = HashSet::with_capacity(maximum_files);
+    for (source, mut slots) in [
+        (LogFollowSource::Runtime, maximum_files.div_ceil(2)),
+        (LogFollowSource::Session, maximum_files / 2),
+    ] {
+        for row in candidates.iter().filter(|row| row.source == source) {
+            if slots == 0 {
+                break;
+            }
+            if selected.insert((source, row.path)) {
+                slots -= 1;
+            }
+        }
+    }
+    for row in candidates {
+        if selected.len() == maximum_files {
+            break;
+        }
+        selected.insert((row.source, row.path));
+    }
+    selected
 }
 
 fn path_modified_time(path: &Path) -> SystemTime {

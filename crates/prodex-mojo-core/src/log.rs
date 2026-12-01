@@ -1,14 +1,8 @@
 use crate::MojoError;
 
-mod follow_selection;
-pub use follow_selection::{
-    LogFollowSelectionInput, LogFollowSelectionPlan, log_follow_selection_plan,
-};
 mod level;
 mod pointers;
 use pointers::{mutable_pointer_address, pointer_address};
-mod latest_timestamp;
-pub use latest_timestamp::log_timestamp_should_replace;
 mod tui;
 mod upstream_binary_path;
 mod upstream_payload_bounds;

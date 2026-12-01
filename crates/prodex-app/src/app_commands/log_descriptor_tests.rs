@@ -1,6 +1,7 @@
 use super::{
-    FollowedLog, LOG_FOLLOW_MAX_FILES, bounded_followed_log_paths, collect_new_followed_lines,
-    runtime_log_paths_for_follow,
+    FollowedLog, LOG_FOLLOW_MAX_FILES, LogFollowCandidate, LogFollowSource,
+    bounded_followed_log_paths, collect_new_followed_lines, runtime_log_paths_for_follow,
+    select_followed_log_candidates,
 };
 use crate::TestEnvVarGuard;
 use std::collections::BTreeMap;
@@ -8,7 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(unix)]
 fn run_isolated_fd_test(test_name: &str, env_key: &'static str) -> bool {
@@ -208,7 +209,7 @@ fn combined_follow_budget_low_rlimit_child() {
 }
 
 #[test]
-fn compiled_log_follow_selection_reserves_slots_and_preserves_input_order() {
+fn log_follow_selection_reserves_slots_and_preserves_input_order() {
     let root = std::env::temp_dir().join(format!(
         "prodex-log-follow-selection-{}-{}",
         std::process::id(),
@@ -247,7 +248,7 @@ fn compiled_log_follow_selection_reserves_slots_and_preserves_input_order() {
 }
 
 #[test]
-fn compiled_log_follow_selection_retains_duplicated_paths_and_unused_source_slots() {
+fn log_follow_selection_retains_duplicated_paths_and_unused_source_slots() {
     let runtime = (0..64)
         .map(|index| PathBuf::from(format!("runtime-{index:03}.log")))
         .collect::<Vec<_>>();
@@ -279,4 +280,37 @@ fn compiled_log_follow_selection_retains_duplicated_paths_and_unused_source_slot
         bounded_followed_log_paths(&duplicate_within_capacity, &[]);
     assert_eq!(selected_runtime, duplicate_within_capacity);
     assert!(selected_sessions.is_empty());
+}
+
+#[test]
+fn log_follow_ranking_keeps_raw_paths_distinct_and_orders_pre_epoch_times() {
+    use LogFollowSource::{Runtime, Session};
+
+    let newer = UNIX_EPOCH - Duration::from_micros(1);
+    let older = UNIX_EPOCH - Duration::from_micros(2);
+    let mut rows = [
+        (Runtime, &b"older"[..], older),
+        (Runtime, &b"same/."[..], newer),
+        (Runtime, &b"same"[..], newer),
+        (Runtime, &b"same"[..], older),
+        (Session, &b"same"[..], older),
+        (Session, &b"\xff"[..], UNIX_EPOCH),
+    ]
+    .map(|(source, path, modified)| LogFollowCandidate {
+        path,
+        source,
+        modified,
+    });
+    let selected = select_followed_log_candidates(&mut rows, 4);
+    assert_eq!(
+        selected,
+        [
+            (Runtime, &b"same"[..]),
+            (Runtime, &b"same/."[..]),
+            (Session, &b"same"[..]),
+            (Session, &b"\xff"[..]),
+        ]
+        .into_iter()
+        .collect()
+    );
 }
