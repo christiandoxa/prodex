@@ -102,15 +102,15 @@ pub(super) fn find_session_id_in_stem(
     if matches(stem) {
         return Some(stem);
     }
+    session_id_candidates(stem).find(|candidate| matches(candidate))
+}
 
+pub(super) fn session_id_candidates(stem: &str) -> impl Iterator<Item = &str> {
     // Search consecutive five-component windows, including empty components.
     let separators = || stem.match_indices('-').map(|(index, _)| index);
     let starts = std::iter::once(0).chain(separators().map(|index| index + 1));
     let ends = separators().chain(std::iter::once(stem.len())).skip(4);
-    starts
-        .zip(ends)
-        .map(|(start, end)| &stem[start..end])
-        .find(|candidate| matches(candidate))
+    starts.zip(ends).map(move |(start, end)| &stem[start..end])
 }
 
 #[cfg(test)]

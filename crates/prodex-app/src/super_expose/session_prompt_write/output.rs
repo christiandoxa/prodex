@@ -716,8 +716,7 @@ pub(crate) fn collect_exact_rollouts(
 }
 
 fn is_uncompressed_rollout_file_name(name: &str) -> bool {
-    prodex_mojo_core::session_cli_policy::prompt_write_rollout_name_plan(name, false)
-        .is_ok_and(|plan| plan.is_rollout)
+    prodex_session_store::is_prompt_rollout_file_name(name, false)
 }
 
 pub(crate) fn rollout_path_exists_in_roots(path: &Path, roots: &[PathBuf]) -> bool {

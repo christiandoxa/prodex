@@ -50,11 +50,8 @@ pub(crate) fn modern_thread_id(path: &Path) -> Option<String> {
 
 pub(crate) fn legacy_thread_id(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
-    let plan = session_cli_policy::prompt_write_rollout_name_plan(name, true).ok()?;
-    let (start, end) = plan.thread_span?;
-    Uuid::parse_str(name.get(start..end)?)
-        .ok()
-        .map(|id| id.to_string())
+    let thread = prodex_session_store::prompt_rollout_thread_id(name)?;
+    Uuid::parse_str(thread).ok().map(|id| id.to_string())
 }
 
 #[derive(Clone, Copy)]

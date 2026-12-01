@@ -36,7 +36,8 @@ use repair_candidates::{
 use repair_plan::{SessionRepairLine, session_repair_plan};
 use repair_transaction::SessionRepairTransaction;
 pub use session_file::{
-    SessionFileScan, session_file_has_line_since, session_file_logical_len, session_file_scan_since,
+    SessionFileScan, is_prompt_rollout_file_name, prompt_rollout_thread_id,
+    session_file_has_line_since, session_file_logical_len, session_file_scan_since,
 };
 use session_file::{read_session_file_to_string, visit_session_lines};
 use session_selector::{

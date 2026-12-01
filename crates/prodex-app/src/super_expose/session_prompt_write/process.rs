@@ -328,8 +328,7 @@ pub(crate) fn is_control_socket(path: &Path) -> bool {
 }
 
 pub(crate) fn is_rollout_file_name(name: &str) -> bool {
-    prodex_mojo_core::session_cli_policy::prompt_write_rollout_name_plan(name, true)
-        .is_ok_and(|plan| plan.is_rollout)
+    prodex_session_store::is_prompt_rollout_file_name(name, true)
 }
 
 pub(crate) fn is_plain_prodex_session(process: &ProcessRecord) -> bool {

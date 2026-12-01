@@ -1,7 +1,5 @@
 use crate::MojoError;
 
-const ABI_VERSION: i64 = 1;
-
 /// Facts from one already-parsed transcript event used to admit it to an output page.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SessionPromptWriteOutputEventInput {
@@ -24,66 +22,37 @@ pub enum SessionPromptWriteOutputEventAction {
     TextLimit,
 }
 
-unsafe extern "C" {
-    fn prodex_session_prompt_write_output_event_plan_v1(
-        abi_version: i64,
-        visible: i64,
-        cursor_index: i64,
-        start_index: i64,
-        event_count: i64,
-        limit: i64,
-        total_text_bytes: i64,
-        event_text_bytes: i64,
-        total_text_limit: i64,
-        output_address: u64,
-    ) -> i64;
-
-}
-
-fn status(value: i64) -> Result<(), MojoError> {
-    match value {
-        0 => Ok(()),
-        1 => Err(MojoError::InvalidInput),
-        4 => Err(MojoError::AbiMismatch),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-fn input_length(value: usize) -> Result<i64, MojoError> {
-    i64::try_from(value).map_err(|_| MojoError::InvalidInput)
-}
-
-fn bool_input(value: bool) -> i64 {
-    i64::from(value)
-}
-
-/// Ask Mojo whether one parsed output event advances, stops, or enters the page.
+/// Decide whether one parsed output event advances, stops, or enters the page.
 pub fn output_event_plan(
     input: SessionPromptWriteOutputEventInput,
 ) -> Result<SessionPromptWriteOutputEventAction, MojoError> {
-    let mut output = [-1_i64; 1];
-    status(unsafe {
-        prodex_session_prompt_write_output_event_plan_v1(
-            ABI_VERSION,
-            bool_input(input.visible),
-            input_length(input.cursor_index)?,
-            input_length(input.start_index)?,
-            input_length(input.event_count)?,
-            input_length(input.limit)?,
-            input_length(input.total_text_bytes)?,
-            input_length(input.event_text_bytes)?,
-            input_length(input.total_text_limit)?,
-            output.as_mut_ptr() as usize as u64,
-        )
-    })?;
-    match output[0] {
-        0 => Ok(SessionPromptWriteOutputEventAction::Ignore),
-        1 => Ok(SessionPromptWriteOutputEventAction::AdvanceCursor),
-        2 => Ok(SessionPromptWriteOutputEventAction::Include),
-        3 => Ok(SessionPromptWriteOutputEventAction::Limit),
-        4 => Ok(SessionPromptWriteOutputEventAction::TextLimit),
-        _ => Err(MojoError::InvalidOutput),
+    if [
+        input.cursor_index,
+        input.start_index,
+        input.event_count,
+        input.limit,
+        input.total_text_bytes,
+        input.event_text_bytes,
+        input.total_text_limit,
+    ]
+    .into_iter()
+    .any(|value| i64::try_from(value).is_err())
+    {
+        return Err(MojoError::InvalidInput);
     }
+    Ok(if !input.visible {
+        SessionPromptWriteOutputEventAction::Ignore
+    } else if input.cursor_index < input.start_index {
+        SessionPromptWriteOutputEventAction::AdvanceCursor
+    } else if input.event_count >= input.limit {
+        SessionPromptWriteOutputEventAction::Limit
+    } else if input.total_text_bytes > input.total_text_limit
+        || input.event_text_bytes > input.total_text_limit - input.total_text_bytes
+    {
+        SessionPromptWriteOutputEventAction::TextLimit
+    } else {
+        SessionPromptWriteOutputEventAction::Include
+    })
 }
 
 #[cfg(test)]
@@ -160,31 +129,19 @@ mod tests {
     }
 
     #[test]
-    fn output_abi_rejects_wrong_version_and_invalid_boolean_facts() {
-        let mut output = [-1_i64; 1];
-        let address = output.as_mut_ptr() as usize as u64;
+    fn output_event_plan_rejects_out_of_range_counts_even_when_invisible() {
         assert_eq!(
-            unsafe {
-                prodex_session_prompt_write_output_event_plan_v1(0, 1, 0, 0, 0, 1, 0, 0, 1, address)
-            },
-            1
-        );
-        assert_eq!(
-            unsafe {
-                prodex_session_prompt_write_output_event_plan_v1(
-                    ABI_VERSION,
-                    2,
-                    0,
-                    0,
-                    0,
-                    1,
-                    0,
-                    0,
-                    1,
-                    address,
-                )
-            },
-            1
+            output_event_plan(SessionPromptWriteOutputEventInput {
+                visible: false,
+                cursor_index: usize::MAX,
+                start_index: 0,
+                event_count: 0,
+                limit: 1,
+                total_text_bytes: 0,
+                event_text_bytes: 4,
+                total_text_limit: 8,
+            }),
+            Err(MojoError::InvalidInput),
         );
     }
 }

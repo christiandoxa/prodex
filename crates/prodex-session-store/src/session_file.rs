@@ -1,3 +1,4 @@
+use super::session_selector::{full_codex_session_id, session_id_candidates};
 use super::{SESSION_STORE_FILE_MAX_BYTES, repair_transaction::same_named_file};
 use anyhow::{Context, Result, bail};
 use std::fs;
@@ -6,6 +7,30 @@ use std::path::Path;
 
 const COMPRESSED_SESSION_SUFFIX: &str = ".jsonl.zst";
 const MAX_COMPRESSED_SESSION_NAME_BYTES: usize = 1_048_576;
+const MAX_PROMPT_ROLLOUT_NAME_BYTES: usize = 4_096;
+
+/// Classify a bounded rollout filename for session prompt delivery.
+pub fn is_prompt_rollout_file_name(name: &str, allow_compressed: bool) -> bool {
+    prompt_rollout_stem(name, allow_compressed).is_some()
+}
+
+/// Return the unique legacy thread ID from a plain or compressed rollout filename.
+pub fn prompt_rollout_thread_id(name: &str) -> Option<&str> {
+    let stem = prompt_rollout_stem(name, true)?;
+    let mut ids = session_id_candidates(stem).filter_map(full_codex_session_id);
+    let first = ids.next()?;
+    ids.next().is_none().then_some(first)
+}
+
+fn prompt_rollout_stem(name: &str, allow_compressed: bool) -> Option<&str> {
+    if name.len() > MAX_PROMPT_ROLLOUT_NAME_BYTES || !name.starts_with("rollout-") {
+        return None;
+    }
+    if allow_compressed && let Some(stem) = name.strip_suffix(COMPRESSED_SESSION_SUFFIX) {
+        return Some(stem);
+    }
+    name.strip_suffix(".jsonl")
+}
 
 pub(super) fn read_session_file_to_string(path: &Path) -> Result<String> {
     let file = open_session_regular_file(path)?;
@@ -249,6 +274,28 @@ pub(super) fn open_session_regular_file(path: &Path) -> Result<fs::File> {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn prompt_rollout_name_preserves_suffix_and_unique_thread_boundaries() {
+        let thread = "01900000-0000-7000-8000-000000000901";
+        let plain = format!("rollout-雪--{thread}-memo.jsonl");
+        let compressed = format!("rollout-{thread}.jsonl.zst");
+        let duplicate = format!("rollout-{thread}-{thread}.jsonl");
+        assert_eq!(prompt_rollout_thread_id(&plain), Some(thread));
+        assert_eq!(prompt_rollout_thread_id(&compressed), Some(thread));
+        assert_eq!(prompt_rollout_thread_id(&duplicate), None);
+        assert_eq!(prompt_rollout_thread_id("rollout-.jsonl"), None);
+        assert!(is_prompt_rollout_file_name(&plain, false));
+        assert!(is_prompt_rollout_file_name(&duplicate, false));
+        assert!(is_prompt_rollout_file_name(&compressed, true));
+        assert!(!is_prompt_rollout_file_name(&compressed, false));
+        assert!(!is_prompt_rollout_file_name("Rollout-example.jsonl", true));
+
+        let bounded = format!("rollout-{}.jsonl", "x".repeat(4_082));
+        assert!(is_prompt_rollout_file_name(&bounded, false));
+        let oversized = format!("rollout-{}.jsonl", "x".repeat(4_083));
+        assert!(!is_prompt_rollout_file_name(&oversized, false));
+    }
 
     #[test]
     fn session_compression_classifier_preserves_suffix_and_opaque_names() {
