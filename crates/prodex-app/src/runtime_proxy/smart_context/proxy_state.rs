@@ -13,6 +13,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime};
+use store_retention::{ScopeStore, select_store_removals};
+
+#[path = "store_retention.rs"]
+mod store_retention;
 
 const SMART_CONTEXT_SCOPE_RETENTION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const SMART_CONTEXT_GLOBAL_DISK_CAP_BYTES: u64 = 64 * 1024 * 1024;
@@ -296,50 +300,16 @@ pub(crate) fn runtime_smart_context_prune_scope_stores(
         if !metadata.file_type().is_file() {
             continue;
         }
-        stores.push((
+        stores.push(ScopeStore {
             path,
-            metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-            metadata.len(),
-        ));
+            modified: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+            bytes: metadata.len(),
+        });
     }
-    // The host only acquires SystemTime and original path metadata.
-    // Compiled Mojo owns chronological/path order, expiry and the disk cap.
-    let facts = stores
-        .iter()
-        .map(|(path, modified, bytes)| {
-            let (before_epoch, absolute) = match modified.duration_since(SystemTime::UNIX_EPOCH) {
-                Ok(duration) => (false, duration),
-                Err(error) => (true, error.duration()),
-            };
-            let elapsed = now.duration_since(*modified).unwrap_or_default();
-            prodex_mojo_core::runtime::SmartContextStoreRetentionInput {
-                path: path.as_os_str().as_encoded_bytes(),
-                modified_before_unix_epoch: before_epoch,
-                modified_abs_seconds: absolute.as_secs(),
-                modified_abs_nanos: absolute.subsec_nanos(),
-                elapsed_seconds: elapsed.as_secs(),
-                elapsed_nanos: elapsed.subsec_nanos(),
-                size: *bytes,
-            }
-        })
-        .collect::<Vec<_>>();
-    let selected = prodex_mojo_core::runtime::smart_context_store_retention_plan(
-        &facts,
-        retention,
-        disk_cap_bytes,
-    )
-    .map_err(|error| {
-        std::io::Error::other(format!(
-            "compiled Mojo Smart Context store retention plan failed: {error:?}"
-        ))
-    })?;
-    let mut removed = 0usize;
-    for index in selected {
-        let (path, _, _) = stores.get(index).ok_or_else(|| {
-            std::io::Error::other("compiled Mojo Smart Context store index out of bounds")
-        })?;
-        runtime_smart_context_remove_scope_store(path)?;
-        removed = removed.saturating_add(1);
+    let mut removed = 0;
+    for store in select_store_removals(stores, now, retention, disk_cap_bytes)? {
+        runtime_smart_context_remove_scope_store(&store.path)?;
+        removed += 1;
     }
     Ok(removed)
 }
@@ -481,7 +451,7 @@ pub(crate) fn observe_runtime_smart_context_token_usage_for_bucket(
 }
 
 #[cfg(test)]
-mod compiled_store_retention_caller_tests {
+mod store_retention_tests {
     use super::*;
     use std::fs::{self, File};
     use std::time::UNIX_EPOCH;
@@ -514,7 +484,7 @@ mod compiled_store_retention_caller_tests {
     }
 
     #[test]
-    fn compiled_scope_retention_prunes_expired_and_over_budget_in_time_path_order() {
+    fn scope_retention_prunes_expired_and_over_budget_in_time_path_order() {
         let root = scope_root("expire-budget");
         let old = make_store(&root, "z-old", 20, 5);
         let newest = make_store(&root, "m-new", 180, 5);
@@ -544,7 +514,7 @@ mod compiled_store_retention_caller_tests {
     }
 
     #[test]
-    fn compiled_scope_retention_keeps_strict_age_boundary_and_uses_path_tie_break() {
+    fn scope_retention_keeps_strict_age_boundary_and_uses_path_tie_break() {
         let root = scope_root("ties");
         let boundary = make_store(&root, "z-boundary", 100, 3);
         let alpha = make_store(&root, "a-exact", 100, 3);
@@ -584,7 +554,7 @@ mod compiled_store_retention_caller_tests {
     }
 
     #[test]
-    fn compiled_scope_retention_ignores_missing_roots_and_future_timestamps() {
+    fn scope_retention_ignores_missing_roots_and_future_timestamps() {
         let root = scope_root("future");
         assert_eq!(
             runtime_smart_context_prune_scope_stores(
@@ -620,5 +590,57 @@ mod compiled_store_retention_caller_tests {
             .unwrap(),
             0,
         );
+    }
+
+    #[test]
+    fn scope_retention_selects_subsecond_expiry_and_preserves_original_ties() {
+        let exact_cutoff = UNIX_EPOCH - Duration::new(3, 100);
+        let stores = vec![
+            ScopeStore {
+                path: "same-path".into(),
+                modified: exact_cutoff,
+                bytes: 2,
+            },
+            ScopeStore {
+                path: "older".into(),
+                modified: UNIX_EPOCH - Duration::new(3, 200),
+                bytes: 1,
+            },
+            ScopeStore {
+                path: "same-path".into(),
+                modified: exact_cutoff,
+                bytes: 5,
+            },
+        ];
+        let ttl = Duration::new(3, 100);
+        let expired = select_store_removals(stores.clone(), UNIX_EPOCH, ttl, 8).unwrap();
+        assert_eq!(expired, vec![stores[1].clone()]);
+        let selected = select_store_removals(stores.clone(), UNIX_EPOCH, ttl, 5).unwrap();
+        assert_eq!(selected, vec![stores[1].clone(), stores[0].clone()]);
+    }
+
+    #[test]
+    fn scope_retention_rejects_excess_rows_and_overflow_before_removal() {
+        let zero = ScopeStore {
+            path: PathBuf::new(),
+            modified: UNIX_EPOCH,
+            bytes: 0,
+        };
+        let mut stores = vec![zero.clone(); 65_536];
+        assert!(
+            select_store_removals(stores.clone(), UNIX_EPOCH, Duration::ZERO, 0)
+                .unwrap()
+                .is_empty()
+        );
+        stores.push(zero.clone());
+        assert!(select_store_removals(stores, UNIX_EPOCH, Duration::ZERO, 0).is_err());
+        let oversized = vec![
+            ScopeStore {
+                bytes: u64::MAX,
+                ..zero.clone()
+            },
+            ScopeStore { bytes: 1, ..zero },
+        ];
+        assert!(select_store_removals(oversized, UNIX_EPOCH, Duration::ZERO, u64::MAX).is_err());
     }
 }

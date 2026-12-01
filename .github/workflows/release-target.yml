@@ -584,7 +584,7 @@ jobs:
           else
             symbol_tool=(nm)
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_abi_version'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_store_retention_v1'
+            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_fingerprint_delta_plan_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_abi_version'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_static_item_plan_v1'
             "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_model_fallback_v2'

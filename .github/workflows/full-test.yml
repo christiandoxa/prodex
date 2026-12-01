@@ -96,7 +96,7 @@ jobs:
           for symbol in \
             prodex_smart_context_body_shape_plan_v1 \
             prodex_mojo_abi_version \
-            prodex_smart_context_store_retention_v1 \
+            prodex_smart_context_fingerprint_delta_plan_v1 \
             prodex_mojo_rich_runtime_error_policy_v1; do
             nm -g "${archive}" | grep -F "${symbol}"
           done
@@ -324,7 +324,7 @@ jobs:
           diagnostics="${RUNNER_TEMP}/full-test-remainder-diagnostics"
           mkdir -p "${diagnostics}"
           TMPDIR="${tmp_root}/alias" \
-          PRODEX_APP_FILTERS=$'runtime_tools::overlay::overlay_tests::\nruntime_proxy::smart_context::proxy_state::compiled_store_retention_caller_tests::' \
+          PRODEX_APP_FILTERS=$'runtime_tools::overlay::overlay_tests::\nruntime_proxy::smart_context::proxy_state::store_retention_tests::' \
             node scripts/ci/native-test-artifact.mjs run .prodex-ci/full-app-tests \
               2>&1 | tee "${diagnostics}/symlink-temp-tests.log"
 
