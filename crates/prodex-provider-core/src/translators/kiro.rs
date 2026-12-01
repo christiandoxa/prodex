@@ -212,9 +212,7 @@ impl ProviderTranslator for KiroTranslator {
             );
         }
         if input.endpoint == ProviderEndpoint::ChatCompletions {
-            match kiro_chat_response_input_plan(&input.body)
-                .expect("Mojo Kiro response input planner returned invalid output")
-            {
+            match kiro_chat_response_input_plan(&input.body) {
                 KiroChatResponseInputPlan::TooLarge => {
                     return ProviderTransformResult::rejected(
                         self.provider(),

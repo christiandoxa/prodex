@@ -1,8 +1,7 @@
 use super::{
     KIRO_RESPONSE_MAX_BYTES, KIRO_RESPONSE_MAX_OUTPUT_BYTES, KiroChatResponseInputPlan, MojoError,
     RICH_ABI_VERSION, ensure_rich_abi, mojo_mut_pointer_address,
-    prodex_mojo_kiro_anthropic_sse_body_v1, prodex_mojo_kiro_chat_response_input_plan_v1,
-    prodex_mojo_kiro_chat_response_rewrite_v1,
+    prodex_mojo_kiro_anthropic_sse_body_v1, prodex_mojo_kiro_chat_response_rewrite_v1,
 };
 
 /// Render one canonical Kiro Anthropic message as an Anthropic SSE body.
@@ -62,29 +61,19 @@ pub fn kiro_anthropic_sse_body(input: &str) -> Result<Vec<u8>, MojoError> {
     }
 }
 
-pub fn kiro_chat_response_input_plan(input: &[u8]) -> Result<KiroChatResponseInputPlan, MojoError> {
-    ensure_rich_abi()?;
-    let mut output = -1_i64;
-    let status = unsafe {
-        prodex_mojo_kiro_chat_response_input_plan_v1(
-            RICH_ABI_VERSION,
-            input.as_ptr() as u64,
-            i64::try_from(input.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut output),
-        )
-    };
-    match status {
-        0 => {}
-        1 | 2 => return Err(MojoError::InvalidInput),
-        4 => return Err(MojoError::AbiMismatch),
-        _ => return Err(MojoError::InvalidOutput),
+pub fn kiro_chat_response_input_plan(input: &[u8]) -> KiroChatResponseInputPlan {
+    use KiroChatResponseInputPlan as Plan;
+
+    if input.len() > KIRO_RESPONSE_MAX_BYTES {
+        return Plan::TooLarge;
     }
-    match output {
-        0 => Ok(KiroChatResponseInputPlan::Valid),
-        1 => Ok(KiroChatResponseInputPlan::TooLarge),
-        2 => Ok(KiroChatResponseInputPlan::InvalidJson),
-        3 => Ok(KiroChatResponseInputPlan::InvalidResponseBody),
-        _ => Err(MojoError::InvalidOutput),
+    if std::str::from_utf8(input).is_err() {
+        return Plan::InvalidJson;
+    }
+    match crate::json_scan::root_value_span(input) {
+        Some(span) if input[span.start] == b'{' => Plan::Valid,
+        Some(_) => Plan::InvalidResponseBody,
+        None => Plan::InvalidJson,
     }
 }
 

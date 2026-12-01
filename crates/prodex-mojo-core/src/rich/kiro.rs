@@ -316,15 +316,6 @@ unsafe extern "C" {
         written_address: u64,
         issue_address: u64,
     ) -> i64;
-    fn prodex_mojo_kiro_external_tool_controls_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        sub_agent: i64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
     fn prodex_mojo_kiro_anthropic_response_rewrite_v1(
         abi_version: i64,
         input_address: u64,
@@ -342,12 +333,6 @@ unsafe extern "C" {
         output_address: u64,
         output_capacity: i64,
         written_address: u64,
-    ) -> i64;
-    fn prodex_mojo_kiro_chat_response_input_plan_v1(
-        abi_version: i64,
-        input_address: u64,
-        input_length: i64,
-        output_address: u64,
     ) -> i64;
     fn prodex_mojo_kiro_chat_response_rewrite_v1(
         abi_version: i64,
@@ -640,37 +625,40 @@ pub fn kiro_strip_external_tool_controls_json(
     input: &str,
     sub_agent: bool,
 ) -> Result<Vec<u8>, MojoError> {
-    ensure_rich_abi()?;
+    use crate::json_scan::{raw, root_value_span};
+
     if input.len() > KIRO_KERNEL_MAX_BYTES {
         return Err(MojoError::InvalidInput);
     }
-    let capacity = input.len().checked_add(1).ok_or(MojoError::InvalidInput)?;
-    let mut output = vec![0_u8; capacity];
-    let mut written = 0_i64;
-    let status = unsafe {
-        prodex_mojo_kiro_external_tool_controls_v1(
-            RICH_ABI_VERSION,
-            input.as_ptr() as u64,
-            i64::try_from(input.len()).map_err(|_| MojoError::InvalidInput)?,
-            i64::from(sub_agent),
-            mojo_mut_pointer_address(output.as_mut_ptr()),
-            i64::try_from(output.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut written),
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 | 2 => MojoError::InvalidInput,
-            3 => MojoError::Capacity,
-            4 => MojoError::AbiMismatch,
-            _ => MojoError::InvalidOutput,
-        });
+    let span = root_value_span(input.as_bytes()).ok_or(MojoError::InvalidInput)?;
+    let fields = raw::object_members(&input[span], 0)?;
+    let mut output = Vec::with_capacity(input.len());
+    output.push(b'{');
+    for field in fields {
+        let (key, value) = field?;
+        let name = raw::string_body(key);
+        if matches!(name, Some("tools" | "functions"))
+            || sub_agent
+                && matches!(
+                    name,
+                    Some(
+                        "parallel_tool_calls"
+                            | "tool_choice"
+                            | "function_call"
+                            | "web_search_options"
+                    )
+                )
+        {
+            continue;
+        }
+        if output.len() > 1 {
+            output.push(b',');
+        }
+        output.extend_from_slice(key.as_bytes());
+        output.push(b':');
+        output.extend_from_slice(value.as_bytes());
     }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output.truncate(written);
+    output.push(b'}');
     Ok(output)
 }
 
