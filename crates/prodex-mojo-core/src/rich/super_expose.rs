@@ -1,11 +1,5 @@
 use super::{ensure_rich_abi, mojo_mut_pointer_address};
 use crate::MojoError;
-#[path = "super_expose/dispatch_response.rs"]
-mod dispatch_response;
-pub use dispatch_response::{
-    SuperExposeDispatchReply, SuperExposeDispatchResponsePlan, super_expose_dispatch_response_plan,
-};
-
 #[path = "super_expose/origin.rs"]
 mod origin;
 pub use origin::{SuperExposeParsedOriginUrl, super_expose_origin_allowed};
@@ -179,69 +173,7 @@ pub fn super_expose_concurrency_plan(
     Ok((choices, selected))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SuperExposeProtocolDecision {
-    Ok,
-    UnsupportedVersion,
-    VersionMismatch,
-    MetadataRequired,
-    MethodMismatch,
-    NameMismatch,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SuperExposeDispatchDecision {
-    Ok,
-    NotificationAccepted,
-    NotificationUnsupported,
-    InvalidRequestId,
-    InitializeParamsRequired,
-    ProtocolVersionRequired,
-    ToolParamsRequired,
-    ToolNameRequired,
-    ToolArgumentsObjectRequired,
-}
-
 unsafe extern "C" {
-    fn prodex_mojo_super_expose_dispatch_validation_v1(
-        abi_version: i64,
-        method_address: u64,
-        method_length: i64,
-        has_id_field: i64,
-        id_valid: i64,
-        params_is_object: i64,
-        protocol_version_present: i64,
-        tool_name_present: i64,
-        tool_arguments_kind: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_mojo_super_expose_protocol_version_supported_v1(
-        abi_version: i64,
-        address: u64,
-        length: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_mojo_super_expose_protocol_metadata_v1(
-        abi_version: i64,
-        method_address: u64,
-        method_length: i64,
-        header_present: i64,
-        header_address: u64,
-        header_length: i64,
-        body_present: i64,
-        body_address: u64,
-        body_length: i64,
-        method_header_present: i64,
-        method_header_address: u64,
-        method_header_length: i64,
-        name_header_present: i64,
-        name_header_address: u64,
-        name_header_length: i64,
-        body_name_present: i64,
-        body_name_address: u64,
-        body_name_length: i64,
-        output_address: u64,
-    ) -> i64;
     fn prodex_mojo_super_expose_media_header_v1(
         abi_version: i64,
         kind: i64,
@@ -283,111 +215,6 @@ fn bool_output(value: i64) -> Result<bool, MojoError> {
     match value {
         0 => Ok(false),
         1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn super_expose_dispatch_validation(
-    method: &str,
-    has_id_field: bool,
-    id_valid: bool,
-    params_is_object: bool,
-    protocol_version_present: bool,
-    tool_name_present: bool,
-    tool_arguments_kind: i64,
-) -> Result<SuperExposeDispatchDecision, MojoError> {
-    ensure_rich_abi()?;
-    if method.len() > SUPER_EXPOSE_MAX_NAME_BYTES || !(0..=2).contains(&tool_arguments_kind) {
-        return Err(MojoError::InvalidInput);
-    }
-    let mut output = -1_i64;
-    super_expose_status(unsafe {
-        prodex_mojo_super_expose_dispatch_validation_v1(
-            SUPER_EXPOSE_ABI_VERSION,
-            method.as_ptr() as usize as u64,
-            i64::try_from(method.len()).map_err(|_| MojoError::InvalidInput)?,
-            i64::from(has_id_field),
-            i64::from(id_valid),
-            i64::from(params_is_object),
-            i64::from(protocol_version_present),
-            i64::from(tool_name_present),
-            tool_arguments_kind,
-            mojo_mut_pointer_address(&mut output),
-        )
-    })?;
-    match output {
-        0 => Ok(SuperExposeDispatchDecision::Ok),
-        1 => Ok(SuperExposeDispatchDecision::NotificationAccepted),
-        2 => Ok(SuperExposeDispatchDecision::NotificationUnsupported),
-        3 => Ok(SuperExposeDispatchDecision::InvalidRequestId),
-        4 => Ok(SuperExposeDispatchDecision::InitializeParamsRequired),
-        5 => Ok(SuperExposeDispatchDecision::ProtocolVersionRequired),
-        6 => Ok(SuperExposeDispatchDecision::ToolParamsRequired),
-        7 => Ok(SuperExposeDispatchDecision::ToolNameRequired),
-        8 => Ok(SuperExposeDispatchDecision::ToolArgumentsObjectRequired),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
-pub fn super_expose_protocol_version_supported(value: &str) -> Result<bool, MojoError> {
-    ensure_rich_abi()?;
-    let mut output = 0_i64;
-    super_expose_status(unsafe {
-        prodex_mojo_super_expose_protocol_version_supported_v1(
-            SUPER_EXPOSE_ABI_VERSION,
-            value.as_ptr() as usize as u64,
-            i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)?,
-            mojo_mut_pointer_address(&mut output),
-        )
-    })?;
-    bool_output(output)
-}
-
-pub fn super_expose_protocol_metadata(
-    method: &str,
-    header_version: Option<&str>,
-    body_version: Option<&str>,
-    method_header: Option<&str>,
-    name_header: Option<&str>,
-    body_name: Option<&str>,
-) -> Result<SuperExposeProtocolDecision, MojoError> {
-    ensure_rich_abi()?;
-    let header = optional_string_parts(header_version)?;
-    let body = optional_string_parts(body_version)?;
-    let method_header = optional_string_parts(method_header)?;
-    let name_header = optional_string_parts(name_header)?;
-    let body_name = optional_string_parts(body_name)?;
-    let mut output = -1_i64;
-    super_expose_status(unsafe {
-        prodex_mojo_super_expose_protocol_metadata_v1(
-            SUPER_EXPOSE_ABI_VERSION,
-            method.as_ptr() as usize as u64,
-            i64::try_from(method.len()).map_err(|_| MojoError::InvalidInput)?,
-            header.0,
-            header.1,
-            header.2,
-            body.0,
-            body.1,
-            body.2,
-            method_header.0,
-            method_header.1,
-            method_header.2,
-            name_header.0,
-            name_header.1,
-            name_header.2,
-            body_name.0,
-            body_name.1,
-            body_name.2,
-            mojo_mut_pointer_address(&mut output),
-        )
-    })?;
-    match output {
-        0 => Ok(SuperExposeProtocolDecision::Ok),
-        1 => Ok(SuperExposeProtocolDecision::UnsupportedVersion),
-        2 => Ok(SuperExposeProtocolDecision::VersionMismatch),
-        3 => Ok(SuperExposeProtocolDecision::MetadataRequired),
-        4 => Ok(SuperExposeProtocolDecision::MethodMismatch),
-        5 => Ok(SuperExposeProtocolDecision::NameMismatch),
         _ => Err(MojoError::InvalidOutput),
     }
 }

@@ -50,12 +50,6 @@ pub(super) struct McpRequestHeaders {
 
 use prodex_mojo_core::rich::{SuperExposeMethod as ExposeMethod, SuperExposeTool as ExposeTool};
 
-fn expose_route(method: &str, tool: Option<&str>) -> (ExposeMethod, ExposeTool) {
-    let route = prodex_mojo_core::rich::super_expose_route(method, tool)
-        .expect("validated Super Expose method and tool names fit the route bound");
-    (route.method, route.tool)
-}
-
 fn tool_allowed(mode: SuperExposeMode, tool_name: &str) -> bool {
     prodex_mojo_core::rich::super_expose_tool_allowed(mode.exec_only(), tool_name).unwrap_or(false)
 }
@@ -316,9 +310,7 @@ fn initialize_result(
         .get("protocolVersion")
         .and_then(Value::as_str)
         .ok_or_else(|| "protocolVersion is required".to_string())?;
-    if !prodex_mojo_core::rich::super_expose_protocol_version_supported(version)
-        .expect("Mojo Super expose protocol-version policy returned invalid output")
-    {
+    if !MCP_PROTOCOL_VERSIONS.contains(&version) {
         return Err("unsupported protocol version".to_string());
     }
     Ok(json!({
@@ -380,7 +372,10 @@ mod tests {
 
     #[test]
     fn expose_route_uses_canonical_mojo_types_and_labels() {
-        let (method, tool) = expose_route("tools/call", Some("prodex_super_events"));
+        let route =
+            prodex_mojo_core::rich::super_expose_route("tools/call", Some("prodex_super_events"))
+                .unwrap();
+        let (method, tool) = (route.method, route.tool);
         assert_eq!(method, ExposeMethod::ToolsCall);
         assert_eq!(tool, ExposeTool::Events);
         assert_eq!(method.label(), "tools_call");

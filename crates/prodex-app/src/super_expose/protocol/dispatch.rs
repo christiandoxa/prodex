@@ -1,4 +1,5 @@
 use super::*;
+use prodex_mojo_core::rich::super_expose_route;
 
 struct ParsedDispatchRequest {
     id: Option<Value>,
@@ -43,7 +44,7 @@ fn parse_dispatch_request(
         return Err(error(None, -32700, "parse error"));
     }
     let value = parse_dispatch_json(body, context)?;
-    let object = require_dispatch_object(value, context)?;
+    let mut object = require_dispatch_object(value, context)?;
     let id = request_id(&object);
     if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         return Err(error(id, -32600, "invalid request"));
@@ -51,71 +52,64 @@ fn parse_dispatch_request(
     let Some(method) = object.get("method").and_then(Value::as_str) else {
         return Err(error(id, -32600, "method is required"));
     };
-    let params = object.get("params").cloned().unwrap_or(Value::Null);
     if let Some(response) = validate_mcp_request_headers(&object, method, headers) {
         return Err(response);
     }
 
-    let params_object = params.as_object();
-    let tool_name = params_object
+    let method_kind = super_expose_route(method, None)
+        .map_err(|_| error(id.clone(), -32600, "method is too long"))?
+        .method;
+    if !object.contains_key("id") {
+        return Err(if method_kind == ExposeMethod::Notification {
+            json_response(202, Value::Null)
+        } else {
+            error(None, -32601, "notification is unsupported")
+        });
+    }
+    if id.is_none() {
+        return Err(error(None, -32600, "invalid request id"));
+    }
+
+    let params = object.get("params").and_then(Value::as_object);
+    let tool_name = params
         .and_then(|params| params.get("name"))
         .and_then(Value::as_str);
-    let protocol_version_present = params_object
-        .and_then(|params| params.get("protocolVersion"))
-        .and_then(Value::as_str)
-        .is_some();
-    let tool_arguments_kind = match params_object.and_then(|params| params.get("arguments")) {
-        None => 0,
-        Some(arguments) if arguments.is_object() => 1,
-        Some(_) => 2,
-    };
-    let validation = prodex_mojo_core::rich::super_expose_dispatch_validation(
-        method,
-        object.contains_key("id"),
-        id.is_some(),
-        params_object.is_some(),
-        protocol_version_present,
-        tool_name.is_some(),
-        tool_arguments_kind,
-    )
-    .expect("Mojo Super expose dispatch validation returned invalid output");
+    let tool_kind = super_expose_route(method, tool_name)
+        .map_err(|_| error(id.clone(), -32602, "tool name is too long"))?
+        .tool;
+    audit_dispatch_request(context, method_kind, tool_kind, body.len());
 
-    let response_plan = prodex_mojo_core::rich::super_expose_dispatch_response_plan(validation)
-        .expect("Mojo Super expose dispatch response returned invalid output");
-    let route = response_plan.audit_required.then(|| {
-        let (method_kind, tool_kind) = expose_route(method, tool_name);
-        audit_dispatch_request(context, method_kind, tool_kind, body.len());
-        (method_kind, tool_kind)
-    });
-    use prodex_mojo_core::rich::SuperExposeDispatchReply;
-    match response_plan.reply {
-        SuperExposeDispatchReply::Continue => {}
-        SuperExposeDispatchReply::Accepted { status } => {
-            return Err(json_response(status, Value::Null));
+    if method_kind == ExposeMethod::Initialize {
+        let Some(params) = params else {
+            return Err(error(id, -32602, "initialize params are required"));
+        };
+        if params
+            .get("protocolVersion")
+            .and_then(Value::as_str)
+            .is_none()
+        {
+            return Err(error(id, -32602, "protocolVersion is required"));
         }
-        SuperExposeDispatchReply::Rejected {
-            status,
-            code,
-            message,
-        } => return Err(mcp_error_response(status, id, code, &message)),
     }
-    let (method_kind, tool_kind) = route.expect("Mojo validated continuation audit");
-
     if method_kind == ExposeMethod::ToolsCall {
+        let Some(params) = params else {
+            return Err(error(id, -32602, "tool parameters are required"));
+        };
+        let Some(tool_name) = tool_name else {
+            return Err(error(id, -32602, "tool name is required"));
+        };
         let empty_arguments = Value::Object(Default::default());
-        let arguments = params_object
-            .and_then(|params| params.get("arguments"))
-            .unwrap_or(&empty_arguments);
-        validate_tool_arguments(
-            tool_name.expect("Mojo validated tools/call name"),
-            arguments,
-        )
-        .map_err(|message| mcp_error_response(400, id.clone(), -32602, &message))?;
+        let arguments = params.get("arguments").unwrap_or(&empty_arguments);
+        if !arguments.is_object() {
+            return Err(error(id, -32602, "tool arguments must be an object"));
+        }
+        validate_tool_arguments(tool_name, arguments)
+            .map_err(|message| error(id.clone(), -32602, &message))?;
     }
 
     Ok(ParsedDispatchRequest {
         id,
-        params,
+        params: object.remove("params").unwrap_or(Value::Null),
         method_kind,
         tool_kind,
     })

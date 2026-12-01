@@ -6,56 +6,47 @@ pub(super) fn validate_mcp_request_headers(
     method: &str,
     headers: &McpRequestHeaders,
 ) -> Option<Response<std::io::Cursor<Vec<u8>>>> {
-    use prodex_mojo_core::rich::SuperExposeProtocolDecision;
-
     let params = message.get("params").and_then(Value::as_object);
     let body_version = request_body_protocol_version(method, params);
-    let body_name = (method == "tools/call")
-        .then(|| {
-            params
-                .and_then(|params| params.get("name"))
-                .and_then(Value::as_str)
-        })
-        .flatten();
-    let decision = prodex_mojo_core::rich::super_expose_protocol_metadata(
-        method,
-        headers.protocol_version.as_deref(),
-        body_version,
-        headers.mcp_method.as_deref(),
-        headers.mcp_name.as_deref(),
-        body_name,
-    )
-    .expect("Mojo Super expose protocol metadata policy returned invalid output");
-
-    match decision {
-        SuperExposeProtocolDecision::Ok => None,
-        SuperExposeProtocolDecision::UnsupportedVersion => Some(mcp_json_error(
+    let header_version = headers.protocol_version.as_deref();
+    let requested_version = header_version.or(body_version);
+    if requested_version.is_some_and(|version| !MCP_PROTOCOL_VERSIONS.contains(&version)) {
+        return Some(mcp_json_error(
             400,
             request_id(message),
             MCP_ERROR_UNSUPPORTED_VERSION,
             "unsupported protocol version",
             Some(json!({
                 "supported": MCP_PROTOCOL_VERSIONS,
-                "requested": headers.protocol_version.as_deref().or(body_version),
+                "requested": requested_version,
             })),
-        )),
-        SuperExposeProtocolDecision::VersionMismatch => Some(mcp_error_response(
-            400,
-            request_id(message),
-            MCP_ERROR_HEADER_MISMATCH,
-            "protocol version header mismatch",
-        )),
-        SuperExposeProtocolDecision::MetadataRequired => Some(header_mismatch(
+        ));
+    }
+    if let (Some(header), Some(body)) = (header_version, body_version)
+        && header != body
+    {
+        return Some(header_mismatch(message, "protocol version header mismatch"));
+    }
+    let current = requested_version == Some(MCP_CURRENT_PROTOCOL_VERSION);
+    if current && (header_version.is_none() || body_version.is_none()) {
+        return Some(header_mismatch(
             message,
             "protocol version metadata is required",
-        )),
-        SuperExposeProtocolDecision::MethodMismatch => {
-            Some(header_mismatch(message, "Mcp-Method header mismatch"))
-        }
-        SuperExposeProtocolDecision::NameMismatch => {
-            Some(header_mismatch(message, "Mcp-Name header mismatch"))
+        ));
+    }
+    let method_header = headers.mcp_method.as_deref();
+    if (current || method_header.is_some()) && method_header != Some(method) {
+        return Some(header_mismatch(message, "Mcp-Method header mismatch"));
+    }
+    if current && method == "tools/call" {
+        let body_name = params
+            .and_then(|params| params.get("name"))
+            .and_then(Value::as_str);
+        if headers.mcp_name.as_deref() != body_name {
+            return Some(header_mismatch(message, "Mcp-Name header mismatch"));
         }
     }
+    None
 }
 
 fn request_body_protocol_version<'a>(
@@ -144,6 +135,71 @@ fn mcp_json_error(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protocol_metadata_checks_versions_before_method_and_tool_names() {
+        let message = json!({
+            "id": 7,
+            "params": {
+                "name": "prodex_super_status",
+                "_meta": {"io.modelcontextprotocol/protocolVersion": MCP_CURRENT_PROTOCOL_VERSION}
+            }
+        });
+        let mut headers = McpRequestHeaders {
+            protocol_version: Some("2099-01-01".into()),
+            mcp_method: Some("tools/list".into()),
+            mcp_name: Some("prodex_super_result".into()),
+        };
+        for (version, method_header, code, detail) in [
+            (
+                Some("2099-01-01"),
+                Some("tools/list"),
+                MCP_ERROR_UNSUPPORTED_VERSION,
+                "unsupported protocol version",
+            ),
+            (
+                Some("2025-11-25"),
+                Some("tools/list"),
+                MCP_ERROR_HEADER_MISMATCH,
+                "protocol version header mismatch",
+            ),
+            (
+                None,
+                Some("tools/list"),
+                MCP_ERROR_HEADER_MISMATCH,
+                "protocol version metadata is required",
+            ),
+            (
+                Some(MCP_CURRENT_PROTOCOL_VERSION),
+                None,
+                MCP_ERROR_HEADER_MISMATCH,
+                "Mcp-Method header mismatch",
+            ),
+            (
+                Some(MCP_CURRENT_PROTOCOL_VERSION),
+                Some("tools/call"),
+                MCP_ERROR_HEADER_MISMATCH,
+                "Mcp-Name header mismatch",
+            ),
+        ] {
+            headers.protocol_version = version.map(str::to_owned);
+            headers.mcp_method = method_header.map(str::to_owned);
+            let response =
+                validate_mcp_request_headers(message.as_object().unwrap(), "tools/call", &headers)
+                    .unwrap();
+            assert_eq!(response.status_code().0, 400);
+            let body: Value = serde_json::from_reader(response.into_reader()).unwrap();
+            assert_eq!(body["id"], 7);
+            assert_eq!(body["error"]["code"], code);
+            assert_eq!(body["error"]["message"], detail);
+        }
+
+        headers.mcp_name = Some("prodex_super_status".into());
+        assert!(
+            validate_mcp_request_headers(message.as_object().unwrap(), "tools/call", &headers)
+                .is_none()
+        );
+    }
 
     #[test]
     fn mcp_origin_policy_rejects_credential_ports_paths_queries_and_unicode_padding() {

@@ -174,6 +174,42 @@ fn dispatch_replies_preserve_status_payload_id_and_audit_eligibility() {
 }
 
 #[test]
+fn dispatch_rejects_overlong_method_and_tool_names_without_panicking() {
+    with_context(|context, logs| {
+        for (body, code, message) in [
+            (
+                json!({"jsonrpc":"2.0","id":4,"method":"x".repeat(129)}),
+                -32600,
+                "method is too long",
+            ),
+            (
+                json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"é".repeat(65)}}),
+                -32602,
+                "tool name is too long",
+            ),
+        ] {
+            let response = match parse_dispatch_request(
+                &serde_json::to_vec(&body).unwrap(),
+                &headers(),
+                context,
+            ) {
+                Err(response) => response,
+                Ok(_) => panic!("overlong name should reject"),
+            };
+            assert_eq!(response.status_code().0, 400);
+            let mut bytes = Vec::new();
+            response.into_reader().read_to_end(&mut bytes).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&bytes).unwrap(),
+                json!({"jsonrpc":"2.0","id":4,"error":{"code":code,"message":message}})
+            );
+        }
+        context.audit.flush().unwrap();
+        assert_eq!(audited_requests(logs), 0);
+    });
+}
+
+#[test]
 fn dispatch_preserves_header_rejection_priority_and_valid_request_audit() {
     with_context(|context, logs| {
         let mut mismatch = headers();
