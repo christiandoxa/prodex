@@ -213,3 +213,29 @@ pub(crate) fn runtime_doctor_marker_is_known(value: &str) -> bool {
             | "quota_blocked_affinity_released"
     )
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SelectionBucket {
+    Picked,
+    Kept,
+    Skipped,
+    Blocked,
+}
+
+pub(crate) fn selection_bucket(marker: &str) -> Option<SelectionBucket> {
+    match marker {
+        "selection_pick" => Some(SelectionBucket::Picked),
+        "selection_keep_affinity" | "selection_keep_current" => Some(SelectionBucket::Kept),
+        "selection_skip_current" | "selection_skip_affinity" | "selection_skip_sync_probe" => {
+            Some(SelectionBucket::Skipped)
+        }
+        "local_selection_blocked"
+        | "responses_pre_send_skip"
+        | "websocket_pre_send_skip"
+        | "quota_critical_floor_before_send"
+        | "precommit_budget_exhausted"
+        | "compact_precommit_budget_exhausted"
+        | "compact_candidate_exhausted" => Some(SelectionBucket::Blocked),
+        _ => None,
+    }
+}

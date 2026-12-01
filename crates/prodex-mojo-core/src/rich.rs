@@ -199,9 +199,6 @@ pub use smart_context_capsule_order::{
 #[path = "rich/runtime_proxy_body_snippet.rs"]
 mod runtime_proxy_body_snippet;
 pub use runtime_proxy_body_snippet::runtime_proxy_body_snippet;
-#[path = "rich/runtime_doctor_marker.rs"]
-mod runtime_doctor_marker;
-pub use runtime_doctor_marker::*;
 #[path = "rich/runtime_doctor_bindings.rs"]
 mod runtime_doctor_bindings;
 pub use runtime_doctor_bindings::*;

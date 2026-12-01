@@ -1,19 +1,9 @@
-use prodex_mojo_core::rich::{
-    RUNTIME_DOCTOR_MARKER_SELECTION_BLOCKED, RUNTIME_DOCTOR_MARKER_SELECTION_KEPT,
-    RUNTIME_DOCTOR_MARKER_SELECTION_NONE, RUNTIME_DOCTOR_MARKER_SELECTION_PICKED,
-    RUNTIME_DOCTOR_MARKER_SELECTION_SKIPPED, runtime_doctor_marker_semantics,
-};
 use std::collections::BTreeMap;
 
 use crate::RuntimeDoctorSummary;
+use crate::markers::{SelectionBucket, selection_bucket};
 
 use super::request_timeline::runtime_doctor_request_timeline_detail;
-
-fn selection_bucket(marker: &str) -> i64 {
-    runtime_doctor_marker_semantics(marker)
-        .expect("Mojo runtime-doctor marker semantics returned invalid output")
-        .selection_bucket
-}
 
 pub(super) fn runtime_doctor_record_selection_summary(
     summary: &mut RuntimeDoctorSummary,
@@ -21,12 +11,12 @@ pub(super) fn runtime_doctor_record_selection_summary(
     fields: &BTreeMap<String, String>,
 ) {
     let (profiles, routes, rejection) = match selection_bucket(marker) {
-        RUNTIME_DOCTOR_MARKER_SELECTION_PICKED | RUNTIME_DOCTOR_MARKER_SELECTION_KEPT => (
+        Some(SelectionBucket::Picked | SelectionBucket::Kept) => (
             &mut summary.selection_summary.selected_profiles,
             &mut summary.selection_summary.selected_routes,
             None,
         ),
-        RUNTIME_DOCTOR_MARKER_SELECTION_SKIPPED | RUNTIME_DOCTOR_MARKER_SELECTION_BLOCKED => {
+        Some(SelectionBucket::Skipped | SelectionBucket::Blocked) => {
             // The first present field wins, including an empty value.
             let reason = ["reason", "outcome", "event", "status"]
                 .into_iter()
@@ -38,8 +28,7 @@ pub(super) fn runtime_doctor_record_selection_summary(
                 Some(reason),
             )
         }
-        RUNTIME_DOCTOR_MARKER_SELECTION_NONE => return,
-        _ => unreachable!("validated marker selection bucket"),
+        None => return,
     };
     if let Some(profile) = fields.get("profile").filter(|value| !value.is_empty()) {
         *profiles.entry(profile.clone()).or_insert(0) += 1;
@@ -171,16 +160,13 @@ mod expected_marker_buckets {
     #[test]
     fn selection_bucket_matches_fixed_cases() {
         for (bucket, markers) in [
+            (Some(SelectionBucket::Picked), &["selection_pick"][..]),
             (
-                RUNTIME_DOCTOR_MARKER_SELECTION_PICKED,
-                &["selection_pick"][..],
-            ),
-            (
-                RUNTIME_DOCTOR_MARKER_SELECTION_KEPT,
+                Some(SelectionBucket::Kept),
                 &["selection_keep_affinity", "selection_keep_current"][..],
             ),
             (
-                RUNTIME_DOCTOR_MARKER_SELECTION_SKIPPED,
+                Some(SelectionBucket::Skipped),
                 &[
                     "selection_skip_current",
                     "selection_skip_affinity",
@@ -188,7 +174,7 @@ mod expected_marker_buckets {
                 ][..],
             ),
             (
-                RUNTIME_DOCTOR_MARKER_SELECTION_BLOCKED,
+                Some(SelectionBucket::Blocked),
                 &[
                     "local_selection_blocked",
                     "responses_pre_send_skip",
@@ -205,11 +191,7 @@ mod expected_marker_buckets {
             }
         }
         for marker in ["selection_plan", "first_upstream_chunk", "unknown_marker"] {
-            assert_eq!(
-                selection_bucket(marker),
-                RUNTIME_DOCTOR_MARKER_SELECTION_NONE,
-                "{marker}"
-            );
+            assert_eq!(selection_bucket(marker), None, "{marker}");
         }
     }
 }
