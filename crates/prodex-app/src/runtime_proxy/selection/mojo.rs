@@ -19,20 +19,6 @@ pub(crate) fn runtime_affinity_outcome(
         .map_err(|error| anyhow::anyhow!("Mojo affinity outcome planning failed: {error:?}"))
 }
 
-pub(crate) fn runtime_soft_affinity_allowed(
-    input: runtime_proxy_crate::RuntimeSoftAffinityPolicyInput,
-) -> Result<bool> {
-    runtime_proxy_crate::runtime_soft_affinity_allowed_checked(input)
-        .map_err(|error| anyhow::anyhow!("Mojo soft-affinity planning failed: {error:?}"))
-}
-
-pub(crate) fn runtime_soft_affinity_rejection_reason(
-    input: runtime_proxy_crate::RuntimeSoftAffinityPolicyInput,
-) -> Result<&'static str> {
-    runtime_proxy_crate::runtime_soft_affinity_rejection_reason_checked(input)
-        .map_err(|error| anyhow::anyhow!("Mojo soft-affinity reason failed: {error:?}"))
-}
-
 pub(crate) fn runtime_last_chance_candidate_eligible(
     input: prodex_mojo_core::runtime::LastChanceCandidateInput,
 ) -> Result<bool> {

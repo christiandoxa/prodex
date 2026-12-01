@@ -522,10 +522,9 @@ fn soft_affinity_allows_response_until_five_hour_quota_is_exhausted() {
         quota_source: Some(RuntimeSelectionQuotaSource::LiveProbe),
         current_profile_matches_candidate: false,
         has_route_eligible_quota_fallback: true,
-        responses_critical_floor_percent: 1,
     };
 
-    assert!(runtime_soft_affinity_allowed(input));
+    assert_eq!(runtime_soft_affinity_rejection_reason(input), None);
     assert_eq!(
         runtime_quota_precommit_guard_reason(summary, RuntimeRouteKind::Responses, 1),
         None
@@ -566,10 +565,9 @@ fn soft_affinity_allows_response_when_only_weekly_is_critical() {
         quota_source: Some(RuntimeSelectionQuotaSource::LiveProbe),
         current_profile_matches_candidate: false,
         has_route_eligible_quota_fallback: true,
-        responses_critical_floor_percent: 2,
     };
 
-    assert!(runtime_soft_affinity_allowed(input));
+    assert_eq!(runtime_soft_affinity_rejection_reason(input), None);
     assert_eq!(
         runtime_quota_precommit_guard_reason(summary, RuntimeRouteKind::Responses, 2),
         None
@@ -592,10 +590,9 @@ fn soft_affinity_blocks_fallback_when_weekly_is_exhausted() {
         quota_source: Some(RuntimeSelectionQuotaSource::LiveProbe),
         current_profile_matches_candidate: false,
         has_route_eligible_quota_fallback: true,
-        responses_critical_floor_percent: 2,
     };
 
-    assert!(!runtime_soft_affinity_allowed(input));
+    assert!(runtime_soft_affinity_rejection_reason(input).is_some());
     assert_eq!(
         runtime_quota_precommit_guard_reason(summary, RuntimeRouteKind::Responses, 2),
         None
@@ -604,8 +601,6 @@ fn soft_affinity_blocks_fallback_when_weekly_is_exhausted() {
         runtime_quota_soft_affinity_rejection_reason(
             summary,
             Some(RuntimeSelectionQuotaSource::LiveProbe),
-            RuntimeRouteKind::Responses,
-            2
         ),
         "quota_exhausted"
     );
@@ -704,19 +699,15 @@ fn soft_affinity_expected_values_cover_routes_and_missing_or_exhausted_quota() {
             quota_source,
             current_profile_matches_candidate: current_matches,
             has_route_eligible_quota_fallback: has_fallback,
-            responses_critical_floor_percent: 10,
         };
         let label = format!(
             "{affinity_kind:?} {route_kind:?} {quota_source:?} current={current_matches} fallback={has_fallback}"
         );
-        assert_eq!(runtime_soft_affinity_allowed(input), expected, "{label}");
-        if !expected {
-            assert_eq!(
-                runtime_soft_affinity_rejection_reason(input),
-                reason,
-                "{label}"
-            );
-        }
+        assert_eq!(
+            runtime_soft_affinity_rejection_reason(input),
+            (!expected).then_some(reason),
+            "{label}"
+        );
     }
 }
 

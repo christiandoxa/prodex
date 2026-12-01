@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use chrono::Local;
 
 use crate::{
@@ -15,11 +15,9 @@ use super::{
     runtime_profile_auth_failure_active_from_map,
     runtime_profile_quota_summary_for_route_with_model, runtime_profile_route_circuit_key,
     runtime_profile_selection_backoff_active, runtime_proxy_current_profile, runtime_proxy_log,
-    runtime_proxy_log_field, runtime_proxy_responses_quota_critical_floor_percent,
-    runtime_proxy_structured_log_message, runtime_request_hard_binding_owner,
-    runtime_route_kind_label, runtime_selection_log_fields_with_quota,
-    runtime_selection_quota_source_label, runtime_soft_affinity_allowed,
-    runtime_soft_affinity_rejection_reason,
+    runtime_proxy_log_field, runtime_proxy_structured_log_message,
+    runtime_request_hard_binding_owner, runtime_route_kind_label,
+    runtime_selection_log_fields_with_quota, runtime_selection_quota_source_label,
 };
 
 pub(crate) fn runtime_previous_response_affinity_is_trusted(
@@ -219,9 +217,9 @@ fn runtime_soft_affinity_selection_decision(
         quota_source: prodex_runtime_quota::runtime_quota_source_option_to_proxy(quota_source),
         current_profile_matches_candidate,
         has_route_eligible_quota_fallback,
-        responses_critical_floor_percent: runtime_proxy_responses_quota_critical_floor_percent(),
     };
-    let soft_policy_allowed = runtime_soft_affinity_allowed(soft_policy)?;
+    let quota_rejection = runtime_proxy_crate::runtime_soft_affinity_rejection_reason(soft_policy);
+    let soft_policy_allowed = quota_rejection.is_none();
     let local_rejection = if soft_policy_allowed {
         runtime_soft_affinity_local_rejection(shared, profile_name, selection.route_kind)?
     } else {
@@ -249,7 +247,7 @@ fn runtime_soft_affinity_selection_decision(
                 affinity_kind,
                 selection.route_kind,
                 profile_name,
-                runtime_soft_affinity_rejection_reason(soft_policy)?,
+                quota_rejection.context("soft quota rejection requires a reason")?,
                 RuntimeRejectedAffinityQuota {
                     source: quota_source,
                     summary: quota_summary,

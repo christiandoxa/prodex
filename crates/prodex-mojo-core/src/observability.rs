@@ -194,22 +194,6 @@ pub fn runtime_previous_response_outcome_label(value: i64) -> Result<&'static st
     )
 }
 
-pub fn runtime_soft_affinity_policy_reason_label(value: i64) -> Result<&'static str, MojoError> {
-    fixed_label(
-        value,
-        &[
-            "",
-            "quota_windows_unavailable",
-            "quota_exhausted_before_send",
-            "quota_exhausted",
-            "quota_healthy",
-            "quota_thin",
-            "quota_critical",
-            "quota_unknown",
-        ],
-    )
-}
-
 pub fn runtime_affinity_unavailable_reason_label(value: i64) -> Result<&'static str, MojoError> {
     fixed_label(
         value,

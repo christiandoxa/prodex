@@ -397,28 +397,24 @@ pub fn runtime_quota_precommit_guard_reason(
 pub fn runtime_quota_summary_allows_soft_affinity(
     summary: RuntimeQuotaSummary,
     source: Option<RuntimeQuotaSource>,
-    route_kind: RuntimeRouteKind,
-    responses_critical_floor_percent: i64,
+    _route_kind: RuntimeRouteKind,
+    _responses_critical_floor_percent: i64,
 ) -> bool {
     runtime_proxy::runtime_quota_summary_allows_soft_affinity(
         runtime_selection_quota_summary_to_proxy(summary),
         runtime_quota_source_option_to_proxy(source),
-        route_kind,
-        responses_critical_floor_percent,
     )
 }
 
 pub fn runtime_quota_soft_affinity_rejection_reason(
     summary: RuntimeQuotaSummary,
     source: Option<RuntimeQuotaSource>,
-    route_kind: RuntimeRouteKind,
-    responses_critical_floor_percent: i64,
+    _route_kind: RuntimeRouteKind,
+    _responses_critical_floor_percent: i64,
 ) -> &'static str {
     runtime_proxy::runtime_quota_soft_affinity_rejection_reason(
         runtime_selection_quota_summary_to_proxy(summary),
         runtime_quota_source_option_to_proxy(source),
-        route_kind,
-        responses_critical_floor_percent,
     )
 }
 

@@ -325,156 +325,80 @@ pub enum RuntimeSelectionQuotaSource {
     PersistedSnapshot,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn runtime_quota_selection_policy_code(
-    mode: i64,
-    five_hour_status: RuntimeSelectionQuotaWindowStatus,
-    weekly_status: RuntimeSelectionQuotaWindowStatus,
-    band: RuntimeSelectionQuotaPressureBand,
-    source_present: bool,
-    route_kind: RuntimeRouteKind,
-    responses_critical_floor_percent: i64,
-) -> i64 {
-    prodex_mojo_core::runtime::quota_selection_policy(
-        mode,
-        prodex_mojo_core::runtime::QuotaSelectionPolicyInput {
-            route_kind: route_kind as i64,
-            five_hour_status: five_hour_status as i64,
-            weekly_status: weekly_status as i64,
-            quota_band: band as i64,
-            quota_source_present: source_present,
-            responses_critical_floor_percent,
-        },
-    )
-    .expect("Mojo quota-selection policy returned an invalid result")
-}
-
-fn runtime_quota_summary_policy_code(
-    mode: i64,
-    summary: RuntimeSelectionQuotaSummary,
-    source: Option<RuntimeSelectionQuotaSource>,
-    route_kind: RuntimeRouteKind,
-    responses_critical_floor_percent: i64,
-) -> i64 {
-    runtime_quota_selection_policy_code(
-        mode,
-        summary.five_hour.status,
-        summary.weekly.status,
-        summary.route_band,
-        source.is_some(),
-        route_kind,
-        responses_critical_floor_percent,
-    )
-}
-
-fn runtime_quota_policy_reason(code: i64) -> Option<&'static str> {
-    let label = prodex_mojo_core::observability::runtime_soft_affinity_policy_reason_label(code)
-        .expect("Mojo soft-affinity reason label returned invalid output");
-    (!label.is_empty()).then_some(label)
-}
-
 pub fn runtime_selection_quota_pressure_band_reason(
     band: RuntimeSelectionQuotaPressureBand,
 ) -> &'static str {
-    let code = runtime_quota_selection_policy_code(
-        prodex_mojo_core::runtime::QUOTA_SELECTION_MODE_BAND_REASON,
-        RuntimeSelectionQuotaWindowStatus::Ready,
-        RuntimeSelectionQuotaWindowStatus::Ready,
-        band,
-        false,
-        RuntimeRouteKind::Responses,
-        0,
-    );
-    runtime_quota_policy_reason(code).unwrap_or("quota_unknown")
+    match band {
+        RuntimeSelectionQuotaPressureBand::Healthy => "quota_healthy",
+        RuntimeSelectionQuotaPressureBand::Thin => "quota_thin",
+        RuntimeSelectionQuotaPressureBand::Critical => "quota_critical",
+        RuntimeSelectionQuotaPressureBand::Exhausted => "quota_exhausted",
+        RuntimeSelectionQuotaPressureBand::Unknown => "quota_unknown",
+    }
 }
 
 pub fn runtime_quota_precommit_floor_percent_for_route(
     route_kind: RuntimeRouteKind,
     responses_critical_floor_percent: i64,
 ) -> i64 {
-    runtime_quota_selection_policy_code(
-        prodex_mojo_core::runtime::QUOTA_SELECTION_MODE_PRECOMMIT_FLOOR,
-        RuntimeSelectionQuotaWindowStatus::Ready,
-        RuntimeSelectionQuotaWindowStatus::Ready,
-        RuntimeSelectionQuotaPressureBand::Healthy,
-        false,
-        route_kind,
-        responses_critical_floor_percent,
-    )
+    match route_kind {
+        RuntimeRouteKind::Responses | RuntimeRouteKind::Websocket => {
+            responses_critical_floor_percent
+        }
+        RuntimeRouteKind::Compact | RuntimeRouteKind::Standard => 1,
+    }
 }
 
 pub fn runtime_quota_window_precommit_guard(
     window: RuntimeSelectionQuotaWindowSummary,
-    floor_percent: i64,
+    _floor_percent: i64,
 ) -> bool {
-    runtime_quota_selection_policy_code(
-        prodex_mojo_core::runtime::QUOTA_SELECTION_MODE_WINDOW_GUARD,
-        window.status,
-        RuntimeSelectionQuotaWindowStatus::Ready,
-        RuntimeSelectionQuotaPressureBand::Healthy,
-        false,
-        RuntimeRouteKind::Responses,
-        floor_percent,
-    ) == 1
+    window.status == RuntimeSelectionQuotaWindowStatus::Exhausted
 }
 
 pub fn runtime_quota_precommit_guard_reason(
     summary: RuntimeSelectionQuotaSummary,
-    route_kind: RuntimeRouteKind,
-    responses_critical_floor_percent: i64,
+    _route_kind: RuntimeRouteKind,
+    _responses_critical_floor_percent: i64,
 ) -> Option<&'static str> {
-    runtime_quota_policy_reason(runtime_quota_summary_policy_code(
-        prodex_mojo_core::runtime::QUOTA_SELECTION_MODE_PRECOMMIT_REASON,
-        summary,
-        None,
-        route_kind,
-        responses_critical_floor_percent,
-    ))
+    (summary.five_hour.status == RuntimeSelectionQuotaWindowStatus::Exhausted)
+        .then_some("quota_exhausted_before_send")
 }
 
 pub fn runtime_quota_window_usable_for_auto_rotate(
     status: RuntimeSelectionQuotaWindowStatus,
 ) -> bool {
-    runtime_quota_selection_policy_code(
-        prodex_mojo_core::runtime::QUOTA_SELECTION_MODE_WINDOW_USABLE,
+    matches!(
         status,
-        RuntimeSelectionQuotaWindowStatus::Ready,
-        RuntimeSelectionQuotaPressureBand::Healthy,
-        false,
-        RuntimeRouteKind::Responses,
-        0,
-    ) == 1
+        RuntimeSelectionQuotaWindowStatus::Ready
+            | RuntimeSelectionQuotaWindowStatus::Thin
+            | RuntimeSelectionQuotaWindowStatus::Critical
+    )
 }
 
 pub fn runtime_quota_summary_allows_soft_affinity(
     summary: RuntimeSelectionQuotaSummary,
     source: Option<RuntimeSelectionQuotaSource>,
-    route_kind: RuntimeRouteKind,
-    responses_critical_floor_percent: i64,
 ) -> bool {
-    runtime_quota_summary_policy_code(
-        prodex_mojo_core::runtime::QUOTA_SELECTION_MODE_SUMMARY_ALLOWS,
-        summary,
-        source,
-        route_kind,
-        responses_critical_floor_percent,
-    ) == 1
+    source.is_some()
+        && runtime_quota_window_usable_for_auto_rotate(summary.five_hour.status)
+        && runtime_quota_window_usable_for_auto_rotate(summary.weekly.status)
 }
 
 pub fn runtime_quota_soft_affinity_rejection_reason(
     summary: RuntimeSelectionQuotaSummary,
     source: Option<RuntimeSelectionQuotaSource>,
-    route_kind: RuntimeRouteKind,
-    responses_critical_floor_percent: i64,
 ) -> &'static str {
-    runtime_quota_policy_reason(runtime_quota_summary_policy_code(
-        prodex_mojo_core::runtime::QUOTA_SELECTION_MODE_REJECTION_REASON,
-        summary,
-        source,
-        route_kind,
-        responses_critical_floor_percent,
-    ))
-    .unwrap_or("quota_unknown")
+    use RuntimeSelectionQuotaWindowStatus::{Exhausted, Unknown};
+    if source.is_none() || summary.five_hour.status == Unknown || summary.weekly.status == Unknown {
+        "quota_windows_unavailable"
+    } else if summary.five_hour.status == Exhausted {
+        "quota_exhausted_before_send"
+    } else if summary.weekly.status == Exhausted {
+        "quota_exhausted"
+    } else {
+        runtime_selection_quota_pressure_band_reason(summary.route_band)
+    }
 }
 
 #[repr(i64)]
@@ -582,65 +506,49 @@ pub struct RuntimeSoftAffinityPolicyInput {
     pub quota_source: Option<RuntimeSelectionQuotaSource>,
     pub current_profile_matches_candidate: bool,
     pub has_route_eligible_quota_fallback: bool,
-    pub responses_critical_floor_percent: i64,
-}
-
-pub fn runtime_soft_affinity_allowed(input: RuntimeSoftAffinityPolicyInput) -> bool {
-    runtime_soft_affinity_allowed_checked(input)
-        .expect("Mojo soft affinity policy returned an invalid result")
-}
-
-pub fn runtime_soft_affinity_allowed_checked(
-    input: RuntimeSoftAffinityPolicyInput,
-) -> Result<bool, prodex_mojo_core::MojoError> {
-    let result = prodex_mojo_core::runtime::soft_affinity_policy(
-        prodex_mojo_core::runtime::SoftAffinityPolicyInput {
-            affinity_kind: input.affinity_kind as i64,
-            route_kind: input.route_kind as i64,
-            five_hour_status: input.quota_summary.five_hour.status as i64,
-            weekly_status: input.quota_summary.weekly.status as i64,
-            quota_band: input.quota_summary.route_band as i64,
-            quota_source_present: input.quota_source.is_some(),
-            current_profile_matches_candidate: input.current_profile_matches_candidate,
-            has_route_eligible_quota_fallback: input.has_route_eligible_quota_fallback,
-        },
-    )?;
-    match result {
-        prodex_mojo_core::runtime::SOFT_AFFINITY_POLICY_ALLOWED => Ok(true),
-        prodex_mojo_core::runtime::SOFT_AFFINITY_POLICY_QUOTA_WINDOWS_UNAVAILABLE
-        | prodex_mojo_core::runtime::SOFT_AFFINITY_POLICY_QUOTA_EXHAUSTED_BEFORE_SEND
-        | prodex_mojo_core::runtime::SOFT_AFFINITY_POLICY_QUOTA_EXHAUSTED
-        | prodex_mojo_core::runtime::SOFT_AFFINITY_POLICY_QUOTA_HEALTHY
-        | prodex_mojo_core::runtime::SOFT_AFFINITY_POLICY_QUOTA_THIN
-        | prodex_mojo_core::runtime::SOFT_AFFINITY_POLICY_QUOTA_CRITICAL
-        | prodex_mojo_core::runtime::SOFT_AFFINITY_POLICY_QUOTA_UNKNOWN => Ok(false),
-        _ => Err(prodex_mojo_core::MojoError::InvalidOutput),
-    }
 }
 
 pub fn runtime_soft_affinity_rejection_reason(
     input: RuntimeSoftAffinityPolicyInput,
-) -> &'static str {
-    runtime_soft_affinity_rejection_reason_checked(input)
-        .expect("Mojo soft affinity reason returned an invalid result")
-}
+) -> Option<&'static str> {
+    use RuntimeAffinitySelectionKind::{Pinned, Session, Strict, TurnState};
+    use RuntimeRouteKind::{Compact, Responses, Websocket};
 
-pub fn runtime_soft_affinity_rejection_reason_checked(
-    input: RuntimeSoftAffinityPolicyInput,
-) -> Result<&'static str, prodex_mojo_core::MojoError> {
-    let result = prodex_mojo_core::runtime::soft_affinity_policy(
-        prodex_mojo_core::runtime::SoftAffinityPolicyInput {
-            affinity_kind: input.affinity_kind as i64,
-            route_kind: input.route_kind as i64,
-            five_hour_status: input.quota_summary.five_hour.status as i64,
-            weekly_status: input.quota_summary.weekly.status as i64,
-            quota_band: input.quota_summary.route_band as i64,
-            quota_source_present: input.quota_source.is_some(),
-            current_profile_matches_candidate: input.current_profile_matches_candidate,
-            has_route_eligible_quota_fallback: input.has_route_eligible_quota_fallback,
-        },
-    )?;
-    runtime_quota_policy_reason(result).ok_or(prodex_mojo_core::MojoError::InvalidOutput)
+    let summary = input.quota_summary;
+    let source = input.quota_source;
+    let summary_allows = runtime_quota_summary_allows_soft_affinity(summary, source);
+    let allowed = match input.affinity_kind {
+        Strict => {
+            summary_allows || source.is_none() && matches!(input.route_kind, Responses | Websocket)
+        }
+        Pinned | TurnState => {
+            matches!(
+                summary.route_band,
+                RuntimeSelectionQuotaPressureBand::Healthy
+                    | RuntimeSelectionQuotaPressureBand::Thin
+                    | RuntimeSelectionQuotaPressureBand::Critical
+            ) && summary.five_hour.status != RuntimeSelectionQuotaWindowStatus::Exhausted
+        }
+        Session => {
+            summary_allows
+                || source.is_none()
+                    && (input.route_kind == Compact
+                        || input.route_kind == Websocket
+                            && input.current_profile_matches_candidate
+                            && !input.has_route_eligible_quota_fallback)
+        }
+    };
+    if allowed {
+        None
+    } else if matches!(input.affinity_kind, Pinned | TurnState) {
+        Some(runtime_selection_quota_pressure_band_reason(
+            summary.route_band,
+        ))
+    } else {
+        Some(runtime_quota_soft_affinity_rejection_reason(
+            summary, source,
+        ))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
