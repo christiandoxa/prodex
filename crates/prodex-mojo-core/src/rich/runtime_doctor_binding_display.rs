@@ -1,8 +1,8 @@
-//! Runtime-doctor binding text from compiled policy over numeric host facts.
-use super::{RichStringView, ensure_rich_abi, status_error, view};
+//! Runtime-doctor binding text from aggregated source facts.
 use crate::MojoError;
+use std::fmt::Write;
 
-/// One source whose profile order already comes from compiled binding aggregation.
+/// One source whose profile order comes from binding aggregation.
 #[derive(Clone, Copy, Default)]
 pub struct RuntimeDoctorBindingDisplaySource<'a> {
     pub response_bindings: u64,
@@ -23,48 +23,10 @@ pub struct RuntimeDoctorBindingDisplayInput<'a> {
     pub sources: [RuntimeDoctorBindingDisplaySource<'a>; 4],
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct BindingSource {
-    response: u64,
-    session: u64,
-    turn_state: u64,
-    session_id: u64,
-    total: u64,
-    profiles: u64,
-    missing: u64,
-    top_present: u64,
-    top_name: RichStringView,
-    top_count: u64,
-}
-
-#[repr(C)]
-struct BindingInput {
-    active_present: u64,
-    active: RichStringView,
-    profiles: u64,
-    selected: u64,
-    sources: [BindingSource; 4],
-}
-
-const _: () = assert!(std::mem::size_of::<BindingSource>() == 88);
-const _: () = assert!(std::mem::size_of::<BindingInput>() == 392);
-
-unsafe extern "C" {
-    fn prodex_mojo_runtime_doctor_binding_display_v1(
-        version: i64,
-        input: u64,
-        output: u64,
-        capacity: i64,
-        written: u64,
-    ) -> i64;
-}
-
-/// Format binding counts, source labels and absent-name placeholders in Mojo.
+/// Format binding counts, source labels and absent-name placeholders.
 pub fn runtime_doctor_binding_display(
     input: RuntimeDoctorBindingDisplayInput<'_>,
 ) -> Result<String, MojoError> {
-    ensure_rich_abi()?;
     let capacity = input
         .sources
         .iter()
@@ -73,44 +35,41 @@ pub fn runtime_doctor_binding_display(
         .try_fold(2048_usize, |total, value| total.checked_add(value.len()))
         .ok_or(MojoError::InvalidInput)?;
     let capacity = i64::try_from(capacity).map_err(|_| MojoError::InvalidInput)?;
-    let ffi = BindingInput {
-        active_present: u64::from(input.active_profile.is_some()),
-        active: view(input.active_profile.unwrap_or_default()),
-        profiles: input.profile_count,
-        selected: input.selected_profiles,
-        sources: input.sources.map(|source| BindingSource {
-            response: source.response_bindings,
-            session: source.session_bindings,
-            turn_state: source.turn_state_bindings,
-            session_id: source.session_id_bindings,
-            total: source.total_bindings,
-            profiles: source.profile_count,
-            missing: source.missing_profile_bindings,
-            top_present: u64::from(source.top_profile.is_some()),
-            top_name: view(source.top_profile.map_or("", |(name, _)| name)),
-            top_count: source.top_profile.map_or(0, |(_, count)| count),
-        }),
-    };
-    let mut output = vec![0_u8; capacity as usize];
-    let mut written = -1_i64;
-    let status = unsafe {
-        prodex_mojo_runtime_doctor_binding_display_v1(
-            1,
-            &ffi as *const BindingInput as u64,
-            output.as_mut_ptr() as u64,
-            capacity,
-            &mut written as *mut i64 as u64,
+    let mut text = String::with_capacity(capacity as usize);
+    write!(
+        text,
+        "active={} profiles={} selected={}",
+        input.active_profile.unwrap_or("-"),
+        input.profile_count,
+        input.selected_profiles
+    )
+    .map_err(|_| MojoError::InvalidOutput)?;
+
+    let mut missing = 0_u64;
+    for (label, source) in ["state", "runtime", "journal", "merged"]
+        .into_iter()
+        .zip(input.sources)
+    {
+        write!(
+            text,
+            " | {label} r={} s={} t={} sid={} total={} profiles={} top=",
+            source.response_bindings,
+            source.session_bindings,
+            source.turn_state_bindings,
+            source.session_id_bindings,
+            source.total_bindings,
+            source.profile_count
         )
-    };
-    if status != 0 {
-        return Err(status_error(status, 12, 28, 0, 0));
+        .map_err(|_| MojoError::InvalidOutput)?;
+        if let Some((name, count)) = source.top_profile {
+            write!(text, "{name}={count}").map_err(|_| MojoError::InvalidOutput)?;
+        } else {
+            text.push('-');
+        }
+        missing = missing.wrapping_add(source.missing_profile_bindings);
     }
-    let written = usize::try_from(written).map_err(|_| MojoError::InvalidOutput)?;
-    if written > output.len() {
-        return Err(MojoError::InvalidOutput);
-    }
-    output.truncate(written);
-    String::from_utf8(output).map_err(|_| MojoError::InvalidOutput)
+    write!(text, " | missing={missing}").map_err(|_| MojoError::InvalidOutput)?;
+    Ok(text)
 }
 
 #[cfg(test)]

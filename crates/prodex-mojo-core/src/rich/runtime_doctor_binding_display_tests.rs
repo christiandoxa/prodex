@@ -10,7 +10,7 @@ fn input() -> RuntimeDoctorBindingDisplayInput<'static> {
 }
 
 #[test]
-fn compiled_binding_display_preserves_defaults_and_full_unsigned_counts() {
+fn binding_display_preserves_defaults_and_full_unsigned_counts() {
     let empty = "r=0 s=0 t=0 sid=0 total=0 profiles=0 top=-";
     assert_eq!(
         runtime_doctor_binding_display(input()).unwrap(),
@@ -49,7 +49,7 @@ fn compiled_binding_display_preserves_defaults_and_full_unsigned_counts() {
 }
 
 #[test]
-fn compiled_binding_display_preserves_source_order_and_missing_count_aggregation() {
+fn binding_display_preserves_source_order_and_missing_count_aggregation() {
     let sources = [1_u64, 11, 21, 31].map(|count| RuntimeDoctorBindingDisplaySource {
         response_bindings: count,
         missing_profile_bindings: count + 6,
@@ -74,57 +74,16 @@ fn compiled_binding_display_preserves_source_order_and_missing_count_aggregation
 }
 
 #[test]
-fn binding_display_abi_rejects_versions_flags_alignment_utf8_and_short_capacity() {
-    let source = BindingSource {
-        response: 0,
-        session: 0,
-        turn_state: 0,
-        session_id: 0,
-        total: 0,
-        profiles: 0,
-        missing: 0,
-        top_present: 0,
-        top_name: view(""),
-        top_count: 0,
-    };
-    let mut ffi = BindingInput {
-        active_present: 0,
-        active: view(""),
-        profiles: 0,
-        selected: 0,
-        sources: [source; 4],
-    };
-    let mut output = [73_u8; 2048];
-    let mut written = 83_i64;
-    let result = &mut written as *mut i64 as u64;
-    let mut call = |version, input: *const BindingInput, capacity, result| unsafe {
-        prodex_mojo_runtime_doctor_binding_display_v1(
-            version,
-            input as u64,
-            output.as_mut_ptr() as u64,
-            capacity,
-            result,
-        )
-    };
-    let address = &ffi as *const BindingInput;
-    assert_eq!(call(2, address, 2048, result), 4);
-    assert_eq!(call(1, std::ptr::null(), 2048, result), 1);
-    assert_eq!(call(1, address.wrapping_byte_add(1), 2048, result), 1);
-    assert_eq!(call(1, address, -1, result), 1);
-    assert_eq!(call(1, address, 2048, result + 1), 1);
-    assert_eq!(call(1, address, 1, result), 3);
-    ffi.active_present = 2;
-    assert_eq!(call(1, &ffi, 2048, result), 1);
-    ffi.active_present = 0;
-    ffi.sources[0].top_present = 2;
-    assert_eq!(call(1, &ffi, 2048, result), 1);
-    ffi.sources[0].top_present = 1;
-    let invalid = [0xff_u8];
-    ffi.sources[0].top_name = RichStringView {
-        ptr: invalid.as_ptr() as u64,
-        len: 1,
-    };
-    assert_eq!(call(1, &ffi, 2048, result), 1);
-    assert_eq!(output, [73; 2048]);
-    assert_eq!(written, 83);
+fn binding_display_preserves_unsigned_missing_count_at_overflow() {
+    let sources =
+        [u64::MAX, 2, 0, 0].map(
+            |missing_profile_bindings| RuntimeDoctorBindingDisplaySource {
+                missing_profile_bindings,
+                ..Default::default()
+            },
+        );
+    let text =
+        runtime_doctor_binding_display(RuntimeDoctorBindingDisplayInput { sources, ..input() })
+            .unwrap();
+    assert!(text.ends_with(" | missing=1"));
 }
