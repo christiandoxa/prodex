@@ -3,8 +3,6 @@ pub use version::{parse_prodex_version, version_guard_plan};
 
 use crate::MojoError;
 
-const ABI_VERSION: i64 = 1;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContinuityRouteKind {
     Unknown,
@@ -98,62 +96,6 @@ pub struct BrokerVersionGuardPlan {
     pub outcome: BrokerVersionGuardOutcome,
     pub use_version_identity: bool,
     pub replacement_reason: Option<BrokerReplacementReason>,
-}
-
-unsafe extern "C" {
-    fn prodex_runtime_broker_identity_policy_v1(
-        abi_version: i64,
-        mode: i64,
-        left_flags: i64,
-        left_version_address: u64,
-        left_version_length: i64,
-        left_sha_address: u64,
-        left_sha_length: i64,
-        right_flags: i64,
-        right_version_address: u64,
-        right_version_length: i64,
-        right_sha_address: u64,
-        right_sha_length: i64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_guard_plan_v1(
-        abi_version: i64,
-        process_alive: i64,
-        binary_flags: i64,
-        binary_version_address: u64,
-        binary_version_length: i64,
-        binary_sha_address: u64,
-        binary_sha_length: i64,
-        version_flags: i64,
-        version_version_address: u64,
-        version_version_length: i64,
-        version_sha_address: u64,
-        version_sha_length: i64,
-        observed_flags: i64,
-        observed_version_address: u64,
-        observed_version_length: i64,
-        observed_sha_address: u64,
-        observed_sha_length: i64,
-        active_requests: u64,
-        live_leases: u64,
-        output_address: u64,
-    ) -> i64;
-
-    fn prodex_runtime_broker_parse_version_v1(
-        abi_version: i64,
-        address: u64,
-        length: i64,
-        output_address: u64,
-    ) -> i64;
-
-}
-
-fn ptr(value: &str) -> u64 {
-    value.as_ptr() as usize as u64
-}
-
-fn length(value: &str) -> Result<i64, MojoError> {
-    i64::try_from(value.len()).map_err(|_| MojoError::InvalidInput)
 }
 
 pub fn effective_score(
@@ -254,124 +196,52 @@ pub fn startup_grace_seconds(
     Ok((ready_seconds + 1).max(idle_grace_seconds))
 }
 
-fn identity_parts(
-    identity: BrokerBinaryIdentityView<'_>,
-) -> Result<(i64, u64, i64, u64, i64), MojoError> {
-    let mut flags = 0_i64;
-    let (version_address, version_length) = match identity.version {
-        Some(value) => {
-            flags |= 1;
-            (ptr(value), length(value)?)
-        }
-        None => (0, 0),
-    };
-    if identity.path_present {
-        flags |= 2;
-    }
-    let (sha_address, sha_length) = match identity.sha256 {
-        Some(value) => {
-            flags |= 4;
-            (ptr(value), length(value)?)
-        }
-        None => (0, 0),
-    };
-    Ok((
-        flags,
-        version_address,
-        version_length,
-        sha_address,
-        sha_length,
-    ))
-}
-
-fn identity_policy(
-    mode: i64,
-    left: BrokerBinaryIdentityView<'_>,
-    right: BrokerBinaryIdentityView<'_>,
-) -> Result<i64, MojoError> {
-    let (left_flags, left_version_address, left_version_length, left_sha_address, left_sha_length) =
-        identity_parts(left)?;
-    let (
-        right_flags,
-        right_version_address,
-        right_version_length,
-        right_sha_address,
-        right_sha_length,
-    ) = identity_parts(right)?;
-    let value = unsafe {
-        prodex_runtime_broker_identity_policy_v1(
-            ABI_VERSION,
-            mode,
-            left_flags,
-            left_version_address,
-            left_version_length,
-            left_sha_address,
-            left_sha_length,
-            right_flags,
-            right_version_address,
-            right_version_length,
-            right_sha_address,
-            right_sha_length,
-        )
-    };
-    (value >= 0)
-        .then_some(value)
-        .ok_or(MojoError::InvalidOutput)
-}
-
-fn replacement_reason_from_code(value: i64) -> Result<BrokerReplacementReason, MojoError> {
-    match value {
-        1 => Ok(BrokerReplacementReason::Sha256Mismatch),
-        2 => Ok(BrokerReplacementReason::VersionMismatch),
-        3 => Ok(BrokerReplacementReason::IdentityMismatch),
-        4 => Ok(BrokerReplacementReason::IdentityUnresolved),
-        _ => Err(MojoError::InvalidOutput),
-    }
-}
-
 pub fn binary_identity_present(identity: BrokerBinaryIdentityView<'_>) -> Result<bool, MojoError> {
-    match identity_policy(
-        0,
-        identity,
-        BrokerBinaryIdentityView {
-            version: None,
-            sha256: None,
-            path_present: false,
-        },
-    )? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(identity.path_present || identity.version.is_some() || identity.sha256.is_some())
 }
 
 pub fn binary_identity_matches(
     current: BrokerBinaryIdentityView<'_>,
     other: BrokerBinaryIdentityView<'_>,
 ) -> Result<bool, MojoError> {
-    match identity_policy(1, current, other)? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(match current.sha256.zip(other.sha256) {
+        Some((current, other)) => current == other,
+        None => current
+            .version
+            .zip(other.version)
+            .is_some_and(|(current, other)| current == other),
+    })
 }
 
 pub fn binary_identity_replacement_reason(
     current: BrokerBinaryIdentityView<'_>,
     observed: BrokerBinaryIdentityView<'_>,
 ) -> Result<BrokerReplacementReason, MojoError> {
-    replacement_reason_from_code(identity_policy(2, current, observed)?)
+    Ok(
+        if current
+            .sha256
+            .zip(observed.sha256)
+            .is_some_and(|(current, observed)| current != observed)
+        {
+            BrokerReplacementReason::Sha256Mismatch
+        } else if binary_identity_version_mismatch(current, observed)? {
+            BrokerReplacementReason::VersionMismatch
+        } else if binary_identity_present(observed)? {
+            BrokerReplacementReason::IdentityMismatch
+        } else {
+            BrokerReplacementReason::IdentityUnresolved
+        },
+    )
 }
 
 pub fn binary_identity_version_mismatch(
     current: BrokerBinaryIdentityView<'_>,
     observed: BrokerBinaryIdentityView<'_>,
 ) -> Result<bool, MojoError> {
-    match identity_policy(3, current, observed)? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(MojoError::InvalidOutput),
-    }
+    Ok(current
+        .version
+        .zip(observed.version)
+        .is_some_and(|(current, observed)| current != observed))
 }
 
 pub fn health_key_kind(key: &str) -> Result<HealthKeyKind, MojoError> {

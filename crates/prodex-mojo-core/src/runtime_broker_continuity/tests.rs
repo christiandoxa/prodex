@@ -1,8 +1,7 @@
 use super::*;
 
 #[test]
-fn broker_continuity_kernel_smoke() {
-    const { assert!(crate::MOJO_REQUIRED) };
+fn broker_continuity_preserves_identity_and_score_contracts() {
     assert_eq!(effective_score(4, 90, 100, 5).unwrap(), 2);
     assert!(stale_verified(true, None, Some(80), None, 100, 10).unwrap());
     assert_eq!(
@@ -100,6 +99,16 @@ fn broker_previous_response_continuity_reducer_preserves_decay_and_route_filteri
 
     assert_eq!(plan.entries, [1, 1, 0, 0]);
     assert_eq!(plan.failures, [2, 2, 0, 0]);
+}
+
+#[test]
+fn broker_version_parser_preserves_ascii_process_output_boundaries() {
+    assert_eq!(
+        parse_prodex_version("\x0bprodex\x0b0.7.0\r\nbuild"),
+        Ok(Some("0.7.0"))
+    );
+    assert_eq!(parse_prodex_version("\u{a0}prodex 0.7.0"), Ok(None));
+    assert_eq!(parse_prodex_version("prodex\u{a0}0.7.0"), Ok(None));
 }
 
 #[test]

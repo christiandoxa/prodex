@@ -387,7 +387,6 @@ fn selected_sources() -> Vec<&'static str> {
         sources.push("../../mojo/prodex_core/runtime_repo_map.mojo");
         sources.push("../../mojo/prodex_core/session_selector.mojo");
         sources.push("../../mojo/prodex_core/session_report.mojo");
-        sources.push("../../mojo/prodex_core/runtime_broker_continuity.mojo");
         sources.push("../../mojo/prodex_core/codex_config.mojo");
         sources.push("../../mojo/prodex_core/runtime_overlay_policy.mojo");
         sources.push("../../mojo/prodex_core/redaction.mojo");
