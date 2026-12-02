@@ -39,32 +39,3 @@ fn mojo_retry_after_text_preserves_case_unicode_and_unit_precedence() {
         );
     }
 }
-
-#[test]
-fn mojo_retry_after_text_rejects_invalid_abi_and_mode() {
-    let bytes = b"try again in 1s";
-    unsafe {
-        assert_eq!(
-            prodex_mojo_rich_retry_after_text_v1(
-                RICH_ABI_VERSION + 1,
-                1,
-                mojo_pointer_address(bytes.as_ptr()),
-                bytes.len() as i64,
-            ),
-            -2,
-        );
-        assert_eq!(
-            prodex_mojo_rich_retry_after_text_v1(
-                RICH_ABI_VERSION,
-                2,
-                mojo_pointer_address(bytes.as_ptr()),
-                bytes.len() as i64,
-            ),
-            -2,
-        );
-        assert_eq!(
-            prodex_mojo_rich_retry_after_text_v1(RICH_ABI_VERSION, 1, 0, bytes.len() as i64,),
-            -2,
-        );
-    }
-}

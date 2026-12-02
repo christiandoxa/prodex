@@ -107,11 +107,19 @@ pub(crate) fn extract_runtime_proxy_quota_message_from_value(
 }
 
 pub fn runtime_proxy_body_snippet(body: &[u8], max_chars: usize) -> String {
-    // This UTF-8 lossy boundary is host-side. Unicode whitespace decisions,
-    // clipping and ellipsis bytes are exclusively compiled Mojo semantics.
     let body = String::from_utf8_lossy(body);
-    prodex_mojo_core::rich::runtime_proxy_body_snippet(&body, max_chars)
-        .expect("Mojo runtime proxy body snippet returned invalid output")
+    let mut words = body.split_whitespace();
+    let Some(first) = words.next() else {
+        return "-".to_owned();
+    };
+    let mut chars = first
+        .chars()
+        .chain(words.flat_map(|word| std::iter::once(' ').chain(word.chars())));
+    let mut snippet: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        snippet.push_str("...");
+    }
+    snippet
 }
 
 // Serde's map access is host acquisition only. First-string field
@@ -200,4 +208,27 @@ pub fn extract_runtime_proxy_previous_response_message_from_text(text: &str) -> 
     prodex_mojo_core::rich::previous_response_text_message_span(text)
         .expect("compiled Mojo previous-response text-message selection failed")
         .map(str::to_string)
+}
+
+#[cfg(test)]
+#[test]
+fn proxy_snippet_preserves_unicode_character_boundaries() {
+    for (input, maximum, expected) in [
+        (" one\n two\tthree ", 7, "one two..."),
+        ("  \n\t  ", 7, "-"),
+        ("", 0, "-"),
+        ("alpha", 0, "..."),
+        ("alpha", 5, "alpha"),
+        ("alpha  ", 5, "alpha"),
+        ("alpha beta", 6, "alpha ..."),
+        ("🧭東京", 1, "🧭..."),
+        ("\u{2003}alpha\u{00a0}🧭\u{2029}東京 ", 20, "alpha 🧭 東京"),
+        ("x\u{200b}y", 3, "x\u{200b}y"),
+    ] {
+        assert_eq!(
+            runtime_proxy_body_snippet(input.as_bytes(), maximum),
+            expected,
+            "{input:?} maximum={maximum}",
+        );
+    }
 }

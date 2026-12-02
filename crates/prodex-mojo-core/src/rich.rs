@@ -49,8 +49,7 @@ pub use fallback::{
     RATE_LIMIT_HEADER_CLASS_NONE, RATE_LIMIT_HEADER_CLASS_QUOTA, RATE_LIMIT_HEADER_CLASS_RATE,
     RUNTIME_ERROR_MODE_CODE_OVERLOAD, RUNTIME_ERROR_MODE_CODE_QUOTA, RUNTIME_ERROR_MODE_CODE_RATE,
     RUNTIME_ERROR_MODE_HTTP, RUNTIME_ERROR_MODE_JSON_OVERLOAD, RUNTIME_ERROR_MODE_JSON_PROFILE,
-    RUNTIME_ERROR_MODE_JSON_QUOTA, RUNTIME_ERROR_MODE_JSON_RATE,
-    RUNTIME_ERROR_MODE_SESSION_USAGE_LIMIT, RUNTIME_ERROR_MODE_STREAM,
+    RUNTIME_ERROR_MODE_JSON_QUOTA, RUNTIME_ERROR_MODE_JSON_RATE, RUNTIME_ERROR_MODE_STREAM,
     RUNTIME_ERROR_MODE_TEXT_AUTHORITATIVE_QUOTA, RUNTIME_ERROR_MODE_TEXT_OVERLOAD,
     RUNTIME_ERROR_MODE_TEXT_PROFILE, RUNTIME_ERROR_MODE_TEXT_QUOTA, RUNTIME_ERROR_MODE_TEXT_RATE,
     RUNTIME_ERROR_MODE_TEXT_WORKSPACE, RUNTIME_ERROR_SESSION_USAGE_LIMIT_MAX_BYTES,
@@ -175,9 +174,6 @@ pub use smart_context_normalization::{
     smart_context_static_overflow_preimage, smart_context_static_prompt_payload,
     smart_context_static_truncation_line,
 };
-#[path = "rich/runtime_proxy_body_snippet.rs"]
-mod runtime_proxy_body_snippet;
-pub use runtime_proxy_body_snippet::runtime_proxy_body_snippet;
 
 #[path = "rich/super_expose.rs"]
 mod super_expose;
@@ -341,27 +337,6 @@ struct RichCatalogPlanResult {
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
-struct RichFallbackRecord {
-    model: RichSlice,
-    source_kind: i64,
-    input_index: i64,
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-struct RichFallbackResult {
-    abi_version: i64,
-    records_written: i64,
-    required_records: i64,
-    output_written: i64,
-    required_output: i64,
-    issue_kind: i64,
-    issue_offset: i64,
-    issue_length: i64,
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
 struct RichPlanItem {
     id: RichStringView,
     token_cost: i64,
@@ -416,7 +391,6 @@ const _: () = {
 unsafe extern "C" {
     fn prodex_mojo_rich_abi_version() -> i64;
     fn prodex_mojo_rich_abi_layout(output: *mut u64, output_count: i64) -> i64;
-    fn prodex_mojo_gemini_invalid_stream_retry_delay_v1(abi_version: i64, retry_index: i64) -> i64;
 }
 
 #[inline]
@@ -503,24 +477,8 @@ fn status_error(status: i64, domain: i64, kind: i64, offset: i64, length: i64) -
     }
 }
 
-fn slice(output: &[u8], value: RichSlice) -> Result<&[u8], MojoError> {
-    let offset = usize::try_from(value.offset).map_err(|_| MojoError::InvalidOutput)?;
-    let length = usize::try_from(value.len).map_err(|_| MojoError::InvalidOutput)?;
-    let end = offset.checked_add(length).ok_or(MojoError::InvalidOutput)?;
-    output.get(offset..end).ok_or(MojoError::InvalidOutput)
-}
-
 pub(crate) fn ensure_rich_abi() -> Result<(), MojoError> {
     rich_abi_ready().then_some(()).ok_or(MojoError::AbiMismatch)
-}
-
-/// Returns the bounded retry delay for a pre-commit Gemini stream failure.
-pub fn gemini_invalid_stream_retry_delay_ms(retry_index: usize) -> Result<u64, MojoError> {
-    ensure_rich_abi()?;
-    let retry_index = i64::try_from(retry_index).map_err(|_| MojoError::InvalidInput)?;
-    let delay =
-        unsafe { prodex_mojo_gemini_invalid_stream_retry_delay_v1(RICH_ABI_VERSION, retry_index) };
-    u64::try_from(delay).map_err(|_| MojoError::InvalidInput)
 }
 
 pub fn rich_self_test() -> bool {
@@ -557,12 +515,10 @@ pub fn rich_self_test() -> bool {
     ))
     .is_ok_and(|value| value == br#"{"role":"user","content":""}"#);
     let kiro = {
-        let mut input = KiroKernelInput::new(KiroKernelOperation::ResponseMessageItem);
-        input.role = Some("assistant");
-        input.content = Some("hello");
-        kiro_kernel(input).is_ok_and(|value| {
-            value == br#"{"type":"message","role":"assistant","content":[{"type":"input_text","text":"hello"}]}"#
-        })
+        let mut input = KiroKernelInput::new(KiroKernelOperation::RequestBody);
+        input.model = Some("kiro");
+        input.input = Some("[]");
+        kiro_kernel(input).is_ok_and(|value| value == br#"{"model":"kiro","input":[]}"#)
     };
     catalog && reasoning && deepseek && kiro
 }

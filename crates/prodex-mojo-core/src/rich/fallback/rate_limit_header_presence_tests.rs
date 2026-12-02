@@ -26,24 +26,3 @@ fn mojo_rate_limit_header_nonempty_matches_unicode_whitespace_contract() {
         Ok(RATE_LIMIT_HEADER_CLASS_QUOTA)
     );
 }
-
-#[test]
-fn mojo_rate_limit_header_nonempty_strict_abi_rejects_malformed_shapes() {
-    let valid = b"quota";
-    let address = valid.as_ptr() as usize as u64;
-    let invalid = [0xff_u8];
-    unsafe {
-        assert_eq!(prodex_mojo_rate_limit_header_nonempty_v1(2, address, 5), -4);
-        assert_eq!(prodex_mojo_rate_limit_header_nonempty_v1(1, 0, 5), -1);
-        assert_eq!(
-            prodex_mojo_rate_limit_header_nonempty_v1(1, address, -1),
-            -1
-        );
-        assert_eq!(
-            prodex_mojo_rate_limit_header_nonempty_v1(1, invalid.as_ptr() as usize as u64, 1),
-            -1
-        );
-        assert_eq!(prodex_mojo_rate_limit_header_nonempty_v1(1, address, 5), 1);
-        assert_eq!(prodex_mojo_rate_limit_header_nonempty_v1(1, 0, 0), 0);
-    }
-}

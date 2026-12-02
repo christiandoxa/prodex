@@ -20,10 +20,6 @@ pub use openai_chat_request::{
 mod provider_conversation_memory;
 pub use provider_conversation_memory::{JsonMemoryLayout, conversation_estimated_bytes};
 
-#[cfg(feature = "mojo-rich")]
-mod retry_headers;
-#[cfg(feature = "mojo-rich")]
-pub use self::retry_headers::runtime_retry_after_json;
 mod response_metadata;
 pub use self::response_metadata::{
     RuntimeResponseMetadataJsonPlan, runtime_response_event_is_completed,
@@ -92,8 +88,6 @@ pub use self::kiro_catalog::{
 pub use self::runtime_catalog::{
     local_model_uses_chat_completions, runtime_dynamic_catalog_json, runtime_model_catalog_json,
 };
-#[cfg(feature = "mojo-rich")]
-use crate::MojoError;
 
 #[derive(Clone, Copy, Debug)]
 #[repr(i64)]
@@ -127,82 +121,6 @@ pub enum ChatToolOperation {
     WebSearchOptions,
     WithoutWebSearch,
     FlattenName,
-}
-
-#[cfg(feature = "mojo-rich")]
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct StringView {
-    address: u64,
-    length: u64,
-}
-#[cfg(feature = "mojo-rich")]
-impl From<&str> for StringView {
-    fn from(value: &str) -> Self {
-        Self {
-            address: value.as_ptr() as u64,
-            length: value.len() as u64,
-        }
-    }
-}
-#[cfg(feature = "mojo-rich")]
-#[repr(C)]
-pub(crate) struct NodeFfi {
-    kind: i64,
-    first_child: i64,
-    next_sibling: i64,
-    parent: i64,
-    key: StringView,
-    text: StringView,
-    raw_start: i64,
-    raw_length: i64,
-}
-#[cfg(feature = "mojo-rich")]
-const _: () = {
-    assert!(std::mem::size_of::<NodeFfi>() == 80);
-    assert!(std::mem::align_of::<NodeFfi>() == 8);
-    assert!(std::mem::size_of::<StringView>() == 16);
-    assert!(std::mem::size_of::<usize>() == 8);
-};
-
-#[cfg(feature = "mojo-rich")]
-pub(crate) fn signed(value: usize) -> Result<i64, MojoError> {
-    i64::try_from(value).map_err(|_| MojoError::InvalidInput)
-}
-#[cfg(feature = "mojo-rich")]
-fn optional_index(value: Option<usize>, count: usize) -> Result<i64, MojoError> {
-    match value {
-        None => Ok(-1),
-        Some(value) if value < count => signed(value),
-        _ => Err(MojoError::InvalidInput),
-    }
-}
-#[cfg(feature = "mojo-rich")]
-pub(crate) fn ffi_nodes(nodes: &[JsonNode<'_>], raw: &str) -> Result<Vec<NodeFfi>, MojoError> {
-    if nodes.is_empty() || nodes.len() > i64::MAX as usize / 80 {
-        return Err(MojoError::InvalidInput);
-    }
-    nodes
-        .iter()
-        .map(|node| {
-            let end = node
-                .raw_start
-                .checked_add(node.raw_length)
-                .ok_or(MojoError::InvalidInput)?;
-            raw.get(node.raw_start..end)
-                .ok_or(MojoError::InvalidInput)?;
-            Ok(NodeFfi {
-                kind: node.kind as i64,
-                first_child: optional_index(node.first_child, nodes.len())?,
-                next_sibling: optional_index(node.next_sibling, nodes.len())?,
-                parent: optional_index(node.parent, nodes.len())?,
-                key: node.key.into(),
-                text: node.text.into(),
-                raw_start: signed(node.raw_start)?,
-                raw_length: signed(node.raw_length)?,
-            })
-        })
-        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

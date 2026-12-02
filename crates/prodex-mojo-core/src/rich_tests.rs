@@ -6,17 +6,6 @@ fn rich_domain_self_test_covers_structured_results() {
 }
 
 #[test]
-fn gemini_invalid_stream_retry_delay_is_bounded() {
-    assert_eq!(gemini_invalid_stream_retry_delay_ms(0), Ok(1_000));
-    assert_eq!(gemini_invalid_stream_retry_delay_ms(1), Ok(2_000));
-    assert_eq!(gemini_invalid_stream_retry_delay_ms(8), Ok(256_000));
-    assert_eq!(
-        gemini_invalid_stream_retry_delay_ms(usize::MAX),
-        Err(MojoError::InvalidInput)
-    );
-}
-
-#[test]
 fn runtime_proxy_dot_segment_escaping_preserves_query_and_utf8() {
     assert_eq!(
         runtime_proxy_escape_dot_segments("/v1/%2E/../caf%C3%A9?q=./..")

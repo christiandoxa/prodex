@@ -1,8 +1,7 @@
 //! Gemini retry-delay parsing.
 
 use prodex_mojo_core::provider_constraints::{
-    gemini_invalid_stream_retry_delay_ms, gemini_retry_delay_ms, gemini_retry_inline_threshold_ms,
-    gemini_should_inline_retry,
+    gemini_retry_delay_ms, gemini_retry_inline_threshold_ms, gemini_should_inline_retry,
 };
 #[path = "retry_delay/duration.rs"]
 mod duration;
@@ -65,11 +64,21 @@ pub fn gemini_provider_core_should_inline_rate_limit_retry(delay_ms: u64) -> boo
 }
 
 pub fn gemini_provider_core_invalid_stream_retry_delay_ms(retry_index: usize) -> u64 {
-    gemini_invalid_stream_retry_delay_ms(retry_index)
-        .expect("Mojo Gemini invalid-stream retry policy returned invalid output")
+    1_000 << retry_index.min(8)
 }
 
 pub fn gemini_provider_core_inline_retry_threshold_ms() -> u64 {
     gemini_retry_inline_threshold_ms()
         .expect("Mojo Gemini inline-retry threshold policy returned invalid output")
+}
+
+#[cfg(test)]
+#[test]
+fn invalid_stream_retry_delay_is_bounded() {
+    for (retry_index, expected) in [(0, 1_000), (1, 2_000), (8, 256_000), (usize::MAX, 256_000)] {
+        assert_eq!(
+            gemini_provider_core_invalid_stream_retry_delay_ms(retry_index),
+            expected
+        );
+    }
 }
