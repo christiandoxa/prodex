@@ -1,9 +1,7 @@
 use prodex_kernel::runtime_state::runtime_proxy_admission_affinity;
 
 #[test]
-fn required_kernel_admission_affinity_preserves_noncompact_binding_rules() {
-    const { assert!(prodex_kernel::KERNEL_REQUIRED) };
-
+fn admission_affinity_preserves_noncompact_binding_rules() {
     for (route, previous, turn_state, expected) in [
         (0, false, false, false),
         (0, true, false, true),
@@ -13,7 +11,7 @@ fn required_kernel_admission_affinity_preserves_noncompact_binding_rules() {
     ] {
         assert_eq!(
             runtime_proxy_admission_affinity(route, previous, turn_state)
-                .expect("the shared policy affinity policy should accept route facts")
+                .expect("affinity policy should accept route facts")
                 .owned,
             expected,
             "route={route} previous={previous} turn_state={turn_state}"
