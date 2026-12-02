@@ -2108,5 +2108,33 @@
       "maxFileLines": 320
     },
     "reason": "Reviewed the final bounded 0.431.5 source campaign: Codex/tunnel-client/optional-tool runtime compatibility moves from exact release pins to minimum-version plus capability validation, release qualification continues to track latest stable references, and expose exec audit logs add bounded redacted command visibility. Final pre-policy range measured 32 files, 23 behavior files, 1,493 changed lines, and 317 lines in the largest file. Global churn thresholds and all compatibility, security, freshness, Mojo, logging, and release gates remain enforced."
+  },
+  {
+    "id": "audited-prodex-0.173.0-rust-only-source-promotion",
+    "requiredSubjects": [
+      "test(compat): qualify Codex 0.173.0 source and schemas",
+      "refactor(proxy): replace provider and recovery FFI with Rust",
+      "refactor(context): evaluate token budgets and rewrite safety in Rust",
+      "fix(proxy): preserve bounded mixed error-frame classification",
+      "test(compat): verify native MCP and blocking hook defaults",
+      "fix(launch): redact escaped private paths in dry runs",
+      "test(proxy): cover recovery after a truncated error frame",
+      "docs(release): prepare Prodex 0.173.0 notes",
+      "refactor(context): normalize and fingerprint static context in Rust",
+      "refactor(workspace): remove the compiler bridge and use Rust throughout",
+      "test(runtime): retain admission affinity cases in the default build",
+      "fix(launch): redact paths in serialized config overrides",
+      "chore(tools): qualify RTK 1.3.0 and refresh release notes",
+      "ci: compile and test Prodex with the Rust toolchain",
+      "ci(release): package and verify Rust-only artifacts",
+      "ci(churn): record audited 0.173.0 Rust migration"
+    ],
+    "caps": {
+      "maxFiles": 927,
+      "maxBehaviorFiles": 893,
+      "maxLines": 18494,
+      "maxFileLines": 639
+    },
+    "reason": "Reviewed the exact 0.172.2-to-0.173.0 source promotion: qualify Codex 0.173.0, port the remaining kernels with regression coverage, move their existing Rust callers and tests, retire the compiler and archive pipeline, and preserve the six release targets and artifact checks. Caps match the measured range, including this policy record. Global thresholds and correctness, compatibility, CI, and release checks remain enforced."
   }
 ]
