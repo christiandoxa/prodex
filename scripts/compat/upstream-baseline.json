@@ -611,7 +611,8 @@
             "id: Feature::McpLazyStdioStartup,\n        key: \"mcp_lazy_stdio_startup\",\n        stage: Stage::Stable,\n        default_enabled: true,",
             "id: Feature::CodeModeHostGrpc,\n        key: \"code_mode_host_grpc\",\n        stage: Stage::Removed,\n        default_enabled: false,",
             "`[features].code_mode_host_grpc` is deprecated and ignored.",
-            "self.record_legacy_usage_force(\n                        \"features.code_mode_host_grpc\","
+            "self.record_legacy_usage_force(\n                        \"features.code_mode_host_grpc\",",
+            "id: Feature::McpConnectionSharing,\n        key: \"mcp_connection_sharing\",\n        stage: Stage::Stable,\n        default_enabled: true,"
           ]
         },
         {
@@ -1873,6 +1874,24 @@
             ".and_then(|tool| tool.approvals_reviewer)",
             ".and_then(|link| link.approvals_reviewer)",
             ".or_else(|| app.and_then(|app| app.approvals_reviewer))"
+          ]
+        },
+        {
+          "path": "codex-rs/hooks/src/engine/mod.rs",
+          "reason": "Owns the native synchronous control boundary for blocking hook failures.",
+          "required_contains": [
+            "self.on_failure == HookFailurePolicy::Block",
+            "&& self.can_apply_control_effects()",
+            "self.execution_mode() == HookExecutionMode::Sync",
+            "self.event_name != HookEventName::SessionEnd"
+          ]
+        },
+        {
+          "path": "codex-rs/hooks/src/events/pre_tool_use.rs",
+          "reason": "Converts native PreToolUse hook failure policy to an explicit blocked outcome.",
+          "required_contains": [
+            "let block_reason = common::failure_block_reason(&hook_events);",
+            "should_block: block_reason.is_some(),"
           ]
         }
       ],
@@ -4476,6 +4495,25 @@
             "private: enriched.is_some(),",
             "if request.private {\n                send.with_subscriber(tracing::Dispatch::none()).await",
             ".is_some_and(|limit| request.text.len() > limit)"
+          ]
+        },
+        {
+          "id": "mcp.shared-connections-default",
+          "kind": "mcp_lifecycle",
+          "file": "codex-rs/features/src/lib.rs",
+          "reason": "Native Codex owns the stable shared MCP connection default.",
+          "file_contains_all": [
+            "id: Feature::McpConnectionSharing,\n        key: \"mcp_connection_sharing\",\n        stage: Stage::Stable,\n        default_enabled: true,"
+          ]
+        },
+        {
+          "id": "hooks.pre-tool-use-blocking",
+          "kind": "hook_lifecycle",
+          "file": "codex-rs/hooks/src/events/pre_tool_use.rs",
+          "reason": "Converts native PreToolUse hook failure policy to an explicit blocked outcome.",
+          "file_contains_all": [
+            "let block_reason = common::failure_block_reason(&hook_events);",
+            "should_block: block_reason.is_some(),"
           ]
         }
       ],

@@ -65,6 +65,8 @@ const REQUIRED_CRITICAL_FILES = [
   "codex-rs/core/src/config/mod.rs",
   "codex-rs/config/src/project_trust.rs",
   "codex-rs/features/src/lib.rs",
+  "codex-rs/hooks/src/events/pre_tool_use.rs",
+  "codex-rs/hooks/src/engine/mod.rs",
   "codex-rs/http-client/src/outbound_proxy.rs",
   "codex-rs/http-client/src/outbound_proxy/macos.rs",
   "codex-rs/http-client/src/outbound_proxy/windows.rs",
@@ -838,7 +840,18 @@ const REQUIRED_FILE_CONTAINS = {
     "Could not load saved permission profile `{profile_id}`: {err}. Select a permission profile explicitly to continue.",
     "default_permissions_override.or(persisted_profile_id.map(|(profile_id, _)| profile_id))"
   ],
+  "codex-rs/hooks/src/engine/mod.rs": [
+      "self.on_failure == HookFailurePolicy::Block",
+      "&& self.can_apply_control_effects()",
+      "self.execution_mode() == HookExecutionMode::Sync",
+      "self.event_name != HookEventName::SessionEnd"
+  ],
+  "codex-rs/hooks/src/events/pre_tool_use.rs": [
+      "let block_reason = common::failure_block_reason(&hook_events);",
+      "should_block: block_reason.is_some(),"
+  ],
   "codex-rs/features/src/lib.rs": [
+    "id: Feature::McpConnectionSharing,\n        key: \"mcp_connection_sharing\",\n        stage: Stage::Stable,\n        default_enabled: true,",
     "RespectSystemProxy",
     "respect_system_proxy",
     "key: \"respect_system_proxy\"",
@@ -3767,6 +3780,23 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "| CodexErrorDetails::AccessProgramNotEnabled(_)",
       "| CodexErrorDetails::InferenceHookDenied { .. }",
       "| CodexErrorDetails::ContentPolicyViolation { .. }"
+    ]
+  },
+  {
+    "id": "hooks.pre-tool-use-blocking",
+    "kind": "hook_lifecycle",
+    "file": "codex-rs/hooks/src/events/pre_tool_use.rs",
+    "file_contains_all": [
+      "let block_reason = common::failure_block_reason(&hook_events);",
+      "should_block: block_reason.is_some(),"
+    ]
+  },
+  {
+    "id": "mcp.shared-connections-default",
+    "kind": "mcp_lifecycle",
+    "file": "codex-rs/features/src/lib.rs",
+    "file_contains_all": [
+      "id: Feature::McpConnectionSharing,\n        key: \"mcp_connection_sharing\",\n        stage: Stage::Stable,\n        default_enabled: true,"
     ]
   },
   {
