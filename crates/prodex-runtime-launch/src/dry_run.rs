@@ -120,10 +120,25 @@ pub fn runtime_launch_dry_run_report(
     // Equal-length paths keep input order, with adjacent duplicates removed.
     private_paths.sort_by_key(|path| std::cmp::Reverse(path.len()));
     private_paths.dedup();
-    let redact = |value: &str| {
-        private_paths.iter().fold(value.to_owned(), |value, path| {
-            value.replace(path, "<redacted-path>")
+    // Rendered diagnostics can contain escaped path separators and control characters.
+    let private_paths: Vec<_> = private_paths
+        .into_iter()
+        .map(|path| {
+            let quoted = format!("{path:?}");
+            let escaped = &quoted[1..quoted.len() - 1];
+            let escaped = (escaped != path).then(|| escaped.to_owned());
+            (path, escaped)
         })
+        .collect();
+    let redact = |value: &str| {
+        private_paths
+            .iter()
+            .fold(value.to_owned(), |mut value, (path, escaped)| {
+                if let Some(escaped) = escaped {
+                    value = value.replace(escaped, "<redacted-path>");
+                }
+                value.replace(path, "<redacted-path>")
+            })
     };
     let binary = redaction::redaction_display_os(
         Path::new(&child.binary)

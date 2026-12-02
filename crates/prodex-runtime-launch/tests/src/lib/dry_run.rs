@@ -65,7 +65,7 @@ fn runtime_launch_dry_run_report_redacts_secret_env_and_args() {
 
 #[test]
 fn runtime_launch_dry_run_report_redacts_private_paths() {
-    let base_home = PathBuf::from("/home/test-user/.prodex/profiles/private@example.com");
+    let base_home = PathBuf::from(r"C:\Users\test-user\.prodex\profiles\private@example.com");
     let codex_home = base_home.join("東京🧭");
     let plan = RuntimeLaunchPlan::new(
         ChildProcessPlan::new(
@@ -93,8 +93,9 @@ fn runtime_launch_dry_run_report_redacts_private_paths() {
     let visible_path = PathBuf::from("<redacted-path>").join("runtime");
     let expected_env = format!("PRODEX_VISIBLE_PATH={:?}", visible_path.to_string_lossy());
     assert!(report.contains(&expected_env), "{report}");
-    assert!(!report.contains("/home/test-user"));
+    assert!(!report.contains("test-user"));
     assert!(!report.contains("private@example.com"));
+    assert!(!report.contains("東京🧭"));
 }
 
 #[test]
