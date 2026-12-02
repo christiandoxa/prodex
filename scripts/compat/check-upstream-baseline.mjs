@@ -19,7 +19,7 @@ const REQUIRED_CRITICAL_FILES = [
   "codex-rs/codex-api/src/requests/headers.rs",
   "codex-rs/rmcp-client/src/oauth.rs",
   "codex-rs/codex-mcp/src/server_key.rs",
-  "codex-rs/core/src/session/model_ids.rs",
+  "codex-rs/history/src/initial_context_ids.rs",
   "codex-rs/history/src/model_id_ordinals.rs",
   "codex-rs/history/src/rollout_payload.rs",
   "codex-rs/model-provider/src/amazon_bedrock/mod.rs",
@@ -51,6 +51,7 @@ const REQUIRED_CRITICAL_FILES = [
   "codex-rs/codex-api/src/sse/responses_error.rs",
   "codex-rs/codex-api/src/endpoint/responses.rs",
   "codex-rs/codex-api/src/endpoint/responses_websocket.rs",
+  "codex-rs/codex-api/src/endpoint/responses_websocket_upload_tests.rs",
   "codex-rs/codex-api/src/lib.rs",
   "codex-rs/codex-api/src/endpoint/responses_websocket/connector.rs",
   "codex-rs/utils/cli/src/config_override.rs",
@@ -186,13 +187,13 @@ const REQUIRED_FILE_CONTAINS = {
     "pub fn in_environment(environment: impl Into<String>, name: impl Into<String>) -> Self",
     "scoped_environment_id: Some(environment.into())"
   ],
-  "codex-rs/core/src/session/model_ids.rs": [
-    "pub(super) fn from_history(history: &InitialHistory) -> InitialModelIds",
+  "codex-rs/history/src/initial_context_ids.rs": [
+    "pub fn initialize_context_ids(&self) -> InitialContextIds",
     "InitialHistory::Resumed(resumed)",
     "checkpoint.window_id.as_ref()?.validated()",
     "meta.meta.id == resumed.conversation_id",
     "InitialHistory::New | InitialHistory::Cleared | InitialHistory::Forked(_) => None",
-    "resumed_window.unwrap_or_else(|| context_window_id_generator())"
+    "resumed_window.unwrap_or_else(|| context_ids.next_window())"
   ],
   "codex-rs/history/src/model_id_ordinals.rs": [
     "pub fn next_model_id_ordinals(records: &[RolloutItem]) -> (u64, u64)",
@@ -242,7 +243,7 @@ const REQUIRED_FILE_CONTAINS = {
     "self.preserve_parent_tool_declarations()",
     "if incremental_tools && !preserve_parent_tool_declarations {",
     ".filter(|tool| !matches!(tool, ToolSpec::WebSearch { .. }))",
-    "let definitions = codex_tools::create_tools_json_for_responses_lite(&specs)?;",
+    "let definitions = codex_tools::create_tools_json_for_responses_lite(",
   ],
   "codex-rs/core/src/session/step_context.rs": [
     "pub(crate) fn incremental_tools_feature(&self) -> Option<Feature>",
@@ -322,7 +323,7 @@ const REQUIRED_FILE_CONTAINS = {
     "if !include_internal",
     "responses_metadata.client_metadata(include_internal)",
     "let mut prefix = Vec::new();",
-    "create_tools_json_for_responses_lite(&prompt.tools)?",
+    "create_tools_json_for_responses_lite(prompt.tools.iter())?",
     "create_tools_raw_json_for_responses_api(&prompt.tools)?.into()",
     "BaseInstructionsFragment(",
     "input.splice(0..0, prefix);",
@@ -722,10 +723,10 @@ const REQUIRED_FILE_CONTAINS = {
     "const FRAGMENT_SIZE: usize = 1024 * 1024",
     "Frame::message_fragment(payload, opcode, fragment)",
     "opcode = Data::Continue",
-    "large_turn_is_one_text_message_in_bounded_frames",
+    "let mut frame = Some(frame);",
     ".get(X_CODEX_WEBSOCKET_MAX_MESSAGE_BYTES_HEADER)",
     ".and_then(|value| value.parse::<usize>().ok());",
-    ".is_some_and(|limit| request_text.text.len() > limit)",
+    ".is_some_and(|limit| request.text.len() > limit)",
     "let mut received_text = false;",
     "received_text = true;",
     "Message::Close(Some(frame)) if frame.code == CloseCode::Size && !received_text",
@@ -734,7 +735,15 @@ const REQUIRED_FILE_CONTAINS = {
     "struct WsRequestText {\n    text: Utf8Bytes,\n    private: bool,",
     "on_encoded(request_text.as_ref());\n        let enriched = with_tool_results(request_text.as_str(), &ws_request.tool_results);",
     "private: enriched.is_some(),",
-    "if request.private {\n                                    send.with_subscriber(tracing::Dispatch::none()).await"
+    "if request.private {\n                send.with_subscriber(tracing::Dispatch::none()).await",
+    "self.poll_incoming(cx, /*recovering*/ false)?",
+    "WsSendOutcome::Interrupted(error)",
+    "map_ws_stream_error(self.recover(error, deadline).await)"
+  ],
+  "codex-rs/codex-api/src/endpoint/responses_websocket_upload_tests.rs": [
+    "large_turn_is_one_text_message_in_bounded_frames",
+    "upload_reports_size_close_without_waiting_for_remaining_bytes",
+    "size_close_after_partial_first_frame_write_error_rejects_upload"
   ],
   "codex-rs/core/src/context/base_instructions.rs": [
     "pub(crate) const KIND: &str = \"model.base_instructions\";",
@@ -1199,7 +1208,7 @@ const REQUIRED_FILE_CONTAINS = {
     "self.remote_models.get_mut().entry.models.clear();",
     "matches!(&self.catalog_source, CatalogSource::ExplicitProvider(_))",
     "current.models.clear();",
-    "if !remote_only && let Some(mut models) = self.catalog_source.fallback_models()",
+    "if !remote_only && let Some(models) = self.catalog_source.fallback_models()",
     "let access_denied = matches!(error.http_status_code_value(), Some(401 | 403));",
     "CodexErrorDetails::RefreshTokenFailed(_)",
     "CodexErrorDetails::GatewayLoginRequired(_)",
@@ -1811,8 +1820,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "struct WsRequestText {\n    text: Utf8Bytes,\n    private: bool,",
       "on_encoded(request_text.as_ref());\n        let enriched = with_tool_results(request_text.as_str(), &ws_request.tool_results);",
       "private: enriched.is_some(),",
-      "if request.private {\n                                    send.with_subscriber(tracing::Dispatch::none()).await",
-      ".is_some_and(|limit| request_text.text.len() > limit)"
+      "if request.private {\n                send.with_subscriber(tracing::Dispatch::none()).await",
+      ".is_some_and(|limit| request.text.len() > limit)"
     ]
   },
   {
@@ -1822,7 +1831,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "file_contains_all": [
       ".get(X_CODEX_WEBSOCKET_MAX_MESSAGE_BYTES_HEADER)",
       ".and_then(|value| value.parse::<usize>().ok());",
-      ".is_some_and(|limit| request_text.text.len() > limit)",
+      ".is_some_and(|limit| request.text.len() > limit)",
       "let mut received_text = false;",
       "received_text = true;",
       "Message::Close(Some(frame)) if frame.code == CloseCode::Size && !received_text",
@@ -1890,14 +1899,14 @@ const REQUIRED_SEMANTIC_CHECKS = [
   {
     "id": "resume.persisted-model-window",
     "kind": "session_persistence",
-    "file": "codex-rs/core/src/session/model_ids.rs",
+    "file": "codex-rs/history/src/initial_context_ids.rs",
     "file_contains_all": [
-      "pub(super) fn from_history(history: &InitialHistory) -> InitialModelIds",
+      "pub fn initialize_context_ids(&self) -> InitialContextIds",
       "InitialHistory::Resumed(resumed)",
       "checkpoint.window_id.as_ref()?.validated()",
       "meta.meta.id == resumed.conversation_id",
       "InitialHistory::New | InitialHistory::Cleared | InitialHistory::Forked(_) => None",
-      "resumed_window.unwrap_or_else(|| context_window_id_generator())"
+      "resumed_window.unwrap_or_else(|| context_ids.next_window())"
     ]
   },
   {
@@ -2095,7 +2104,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "self.preserve_parent_tool_declarations()",
       "if incremental_tools && !preserve_parent_tool_declarations {",
       ".filter(|tool| !matches!(tool, ToolSpec::WebSearch { .. }))",
-      "let definitions = codex_tools::create_tools_json_for_responses_lite(&specs)?;"
+      "let definitions = codex_tools::create_tools_json_for_responses_lite("
     ]
   },
   {
@@ -2901,7 +2910,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "self.remote_models.get_mut().entry.models.clear();",
       "matches!(&self.catalog_source, CatalogSource::ExplicitProvider(_))",
       "current.models.clear();",
-      "if !remote_only && let Some(mut models) = self.catalog_source.fallback_models()",
+      "if !remote_only && let Some(models) = self.catalog_source.fallback_models()",
     ],
   },
   {
@@ -3099,7 +3108,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     file: "codex-rs/core/src/client.rs",
     file_contains_all: [
       "let mut prefix = Vec::new();",
-      "create_tools_json_for_responses_lite(&prompt.tools)?",
+      "create_tools_json_for_responses_lite(prompt.tools.iter())?",
       "create_tools_raw_json_for_responses_api(&prompt.tools)?.into()",
       "BaseInstructionsFragment(",
       "input.splice(0..0, prefix);",
@@ -3761,6 +3770,16 @@ const REQUIRED_SEMANTIC_CHECKS = [
     ]
   },
   {
+    "id": "websocket.upload-rejection-recovery",
+    "kind": "transport_fallback",
+    "file": "codex-rs/codex-api/src/endpoint/responses_websocket_upload_tests.rs",
+    "file_contains_all": [
+      "large_turn_is_one_text_message_in_bounded_frames",
+      "upload_reports_size_close_without_waiting_for_remaining_bytes",
+      "size_close_after_partial_first_frame_write_error_rejects_upload"
+    ]
+  },
+  {
     "id": "websocket.large-message-fragmentation",
     "kind": "transport",
     "file": "codex-rs/codex-api/src/endpoint/responses_websocket.rs",
@@ -3768,7 +3787,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "const FRAGMENT_SIZE: usize = 1024 * 1024",
       "Frame::message_fragment(payload, opcode, fragment)",
       "opcode = Data::Continue",
-      "large_turn_is_one_text_message_in_bounded_frames"
+      "let mut frame = Some(frame);"
     ]
   },
   {

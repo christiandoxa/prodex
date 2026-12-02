@@ -2,7 +2,7 @@
   "codex": {
     "compatibility": {
       "upstream_repository": "https://github.com/openai/codex",
-      "baseline_source": "openai/codex rust-v0.172.0 release",
+      "baseline_source": "openai/codex rust-v0.173.0 release",
       "guard_command": "node scripts/compat/check-upstream-baseline.mjs",
       "format_version": 2,
       "critical_files": [
@@ -61,7 +61,7 @@
             "if !include_internal",
             "responses_metadata.client_metadata(include_internal)",
             "let mut prefix = Vec::new();",
-            "create_tools_json_for_responses_lite(&prompt.tools)?",
+            "create_tools_json_for_responses_lite(prompt.tools.iter())?",
             "create_tools_raw_json_for_responses_api(&prompt.tools)?.into()",
             "BaseInstructionsFragment(",
             "input.splice(0..0, prefix);",
@@ -514,10 +514,10 @@
             "const FRAGMENT_SIZE: usize = 1024 * 1024",
             "Frame::message_fragment(payload, opcode, fragment)",
             "opcode = Data::Continue",
-            "large_turn_is_one_text_message_in_bounded_frames",
+            "let mut frame = Some(frame);",
             ".get(X_CODEX_WEBSOCKET_MAX_MESSAGE_BYTES_HEADER)",
             ".and_then(|value| value.parse::<usize>().ok());",
-            ".is_some_and(|limit| request_text.text.len() > limit)",
+            ".is_some_and(|limit| request.text.len() > limit)",
             "let mut received_text = false;",
             "received_text = true;",
             "Message::Close(Some(frame)) if frame.code == CloseCode::Size && !received_text",
@@ -526,7 +526,19 @@
             "struct WsRequestText {\n    text: Utf8Bytes,\n    private: bool,",
             "on_encoded(request_text.as_ref());\n        let enriched = with_tool_results(request_text.as_str(), &ws_request.tool_results);",
             "private: enriched.is_some(),",
-            "if request.private {\n                                    send.with_subscriber(tracing::Dispatch::none()).await"
+            "if request.private {\n                send.with_subscriber(tracing::Dispatch::none()).await",
+            "self.poll_incoming(cx, /*recovering*/ false)?",
+            "WsSendOutcome::Interrupted(error)",
+            "map_ws_stream_error(self.recover(error, deadline).await)"
+          ]
+        },
+        {
+          "path": "codex-rs/codex-api/src/endpoint/responses_websocket_upload_tests.rs",
+          "reason": "Native Codex observes a size close before a blocked upload finishes and recovers it after a partial frame write error.",
+          "required_contains": [
+            "large_turn_is_one_text_message_in_bounded_frames",
+            "upload_reports_size_close_without_waiting_for_remaining_bytes",
+            "size_close_after_partial_first_frame_write_error_rejects_upload"
           ]
         },
         {
@@ -1060,7 +1072,7 @@
             "self.remote_models.get_mut().entry.models.clear();",
             "matches!(&self.catalog_source, CatalogSource::ExplicitProvider(_))",
             "current.models.clear();",
-            "if !remote_only && let Some(mut models) = self.catalog_source.fallback_models()",
+            "if !remote_only && let Some(models) = self.catalog_source.fallback_models()",
             "let access_denied = matches!(error.http_status_code_value(), Some(401 | 403));",
             "CodexErrorDetails::RefreshTokenFailed(_)",
             "CodexErrorDetails::GatewayLoginRequired(_)",
@@ -1111,7 +1123,7 @@
         },
         {
           "path": "codex-rs/core/src/session/environment.rs",
-          "reason": "Codex 0.160.0 child sessions inheriting a pending environment must follow the original owner\u2019s first configuration or failure without overwriting a child configuration that already won.",
+          "reason": "Codex 0.160.0 child sessions inheriting a pending environment must follow the original owner’s first configuration or failure without overwriting a child configuration that already won.",
           "required_contains": [
             "follow_inherited_environment_configurations",
             "starting.owner_configuration()",
@@ -1626,7 +1638,7 @@
             "self.preserve_parent_tool_declarations()",
             "if incremental_tools && !preserve_parent_tool_declarations {",
             ".filter(|tool| !matches!(tool, ToolSpec::WebSearch { .. }))",
-            "let definitions = codex_tools::create_tools_json_for_responses_lite(&specs)?;"
+            "let definitions = codex_tools::create_tools_json_for_responses_lite("
           ]
         },
         {
@@ -1764,15 +1776,15 @@
           ]
         },
         {
-          "path": "codex-rs/core/src/session/model_ids.rs",
+          "path": "codex-rs/history/src/initial_context_ids.rs",
           "reason": "Resume reuses its validated saved context window instead of allocating a provisional window; new and forked threads initialize independently.",
           "required_contains": [
-            "pub(super) fn from_history(history: &InitialHistory) -> InitialModelIds",
+            "pub fn initialize_context_ids(&self) -> InitialContextIds",
             "InitialHistory::Resumed(resumed)",
             "checkpoint.window_id.as_ref()?.validated()",
             "meta.meta.id == resumed.conversation_id",
             "InitialHistory::New | InitialHistory::Cleared | InitialHistory::Forked(_) => None",
-            "resumed_window.unwrap_or_else(|| context_window_id_generator())"
+            "resumed_window.unwrap_or_else(|| context_ids.next_window())"
           ]
         },
         {
@@ -2888,7 +2900,7 @@
             "self.remote_models.get_mut().entry.models.clear();",
             "matches!(&self.catalog_source, CatalogSource::ExplicitProvider(_))",
             "current.models.clear();",
-            "if !remote_only && let Some(mut models) = self.catalog_source.fallback_models()"
+            "if !remote_only && let Some(models) = self.catalog_source.fallback_models()"
           ]
         },
         {
@@ -2941,7 +2953,7 @@
           "id": "core.subagent-pending-environment-inheritance",
           "kind": "environment_inheritance",
           "file": "codex-rs/core/src/session/environment.rs",
-          "reason": "Pending subagent environments must inherit the owner\u2019s first ready/failure result without overwriting a child winner.",
+          "reason": "Pending subagent environments must inherit the owner’s first ready/failure result without overwriting a child winner.",
           "file_contains_all": [
             "follow_inherited_environment_configurations",
             "starting.owner_configuration()",
@@ -3153,7 +3165,7 @@
           "reason": "Responses Lite and Responses API tool payloads share one stable prefix path with base instructions prepended to request input.",
           "file_contains_all": [
             "let mut prefix = Vec::new();",
-            "create_tools_json_for_responses_lite(&prompt.tools)?",
+            "create_tools_json_for_responses_lite(prompt.tools.iter())?",
             "create_tools_raw_json_for_responses_api(&prompt.tools)?.into()",
             "BaseInstructionsFragment(",
             "input.splice(0..0, prefix);"
@@ -3792,7 +3804,7 @@
             "self.preserve_parent_tool_declarations()",
             "if incremental_tools && !preserve_parent_tool_declarations {",
             ".filter(|tool| !matches!(tool, ToolSpec::WebSearch { .. }))",
-            "let definitions = codex_tools::create_tools_json_for_responses_lite(&specs)?;"
+            "let definitions = codex_tools::create_tools_json_for_responses_lite("
           ]
         },
         {
@@ -3936,7 +3948,18 @@
             "const FRAGMENT_SIZE: usize = 1024 * 1024",
             "Frame::message_fragment(payload, opcode, fragment)",
             "opcode = Data::Continue",
-            "large_turn_is_one_text_message_in_bounded_frames"
+            "let mut frame = Some(frame);"
+          ]
+        },
+        {
+          "id": "websocket.upload-rejection-recovery",
+          "kind": "transport_fallback",
+          "file": "codex-rs/codex-api/src/endpoint/responses_websocket_upload_tests.rs",
+          "reason": "Native Codex observes a size close before a blocked upload finishes and recovers it after a partial frame write error.",
+          "file_contains_all": [
+            "large_turn_is_one_text_message_in_bounded_frames",
+            "upload_reports_size_close_without_waiting_for_remaining_bytes",
+            "size_close_after_partial_first_frame_write_error_rejects_upload"
           ]
         },
         {
@@ -4053,7 +4076,7 @@
           "file_contains_all": [
             ".get(X_CODEX_WEBSOCKET_MAX_MESSAGE_BYTES_HEADER)",
             ".and_then(|value| value.parse::<usize>().ok());",
-            ".is_some_and(|limit| request_text.text.len() > limit)",
+            ".is_some_and(|limit| request.text.len() > limit)",
             "let mut received_text = false;",
             "received_text = true;",
             "Message::Close(Some(frame)) if frame.code == CloseCode::Size && !received_text",
@@ -4126,15 +4149,15 @@
         {
           "id": "resume.persisted-model-window",
           "kind": "session_persistence",
-          "file": "codex-rs/core/src/session/model_ids.rs",
+          "file": "codex-rs/history/src/initial_context_ids.rs",
           "reason": "Resume reuses its validated saved context window instead of allocating a provisional window; new and forked threads initialize independently.",
           "file_contains_all": [
-            "pub(super) fn from_history(history: &InitialHistory) -> InitialModelIds",
+            "pub fn initialize_context_ids(&self) -> InitialContextIds",
             "InitialHistory::Resumed(resumed)",
             "checkpoint.window_id.as_ref()?.validated()",
             "meta.meta.id == resumed.conversation_id",
             "InitialHistory::New | InitialHistory::Cleared | InitialHistory::Forked(_) => None",
-            "resumed_window.unwrap_or_else(|| context_window_id_generator())"
+            "resumed_window.unwrap_or_else(|| context_ids.next_window())"
           ]
         },
         {
@@ -4451,12 +4474,12 @@
             "struct WsRequestText {\n    text: Utf8Bytes,\n    private: bool,",
             "on_encoded(request_text.as_ref());\n        let enriched = with_tool_results(request_text.as_str(), &ws_request.tool_results);",
             "private: enriched.is_some(),",
-            "if request.private {\n                                    send.with_subscriber(tracing::Dispatch::none()).await",
-            ".is_some_and(|limit| request_text.text.len() > limit)"
+            "if request.private {\n                send.with_subscriber(tracing::Dispatch::none()).await",
+            ".is_some_and(|limit| request.text.len() > limit)"
           ]
         }
       ],
-      "tested_codex_release": "rust-v0.172.0",
+      "tested_codex_release": "rust-v0.173.0",
       "patch_deltas": [
         {
           "from": "rust-v0.150.0",
@@ -5007,12 +5030,29 @@
             "TurnStartedNotification.json"
           ],
           "required_app_server_methods_checked": 12
+        },
+        {
+          "from": "rust-v0.172.0",
+          "to": "rust-v0.173.0",
+          "source_commit": "fcff6f6317b59220fa4a928b10c8f75cc706960d",
+          "tag_object": "1920a2494b8717bb64337a9b49a3fac4af586109",
+          "upstream_release_date": "2026-12-02T02:16:28Z",
+          "source_archive_sha256": "752ec1791e3303173fcd7d144a6fe22d7a6a63e1905bbed0f8d6a65749ad849e",
+          "native_linux_asset": "codex-x86_64-unknown-linux-musl.tar.gz",
+          "native_linux_package_sha256": "9f2e6e3cc1979d74c262aab702db9c1140d3c7480594e7bc02955544ccd24619",
+          "native_linux_asset_sha256": {
+            "codex": "fd23df981d9e8453e0ce40dd40017ea0d171bc46d78e47dde3ce793ee31d9d63"
+          },
+          "summary": "Qualifies the native Responses WebSocket upload rejection and size-close HTTP fallback, saved context-window ownership, authoritative provider catalogs, shared MCP connections, and native blocking PreToolUse hooks.",
+          "stable_lifecycle_schemas_checked": 13,
+          "stable_lifecycle_schemas_changed": [],
+          "required_app_server_methods_checked": 12
         }
       ],
       "app_server_protocol": {
         "schema_command": "codex app-server generate-json-schema --out DIR",
         "schema_hash": null,
-        "schema_hash_note": "All 13 selected stable lifecycle schema SHA-256 values were regenerated with the checksum-verified official Codex 0.172.0 Linux binary. Seven response/notification schemas add API key, project and organization spend-limit error identities; all parameter and interrupt schemas are byte-identical to 0.171.0. Remote path representation changes preserve the public JSON schema. Required methods are verified against the generated experimental schema.",
+        "schema_hash_note": "All 13 selected stable lifecycle schemas generated by the checksum-verified official Codex 0.173.0 Linux binary are byte-identical to 0.172.0. All 12 required methods are present in the generated experimental schema.",
         "required_methods": [
           "initialize",
           "initialized",
@@ -5045,11 +5085,11 @@
       }
     },
     "latestRelease": {
-      "tag_name": "rust-v0.172.0",
-      "name": "0.172.0",
-      "published_at": "2026-11-24T00:03:55Z",
-      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.172.0",
-      "body_head": "## New Features\n- Native thread links, slash-argument completion, task-group navigation and lazy cached stdio MCP startup.\n- Per-tool connected-app approval reviewers and Bedrock Runtime setup.\n\n## Bug Fixes\n- Restore saved exec resume permissions, cwd and workspace roots while honoring explicit overrides.\n- Preserve remote paths across operating systems and deliver streamed provider errors immediately with scoped API spend limits."
+      "tag_name": "rust-v0.173.0",
+      "name": "0.173.0",
+      "published_at": "2026-12-02T02:16:28Z",
+      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.173.0",
+      "body_head": "## New Features\n- Native status-line alignment, shared MCP connections, and support for blocking synchronous PreToolUse hooks.\n\n## Bug Fixes\n- Report native WebSocket request rejection during blocked or failed uploads."
     }
   },
   "claude": {
