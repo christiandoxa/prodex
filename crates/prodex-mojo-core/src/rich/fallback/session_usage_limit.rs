@@ -67,18 +67,25 @@ fn direct_quota_code(object: &str) -> bool {
 }
 
 fn usage_text(text: &str) -> bool {
-    let text = text.trim().to_ascii_lowercase();
-    matches!(
-        text.as_str(),
-        "the usage limit has been reached" | "usage limit has been reached"
-    ) || [
-        "you've hit your usage limit",
-        "you have hit your usage limit",
-        "your workspace is out of credits",
-        "you hit your spend cap",
+    let text = text.trim();
+    [
+        "the usage limit has been reached",
+        "usage limit has been reached",
     ]
     .iter()
-    .any(|prefix| text.starts_with(prefix))
+    .any(|phrase| text.eq_ignore_ascii_case(phrase))
+        || [
+            "you've hit your usage limit",
+            "you have hit your usage limit",
+            "your workspace is out of credits",
+            "you hit your spend cap",
+        ]
+        .iter()
+        .any(|prefix| {
+            text.as_bytes()
+                .get(..prefix.len())
+                .is_some_and(|value| value.eq_ignore_ascii_case(prefix.as_bytes()))
+        })
 }
 
 fn json_matches(input: &str) -> bool {

@@ -28,24 +28,40 @@ pub(super) enum Mode {
 pub(super) type Evidence<'a> = (Class, Option<&'a str>);
 
 pub(super) fn code_class(code: &str) -> Option<Class> {
-    let class = match code.to_ascii_lowercase().as_str() {
-        "insufficient_quota"
-        | "credit_balance_exhausted"
-        | "api_key_spend_limit_exceeded"
-        | "organization_spend_limit_exceeded"
-        | "project_spend_limit_exceeded"
-        | "quota_exhausted"
-        | "quota_exceeded"
-        | "resource_exhausted"
-        | "usage_limit_reached"
-        | "usage_not_included"
-        | "workspace_member_credits_depleted" => Class::Quota,
-        "rate_limit_exceeded" | "rate_limit_exceeded_error" | "slow_down" => Class::Rate,
-        "deactivated_workspace" => Class::Profile,
-        "server_is_overloaded" => Class::Overload,
-        _ => return None,
-    };
-    Some(class)
+    const CODES: &[(Class, &[&str])] = &[
+        (
+            Class::Quota,
+            &[
+                "insufficient_quota",
+                "credit_balance_exhausted",
+                "api_key_spend_limit_exceeded",
+                "organization_spend_limit_exceeded",
+                "project_spend_limit_exceeded",
+                "quota_exhausted",
+                "quota_exceeded",
+                "resource_exhausted",
+                "usage_limit_reached",
+                "usage_not_included",
+                "workspace_member_credits_depleted",
+            ],
+        ),
+        (
+            Class::Rate,
+            &[
+                "rate_limit_exceeded",
+                "rate_limit_exceeded_error",
+                "slow_down",
+            ],
+        ),
+        (Class::Profile, &["deactivated_workspace"]),
+        (Class::Overload, &["server_is_overloaded"]),
+    ];
+    CODES.iter().find_map(|(class, codes)| {
+        codes
+            .iter()
+            .any(|candidate| code.eq_ignore_ascii_case(candidate))
+            .then_some(*class)
+    })
 }
 
 fn any(text: &str, needles: &[&str]) -> bool {
@@ -146,13 +162,13 @@ fn match_text(text: &str, mode: Mode) -> Option<Evidence<'_>> {
     Some((class, Some(text)))
 }
 
-fn scan_json(text: &str, mode: Mode) -> Option<Evidence<'_>> {
+fn scan_json(text: &str, mode: Mode) -> Option<Option<Evidence<'_>>> {
     // Validate the whole input at the original depth limit before accepting a nested signal.
     let tail = scan_value_with_limit::<32>(text.as_bytes(), 0)?;
     if !crate::json_scan::skip_whitespace(tail).is_empty() {
         return None;
     }
-    scan_value(text, mode, 0)
+    Some(scan_value(text, mode, 0))
 }
 
 fn scan_value(text: &str, mode: Mode, depth: usize) -> Option<Evidence<'_>> {
@@ -231,19 +247,21 @@ pub(super) fn scan_body(body: &str, mode: Mode) -> Option<Evidence<'_>> {
         return match_text(text, mode);
     }
     if text.starts_with(['{', '[']) {
-        if let Some(record) = scan_json(text, mode) {
+        let record = scan_json(text, mode);
+        if let Some(Some(record)) = record {
             return Some(record);
         }
-        return match mode {
-            Mode::Http(429) if !nonretryable_429(text) => Some((Class::Rate, Some(text))),
-            Mode::Http(status) if transient(status) => Some((Class::Transient, Some(text))),
-            _ => None,
-        };
+        match mode {
+            Mode::Http(429) if !nonretryable_429(text) => return Some((Class::Rate, Some(text))),
+            Mode::Http(status) if transient(status) => return Some((Class::Transient, Some(text))),
+            _ if record.is_some() => return None,
+            _ => {}
+        }
     }
     if matches!(mode, Mode::Http(_) | Mode::Stream)
         && let Some(record) = text.lines().find_map(|line| {
             let data = line.trim_matches(JSON_SPACE).strip_prefix("data:")?;
-            scan_json(data.trim_start_matches(JSON_SPACE), mode)
+            scan_json(data.trim_start_matches(JSON_SPACE), mode).flatten()
         })
     {
         return Some(record);
