@@ -107,19 +107,7 @@ pub(crate) fn extract_runtime_proxy_quota_message_from_value(
 }
 
 pub fn runtime_proxy_body_snippet(body: &[u8], max_chars: usize) -> String {
-    let body = String::from_utf8_lossy(body);
-    let mut words = body.split_whitespace();
-    let Some(first) = words.next() else {
-        return "-".to_owned();
-    };
-    let mut chars = first
-        .chars()
-        .chain(words.flat_map(|word| std::iter::once(' ').chain(word.chars())));
-    let mut snippet: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() {
-        snippet.push_str("...");
-    }
-    snippet
+    redaction::redaction_text_snippet(&String::from_utf8_lossy(body), max_chars)
 }
 
 // Serde's map access is host acquisition only. First-string field

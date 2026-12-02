@@ -40,7 +40,7 @@ fn retry_after_header(headers: &Value, now: SystemTime) -> Option<Duration> {
                 .all(|byte| byte == b'\t' || byte >= 32 && byte != 127)
                 .then_some(value)
         })
-        .last()?;
+        .next_back()?;
     if !selected.is_ascii() {
         return None;
     }

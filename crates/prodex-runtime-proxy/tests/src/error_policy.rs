@@ -103,6 +103,29 @@ fn codex_policy_capacity_failure_is_not_account_quota() {
 }
 
 #[test]
+fn stream_error_policy_recovers_a_signal_after_an_invalid_json_prefix() {
+    let body = br#"{truncated
+  data: {"error":{"code":"insufficient_quota"}}
+"#;
+    for (phase, action) in [
+        (
+            RuntimeHttpErrorPhase::PreCommit,
+            RuntimeHttpErrorAction::RotateProfile,
+        ),
+        (
+            RuntimeHttpErrorPhase::Committed,
+            RuntimeHttpErrorAction::PassThrough,
+        ),
+    ] {
+        let policy = runtime_stream_error_policy(body, phase);
+        assert_eq!(
+            (policy.class, policy.action),
+            (RuntimeHttpErrorClass::Quota, action)
+        );
+    }
+}
+
+#[test]
 fn explicit_quota_payload_corpus_rotates_only_before_commit_for_supported_statuses() {
     for (code, message) in [
         ("insufficient_quota", "Quota exhausted"),
