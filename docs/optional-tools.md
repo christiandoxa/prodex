@@ -57,7 +57,7 @@ are created in the temporary overlay. Presidio still asks for consent before
 an interactive launch; `--presidio` and `--no-presidio` keep their existing
 non-interactive meanings. `--tool` adds to the automatic set, not replaces it.
 
-The current release-qualified references are RTK 1.2.1, Codebase Memory MCP
+The current release-qualified references are RTK 1.3.0, Codebase Memory MCP
 0.12.1, Playwright MCP 0.0.86, Ponytail 5.3.3, and Presidio 2.2.366. The freshness
 gate verifies upstream GitHub releases and the applicable npm/PyPI metadata.
 Qualification does not automatically replace running tools or services.
@@ -85,7 +85,7 @@ Ponytail uses a versioned manifest/tree contract, accepts stable 4.9.0 or newer,
 
 The 5.3.3 and previously qualified 5.3.2 references require their exact audited commits and complete tree digests. Existing stable 4.10.x checkouts remain accepted through the minimum-version and manifest-digest compatibility rules, including the previously qualified 4.10.0 legacy-manifest rule. Future stable releases are accepted when the plugin version matches the managed manifest and the recomputed tree digest matches that manifest.
 
-RTK requires `0.46.0` or newer; `1.2.1` is the latest stable release-qualified reference for this Prodex release. It remains externally managed and version-compatible rather than latest-only. Codebase Memory MCP
+RTK requires `0.46.0` or newer; `1.3.0` is the latest stable release-qualified reference for this Prodex release. It remains externally managed and version-compatible rather than latest-only. Codebase Memory MCP
 `0.12.1` is the latest stable release validated for this Prodex release. Both resolve from
 managed roots first and then `PATH`.
 The README installs the current stable Codebase Memory MCP `0.12.1`; Prodex
