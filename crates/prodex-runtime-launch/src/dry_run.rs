@@ -120,25 +120,35 @@ pub fn runtime_launch_dry_run_report(
     // Equal-length paths keep input order, with adjacent duplicates removed.
     private_paths.sort_by_key(|path| std::cmp::Reverse(path.len()));
     private_paths.dedup();
-    // Rendered diagnostics can contain escaped path separators and control characters.
-    let private_paths: Vec<_> = private_paths
+    // Paths can appear raw, escaped in a config value, or escaped again for display.
+    let patterns: Vec<_> = private_paths
         .into_iter()
-        .map(|path| {
-            let quoted = format!("{path:?}");
-            let escaped = &quoted[1..quoted.len() - 1];
-            let escaped = (escaped != path).then(|| escaped.to_owned());
-            (path, escaped)
+        .flat_map(|path| {
+            let display = format!("{path:?}");
+            let display = display[1..display.len() - 1].to_owned();
+            let config = prodex_kernel::super_provider_config::toml_string_literal(&path)
+                .ok()
+                .map(|config| config[1..config.len() - 1].to_owned());
+            let rendered_config = config.as_ref().map(|config| {
+                let quoted = format!("{config:?}");
+                quoted[1..quoted.len() - 1].to_owned()
+            });
+            let mut variants = Vec::with_capacity(4);
+            for pattern in [rendered_config, config, Some(display), Some(path)]
+                .into_iter()
+                .flatten()
+            {
+                if !variants.contains(&pattern) {
+                    variants.push(pattern);
+                }
+            }
+            variants
         })
         .collect();
     let redact = |value: &str| {
-        private_paths
-            .iter()
-            .fold(value.to_owned(), |mut value, (path, escaped)| {
-                if let Some(escaped) = escaped {
-                    value = value.replace(escaped, "<redacted-path>");
-                }
-                value.replace(path, "<redacted-path>")
-            })
+        patterns.iter().fold(value.to_owned(), |value, path| {
+            value.replace(path, "<redacted-path>")
+        })
     };
     let binary = redaction::redaction_display_os(
         Path::new(&child.binary)

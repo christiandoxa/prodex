@@ -75,8 +75,11 @@ fn runtime_launch_dry_run_report_redacts_private_paths() {
         .with_args(vec![
             OsString::from("-c"),
             OsString::from(format!(
-                "model_catalog_json=\"{}\"",
-                codex_home.join("models.json").display()
+                "model_catalog_json={}",
+                prodex_kernel::super_provider_config::toml_string_literal(
+                    &codex_home.join("models.json").to_string_lossy()
+                )
+                .unwrap()
             )),
         ])
         .with_extra_env(vec![(

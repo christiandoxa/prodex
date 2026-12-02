@@ -11,8 +11,8 @@ unless the caller explicitly chooses the earlier instant. Unsupported or
 out-of-range civil dates fail instead of wrapping. Jiff supports years -9999
 through 9999; invalid extremes retain caller fallbacks.
 
-The adapter is not a general Chrono replacement. Its API is limited to existing
-Prodex host callers, and business policies remain in their original Mojo owners.
+The adapter exposes only the operations used by Prodex callers. Business
+policies remain in their owning workspace crates.
 The registry advisory is not ignored: `deny.toml` remains unchanged and the
 release dependency graph must not contain registry `chrono`.
 
