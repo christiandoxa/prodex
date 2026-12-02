@@ -175,15 +175,15 @@ serde_json = { workspace = true }
     "forbidden runtime dependency accepted",
   );
 
-  const invalidMojoBridge = valid.replace(
+  const invalidKernelDependency = valid.replace(
     "[dev-dependencies]",
-    'prodex_mojo_core = { workspace = true, features = ["mojo-runtime"] }\n\n[dev-dependencies]',
+    "prodex_kernel = { workspace = true }\n\n[dev-dependencies]",
   );
   assertSelfTest(
-    validateDomainManifest(invalidMojoBridge, "invalid-mojo/Cargo.toml").some((error) =>
-      error.includes("prodex_mojo_core"),
+    validateDomainManifest(invalidKernelDependency, "invalid-kernel/Cargo.toml").some((error) =>
+      error.includes("prodex_kernel"),
     ),
-    "Mojo compiler bridge dependency accepted in the domain crate",
+    "kernel dependency accepted in the domain crate",
   );
 
   const invalidTarget = `${valid}\n[target.'cfg(unix)'.dependencies]\ntokio = "1"\n`;

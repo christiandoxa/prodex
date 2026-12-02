@@ -179,7 +179,7 @@ The four installed, compatible coding tools are selected automatically; Presidio
 <details>
 <summary>Install and verify the Super tools</summary>
 
-RTK (latest stable `1.2.1`, externally managed):
+RTK (latest stable `1.3.0`, externally managed):
 
 ```bash
 brew install rtk
@@ -187,9 +187,9 @@ brew install rtk
 rtk_dir="$(mktemp -d)"
 trap 'rm -rf "$rtk_dir"' EXIT
 curl -fsSLo "$rtk_dir/checksums.txt" \
-  https://github.com/rtk-ai/rtk/releases/download/v1.2.1/checksums.txt
+  https://github.com/rtk-ai/rtk/releases/download/v1.3.0/checksums.txt
 curl -fsSLo "$rtk_dir/rtk-x86_64-unknown-linux-musl.tar.gz" \
-  https://github.com/rtk-ai/rtk/releases/download/v1.2.1/rtk-x86_64-unknown-linux-musl.tar.gz
+  https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-x86_64-unknown-linux-musl.tar.gz
 (cd "$rtk_dir" && grep '  rtk-x86_64-unknown-linux-musl.tar.gz$' checksums.txt | sha256sum --check)
 tar -xzf "$rtk_dir/rtk-x86_64-unknown-linux-musl.tar.gz" -C "$rtk_dir"
 install -m 0755 "$rtk_dir/rtk" "$HOME/.local/bin/rtk"
@@ -201,7 +201,7 @@ prodex doctor --install
 
 The full RTK distribution includes a BUSL-1.1 engine; the separately published
 `rtk-oss` edition is Apache-2.0-only. Choose the distribution deliberately.
-Use the matching archive and checksum row from the official v1.2.1 release on
+Use the matching archive and checksum row from the official v1.3.0 release on
 other architectures. Finish any process using the old executable before an
 explicit upgrade; Prodex never replaces RTK during startup.
 
@@ -751,8 +751,6 @@ Detached memory traffic carries `thread_source: "memory_consolidation"` in `x-co
 `--current-time-reminder` enables Codex's `[features.current_time_reminder]` config. The default system clock source is owned by Codex. `--current-time-clock-source external` is intended for Codex app-server clients that implement the upstream `currentTime/read` request.
 
 `--respect-system-proxy` enables Codex's `[features.respect_system_proxy]` config when the official upstream Codex supports it. Codex 0.148.0 routes auth, model, plugin, MCP, remote-exec, and Responses traffic through its shared proxy-aware HTTP client path so supported system proxy, PAC, WPAD, static proxy, and bypass decisions can be honored. `--no-respect-system-proxy` renders an explicit false override for sessions that need the upstream default direct/env-proxy behavior.
-
-These runtime feature overrides require a Prodex build with `mojo-core`; builds without it reject the requested overrides during launch planning.
 
 Codex `multiAgentMode` is an app-server/thread setting, not a normal TUI `config.toml` launch override. Prodex therefore does not invent a competing CLI config flag. Launch `prodex app-server` or `prodex run app-server` and pass upstream `multiAgentMode` values (`none`, `explicitRequestOnly`, or `proactive`) through the Codex app-server API.
 

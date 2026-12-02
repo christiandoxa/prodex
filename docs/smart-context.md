@@ -101,14 +101,13 @@ tokenizer-counted values, and estimates remain separately labeled.
 
 ## Deterministic Verification
 
-The old offline `context replay-report` surface was retired after Smart Context production
-ownership moved to Mojo. Release verification now targets the production path directly:
+The old offline `context replay-report` surface was retired. The production path
+is verified directly:
 
 ```bash
 node scripts/ci/smart-context-guard.mjs --self-test
 node scripts/ci/smart-context-guard.mjs
-PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo test --locked -q -p prodex-runtime-proxy --features mojo --lib -- smart_context --test-threads=1
+cargo test --locked -q -p prodex-runtime-proxy --lib -- smart_context --test-threads=1
 ```
 
 The checked input corpus remains useful for parser and limit regression tests, but generated

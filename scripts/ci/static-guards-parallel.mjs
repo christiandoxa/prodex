@@ -9,7 +9,6 @@ const steps = [
   ["optional-tools", "scripts/ci/optional-tools-guard.mjs", "--self-test"],
   ["smart-context", "scripts/ci/smart-context-guard.mjs", "--self-test"],
   ["full-test-shards", "scripts/ci/prodex-app-test-shards.mjs", "--check"],
-  ["mojo-compiler-pool", "scripts/ci/mojo-compiler-pool-check.mjs"],
   ["container-build-context", "--test", "scripts/ci/container-build-context-fixture-tests.mjs"],
   ["provider-capabilities", "scripts/catalog/provider-capability-matrix.mjs"],
   ["runtime-hotpath-self-test", "scripts/ci/runtime-hotpath-guard.mjs", "--self-test"],

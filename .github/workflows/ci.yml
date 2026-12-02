@@ -16,7 +16,6 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
-  PRODEX_MOJO_REQUIRED: "1"
   SCCACHE_CACHE_SIZE: 2G
   SCCACHE_GHA_ENABLED: "true"
   SCCACHE_CONF: ${{ github.workspace }}/.github/sccache.toml
@@ -112,213 +111,6 @@ jobs:
           windows_matrix="$(node scripts/ci/prodex-app-test-shards.mjs --windows-github-matrix)"
           echo "windows_matrix=${windows_matrix}" >> "${GITHUB_OUTPUT}"
 
-  mojo-runtime-linux-archive:
-    needs: changes
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      MOJO_VERSION: "1.2.0"
-      UV_VERSION: "0.13.10"
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Restore exact-input Mojo archive from trusted main cache
-        if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-        id: mojo-archive-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: target/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a
-          key: mojo-static-v2-${{ runner.os }}-x86_64-unknown-linux-gnu-x86-64-mojo-${{ env.MOJO_VERSION }}-rust1.100.1-${{ hashFiles('mojo/**/*.mojo', 'crates/prodex-mojo-core/build.rs', 'crates/prodex-mojo-core/build/*.rs', 'crates/prodex-mojo-core/Cargo.toml') }}
-
-      - name: Install Rust toolchain
-        if: ${{ steps.mojo-archive-cache.outputs.cache-hit != 'true' }}
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: 1.100.1
-          targets: x86_64-unknown-linux-gnu
-
-      - name: Install pinned uv
-        if: ${{ steps.mojo-archive-cache.outputs.cache-hit != 'true' }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: false
-
-      - name: Install pinned Mojo toolchain
-        if: ${{ steps.mojo-archive-cache.outputs.cache-hit != 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          uv venv --python 3.15.2 .venv
-          uv pip install --python .venv/bin/python "mojo==${MOJO_VERSION}"
-          echo "${GITHUB_WORKSPACE}/.venv/bin" >> "${GITHUB_PATH}"
-
-      - name: Ensure LLVM archive tools
-        shell: bash
-        run: |
-          bash scripts/ci/ensure-llvm-archive-tools.sh
-
-      - name: Build strict runtime Mojo archive
-        if: ${{ steps.mojo-archive-cache.outputs.cache-hit != 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          target=x86_64-unknown-linux-gnu
-          target_dir="${GITHUB_WORKSPACE}/target/mojo-runtime-build/${target}"
-          PRODEX_MOJO_REQUIRED=1 \
-          PRODEX_MOJO_VERSION="${MOJO_VERSION}" \
-          PRODEX_MOJO_TARGET="${target}" \
-          PRODEX_MOJO_TARGET_CPU=x86-64 \
-          CARGO_TARGET_DIR="${target_dir}" \
-            cargo build --release --locked --target "${target}" -p prodex-mojo-core \
-              --features mojo-core
-          archive="$(find "${target_dir}/${target}/release/build" -type f \
-            -name libprodex_mojo_core.a -print -quit)"
-          test -s "${archive}"
-          mkdir -p "target/mojo-runtime/${target}"
-          cp "${archive}" "target/mojo-runtime/${target}/libprodex_mojo_core.a"
-
-      - name: Validate cached or fresh Linux archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive="target/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a"
-          test -s "${archive}"
-          llvm-nm -g "${archive}" | grep -F 'prodex_smart_context_body_shape_plan_v1'
-          llvm-nm -g "${archive}" | grep -F 'prodex_mojo_abi_version'
-          llvm-nm -g "${archive}" | grep -F 'prodex_smart_context_duplicate_text_plan_v1'
-          llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
-          if llvm-nm -u "${archive}" | grep -F 'KGEN_CompilerRT_'; then
-            echo "Linux Mojo archive unexpectedly needs the Mojo compiler runtime" >&2
-            exit 1
-          fi
-
-      - name: Upload Linux runtime Mojo archive
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mojo-runtime-archive-x86_64-unknown-linux-gnu
-          path: target/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a
-          if-no-files-found: error
-
-  mojo-runtime-platform-archives:
-    needs: changes
-    if: ${{ needs.changes.outputs.heavy == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      MOJO_VERSION: "1.2.0"
-      UV_VERSION: "0.13.10"
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-pc-windows-msvc
-            mojo_target_cpu: x86-64
-            archive_name: prodex_mojo_core.lib
-          - target: aarch64-apple-darwin
-            mojo_target_cpu: generic
-            archive_name: libprodex_mojo_core.a
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Restore exact-input platform Mojo archive from trusted main cache
-        if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-        id: mojo-archive-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: target/mojo-runtime/${{ matrix.target }}/${{ matrix.archive_name }}
-          key: mojo-static-v2-${{ runner.os }}-${{ matrix.target }}-${{ matrix.mojo_target_cpu }}-mojo-${{ env.MOJO_VERSION }}-rust1.100.1-${{ hashFiles('mojo/**/*.mojo', 'crates/prodex-mojo-core/build.rs', 'crates/prodex-mojo-core/build/*.rs', 'crates/prodex-mojo-core/Cargo.toml') }}
-
-      - name: Install Rust target
-        if: ${{ steps.mojo-archive-cache.outputs.cache-hit != 'true' }}
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: 1.100.1
-          targets: ${{ matrix.target }}
-
-      - name: Install pinned uv
-        if: ${{ steps.mojo-archive-cache.outputs.cache-hit != 'true' }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: false
-
-      - name: Install pinned Mojo toolchain
-        if: ${{ steps.mojo-archive-cache.outputs.cache-hit != 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          uv venv --python 3.15.2 .venv
-          uv pip install --python .venv/bin/python "mojo==${MOJO_VERSION}"
-          echo "${GITHUB_WORKSPACE}/.venv/bin" >> "${GITHUB_PATH}"
-
-      - name: Ensure LLVM archive tools
-        shell: bash
-        run: |
-          bash scripts/ci/ensure-llvm-archive-tools.sh
-
-      - name: Build strict runtime Mojo archive
-        if: ${{ steps.mojo-archive-cache.outputs.cache-hit != 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          target='${{ matrix.target }}'
-          target_dir="${GITHUB_WORKSPACE}/target/mojo-runtime-build/${target}"
-          archive_tool=llvm-ar
-          if [[ "${target}" == *-pc-windows-msvc ]]; then
-            archive_tool=llvm-lib
-          fi
-          PRODEX_MOJO_REQUIRED=1 \
-          PRODEX_MOJO_VERSION="${MOJO_VERSION}" \
-          PRODEX_MOJO_TARGET="${target}" \
-          PRODEX_MOJO_TARGET_CPU='${{ matrix.mojo_target_cpu }}' \
-          AR="${archive_tool}" \
-          CARGO_TARGET_DIR="${target_dir}" \
-            cargo build --release --locked --target "${target}" -p prodex-mojo-core \
-              --features mojo-core
-          archive="$(find "${target_dir}/${target}/release/build" -type f \
-            -name '${{ matrix.archive_name }}' -print -quit)"
-          test -s "${archive}"
-          mkdir -p "target/mojo-runtime/${target}"
-          cp "${archive}" "target/mojo-runtime/${target}/${{ matrix.archive_name }}"
-      - name: Validate cached or fresh platform archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          target='${{ matrix.target }}'
-          archive="target/mojo-runtime/${target}/${{ matrix.archive_name }}"
-          test -s "${archive}"
-          llvm-nm -g "${archive}" | grep -F 'prodex_smart_context_body_shape_plan_v1'
-          llvm-nm -g "${archive}" | grep -F 'prodex_mojo_abi_version'
-          llvm-nm -g "${archive}" | grep -F 'prodex_smart_context_duplicate_text_plan_v1'
-          llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
-          if [[ "${target}" == *-pc-windows-msvc ]]; then
-            duplicate_weak="$(llvm-nm --format=posix "${archive}" \
-              | awk '$2 == "W" && $1 ~ /^static_string_/ { print $1 }' \
-              | sort | uniq -d)"
-            if [ -n "${duplicate_weak}" ]; then
-              echo "MSVC Mojo archive contains duplicate weak static-string aliases:" >&2
-              printf '%s\n' "${duplicate_weak}" >&2
-              exit 1
-            fi
-          fi
-
-          if llvm-nm -u "${archive}" | grep -F 'KGEN_CompilerRT_'; then
-            echo "platform Mojo archive unexpectedly needs Mojo compiler runtime" >&2
-            exit 1
-          fi
-
-      - name: Upload platform runtime Mojo archive
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mojo-runtime-archive-${{ matrix.target }}
-          path: target/mojo-runtime/${{ matrix.target }}/${{ matrix.archive_name }}
-          if-no-files-found: error
-
   fmt:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -341,7 +133,7 @@ jobs:
 
   linux-app-test-build:
     name: Compile Linux application tests once
-    needs: [changes, mojo-runtime-linux-archive]
+    needs: [changes]
     if: ${{ needs.changes.outputs.heavy == 'true' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -351,18 +143,11 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       RUSTC_WRAPPER: sccache
       SCCACHE_GHA_RW_MODE: READ_WRITE
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a
     outputs:
       manifest_sha256: ${{ steps.pack.outputs.manifest_sha256 }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download Linux runtime Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-x86_64-unknown-linux-gnu
-          path: .prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -460,23 +245,16 @@ jobs:
 
 
   fuzz-build:
-    needs: [changes, mojo-runtime-linux-archive]
+    needs: [changes]
     if: ${{ needs.changes.outputs.heavy == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       RUSTC_WRAPPER: sccache
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download runtime Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-x86_64-unknown-linux-gnu
-          path: .prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -586,7 +364,7 @@ jobs:
 
   windows-workspace:
     name: Windows tests (${{ matrix.label }})
-    needs: [changes, mojo-runtime-platform-archives]
+    needs: [changes]
     if: ${{ needs.changes.outputs.heavy == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: windows-latest
     timeout-minutes: 45
@@ -596,7 +374,6 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       RUSTC_WRAPPER: sccache
       SCCACHE_GHA_RW_MODE: ${{ matrix.save_cache && 'READ_WRITE' || 'READ_ONLY' }}
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/x86_64-pc-windows-msvc/prodex_mojo_core.lib
     strategy:
       fail-fast: false
       matrix:
@@ -614,12 +391,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download Windows runtime Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-x86_64-pc-windows-msvc
-          path: .prodex-ci/mojo-runtime/x86_64-pc-windows-msvc
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -698,7 +469,7 @@ jobs:
 
   windows-integration-build:
     name: Compile Windows integration tests and CLI once
-    needs: [changes, mojo-runtime-platform-archives]
+    needs: [changes]
     if: ${{ needs.changes.outputs.heavy == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: windows-latest
     timeout-minutes: 60
@@ -708,18 +479,11 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       RUSTC_WRAPPER: sccache
       SCCACHE_GHA_RW_MODE: READ_WRITE
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/x86_64-pc-windows-msvc/prodex_mojo_core.lib
     outputs:
       manifest_sha256: ${{ steps.pack.outputs.manifest_sha256 }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download Windows runtime Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-x86_64-pc-windows-msvc
-          path: .prodex-ci/mojo-runtime/x86_64-pc-windows-msvc
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -826,7 +590,7 @@ jobs:
 
   windows-app-test-build:
     name: Compile Windows application tests once
-    needs: [changes, mojo-runtime-platform-archives]
+    needs: [changes]
     if: ${{ needs.changes.outputs.heavy == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: windows-latest
     timeout-minutes: 60
@@ -836,18 +600,11 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       RUSTC_WRAPPER: sccache
       SCCACHE_GHA_RW_MODE: READ_WRITE
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/x86_64-pc-windows-msvc/prodex_mojo_core.lib
     outputs:
       manifest_sha256: ${{ steps.pack.outputs.manifest_sha256 }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download Windows runtime Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-x86_64-pc-windows-msvc
-          path: .prodex-ci/mojo-runtime/x86_64-pc-windows-msvc
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -939,7 +696,7 @@ jobs:
 
   macos-workspace:
     name: macOS full workspace tests
-    needs: [changes, mojo-runtime-platform-archives]
+    needs: [changes]
     if: ${{ needs.changes.outputs.heavy == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: macos-15
     timeout-minutes: 90
@@ -947,17 +704,10 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
       RUSTC_WRAPPER: sccache
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/aarch64-apple-darwin/libprodex_mojo_core.a
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download macOS runtime Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-aarch64-apple-darwin
-          path: .prodex-ci/mojo-runtime/aarch64-apple-darwin
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -996,7 +746,7 @@ jobs:
 
   macos-native-regressions:
     name: macOS native broker and Kiro regressions
-    needs: [changes, mojo-runtime-platform-archives]
+    needs: [changes]
     if: ${{ needs.changes.outputs.heavy == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: macos-15
     timeout-minutes: 90
@@ -1005,17 +755,10 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       RUSTC_WRAPPER: sccache
       SCCACHE_GHA_RW_MODE: READ_ONLY
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/aarch64-apple-darwin/libprodex_mojo_core.a
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download macOS runtime Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-aarch64-apple-darwin
-          path: .prodex-ci/mojo-runtime/aarch64-apple-darwin
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -1101,7 +844,6 @@ jobs:
 
   process-guard:
     name: Process guard (${{ matrix.lane }})
-    needs: mojo-runtime-linux-archive
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -1116,20 +858,12 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
       RUSTC_WRAPPER: sccache
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-
-      - name: Download runtime Mojo archive
-        if: matrix.lane == 'static'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-x86_64-unknown-linux-gnu
-          path: .prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu
 
       - name: Install Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -1258,13 +992,11 @@ jobs:
 
   rust-quality:
     name: SonarQube Rust quality gate
-    needs: mojo-runtime-linux-archive
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       RUSTC_WRAPPER: sccache
       SONAR_HOST_URL: http://127.0.0.1:9000
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a
 
     services:
       sonarqube:
@@ -1277,12 +1009,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download runtime Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-x86_64-unknown-linux-gnu
-          path: .prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -1309,7 +1035,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p target/sonar
-          cargo clippy --locked --workspace --all-targets --message-format=json -- -D warnings > target/sonar/clippy-report.json
+          cargo clippy --locked --workspace --all-targets --all-features --message-format=json -- -D warnings > target/sonar/clippy-report.json
 
       - name: Create ephemeral local Sonar token
         shell: bash
@@ -1638,23 +1364,16 @@ jobs:
           node scripts/ci/generated-metadata-clean.mjs
 
   npm-package-smoke:
-    needs: [changes, mojo-runtime-linux-archive]
+    needs: [changes]
     if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       RUSTC_WRAPPER: sccache
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download runtime Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-x86_64-unknown-linux-gnu
-          path: .prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -1681,7 +1400,7 @@ jobs:
           cache-workspace-crates: "false"
           add-rust-environment-hash-key: "false"
           # shared-key is the effective key; a separate key would be ignored.
-          shared-key: npm-host-release-deps-v2-rust1.100.1-mojo1.2.0-${{ runner.os }}-${{ runner.arch }}-x86_64-unknown-linux-gnu-${{ steps.rust-deps-cache-key.outputs.external_sha256 }}
+          shared-key: npm-host-release-deps-v2-rust1.100.1-${{ runner.os }}-${{ runner.arch }}-x86_64-unknown-linux-gnu-${{ steps.rust-deps-cache-key.outputs.external_sha256 }}
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Install Node.js
@@ -1700,23 +1419,16 @@ jobs:
         run: node scripts/ci/npm-package-smoke.mjs --binary-dir target/x86_64-unknown-linux-gnu/release
 
   auto-rotate:
-    needs: [changes, mojo-runtime-linux-archive]
+    needs: [changes]
     if: ${{ github.event_name != 'schedule' && needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       RUSTC_WRAPPER: sccache
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download runtime Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-x86_64-unknown-linux-gnu
-          path: .prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -1925,23 +1637,16 @@ jobs:
           if-no-files-found: ignore
 
   runtime-load-smoke:
-    needs: [changes, mojo-runtime-linux-archive]
+    needs: [changes]
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       RUSTC_WRAPPER: sccache
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download runtime Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-x86_64-unknown-linux-gnu
-          path: .prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -2094,243 +1799,3 @@ jobs:
           name: runtime-stress-${{ matrix.id }}-diagnostics
           path: ${{ env.RUNTIME_STRESS_ARTIFACT_DIR }}
           if-no-files-found: ignore
-
-  real-mojo:
-    name: Real Mojo / parity
-    needs: [changes, mojo-runtime-linux-archive]
-    if: ${{ github.event_name != 'schedule' && needs.changes.outputs.heavy == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      MOJO_VERSION: "1.2.0"
-      PRODEX_MOJO_REQUIRED: "1"
-      RUSTC_WRAPPER: sccache
-      # Reuse the strict, pinned Mojo archive produced for this exact commit.
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download strict Linux Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-x86_64-unknown-linux-gnu
-          path: .prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: 1.100.1
-          components: clippy
-
-      - name: Install sccache
-        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-        with:
-          version: "v0.20.1"
-
-      - name: Start sccache before compiler use
-        timeout-minutes: 3
-        run: sccache --start-server
-
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          cache-bin: false
-
-      - name: Verify strict Mojo archive and Rust toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s "${PRODEX_MOJO_ARCHIVE}"
-          rustc --version
-          cargo --version
-          ar --version | head -n 1
-
-      - name: Lint Mojo-enabled workspace
-        run: PRODEX_MOJO_VERSION="${MOJO_VERSION}" cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-
-      - name: Build Prodex with real Mojo
-        shell: bash
-        run: |
-          set -euo pipefail
-          PRODEX_MOJO_VERSION="${MOJO_VERSION}" cargo build --locked --features mojo-core --bin prodex
-          test -x target/debug/prodex
-          target/debug/prodex --version
-          mojo_archive="$(find target/debug/build -type f -name 'libprodex_mojo_core.a' -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
-          test -s "${mojo_archive}"
-          file "${mojo_archive}"
-          nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_abi_version'
-          nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_token_accounting_v1'
-          nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_exactness_plan_v1'
-          nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_body_shape_plan_v1'
-          nm -g "${mojo_archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
-          nm -g "${mojo_archive}" | grep -F 'prodex_smart_context_token_usage_summary_batch'
-          if nm -u "${mojo_archive}" | grep -F 'KGEN_CompilerRT_'; then
-            echo "rich Mojo core unexpectedly requires the Mojo compiler runtime" >&2
-            exit 1
-          fi
-          diagnostics="$(PRODEX_HOME="${RUNNER_TEMP}/prodex-mojo-home" target/debug/prodex doctor --runtime --json)"
-          printf '%s\n' "${diagnostics}" | grep -F '"implementation": "mojo-compiled-in"'
-          printf '%s\n' "${diagnostics}" | grep -F '"fallback": false'
-          printf '%s\n' "${diagnostics}" | grep -F '"compiler_required": false'
-          printf '%s\n' "${diagnostics}" | grep -F '"build_strict": true'
-          printf '%s\n' "${diagnostics}" | grep -F '"self_test": "passed"'
-          printf '%s\n' "${diagnostics}" | grep -F '"context_text": true'
-          printf '%s\n' "${diagnostics}" | grep -F '"rich_abi_version": 6'
-          printf '%s\n' "${diagnostics}" | grep -F '"runtime_dependency_mode": "arena-static"'
-          printf '%s\n' "${diagnostics}" | grep -F '"rich_domain": true'
-          printf '%s\n' "${diagnostics}" | grep -F '"rich_context_parser": true'
-          printf '%s\n' "${diagnostics}" | grep -F '"rich_provider_routing": true'
-
-  real-mojo-parity:
-    name: Real Mojo parity (${{ matrix.label }})
-    needs: [changes, mojo-runtime-linux-archive]
-    if: ${{ github.event_name != 'schedule' && needs.changes.outputs.heavy == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - group: package
-            label: quota, runtime proxy, SPI
-          - group: provider
-            label: providers, runtime policies, context
-          - group: app-core
-            label: app, CLI, and Mojo core
-    env:
-      PRODEX_MOJO_REQUIRED: "1"
-      PRODEX_MOJO_VERSION: "1.2.0"
-      RUSTC_WRAPPER: sccache
-      PRODEX_MOJO_ARCHIVE: ${{ github.workspace }}/.prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download strict Linux Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-runtime-archive-x86_64-unknown-linux-gnu
-          path: .prodex-ci/mojo-runtime/x86_64-unknown-linux-gnu
-
-      - name: Verify strict Mojo archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s "${PRODEX_MOJO_ARCHIVE}"
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: 1.100.1
-
-      - name: Install sccache
-        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-        with:
-          version: "v0.20.1"
-
-      - name: Start sccache before compiler use
-        timeout-minutes: 3
-        run: sccache --start-server
-
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          cache-bin: false
-          key: real-mojo-parity-${{ matrix.group }}
-
-      - name: Run independent Mojo package parity tests in parallel
-        if: ${{ matrix.group == 'package' }}
-        shell: bash
-        run: |
-          set -uo pipefail
-          log_dir="${RUNNER_TEMP}/mojo-package-tests"
-          mkdir -p "${log_dir}"
-          pids=()
-          labels=()
-          run_test() {
-            local label="$1"
-            shift
-            labels+=("${label}")
-            "$@" >"${log_dir}/${label}.log" 2>&1 &
-            pids+=("$!")
-          }
-          run_test quota cargo test --locked -q -p prodex-quota --features mojo -- --test-threads=1
-          run_test runtime-proxy cargo test --locked -q -p prodex-runtime-proxy --features mojo -- --test-threads=1
-          run_test runtime-quota cargo test --locked -q -p prodex-runtime-quota -- --test-threads=1
-          run_test provider-spi cargo test --locked -q -p prodex-provider-spi --features mojo -- --test-threads=1
-          status=0
-          for index in "${!pids[@]}"; do
-            if ! wait "${pids[index]}"; then
-              status=1
-            fi
-            cat "${log_dir}/${labels[index]}.log"
-          done
-          exit "${status}"
-
-      - name: Run remaining Mojo parity tests in parallel
-        if: ${{ matrix.group == 'provider' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          log_dir="${RUNNER_TEMP}/mojo-remaining-tests"
-          mkdir -p "${log_dir}"
-          pids=()
-          labels=()
-          run_test() {
-            local label="$1"
-            shift
-            labels+=("${label}")
-            "$@" >"${log_dir}/${label}.log" 2>&1 &
-            pids+=("$!")
-          }
-          run_test provider-core cargo test --locked -q -p prodex-provider-core --features mojo -- --test-threads=1
-          run_test smart-context-body-shape-only cargo test --locked -q -p prodex-mojo-core --no-default-features --features mojo-runtime --lib body_shape_plan_covers_malformed_json_limits_and_noop -- --test-threads=1
-          run_test runtime-launch cargo test --locked -q -p prodex-runtime-launch --features mojo -- --test-threads=1
-          run_test context cargo test --locked -q -p prodex-context -- --test-threads=1
-
-          status=0
-          for index in "${!pids[@]}"; do
-            if ! wait "${pids[index]}"; then
-              status=1
-            fi
-            cat "${log_dir}/${labels[index]}.log"
-          done
-          exit "${status}"
-
-      - name: Run app and Mojo-core parity tests in parallel
-        if: ${{ matrix.group == 'app-core' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          log_dir="${RUNNER_TEMP}/mojo-remaining-tests"
-          mkdir -p "${log_dir}"
-          pids=()
-          labels=()
-          run_test() {
-            local label="$1"
-            shift
-            labels+=("${label}")
-            "$@" >"${log_dir}/${label}.log" 2>&1 &
-            pids+=("$!")
-          }
-          run_test provider-bridge-routing cargo test --locked -q -p prodex-app --features mojo-core --lib provider_route_kind_normalizes_bridge_surface_paths -- --test-threads=1
-          run_test smart-context-rehydrate cargo test --locked -q -p prodex-app --features mojo-core --lib smart_context_auto_rehydrate_plan_defers_over_budget_refs -- --test-threads=1
-          run_test mojo-cli cargo test --locked -q -p prodex-cli --features mojo-core -- --test-threads=1
-          run_test mojo-core cargo test --locked -q -p prodex-mojo-core --features mojo-core -- --test-threads=1
-
-          status=0
-          for index in "${!pids[@]}"; do
-            test_log="${log_dir}/${labels[index]}.log"
-            if ! wait "${pids[index]}"; then
-              status=1
-            fi
-            cat "${test_log}"
-            if ! grep -Eq '^running [1-9][0-9]* tests?$' "${test_log}"; then
-              echo "${labels[index]} matched no tests" >&2
-              status=1
-            fi
-          done
-          exit "${status}"

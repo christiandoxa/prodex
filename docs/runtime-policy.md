@@ -250,7 +250,7 @@ responses per process; after eviction or restart, normal cookie relay applies.
   replenished on dequeue or retry. Expired work releases its local capacity without
   marking an account's quota exhausted. The watchdog is detached after WebSocket
   upgrade; each subsequent model message owns a new request-local deadline.
-  Exhaustion policy is canonical in Mojo. Selection carries the observed release revision
+  Exhaustion policy is canonical in Rust. Selection carries the observed release revision
   into its waiter, and readiness is rechecked even after a missed notification, so a newly
   available profile cannot be mistaken for an exhausted pool.
 - An explicit `rate_limit_exceeded` response uses its bounded `Retry-After` signal and remains
@@ -309,12 +309,10 @@ responses per process; after eviction or restart, normal cookie relay applies.
 - Selection, admission, affinity, backoff, and first-chunk events must be structured in runtime logs.
 - Upstream HTTP/WebSocket connection reuse should be preserved where it does not change Codex semantics.
 - Secrets remain profile-isolated, redacted in diagnostics, and covered by audit events for Prodex-owned mutations.
-- Mojo-backed critical-signal grouping receives only synchronous non-secret diagnostic line views;
-  it does not log, persist, or retain text, and arbitrary prompts/auth payloads remain Rust-owned.
-- Rich Mojo v2 also receives only bounded non-secret identifiers, capability labels, opaque artifact
-  references, and route-policy fields. It returns caller-owned structured records; its arena-backed
-  context, policy, routing, fallback, and rehydration planners never receive credentials, paths,
-  prompts, or provider wire payloads, and a Mojo-enabled error never triggers Rust recomputation.
+- Critical-signal grouping uses bounded synchronous Rust analysis; request text is not logged or
+  persisted by the grouping policy.
+- Deterministic policy helpers operate on typed Rust values and do not access credentials, paths,
+  persistence, transport, or provider wire payloads.
 
 <!-- BEGIN GENERATED RUNTIME_PROXY_KEYS -->
 | Policy key | Environment override | Default | Meaning |
@@ -430,8 +428,8 @@ rotated, and reset credits are not consumed by this preflight path.
 
 An accepted native continuation RPC confirms only control-plane acceptance, not
 successful model execution. Repeated terminal failures without new persisted
-assistant output, tool results, or completed compaction use Mojo-owned retry
-delays of 5, 10, 20, 40, then at most 60 seconds. The first recovery is immediate.
+assistant output, tool results, or completed compaction use bounded retry delays
+of 5, 10, 20, 40, then at most 60 seconds. The first recovery is immediate.
 Each new failed turn starts its own delay: a 96-second upstream timeout cannot
 consume the cooldown for that failure. Repeated control-transport failures also
 back off without requiring another terminal event.
@@ -448,8 +446,8 @@ workflow recovery.
 
 Responses WebSocket transport recovery keeps three clocks separate: upstream
 progress/idle time, the original precommit request deadline, and downstream
-transport liveness. A compiled Mojo wait plan schedules one-second Ping
-control frames while waiting for upstream frames. These heartbeats do not
+transport liveness. A bounded Rust wait loop schedules one-second Ping control
+frames while waiting for upstream frames. These heartbeats do not
 commit buffered response metadata, generate output, renew upstream progress,
 extend the request deadline, reserve extra profile capacity, or change quota
 or affinity.
@@ -480,7 +478,7 @@ retains configured proxy routing and continuation ownership.
 The Responses read loop consumes buffered TLS/WebSocket bytes with a
 nonblocking read, then waits for OS readability only when the library reports
 `WouldBlock`. A bounded readiness poll, not a blocking receive timeout, wakes
-the Mojo liveness/deadline planner. This distinction is required on Windows:
+the Rust liveness/deadline loop. This distinction is required on Windows:
 Microsoft documents a blocking `SO_RCVTIMEO` expiry as leaving the connection
 in an indeterminate state. Real I/O timeouts still reach transport recovery;
 they are not swallowed as successful polls. Normal blocking mode is restored

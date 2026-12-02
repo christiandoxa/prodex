@@ -155,8 +155,8 @@ prodex-app command handler
 Key crates:
 
 - `prodex-quota`: quota API models, auth helpers, and quota rendering helpers.
-- `prodex-runtime-quota`: runtime quota snapshots and summaries; Mojo owns scoring, scheduling,
-  provider order, and profile rotation while Rust retains state and time normalization.
+- `prodex-runtime-quota`: runtime quota snapshots and summaries; `prodex-kernel` owns shared
+  deterministic quota and profile-selection decisions, while Rust retains state and time handling.
 - `prodex-runtime-doctor`: runtime diagnostics parsing, summaries, suggestions, and rendering.
 - `prodex-runtime-log`: runtime log path and marker helpers.
 - `prodex-runtime-broker`, `prodex-runtime-broker-log`, and `prodex-observability`: broker registry DTOs, log parsing, and telemetry attributes.
@@ -234,23 +234,11 @@ classified using hosted-provider lifecycle lists. Picker reads never rewrite
 user config, credentials, cached catalogs, or already-running sessions. Generic
 explicit CLI/custom model execution is not silently retargeted by this cleanup.
 
-The rich Mojo core is an additive ABI v6 boundary for deterministic domain work. The active
-context, provider fallback, route-alias policy, provider-routing, and Smart Context planning
-paths pass bounded non-secret UTF-8 views and caller-owned record/output arenas to Mojo. Mojo
-constructs typed diagnostic, identifier, policy, route-candidate, and context-item values,
-performs normalization/parsing/grouping/ranking, and returns validated structured records. Rust
-retains the external Serde/TOML/JSON boundaries, tenant/security checks, credentials, IO,
-transport, persistence, and public presentation. A Mojo-enabled result error is hard failure;
-hard-replaced operations have no feature-off Rust implementation or test oracle. Smart Context
-static-item ordering and volatile metadata classification use the Mojo planning and normalization
-kernels in every feature mode.
-
-The Rust ABI declarations in `crates/prodex-mojo-core/src/` and paired exports in
-`mojo/prodex_core/` define the active signatures, layouts, and per-operation versions. Rust owns
-input/output storage; Mojo borrows it only for the synchronous call and retains no pointers.
-Adapters validate versions, status tags, record counts, offsets, and capacities before applying
-results. ABI changes must keep both sides and their caller tests aligned. Shared heap objects
-and runtime Rust fallback recomputation are outside this contract.
+`prodex-kernel` owns shared deterministic policy used by quota, runtime selection,
+provider fallback, catalog planning, and Smart Context. It works on typed Rust
+values and has no filesystem, network, credential, or persistence access. The
+owning application and focused crates retain input validation, transport,
+storage, and public presentation.
 
 The app renders sub-agent overlay rules, launcher examples, and dry-run reports. It redacts model
 and session identifiers, quotes launcher paths for the host shell, and writes the overlay through
@@ -295,14 +283,12 @@ When a rule fires, prefer one of these fixes:
 `prodex-runtime-launch` owns Codex argument and configuration planning and preserves
 native OS strings during launch. The app handles transport, affinity, process
 supervision, credentials, and durable state. Gemini request and response translation,
-including stream events and grounding, runs in Rust. Remaining DeepSeek transforms
-use bounded JSON inputs and caller-owned output buffers across the Mojo boundary.
-Provider error classification, cooldown, and rejected-request-member decisions run
-in Rust on bounded error bodies.
-Kiro model-catalog array precedence, aliases, Unicode trimming, and optional
-metadata selection use a versioned Mojo plan. Rust retains Serde tree acquisition,
-checked output mapping, canonical catalog deduplication, and provider-limit checks;
-Mojo errors do not trigger a Rust catalog-policy fallback.
+including stream events and grounding, runs in Rust. DeepSeek request/response
+transforms and provider error classification, cooldown, and rejected-request-member
+decisions also run in Rust on bounded inputs. Kiro
+model-catalog array precedence, aliases, Unicode trimming, optional metadata
+selection, canonical catalog deduplication, and provider-limit checks also run
+in Rust.
 Model and alias lookup, picker ordering, and reasoning-effort selection use typed
 Rust catalog data.
 

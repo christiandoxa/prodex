@@ -13,9 +13,9 @@ function job(source, name) {
 test("Linux application partitions share one source-bound harness, not repeated compilation", () => {
   const producer = job(ci, "linux-app-test-build");
   const consumer = job(ci, "prodex-app-lib");
-  assert.match(producer, /needs: \[changes, mojo-runtime-linux-archive\]/);
+  assert.match(producer, /needs: \[changes\]/);
   assert.match(producer, /native-test-artifact\.mjs pack/);
-  assert.match(producer, /PRODEX_MOJO_ARCHIVE:/);
+  assert.doesNotMatch(producer, /Mojo|PRODEX_MOJO|runtime-archive/i);
   assert.match(producer, /manifest_sha256: \$\{\{ steps.pack.outputs.manifest_sha256 \}\}/);
   assert.match(consumer, /needs: \[changes, linux-app-test-build\]/);
   assert.match(consumer, /TEST_MANIFEST_SHA256: \$\{\{ needs.linux-app-test-build.outputs.manifest_sha256 \}\}/);
@@ -29,9 +29,9 @@ test("macOS native regressions run independently of the workspace suite without 
   const workspace = job(ci, "macos-workspace");
   const native = job(ci, "macos-native-regressions");
   for (const part of [workspace, native]) {
-    assert.match(part, /needs: \[changes, mojo-runtime-platform-archives\]/);
+    assert.match(part, /needs: \[changes\]/);
     assert.match(part, /runs-on: macos-15/);
-    assert.match(part, /PRODEX_MOJO_ARCHIVE:/);
+    assert.doesNotMatch(part, /Mojo|PRODEX_MOJO|runtime-archive/i);
     assert.match(part, /shared-key: macos-workspace/);
   }
   assert.match(workspace, /test:full -- --jobs 2 --test-threads 2 --no-prodex-app-lib/);

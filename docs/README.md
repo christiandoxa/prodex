@@ -57,5 +57,5 @@ Generated documents are scoped evidence, not substitutes for runtime verificatio
   `node scripts/catalog/provider-capability-matrix.mjs --write`.
 
 Broken local links and duplicate canonical numeric prefixes are CI failures.
-The Smart Context production guard and focused Mojo and runtime tests verify
-Smart Context behavior.
+The Smart Context production guard and focused Rust runtime tests verify Smart
+Context behavior.

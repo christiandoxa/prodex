@@ -32,7 +32,7 @@ function metadataForContext(dockerfile) {
     const source = path.join(root, "source");
     const projected = path.join(root, "projected");
     const cargoHome = path.join(root, "cargo-home");
-    for (const directory of ["src", "crates", "examples", "benches", "mojo", "vendor/tiny_http/src"]) {
+    for (const directory of ["src", "crates", "examples", "benches", "vendor/tiny_http/src"]) {
       mkdirSync(path.join(source, directory), { recursive: true });
     }
     mkdirSync(projected);

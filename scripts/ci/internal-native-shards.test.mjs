@@ -141,7 +141,7 @@ test("stress refuses a damaged bundle before test execution", unixOnly, (t) => {
 test("scheduled stress has an eligible producer and absolute diagnostics", () => {
   const ci = readFileSync(".github/workflows/ci.yml", "utf8");
   const producer = ci.match(/\n  linux-app-test-build:\n([\s\S]*?)\n  prodex-app-lib:/u)[1];
-  const stress = ci.match(/\n  runtime-stress:\n([\s\S]*?)\n  real-mojo:/u)[1];
+  const stress = ci.match(/\n  runtime-stress:\n([\s\S]*)$/u)[1];
   assert.doesNotMatch(producer, /github.event_name != 'schedule'/);
   assert.match(stress, /PRODEX_RUNTIME_LOG_DIR: \$\{\{ github.workspace \}\}\/target\//u);
   assert.match(stress, /Upload runtime stress diagnostics/);

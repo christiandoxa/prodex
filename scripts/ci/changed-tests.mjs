@@ -390,10 +390,6 @@ async function addCargoSteps(steps, paths) {
       continue;
     }
 
-    if (filePath.startsWith("mojo/prodex_core/") && filePath.endsWith(".mojo")) {
-      crateDirs.add("crates/prodex-mojo-core");
-      continue;
-    }
     const crateDir = crateDirForPath(filePath);
     if (crateDir) {
       crateDirs.add(crateDir);
@@ -429,11 +425,10 @@ async function addCargoSteps(steps, paths) {
       addAppCargoSteps(steps, appPaths);
       continue;
     }
-    const features = packageName === "prodex-mojo-core" ? ["--features", "mojo-core"] : [];
     addStep(steps, {
       label: `cargo:${packageName}`,
       command: "cargo",
-      args: ["test", "--locked", "-q", "-p", packageName, ...features],
+      args: ["test", "--locked", "-q", "-p", packageName],
     });
   }
 

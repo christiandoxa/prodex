@@ -60,23 +60,12 @@ must receive only validated invocation plans, `SecretRef` credential references,
 and pre-commit retry decisions. It must not weaken continuation affinity or
 rotate after a stream is committed; no mid-stream rotation is allowed.
 
-### Rust-Mojo ABI Boundary
+### Deterministic Rust Policy Boundary
 
-Mojo receives only bounded deterministic inputs selected by safe Rust wrappers. Numeric buffers
-and non-secret diagnostic text views are caller-owned for one synchronous call; Mojo cannot
-retain them or return heap ownership. Text records carry explicit pointers and byte lengths,
-validate UTF-8 before `StringSlice` use, permit embedded nul bytes, and reject ABI, capacity,
-null/length, tag, and malformed-text errors. Prompts, credentials, auth/session values, cookies,
-secrets, and filesystem paths do not cross this text seam. Release builds pin and verify the Mojo
-compiler, compare ABI layouts, fail closed when the archive is absent, and reject an unexpected
-Mojo compiler-runtime dependency.
-
-Rich ABI v6 extends this boundary without changing text ABI v1. It carries only bounded,
-non-secret UTF-8 views and fixed-layout record tables. Mojo's domain objects and collection
-algorithms use caller-owned output/scratch arenas and offset/index relationships; no package-owned
-or Mojo-owned object crosses into Rust. Rust validates every rich result's ABI version, status,
-capacity, count, offset, length, UTF-8 slice, index, type/reason tag, uniqueness, and ordering.
-Invalid output is a hard internal failure on Mojo-enabled builds, not a Rust semantic fallback.
+Shared deterministic policy code operates on typed values supplied by its Rust
+callers. It has no filesystem, network, credential, or persistence access.
+Callers validate untrusted inputs before constructing policy inputs and validate
+decisions before applying them to live transport or state.
 
 ### Durable Storage Boundary
 
@@ -119,9 +108,7 @@ paths.
 | Secret value leaks in domain, logs, environment, or projected paths | Credential compromise | `SecretRef` in domain, production rejection of CLI/environment credential sources, redacted secret material and provider debug output, canonical projected-root containment, private file modes, and log/error redaction |
 | Custom provider inherits ambient OpenAI authentication | OpenAI bearer or account ID disclosure to a non-OpenAI endpoint | Generated Prodex bridge providers require only an explicit local placeholder credential; real provider keys stay in the proxy process, unrelated custom providers remain Codex-owned, and child secret stripping is regression-tested |
 | Upstream provider error rewriting | Compatibility breakage and debugging loss | Pass-through upstream status/body/stream after upstream response exists |
-| Malformed or incompatible Rust-Mojo record | In-process crash, corruption, or incorrect deterministic plan | Versioned `repr(C)` DTOs, compile/runtime layout probes, bounded counts/capacities, safe Rust wrappers, explicit status tags, and no pointer retention |
-| Secret-bearing text enters experimental computation | Credential exposure through crashes, diagnostics, or memory dumps | Restrict the production text ABI to non-secret diagnostic lines; no content logging or persistence; explicit future threat review for prompts or secrets |
-| Heap-owning Mojo code changes release runtime | Hidden shared-library, GLIBC, or clean-machine regression | Inspect undefined symbols and final dependencies; reject `KGEN_CompilerRT_*`, RPATH/RUNPATH, or unapproved runtime bundles |
+| Invalid deterministic policy input is applied to runtime state | Wrong profile selection, unsafe retry, or malformed rewrite | Typed policy inputs, caller-side boundary validation, exhaustive decisions, and behavior tests at the owning crate |
 | Mid-stream rotation | Broken transport semantics and affinity | Rotation only pre-commit; continuation bindings preserved |
 | High-cardinality telemetry labels | Metrics cardinality explosion | Telemetry attribute validation and bounded labels |
 | Failed runtime-policy reload evicts usable policy | Availability loss or hidden partial configuration | Validate before atomic cache replacement, propagate failure, withhold publication acknowledgement, and retry delivery |
@@ -154,10 +141,8 @@ is considered enterprise-ready:
   invalid refresh without evicting last-known-good state.
 - Revocation and pricing revision changes between planning and dispatch deny the
   stale route before provider invocation.
-- Rust-Mojo text calls reject malformed/truncated UTF-8, null with non-zero length,
-  incompatible versions, invalid counters, and undersized output buffers.
-- Rust-Mojo layout probes match size, alignment, and field offsets on each Mojo release target;
-  repeated and concurrent calls use disjoint buffers and return exact Rust-oracle results.
+- Runtime policy tests reject malformed inputs and cover deterministic decisions,
+  continuation affinity, retry limits, and no-rotation-after-commit behavior.
 
 ## Audit Requirements
 

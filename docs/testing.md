@@ -4,29 +4,14 @@ Prodex test speed should come from process-level sharding first, not from making
 
 ## Workflow Performance and Cache Boundaries
 
-CI, nightly tests, release, and calibration workflows retain their complete
-correctness, platform, ABI, security, smoke, and provenance checks. Optimizations
-reuse immutable build inputs, not previous test outcomes or finished user binaries.
-
-- Main CI, scheduled main runs, release archive producers and fresh benchmarks
-  share the exact `mojo-static-v2` input key and archive path. The key binds Mojo
-  source, build owners, compiler version, native target and CPU. Prefix cache
-  restores are forbidden; cache misses retain strict compilation. Release and
-  CI always validate the linked archive ABI and absence of compiler-runtime
-  dependencies, and release publication still requires successful exact-SHA CI.
-- An exact-source main push CI run can report `queued` or `pending` while its
-  archive is already uploaded. Archive reuse checks identity and artifact
-  readiness independently from overall scheduling status; it rejects failed,
-  cancelled, foreign-source, expired and absent artifacts. This never authorizes
-  publication before all required CI checks succeed.
-- Hosted Ubuntu's complete versioned LLVM installation is used directly when
-  available. Missing tools retain the checked package-install fallback; discovery
-  never replaces the unconditional archive validation.
+CI and nightly workflows run Rust checks and native platform tests. Release
+workflows retain their platform, architecture, security, smoke, and provenance
+gates. Build caches reuse dependencies, not test outcomes or finished binaries.
 - Nightly tests retain the same 26 disjoint application partitions but compile
   their executable once. All consumers verify same-source/run/target identity,
   an independent producer manifest digest, executable checksum and test census.
   They neither restore compiler caches nor recompile the application. The
-  workspace/auto-rotate job starts independently after the Mojo archive, while
+  workspace/auto-rotate job starts independently from the app-shard producer, while
   internally serial app filters fan out with at most 16 consumers. Failure
   diagnostics and the symlinked-TMPDIR regression still run through maintained
   helpers. Matrix CI jobs keep a single object-cache writer where applicable.
@@ -38,11 +23,9 @@ reuse immutable build inputs, not previous test outcomes or finished user binari
   verification path; architecture, ABI, runtime and security checks are retained.
   The separate runtime proxy benchmark remains available because it measures
   product performance rather than duplicating release builds.
-- CI produces only runtime archives consumed by its native jobs: Linux x64,
-  Windows x64 and macOS ARM64. Intel macOS is not a main-CI consumer and retains
-  its mandatory release archive, Rosetta architecture and runtime checks in the
-  six-platform release workflow. Removing the unused CI artifact does not remove
-  release platform coverage.
+- Linux, Windows, and macOS jobs build and test directly on their native runners.
+  Intel macOS architecture and runtime checks remain in the six-platform release
+  workflow.
 - The Linux installer tests run once in the unconditional Node-test matrix lane,
   through `scripts/*.test.mjs`; the duplicate standalone installer job is removed.
   The Windows native installer and downloaded release-artifact smoke stay separate.
@@ -160,7 +143,7 @@ Linux artifact smoke runs as mandatory target-conditioned steps inside the
 Linux x64 build. Those steps download the already-uploaded binary and run the
 same package purity and runtime checks, without compiling a substitute. The
 five permanently skipped non-Linux copies of that job are removed. Every
-platform retains its applicable native/emulated architecture and Mojo smoke;
+platform retains its applicable native/emulated architecture and binary smoke;
 there is no compile-only fallback for a supported release target.
 The EICAR engine proof runs during target compilation on a read-only
 runner. It and the final scanner must use the same explicitly pinned container
@@ -177,12 +160,10 @@ ref. It never rebuilds or substitutes assets after scanning.
 
 Release compilation is target-local. The six-target matrix calls the checked-in
 `release-target.yml` workflow once per platform, passing exactly one matrix row.
-Each called workflow builds and validates its Mojo archive, then immediately
-schedules its matching native binary. A cold Linux ARM64 or Windows ARM64 archive
-no longer holds back a ready target. The archive/binary commands, CPU settings,
-strict ABI checks, production profile, and native/emulated smoke tests are unchanged.
-Production dependency caches put every compiler, Mojo version,
-host, target, CPU, codegen and external-dependency discriminator in `shared-key`.
+Each called workflow builds and smoke-tests its matching native binary. Architecture
+checks remain target-specific, and Linux GLIBC and ARM64 QEMU checks remain in their
+applicable lanes. Production dependency caches put Rust version, host, target, CPU,
+codegen and external-dependency discriminators in `shared-key`.
 The pinned Rust cache action ignores its separate `key` input when `shared-key`
 is present; a constant shared prefix would merge incompatible target caches.
 The qualified profiles retain their dependency caches, but different targets,
@@ -269,107 +250,44 @@ If a runtime test needs parallel coverage, prefer a separate process with isolat
 
 ## Commands
 
-### Default and real Mojo validation
+### Rust workspace validation
 
-The workspace still builds compiled Mojo kernels for provider translation and runtime
-helpers. Profile candidate planning, quota window classification, rendering, and watch
-controls run directly in Rust.
-Install the pinned Mojo compiler (`mojo==1.2.0`) or provide a target-matched archive through
-`PRODEX_MOJO_ARCHIVE` before running Cargo commands that build `prodex-runtime-quota` or its
-dependents. An empty root default-feature list does not remove these transitive requirements.
+The CI and full-test workflows compile and test the Rust workspace directly. No
+external compiler or generated archive is needed.
 
 ```bash
+cargo fmt --check
 cargo test --locked
-```
-
-Cargo manifests define which additional Mojo surfaces each feature enables. The runtime-quota
-`mojo` feature also enables the runtime proxy's wider Mojo features:
-
-```bash
-cargo test --locked -p prodex-quota
-cargo test --locked -p prodex-runtime-proxy --features mojo
-cargo test --locked -p prodex-runtime-quota --features mojo
-cargo test --locked -p prodex-provider-spi --features mojo
-```
-
-For a strict real-Mojo check, install the pinned stable Mojo package from the
-[official Mojo installation instructions](https://docs.modular.com/mojo/manual/install/)
-(`mojo==1.2.0` via `uv`), then run:
-
-```bash
-PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo build --locked --features mojo-core --bin prodex
-PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo test --locked -p prodex-quota -- --test-threads=1
-PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo test --locked -p prodex-runtime-proxy --features mojo -- --test-threads=1
-PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo test --locked -p prodex-runtime-quota -- --test-threads=1
-PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo test --locked -p prodex-provider-spi --features mojo -- --test-threads=1
-PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo test --locked -p prodex-context -- --test-threads=1
-PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo test --locked -p prodex-mojo-core --features mojo-core -- --test-threads=1
-
-PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo test --locked -p prodex-provider-core --features mojo -- --test-threads=1
-
-target/debug/prodex doctor --runtime --json
-```
-
-The core filesystem and runtime-policy suites run with Cargo alone.
-
-```bash
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked -p prodex-kernel
 cargo test --locked -p prodex-core -p prodex-runtime-policy
 ```
 
-The context/core strict suites execute real string-view records, Unicode and embedded-nul text,
-malformed/truncated UTF-8 rejection, output-capacity and ABI-version failures, expected-result
-fixtures, repeated calls, and concurrent calls. The release and Real Mojo jobs also reject an
-unexpected `KGEN_CompilerRT_*` archive dependency.
+Focused checks should run through the crate that owns the changed behavior. Runtime
+proxy changes use the serial runtime suite and the offline compatibility replay gate;
+see the Runtime Proxy and Compatibility sections below.
 
-Strict Mojo builds fail if the compiler or archiver is missing, the checked-out Mojo source
-does not compile, or the static archive is missing. The authoritative `Real Mojo / parity` job is part of
-`.github/workflows/ci.yml`; it lints the all-feature workspace, runs the built `prodex --version`
-binary, and checks the generated static archives.
+### Release and installer checks
 
-Rich ABI tests cover production operations, invalid UTF-8, null/zero-length views, null output
-pointers, capacity exhaustion, invalid tags/indices, and offset/result validation. As each
-operation moves to Rust, keep its expected-result and caller fixtures and check the new behavior
-against the pinned prior implementation before retiring the old ABI coverage.
+Release jobs build each target as Rust and retain native/emulated architecture,
+Linux GLIBC, ARM64 QEMU, malware, checksum, and provenance checks. Final artifact
+smoke runs `prodex --version` and `prodex doctor --runtime --json` in normal and
+clean environments, checking the stable `diagnosis` and `profiles` fields.
 
-### Release and installer Mojo checks
+The signed `release-manifest.tsv` uses schema v2 rows with
+`target,asset,implementation,minimum_glibc`. `install.sh`, `install.ps1`, and
+`prodex update` also accept historical schema v1 rows so already-published release
+metadata remains installable. Linux GLIBC and ARM64 QEMU checks remain in their
+applicable release lanes; see `docs/release-targets.md`.
 
-Every release row is configured as a Mojo-enabled release. The release workflow compiles each
-target archive with the pinned Mojo toolchain on a Linux archive runner, downloads it into the
-native target job, links the final Rust binary with strict Mojo variables, checks target-specific
-dynamic dependencies, and runs the final artifact's Mojo doctor/self-test. Linux GLIBC and ARM64
-QEMU checks remain in their applicable lanes. Every published release row is Mojo-backed and
-fails closed when its target archive, ABI, or self-test is unavailable; see
-`docs/release-targets.md`.
+`prodex update` resolves lightweight release metadata first and compares it with the
+running binary using SemVer. Equal versions return successfully without fetching an
+asset, creating a backup, replacing a binary, or restarting a process; a newer local
+version is not downgraded. Actual installation is protected by the shared update lock
+and rechecks the running executable after acquiring it.
 
-Each non-cross native release row reuses its target-scoped Cargo artifacts between the
-desktop-launcher test and final binary build. Cargo fingerprints keep the all-feature test and
-final release feature sets distinct while avoiding a second cold dependency build. Cross-built
-Linux rows keep the native smoke in an isolated target directory so host objects cannot enter the
-GLIBC-bounded release link.
-
-The published `release-manifest.tsv` is generated from the same target matrix and is covered by
-`SHA256SUMS`. `install.sh`, `install.ps1`, and `prodex update` select the release-approved
-implementation from that metadata and verify the staged binary's `doctor --runtime --json`
-implementation and deterministic Mojo self-test. They never install or invoke the Mojo compiler.
-
-`prodex update` resolves lightweight release metadata first and compares it with the running
-binary using SemVer. Equal versions return successfully without fetching an asset, creating a
-backup, replacing a binary, or restarting a process; a newer local version is not downgraded.
-Actual installation is protected by the shared update lock and rechecks the running executable
-after acquiring it.
-
-`PRODEX_INSTALL_REQUIRE_MOJO=1` is an optional strict installer mode; it rejects a
-release-approved Rust compatibility artifact rather than guessing or compiling locally. Native
-Windows continues to use `install.ps1`; WSL is Linux and uses `install.sh` from inside the
-distribution.
+Native Windows continues to use `install.ps1`; WSL is Linux and uses `install.sh`
+from inside the distribution.
 
 The root npm interface intentionally exposes 15 maintained commands: `test`, `test:node`,
 `test:full`, `test:serial`, `test:changed`, `lint`, `docs`, `compat`, `bench`, `ci`, `release`,
@@ -443,8 +361,8 @@ turn one as `previous_response_id`. It uses only synthetic credentials and
 never contacts a live provider.
 
 For the Guardian routing-cookie handshake, run
-`node scripts/compat/guardian-tls-smoke.mjs` with OpenSSL, the pinned Mojo toolchain,
-and cached Cargo dependencies installed. The test creates a temporary CA and
+`node scripts/compat/guardian-tls-smoke.mjs` with OpenSSL and cached Cargo
+dependencies installed. The test creates a temporary CA and
 intercepts the configured upstream through a loopback-only CONNECT proxy; it
 uses synthetic credentials and verifies the parent pin after another handshake.
 This focused test is separate from the default CI suite.
@@ -571,8 +489,8 @@ Use `node scripts/ci/runtime-test-manifest-guard.mjs` after adding or renaming r
 
 When changing `prodex-context` audit, prose compression, or command-output context-saver helpers, run `cargo test -q -p prodex-context`. The command-output helpers are pure and opt-in; they should not require runtime proxy tests unless a separate runtime integration changes.
 
-When changing the Mojo text ABI or critical-signal grouping, also run the Rust-only and strict
-Mojo variants of `cargo bench --locked -p prodex-context --bench context_text_boundary`. The
+When changing critical-signal grouping, run
+`cargo bench --locked -p prodex-context --bench context_text_boundary`. The
 checked harness covers 0, 1, 16, 64, 256, and 1,024 lines plus ASCII, Unicode, duplicate-heavy,
 long-line, and adversarial-prefix inputs. Keep corpus construction outside the timed section.
 
@@ -627,13 +545,12 @@ live A/B run must use disposable homes and explicit authorization.
 ## Smart Context Verification
 
 The offline replay-report CLI was retired with the superseded Rust replay surface. Current Smart
-Context verification exercises the production Mojo-owned runtime directly:
+Context verification exercises the production Rust runtime directly:
 
 ```bash
 node scripts/ci/smart-context-guard.mjs --self-test
 node scripts/ci/smart-context-guard.mjs
-PRODEX_MOJO_REQUIRED=1 PRODEX_MOJO_VERSION=1.2.0 \
-  cargo test --locked -q -p prodex-runtime-proxy --features mojo --lib -- smart_context --test-threads=1
+cargo test --locked -q -p prodex-runtime-proxy --lib -- smart_context --test-threads=1
 ```
 
 Use the runtime hot-path guard for request-path safety and focused HTTP/WebSocket runtime tests for
@@ -696,18 +613,9 @@ bundle is verified before listing or running tests; missing or invalid bindings
 fail closed rather than silently compiling a replacement. Local shard commands
 without an explicitly configured bundle continue to use Cargo.
 
-Release archive preparation first tries the exact-input dependency cache and
-same-source CI artifact. If neither is available, the bounded history lookup may
-reuse an archive from a successful main-branch release verification or publication.
-The lookup compares Git object identities for all Mojo/core/build inputs, root
-manifests and toolchain configuration, plus the producing compiler environment,
-archive build/ABI-validation steps, and complete target matrix. Only transport/cache
-steps are excluded from recipe comparison. The API artifact digest, source/run
-binding, archive member name, type and size are independently verified before
-atomic materialization. Current ABI and runtime checks still run, and release
-binaries are always built from the current source. Changed inputs, untrusted or
-expired artifacts, failed verification and unavailable history fall back to strict
-compilation; publication still requires green CI on the exact release commit.
+Release builds are compiled from the dispatched source for every target. Published
+binaries are bound to the validated release manifest, checksums, and provenance; no
+previous compiled archive substitutes for a current-source build.
 
 ### Runtime stress without repeated compilation
 

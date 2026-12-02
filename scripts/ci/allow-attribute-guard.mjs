@@ -47,21 +47,21 @@ export const ALLOW_ATTRIBUTE_LOCATION_KEYS = Object.freeze([
   "clippy::too_many_arguments|crates/prodex-app/src/runtime_proxy/presidio/http.rs|fn runtime_apply_external_http_redaction(",
   "clippy::too_many_arguments|crates/prodex-app/src/runtime_proxy/presidio/http.rs|pub(crate) fn apply_runtime_presidio_redaction_to_request_with_rules(",
   "clippy::too_many_arguments|crates/prodex-app/src/runtime_proxy/presidio/websocket.rs|pub(crate) fn apply_runtime_presidio_redaction_to_websocket_text_with_rules<'a>(",
-  // ponytail: Gemini completion guardrail mirrors the fixed Mojo scalar ABI; group inputs only if the ABI or caller topology changes.
-  "clippy::too_many_arguments|crates/prodex-mojo-core/src/rich/gemini_sse_state.rs|pub fn plan_gemini_completion_guardrail(",
-  // ponytail: profile health scoring mirrors the fixed Mojo scalar ABI; introduce an input DTO if the bridge gains another caller shape.
-  "clippy::too_many_arguments|crates/prodex-mojo-core/src/runtime/profile_health.rs|pub fn profile_health_score(",
-  // ponytail: keep the Mojo ABI adapter explicit; use an input struct only if another caller appears.
-  "clippy::too_many_arguments|crates/prodex-mojo-core/src/runtime/quota_decisions.rs|pub fn precommit_budget_plan(",
-  // ponytail: keep the Mojo quota snapshot ABI scalar layout explicit; group it only if another non-ABI caller appears.
-  "clippy::too_many_arguments|crates/prodex-mojo-core/src/runtime_state_quota.rs|pub fn probe_usage_snapshot_apply_plan(",
-  // ponytail: test helper mirrors the raw profile-identity ABI; use a fixture struct only if the ABI changes.
-  // ponytail: state merge policy mirrors the fixed Mojo scalar ABI; introduce an input struct only if the policy gains another caller shape.
-  "clippy::too_many_arguments|crates/prodex-mojo-core/src/state_policy.rs|pub fn binding_merge_plan(",
-  // ponytail: selection policy is one fixed scalar bridge into Mojo; preserve the wire-shaped call until the ABI itself changes.
+  // ponytail: keep the completion decision inputs visible at the state-machine boundary; group them if the caller shape grows.
+  "clippy::too_many_arguments|crates/prodex-kernel/src/rich/gemini_sse_state.rs|pub fn plan_gemini_completion_guardrail(",
+  // ponytail: keep profile-health scoring inputs explicit; introduce a shared input type if another caller shape appears.
+  "clippy::too_many_arguments|crates/prodex-kernel/src/runtime/profile_health.rs|pub fn profile_health_score(",
+  // ponytail: keep precommit budget decision inputs explicit; use a plan input type if the call topology grows.
+  "clippy::too_many_arguments|crates/prodex-kernel/src/runtime/quota_decisions.rs|pub fn precommit_budget_plan(",
+  // ponytail: keep quota snapshot fields explicit at the application boundary; group them if another caller needs the same view.
+  "clippy::too_many_arguments|crates/prodex-kernel/src/runtime_state_quota.rs|pub fn probe_usage_snapshot_apply_plan(",
+  // ponytail: keep the profile-identity test helper explicit; use a fixture struct if another caller appears.
+  // ponytail: state merge policy keeps its typed state fields explicit; group them if another caller shape appears.
+  "clippy::too_many_arguments|crates/prodex-kernel/src/state_policy.rs|pub fn binding_merge_plan(",
+  // ponytail: selection policy inputs stay explicit at the decision boundary; group them if another caller shape appears.
   // ponytail: preserve the runtime call shape; group these inputs if a second caller appears.
-  // ponytail: provider precommit eligibility mirrors the fixed Mojo scalar ABI; group inputs only if a second non-ABI caller appears.
-  // ponytail: quota report comparison forwards six sort modes and precomputed columns through one fixed Mojo ABI.
+  // ponytail: provider precommit eligibility inputs stay explicit; group them if a second caller shape appears.
+  // ponytail: quota report comparison keeps sort modes and precomputed columns visible at its caller boundary.
   // ponytail: immutable live-reload inputs stay explicit; add a watcher context when another consumer appears.
   "clippy::type_complexity|crates/prodex-bench-support/src/lib.rs|pub fn run_runtime_proxy_hot_path_case_suite<",
 ]);

@@ -65,8 +65,6 @@ jobs:
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
-      MOJO_VERSION: "1.2.0"
-      UV_VERSION: "0.13.10"
 
     steps:
       - name: Check out repository
@@ -81,47 +79,11 @@ jobs:
       - name: Install pinned npm
         run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
-      - name: Restore exact-input benchmark Mojo archive from trusted main
-        if: ${{ inputs.log_source == 'fresh-benchmark' && github.ref == 'refs/heads/main' }}
-        id: mojo-archive-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: target/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a
-          key: mojo-static-v2-${{ runner.os }}-x86_64-unknown-linux-gnu-x86-64-mojo-${{ env.MOJO_VERSION }}-rust1.100.1-${{ hashFiles('mojo/**/*.mojo', 'crates/prodex-mojo-core/build.rs', 'crates/prodex-mojo-core/build/*.rs', 'crates/prodex-mojo-core/Cargo.toml') }}
-
-      - name: Validate cached benchmark Mojo archive
-        if: ${{ steps.mojo-archive-cache.outputs.cache-hit == 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive="${GITHUB_WORKSPACE}/target/mojo-runtime/x86_64-unknown-linux-gnu/libprodex_mojo_core.a"
-          test -s "${archive}"
-          nm -g "${archive}" | grep -F prodex_mojo_abi_version
-          nm -g "${archive}" | grep -F prodex_smart_context_body_shape_plan_v1
-          if nm -u "${archive}" | grep -F KGEN_CompilerRT_; then exit 1; fi
-          echo "PRODEX_MOJO_ARCHIVE=${archive}" >> "${GITHUB_ENV}"
-
       - name: Install Rust toolchain
         if: ${{ inputs.log_source == 'fresh-benchmark' }}
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: 1.100.1
-
-      - name: Install pinned uv
-        if: ${{ inputs.log_source == 'fresh-benchmark' && steps.mojo-archive-cache.outputs.cache-hit != 'true' }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: false
-
-      - name: Install pinned Mojo toolchain
-        if: ${{ inputs.log_source == 'fresh-benchmark' && steps.mojo-archive-cache.outputs.cache-hit != 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          uv venv --python 3.15.2 .venv
-          uv pip install --python .venv/bin/python "mojo==${MOJO_VERSION}"
-          echo "${GITHUB_WORKSPACE}/.venv/bin" >> "${GITHUB_PATH}"
 
       - name: Cache Rust dependencies
         if: ${{ inputs.log_source == 'fresh-benchmark' }}
@@ -149,12 +111,7 @@ jobs:
 
           case "${LOG_SOURCE_INPUT}" in
             fresh-benchmark)
-              bench_env=(
-                "PRODEX_MOJO_REQUIRED=1"
-                "PRODEX_MOJO_VERSION=${MOJO_VERSION}"
-                "PRODEX_MOJO_TARGET_CPU=x86-64"
-                "PRODEX_RUNTIME_PROXY_BENCH_CHECK=1"
-              )
+              bench_env=("PRODEX_RUNTIME_PROXY_BENCH_CHECK=1")
               if [ -n "${THRESHOLD_CONFIG_PATH_INPUT}" ]; then
                 if [ ! -f "${THRESHOLD_CONFIG_PATH_INPUT}" ]; then
                   echo "threshold_config_path does not exist: ${THRESHOLD_CONFIG_PATH_INPUT}" >&2

@@ -49,7 +49,7 @@ Current ownership:
   documentation or deployment directories.
 - `prodex-provider-core` and `prodex-provider-spi` own provider metadata/contracts; provider
   execution and live translation stay in the app runtime.
-- `prodex-mojo-core` owns the versioned deterministic Mojo kernels and Rust bridge contracts.
+- `prodex-kernel` owns shared deterministic, transport-neutral runtime decision kernels.
 - `prodex-terminal-ui` stays generic: terminal dimensions, layout, text, and rendering helpers;
   app- or runtime-specific report models stay in `prodex-app`.
 
@@ -76,12 +76,8 @@ module in the owning crate.
 - Comment non-obvious invariants, security/transport behavior, and `unsafe` code. Preserve
   unrelated existing comments during focused changes.
 
-## Rust and Mojo maintenance
+## Rust maintenance
 
-- Move remaining Mojo behavior into the existing Rust owners and preserve typed caller contracts.
-  Port the regression tests and verify behavior before retiring each kernel and ABI entry.
-- Preserve versioned ABI contracts and strict build validation while production callers still use
-  them. Keep one production implementation for each policy.
 - Keep filesystem, process, network, credentials, persistence, async runtimes, and synchronization
   with their existing Rust owners.
 
@@ -406,9 +402,6 @@ exact commands and results; do not claim a skipped or failed command passed.
 - Rust module/API changes: `cargo fmt --check`, a focused `cargo test --locked -q -p <crate>`
   command, and `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`
   when shared/API or CI-sensitive code is touched.
-- Mojo kernel/ABI changes: run the owning Mojo tests and strict Rust bridge/caller suites with
-  the pinned toolchain. See
-  [Mojo validation](docs/testing.md#default-and-real-mojo-validation).
 - Runtime proxy changes: `node scripts/ci/test-serial.mjs --suite runtime-smoke`,
   `cargo test --locked -q -p prodex-app --lib 'main_internal_tests::runtime_proxy_' -- --test-threads=1`,
   `node scripts/ci/runtime-hotpath-guard.mjs --self-test && node scripts/ci/runtime-hotpath-guard.mjs`, `node scripts/ci/runtime-test-manifest-guard.mjs`, and

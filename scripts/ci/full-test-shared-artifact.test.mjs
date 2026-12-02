@@ -17,12 +17,12 @@ test("native full-test projection retains every original filter and exclusion ex
   assert.equal(fullTestAppMatrix().include.length, 26);
   assert.equal(full.filter((entry) => entry.suite === "workspace").length, 1);
 });
-test("workspace starts independently while all app shards require the verified producer", () => {
+test("workspace and app shards run without a compiler archive handoff", () => {
   const producer = job("full_test_shards");
   const workspace = job("full-workspace");
   const consumer = job("full-test");
-  assert.match(workspace, /needs: mojo-runtime-linux-archive/);
-  assert.doesNotMatch(workspace, /needs:.*full_test_shards/);
+  assert.doesNotMatch(workspace, /needs:|Mojo|PRODEX_MOJO|runtime-archive/i);
+  assert.doesNotMatch(producer, /Mojo|PRODEX_MOJO|runtime-archive/i);
   assert.match(producer, /native-test-artifact.mjs pack/);
   assert.match(producer, /manifest_sha256:.*steps.pack.outputs.manifest_sha256/);
   assert.match(consumer, /needs: full_test_shards/);

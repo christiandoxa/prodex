@@ -299,15 +299,15 @@ test("changed-tests follows active app test modules and covers unmapped shared c
   }]);
 });
 
-test("changed-tests runs the compiled bridge suite for a Mojo helper change", async () => {
-  const file = "mojo/prodex_core/parsed_json.mojo";
-  const steps = await buildSteps([file, "crates/prodex-mojo-core/build.rs"]);
+test("changed-tests runs the default Rust kernel suite for kernel changes", async () => {
+  const file = "crates/prodex-kernel/src/lib.rs";
+  const steps = await buildSteps([file]);
   assert.deepEqual(steps.filter(({ command }) => command === "cargo"), [{
-    label: "cargo:prodex-mojo-core",
+    label: "cargo:prodex-kernel",
     command: "cargo",
-    args: ["test", "--locked", "-q", "-p", "prodex-mojo-core", "--features", "mojo-core"],
+    args: ["test", "--locked", "-q", "-p", "prodex-kernel"],
   }]);
-  assert.ok((await buildSteps([file])).some(({ label }) => label === "cargo:prodex-mojo-core"));
+  assert.ok((await buildSteps([file])).some(({ label }) => label === "cargo:prodex-kernel"));
 });
 
 test("changed-tests rejects a missing explicitly selected revision", async () => {
