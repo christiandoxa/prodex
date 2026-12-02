@@ -36,7 +36,7 @@ function run(command, args, options = {}) {
 
 async function fixture(
   t,
-  { validChecksum = true, manifestImplementation = null, compilerRequired = false, existingVersion = null, releaseVersion = version } = {},
+  { validChecksum = true, manifestImplementation = null, manifestSchema = 2, existingVersion = null, releaseVersion = version } = {},
 ) {
   const target = targetForHost();
   if (!target) {
@@ -54,7 +54,7 @@ async function fixture(
     await fs.mkdir(binDir, { recursive: true });
     await fs.writeFile(
       path.join(binDir, "prodex"),
-      `#!/bin/sh\nprintf 'prodex ${existingVersion}\\n'\n`,
+      `#!/bin/sh\n# prior build\nprintf 'prodex ${existingVersion}\\n'\n`,
       { mode: 0o755 },
     );
   }
@@ -62,17 +62,21 @@ async function fixture(
   const binary = Buffer.from(
     manifestImplementation === null
       ? `#!/bin/sh\nprintf 'prodex ${releaseVersion}\\n'\n`
-      : `#!/bin/sh\nif [ "$1" = "doctor" ]; then\nprintf '%s\\n' '{'\nprintf '%s\\n' '  "implementation": "${manifestImplementation}",'\nprintf '%s\\n' '  "fallback": false,'\nprintf '%s\\n' '  "compiler_required": ${compilerRequired},'\nprintf '%s\\n' '  "self_test": "passed"'\nprintf '%s\\n' '}'\nelse\nprintf 'prodex ${releaseVersion}\\n'\nfi\n`,
+      : `#!/bin/sh\nprintf 'prodex ${releaseVersion}\\n'\n`,
   );
   const manifest =
     manifestImplementation === null
       ? null
       : [
-          "schema_version\t1",
+          `schema_version\t${manifestSchema}`,
           `version\t${releaseVersion}`,
           `commit\t${"0".repeat(40)}`,
-          "target\tasset\timplementation\tmojo_version\tmojo_features\truntime_bundle\tminimum_glibc",
-          `${target}\t${asset}\t${manifestImplementation}\t${manifestImplementation === "mojo-compiled-in" ? "1.2.0" : ""}\t${manifestImplementation === "mojo-compiled-in" ? "mojo-core" : ""}\tfalse\t`,
+          manifestSchema === 1
+            ? "target\tasset\timplementation\tmojo_version\tmojo_features\truntime_bundle\tminimum_glibc"
+            : "target\tasset\timplementation\tminimum_glibc",
+          manifestSchema === 1
+            ? `${target}\t${asset}\t${manifestImplementation}\t1.2.0\tmojo-core\tfalse\t-`
+            : `${target}\t${asset}\t${manifestImplementation}\t-`,
           "",
         ].join("\n");
   const digest = validChecksum
@@ -144,6 +148,9 @@ test("install.ps1 verifies Windows release assets", async () => {
   assert.match(source, /System\.Security\.Cryptography\.SHA256/);
   assert.match(source, /x86_64-pc-windows-msvc/);
   assert.match(source, /aarch64-pc-windows-msvc/);
+  assert.match(source, /schema\[1\] -notin @\("1", "2"\)/);
+  assert.match(source, /Release implementation: rust/);
+  assert.match(source, /Historical release manifest verified/);
   assert.match(source, /New-Item -ItemType Junction/);
   assert.doesNotMatch(source, /codex/i);
 });
@@ -215,12 +222,12 @@ test("installer verifies and installs the host release binary", async (t) => {
 });
 
 test("updater skips the same release before downloading its asset", async (t) => {
-  const state = await fixture(t, { manifestImplementation: "mojo-compiled-in" });
+  const state = await fixture(t, { manifestImplementation: "rust" });
   if (!state) return;
   const installed = await runInstaller(state);
   assert.equal(installed.code, 0, installed.stderr);
   state.requests.length = 0;
-  const result = await runInstaller(state, { PRODEX_MIGRATE: "1", PRODEX_INSTALL_REQUIRE_MOJO: "1" });
+  const result = await runInstaller(state, { PRODEX_MIGRATE: "1" });
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /already up to date/);
   assert.equal(state.requests.filter((request) => request === `/release/${state.asset}`).length, 0);
@@ -228,51 +235,41 @@ test("updater skips the same release before downloading its asset", async (t) =>
 });
 
 test("updater replaces a same-version binary that does not match the release checksum", async (t) => {
-  const state = await fixture(t, { manifestImplementation: "mojo-compiled-in", existingVersion: version });
+  const state = await fixture(t, { manifestImplementation: "rust", existingVersion: version });
   if (!state) return;
-  const result = await runInstaller(state, { PRODEX_MIGRATE: "1", PRODEX_INSTALL_REQUIRE_MOJO: "1" });
+  const result = await runInstaller(state, { PRODEX_MIGRATE: "1" });
   assert.equal(result.code, 0, result.stderr);
   assert.ok(state.requests.includes(`/release/${state.asset}`));
-  const diagnostics = await run(path.join(state.binDir, "prodex"), ["doctor", "--runtime", "--json"]);
-  assert.equal(JSON.parse(diagnostics.stdout).implementation, "mojo-compiled-in");
+  assert.equal((await run(path.join(state.binDir, "prodex"), ["--version"])).stdout, `prodex ${version}\n`);
 });
 
-test("updater still enforces require-Mojo for an identical Rust release", async (t) => {
+test("installer accepts the Rust implementation declared by the manifest", async (t) => {
   const state = await fixture(t, { manifestImplementation: "rust" });
-  if (!state) return;
-  const installed = await runInstaller(state);
-  assert.equal(installed.code, 0, installed.stderr);
-  const result = await runInstaller(state, { PRODEX_MIGRATE: "1", PRODEX_INSTALL_REQUIRE_MOJO: "1" });
-  assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /no Mojo-enabled artifact/);
-});
-
-test("installer selects and verifies a compiled-in Mojo release from the manifest", async (t) => {
-  const state = await fixture(t, { manifestImplementation: "mojo-compiled-in" });
   if (!state) return;
   const result = await runInstaller(state);
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /Release implementation: mojo-compiled-in/);
+  assert.match(result.stdout, /Release implementation: rust/);
   const installed = path.join(state.binDir, "prodex");
   assert.equal((await run(installed, ["--version"])).stdout, `prodex ${version}\n`);
 });
 
-test("installer rejects a Mojo release that requires a compiler at runtime", async (t) => {
-  const state = await fixture(t, { manifestImplementation: "mojo-compiled-in", compilerRequired: true });
+test("installer rejects an unknown release implementation", async (t) => {
+  const state = await fixture(t, { manifestImplementation: "unknown" });
   if (!state) return;
   const result = await runInstaller(state);
   assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /unexpectedly requires the Mojo compiler/);
+  assert.match(result.stderr, /manifest target metadata is invalid/);
   await assert.rejects(fs.access(path.join(state.binDir, "prodex")));
 });
 
-test("installer require-Mojo mode rejects a Rust compatibility release", async (t) => {
-  const state = await fixture(t, { manifestImplementation: "rust" });
+test("installer accepts integrity-checked legacy manifests for historical releases", async (t) => {
+  const state = await fixture(t, { manifestImplementation: "mojo-compiled-in", manifestSchema: 1 });
   if (!state) return;
-  const result = await runInstaller(state, { PRODEX_INSTALL_REQUIRE_MOJO: "1" });
-  assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /no Mojo-enabled artifact/);
-  await assert.rejects(fs.access(path.join(state.binDir, "prodex")));
+  const result = await runInstaller(state);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /Historical release manifest verified/);
+  assert.doesNotMatch(result.stdout, /mojo/i);
+  assert.equal((await run(path.join(state.binDir, "prodex"), ["--version"])).stdout, `prodex ${version}\n`);
 });
 
 test("installer rejects a release binary with the wrong checksum", async (t) => {
@@ -343,7 +340,7 @@ test("updater migrates cargo-installed Prodex", async (t) => {
 
 test("explicit verified installer performs the authorized numbering cutover", async (t) => {
   const state = await fixture(t, { existingVersion: "0.439.5", releaseVersion: "0.165.0",
-    manifestImplementation: "mojo-compiled-in" });
+    manifestImplementation: "rust" });
   if (!state) return;
   const result = await runInstaller(state);
   assert.equal(result.code, 0, result.stderr);

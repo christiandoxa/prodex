@@ -34,12 +34,16 @@ test("release CI verdict waits without allocating a runner before target builds"
   }
   assert.match(parent, /publish:[\s\S]*?default: false/);
 });
-test("no release target has a permanent skipped smoke job or compile-only fallback", () => {
-  assert.doesNotMatch(target, /\n  artifact-smoke:|Verify non-native Mojo release artifact/);
+test("release targets retain applicable native and clean runtime smoke checks", () => {
+  assert.doesNotMatch(target, /\n  artifact-smoke:/);
   const matrix = job(parent, "build");
   assert.equal((matrix.match(/- target:/gu) ?? []).length, 6);
-  assert.equal((matrix.match(/can-mojo-runtime-smoke: true/gu) ?? []).length, 6);
-  assert.match(step("Verify compiled-in Mojo release"), /self_test.*passed/);
+  assert.equal((matrix.match(/can-native-smoke: true/gu) ?? []).length, 5);
+  assert.equal((matrix.match(/can-native-smoke: false/gu) ?? []).length, 1);
+  assert.match(target, /- name: Native smoke test\n\s+if: \$\{\{ matrix\.can-native-smoke \}\}[\s\S]*?--version/);
+  assert.match(step("Run clean runtime diagnostic smoke"), /doctor --runtime --json/);
+  assert.match(step("Run clean runtime diagnostic smoke"), /"diagnosis":/);
+  assert.match(step("Run clean runtime diagnostic smoke"), /"profiles":/);
   for (const name of ["Download official Linux artifact", "Run official artifact smoke"]) {
     assert.match(step(name), /if: \$\{\{ matrix.target == 'x86_64-unknown-linux-gnu' \}\}/);
   }
@@ -64,25 +68,22 @@ test("relocated release smoke remains a mandatory downloaded-bytes gate", () => 
   assert.ok(validateReleaseContainerPublication(parent, broken).length > 0);
 });
 for (const [platform, cross] of [["x86_64-unknown-linux-gnu", true], ["x86_64-pc-windows-msvc", false], ["aarch64-apple-darwin", false]]) {
-  test(`compiler failure is returned once without retrying the entire ${platform} build`, { skip: process.platform === "win32" }, () => {
+  test(`Rust build failure is returned once without retrying the entire ${platform} build`, { skip: process.platform === "win32" }, () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "prodex-build-failure-"));
     try {
       const bin = path.join(root, "bin"); mkdirSync(bin);
-      const archive = path.join(root, "target/mojo-release", platform); mkdirSync(archive, { recursive: true });
-      writeFileSync(path.join(archive, platform.endsWith("msvc") ? "prodex_mojo_core.lib" : "libprodex_mojo_core.a"), "synthetic archive existence fixture");
       for (const command of ["cross", "cargo"]) writeFileSync(path.join(bin, command), '#!/bin/sh\nprintf "%s\n" "$*" >> "$PRODEX_FIXTURE_CALLS"\nexit 17\n', { mode: 0o755 });
-      const replacements = { target: platform, "use-cross": String(cross), "mojo-release": "true", "mojo-target-cpu": "generic", "mojo-features": "mojo-core" };
+      const replacements = { target: platform, "use-cross": String(cross) };
       const command = shell("Build prodex").replace(/\$\{\{ matrix.([a-z-]+) \}\}/gu, (_, key) => {
         assert.ok(Object.hasOwn(replacements, key)); return replacements[key];
       });
       const calls = path.join(root, "calls");
       const result = spawnSync("bash", ["-c", command], { cwd: root, encoding: "utf8", timeout: 5000,
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, MOJO_VERSION: "1.2.0", PRODEX_FIXTURE_CALLS: calls } });
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PRODEX_FIXTURE_CALLS: calls } });
       assert.equal(result.status, 17, result.stderr);
       const lines = readFileSync(calls, "utf8").trim().split("\n");
       assert.equal(lines.length, 1);
       assert.match(lines[0], /build --locked --release --target/);
-      assert.match(lines[0], /--features mojo-core/);
       assert.match(target, /CARGO_NET_RETRY: "3"/);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });

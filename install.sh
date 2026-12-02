@@ -9,7 +9,6 @@ MIGRATE="${PRODEX_MIGRATE:-false}"
 RUNNING_EXE="${PRODEX_RUNNING_EXE:-}"
 BASE_URL_OVERRIDE="${PRODEX_RELEASE_BASE_URL:-}"
 NO_PATH_UPDATE="${PRODEX_NO_PATH_UPDATE:-false}"
-REQUIRE_MOJO="${PRODEX_INSTALL_REQUIRE_MOJO:-false}"
 
 if [ -n "${PRODEX_INSTALL_DIR:-}" ]; then
   BIN_DIR="$PRODEX_INSTALL_DIR"
@@ -51,7 +50,6 @@ Environment:
   PRODEX_RELEASE           Version to install; overridden by --release.
   PRODEX_INSTALL_DIR       Binary directory; defaults to $HOME/.local/bin.
   PRODEX_NON_INTERACTIVE   Set to 1, true, or yes to skip prompts.
-  PRODEX_INSTALL_REQUIRE_MOJO  Require a release artifact with compiled-in Mojo.
 EOF
         exit 0
         ;;
@@ -226,52 +224,6 @@ release_manifest_row() {
   awk -F '\t' -v target_name="$target_name" '$1 == target_name { print; exit }' "$manifest_path"
 }
 
-verify_binary_implementation() {
-  binary_path="$1"
-  expected_implementation="$2"
-  case "$expected_implementation" in
-    rust | mojo-compiled-in) ;;
-    mojo-bundled-runtime)
-      echo "Release declares an unsupported Mojo runtime bundle for $target." >&2
-      exit 1
-      ;;
-    *)
-      echo "Release manifest contains an unknown implementation: $expected_implementation" >&2
-      exit 1
-      ;;
-  esac
-
-  case "$REQUIRE_MOJO" in
-    1 | [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss])
-      [ "$expected_implementation" = "mojo-compiled-in" ] || {
-        echo "Release $RELEASE has no Mojo-enabled artifact for $target." >&2
-        exit 1
-      }
-      ;;
-  esac
-
-  diagnostics="$(PRODEX_HOME="$tmp_dir/verify-home" "$binary_path" doctor --runtime --json 2>/dev/null || true)"
-  actual_implementation="$(printf '%s\n' "$diagnostics" | awk -F '"' '/"implementation"[[:space:]]*:/ { print $4; exit }')"
-  if [ "$actual_implementation" != "$expected_implementation" ]; then
-    echo "Prodex implementation $actual_implementation did not match manifest $expected_implementation." >&2
-    exit 1
-  fi
-  if [ "$expected_implementation" = "mojo-compiled-in" ]; then
-    printf '%s\n' "$diagnostics" | grep -F '"fallback": false' >/dev/null 2>&1 || {
-      echo "Downloaded Prodex did not report fallback=false." >&2
-      exit 1
-    }
-    printf '%s\n' "$diagnostics" | grep -F '"compiler_required": false' >/dev/null 2>&1 || {
-      echo "Downloaded Prodex unexpectedly requires the Mojo compiler." >&2
-      exit 1
-    }
-    printf '%s\n' "$diagnostics" | grep -F '"self_test": "passed"' >/dev/null 2>&1 || {
-      echo "Downloaded Prodex Mojo self-test failed." >&2
-      exit 1
-    }
-  fi
-}
-
 parse_args "$@"
 validate_release
 require_command mktemp
@@ -325,7 +277,7 @@ if ! download_file "$base_url/release-manifest.tsv" "$manifest_path"; then
 fi
 if [ "$manifest_available" = "true" ]; then
   schema_version="$(awk -F '\t' '$1 == "schema_version" { print $2; exit }' "$manifest_path")"
-  [ "$schema_version" = "1" ] || {
+  [ "$schema_version" = "1" ] || [ "$schema_version" = "2" ] || {
     echo "Unsupported Prodex release manifest schema: $schema_version" >&2
     exit 1
   }
@@ -355,15 +307,27 @@ if [ "$manifest_available" = "true" ]; then
   }
   manifest_asset="$(printf '%s\n' "$row" | awk -F '\t' '{print $2}')"
   implementation="$(printf '%s\n' "$row" | awk -F '\t' '{print $3}')"
-  [ "$manifest_asset" = "$asset" ] || {
-    echo "Prodex release manifest asset mismatch for $target." >&2
+  row_fields="$(printf '%s\n' "$row" | awk -F '\t' '{print NF}')"
+  if [ "$schema_version" = "2" ]; then
+    valid_row_fields=4
+    if [ "$implementation" = rust ]; then valid_implementation=true; else valid_implementation=false; fi
+  else
+    valid_row_fields=7
+    case "$implementation" in rust | mojo-compiled-in) valid_implementation=true ;; *) valid_implementation=false ;; esac
+  fi
+  [ "$manifest_asset" = "$asset" ] && [ "$row_fields" = "$valid_row_fields" ] && [ "$valid_implementation" = true ] || {
+    echo "Prodex release manifest target metadata is invalid for $target." >&2
     exit 1
   }
   if [ "$RELEASE" != "latest" ] && [ "$manifest_version" != "$RELEASE" ]; then
     echo "Release manifest version $manifest_version did not match requested release $RELEASE." >&2
     exit 1
   fi
-  step "Release implementation: $implementation"
+  if [ "$implementation" = rust ]; then
+    step "Release implementation: rust"
+  else
+    step "Historical release manifest verified"
+  fi
 else
   case "$RELEASE" in
     latest)
@@ -372,13 +336,7 @@ else
       ;;
     *)
       implementation="rust"
-      case "$REQUIRE_MOJO" in
-        1 | [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss])
-          echo "Release $RELEASE has no Mojo capability metadata." >&2
-          exit 1
-          ;;
-      esac
-      step "Legacy release without Mojo capability metadata"
+      step "Legacy release without manifest metadata"
       ;;
   esac
 fi
@@ -394,7 +352,6 @@ case "$MIGRATE" in
       [ "$(file_sha256 "$BIN_PATH")" = "$expected_digest" ]; then
       installed_version_before="$("$BIN_PATH" --version 2>/dev/null || true)"
       if [ "$installed_version_before" = "prodex $manifest_version" ]; then
-        verify_binary_implementation "$BIN_PATH" "$implementation"
         step "Prodex $manifest_version is already up to date."
         exit 0
       fi
@@ -438,7 +395,6 @@ if [ "$manifest_available" = "true" ]; then
       exit 1
     }
   fi
-  verify_binary_implementation "$staged_path" "$implementation"
 fi
 
 existing_path="$(existing_prodex_path)"

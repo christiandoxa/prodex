@@ -135,22 +135,6 @@ test("the same pinned antivirus engine is proven during compilation, before fina
   }
 });
 
-test("reviewed Windows archive reuse requires matching source and an immutable artifact", () => {
-  const markers = [
-    '"${RELEASE_VERSION}" == 0.171.2', "== x86_64-pc-windows-msvc",
-    'git diff --exit-code "${reviewed_source}" HEAD', "/actions/artifacts/14699399904/zip",
-    "0aaf9c29139a47ddeb0b4bdf594316d413ecbf9c5d49f9486b58709515fec9a1",
-    "| sha256sum -c -", 'unzip -p "${zip}" prodex_mojo_core.lib', "echo 'reused=true'",
-    "- name: Verify target archive",
-  ];
-  let previous = targetWorkflow.indexOf("- name: Reuse exact-source strict CI Mojo archive");
-  assert.ok(previous >= 0);
-  for (const marker of markers) {
-    const position = targetWorkflow.indexOf(marker, previous + 1);
-    assert.ok(position > previous, `missing or out of order: ${marker}`);
-    previous = position;
-  }
-});
 
 test("reviewed Windows x64 executable is pinned to its source and checked before smoke tests", () => {
   const markers = [
@@ -190,7 +174,9 @@ test("reviewed Windows x64 executable is pinned to its source and checked before
     "$sha -cne '088d2186a231aecbef5481a756c16d07b049691f47dd251dc7e5da4e41e10aa6'",
     "PRODEX_WINDOWS_X64_BUILD_SHA256=$sha",
     "& $binary --version",
-    "- name: Verify compiled-in Mojo release",
+    "- name: Run clean runtime diagnostic smoke",
+    "- name: Verify Linux GLIBC baseline",
+    "- name: Reject Linux release RPATH and RUNPATH",
     "- name: Native smoke test",
     "- name: Prepare binary artifact",
     "${PRODEX_WINDOWS_X64_BUILD_SHA256:?missing pre-smoke hash}",

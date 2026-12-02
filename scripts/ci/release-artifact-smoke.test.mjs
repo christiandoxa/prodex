@@ -118,7 +118,7 @@ test("release manifest renderer rejects Codex executable names", async (t) => {
   const input = path.join(root, "matrix.tsv");
   await fs.writeFile(
     input,
-    "x86_64-unknown-linux-gnu\tcodex-x86_64-unknown-linux-gnu\trust\t\t\tfalse\tGLIBC_2.23\n",
+    "x86_64-unknown-linux-gnu\tcodex-x86_64-unknown-linux-gnu\trust\tGLIBC_2.23\n",
   );
   const result = spawnSync(
     process.execPath,
@@ -139,4 +139,29 @@ test("release manifest renderer rejects Codex executable names", async (t) => {
   );
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /invalid target or asset/iu);
+});
+
+test("release manifest schema 2 records the Rust implementation without compiler metadata", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "prodex-release-manifest-rust-test-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const input = path.join(root, "matrix.tsv");
+  const outputTsv = path.join(root, "release-manifest.tsv");
+  const outputJson = path.join(root, "release-manifest.json");
+  await fs.writeFile(input, "x86_64-unknown-linux-gnu\tprodex-x86_64-unknown-linux-gnu\trust\tGLIBC_2.23\n");
+  const result = spawnSync(process.execPath, [
+    "scripts/release/render-release-manifest.mjs", "--version", "0.173.0", "--commit", "0".repeat(40),
+    "--input", input, "--output-tsv", outputTsv, "--output-json", outputJson,
+  ], { cwd: process.cwd(), encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  const tsv = await fs.readFile(outputTsv, "utf8");
+  assert.match(tsv, /^schema_version\t2$/mu);
+  assert.match(tsv, /^target\tasset\timplementation\tminimum_glibc$/mu);
+  const manifest = JSON.parse(await fs.readFile(outputJson, "utf8"));
+  assert.equal(manifest.schema_version, 2);
+  assert.deepEqual(manifest.artifacts["x86_64-unknown-linux-gnu"], {
+    asset: "prodex-x86_64-unknown-linux-gnu",
+    implementation: "rust",
+    minimum_glibc: "GLIBC_2.23",
+  });
+  assert.doesNotMatch(JSON.stringify(manifest), /mojo|runtime_bundle/i);
 });

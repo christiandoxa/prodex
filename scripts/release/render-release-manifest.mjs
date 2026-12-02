@@ -18,8 +18,8 @@ const rows = [];
 for (const rawLine of fs.readFileSync(input, "utf8").split(/\r?\n/)) {
   if (!rawLine || rawLine.startsWith("#")) continue;
   const fields = rawLine.split("\t");
-  if (fields.length !== 7) throw new Error(`invalid release target row: ${rawLine}`);
-  const [target, asset, implementation, mojoVersion, mojoFeatures, runtimeBundle, minimumGlibcValue] = fields;
+  if (fields.length !== 4) throw new Error(`invalid release target row: ${rawLine}`);
+  const [target, asset, implementation, minimumGlibcValue] = fields;
   const minimumGlibc = minimumGlibcValue === "-" ? "" : minimumGlibcValue;
   if (
     !/^[A-Za-z0-9._-]+$/.test(target) ||
@@ -28,38 +28,31 @@ for (const rawLine of fs.readFileSync(input, "utf8").split(/\r?\n/)) {
   ) {
     throw new Error(`invalid target or asset: ${rawLine}`);
   }
-  if (!["rust", "mojo-compiled-in", "mojo-bundled-runtime"].includes(implementation)) {
+  if (implementation !== "rust") {
     throw new Error(`invalid implementation: ${implementation}`);
   }
-  if (!["true", "false"].includes(runtimeBundle)) throw new Error(`invalid runtime flag: ${rawLine}`);
-  if (implementation === "mojo-compiled-in" && (!mojoVersion || !mojoFeatures)) {
-    throw new Error(`Mojo row needs version and feature set: ${rawLine}`);
-  }
-  rows.push({ target, asset, implementation, mojoVersion: mojoVersion || null, mojoFeatures: mojoFeatures ? mojoFeatures.split(",") : [], runtimeBundle: runtimeBundle === "true", minimumGlibc: minimumGlibc || null });
+  rows.push({ target, asset, implementation, minimumGlibc: minimumGlibc || null });
 }
 if (rows.length === 0) throw new Error("release target matrix is empty");
 
 const tsv = [
-  "# Prodex release capability manifest",
-  `schema_version\t1`,
+  "# Prodex release manifest",
+  `schema_version\t2`,
   `version\t${version}`,
   `commit\t${commit}`,
-  "target\tasset\timplementation\tmojo_version\tmojo_features\truntime_bundle\tminimum_glibc",
-  ...rows.map((row) => [row.target, row.asset, row.implementation, row.mojoVersion ?? "", row.mojoFeatures.join(","), row.runtimeBundle ? "true" : "false", row.minimumGlibc ?? "-"].join("\t")),
+  "target\tasset\timplementation\tminimum_glibc",
+  ...rows.map((row) => [row.target, row.asset, row.implementation, row.minimumGlibc ?? "-"].join("\t")),
   "",
 ].join("\n");
 fs.writeFileSync(outputTsv, tsv);
 
 const manifest = {
-  schema_version: 1,
+  schema_version: 2,
   version,
   commit,
   artifacts: Object.fromEntries(rows.map((row) => [row.target, {
     asset: row.asset,
     implementation: row.implementation,
-    mojo_version: row.mojoVersion,
-    mojo_features: row.mojoFeatures,
-    runtime_bundle: row.runtimeBundle,
     minimum_glibc: row.minimumGlibc,
   }])),
 };

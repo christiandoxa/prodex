@@ -21,7 +21,6 @@ $RunningExe = $env:PRODEX_RUNNING_EXE
 $NonInteractive = $env:PRODEX_NON_INTERACTIVE -match "^(?i:1|true|yes)$"
 $Migrate = $env:PRODEX_MIGRATE -match "^(?i:1|true|yes)$"
 $NoPathUpdate = $env:PRODEX_NO_PATH_UPDATE -match "^(?i:1|true|yes)$"
-$RequireMojo = $env:PRODEX_INSTALL_REQUIRE_MOJO -match "^(?i:1|true|yes)$"
 
 function Write-Step {
     param([string]$Message)
@@ -156,50 +155,11 @@ function Get-ReleaseManifestRow {
             continue
         }
         $fields = $line -split "`t", -1
-        if ($fields.Count -ge 7 -and $fields[0] -ceq $TargetName) {
+        if (($fields.Count -eq 4 -or $fields.Count -eq 7) -and $fields[0] -ceq $TargetName) {
             return $fields
         }
     }
     throw "Prodex release manifest has no entry for $TargetName."
-}
-
-function Confirm-BinaryImplementation {
-    param(
-        [string]$BinaryPath,
-        [string]$ExpectedImplementation,
-        [string]$VerifyHome
-    )
-
-    if ($ExpectedImplementation -notin @("rust", "mojo-compiled-in")) {
-        throw "Release declares an unsupported implementation: $ExpectedImplementation."
-    }
-    if ($RequireMojo -and $ExpectedImplementation -cne "mojo-compiled-in") {
-        throw "Release $Release has no Mojo-enabled artifact for $Target."
-    }
-
-    $previousHome = $env:PRODEX_HOME
-    try {
-        $env:PRODEX_HOME = $VerifyHome
-        $diagnosticOutput = & $BinaryPath doctor --runtime --json 2>$null | Out-String
-        if ($LASTEXITCODE -ne 0) {
-            throw "Downloaded Prodex diagnostics failed."
-        }
-        $diagnostics = $diagnosticOutput | ConvertFrom-Json
-    } finally {
-        $env:PRODEX_HOME = $previousHome
-    }
-    $actualImplementation = [string]$diagnostics.mojo_core.implementation
-    if ($actualImplementation -cne $ExpectedImplementation) {
-        throw "Downloaded Prodex implementation $actualImplementation did not match manifest $ExpectedImplementation."
-    }
-    if ($ExpectedImplementation -ceq "mojo-compiled-in") {
-        if ([bool]$diagnostics.mojo_core.compiler_required) {
-            throw "Downloaded Prodex unexpectedly requires the Mojo compiler."
-        }
-        if ([bool]$diagnostics.mojo_core.fallback -or [string]$diagnostics.mojo_core.self_test -cne "passed") {
-            throw "Downloaded Prodex Mojo self-test failed."
-        }
-    }
 }
 
 function Get-ExistingProdexPath {
@@ -348,7 +308,7 @@ try {
     if ($ManifestAvailable) {
         $manifestLines = Get-Content -LiteralPath $ManifestPath
         $schema = ($manifestLines | Where-Object { $_ -match "^schema_version`t" } | Select-Object -First 1) -split "`t", -1
-        if ($schema.Count -ne 2 -or $schema[1] -cne "1") {
+        if ($schema.Count -ne 2 -or $schema[1] -notin @("1", "2")) {
             throw "Unsupported Prodex release manifest schema."
         }
         $manifestVersionLine = ($manifestLines | Where-Object { $_ -match "^version`t" } | Select-Object -First 1) -split "`t", -1
@@ -363,27 +323,32 @@ try {
             throw "Downloaded release-manifest.tsv checksum did not match."
         }
         $row = Get-ReleaseManifestRow -ManifestPath $ManifestPath -TargetName $Target
-        if ($row[1] -cne $Asset) {
-            throw "Prodex release manifest asset mismatch for $Target."
+        $validImplementation = if ($schema[1] -ceq "2") {
+            $row.Count -eq 4 -and $row[2] -ceq "rust"
+        } else {
+            $row.Count -eq 7 -and $row[2] -in @("rust", "mojo-compiled-in")
         }
-        $Implementation = $row[2]
+        if ($row[1] -cne $Asset -or -not $validImplementation) {
+            throw "Prodex release manifest target metadata is invalid for $Target."
+        }
         if ($Release -cne "latest" -and $ManifestVersion -cne $Release) {
             throw "Release manifest version $ManifestVersion did not match requested release $Release."
         }
-        Write-Step "Release implementation: $Implementation"
+        if ($row[2] -ceq "rust") {
+            Write-Step "Release implementation: rust"
+        } else {
+            Write-Step "Historical release manifest verified"
+        }
     } else {
-        $Implementation = "rust"
-        Write-Step "Legacy release without Mojo capability metadata"
+        Write-Step "Legacy release without manifest metadata"
     }
     $ExpectedDigest = Get-ExpectedDigest -ManifestPath $ChecksumsPath -AssetName $Asset
     $ExistingBinary = Join-Path $BinDir "prodex.exe"
-    $VerifyHome = Join-Path $TempDir "verify-home"
     if ($Migrate -and $ManifestAvailable -and
         (Test-Path -LiteralPath $ExistingBinary -PathType Leaf) -and
         (Get-Sha256Digest -Path $ExistingBinary) -ceq $ExpectedDigest) {
         $installedVersionBefore = Get-ProdexVersion -BinaryPath $ExistingBinary
         if ($installedVersionBefore -ceq $ManifestVersion) {
-            Confirm-BinaryImplementation -BinaryPath $ExistingBinary -ExpectedImplementation $Implementation -VerifyHome $VerifyHome
             Write-Step "Prodex $ManifestVersion is already up to date."
             return
         }
@@ -403,9 +368,6 @@ try {
             ($Release -ne "latest" -and $Release -cne $ManifestVersion)) {
             throw "Downloaded asset version did not match the release manifest."
         }
-        Confirm-BinaryImplementation -BinaryPath $DownloadPath -ExpectedImplementation $Implementation -VerifyHome $VerifyHome
-    } elseif ($RequireMojo) {
-        throw "Release $Release has no Mojo capability metadata."
     }
 
     New-Item -ItemType Directory -Force -Path $ReleasesDir | Out-Null

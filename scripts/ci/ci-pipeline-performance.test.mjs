@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const ci = readFileSync(".github/workflows/ci.yml", "utf8");
@@ -7,7 +7,6 @@ const release = readFileSync(".github/workflows/standalone-release.yml", "utf8")
 const targetWorkflow = readFileSync(".github/workflows/release-target.yml", "utf8");
 
 function workflowJob(source, name) {
-  if (source === release && name === "build-mojo-archives") return workflowJob(targetWorkflow, name);
   if (source === release && name === "build") {
     // Inspect real called commands plus the caller's six-target policy matrix.
     return workflowJob(String(source + "\n"), name) + workflowJob(targetWorkflow, name);
@@ -18,24 +17,11 @@ function workflowJob(source, name) {
   return source.slice(start, next < 0 ? source.length : start + 1 + next);
 }
 
-test("archive checks name exports present in the active Mojo sources", () => {
-  const exports = new Set();
-  for (const file of readdirSync("mojo/prodex_core").filter((name) => name.endsWith(".mojo"))) {
-    const source = readFileSync(`mojo/prodex_core/${file}`, "utf8");
-    for (const [, symbol] of source.matchAll(/@export\("([^"]+)"\)/g)) exports.add(symbol);
-  }
-  const missing = [];
-  for (const workflow of ["ci", "full-test", "bench-calibration", "release-target"]) {
+test("general workflows have no compiler toolchain or archive dependency", () => {
+  for (const workflow of ["ci", "full-test", "bench-calibration", "upstream-compat"]) {
     const source = readFileSync(`.github/workflows/${workflow}.yml`, "utf8");
-    const checks = [
-      ...source.matchAll(/grep -F\s+['"]?(prodex_[a-z0-9_]+)/g),
-      ...source.matchAll(/^\s+(prodex_[a-z0-9_]+)(?: \\|; do)$/gm),
-    ];
-    for (const [, symbol] of checks) {
-      if (!exports.has(symbol)) missing.push(`${workflow}: ${symbol}`);
-    }
+    assert.doesNotMatch(source, /Mojo|PRODEX_MOJO|mojo-runtime|mojo-static/i, workflow);
   }
-  assert.deepEqual(missing, []);
 });
 
 test("CI impact logging passes classifier output as data", () => {
@@ -50,61 +36,28 @@ test("CI impact logging passes classifier output as data", () => {
   assert.match(command, /"heavy=\$CI_IMPACT_HEAVY" "reason=\$CI_IMPACT_REASON"/);
 });
 
-test("Mojo parity fans out without dropping production tests", () => {
-  const lint = workflowJob(ci, "real-mojo", "real-mojo-parity");
-  const parity = workflowJob(ci, "real-mojo-parity");
-  const archive = workflowJob(ci, "mojo-runtime-linux-archive", "mojo-runtime-platform-archives");
-  assert.match(lint, /needs: \[changes, mojo-runtime-linux-archive\]/);
-  assert.match(parity, /needs: \[changes, mojo-runtime-linux-archive\]/);
-  assert.match(lint, /cargo clippy --locked --workspace --all-targets --all-features -- -D warnings/);
-  assert.match(lint, /cargo build --locked --features mojo-core --bin prodex/);
-  assert.match(lint, /"implementation": "mojo-compiled-in"/);
-  assert.match(lint, /"fallback": false/);
-  assert.match(lint, /- name: Download strict Linux Mojo archive/);
-  assert.doesNotMatch(lint, /Install pinned Mojo toolchain/);
-  assert.match(archive, /Install pinned Mojo toolchain/);
-  assert.match(archive, /PRODEX_MOJO_REQUIRED=1/);
-
-  const groups = [...parity.matchAll(/^\s+- group: ([a-z-]+)$/gm)].map((match) => match[1]);
-  assert.deepEqual(groups, ["package", "provider", "app-core"]);
-  for (const group of groups) {
-    assert.ok(parity.includes("if: $" + "{{ matrix.group == '" + group + "' }}"));
-  }
-  const labels = [...parity.matchAll(/^\s+run_test ([a-z-]+) cargo test --locked -q -p ([a-z-]+) ([^\n]+)$/gm)];
-  const names = labels.map((match) => match[1]);
-  assert.deepEqual(names, [
-    "quota", "runtime-proxy", "runtime-quota", "provider-spi",
-    "provider-core", "smart-context-body-shape-only", "runtime-launch",
-    "context", "provider-bridge-routing",
-    "smart-context-rehydrate", "mojo-cli", "mojo-core",
-  ]);
-  for (const match of labels) {
-    assert.match(match[0], /--test-threads=1/, "missing regression boundary for " + match[1]);
-  }
-  assert.equal([...parity.matchAll(/wait "\$\{pids\[index\]\}"/g)].length, 3);
-  assert.match(parity, /PRODEX_MOJO_REQUIRED: "1"/);
-  assert.match(parity, /PRODEX_MOJO_ARCHIVE:/);
-  assert.match(parity, /fail-fast: false/);
+test("Rust quality and native OS coverage remain required in CI", () => {
+  const quality = workflowJob(ci, "rust-quality");
+  assert.match(quality, /cargo clippy --locked --workspace --all-targets --all-features --message-format=json -- -D warnings/);
+  assert.match(ci, /cargo fmt --check/);
+  assert.match(ci, /runs-on: windows-latest/);
+  assert.match(ci, /cargo test --locked -q --workspace/);
+  assert.match(ci, /runs-on: macos-15/);
+  assert.match(ci, /test:full -- --jobs 2 --test-threads 2 --no-prodex-app-lib/);
+  assert.match(ci, /Run runtime proxy load smoke/);
 });
 
-test("release archives overlap CI verification but binary publication remains gated", () => {
-  const verification = workflowJob(release, "verify-ci", "build-mojo-archives");
-  const archive = workflowJob(release, "build-mojo-archives", "build");
-  const build = workflowJob(release, "build", "attest-binaries");
-  const attest = workflowJob(release, "attest-binaries", "prepare-release");
+test("Rust release builds overlap CI while every publishing side effect stays gated", () => {
+  const verification = workflowJob(release, "verify-ci");
+  const caller = workflowJob(release, "build");
+  const build = workflowJob(targetWorkflow, "build");
+  const attest = workflowJob(release, "attest-binaries");
   assert.match(verification, /Wait for CI success/);
-  assert.doesNotMatch(archive.split("    steps:")[0], /needs:\s*verify-ci/);
-  assert.match(archive, /Validate archive source identity before expensive compilation/);
-  assert.match(archive, /RELEASE_TARGET_SHA:/);
-  assert.match(archive, /RELEASE_VERSION:/);
-  assert.match(archive, /test "\$\{GITHUB_SHA\}" = "\$\{RELEASE_TARGET_SHA\}"/);
-  assert.match(archive, /test "\$\{actual_version\}" = "\$\{RELEASE_VERSION\}"/);
-  assert.match(archive, /PRODEX_MOJO_REQUIRED=1/);
-  assert.match(archive, /Build target Mojo archive/);
-  assert.match(archive, /Verify target archive/);
-  assert.match(build, /needs: build-mojo-archives/);
-  assert.match(build, /PRODEX_MOJO_ARCHIVE=/);
-  assert.match(build, /Verify compiled-in Mojo release/);
+  assert.match(caller, /uses: \.\/\.github\/workflows\/release-target\.yml/);
+  assert.match(build, /include: \$\{\{ fromJSON\(inputs\.platforms\) \}\}/);
+  assert.doesNotMatch(build, /needs:|Mojo|PRODEX_MOJO|mojo-runtime|mojo-core/i);
+  assert.match(build, /cargo build --locked/);
+  assert.match(build, /cross build --locked/);
   assert.match(attest, /needs:\s*\n\s*- validate-release-assets\n\s*- verify-ci/);
   assert.match(release, /Verify release provenance/);
   assert.match(release, /sha256sum --check SHA256SUMS/);
@@ -112,231 +65,66 @@ test("release archives overlap CI verification but binary publication remains ga
 });
 
 
-
-
-test("official Intel macOS release uses measured Apple Silicon cross-build with Rosetta safety", () => {
-  const build = workflowJob(release, "build", "attest-binaries");
-  const intel = build.match(/- target: x86_64-apple-darwin\n([\s\S]*?)- target: aarch64-apple-darwin/)?.[1];
-  assert.ok(intel, "x86_64 macOS release matrix entry missing");
-  assert.match(intel, /runs-on: macos-15/);
-  assert.doesNotMatch(intel, /macos-15-intel/);
-  assert.match(intel, /can-native-smoke: true/);
-  assert.match(intel, /can-mojo-runtime-smoke: true/);
-
-  assert.match(build, /name: Require Rosetta for Intel macOS cross-target smoke/);
-  assert.match(build, /test "\$\(uname -m\)" = arm64/);
-  assert.match(build, /softwareupdate --install-rosetta --agree-to-license/);
-  assert.match(build, /shared-key: production-release-[^\n]*-arm64-cross/);
-  assert.match(build, /name: Verify macOS Intel artifact architecture and Rosetta execution/);
-  assert.match(build, /test "\$\(lipo -archs "\$\{binary\}"\)" = x86_64/);
-  assert.match(build, /arch -x86_64 "\$\{binary\}" --version/);
-  assert.match(build, /name: Verify compiled-in Mojo release/);
-  assert.match(build, /"implementation": "mojo-compiled-in"/);
-  assert.match(build, /"self_test": "passed"/);
-  assert.match(build, /name: Native smoke test/);
-  assert.match(build, /name: Upload binary artifact/);
-  assert.match(build, /needs: build-mojo-archives/);
-});
-
-
-test("standalone release reuses only verified same-SHA CI Mojo archives with strict fallback", () => {
-  const verification = workflowJob(release, "verify-ci", "build-mojo-archives");
-  const archives = workflowJob(release, "build-mojo-archives", "build");
-  const build = workflowJob(release, "build", "attest-binaries");
-
-  assert.match(archives, /actions: read/);
-  assert.match(archives, /name: Reuse exact-source strict CI Mojo archive when available/);
-  assert.match(archives, /id: reuse-ci-archive/);
-  assert.match(archives, /GH_TOKEN:/);
-  assert.match(archives, /RELEASE_TARGET_SHA:/);
-  assert.match(archives, /python3 scripts\/ci\/reuse_mojo_ci_archive\.py/);
-  assert.equal(
-    [...archives.matchAll(/if: \$\{\{ steps\.reuse-ci-archive\.outputs\.reused != 'true' && steps\.release-archive-cache\.outputs\.cache-hit != 'true' \}\}/g)].length,
-    4,
-    "both verified CI artifact and exact-input cache must skip the four expensive install and compile steps",
-  );
-  assert.match(archives, /name: Verify target archive/);
-  assert.match(archives, /llvm-nm --format=posix/);
-  assert.match(archives, /KGEN_CompilerRT_/);
-  assert.match(archives, /name: Upload target Mojo archive/);
-
-  assert.match(verification, /name: Wait for CI success/);
-  assert.match(verification, /conclusion.*success/);
-  assert.match(build, /needs: build-mojo-archives/);
-  assert.match(build, /name: Download target Mojo archive/);
-  assert.match(build, /name: Verify compiled-in Mojo release/);
-  assert.match(release, /Verify release provenance/);
-  assert.match(release, /sha256sum --check SHA256SUMS/);
-});
-
-
-test("trusted main archive cache preserves strict Mojo compile and ABI verification for every consumed CI target", () => {
-  const linux = workflowJob(ci, "mojo-runtime-linux-archive", "mojo-runtime-platform-archives");
-  const platform = workflowJob(ci, "mojo-runtime-platform-archives", "fmt");
-  const cacheSource = "mojo/**/*.mojo";
-  const requiredHashes = [
-    cacheSource,
-    "crates/prodex-mojo-core/build.rs",
-    "crates/prodex-mojo-core/build/*.rs",
-    "crates/prodex-mojo-core/Cargo.toml",
-  ];
-  for (const block of [linux, platform]) {
-    assert.match(block, /uses: actions\/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9/);
-    assert.match(block, /id: mojo-archive-cache/);
-    assert.match(block, /github.ref == 'refs\/heads\/main'/);
-    assert.match(block, /github.event_name == 'push'/);
-    assert.match(block, /mojo-static-v2-/);
-    assert.match(block, /rust1\.100\.1/);
-    assert.match(block, /env\.MOJO_VERSION/);
-    for (const item of requiredHashes) {
-      assert.ok(block.includes("'" + item + "'"), "cache fingerprint missing " + item);
-    }
-    assert.doesNotMatch(block, /restore-keys:/);
-    // Workspace release version and unrelated dependency lock changes do
-    // not change Mojo compiler objects. The actual Mojo and owner inputs do.
-    assert.doesNotMatch(block, /'Cargo\.lock'/);
-    assert.doesNotMatch(block, /'Cargo\.toml'/);
-    assert.equal(
-      [...block.matchAll(/if: \$\{\{ steps\.mojo-archive-cache\.outputs\.cache-hit != 'true' \}\}/g)].length,
-      4,
-      "Rust/toolchain install, pinned Mojo install, and strict compilation must all run on cache miss",
-    );
-    assert.match(block, /- name: Ensure LLVM archive tools/);
-    assert.match(block, /bash scripts\/ci\/ensure-llvm-archive-tools.sh/);
-    assert.match(block, /- name: Build strict runtime Mojo archive/);
-    assert.match(block, /--features mojo-core/);
-    assert.match(block, /- name: Upload (?:Linux|platform) runtime Mojo archive/);
-  }
-  assert.match(linux, /Validate cached or fresh Linux archive/);
-  assert.match(platform, /Validate cached or fresh platform archive/);
-  assert.match(linux, /prodex_smart_context_body_shape_plan_v1/);
-  assert.match(platform, /prodex_smart_context_duplicate_text_plan_v1/);
-  assert.match(linux, /KGEN_CompilerRT_/);
-  assert.match(platform, /KGEN_CompilerRT_/);
-  assert.match(platform, /MSVC Mojo archive contains duplicate weak static-string aliases/);
-  assert.match(linux, /key: mojo-static-v2-\$\{\{ runner.os \}\}-x86_64-unknown-linux-gnu-x86-64/);
-  for (const variable of ["matrix.target", "matrix.mojo_target_cpu"]) {
-    assert.ok(platform.includes(variable), "multi-target cache key missing " + variable);
-  }
-});
-
-
-test("shared release archive cache is exact-input and preserves all six gates", () => {
-  const archive = workflowJob(release, "build-mojo-archives", "build");
-  const build = workflowJob(release, "build", "attest-binaries");
-  const cache = archive.match(/      - name: Restore exact-input archive shared with main CI\n([\s\S]*?)\n      - name: Install Rust target/)?.[1];
-  assert.ok(cache);
-  assert.match(cache, /id: release-archive-cache/);
-  assert.match(cache, /uses: actions\/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9/);
-  assert.match(cache, /github\.event_name == 'workflow_dispatch'/);
-  assert.match(cache, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(cache, /mojo-static-v2-/);
-  assert.match(cache, /path: target\/mojo-runtime\//);
-  assert.match(archive, /Save only ABI-validated archive into the shared cache path/);
-  assert.match(cache, /matrix\.target/);
-  assert.match(cache, /matrix\.mojo-target-cpu/);
-  assert.match(cache, /env\.MOJO_VERSION/);
-  assert.match(cache, /rust1\.100\.1/);
-  assert.match(archive, /- name: Verify target archive\n\s+shell: bash/);
-  for (const input of [
-    "mojo/**/*.mojo", "crates/prodex-mojo-core/build.rs",
-    "crates/prodex-mojo-core/build/*.rs",
-    "crates/prodex-mojo-core/Cargo.toml",
-  ]) {
-    assert.ok(cache.includes("'" + input + "'"), "cache missing " + input);
-  }
-  assert.doesNotMatch(cache, /'Cargo\.toml'|'Cargo\.lock'/);
-  assert.doesNotMatch(cache, /restore-keys:/);
-  assert.match(archive, /name: Validate archive source identity before expensive compilation/);
-  assert.match(archive, /test "\$\{GITHUB_SHA\}" = "\$\{RELEASE_TARGET_SHA\}"/);
-  assert.match(archive, /name: Reuse exact-source strict CI Mojo archive when available/);
-  assert.match(archive, /name: Build target Mojo archive/);
-  assert.match(archive, /-p prodex-mojo-core --features mojo-core/);
-  assert.match(archive, /name: Verify target archive\n\s+shell: bash/);
-  assert.doesNotMatch(archive, /name: Verify target archive\n\s+if:/);
-  assert.match(archive, /KGEN_CompilerRT_/);
-  assert.match(archive, /duplicate_weak=/);
-  assert.match(archive, /name: Upload target Mojo archive/);
-  assert.match(build, /needs: build-mojo-archives/);
-  assert.equal((build.match(/^          - target: /gm) ?? []).length, 6);
-});
-
-
-
-
-test("official Windows ARM64 release uses native benchmark, strict PE and runtime smoke", () => {
-  const build = workflowJob(release, "build", "attest-binaries");
-  const start = build.indexOf("          - target: aarch64-pc-windows-msvc\n");
-  const end = build.indexOf("\n    steps:\n", start);
-  assert.ok(start >= 0 && end > start, "official ARM64 matrix entry missing");
-  const arm = build.slice(start, end);
+test("all six Rust targets retain native architecture, GLIBC, and clean diagnostic checks", () => {
+  const matrix = workflowJob(release, "build");
+  const build = workflowJob(targetWorkflow, "build");
+  const targets = [...matrix.matchAll(/^          - target: ([a-z0-9_-]+)$/gmu)].map((match) => match[1]);
+  assert.deepEqual(targets, [
+    "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin",
+    "aarch64-apple-darwin", "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc",
+  ]);
+  assert.doesNotMatch(matrix, /mojo-release|mojo-target-cpu|mojo-features|can-mojo-runtime-smoke/);
+  const x64 = matrix.match(/- target: x86_64-pc-windows-msvc\n([\s\S]*?)- target: aarch64-pc-windows-msvc/)?.[1];
+  const arm = matrix.match(/- target: aarch64-pc-windows-msvc\n([\s\S]*?)\n    uses:/)?.[1];
+  assert.match(x64, /runs-on: windows-11-arm/);
+  assert.match(x64, /can-native-smoke: true/);
   assert.match(arm, /runs-on: windows-11-arm/);
-  assert.match(arm, /use-cross: false/);
   assert.match(arm, /can-native-smoke: true/);
-  assert.match(arm, /can-mojo-runtime-smoke: true/);
-  assert.match(arm, /mojo-release: true/);
-  assert.match(arm, /mojo-features: mojo-core/);
-  assert.match(build, /shared-key: production-release-[^\n]*-arm64-native/);
-  assert.match(build, /matrix.target == 'x86_64-apple-darwin' \|\| matrix.target == 'aarch64-apple-darwin'/);
-  assert.match(build, /if \[\[ "\$\{\{ matrix.target \}\}" == \*-pc-windows-msvc \]\]; then\n\s+cargo build --locked/);
-  assert.match(build, /name: Verify native Windows ARM64 artifact architecture/);
-  assert.match(build, /\$env:PROCESSOR_ARCHITECTURE -cne 'ARM64'/);
+  assert.match(matrix, /can-native-smoke: false/);
+  assert.match(build, /Require Rosetta for Intel macOS cross-target smoke/);
+  assert.match(build, /arch -x86_64 "\$\{binary\}" --version/);
+  assert.match(build, /Verify native Windows ARM64 artifact architecture/);
   assert.match(build, /\$machine -ne 0xAA64/);
-  assert.match(build, /Native Windows ARM64 version smoke failed/);
-  assert.match(build, /name: Verify compiled-in Mojo release/);
-  assert.match(build, /"implementation": "mojo-compiled-in"/);
-  assert.match(build, /"self_test": "passed"/);
+  assert.match(build, /Verify emulated Windows x64 artifact on native ARM64 host/);
+  assert.match(build, /\$machine -ne 0x8664/);
+  assert.match(build, /name: Verify Linux GLIBC baseline/);
+  assert.match(build, /Reject Linux release RPATH and RUNPATH/);
+  assert.match(build, /readelf --dynamic/);
+  assert.match(build, /Run clean runtime diagnostic smoke/);
+  assert.match(build, /env -i PATH="\/usr\/bin:\/bin"/);
+  assert.match(build, /"diagnosis":/);
+  assert.match(build, /"profiles":/);
   assert.match(build, /name: Native smoke test/);
   assert.match(build, /name: Upload binary artifact/);
-  assert.match(build, /needs: build-mojo-archives/);
-  assert.equal((build.match(/^          - target: /gm) ?? []).length, 6);
+  assert.match(build, /name: Install sccache/);
+  assert.match(build, /matrix\.use-cross == false && \(matrix\.target == 'x86_64-apple-darwin' \|\| matrix\.target == 'aarch64-apple-darwin'\)/);
+  assert.match(build, /cross build --locked/);
+  assert.match(build, /RUSTC_WRAPPER=sccache cargo build --locked/);
+  assert.equal((build.match(/^          - target: /gmu) ?? []).length, 0);
 });
 
 
-test("nightly full Rust suite reuses trusted main CI Mojo archive with strict fallback", () => {
-  const nightly = readFileSync(".github/workflows/full-test.yml", "utf8");
-  const archive = workflowJob(nightly, "mojo-runtime-linux-archive", "full_test_shards");
-  const ciArchive = workflowJob(ci, "mojo-runtime-linux-archive", "mojo-runtime-platform-archives");
-
-  const ciKey = ciArchive.match(/^          key: (mojo-static-v2-.*)$/m)?.[1];
-  const nightlyKey = archive.match(/^          key: (mojo-static-v2-.*)$/m)?.[1];
-  assert.ok(ciKey, "CI source fingerprint archive key missing");
-  assert.equal(nightlyKey, ciKey, "nightly and push CI must share byte-identical immutable cache keys");
-
-  assert.match(archive, /id: mojo-archive-cache/);
-  assert.match(archive, /uses: actions\/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9/);
-  assert.match(archive, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(archive, /github\.event_name == 'schedule'/);
-  assert.match(archive, /github\.event_name == 'workflow_dispatch'/);
-  assert.doesNotMatch(archive, /restore-keys:/);
-  assert.equal(
-    [...archive.matchAll(/if: \$\{\{ steps\.mojo-archive-cache\.outputs\.cache-hit != 'true' \}\}/g)].length,
-    4,
-    "pinned Rust, uv, Mojo install and strict compilation must all run when cache misses",
-  );
-  assert.match(archive, /Install pinned Mojo toolchain/);
-  assert.match(archive, /mojo==\$\{MOJO_VERSION\}/);
-  assert.match(archive, /PRODEX_MOJO_REQUIRED=1/);
-  assert.match(archive, /cargo build --release --locked --target .* -p prodex-mojo-core/);
-  assert.match(archive, /--features mojo-core/);
-  assert.match(archive, /- name: Validate cached or freshly compiled strict Linux Mojo archive\n\s+shell: bash/);
-  assert.doesNotMatch(archive, /- name: Validate cached or freshly compiled strict Linux Mojo archive\n\s+if:/);
-  assert.match(archive, /prodex_smart_context_body_shape_plan_v1/);
-  assert.match(archive, /prodex_mojo_rich_runtime_error_policy_v1/);
-  assert.match(archive, /KGEN_CompilerRT_/);
-  assert.match(archive, /name: Upload Linux runtime Mojo archive/);
-  assert.match(archive, /path: target\/mojo-runtime\/x86_64-unknown-linux-gnu\/libprodex_mojo_core\.a/);
-
-  // The producer and consumer are different runners. Preserve the original
-  // download path and failure propagation of all production tests.
-  assert.match(nightly, /needs: full_test_shards/);
-  assert.match(nightly, /path: \.prodex-ci\/mojo-runtime\/x86_64-unknown-linux-gnu/);
-  assert.match(readFileSync("scripts/ci/native-test-artifact.mjs", "utf8"), /--test-threads=1/);
-  assert.match(nightly, /Run full test partition/);
-  assert.match(readFileSync("scripts/ci/full-test-partition.sh", "utf8"), /if \[ "\$\{status\}" -eq 0 \]; then/);
+test("Rust release dependency cache keys bind target and locked external inputs", () => {
+  const build = workflowJob(targetWorkflow, "build");
+  const fingerprint = build.match(/- name: Fingerprint only pinned external Rust dependencies\n([\s\S]*?)- name: Cache Rust dependencies/)?.[1];
+  const cache = build.match(/- name: Cache Rust dependencies\n([\s\S]*?)- name: Install sccache/)?.[1];
+  assert.ok(fingerprint, "source fingerprint step missing");
+  assert.ok(cache, "release dependency cache step missing");
+  assert.match(fingerprint, /id: rust-deps-cache-key/);
+  assert.match(fingerprint, /scripts\/ci\/release_cargo_deps_cache_key\.py/);
+  assert.match(fingerprint, /--lockfile Cargo\.lock/);
+  assert.match(cache, /Swatinem\/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0/);
+  assert.match(cache, /add-rust-environment-hash-key: "false"/);
+  assert.match(cache, /cache-workspace-crates: "false"/);
+  assert.match(cache, /production-release-deps-v3-rust1\.100\.1-thinlto-cgu16/);
+  assert.match(cache, /runner\.os/);
+  assert.match(cache, /runner\.arch/);
+  assert.match(cache, /matrix\.target/);
+  assert.match(cache, /steps\.rust-deps-cache-key\.outputs\.external_sha256/);
+  assert.doesNotMatch(cache, /Mojo|PRODEX_MOJO|restore-keys:/i);
+  assert.match(build, /name: Native smoke test/);
+  assert.match(build, /name: Upload binary artifact/);
 });
-
-
 
 
 test("Windows fake Kiro ACP timing remains bounded without relaxing production deadlines", () => {
@@ -369,119 +157,15 @@ test("Windows fake Kiro ACP timing remains bounded without relaxing production d
 });
 
 
-test("Linux cross release does not install unused host sccache wrapper", () => {
-  const build = workflowJob(release, "build", "attest-binaries");
-  assert.match(build, /- name: Install sccache\n/);
-  assert.match(
-    build,
-    /if: \$\{\{ matrix.use-cross == false && \(matrix.target == 'x86_64-apple-darwin' \|\| matrix.target == 'aarch64-apple-darwin'\) \}\}/,
-  );
-  assert.match(build, /if \[ "\$\{\{ matrix.use-cross \}\}" = "true" \]; then\n\s+cross build --locked/);
-  assert.match(build, /RUSTC_WRAPPER=sccache cargo build --locked/);
-  assert.match(build, /name: Verify compiled-in Mojo release/);
-  assert.match(build, /name: Native smoke test/);
-});
-
-
-test("stable cargo release dependency cache keeps version churn out without accepting stale compiler targets", () => {
-  const build = workflowJob(release, "build", "attest-binaries");
-  const fingerprint = build.match(/- name: Fingerprint only pinned external Rust dependencies\n([\s\S]*?)- name: Cache Rust dependencies/)?.[1];
-  const cache = build.match(/- name: Cache Rust dependencies\n([\s\S]*?)- name: Download target Mojo archive/)?.[1];
-  assert.ok(fingerprint, "source fingerprint step missing");
-  assert.ok(cache, "release compiler dependency cache step missing");
-  assert.match(fingerprint, /id: rust-deps-cache-key/);
-  assert.match(fingerprint, /scripts\/ci\/release_cargo_deps_cache_key\.py/);
-  assert.match(fingerprint, /--lockfile Cargo\.lock/);
-  assert.match(fingerprint, /--output "\$\{GITHUB_OUTPUT\}"/);
-  assert.match(cache, /Swatinem\/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0/);
-  assert.match(cache, /add-rust-environment-hash-key: "false"/);
-  assert.match(cache, /cache-workspace-crates: "false"/);
-  assert.match(cache, /release-deps-v2-rust1\.100\.1-thinlto-cgu16/);
-  assert.match(cache, /env\.MOJO_VERSION/);
-  assert.match(cache, /runner\.os/);
-  assert.match(cache, /runner\.arch/);
-  assert.match(cache, /matrix\.target/);
-  assert.match(cache, /matrix\.mojo-target-cpu/);
-  assert.match(cache, /steps\.rust-deps-cache-key\.outputs\.external_sha256/);
-  assert.doesNotMatch(cache, /restore-keys:/);
-  assert.match(build, /name: Verify compiled-in Mojo release/);
-  assert.match(build, /"implementation": "mojo-compiled-in"/);
-  assert.match(build, /name: Native smoke test/);
-  assert.match(build, /name: Upload binary artifact/);
-  assert.match(build, /needs: build-mojo-archives/);
-});
-
-
-test("official Windows x64 ThinLTO release omits cold sccache and retains native Mojo checks", () => {
-  const build = workflowJob(release, "build", "attest-binaries");
-  const x64 = build.match(/- target: x86_64-pc-windows-msvc\n([\s\S]*?)- target: aarch64-pc-windows-msvc/)?.[1];
-  assert.ok(x64, "Windows x64 native release target missing");
-  assert.match(x64, /runs-on: windows-11-arm/);
-  assert.match(x64, /mojo-features: mojo-core/);
-  assert.match(x64, /can-native-smoke: true/);
-  assert.match(x64, /can-mojo-runtime-smoke: true/);
-  assert.match(build, /if: \$\{\{ matrix.use-cross == false && \(matrix.target == 'x86_64-apple-darwin' \|\| matrix.target == 'aarch64-apple-darwin'\) \}\}/);
-  assert.match(build, /if \[\[ "\$\{\{ matrix.target \}\}" == \*-pc-windows-msvc \]\]; then\n\s+cargo build --locked/);
-  assert.match(build, /build_args=\(--release --target/);
-  assert.match(build, /PRODEX_MOJO_REQUIRED=1/);
-  const crossSmoke = build.match(
-    /- name: Verify emulated Windows x64 artifact on native ARM64 host\n([\s\S]*?)\n      - name: Verify native Windows ARM64 artifact architecture/,
-  )?.[1];
-  assert.ok(crossSmoke, "Windows x64 cross-host PE smoke must run before ARM64 smoke");
-  assert.match(crossSmoke, /if: .*matrix.target == 'x86_64-pc-windows-msvc'/);
-  assert.match(crossSmoke, /shell: pwsh/);
-  assert.match(crossSmoke, /\$machine -ne 0x8664/);
-  assert.match(crossSmoke, /Emulated Windows x64 version smoke failed/);
-  assert.match(build, /matrix.target == 'x86_64-pc-windows-msvc'/);
-  assert.match(build, /\$env:PROCESSOR_ARCHITECTURE -cne 'ARM64'/);
-  assert.match(build, /\$machine -ne 0x8664/);
-  assert.match(build, /Emulated Windows x64 version smoke failed/);
-  assert.match(build, /name: Verify compiled-in Mojo release/);
-  assert.match(build, /"fallback": false/);
-  assert.match(build, /"self_test": "passed"/);
-  assert.match(build, /name: Native smoke test/);
-  assert.match(build, /name: Upload binary artifact/);
-  assert.match(build, /needs: build-mojo-archives/);
-});
-
-
-test("release Mojo archive setup skips already-installed LLVM but still validates every platform", () => {
-  const archive = workflowJob(release, "build-mojo-archives", "build");
-  assert.match(archive, /- name: Ensure LLVM archive tools\n\s+shell: bash/);
-  assert.match(archive, /bash scripts\/ci\/ensure-llvm-archive-tools.sh/);
-  const setup = readFileSync("scripts/ci/ensure-llvm-archive-tools.sh", "utf8");
-  for (const tool of ["llvm-nm", "llvm-ar", "llvm-lib"]) assert.ok(setup.includes(tool));
-  assert.match(setup, /sudo apt-get update/);
-  assert.match(setup, /sudo apt-get install -y llvm/);
-  assert.match(archive, /- name: Verify target archive\n\s+shell: bash/);
-  assert.doesNotMatch(archive, /- name: Verify target archive\n\s+if:/);
-  assert.match(archive, /prodex_mojo_rich_abi_version/);
-  assert.match(archive, /KGEN_CompilerRT_/);
-  assert.match(archive, /duplicate_weak=/);
-  assert.match(archive, /- name: Upload target Mojo archive/);
-  const build = workflowJob(release, "build", "attest-binaries");
-  assert.match(build, /needs: build-mojo-archives/);
-});
-
-
-
-
-
-test("benchmark reuses only a trusted exact-input archive and keeps a cold compiler fallback", () => {
+test("benchmark calibration builds its Rust benchmark from the locked graph", () => {
   const source = readFileSync(".github/workflows/bench-calibration.yml", "utf8");
-  assert.match(source, /actions\/cache\/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9/);
-  assert.match(source, /inputs.log_source == 'fresh-benchmark' && github.ref == 'refs\/heads\/main'/);
-  assert.match(source, /key: mojo-static-v2-/);
-  assert.doesNotMatch(source, /restore-keys:/);
-  assert.match(source, /Validate cached benchmark Mojo archive/);
-  assert.match(source, /KGEN_CompilerRT_/);
-  assert.match(source, /PRODEX_MOJO_ARCHIVE=.*GITHUB_ENV/);
-  assert.match(source, /Install pinned Mojo toolchain[\s\S]*?cache-hit != 'true'/);
+  assert.match(source, /toolchain: 1\.100\.1/);
   assert.match(source, /cargo bench --locked --features bench-support --bench runtime_proxy_hot_paths/);
+  assert.doesNotMatch(source, /Mojo|PRODEX_MOJO|mojo-runtime|mojo-static/i);
 });
 
 test("optimized npm package smoke retains real release compilation and a separate trusted cache", () => {
-  const job = workflowJob(ci, "npm-package-smoke", "standalone-installer");
+  const job = workflowJob(ci, "npm-package-smoke");
   assert.match(job, /shared-key: npm-host-release-deps-v2/);
   assert.match(job, /cache-workspace-crates: "false"/);
   assert.match(job, /save-if:.*github.event_name == 'push'.*refs\/heads\/main/);
@@ -510,7 +194,7 @@ test("retired one-shot calibration workflows stay removed while production verif
   ]) assert.equal(existsSync(`.github/workflows/${file}`), false, file);
   const build = workflowJob(release, "build");
   for (const marker of ["Require Rosetta", "Verify native Windows ARM64", "Verify emulated Windows x64",
-    "Verify compiled-in Mojo release", "Verify Linux GLIBC baseline"]) assert.ok(build.includes(marker));
+    "Run clean runtime diagnostic smoke", "Verify Linux GLIBC baseline", "Reject Linux release RPATH and RUNPATH"]) assert.ok(build.includes(marker));
   assert.match(release, /publish:[\s\S]*?default: false/);
   assert.equal((build.match(/^          - target: /gm) ?? []).length, 6);
   assert.ok(existsSync(".github/workflows/bench-calibration.yml"), "unique runtime benchmark remains available");

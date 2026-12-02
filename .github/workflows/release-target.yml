@@ -1,7 +1,7 @@
 name: Source-pinned release target
 
 # This workflow is called once per production target. GitHub schedules the
-# matching binary immediately after its own archive, never after another target.
+# matching binary immediately after its own build, never after another target.
 on:
   workflow_call:
     inputs:
@@ -31,202 +31,10 @@ env:
   SCCACHE_GHA_ENABLED: "true"
   SCCACHE_CONF: ${{ github.workspace }}/.github/sccache.toml
   KIRO_CLI_VERSION: ${{ inputs.kiro_cli_version }}
-  MOJO_VERSION: "1.2.0"
-  UV_VERSION: "0.13.10"
 
 jobs:
-  build-mojo-archives:
-    name: Build Mojo archive ${{ matrix.target }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    permissions:
-      actions: read
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(inputs.platforms) }}
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Validate archive source identity before expensive compilation
-        env:
-          RELEASE_TARGET_SHA: ${{ inputs.target_sha }}
-          RELEASE_VERSION: ${{ inputs.version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "${RELEASE_TARGET_SHA}" =~ ^[0-9a-f]{40}$ ]]
-          test "${GITHUB_SHA}" = "${RELEASE_TARGET_SHA}"
-          actual_version="$(python3 - <<'PY'
-          import tomllib
-          with open("Cargo.toml", "rb") as handle:
-              print(tomllib.load(handle)["package"]["version"])
-          PY
-          )"
-          test "${actual_version}" = "${RELEASE_VERSION}"
-
-      - name: Restore exact-input archive shared with main CI
-        if: ${{ (matrix.target != 'x86_64-pc-windows-msvc' || inputs.version != '0.171.2') && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
-        id: release-archive-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          # Exact key AND path match CI; no prefix restore or cross-target reuse.
-          path: target/mojo-runtime/${{ matrix.target }}/${{ endsWith(matrix.target, '-msvc') && 'prodex_mojo_core.lib' || 'libprodex_mojo_core.a' }}
-          key: mojo-static-v2-${{ runner.os }}-${{ matrix.target }}-${{ matrix.mojo-target-cpu }}-mojo-${{ env.MOJO_VERSION }}-rust1.100.1-${{ hashFiles('mojo/**/*.mojo', 'crates/prodex-mojo-core/build.rs', 'crates/prodex-mojo-core/build/*.rs', 'crates/prodex-mojo-core/Cargo.toml') }}
-
-      - name: Materialize verified-input cached archive for release validation
-        if: ${{ steps.release-archive-cache.outputs.cache-hit == 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive_name=libprodex_mojo_core.a
-          if [[ '${{ matrix.target }}' == *-pc-windows-msvc ]]; then archive_name=prodex_mojo_core.lib; fi
-          mkdir -p 'target/mojo-release/${{ matrix.target }}'
-          cp "target/mojo-runtime/${{ matrix.target }}/${archive_name}" "target/mojo-release/${{ matrix.target }}/${archive_name}"
-
-      - name: Reuse exact-source strict CI Mojo archive when available
-        if: ${{ steps.release-archive-cache.outputs.cache-hit != 'true' }}
-        id: reuse-ci-archive
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TARGET_SHA: ${{ inputs.target_sha }}
-          RELEASE_VERSION: ${{ inputs.version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "${RELEASE_VERSION}" == 0.171.2 && '${{ matrix.target }}' == x86_64-pc-windows-msvc ]]; then
-            # Both reviewed binaries link this exact archive from the locked source.
-            reviewed_source=2d0d7f46e6167174686b553fdef6d4fbd43793aa
-            git fetch --no-tags --depth=1 origin "${reviewed_source}"
-            git diff --exit-code "${reviewed_source}" HEAD -- . \
-              ':(exclude).github/workflows/release-target.yml' \
-              ':(exclude).github/workflows/standalone-release.yml' \
-              ':(exclude)docs/supply-chain.md' \
-              ':(exclude)scripts/ci/release-parallelism.test.mjs' \
-              ':(exclude)scripts/ci/scan-release-assets.sh' \
-              ':(exclude)scripts/ci/supply-chain-guard.mjs'
-            zip="${RUNNER_TEMP}/reviewed-mojo-win-x64.zip"
-            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/14699399904/zip" > "${zip}"
-            printf '%s  %s\n' '0aaf9c29139a47ddeb0b4bdf594316d413ecbf9c5d49f9486b58709515fec9a1' "${zip}" | sha256sum -c -
-            mkdir -p target/mojo-release/x86_64-pc-windows-msvc
-            unzip -p "${zip}" prodex_mojo_core.lib > target/mojo-release/x86_64-pc-windows-msvc/prodex_mojo_core.lib
-            echo 'reused=true' >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          python3 scripts/ci/reuse_mojo_ci_archive.py --release-history             --target '${{ matrix.target }}'             --sha "${RELEASE_TARGET_SHA}"             --output-dir 'target/mojo-release/${{ matrix.target }}'
-
-      - name: Install Rust target
-        if: ${{ steps.reuse-ci-archive.outputs.reused != 'true' && steps.release-archive-cache.outputs.cache-hit != 'true' }}
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: 1.100.1
-          targets: ${{ matrix.target }}
-
-      - name: Install pinned uv
-        if: ${{ steps.reuse-ci-archive.outputs.reused != 'true' && steps.release-archive-cache.outputs.cache-hit != 'true' }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: false
-
-      - name: Install pinned Mojo compiler
-        if: ${{ steps.reuse-ci-archive.outputs.reused != 'true' && steps.release-archive-cache.outputs.cache-hit != 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          uv venv --python 3.15.2 .venv
-          uv pip install --python .venv/bin/python "mojo==${MOJO_VERSION}"
-          export PATH="${GITHUB_WORKSPACE}/.venv/bin:${PATH}"
-          echo "${GITHUB_WORKSPACE}/.venv/bin" >> "${GITHUB_PATH}"
-          mojo_version="$(mojo --version)"
-          case "${mojo_version}" in
-            "Mojo ${MOJO_VERSION}"*) ;;
-            *) echo "unexpected Mojo version: ${mojo_version}" >&2; exit 1 ;;
-          esac
-
-      - name: Ensure LLVM archive tools
-        shell: bash
-        run: |
-          bash scripts/ci/ensure-llvm-archive-tools.sh
-
-      - name: Build target Mojo archive
-        if: ${{ steps.reuse-ci-archive.outputs.reused != 'true' && steps.release-archive-cache.outputs.cache-hit != 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          export AR=llvm-ar
-          if [[ '${{ matrix.target }}' == *-pc-windows-msvc ]]; then
-            export AR=llvm-lib
-          fi
-          PRODEX_MOJO_REQUIRED=1 \
-          PRODEX_MOJO_VERSION="${MOJO_VERSION}" \
-          PRODEX_MOJO_TARGET="${{ matrix.target }}" \
-          PRODEX_MOJO_TARGET_CPU="${{ matrix.mojo-target-cpu }}" \
-          CARGO_TARGET_DIR="${GITHUB_WORKSPACE}/target/mojo-archive/${{ matrix.target }}" \
-          cargo build --release --locked --target "${{ matrix.target }}" \
-            -p prodex-mojo-core --features mojo-core
-          archive_name=libprodex_mojo_core.a
-          if [[ '${{ matrix.target }}' == *-pc-windows-msvc ]]; then
-            archive_name=prodex_mojo_core.lib
-          fi
-          archive="$(find "target/mojo-archive/${{ matrix.target }}/${{ matrix.target }}/release/build" -type f -name "${archive_name}" -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
-          test -s "${archive}"
-          mkdir -p "target/mojo-release/${{ matrix.target }}"
-          cp "${archive}" "target/mojo-release/${{ matrix.target }}/${archive_name}"
-
-      - name: Verify target archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive_name=libprodex_mojo_core.a
-          if [[ '${{ matrix.target }}' == *-pc-windows-msvc ]]; then
-            archive_name=prodex_mojo_core.lib
-          fi
-          archive="target/mojo-release/${{ matrix.target }}/${archive_name}"
-          llvm-nm -g "${archive}" | grep -F 'prodex_mojo_rich_abi_version'
-          llvm-nm -g "${archive}" | grep -F 'prodex_smart_context_exactness_plan_v1'
-          if [[ "${{ matrix.target }}" == *-pc-windows-msvc ]]; then
-            duplicate_weak="$(llvm-nm --format=posix "${archive}" \
-              | awk '$2 == "W" && $1 ~ /^static_string_/ { print $1 }' \
-              | sort | uniq -d)"
-            if [ -n "${duplicate_weak}" ]; then
-              echo "MSVC Mojo archive contains duplicate weak static-string aliases:" >&2
-              printf '%s\n' "${duplicate_weak}" >&2
-              exit 1
-            fi
-          fi
-          if llvm-nm -u "${archive}" | grep -F 'KGEN_CompilerRT_'; then
-            echo "target Mojo archive unexpectedly requires the Mojo compiler runtime" >&2
-            exit 1
-          fi
-
-      - name: Save only ABI-validated archive into the shared cache path
-        if: ${{ steps.release-archive-cache.outputs.cache-hit != 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive_name=libprodex_mojo_core.a
-          if [[ '${{ matrix.target }}' == *-pc-windows-msvc ]]; then archive_name=prodex_mojo_core.lib; fi
-          mkdir -p 'target/mojo-runtime/${{ matrix.target }}'
-          cp "target/mojo-release/${{ matrix.target }}/${archive_name}" "target/mojo-runtime/${{ matrix.target }}/${archive_name}"
-
-      - name: Upload target Mojo archive
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mojo-archive-${{ matrix.target }}
-          path: target/mojo-release/${{ matrix.target }}
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 1
-
   build:
     name: Build ${{ matrix.target }}
-    needs: build-mojo-archives
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 180
     permissions:
@@ -250,17 +58,13 @@ jobs:
           test -n "${row}"
           expected_asset="$(printf '%s\n' "${row}" | awk -F '\t' '{ print $2 }')"
           expected_implementation="$(printf '%s\n' "${row}" | awk -F '\t' '{ print $3 }')"
-          expected_glibc="$(printf '%s\n' "${row}" | awk -F '\t' '{ print $7 }')"
+          expected_glibc="$(printf '%s\n' "${row}" | awk -F '\t' '{ print $4 }')"
           expected_asset_name="prodex-${{ matrix.artifact-name }}"
           if [ "${{ matrix.binary-name }}" = "prodex.exe" ]; then
             expected_asset_name="${expected_asset_name}.exe"
           fi
           test "${expected_asset}" = "${expected_asset_name}"
-          if [ "${{ matrix.mojo-release }}" = true ]; then
-            test "${expected_implementation}" = mojo-compiled-in
-          else
-            test "${expected_implementation}" = rust
-          fi
+          test "${expected_implementation}" = rust
           if [[ '${{ matrix.target }}' == *-unknown-linux-gnu ]]; then
             test "${expected_glibc}" = '${{ matrix.max-glibc }}'
           fi
@@ -298,7 +102,7 @@ jobs:
           fi
 
       - name: Cache Rust dependencies
-        if: ${{ matrix.target != 'x86_64-pc-windows-msvc' || (inputs.version != '0.171.2' && inputs.version != '0.171.3') }}
+        if: ${{ matrix.target != 'x86_64-pc-windows-msvc' || (inputs.version != '0.171.2' && inputs.version != '0.171.3' && inputs.version != '0.172.0' && inputs.version != '0.172.1') }}
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # Cargo fingerprints still recompile anything stale after restore.
@@ -307,13 +111,7 @@ jobs:
           cache-workspace-crates: "false"
           # The pinned action ignores key when shared-key is set. Keep every
           # target/profile/input discriminator in the effective shared key.
-          shared-key: production-release-deps-v2-rust1.100.1-thinlto-cgu16-mojo${{ env.MOJO_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ matrix.mojo-target-cpu }}${{ matrix.target == 'x86_64-apple-darwin' && '-arm64-cross' || '' }}${{ matrix.target == 'aarch64-pc-windows-msvc' && '-arm64-native' || '' }}-${{ steps.rust-deps-cache-key.outputs.external_sha256 }}
-
-      - name: Download target Mojo archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: mojo-archive-${{ matrix.target }}
-          path: target/mojo-release/${{ matrix.target }}
+          shared-key: production-release-deps-v3-rust1.100.1-thinlto-cgu16-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}${{ matrix.target == 'x86_64-apple-darwin' && '-arm64-cross' || '' }}${{ matrix.target == 'aarch64-pc-windows-msvc' && '-arm64-native' || '' }}-${{ steps.rust-deps-cache-key.outputs.external_sha256 }}
 
       - name: Install sccache
         # Linux cross never uses this host wrapper, while Windows x64 logged
@@ -408,20 +206,6 @@ jobs:
             export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
           fi
           build_args=(--release --target "${{ matrix.target }}")
-          if [ "${{ matrix.mojo-release }}" = "true" ]; then
-            export PRODEX_MOJO_REQUIRED=1
-            export PRODEX_MOJO_VERSION="${MOJO_VERSION}"
-            export PRODEX_MOJO_TARGET="${{ matrix.target }}"
-            export PRODEX_MOJO_TARGET_CPU="${{ matrix.mojo-target-cpu }}"
-            archive_name=libprodex_mojo_core.a
-            if [[ '${{ matrix.target }}' == *-pc-windows-msvc ]]; then
-              archive_name=prodex_mojo_core.lib
-            fi
-            export PRODEX_MOJO_ARCHIVE="target/mojo-release/${{ matrix.target }}/${archive_name}"
-            export CROSS_CONTAINER_OPTS="${CROSS_CONTAINER_OPTS:-} --env PRODEX_MOJO_REQUIRED=1 --env PRODEX_MOJO_VERSION=${MOJO_VERSION} --env PRODEX_MOJO_TARGET=${{ matrix.target }} --env PRODEX_MOJO_TARGET_CPU=${{ matrix.mojo-target-cpu }} --env PRODEX_MOJO_ARCHIVE=${PRODEX_MOJO_ARCHIVE}"
-            test -s "${PRODEX_MOJO_ARCHIVE}"
-            build_args+=(--features "${{ matrix.mojo-features }}")
-          fi
           if [ "${{ matrix.use-cross }}" = "true" ]; then
             cross build --locked "${build_args[@]}"
           else
@@ -567,90 +351,29 @@ jobs:
           test "$(lipo -archs "${binary}")" = x86_64
           arch -x86_64 "${binary}" --version
 
-      - name: Verify compiled-in Mojo release
-        if: ${{ matrix.mojo-release && matrix.can-mojo-runtime-smoke }}
+      - name: Run clean runtime diagnostic smoke
         shell: bash
         run: |
           set -euo pipefail
           binary="target/${{ matrix.target }}/release/${{ matrix.binary-name }}"
-          archive_name=libprodex_mojo_core.a
-          if [[ '${{ matrix.target }}' == *-pc-windows-msvc ]]; then
-            archive_name=prodex_mojo_core.lib
-          fi
-          archive="target/mojo-release/${{ matrix.target }}/${archive_name}"
-          test -s "${archive}"
-          if [[ '${{ matrix.target }}' == *-pc-windows-msvc ]]; then
-            echo "COFF archive symbols were verified on the Linux archive runner"
-          else
-            symbol_tool=(nm)
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_abi_version'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_duplicate_text_plan_v1'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_abi_version'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_token_accounting_v1'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_body_shape_plan_v1'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_exactness_plan_v1'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_mojo_rich_runtime_error_policy_v1'
-            "${symbol_tool[@]}" -g "${archive}" | grep -F 'prodex_smart_context_token_usage_summary_batch'
-            if "${symbol_tool[@]}" -u "${archive}" | grep -F 'KGEN_CompilerRT_'; then
-              echo "rich Mojo core unexpectedly requires the Mojo compiler runtime" >&2
-              exit 1
-            fi
-          fi
-          case '${{ matrix.target }}' in
-            *-unknown-linux-gnu)
-              if readelf --dynamic "${binary}" | grep -Eiq 'lib(mojo|modular)|RPATH|RUNPATH'; then
-                echo "Mojo release binary has an unexpected dynamic Mojo dependency or build path" >&2
-                readelf --dynamic "${binary}" >&2
-                exit 1
-              fi
-              ;;
-            *-apple-darwin)
-              if otool -L "${binary}" | grep -Eiq 'mojo|modular'; then
-                echo "Mojo release binary has an unexpected dynamic Mojo dependency" >&2
-                otool -L "${binary}" >&2
-                exit 1
-              fi
-              ;;
-            *-pc-windows-msvc)
-              if dumpbin.exe /DEPENDENTS "${binary}" 2>/dev/null | grep -Eiq 'mojo|modular'; then
-                echo "Mojo release binary has an unexpected dynamic Mojo dependency" >&2
-                dumpbin.exe /DEPENDENTS "${binary}" >&2
-                exit 1
-              fi
-              ;;
-          esac
           binary_command=("${binary}")
           if [ "${{ matrix.target }}" = "aarch64-unknown-linux-gnu" ]; then
             binary_command=(qemu-aarch64 -L /usr/aarch64-linux-gnu "${binary}")
           fi
-          diagnostics="$(PRODEX_HOME="${RUNNER_TEMP}/prodex-mojo-release-home" "${binary_command[@]}" doctor --runtime --json)"
-          printf '%s\n' "${diagnostics}" | grep -F '"implementation": "mojo-compiled-in"'
-          printf '%s\n' "${diagnostics}" | grep -F '"fallback": false'
-          printf '%s\n' "${diagnostics}" | grep -F '"compiler_required": false'
-          printf '%s\n' "${diagnostics}" | grep -F '"build_strict": true'
-          printf '%s\n' "${diagnostics}" | grep -F '"self_test": "passed"'
-          printf '%s\n' "${diagnostics}" | grep -F '"context_text": true'
-          printf '%s\n' "${diagnostics}" | grep -F '"rich_abi_version": 6'
-          printf '%s\n' "${diagnostics}" | grep -F '"runtime_dependency_mode": "arena-static"'
-          printf '%s\n' "${diagnostics}" | grep -F '"rich_domain": true'
-          printf '%s\n' "${diagnostics}" | grep -F '"rich_context_parser": true'
-          printf '%s\n' "${diagnostics}" | grep -F '"rich_provider_routing": true'
+          diagnostics="$(PRODEX_HOME="${RUNNER_TEMP}/prodex-release-home" "${binary_command[@]}" doctor --runtime --json)"
+          printf '%s\n' "${diagnostics}" | grep -F '"diagnosis":'
+          printf '%s\n' "${diagnostics}" | grep -F '"profiles":'
           clean_root="$(mktemp -d)"
           trap 'rm -rf "${clean_root}"' EXIT
           if [[ '${{ matrix.target }}' == *-pc-windows-msvc ]]; then
             PATH="${PATH}" HOME="${clean_root}/home" PRODEX_HOME="${clean_root}/prodex-home" \
               "${binary_command[@]}" doctor --runtime --json > "${clean_root}/diagnostics.json"
           else
-            if PATH="/usr/bin:/bin" command -v mojo >/dev/null 2>&1; then
-              echo "clean-machine smoke unexpectedly found Mojo" >&2
-              exit 1
-            fi
             env -i PATH="/usr/bin:/bin" HOME="${clean_root}/home" PRODEX_HOME="${clean_root}/prodex-home" \
               "${binary_command[@]}" doctor --runtime --json > "${clean_root}/diagnostics.json"
           fi
-          grep -F '"implementation": "mojo-compiled-in"' "${clean_root}/diagnostics.json"
-          grep -F '"compiler_required": false' "${clean_root}/diagnostics.json"
-          grep -F '"self_test": "passed"' "${clean_root}/diagnostics.json"
+          grep -F '"diagnosis":' "${clean_root}/diagnostics.json"
+          grep -F '"profiles":' "${clean_root}/diagnostics.json"
 
       - name: Verify Linux GLIBC baseline
         if: ${{ contains(matrix.target, 'unknown-linux-gnu') }}
@@ -672,6 +395,19 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Reject Linux release RPATH and RUNPATH
+        if: ${{ contains(matrix.target, 'unknown-linux-gnu') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="target/${{ matrix.target }}/release/${{ matrix.binary-name }}"
+          if readelf --dynamic "${binary}" | grep -Eiq 'RPATH|RUNPATH'; then
+            echo "Linux release binary has an unexpected RPATH or RUNPATH" >&2
+            readelf --dynamic "${binary}" >&2
+            exit 1
+          fi
+
       - name: Native smoke test
         if: ${{ matrix.can-native-smoke }}
         shell: bash

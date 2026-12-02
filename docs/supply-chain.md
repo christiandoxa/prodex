@@ -20,11 +20,11 @@ the product MSRV is independent. CI validates `fuzz/Cargo.lock` and lets
 The harness caps each input at 1 MiB and exercises bounded parsing of export
 envelopes, profiles, nested secrets, and secret files.
 
-CI also pins Node.js **26.14.0**, npm **12.2.3**, uv **0.13.10**,
-Python **3.15.2**, and Mojo **1.2.0**. Each Node setup explicitly installs
-the pinned npm version because the Node distribution bundles its own npm
-release. The sccache Action selects **0.20.1** through its explicit version
-input; the Action commit and the installed tool are pinned independently.
+CI also pins Node.js **26.14.0** and npm **12.2.3**. Each Node setup
+explicitly installs the pinned npm version because the Node distribution
+bundles its own npm release. The sccache Action selects **0.20.1** through its
+explicit version input; the Action commit and the installed tool are pinned
+independently.
 
 The shared compiler-cache configuration allows 120 seconds for cold remote
 backend initialization. Each cache installation is followed by an explicit
@@ -63,7 +63,6 @@ refs:
 | `actions/download-artifact` | `v8` | `9000827ccba6bdab643e8b6fd33ac0654aef8333` |
 | `actions/attest-build-provenance` | `v4` | `4d101475d8b20a2381f78447822ac1eab6504dd8` |
 | `dtolnay/rust-toolchain` | `stable` | `39008827e6b4319a349e9a42dfc90579dd25f1ca` |
-| `astral-sh/setup-uv` | `v10.4.0` | `1db35dd8eee11c5894872e0b383ae6c406cf738d` |
 | `Swatinem/rust-cache` | `v2` | `d1527c8f67ef9af357290475d4af4b0fab8f12e0` |
 | `mozilla-actions/sccache-action` | `v0.0.11` | `fc920bf0ec8de6ee65d409111f7ec508035751ba` |
 | `SonarSource/sonarqube-scan-action` | `v8.5.1` | `70bad232163b09d998ea0707ee80c0ec80798c16` |
@@ -90,7 +89,6 @@ Primary pin sources:
 
 - [GitHub Actions repositories](https://github.com/actions)
 - [dtolnay/rust-toolchain](https://github.com/dtolnay/rust-toolchain)
-- [astral-sh/setup-uv](https://github.com/astral-sh/setup-uv)
 - [Swatinem/rust-cache](https://github.com/Swatinem/rust-cache)
 - [mozilla-actions/sccache-action](https://github.com/mozilla-actions/sccache-action)
 - [Official ClamAV container images](https://docs.clamav.net/manual/Installing/Docker.html)
@@ -114,13 +112,12 @@ address. The original failure and recovery evidence is recorded in the
 
 The `rust-quality`, `kics`, and `supply-chain` jobs run in parallel. The first
 two run for every commit. `rust-quality`
-generates the production-only Clippy JSON report, enforces zero Clippy warnings
-across all targets, and imports that report into a job-local SonarQube Community
+generates the workspace Clippy JSON report, enforces zero Clippy warnings
+across all targets and features, and imports that report into a job-local SonarQube Community
 Build instance. Its token is generated inside the ephemeral runner, masked,
 and revoked before the job exits; no Sonar repository secret or variable is
-required. The production report uses `cargo clippy --locked --workspace
---exclude prodex-bench-support --lib --bins
---message-format=json -- -D warnings` and writes the ignored
+required. The report uses `cargo clippy --locked --workspace --all-targets
+--all-features --message-format=json -- -D warnings` and writes the ignored
 `target/sonar/clippy-report.json`.
 
 Sonar scans only Rust under `src` and `crates`, excluding dedicated test
@@ -169,10 +166,11 @@ The release workflow:
    scans the final assets before the tag and public release are created.
 
 Windows x64 uses reproducible PE metadata, and the workflow verifies the
-executable's SHA-256 after smoke tests. For `0.171.2`, it compiles from locked
-inputs without restoring compiled Rust dependencies. It links the immutable
-Mojo archive from the two reviewed builds after verifying the archive SHA-256
-and that the source tree differs only in release policy files.
+executable's SHA-256 after smoke tests. The `0.171.2` Windows x64 qualification
+used an immutable Mojo archive from two reviewed builds after verifying the
+archive SHA-256 and source equivalence. That archive-reuse lane was specific to
+the historical workflow and is retired; the review below explains the bytes
+accepted by the historical malware gate.
 
 The `0.171.2` Windows x64 executable has one reviewed ClamAV finding,
 `Win.Trojan.Virut-225`. Static comparison against `0.171.1` traced
@@ -184,9 +182,9 @@ for either of these independently reviewed SHA-256 hashes:
 - `334d93fb3b399453221c61724c1112b8f6c069d5b57ea854505b1a0c0a120350`
 
 The two builds have identical executable code. Their 118 differing bytes are
-AWS-LC short source paths and the derived PE metadata.
-A fresh build of the Mojo archive varied the executable code and the gate
-rejected the resulting unreviewed hash.
+AWS-LC short source paths and the derived PE metadata. A fresh build of the
+historical Mojo archive varied executable code and the gate rejected the
+resulting unreviewed hash.
 An additional finding, scanner error, or different executable hash fails the
 gate. [Verified source build and scan](https://github.com/christiandoxa/prodex/actions/runs/44885409369)
 
@@ -242,10 +240,10 @@ The reviewed bytes were compiled at source commit
 and verifies production-input equivalence before reuse. It checks the full
 executable hash before and after smoke tests. Only the reviewed policy,
 documentation, policy tests, and generated changelog may differ from the
-original source; manifests, lockfiles, production code, and Mojo inputs must
-match. Fresh definitions, EICAR, full scanning, and every other rejection
-remain mandatory. The final workflow qualifies and attests those exact reused
-bytes; it does not claim that they were recompiled at the later policy commit.
+original source; manifests, lockfiles, production code, and compiler inputs
+must match. Fresh definitions, EICAR, full scanning, and every other rejection
+remain mandatory. The historical workflow qualified and attested those exact
+reused bytes; it did not claim they were recompiled at the later policy commit.
 [Original 0.172.1 build and finding](https://github.com/christiandoxa/prodex/actions/runs/45336605907)
 
 Run the local policy checks with:

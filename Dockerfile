@@ -1,24 +1,11 @@
-# Dependabot updates the tag and digest together.
-FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
-
 # rust:1.100.1-trixie; Dependabot updates the tag and digest together.
 FROM rust:1.100.1-trixie@sha256:a3bc561ec852be20425a44271bb91b77669b42e6a46e6798b3e1d4d7f4666674 AS builder
-
-COPY --from=uv /uv /uvx /usr/local/bin/
-RUN uv venv --managed-python --python 3.15.2 /opt/mojo \
-    && uv pip install --no-cache-dir --python /opt/mojo/bin/python --prerelease=disallow mojo==1.2.0 \
-    && /opt/mojo/bin/mojo --version
-
-ENV PATH="/opt/mojo/bin:${PATH}"
-ENV PRODEX_MOJO_REQUIRED=1
-ENV PRODEX_MOJO_VERSION=1.2.0
 
 WORKDIR /workspace
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY crates ./crates
 COPY vendor ./vendor
-COPY mojo ./mojo
 COPY examples ./examples
 COPY benches ./benches
 COPY install.sh install.ps1 ./

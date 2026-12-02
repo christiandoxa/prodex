@@ -14,18 +14,16 @@ function job(source, name) {
   return tail.slice(0, next < 0 ? tail.length : next);
 }
 
-test("every CI platform archive has a native consumer; Intel macOS stays in release", () => {
-  const targets = [...job(ci, "mojo-runtime-platform-archives").matchAll(/- target: ([\w-]+)/gu)].map(m => m[1]);
-  assert.deepEqual(targets, ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"]);
-  for (const target of targets) assert.match(ci, new RegExp(`name: mojo-runtime-archive-${target}\\n`));
-  assert.match(job(ci, "macos-workspace"), /runs-on: macos-15/);
-  assert.match(job(ci, "macos-workspace"), /name: mojo-runtime-archive-aarch64-apple-darwin/);
-  assert.match(job(ci, "macos-native-regressions"), /name: mojo-runtime-archive-aarch64-apple-darwin/);
-  const release = readFileSync(".github/workflows/standalone-release.yml", "utf8");
-  const productionTargets = [...job(release, "build").matchAll(/- target: ([\w-]+)/gu)].map(m => m[1]);
-  assert.equal(productionTargets.length, 6);
-  assert.ok(productionTargets.includes("x86_64-apple-darwin"));
-  assert.match(readFileSync(".github/workflows/release-target.yml", "utf8"), /Verify macOS Intel artifact architecture and Rosetta execution/);
+test("Windows and macOS workspace coverage runs directly on native runners", () => {
+  const windows = job(ci, "windows-workspace");
+  const macos = job(ci, "macos-workspace");
+  assert.match(windows, /needs: \[changes\]/);
+  assert.match(windows, /runs-on: windows-latest/);
+  assert.match(windows, /cargo test --locked -q --workspace/);
+  assert.match(macos, /needs: \[changes\]/);
+  assert.match(macos, /runs-on: macos-15/);
+  assert.match(macos, /test:full -- --jobs 2 --test-threads 2 --no-prodex-app-lib/);
+  assert.doesNotMatch(ci, /Mojo|PRODEX_MOJO|mojo-runtime/i);
 });
 
 test("Linux installer retains one unconditional Node-suite owner instead of a duplicate runner", () => {
@@ -80,14 +78,13 @@ test("fast tests reject conflicting phase selectors", () => {
 test("native macOS CI and both release targets avoid the retiring runner pool", () => {
   for (const name of ["macos-workspace", "macos-native-regressions"]) {
     assert.match(job(ci, name), /runs-on: macos-15/);
-    assert.match(job(ci, name), /aarch64-apple-darwin/);
   }
   const release = readFileSync(".github/workflows/standalone-release.yml", "utf8");
   for (const target of ["x86_64-apple-darwin", "aarch64-apple-darwin"]) {
     const row = release.split(`- target: ${target}\n`)[1].split("- target:")[0];
     assert.match(row, /runs-on: macos-15/);
     assert.match(row, /can-native-smoke: true/);
-    assert.match(row, /can-mojo-runtime-smoke: true/);
+    assert.match(row, /can-native-smoke: true/);
   }
   assert.doesNotMatch(ci + release, /runs-on: macos-14/);
 });

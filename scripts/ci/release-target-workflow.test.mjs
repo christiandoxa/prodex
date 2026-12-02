@@ -12,11 +12,10 @@ function job(source, name) {
   return source.slice(start, next < 0 ? source.length : start + 1 + next);
 }
 
-test("each release target owns its archive-to-binary dependency instead of waiting for other targets", () => {
+test("each release target builds Rust directly without a shared compiler archive job", () => {
   assert.ok(existsSync(childPath), "target-local reusable workflow is missing");
   const child = readFileSync(childPath, "utf8");
   const caller = job(parent, "build");
-  const archive = job(child, "build-mojo-archives");
   const binary = job(child, "build");
   assert.match(caller, /uses: \.\/\.github\/workflows\/release-target\.yml/);
   assert.match(caller, /needs: release-preflight/);
@@ -24,16 +23,14 @@ test("each release target owns its archive-to-binary dependency instead of waiti
   assert.match(caller, /platforms: \$\{\{ format\('\[\{0\}\]', toJSON\(matrix\)\) \}\}/);
   const targets = [...caller.matchAll(/- target: ([a-z0-9_-]+)/g)].map((m) => m[1]);
   assert.deepEqual(targets, ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin", "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]);
-  for (const source of [archive, binary]) {
-    assert.match(source, /include: \$\{\{ fromJSON\(inputs.platforms\) \}\}/);
-    assert.match(source, /fail-fast: false/);
-    assert.doesNotMatch(source, /contents: write|attestations: write|id-token: write/);
-  }
-  assert.match(binary, /needs: build-mojo-archives/);
-  assert.doesNotMatch(archive, /needs:.*(?:build|verify-ci)/);
-  assert.match(archive, /Validate archive source identity/);
-  assert.match(archive, /Verify target archive/);
-  assert.match(binary, /Verify compiled-in Mojo release/);
+  assert.match(binary, /include: \$\{\{ fromJSON\(inputs\.platforms\) \}\}/);
+  assert.match(binary, /fail-fast: false/);
+  assert.doesNotMatch(binary, /contents: write|attestations: write|id-token: write/);
+  assert.doesNotMatch(child, /build-mojo-archives|Mojo|mojo-core|PRODEX_MOJO/i);
+  assert.match(binary, /Build prodex/);
+  assert.match(binary, /Run clean runtime diagnostic smoke/);
+  assert.match(binary, /env -i PATH="\/usr\/bin:\/bin"/);
+  assert.match(binary, /Reject Linux release RPATH and RUNPATH[\s\S]*?readelf --dynamic/);
   assert.match(binary, /Native smoke test/);
   assert.match(child, /^on:\n  workflow_call:/m);
   assert.doesNotMatch(child, /workflow_dispatch:|gh release|git push|attest-build-provenance/);
@@ -55,7 +52,7 @@ test("the aggregate target result is required before all release asset and publi
 test("supply-chain gate validates called target steps and rejects a foreign or writable workflow", () => {
   const child = readFileSync(childPath, "utf8");
   assert.deepEqual(validateReleaseContainerPublication(parent, child), []);
-  for (const marker of ["needs: build-mojo-archives", "cargo install cross --version 0.2.5 --locked", "persist-credentials: false"]) {
+  for (const marker of ["cargo install cross --version 0.2.5 --locked", "persist-credentials: false", "Run clean runtime diagnostic smoke"]) {
     assert.ok(validateReleaseContainerPublication(parent, child.replace(marker, "removed")).length > 0, marker);
   }
   assert.ok(validateReleaseContainerPublication(parent, child.replace("contents: read", "contents: write")).length > 0);

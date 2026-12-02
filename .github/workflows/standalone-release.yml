@@ -38,9 +38,7 @@ env:
   CARGO_HTTP_MULTIPLEXING: "false"
   SCCACHE_CACHE_SIZE: 2G
   SCCACHE_GHA_ENABLED: "true"
-  KIRO_CLI_VERSION: "3.8.0"
-  MOJO_VERSION: "1.2.0"
-  UV_VERSION: "0.13.10"
+  KIRO_CLI_VERSION: "3.8.1"
 
 jobs:
   release-preflight:
@@ -341,42 +339,26 @@ jobs:
             binary-name: prodex
             use-cross: true
             can-native-smoke: true
-            can-mojo-runtime-smoke: true
             max-glibc: GLIBC_2.23
-            mojo-release: true
-            mojo-target-cpu: x86-64
-            mojo-features: mojo-core
           - target: aarch64-unknown-linux-gnu
             runs-on: ubuntu-latest
             artifact-name: aarch64-unknown-linux-gnu
             binary-name: prodex
             use-cross: true
             can-native-smoke: false
-            can-mojo-runtime-smoke: true
             max-glibc: GLIBC_2.23
-            mojo-release: true
-            mojo-target-cpu: generic
-            mojo-features: mojo-core
           - target: x86_64-apple-darwin
             runs-on: macos-15
             artifact-name: x86_64-apple-darwin
             binary-name: prodex
             use-cross: false
             can-native-smoke: true
-            can-mojo-runtime-smoke: true
-            mojo-release: true
-            mojo-target-cpu: x86-64
-            mojo-features: mojo-core
           - target: aarch64-apple-darwin
             runs-on: macos-15
             artifact-name: aarch64-apple-darwin
             binary-name: prodex
             use-cross: false
             can-native-smoke: true
-            can-mojo-runtime-smoke: true
-            mojo-release: true
-            mojo-target-cpu: generic
-            mojo-features: mojo-core
           - target: x86_64-pc-windows-msvc
             # The source-pinned production-profile ARM-host benchmark built
             # and executed PE x64 under Windows-on-ARM emulation in 314s.
@@ -385,20 +367,12 @@ jobs:
             binary-name: prodex.exe
             use-cross: false
             can-native-smoke: true
-            can-mojo-runtime-smoke: true
-            mojo-release: true
-            mojo-target-cpu: x86-64
-            mojo-features: mojo-core
           - target: aarch64-pc-windows-msvc
             runs-on: windows-11-arm
             artifact-name: aarch64-pc-windows-msvc
             binary-name: prodex.exe
             use-cross: false
             can-native-smoke: true
-            can-mojo-runtime-smoke: true
-            mojo-release: true
-            mojo-target-cpu: generic
-            mojo-features: mojo-core
 
     uses: ./.github/workflows/release-target.yml
     with:
@@ -503,7 +477,7 @@ jobs:
           cp install.ps1 release-assets/install.ps1
           chmod 0755 release-assets/install.sh
 
-      - name: Generate release capability manifests
+      - name: Generate release manifests
         shell: bash
         env:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}

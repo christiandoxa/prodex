@@ -21,7 +21,7 @@ const KICS_IMAGE =
 const KICS_NON_ACTIONABLE_QUERY_IDS =
   "e84eaf4d-2f45-47b2-abe8-e581b06deb66,8c978947-0ff6-485c-b0c2-0bfca6026466";
 const CLIPPY_QUALITY_COMMAND =
-  "cargo clippy --locked --workspace --all-targets --message-format=json -- -D warnings";
+  "cargo clippy --locked --workspace --all-targets --all-features --message-format=json -- -D warnings";
 const SONAR_EXCLUSIONS = [
   "**/test/**",
   "**/tests/**",
@@ -92,7 +92,7 @@ export function validateWindowsSecurityJob(contents) {
     }
   }
   for (const marker of [
-    "needs: [changes, mojo-runtime-platform-archives]",
+    "needs: [changes]",
     "node scripts/ci/native-test-artifact.mjs pack",
     "manifest_sha256: ${{ steps.pack.outputs.manifest_sha256 }}",
     "name: windows-app-tests", "if-no-files-found: error", "overwrite: true",
@@ -111,7 +111,7 @@ export function validateWindowsIntegrationTests(contents) {
   const consumer = workflowJob(contents, "windows-integration") ?? "";
   const violations = [];
   for (const [job, markers] of [
-    [producer, ["needs: [changes, mojo-runtime-platform-archives]", "runs-on: windows-latest",
+    [producer, ["needs: [changes]", "runs-on: windows-latest",
       "integration-test-artifact.mjs pack", "manifest_sha256: ${{ steps.pack.outputs.manifest_sha256 }}",
       "name: windows-integration-tests", "if-no-files-found: error", "overwrite: true"]],
     [consumer, ["needs: [changes, windows-integration-build]", "runs-on: windows-latest",
@@ -134,8 +134,8 @@ export function validateLinuxNativeTests(contents) {
   if (!producer || !consumer) return ["CI requires the Linux native bundle producer and consumers"];
   const violations = [];
   for (const [job, markers] of [
-    [producer, ["needs: [changes, mojo-runtime-linux-archive]", "runs-on: ubuntu-latest",
-      "PRODEX_MOJO_ARCHIVE:", "native-test-artifact.mjs pack", "name: linux-app-tests",
+    [producer, ["needs: [changes]", "runs-on: ubuntu-latest",
+      "native-test-artifact.mjs pack", "name: linux-app-tests",
       "manifest_sha256: ${{ steps.pack.outputs.manifest_sha256 }}", "if-no-files-found: error"]],
     [consumer, ["needs: [changes, linux-app-test-build]", "runs-on: ubuntu-latest",
       "fromJSON(needs.changes.outputs.prodex_app_matrix)", "PRODEX_APP_FILTERS:", "PRODEX_APP_SKIP_FILTERS:",
@@ -219,24 +219,9 @@ export function validateSonarConfiguration(workflowContents, properties) {
       violations.push(`.github/workflows/ci.yml: rust-quality job missing ${marker}`);
     }
   }
-  const qualityNeeds = job.match(/^    needs:\s*([a-z0-9_-]+)\s*$/mu)?.[1] ?? null;
-  if (/^    if:/mu.test(job) ||
-      (qualityNeeds !== null && qualityNeeds !== "mojo-runtime-linux-archive")) {
-    violations.push(".github/workflows/ci.yml: rust-quality must run on every commit");
-  }
-  if (qualityNeeds === "mojo-runtime-linux-archive") {
-    const archiveJob = workflowJob(workflowContents, "mojo-runtime-linux-archive");
-    const changesJob = workflowJob(workflowContents, "changes");
-    const archiveNeeds = archiveJob?.match(/^    needs:\s*([a-z0-9_-]+)\s*$/mu)?.[1] ?? null;
-    if (!archiveJob ||
-        /^    if:/mu.test(archiveJob) ||
-        archiveNeeds !== "changes" ||
-        !changesJob ||
-        /^    if:/mu.test(changesJob)) {
-      violations.push(
-        ".github/workflows/ci.yml: rust-quality Mojo archive dependency must remain unconditional",
-      );
-    }
+  const qualityNeeds = job.match(/^    needs:\s*(.+)$/mu)?.[1] ?? null;
+  if (/^    if:/mu.test(job) || qualityNeeds !== null) {
+    violations.push(".github/workflows/ci.yml: rust-quality must run on every commit without job dependencies");
   }
   if (supplyChainJob?.includes(CLIPPY_QUALITY_COMMAND)) {
     violations.push(".github/workflows/ci.yml: production Clippy must run in parallel rust-quality job");
@@ -465,11 +450,10 @@ export function validateReleaseContainerPublication(contents, targetWorkflow = "
   const verify = workflowJob(contents, "verify-ci");
   const caller = workflowJob(contents, "build");
   const build = workflowJob(targetWorkflow, "build");
-  const archive = workflowJob(targetWorkflow, "build-mojo-archives");
   const attestBinaries = workflowJob(contents, "attest-binaries");
   const syncDocs = workflowJob(contents, "sync-release-docs");
   const release = workflowJob(contents, "publish-github-release");
-  if (!preflight || !validation || !verify || !caller || !archive || !build || !attestBinaries || !syncDocs || !release) {
+  if (!preflight || !validation || !verify || !caller || !build || !attestBinaries || !syncDocs || !release) {
     return [".github/workflows/standalone-release.yml: missing required release job"];
   }
   const violations = [];
@@ -506,10 +490,9 @@ export function validateReleaseContainerPublication(contents, targetWorkflow = "
   ]) {
     if (!caller.includes(marker)) violations.push(`.github/workflows/standalone-release.yml: target invocation missing ${marker}`);
   }
-  if (!build.includes("needs: build-mojo-archives") ||
-      !build.includes("include: ${{ fromJSON(inputs.platforms) }}") ||
-      !archive.includes("include: ${{ fromJSON(inputs.platforms) }}")) {
-    violations.push(".github/workflows/release-target.yml: binaries must depend on their exact target archive");
+  if (build.includes("needs:") || !build.includes("include: ${{ fromJSON(inputs.platforms) }}") ||
+      /build-mojo-archives|PRODEX_MOJO|mojo-core|Install pinned Mojo/i.test(targetWorkflow)) {
+    violations.push(".github/workflows/release-target.yml: each matrix target must build its Rust binary directly");
   }
   if (!targetWorkflow.includes("workflow_call:") || /workflow_dispatch:|gh release|git push/.test(targetWorkflow) ||
       /^\s+(?:artifact-metadata|attestations|id-token|packages|contents):\s*write\s*$/mu.test(targetWorkflow + caller)) {
@@ -518,6 +501,8 @@ export function validateReleaseContainerPublication(contents, targetWorkflow = "
 
   const download = workflowStep(build, "Download official Linux artifact");
   const smoke = workflowStep(build, "Run official artifact smoke");
+  const diagnosticSmoke = workflowStep(build, "Run clean runtime diagnostic smoke");
+  const rpathCheck = workflowStep(build, "Reject Linux release RPATH and RUNPATH");
   const linuxCondition = "if: ${{ matrix.target == 'x86_64-unknown-linux-gnu' }}";
   for (const step of [download, smoke]) {
     if (!step.includes(linuxCondition) || /continue-on-error: true|if:.*always\(/u.test(step)) {
@@ -533,11 +518,23 @@ export function validateReleaseContainerPublication(contents, targetWorkflow = "
   ]) {
     if (!smoke.includes(marker)) violations.push(`release-target.yml: native artifact smoke missing ${marker}`);
   }
+  for (const marker of ['"diagnosis":', '"profiles":', "doctor --runtime --json", 'env -i PATH="/usr/bin:/bin"']) {
+    if (!diagnosticSmoke.includes(marker)) {
+      violations.push(`release-target.yml: clean runtime diagnostic smoke missing ${marker}`);
+    }
+  }
+  for (const marker of ["if: ${{ contains(matrix.target, 'unknown-linux-gnu') }}", "readelf --dynamic", "grep -Eiq 'RPATH|RUNPATH'"]) {
+    if (!rpathCheck.includes(marker)) {
+      violations.push(`release-target.yml: Linux dynamic path check missing ${marker}`);
+    }
+  }
   if (!build.includes("persist-credentials: false") ||
       build.indexOf("      - name: Upload binary artifact\n") >= build.indexOf(download) ||
       build.indexOf(download) >= build.indexOf(smoke) ||
+      build.indexOf(diagnosticSmoke) <= build.indexOf("      - name: Build prodex\n") ||
+      build.indexOf(rpathCheck) <= build.indexOf("      - name: Build prodex\n") ||
       /continue-on-error: true/u.test(build.split("    steps:")[0])) {
-    violations.push("release-target.yml: downloaded smoke must gate the successful owning binary build");
+    violations.push("release-target.yml: downloaded and diagnostic smoke must gate the successful owning binary build");
   }
   for (const name of ["validate-release-assets", "verify-ci"]) {
     if (!workflowJob(contents, name)?.includes("      - build\n")) {
@@ -595,7 +592,6 @@ export function validateReleaseContainerPublication(contents, targetWorkflow = "
     ["release-preflight", preflight],
     ["verify-ci", verify],
     ["validate-release-assets", validation],
-    ["build-mojo-archives", archive],
     ["build", build],
     ["sync-release-docs", syncDocs],
     ["publish-github-release", release],
@@ -917,7 +913,7 @@ function selfTest() {
       - name: Build Windows installer fixture binary
       - name: Test Windows installer
   windows-app-test-build:
-    needs: [changes, mojo-runtime-platform-archives]
+    needs: [changes]
     outputs:
       manifest_sha256: \${{ steps.pack.outputs.manifest_sha256 }}
     steps:
@@ -938,7 +934,7 @@ function selfTest() {
           TEST_MANIFEST_SHA256: \${{ needs.windows-app-test-build.outputs.manifest_sha256 }}
         run: node scripts/ci/native-test-artifact.mjs run bundle
   windows-integration-build:
-    needs: [changes, mojo-runtime-platform-archives]
+    needs: [changes]
     runs-on: windows-latest
     manifest_sha256: \${{ steps.pack.outputs.manifest_sha256 }}
     run: node scripts/ci/integration-test-artifact.mjs pack bundle
@@ -1101,7 +1097,7 @@ sonar.qualitygate.wait=true
     1,
   );
   assert.equal(
-    validateSonarConfiguration(sonarWorkflow.replace(CLIPPY_QUALITY_COMMAND, "cargo clippy --locked --workspace --all-targets --all-features --message-format=json -- -D warnings"), sonarProperties).length,
+    validateSonarConfiguration(sonarWorkflow.replace(CLIPPY_QUALITY_COMMAND, "cargo clippy --locked --workspace --all-targets --message-format=json -- -D warnings"), sonarProperties).length,
     1,
   );
   assert.equal(

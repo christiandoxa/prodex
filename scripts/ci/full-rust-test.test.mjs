@@ -7,6 +7,13 @@ import {
   RUNTIME_CI_WORKFLOW_SHARDS,
 } from "./runtime-test-manifest.mjs";
 
+function job(source, name) {
+  const start = source.indexOf(`\n  ${name}:\n`);
+  assert.ok(start >= 0, `missing ${name} job`);
+  const next = source.slice(start + 1).search(/\n  [a-z][a-z0-9_-]*:\n/u);
+  return source.slice(start, next < 0 ? source.length : start + 1 + next);
+}
+
 test("full Rust runner includes the explicitly disabled prodex-app lib target", () => {
   const result = spawnSync(
     process.execPath,
@@ -80,18 +87,13 @@ test("no-prodex-app mode excludes prodex-app from workspace execution", () => {
   assert.doesNotMatch(workspaceCommand, /--all-features/);
 });
 
-test("scheduled full suite runs disjoint workspace and prodex-app partitions in parallel", () => {
+test("scheduled full suite runs disjoint Rust workspace and prodex-app partitions", () => {
   const workflow = readFileSync(".github/workflows/full-test.yml", "utf8");
-  const archive = workflow.match(/\n  mojo-runtime-linux-archive:\n([\s\S]*?)\n  full_test_shards:/)?.[1];
-
-  assert.ok(archive, "full-test Mojo runtime archive job missing");
-  assert.match(archive, /PRODEX_MOJO_REQUIRED=1/);
+  const producer = job(workflow, "full_test_shards");
+  const workspace = job(workflow, "full-workspace");
   assert.match(workflow, /needs: full_test_shards/);
-  assert.match(workflow, /name: Download runtime Mojo archive/);
-  assert.match(archive, /mkdir -p "target\/mojo-runtime\/\$\{target\}"/);
-  assert.match(archive, /cp "\$\{archive\}" "target\/mojo-runtime\/\$\{target\}\/libprodex_mojo_core\.a"/);
-  assert.match(archive, /path: target\/mojo-runtime\/x86_64-unknown-linux-gnu\/libprodex_mojo_core\.a/);
-  assert.match(workflow, /path: \.prodex-ci\/mojo-runtime\/x86_64-unknown-linux-gnu/);
+  assert.doesNotMatch(workspace, /needs:|Mojo|PRODEX_MOJO|runtime-archive/i);
+  assert.doesNotMatch(producer, /Mojo|PRODEX_MOJO|runtime-archive/i);
   assert.match(workflow, /name: Full tests \(\$\{\{ matrix\.label \}\}\)/);
   assert.match(workflow, /full_test_shards:/);
   assert.match(workflow, /--full-test-app-matrix/);
@@ -111,6 +113,7 @@ test("scheduled full suite runs disjoint workspace and prodex-app partitions in 
   assert.match(partition, /native-test-artifact.mjs run/);
   assert.match(workflow, /TEST_MANIFEST_SHA256:.*needs.full_test_shards.outputs.manifest_sha256/);
   assert.doesNotMatch(workflow, /if \[ "\$\{status\}" -ne 0 \]; then\n\s+break/);
+  assert.doesNotMatch(workflow, /Mojo|PRODEX_MOJO|mojo-runtime/i);
 });
 
 test("push CI omits redundant optional-tool freshness lane", () => {
@@ -123,45 +126,35 @@ test("push CI omits redundant optional-tool freshness lane", () => {
   assert.match(release, /Wait for the absolute publication target and revalidate[\s\S]*?GH_TOKEN:\s*\$\{\{ github\.token \}\}[\s\S]*?--checkpoint P/);
 });
 
-test("fresh benchmark compiles required Mojo runtime with the pinned toolchain", () => {
+test("fresh benchmark uses the pinned Rust toolchain and runtime-proxy thresholds", () => {
   const workflow = readFileSync(".github/workflows/bench-calibration.yml", "utf8");
 
-  assert.match(workflow, /MOJO_VERSION: "1\.2\.0"/);
-  assert.match(workflow, /Install pinned Mojo toolchain[\s\S]*?mojo==\$\{MOJO_VERSION\}/);
-  assert.match(workflow, /"PRODEX_MOJO_REQUIRED=1"/);
-  assert.match(workflow, /"PRODEX_MOJO_VERSION=\$\{MOJO_VERSION\}"/);
+  assert.match(workflow, /Install Rust toolchain[\s\S]*?toolchain: 1\.100\.1/);
+  assert.match(workflow, /bench_env=\("PRODEX_RUNTIME_PROXY_BENCH_CHECK=1"\)/);
+  assert.match(workflow, /cargo bench --locked --features bench-support --bench runtime_proxy_hot_paths/);
+  assert.doesNotMatch(workflow, /Mojo|PRODEX_MOJO|mojo-runtime|uv pip/i);
 });
 
-test("native builds link strict runtime archives while the real Mojo lane owns all-feature lint", () => {
+test("CI runs all-feature Rust workspace lint and native OS suites without compiler archives", () => {
   const ci = readFileSync(".github/workflows/ci.yml", "utf8");
   const full = readFileSync(".github/workflows/full-test.yml", "utf8");
-  const mojoJob = ci.match(/\n  real-mojo:\n([\s\S]*?)\n  real-mojo-parity:/);
-  const mojoParity = ci.match(/\n  real-mojo-parity:\n([\s\S]*)$/);
-  const linuxArchive = ci.match(/\n  mojo-runtime-linux-archive:\n([\s\S]*?)\n  mojo-runtime-platform-archives:/);
-
-  assert.ok(mojoJob, "real-mojo lint and smoke job missing");
-  assert.ok(mojoParity, "real-mojo parity fan-out missing");
-  assert.ok(linuxArchive, "Linux runtime archive job missing");
-  assert.doesNotMatch(ci.replace(mojoJob[0], "").replace(mojoParity[0], ""), /--all-features/);
+  const quality = job(ci, "rust-quality");
+  assert.match(quality, /cargo clippy --locked --workspace --all-targets --all-features --message-format=json -- -D warnings/);
+  assert.match(ci, /runs-on: windows-latest/);
+  assert.match(ci, /cargo test --locked -q --workspace/);
+  assert.match(ci, /runs-on: macos-15/);
+  assert.match(ci, /test:full -- --jobs 2 --test-threads 2 --no-prodex-app-lib/);
   assert.doesNotMatch(full, /--all-features/);
-  assert.match(linuxArchive[0], /PRODEX_MOJO_REQUIRED=1/);
-  assert.match(linuxArchive[0], /cargo build --release --locked --target .* -p prodex-mojo-core/);
-  assert.match(ci, /PRODEX_MOJO_ARCHIVE: \$\{\{ github\.workspace \}\}\/\.prodex-ci\/mojo-runtime\//);
-  assert.match(mojoJob[0], /name: Real Mojo \/ parity/);
-  assert.match(linuxArchive[0], /Install pinned Mojo toolchain/);
-  assert.match(mojoJob[0], /Download strict Linux Mojo archive/);
-  assert.doesNotMatch(mojoJob[0], /Install pinned Mojo toolchain/);
-  assert.match(mojoJob[0], /cargo clippy .* --all-features -- -D warnings/);
-  assert.match(mojoJob[0], /cargo build --locked --features mojo-core --bin prodex/);
+  assert.doesNotMatch(ci + full, /Mojo|PRODEX_MOJO|mojo-runtime/i);
 });
 
 test("slow independent CI phases fan out without dropping their gates", () => {
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
   const supplyChain = workflow.match(/\n  supply-chain:\n([\s\S]*?)\n  release-sync:/)?.[1];
-  const mojo = workflow.match(/\n  real-mojo-parity:\n([\s\S]*)$/)?.[1];
+  const quality = workflow.match(/\n  rust-quality:\n([\s\S]*?)\n  kics:/)?.[1];
 
   assert.ok(supplyChain, "supply-chain job missing");
-  assert.ok(mojo, "real-mojo job missing");
+  assert.ok(quality, "Rust quality job missing");
   assert.match(supplyChain, /Install cargo supply-chain tools in parallel/);
   for (const command of [
     "run_install cargo-audit install_tool cargo-audit cargo-audit --locked --version 0.23.0",
@@ -175,23 +168,10 @@ test("slow independent CI phases fan out without dropping their gates", () => {
   }
   assert.match(supplyChain, /wait "\$\{pids\[index\]\}"/);
   assert.match(supplyChain, /CARGO_TARGET_DIR=.*cargo install --root/);
-  assert.match(mojo, /Run remaining Mojo parity tests in parallel/);
-  for (const command of [
-    "run_test provider-core cargo test --locked -q -p prodex-provider-core --features mojo -- --test-threads=1",
-    "run_test context cargo test --locked -q -p prodex-context -- --test-threads=1",
-    "run_test provider-bridge-routing cargo test --locked -q -p prodex-app --features mojo-core --lib provider_route_kind_normalizes_bridge_surface_paths -- --test-threads=1",
-    "run_test smart-context-rehydrate cargo test --locked -q -p prodex-app --features mojo-core --lib smart_context_auto_rehydrate_plan_defers_over_budget_refs -- --test-threads=1",
-    "run_test mojo-core cargo test --locked -q -p prodex-mojo-core --features mojo-core -- --test-threads=1",
-  ]) {
-    assert.ok(mojo.includes(command));
-  }
-  const nativeRust = workflow.match(/\n  fmt:\n([\s\S]*?)\n  linux-app-test-build:/)?.[1];
-  assert.match(nativeRust, /cargo test --locked -q -p prodex-runtime-policy -p prodex-runtime-tuning/);
-  assert.doesNotMatch(mojo, /-p prodex-runtime-(?:policy|tuning)\b/);
-  assert.match(mojo, /wait "\$\{pids\[index\]\}"/);
-  const appParity = mojo.slice(mojo.indexOf("Run app and Mojo-core parity tests in parallel"));
-  assert.doesNotMatch(appParity, /resolved_gateway_request_constraints/);
-  assert.ok(appParity.includes("grep -Eq '^running [1-9][0-9]* tests?$'"));
+  assert.match(quality, /cargo clippy --locked --workspace --all-targets --all-features/);
+  assert.match(workflow, /Run full macOS Rust suite/);
+  assert.match(workflow, /Run Windows runtime member tests/);
+  assert.doesNotMatch(workflow, /real-mojo|Mojo|PRODEX_MOJO|mojo-runtime/i);
 });
 
 test("push CI reuses the disjoint prodex-app library partitions", () => {
@@ -255,20 +235,14 @@ test("release hygiene does not inherit an unavailable Rust compiler wrapper", ()
   assert.match(step, /env:\n\s+RUSTC_WRAPPER: ""/);
 });
 
-test("release Mojo install activates the compiler in its current step", () => {
+test("release targets compile directly without a compiler archive stage", () => {
   const workflow = readFileSync(".github/workflows/release-target.yml", "utf8");
-  const mojoJob = workflow.match(
-    /\n  build-mojo-archives:[\s\S]*?\n  build:\n/,
-  )?.[0];
-  const installStep = mojoJob?.match(
-    /- name: Install pinned Mojo compiler([\s\S]*?)- name: Ensure LLVM archive tools/,
-  )?.[1];
+  const build = workflow.match(/\n  build:\n([\s\S]*)/)?.[1];
 
-  assert.ok(installStep, "release Mojo install step missing");
-  assert.match(
-    installStep,
-    /export PATH="\$\{GITHUB_WORKSPACE\}\/\.venv\/bin:\$\{PATH\}"[\s\S]*mojo --version/,
-  );
+  assert.ok(build, "release target build job missing");
+  assert.doesNotMatch(workflow, /Mojo|PRODEX_MOJO|mojo-runtime|build-mojo-archives/i);
+  assert.match(build, /cargo build --locked/);
+  assert.match(build, /cross build --locked/);
 });
 
 test("release validates the Kiro pin before build fan-out", () => {
@@ -279,7 +253,7 @@ test("release validates the Kiro pin before build fan-out", () => {
   assert.ok(verifyCi, "release CI verification job missing");
   assert.ok(build, "release build job missing");
   assert.match(readFileSync(".github/workflows/release-target.yml", "utf8"), /timeout-minutes:\s*180/);
-  assert.match(workflow, /KIRO_CLI_VERSION:\s*"3\.8\.0"/);
+  assert.match(workflow, /KIRO_CLI_VERSION:\s*"3\.8\.1"/);
   assert.match(verifyCi, /Verify pinned Kiro CLI release/);
   assert.match(verifyCi, /manifest_version[\s\S]*KIRO_CLI_VERSION/);
   assert.ok(
@@ -462,7 +436,7 @@ test("large CI matrices use one cache writer and retain failure diagnostics", ()
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
   const core = workflow.match(/\n  main-internal-core:\n([\s\S]*?)\n  main-internal-runtime-proxy:/)?.[1];
   const runtime = workflow.match(/\n  main-internal-runtime-proxy:\n([\s\S]*?)\n  runtime-load-smoke:/)?.[1];
-  const stress = workflow.match(/\n  runtime-stress:\n([\s\S]*?)\n  real-mojo:/)?.[1];
+  const stress = workflow.match(/\n  runtime-stress:\n([\s\S]*)$/)?.[1];
   const processGuard = workflow.match(/\n  process-guard:\n([\s\S]*?)\n  supply-chain:/)?.[1];
 
   for (const job of [core, runtime, stress]) {

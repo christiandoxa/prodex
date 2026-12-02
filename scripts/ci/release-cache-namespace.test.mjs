@@ -16,10 +16,9 @@ function identity(file, overrides = {}) {
   const shared = block.match(/^          shared-key: (.+)$/mu)?.[1];
   const additional = block.match(/^          key: (.+)$/mu)?.[1];
   const values = {
-    "env.MOJO_VERSION": "1.2.0", "env.PRODEX_MOJO_VERSION": "1.2.0",
     "runner.os": "Windows", "runner.arch": "ARM64",
-    "matrix.target": "x86_64-pc-windows-msvc", "matrix.mojo-target-cpu": "x86-64",
-    "matrix.units": "16", "steps.rust-deps-cache-key.outputs.external_sha256": "a".repeat(64),
+    "matrix.target": "x86_64-pc-windows-msvc",
+    "steps.rust-deps-cache-key.outputs.external_sha256": "a".repeat(64),
     ...overrides,
   };
   assert.ok(shared || additional);
@@ -34,33 +33,32 @@ function identity(file, overrides = {}) {
 test("production release uses the discriminated shared key, never an ignored additional key", () => {
   for (const file of workflows) {
     const block = cache(file);
-    assert.match(block, /shared-key: production-release-deps-v2-rust1\.100\.1-thinlto-cgu/);
+    assert.match(block, /shared-key: production-release-deps-v3-rust1\.100\.1-thinlto-cgu/);
     assert.doesNotMatch(block, /^          key:/mu, `${file}: additional key would be ignored`);
     assert.match(block, /cache-workspace-crates: "false"/);
     assert.match(block, /outputs.external_sha256/);
     assert.doesNotMatch(block, /restore-keys:/);
   }
 });
-test("different release targets, CPUs, dependencies, and codegen profiles cannot collide", () => {
+test("different release targets, dependencies, and codegen profiles cannot collide", () => {
   const base = identity("release-target.yml");
   for (const overrides of [
-    { "matrix.target": "aarch64-pc-windows-msvc", "matrix.mojo-target-cpu": "generic" },
-    { "matrix.mojo-target-cpu": "generic" }, { "env.MOJO_VERSION": "2.0.0" },
+    { "matrix.target": "aarch64-pc-windows-msvc" },
     { "steps.rust-deps-cache-key.outputs.external_sha256": "b".repeat(64) },
     { "runner.arch": "X64" },
   ]) assert.notEqual(identity("release-target.yml", overrides), base);
 });
 test("all six production targets have distinct effective cache identities", () => {
   const targets = [
-    ["Linux", "X64", "x86_64-unknown-linux-gnu", "x86-64"],
-    ["Linux", "X64", "aarch64-unknown-linux-gnu", "generic"],
-    ["macOS", "ARM64", "x86_64-apple-darwin", "x86-64"],
-    ["macOS", "ARM64", "aarch64-apple-darwin", "generic"],
-    ["Windows", "ARM64", "x86_64-pc-windows-msvc", "x86-64"],
-    ["Windows", "ARM64", "aarch64-pc-windows-msvc", "generic"],
+    ["Linux", "X64", "x86_64-unknown-linux-gnu"],
+    ["Linux", "X64", "aarch64-unknown-linux-gnu"],
+    ["macOS", "ARM64", "x86_64-apple-darwin"],
+    ["macOS", "ARM64", "aarch64-apple-darwin"],
+    ["Windows", "ARM64", "x86_64-pc-windows-msvc"],
+    ["Windows", "ARM64", "aarch64-pc-windows-msvc"],
   ];
-  const keys = targets.map(([os, arch, target, cpu]) => identity("release-target.yml", {
-    "runner.os": os, "runner.arch": arch, "matrix.target": target, "matrix.mojo-target-cpu": cpu,
+  const keys = targets.map(([os, arch, target]) => identity("release-target.yml", {
+    "runner.os": os, "runner.arch": arch, "matrix.target": target,
   }));
   assert.equal(new Set(keys).size, targets.length);
   const profile = readFileSync("Cargo.toml", "utf8").split("[profile.release]")[1].split("\n[")[0];
