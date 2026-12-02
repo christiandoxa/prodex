@@ -252,53 +252,43 @@ pub fn quota_score_self_test() -> bool {
     })
 }
 
-unsafe extern "C" {
-    fn prodex_smart_context_estimate_tokens_from_body_bytes(body_bytes: u64) -> u64;
-    fn prodex_smart_context_estimate_tokens_from_body_v1(
-        body_address: u64,
-        body_length: i64,
-        output_address: u64,
-    ) -> i64;
-    fn prodex_smart_context_pressure_snapshot(
-        model_context_window_tokens: u64,
-        model_context_window_has_value: i64,
-        reserved_output_tokens: u64,
-        effective_input_tokens: u64,
-        effective_input_source: i64,
-        unknown_token_window: i64,
-        zero_context_window: i64,
-        reserved_output_consumes_window: i64,
-        effective_usable_context_tokens: *mut u64,
-        effective_usable_has_value: *mut i64,
-        pressure_basis_points: *mut u64,
-        pressure_has_value: *mut i64,
-        pressure_band: *mut i64,
-        absolute_safety_floor_tokens: *mut u64,
-        estimator_confidence: *mut i64,
-    ) -> i64;
-}
-
 pub fn smart_context_estimate_tokens_from_body_bytes(body_bytes: u64) -> u64 {
-    unsafe { prodex_smart_context_estimate_tokens_from_body_bytes(body_bytes) }
+    body_bytes.saturating_add(3) / 4
 }
 
 pub fn smart_context_estimate_tokens_from_body(body: &[u8]) -> Result<u64, crate::MojoError> {
-    let body_length = i64::try_from(body.len()).map_err(|_| crate::MojoError::InvalidInput)?;
-    let mut estimate = 0_u64;
-    let status = unsafe {
-        prodex_smart_context_estimate_tokens_from_body_v1(
-            body.as_ptr() as usize as u64,
-            body_length,
-            &mut estimate as *mut u64 as usize as u64,
-        )
+    let byte_estimate = smart_context_estimate_tokens_from_body_bytes(body.len() as u64);
+    let Ok(text) = std::str::from_utf8(body) else {
+        return Ok(byte_estimate);
     };
-    if status == 0 {
-        Ok(estimate)
-    } else if status == 1 {
-        Err(crate::MojoError::InvalidInput)
-    } else {
-        Err(crate::MojoError::InvalidOutput)
+    let mut tokens = 0;
+    let mut letters: u64 = 0;
+    let mut digits: u64 = 0;
+    let mut structural: u64 = 0;
+    let mut newlines: u64 = 0;
+    for ch in text.chars() {
+        if !matches!(ch, 'A'..='Z' | 'a'..='z' | '_' | '-') {
+            tokens += letters.div_ceil(4);
+            letters = 0;
+        }
+        if !ch.is_ascii_digit() {
+            tokens += digits.div_ceil(3);
+            digits = 0;
+        }
+        match ch {
+            'A'..='Z' | 'a'..='z' | '_' | '-' => letters += 1,
+            '0'..='9' => digits += 1,
+            '{' | '}' | '[' | ']' | ':' | ',' | '"' | '\'' | '`' | '(' | ')' | '<' | '>' => {
+                structural += 1
+            }
+            '\n' => newlines += 1,
+            ch if ch.is_whitespace() => {}
+            _ => tokens += 1,
+        }
     }
+    tokens +=
+        letters.div_ceil(4) + digits.div_ceil(3) + structural.div_ceil(4) + newlines.div_ceil(8);
+    Ok(tokens.max(byte_estimate / 2))
 }
 
 #[path = "runtime/schedule_self_test.rs"]

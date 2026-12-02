@@ -1,13 +1,6 @@
 const SMART_CONTEXT_CALIBRATION_MAX_COUNT: usize = 256;
 const SMART_CONTEXT_CALIBRATION_MAX_BYTES: usize = 4_096;
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct RuntimeStringView {
-    ptr: u64,
-    len: u64,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmartContextCalibrationBucket<'a> {
     pub route: Option<&'a str>,
@@ -33,41 +26,57 @@ pub fn smart_context_calibration_models_match(
     target: &str,
     sample: &str,
 ) -> Result<bool, crate::MojoError> {
-    let target_view = string_view(Some(target));
-    let sample_view = string_view(Some(sample));
-    let status = unsafe {
-        prodex_smart_context_calibration_models_match_v1(
-            &target_view as *const RuntimeStringView as usize as u64,
-            &sample_view as *const RuntimeStringView as usize as u64,
-        )
-    };
-    match status {
-        0 => Ok(false),
-        1 => Ok(true),
-        2 => Err(crate::MojoError::InvalidInput),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(normalized_model(target)? == normalized_model(sample)?)
 }
 
-unsafe extern "C" {
-    fn prodex_smart_context_calibration_models_match_v1(
-        target_view_address: u64,
-        sample_view_address: u64,
-    ) -> i64;
-    fn prodex_smart_context_calibration_observed_input_v1(
-        target_views: *const RuntimeStringView,
-        target_mask: i64,
-        sample_views: *const RuntimeStringView,
-        sample_masks: *const i64,
-        sample_input_tokens: *const u64,
-        sample_cached_input_tokens: *const u64,
-        sample_count: i64,
-        observed_input_tokens: *const u64,
-        observed_cached_input_tokens: *const u64,
-        observed_count: i64,
-        observed_accounted_input: *mut u64,
-        observed_present: *mut i64,
-    ) -> i64;
+fn normalized_model(model: &str) -> Result<String, crate::MojoError> {
+    if model.len() > SMART_CONTEXT_CALIBRATION_MAX_BYTES || model.bytes().any(|byte| byte < 32) {
+        return Err(crate::MojoError::InvalidInput);
+    }
+    Ok(model
+        .split(['-', '_', ' '])
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .to_ascii_lowercase())
+}
+
+fn model_family(model: &str) -> &str {
+    let stem = model
+        .strip_suffix("-latest")
+        .or_else(|| model.strip_suffix("-preview"))
+        .unwrap_or(model);
+    for suffix in ["-mini", "-nano", "-codex"] {
+        if let Some(family) = stem.strip_suffix(suffix) {
+            return if family.is_empty() { model } else { family };
+        }
+    }
+    if let Some(cut) = stem.len().checked_sub(11)
+        && let Some((family, date)) = stem.split_at_checked(cut)
+        && !family.is_empty()
+        && date.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 0 | 5 | 8) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_digit()
+            }
+        })
+    {
+        return family;
+    }
+    if stem.is_empty() { model } else { stem }
+}
+
+fn matching_models(target: Option<&str>, sample: Option<&str>) -> bool {
+    let Some((target, sample)) = target.zip(sample) else {
+        return false;
+    };
+    let (Ok(target), Ok(sample)) = (normalized_model(target), normalized_model(sample)) else {
+        return false;
+    };
+    !target.is_empty()
+        && !sample.is_empty()
+        && (target == sample || model_family(&target) == model_family(&sample))
 }
 
 pub fn smart_context_calibration_observed_input(
@@ -77,103 +86,76 @@ pub fn smart_context_calibration_observed_input(
 ) -> Result<Option<u64>, crate::MojoError> {
     if samples.len() > SMART_CONTEXT_CALIBRATION_MAX_COUNT
         || observed_usage.len() > SMART_CONTEXT_CALIBRATION_MAX_COUNT
+        || target
+            .into_iter()
+            .chain(samples.iter().filter_map(|sample| sample.bucket))
+            .flat_map(|bucket| [bucket.route, bucket.model, bucket.profile, bucket.transport])
+            .flatten()
+            .any(|field| field.len() > SMART_CONTEXT_CALIBRATION_MAX_BYTES)
     {
         return Err(crate::MojoError::InvalidInput);
     }
-    let target_views = target
-        .map(|bucket| bucket_views(Some(bucket)))
-        .unwrap_or([RuntimeStringView { ptr: 0, len: 0 }; 4]);
-    let target_mask = target.map(bucket_mask).unwrap_or(0);
-    let mut sample_views = Vec::with_capacity(samples.len() * 4);
-    let mut sample_masks = Vec::with_capacity(samples.len());
-    let mut sample_input_tokens = Vec::with_capacity(samples.len());
-    let mut sample_cached_input_tokens = Vec::with_capacity(samples.len());
-    for sample in samples {
-        if sample.bucket.is_none() {
-            sample_views.extend([RuntimeStringView { ptr: 0, len: 0 }; 4]);
-        } else {
-            sample_views.extend(bucket_views(sample.bucket));
-        }
-        sample_masks.push(sample.bucket.map(bucket_mask).unwrap_or(0));
-        sample_input_tokens.push(sample.input_tokens);
-        sample_cached_input_tokens.push(sample.cached_input_tokens);
+    if samples.is_empty() {
+        return Ok(observed_usage
+            .iter()
+            .rev()
+            .filter_map(|usage| accounted(usage.input_tokens, usage.cached_input_tokens))
+            .take(4)
+            .max());
     }
-    let observed_input_tokens = observed_usage
-        .iter()
-        .map(|usage| usage.input_tokens)
-        .collect::<Vec<_>>();
-    let observed_cached_input_tokens = observed_usage
-        .iter()
-        .map(|usage| usage.cached_input_tokens)
-        .collect::<Vec<_>>();
-    if target_views
-        .iter()
-        .chain(&sample_views)
-        .any(|view| view.len as usize > SMART_CONTEXT_CALIBRATION_MAX_BYTES)
-    {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    let mut observed_accounted_input = 0_u64;
-    let mut observed_present = 0_i64;
-    let status = unsafe {
-        prodex_smart_context_calibration_observed_input_v1(
-            target_views.as_ptr(),
-            target_mask,
-            sample_views.as_ptr(),
-            sample_masks.as_ptr(),
-            sample_input_tokens.as_ptr(),
-            sample_cached_input_tokens.as_ptr(),
-            i64::try_from(samples.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            observed_input_tokens.as_ptr(),
-            observed_cached_input_tokens.as_ptr(),
-            i64::try_from(observed_usage.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            &mut observed_accounted_input,
-            &mut observed_present,
-        )
+    let select = |compatible: &dyn Fn(Option<SmartContextCalibrationBucket<'_>>) -> bool| {
+        samples
+            .iter()
+            .rev()
+            .filter(|sample| compatible(sample.bucket))
+            .filter_map(|sample| accounted(sample.input_tokens, sample.cached_input_tokens))
+            .take(4)
+            .max()
     };
-    if status != 0 {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    match observed_present {
-        0 => Ok(None),
-        1 => Ok(Some(observed_accounted_input)),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
-}
-
-fn bucket_views(bucket: Option<SmartContextCalibrationBucket<'_>>) -> [RuntimeStringView; 4] {
-    let Some(bucket) = bucket else {
-        return [RuntimeStringView { ptr: 0, len: 0 }; 4];
+    let exact = select(&|sample| target == sample);
+    let Some(target) = target else {
+        return Ok(exact);
     };
-    [
-        string_view(bucket.route),
-        string_view(bucket.model),
-        string_view(bucket.profile),
-        string_view(bucket.transport),
-    ]
-}
-
-fn bucket_mask(bucket: SmartContextCalibrationBucket<'_>) -> i64 {
-    [bucket.route, bucket.model, bucket.profile, bucket.transport]
-        .into_iter()
-        .enumerate()
-        .fold(16, |mask, (index, value)| {
-            mask | i64::from(value.is_some()) << index
+    Ok(exact
+        .or_else(|| {
+            select(&|sample| {
+                sample.is_some_and(|sample| matching_models(target.model, sample.model))
+            })
         })
-}
-
-fn string_view(value: Option<&str>) -> RuntimeStringView {
-    value
-        .map(|value| RuntimeStringView {
-            ptr: value.as_ptr() as usize as u64,
-            len: value.len() as u64,
+        .or_else(|| {
+            select(&|sample| {
+                sample.is_some_and(|sample| {
+                    matched(target.profile, sample.profile) && matched(target.route, sample.route)
+                })
+            })
         })
-        .unwrap_or(RuntimeStringView { ptr: 0, len: 0 })
+        .or_else(|| {
+            select(&|sample| {
+                sample.is_none_or(|sample| {
+                    matched(target.route, sample.route)
+                        && matched(target.transport, sample.transport)
+                        || sample.route.is_none_or(|route| target.route == Some(route))
+                            && sample
+                                .profile
+                                .is_none_or(|profile| target.profile == Some(profile))
+                            && sample
+                                .transport
+                                .is_none_or(|transport| target.transport == Some(transport))
+                            && (sample.model.is_none()
+                                || matching_models(target.model, sample.model))
+                })
+            })
+        }))
 }
 
-const _: () = {
-    assert!(std::mem::size_of::<RuntimeStringView>() == 16);
-    assert!(std::mem::align_of::<RuntimeStringView>() == 8);
-    assert!(std::mem::offset_of!(RuntimeStringView, ptr) == 0);
-    assert!(std::mem::offset_of!(RuntimeStringView, len) == 8);
-};
+fn accounted(input: u64, cached: u64) -> Option<u64> {
+    if input > 0 {
+        Some(input)
+    } else {
+        (cached > 0).then_some(cached)
+    }
+}
+
+fn matched(target: Option<&str>, sample: Option<&str>) -> bool {
+    target.is_some_and(|target| !target.is_empty() && sample == Some(target))
+}

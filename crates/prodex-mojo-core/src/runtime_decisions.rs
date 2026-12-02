@@ -145,189 +145,53 @@ pub const SMART_CONTEXT_ACCOUNTING_RISK_RESERVED_OUTPUT: u64 = 1 << 2;
 pub const SMART_CONTEXT_ACCOUNTING_RISK_UNKNOWN_INPUT: u64 = 1 << 3;
 pub const SMART_CONTEXT_ACCOUNTING_RISK_ALL: u64 = (1 << 4) - 1;
 
-unsafe extern "C" {
-    fn prodex_smart_context_token_usage_summary_batch(
-        input_tokens_address: u64,
-        cached_input_tokens_address: u64,
-        output_tokens_address: u64,
-        reasoning_tokens_address: u64,
-        observed_input_tokens_address: u64,
-        observed_cached_input_tokens_address: u64,
-        observed_output_tokens_address: u64,
-        observed_reasoning_tokens_address: u64,
-        last_input_tokens_address: u64,
-        last_accounted_input_tokens_address: u64,
-        last_observed_context_tokens_address: u64,
-        count: i64,
-    ) -> i64;
-    fn prodex_smart_context_token_accounting_v1(
-        model_context_window_tokens: u64,
-        model_context_window_has_value: i64,
-        reserved_output_tokens: u64,
-        current_input_tokens: u64,
-        estimated_current_request_tokens: u64,
-        observed_input_tokens: u64,
-        observed_cached_input_tokens: u64,
-        observed_output_tokens: u64,
-        observed_reasoning_tokens: u64,
-        last_accounted_input_tokens: u64,
-        observed_uncached_input_tokens: *mut u64,
-        observed_total_tokens: *mut u64,
-        observed_context_tokens: *mut u64,
-        current_request_accounted_tokens: *mut u64,
-        effective_input_tokens: *mut u64,
-        effective_input_source: *mut i64,
-        available_context_tokens: *mut u64,
-        available_context_has_value: *mut i64,
-        risk_bits: *mut u64,
-    ) -> i64;
-    fn prodex_smart_context_exactness_plan_v1(
-        exact_mode: i64,
-        previous_response_present: i64,
-        turn_state_present: i64,
-        session_present: i64,
-        tool_output_without_artifact: i64,
-        decision: *mut i64,
-        reason_bits: *mut u64,
-    ) -> i64;
-    fn prodex_smart_context_calibrated_estimate_batch(
-        body_bytes_address: u64,
-        baseline_estimate_address: u64,
-        observed_accounted_input_address: u64,
-        observed_present_address: u64,
-        calibrated_estimate_address: u64,
-        count: i64,
-    ) -> i64;
-    fn prodex_smart_context_adaptive_budget_plan_v1(
-        available_context_tokens: u64,
-        available_has_value: i64,
-        exactness_required: i64,
-        static_context_changed: i64,
-        missing_rehydrate_refs: i64,
-        unknown_token_window: i64,
-        unsafe_accounting: i64,
-        safe_rewrites: u64,
-        fallback_rewrites: u64,
-        saved_tokens: u64,
-        tier: *mut i64,
-        mode: *mut i64,
-        max_inline_bytes: *mut u64,
-        max_rehydrate_tokens: *mut u64,
-        reason_bits: *mut u64,
-    ) -> i64;
-    fn prodex_smart_context_budget_adjustment_v2(
-        tier: i64,
-        mode: i64,
-        max_inline_bytes: u64,
-        max_inline_tool_output_bytes: u64,
-        max_rehydrate_tokens: u64,
-        decision: i64,
-        available_context_tokens: u64,
-        available_has_value: i64,
-        adjusted_inline_bytes: *mut u64,
-        adjusted_inline_tool_output_bytes: *mut u64,
-        adjusted_rehydrate_tokens: *mut u64,
-    ) -> i64;
-    fn prodex_smart_context_json_shape_scan_v1(
-        abi_version: i64,
-        depths: u64,
-        count: i64,
-        previous_nodes: u64,
-        violation: *mut i64,
-    ) -> i64;
-    fn prodex_smart_context_rewrite_sample_policy_v1(
-        abi_version: i64,
-        kind_address: u64,
-        kind_length: i64,
-        status_address: u64,
-        status_length: i64,
-        fallback: i64,
-        tokens_before: u64,
-        tokens_after: u64,
-        metrics_address: u64,
-        metric_count: i64,
-        output_address: u64,
-        output_capacity: i64,
-    ) -> i64;
-    fn prodex_smart_context_rewrite_quality_risk_v1(
-        metrics_address: u64,
-        metric_count: i64,
-        output: *mut i64,
-    ) -> i64;
-    fn prodex_smart_context_rewrite_telemetry_decision_v1(
-        body_bytes_before_address: u64,
-        body_bytes_after_address: u64,
-        tokens_before_address: u64,
-        tokens_after_address: u64,
-        token_count_source_address: u64,
-        safe_address: u64,
-        fallback_address: u64,
-        quality_risk_address: u64,
-        recent_safe_rewrites: u64,
-        recent_fallback_rewrites: u64,
-        recent_saved_tokens: u64,
-        decision: *mut i64,
-        count: i64,
-    ) -> i64;
-}
-
 pub fn smart_context_token_usage_summary_batch(
     inputs: &[SmartContextTokenUsageInput],
 ) -> Result<SmartContextTokenUsageSummary, crate::MojoError> {
     if inputs.len() > SMART_CONTEXT_TOKEN_ACCOUNTING_MAX_COUNT {
         return Err(crate::MojoError::InvalidInput);
     }
-    let input_tokens = inputs
-        .iter()
-        .map(|input| input.input_tokens)
-        .collect::<Vec<_>>();
-    let cached_input_tokens = inputs
-        .iter()
-        .map(|input| input.cached_input_tokens)
-        .collect::<Vec<_>>();
-    let output_tokens = inputs
-        .iter()
-        .map(|input| input.output_tokens)
-        .collect::<Vec<_>>();
-    let reasoning_tokens = inputs
-        .iter()
-        .map(|input| input.reasoning_tokens)
-        .collect::<Vec<_>>();
-    let mut observed_input_tokens = 0;
-    let mut observed_cached_input_tokens = 0;
-    let mut observed_output_tokens = 0;
-    let mut observed_reasoning_tokens = 0;
-    let mut last_input_tokens = 0;
-    let mut last_accounted_input_tokens = 0;
-    let mut last_observed_context_tokens = 0;
-    let status = unsafe {
-        prodex_smart_context_token_usage_summary_batch(
-            input_tokens.as_ptr() as u64,
-            cached_input_tokens.as_ptr() as u64,
-            output_tokens.as_ptr() as u64,
-            reasoning_tokens.as_ptr() as u64,
-            &mut observed_input_tokens as *mut u64 as u64,
-            &mut observed_cached_input_tokens as *mut u64 as u64,
-            &mut observed_output_tokens as *mut u64 as u64,
-            &mut observed_reasoning_tokens as *mut u64 as u64,
-            &mut last_input_tokens as *mut u64 as u64,
-            &mut last_accounted_input_tokens as *mut u64 as u64,
-            &mut last_observed_context_tokens as *mut u64 as u64,
-            i64::try_from(inputs.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-        )
+    let mut summary = SmartContextTokenUsageSummary {
+        observed_input_tokens: 0,
+        observed_cached_input_tokens: 0,
+        observed_output_tokens: 0,
+        observed_reasoning_tokens: 0,
+        last_input_tokens: 0,
+        last_accounted_input_tokens: 0,
+        last_observed_context_tokens: 0,
     };
-    if status != 0 {
-        return Err(crate::MojoError::InvalidOutput);
+    for input in inputs {
+        summary.observed_input_tokens = summary
+            .observed_input_tokens
+            .saturating_add(input.input_tokens);
+        summary.observed_cached_input_tokens = summary
+            .observed_cached_input_tokens
+            .saturating_add(input.cached_input_tokens);
+        summary.observed_output_tokens = summary
+            .observed_output_tokens
+            .saturating_add(input.output_tokens);
+        summary.observed_reasoning_tokens = summary
+            .observed_reasoning_tokens
+            .saturating_add(input.reasoning_tokens);
     }
-    Ok(SmartContextTokenUsageSummary {
-        observed_input_tokens,
-        observed_cached_input_tokens,
-        observed_output_tokens,
-        observed_reasoning_tokens,
-        last_input_tokens,
-        last_accounted_input_tokens,
-        last_observed_context_tokens,
-    })
+    if let Some(last) = inputs.last() {
+        summary.last_input_tokens = last.input_tokens;
+        let context = last
+            .input_tokens
+            .saturating_add(last.output_tokens)
+            .saturating_add(last.reasoning_tokens);
+        summary.last_accounted_input_tokens = if last.input_tokens == 0 {
+            last.cached_input_tokens
+        } else {
+            last.input_tokens
+        };
+        summary.last_observed_context_tokens = if context == 0 {
+            last.cached_input_tokens
+        } else {
+            context
+        };
+    }
+    Ok(summary)
 }
 
 pub fn smart_context_token_usage_summary_self_test() -> bool {
@@ -359,54 +223,49 @@ pub fn smart_context_token_usage_summary_self_test() -> bool {
 pub fn smart_context_token_accounting(
     input: SmartContextTokenAccountingInput,
 ) -> Result<SmartContextTokenAccountingSummary, crate::MojoError> {
-    let mut observed_uncached_input_tokens = 0_u64;
-    let mut observed_total_tokens = 0_u64;
-    let mut observed_context_tokens = 0_u64;
-    let mut current_request_accounted_tokens = 0_u64;
-    let mut effective_input_tokens = 0_u64;
-    let mut effective_input_source = -1_i64;
-    let mut available_context_tokens = 0_u64;
-    let mut available_context_has_value = 0_i64;
-    let mut risk_bits = 0_u64;
-    let status = unsafe {
-        prodex_smart_context_token_accounting_v1(
-            input.model_context_window_tokens.unwrap_or_default(),
-            i64::from(input.model_context_window_tokens.is_some()),
-            input.reserved_output_tokens,
-            input.current_input_tokens,
-            input.estimated_current_request_tokens,
-            input.observed_input_tokens,
-            input.observed_cached_input_tokens,
-            input.observed_output_tokens,
-            input.observed_reasoning_tokens,
-            input.last_accounted_input_tokens,
-            &mut observed_uncached_input_tokens,
-            &mut observed_total_tokens,
-            &mut observed_context_tokens,
-            &mut current_request_accounted_tokens,
-            &mut effective_input_tokens,
-            &mut effective_input_source,
-            &mut available_context_tokens,
-            &mut available_context_has_value,
-            &mut risk_bits,
-        )
+    let observed_total_tokens = input
+        .observed_input_tokens
+        .saturating_add(input.observed_output_tokens);
+    let current_request_accounted_tokens = input
+        .current_input_tokens
+        .max(input.estimated_current_request_tokens);
+    let effective_input_tokens =
+        current_request_accounted_tokens.max(input.last_accounted_input_tokens);
+    let effective_input_source = if effective_input_tokens == 0 {
+        SMART_CONTEXT_ACCOUNTING_SOURCE_UNKNOWN
+    } else if input.last_accounted_input_tokens > current_request_accounted_tokens {
+        SMART_CONTEXT_ACCOUNTING_SOURCE_OBSERVED_HISTORY
+    } else if current_request_accounted_tokens == input.current_input_tokens {
+        SMART_CONTEXT_ACCOUNTING_SOURCE_CURRENT_TOKENS
+    } else {
+        SMART_CONTEXT_ACCOUNTING_SOURCE_BODY_ESTIMATE
     };
-    if status != 0
-        || !matches!(effective_input_source, 0..=3)
-        || !matches!(available_context_has_value, 0 | 1)
-        || risk_bits & !SMART_CONTEXT_ACCOUNTING_RISK_ALL != 0
-    {
-        return Err(crate::MojoError::InvalidOutput);
+    let mut risk_bits = match input.model_context_window_tokens {
+        None => SMART_CONTEXT_ACCOUNTING_RISK_UNKNOWN_WINDOW,
+        Some(0) => SMART_CONTEXT_ACCOUNTING_RISK_ZERO_WINDOW,
+        Some(window) if input.reserved_output_tokens >= window => {
+            SMART_CONTEXT_ACCOUNTING_RISK_RESERVED_OUTPUT
+        }
+        Some(_) => 0,
+    };
+    if effective_input_source == SMART_CONTEXT_ACCOUNTING_SOURCE_UNKNOWN {
+        risk_bits |= SMART_CONTEXT_ACCOUNTING_RISK_UNKNOWN_INPUT;
     }
     Ok(SmartContextTokenAccountingSummary {
-        observed_uncached_input_tokens,
+        observed_uncached_input_tokens: input
+            .observed_input_tokens
+            .saturating_sub(input.observed_cached_input_tokens),
         observed_total_tokens,
-        observed_context_tokens,
+        observed_context_tokens: observed_total_tokens
+            .saturating_add(input.observed_reasoning_tokens),
         current_request_accounted_tokens,
         effective_input_tokens,
         effective_input_source,
-        available_context_tokens: (available_context_has_value == 1)
-            .then_some(available_context_tokens),
+        available_context_tokens: input.model_context_window_tokens.map(|window| {
+            window
+                .saturating_sub(effective_input_tokens)
+                .saturating_sub(input.reserved_output_tokens)
+        }),
         risk_bits,
     })
 }
@@ -418,26 +277,17 @@ pub fn smart_context_exactness_plan(
     session_present: bool,
     tool_output_without_artifact: bool,
 ) -> Result<(i64, u64), crate::MojoError> {
-    let mut decision = -1_i64;
-    let mut reason_bits = 0_u64;
-    let status = unsafe {
-        prodex_smart_context_exactness_plan_v1(
-            i64::from(exact_mode),
-            i64::from(previous_response_present),
-            i64::from(turn_state_present),
-            i64::from(session_present),
-            i64::from(tool_output_without_artifact),
-            &mut decision,
-            &mut reason_bits,
-        )
-    };
-    if status != 0 {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    if !matches!(decision, 0 | 1) || reason_bits & !31 != 0 {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    Ok((decision, reason_bits))
+    let reasons = [
+        exact_mode,
+        previous_response_present,
+        turn_state_present,
+        session_present,
+        tool_output_without_artifact,
+    ]
+    .into_iter()
+    .enumerate()
+    .fold(0, |bits, (index, set)| bits | (u64::from(set) << index));
+    Ok((i64::from(reasons != 0), reasons))
 }
 
 pub const SMART_CONTEXT_CALIBRATION_MAX_COUNT: usize = 64;
@@ -448,82 +298,138 @@ pub fn smart_context_calibrated_estimate_batch(
     if inputs.len() > SMART_CONTEXT_CALIBRATION_MAX_COUNT {
         return Err(crate::MojoError::InvalidInput);
     }
-    if inputs.is_empty() {
-        return Ok(Vec::new());
+    Ok(inputs
+        .iter()
+        .map(|input| {
+            let baseline = input.baseline_estimate;
+            let Some(observed) = input.observed_accounted_input else {
+                return baseline;
+            };
+            let byte_floor = input.body_bytes.div_ceil(4).div_ceil(2).max(1) + 64;
+            let observed = observed.saturating_mul(9).saturating_add(7) / 8 + 64;
+            let estimate = byte_floor.max(observed);
+            if estimate > baseline.saturating_mul(2) {
+                baseline
+            } else {
+                estimate
+            }
+        })
+        .collect())
+}
+
+fn scale_ceil(value: u64) -> u64 {
+    if value == u64::MAX {
+        value
+    } else {
+        value.saturating_mul(5).saturating_add(3) / 4
     }
-    let body_bytes = inputs
-        .iter()
-        .map(|input| input.body_bytes)
-        .collect::<Vec<_>>();
-    let baseline_estimates = inputs
-        .iter()
-        .map(|input| input.baseline_estimate)
-        .collect::<Vec<_>>();
-    let observed_accounted_input = inputs
-        .iter()
-        .map(|input| input.observed_accounted_input.unwrap_or_default())
-        .collect::<Vec<_>>();
-    let observed_present = inputs
-        .iter()
-        .map(|input| i64::from(input.observed_accounted_input.is_some()))
-        .collect::<Vec<_>>();
-    let mut calibrated_estimates = vec![0_u64; inputs.len()];
-    let status = unsafe {
-        prodex_smart_context_calibrated_estimate_batch(
-            body_bytes.as_ptr() as u64,
-            baseline_estimates.as_ptr() as u64,
-            observed_accounted_input.as_ptr() as u64,
-            observed_present.as_ptr() as u64,
-            calibrated_estimates.as_mut_ptr() as u64,
-            i64::try_from(inputs.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-        )
-    };
-    if status != 0 {
-        return Err(crate::MojoError::InvalidOutput);
+}
+
+fn recent_decision(safe: usize, fallback: usize, saved: u64) -> i64 {
+    if fallback > 0 || saved < (safe as u64).saturating_mul(256) {
+        SMART_CONTEXT_BUDGET_DECISION_TIGHTEN
+    } else if safe > 0 {
+        SMART_CONTEXT_BUDGET_DECISION_RELAX
+    } else {
+        SMART_CONTEXT_BUDGET_DECISION_NO_CHANGE
     }
-    Ok(calibrated_estimates)
 }
 
 pub fn smart_context_adaptive_budget_plan(
     input: SmartContextAdaptiveBudgetPlanInput,
 ) -> Result<SmartContextAdaptiveBudgetPlan, crate::MojoError> {
-    let mut tier = -1_i64;
-    let mut mode = -1_i64;
-    let mut max_inline_bytes = 0_u64;
-    let mut max_rehydrate_tokens = 0_u64;
-    let mut reason_bits = 0_u64;
-    let status = unsafe {
-        prodex_smart_context_adaptive_budget_plan_v1(
-            input.available_context_tokens.unwrap_or_default(),
-            i64::from(input.available_context_tokens.is_some()),
-            i64::from(input.exactness_required),
-            i64::from(input.static_context_changed),
-            i64::from(input.missing_rehydrate_refs),
-            i64::from(input.unknown_token_window),
-            i64::from(input.unsafe_accounting),
-            u64::try_from(input.safe_rewrites).map_err(|_| crate::MojoError::InvalidInput)?,
-            u64::try_from(input.fallback_rewrites).map_err(|_| crate::MojoError::InvalidInput)?,
-            input.saved_tokens,
-            &mut tier,
-            &mut mode,
-            &mut max_inline_bytes,
-            &mut max_rehydrate_tokens,
-            &mut reason_bits,
-        )
+    use super::rich::smart_context_budget_tier;
+    let available = input.available_context_tokens.unwrap_or(u64::MAX);
+    let tier = smart_context_budget_tier(available)?;
+    let flags = [
+        input.exactness_required,
+        input.static_context_changed,
+        input.missing_rehydrate_refs,
+        input.available_context_tokens.is_none() || input.unknown_token_window,
+        input.unsafe_accounting,
+    ];
+    let mut reasons = flags
+        .into_iter()
+        .enumerate()
+        .fold(0, |bits, (index, set)| bits | (u64::from(set) << index));
+    let exact = SMART_CONTEXT_POLICY_REASON_EXACTNESS_REQUIRED
+        | SMART_CONTEXT_POLICY_REASON_STATIC_CONTEXT_CHANGED
+        | SMART_CONTEXT_POLICY_REASON_UNKNOWN_TOKEN_WINDOW
+        | SMART_CONTEXT_POLICY_REASON_UNSAFE_ACCOUNTING;
+    if reasons & exact != 0 {
+        return Ok(SmartContextAdaptiveBudgetPlan {
+            tier,
+            mode: SMART_CONTEXT_BUDGET_MODE_EXACT,
+            max_inline_bytes: u64::MAX,
+            max_rehydrate_tokens: available,
+            reason_bits: reasons,
+        });
+    }
+    let (mut mode, mut inline, mut rehydrate, tier_reason) = match tier {
+        0 => (
+            SMART_CONTEXT_BUDGET_MODE_EXACT,
+            u64::MAX,
+            available,
+            SMART_CONTEXT_POLICY_REASON_PLENTY_OF_BUDGET,
+        ),
+        1 => (
+            SMART_CONTEXT_BUDGET_MODE_LARGE,
+            32_768,
+            12_000,
+            SMART_CONTEXT_POLICY_REASON_MODERATE_BUDGET,
+        ),
+        2 => (
+            SMART_CONTEXT_BUDGET_MODE_CONDENSED,
+            8_192,
+            4_000,
+            SMART_CONTEXT_POLICY_REASON_TIGHT_BUDGET,
+        ),
+        3 => (
+            SMART_CONTEXT_BUDGET_MODE_MINIMAL,
+            1_024,
+            1_000,
+            SMART_CONTEXT_POLICY_REASON_CRITICAL_BUDGET,
+        ),
+        _ => return Err(crate::MojoError::InvalidOutput),
     };
-    if status != 0
-        || !(0..=3).contains(&tier)
-        || !(SMART_CONTEXT_BUDGET_MODE_EXACT..=SMART_CONTEXT_BUDGET_MODE_MINIMAL).contains(&mode)
-        || reason_bits & !SMART_CONTEXT_POLICY_REASON_ALL != 0
-    {
-        return Err(crate::MojoError::InvalidOutput);
+    reasons |= tier_reason;
+    let decision = recent_decision(
+        input.safe_rewrites,
+        input.fallback_rewrites,
+        input.saved_tokens,
+    );
+    if tier == 1 && decision == SMART_CONTEXT_BUDGET_DECISION_RELAX {
+        reasons |= SMART_CONTEXT_POLICY_REASON_RECENT_REWRITE_SAVINGS_SAFE;
+        if !input.missing_rehydrate_refs {
+            inline = 65_536;
+        }
+    }
+    if input.missing_rehydrate_refs {
+        mode = SMART_CONTEXT_BUDGET_MODE_CONDENSED;
+        inline = inline.min(8_192);
+        rehydrate = rehydrate.min(4_000);
+    }
+    if decision == SMART_CONTEXT_BUDGET_DECISION_RELAX {
+        inline = if tier == 1 {
+            inline.saturating_mul(2).min(65_536)
+        } else {
+            scale_ceil(inline)
+        };
+        rehydrate = scale_ceil(rehydrate);
+    } else if decision == SMART_CONTEXT_BUDGET_DECISION_TIGHTEN {
+        if inline > 256 && inline != u64::MAX {
+            inline = (inline.saturating_mul(9) / 10).max(256);
+        }
+        if rehydrate > 1 && rehydrate != u64::MAX {
+            rehydrate = (rehydrate.saturating_mul(9) / 10).max(1);
+        }
     }
     Ok(SmartContextAdaptiveBudgetPlan {
         tier,
         mode,
-        max_inline_bytes,
-        max_rehydrate_tokens,
-        reason_bits,
+        max_inline_bytes: inline,
+        max_rehydrate_tokens: rehydrate.min(available),
+        reason_bits: reasons,
     })
 }
 
@@ -531,43 +437,46 @@ pub fn smart_context_budget_adjustment(
     tier: i64,
     mode: i64,
     max_inline_bytes: u64,
-    max_inline_tool_output_bytes: u64,
-    max_rehydrate_tokens: u64,
+    mut max_inline_tool_output_bytes: u64,
+    mut max_rehydrate_tokens: u64,
     decision: i64,
     available_context_tokens: Option<u64>,
 ) -> Result<SmartContextBudgetAdjustment, crate::MojoError> {
-    if !(0..=3).contains(&tier)
-        || !(SMART_CONTEXT_BUDGET_MODE_EXACT..=SMART_CONTEXT_BUDGET_MODE_MINIMAL).contains(&mode)
-        || !(SMART_CONTEXT_BUDGET_DECISION_NO_CHANGE..=SMART_CONTEXT_BUDGET_DECISION_TIGHTEN)
-            .contains(&decision)
-    {
+    if !(0..=3).contains(&tier) || !(0..=3).contains(&mode) || !(0..=2).contains(&decision) {
         return Err(crate::MojoError::InvalidInput);
     }
-    let mut adjusted_inline_bytes = 0;
-    let mut adjusted_inline_tool_output_bytes = 0;
-    let mut adjusted_rehydrate_tokens = 0;
-    let status = unsafe {
-        prodex_smart_context_budget_adjustment_v2(
-            tier,
-            mode,
-            max_inline_bytes,
-            max_inline_tool_output_bytes,
-            max_rehydrate_tokens,
-            decision,
-            available_context_tokens.unwrap_or_default(),
-            i64::from(available_context_tokens.is_some()),
-            &mut adjusted_inline_bytes,
-            &mut adjusted_inline_tool_output_bytes,
-            &mut adjusted_rehydrate_tokens,
-        )
-    };
-    if status != 0 {
-        return Err(crate::MojoError::InvalidOutput);
+    let mut inline = max_inline_bytes;
+    if mode != SMART_CONTEXT_BUDGET_MODE_EXACT {
+        if decision == SMART_CONTEXT_BUDGET_DECISION_RELAX {
+            if tier == 1 {
+                if max_inline_tool_output_bytes < 65_536 {
+                    max_inline_tool_output_bytes =
+                        max_inline_tool_output_bytes.saturating_mul(2).min(65_536);
+                }
+            } else {
+                max_inline_tool_output_bytes =
+                    scale_ceil(max_inline_tool_output_bytes).max(max_inline_tool_output_bytes);
+            }
+            max_rehydrate_tokens = scale_ceil(max_rehydrate_tokens).max(max_rehydrate_tokens);
+        } else if decision == SMART_CONTEXT_BUDGET_DECISION_TIGHTEN {
+            if max_inline_tool_output_bytes > 256 {
+                max_inline_tool_output_bytes =
+                    (max_inline_tool_output_bytes.saturating_mul(9) / 10).max(256);
+            }
+            if max_rehydrate_tokens > 1 {
+                max_rehydrate_tokens = (max_rehydrate_tokens.saturating_mul(9) / 10).max(1);
+            }
+        }
+        if decision != SMART_CONTEXT_BUDGET_DECISION_NO_CHANGE {
+            inline = max_inline_tool_output_bytes;
+        }
+        max_rehydrate_tokens =
+            max_rehydrate_tokens.min(available_context_tokens.unwrap_or(u64::MAX));
     }
     Ok(SmartContextBudgetAdjustment {
-        max_inline_bytes: adjusted_inline_bytes,
-        max_inline_tool_output_bytes: adjusted_inline_tool_output_bytes,
-        max_rehydrate_tokens: adjusted_rehydrate_tokens,
+        max_inline_bytes: inline,
+        max_inline_tool_output_bytes,
+        max_rehydrate_tokens,
     })
 }
 
@@ -582,63 +491,48 @@ pub fn smart_context_rewrite_telemetry_budget_decision(
     if inputs.len() > SMART_CONTEXT_REWRITE_TELEMETRY_MAX_COUNT {
         return Err(crate::MojoError::InvalidInput);
     }
-    let body_bytes_before = inputs
-        .iter()
-        .map(|input| input.body_bytes_before)
-        .collect::<Vec<_>>();
-    let body_bytes_after = inputs
-        .iter()
-        .map(|input| input.body_bytes_after)
-        .collect::<Vec<_>>();
-    let tokens_before = inputs
-        .iter()
-        .map(|input| input.tokens_before)
-        .collect::<Vec<_>>();
-    let tokens_after = inputs
-        .iter()
-        .map(|input| input.tokens_after)
-        .collect::<Vec<_>>();
-    let token_count_source = inputs
-        .iter()
-        .map(|input| input.token_count_source)
-        .collect::<Vec<_>>();
-    let safe = inputs
-        .iter()
-        .map(|input| i64::from(input.safe))
-        .collect::<Vec<_>>();
-    let fallback = inputs
-        .iter()
-        .map(|input| i64::from(input.fallback))
-        .collect::<Vec<_>>();
-    let quality_risk = inputs
-        .iter()
-        .map(|input| i64::from(input.quality_risk))
-        .collect::<Vec<_>>();
-    let mut decision = -1_i64;
-    let status = unsafe {
-        prodex_smart_context_rewrite_telemetry_decision_v1(
-            body_bytes_before.as_ptr() as u64,
-            body_bytes_after.as_ptr() as u64,
-            tokens_before.as_ptr() as u64,
-            tokens_after.as_ptr() as u64,
-            token_count_source.as_ptr() as u64,
-            safe.as_ptr() as u64,
-            fallback.as_ptr() as u64,
-            quality_risk.as_ptr() as u64,
-            u64::try_from(recent_safe_rewrites).map_err(|_| crate::MojoError::InvalidInput)?,
-            u64::try_from(recent_fallback_rewrites).map_err(|_| crate::MojoError::InvalidInput)?,
-            recent_saved_tokens,
-            &mut decision,
-            i64::try_from(inputs.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-        )
-    };
-    if status != 0
-        || !(SMART_CONTEXT_BUDGET_DECISION_NO_CHANGE..=SMART_CONTEXT_BUDGET_DECISION_TIGHTEN)
-            .contains(&decision)
-    {
-        return Err(crate::MojoError::InvalidOutput);
+    let samples = &inputs[..inputs.len().min(4)];
+    let mut unsafe_sample = false;
+    let mut saved = 0_u64;
+    let mut ratio_total = 0_u64;
+    for sample in samples {
+        if !matches!(sample.token_count_source, 0 | 1) {
+            return Err(crate::MojoError::InvalidInput);
+        }
+        unsafe_sample |= !sample.safe
+            || sample.fallback
+            || sample.quality_risk
+            || sample.token_count_source != 1
+            || sample.tokens_after >= sample.tokens_before
+            || sample.body_bytes_after >= sample.body_bytes_before;
+        saved = saved.saturating_add(sample.tokens_before.saturating_sub(sample.tokens_after));
+        ratio_total = ratio_total.saturating_add(
+            sample
+                .body_bytes_after
+                .saturating_mul(100)
+                .checked_div(sample.body_bytes_before)
+                .unwrap_or(100),
+        );
     }
-    Ok(decision)
+    if unsafe_sample {
+        return Ok(SMART_CONTEXT_BUDGET_DECISION_TIGHTEN);
+    }
+    if samples.len() < 2 {
+        return Ok(recent_decision(
+            recent_safe_rewrites,
+            recent_fallback_rewrites,
+            recent_saved_tokens,
+        ));
+    }
+    let min_saved = samples.len() as u64 * 256;
+    let average_ratio = ratio_total / samples.len() as u64;
+    Ok(if saved >= min_saved && average_ratio <= 70 {
+        SMART_CONTEXT_BUDGET_DECISION_RELAX
+    } else if saved < min_saved || average_ratio >= 85 {
+        SMART_CONTEXT_BUDGET_DECISION_TIGHTEN
+    } else {
+        SMART_CONTEXT_BUDGET_DECISION_NO_CHANGE
+    })
 }
 
 #[cfg(test)]

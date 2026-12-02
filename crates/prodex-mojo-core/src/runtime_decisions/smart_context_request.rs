@@ -1,4 +1,4 @@
-/// Caller-owned facts used by the Mojo request-admission planner.
+/// Facts used by Smart Context to decide request admission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmartContextBodyAdmissionInput {
     pub body_bytes: u64,
@@ -20,112 +20,44 @@ pub struct SmartContextBodyShapeInput {
     pub static_context_changed: bool,
 }
 
-unsafe extern "C" {
-    fn prodex_smart_context_body_admission_plan_v1(
-        abi_version: i64,
-        body_bytes: u64,
-        transport: i64,
-        route_supported: i64,
-        content_type_supported: i64,
-        marker_present: i64,
-        static_context_required: i64,
-        websocket_generate_false: i64,
-        reason_address: u64,
-    ) -> i64;
-    fn prodex_smart_context_body_shape_plan_v1(
-        abi_version: i64,
-        json_valid: i64,
-        json_shape_valid: i64,
-        json_shape_reason: i64,
-        rewrite_candidate: i64,
-        static_context_changed: i64,
-        reason_address: u64,
-    ) -> i64;
-    fn prodex_smart_context_rewrite_outcome_plan_v1(
-        abi_version: i64,
-        body_bytes_before: u64,
-        body_bytes_after: u64,
-        rehydrated_refs: u64,
-        tool_outputs_condensed: u64,
-        duplicate_texts: u64,
-        static_context_deltas: u64,
-        outcome_address: u64,
-    ) -> i64;
-    fn prodex_smart_context_telemetry_label_v1(
-        abi_version: i64,
-        kind: i64,
-        value: u64,
-        output_address: u64,
-        output_capacity: i64,
-        written_address: u64,
-    ) -> i64;
-}
-
-const SMART_CONTEXT_POLICY_ABI_VERSION: i64 = 1;
-
 pub fn smart_context_body_admission_reason(
     input: SmartContextBodyAdmissionInput,
 ) -> Result<Option<&'static str>, crate::MojoError> {
-    let mut reason = -1_i64;
-    let status = unsafe {
-        prodex_smart_context_body_admission_plan_v1(
-            SMART_CONTEXT_POLICY_ABI_VERSION,
-            input.body_bytes,
-            i64::from(input.websocket),
-            i64::from(input.route_supported),
-            i64::from(input.content_type_supported),
-            i64::from(input.marker_present),
-            i64::from(input.static_context_required),
-            i64::from(input.websocket_generate_false),
-            &mut reason as *mut i64 as usize as u64,
-        )
-    };
-    if status == 4 {
-        return Err(crate::MojoError::AbiMismatch);
-    }
-    if status != 0 || !matches!(reason, 0..=6) {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    Ok(match reason {
-        0 => None,
-        1 => Some("unsupported_route"),
-        2 => Some("unsupported_content_type"),
-        3 => Some("below_minimum_body"),
-        4 => Some("websocket_generate_false"),
-        5 => Some("websocket_large_payload"),
-        6 => Some("body_too_large"),
-        _ => unreachable!(),
+    Ok(if !input.route_supported {
+        Some("unsupported_route")
+    } else if !input.content_type_supported {
+        Some("unsupported_content_type")
+    } else if input.body_bytes < 512 && !input.marker_present && !input.static_context_required {
+        Some("below_minimum_body")
+    } else if input.websocket && input.websocket_generate_false {
+        Some("websocket_generate_false")
+    } else if input.websocket && input.body_bytes > 96 * 1024 && !input.marker_present {
+        Some("websocket_large_payload")
+    } else if !input.websocket && input.body_bytes > 256 * 1024 && !input.marker_present {
+        Some("body_too_large")
+    } else {
+        None
     })
 }
 
 pub fn smart_context_body_shape_reason(
     input: SmartContextBodyShapeInput,
 ) -> Result<Option<&'static str>, crate::MojoError> {
-    let mut reason = -1_i64;
-    let status = unsafe {
-        prodex_smart_context_body_shape_plan_v1(
-            SMART_CONTEXT_POLICY_ABI_VERSION,
-            i64::from(input.json_valid),
-            i64::from(input.json_shape_valid),
-            i64::from(input.json_shape_reason),
-            i64::from(input.rewrite_candidate),
-            i64::from(input.static_context_changed),
-            &mut reason as *mut i64 as usize as u64,
-        )
-    };
-    if status == 4 {
-        return Err(crate::MojoError::AbiMismatch);
+    if input.json_shape_reason > 2 {
+        return Err(crate::MojoError::InvalidInput);
     }
-    if status != 0 || !matches!(reason, 0..=4) {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    Ok(match reason {
-        0 => None,
-        1 => Some("invalid_json"),
-        2 => Some("json_depth_limit"),
-        3 => Some("json_node_limit"),
-        4 => Some("no_duplicate_candidate"),
-        _ => unreachable!(),
+    Ok(if !input.json_valid {
+        Some("invalid_json")
+    } else if !input.json_shape_valid {
+        Some(if input.json_shape_reason == 1 {
+            "json_depth_limit"
+        } else {
+            "json_node_limit"
+        })
+    } else if !input.rewrite_candidate && !input.static_context_changed {
+        Some("no_duplicate_candidate")
+    } else {
+        None
     })
 }
 
@@ -137,59 +69,93 @@ pub fn smart_context_rewrite_outcome(
     duplicate_texts: usize,
     static_context_deltas: usize,
 ) -> Result<&'static str, crate::MojoError> {
-    let mut outcome = -1_i64;
-    let status = unsafe {
-        prodex_smart_context_rewrite_outcome_plan_v1(
-            SMART_CONTEXT_POLICY_ABI_VERSION,
-            u64::try_from(body_bytes_before).unwrap_or(u64::MAX),
-            u64::try_from(body_bytes_after).unwrap_or(u64::MAX),
-            u64::try_from(rehydrated_refs).unwrap_or(u64::MAX),
-            u64::try_from(tool_outputs_condensed).unwrap_or(u64::MAX),
-            u64::try_from(duplicate_texts).unwrap_or(u64::MAX),
-            u64::try_from(static_context_deltas).unwrap_or(u64::MAX),
-            &mut outcome as *mut i64 as usize as u64,
-        )
-    };
-    if status == 4 {
-        return Err(crate::MojoError::AbiMismatch);
-    }
-    if status != 0 || !matches!(outcome, 0..=3) {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    Ok(match outcome {
-        0 => "ok_rehydrate_exact",
-        1 => "ok_saved",
-        2 => "zero_savings",
-        3 => "growth",
-        _ => unreachable!(),
-    })
+    use std::cmp::Ordering;
+    Ok(
+        if rehydrated_refs > 0
+            && tool_outputs_condensed == 0
+            && duplicate_texts == 0
+            && static_context_deltas == 0
+        {
+            "ok_rehydrate_exact"
+        } else {
+            match body_bytes_after.cmp(&body_bytes_before) {
+                Ordering::Less => "ok_saved",
+                Ordering::Equal => "zero_savings",
+                Ordering::Greater => "growth",
+            }
+        },
+    )
 }
 
-/// Render a bounded telemetry label through the same Mojo policy that selected its tag.
+/// Renders the stable labels persisted in rewrite telemetry and diagnostic logs.
 pub fn smart_context_telemetry_label(kind: i64, value: u64) -> Result<String, crate::MojoError> {
-    let mut output = [0_u8; 1024];
-    let mut written = 0_i64;
-    let status = unsafe {
-        prodex_smart_context_telemetry_label_v1(
-            SMART_CONTEXT_POLICY_ABI_VERSION,
-            kind,
-            value,
-            output.as_mut_ptr() as usize as u64,
-            i64::try_from(output.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            &mut written as *mut i64 as usize as u64,
-        )
+    let labels: &[&str] = match kind {
+        0 => &[
+            "unknown",
+            "low",
+            "moderate",
+            "high",
+            "critical",
+            "exhausted",
+        ],
+        1 => &["high", "medium", "low"],
+        2 => &["apply", "shadow", "disabled"],
+        3 => &[
+            "exact_pass_through",
+            "large_lossless",
+            "artifact_condensed",
+            "minimal_refs_only",
+        ],
+        4 => &[
+            "tool_output",
+            "tool_argument",
+            "duplicate_context",
+            "repeat_tool_output",
+            "blob_output",
+            "rehydration",
+            "static_context",
+            "repo_state",
+        ],
+        5 => &[
+            "exact_mode",
+            "previous_response",
+            "turn_state",
+            "session",
+            "tool_output_without_artifact",
+        ],
+        6 => &[
+            "exactness_required",
+            "static_context_changed",
+            "missing_rehydrate_refs",
+            "unknown_token_window",
+            "unsafe_accounting",
+            "recent_rewrite_savings_safe",
+            "plenty_of_budget",
+            "moderate_budget",
+            "tight_budget",
+            "critical_budget",
+        ],
+        7 => &["ok_rehydrate_exact", "ok_saved", "zero_savings", "growth"],
+        _ => return Err(crate::MojoError::InvalidInput),
     };
-    match status {
-        0 => {}
-        3 => return Err(crate::MojoError::Capacity),
-        4 => return Err(crate::MojoError::AbiMismatch),
-        _ => return Err(crate::MojoError::InvalidOutput),
+    if matches!(kind, 4..=6) {
+        let selected: Vec<_> = labels
+            .iter()
+            .copied()
+            .enumerate()
+            .filter_map(|(bit, label)| (value & (1 << bit) != 0).then_some(label))
+            .collect();
+        return Ok(if selected.is_empty() {
+            "-".to_owned()
+        } else {
+            selected.join(",")
+        });
     }
-    let written = usize::try_from(written)
+    usize::try_from(value)
         .ok()
-        .filter(|written| *written <= output.len())
-        .ok_or(crate::MojoError::InvalidOutput)?;
-    String::from_utf8(output[..written].to_vec()).map_err(|_| crate::MojoError::InvalidOutput)
+        .and_then(|index| labels.get(index))
+        .map(|label| (*label).to_owned())
+        .ok_or(crate::MojoError::InvalidInput)
 }
 
 #[cfg(test)]

@@ -36,45 +36,16 @@ fn mojo_json_shape_scan_owns_depth_first_and_node_limits() {
 }
 
 #[test]
-fn mojo_json_shape_scan_abi_is_fail_closed_on_untrusted_depths() {
-    let mut violation = 77_i64;
-    let mut depths = [64_u64, 0];
-    unsafe {
+fn json_shape_scan_rejects_invalid_depths_and_batch_limits() {
+    for (depths, previous_nodes) in [
+        (&[64, 0][..], 0),
+        (&[64][..], 50_001),
+        (&[][..], 0),
+        (&[1; 1_025][..], 0),
+    ] {
         assert_eq!(
-            prodex_smart_context_json_shape_scan_v1(
-                2,
-                depths.as_ptr() as u64,
-                1,
-                0,
-                &mut violation,
-            ),
-            4,
-        );
-        assert_eq!(
-            prodex_smart_context_json_shape_scan_v1(
-                1,
-                depths.as_ptr() as u64,
-                2,
-                0,
-                &mut violation,
-            ),
-            1,
-        );
-        depths[1] = 64;
-        assert_eq!(
-            prodex_smart_context_json_shape_scan_v1(
-                1,
-                depths.as_ptr() as u64,
-                2,
-                50_001,
-                &mut violation,
-            ),
-            1,
-        );
-        assert_eq!(
-            prodex_smart_context_json_shape_scan_v1(1, 0, 2, 0, &mut violation,),
-            1,
+            smart_context_json_shape_scan(depths, previous_nodes),
+            Err(crate::MojoError::InvalidInput)
         );
     }
-    assert_eq!(violation, 77);
 }

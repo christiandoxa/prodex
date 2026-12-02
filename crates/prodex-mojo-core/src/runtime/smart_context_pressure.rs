@@ -1,4 +1,4 @@
-use super::{SmartContextPressureSnapshot, prodex_smart_context_pressure_snapshot};
+use super::SmartContextPressureSnapshot;
 
 pub fn smart_context_pressure_snapshot(
     model_context_window_tokens: Option<u64>,
@@ -12,48 +12,43 @@ pub fn smart_context_pressure_snapshot(
     if !(0..=3).contains(&effective_input_source) {
         return Err(crate::MojoError::InvalidInput);
     }
-    let mut effective_usable_context_tokens = 0;
-    let mut effective_usable_has_value = 0;
-    let mut pressure_basis_points = 0;
-    let mut pressure_has_value = 0;
-    let mut pressure_band = 0;
-    let mut absolute_safety_floor_tokens = 0;
-    let mut estimator_confidence = 0;
-    let status = unsafe {
-        prodex_smart_context_pressure_snapshot(
-            model_context_window_tokens.unwrap_or(0),
-            i64::from(model_context_window_tokens.is_some()),
-            reserved_output_tokens,
-            effective_input_tokens,
-            effective_input_source,
-            i64::from(unknown_token_window),
-            i64::from(zero_context_window),
-            i64::from(reserved_output_consumes_window),
-            &mut effective_usable_context_tokens,
-            &mut effective_usable_has_value,
-            &mut pressure_basis_points,
-            &mut pressure_has_value,
-            &mut pressure_band,
-            &mut absolute_safety_floor_tokens,
-            &mut estimator_confidence,
-        )
-    };
-    if status != 0
-        || !matches!(effective_usable_has_value, 0 | 1)
-        || !matches!(pressure_has_value, 0 | 1)
-        || !matches!(pressure_band, 0..=5)
-        || !matches!(estimator_confidence, 0..=2)
-    {
-        return Err(crate::MojoError::InvalidOutput);
-    }
+    let usable =
+        model_context_window_tokens.and_then(|window| window.checked_sub(reserved_output_tokens));
+    let pressure = usable
+        .and_then(|window| {
+            effective_input_tokens
+                .saturating_mul(10_000)
+                .checked_div(window)
+        })
+        .map(|pressure| u32::try_from(pressure).unwrap_or(u32::MAX));
     Ok(SmartContextPressureSnapshot {
-        effective_usable_context_tokens: (effective_usable_has_value == 1)
-            .then_some(effective_usable_context_tokens),
+        effective_usable_context_tokens: usable,
         effective_used_tokens: effective_input_tokens,
-        pressure_basis_points: (pressure_has_value == 1)
-            .then_some(pressure_basis_points.min(u64::from(u32::MAX)) as u32),
-        pressure_band,
-        absolute_safety_floor_tokens,
-        estimator_confidence,
+        pressure_basis_points: pressure,
+        pressure_band: match pressure {
+            None => 0,
+            Some(0..5_000) => 1,
+            Some(5_000..7_500) => 2,
+            Some(7_500..9_000) => 3,
+            Some(9_000..10_000) => 4,
+            Some(_) => 5,
+        },
+        absolute_safety_floor_tokens: if model_context_window_tokens.is_some() {
+            (usable.unwrap_or_default() / 20).clamp(1_000, 8_000)
+        } else {
+            2_000
+        },
+        estimator_confidence: if unknown_token_window
+            || zero_context_window
+            || reserved_output_consumes_window
+        {
+            2
+        } else {
+            match effective_input_source {
+                0 | 2 => 0,
+                1 => 1,
+                _ => 2,
+            }
+        },
     })
 }

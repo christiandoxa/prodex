@@ -1,46 +1,31 @@
-use super::{
-    prodex_smart_context_json_shape_scan_v1, prodex_smart_context_rewrite_quality_risk_v1,
-    prodex_smart_context_rewrite_sample_policy_v1,
-};
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SmartContextJsonShapeViolation {
     DepthLimit,
     NodeLimit,
 }
 
-/// Evaluate one already-ordered bounded serde traversal batch in compiled
-/// Mojo. The host retains only Value ownership and traversal mechanics.
+/// Checks the original traversal order, with depth taking precedence on each node.
 pub fn smart_context_json_shape_scan(
     depths: &[u64],
     previous_nodes: usize,
 ) -> Result<Option<SmartContextJsonShapeViolation>, crate::MojoError> {
-    if depths.is_empty() || depths.len() > 1_024 {
+    const MAX_NODES: usize = 50_000;
+    if depths.is_empty()
+        || depths.len() > 1_024
+        || previous_nodes > MAX_NODES
+        || depths.contains(&0)
+    {
         return Err(crate::MojoError::InvalidInput);
     }
-    let mut violation = -1_i64;
-    let status = unsafe {
-        prodex_smart_context_json_shape_scan_v1(
-            1,
-            depths.as_ptr() as u64,
-            i64::try_from(depths.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            u64::try_from(previous_nodes).map_err(|_| crate::MojoError::InvalidInput)?,
-            &mut violation,
-        )
-    };
-    if status != 0 {
-        return Err(match status {
-            1 => crate::MojoError::InvalidInput,
-            4 => crate::MojoError::AbiMismatch,
-            _ => crate::MojoError::InvalidOutput,
-        });
+    for (index, depth) in depths.iter().enumerate() {
+        if *depth > 64 {
+            return Ok(Some(SmartContextJsonShapeViolation::DepthLimit));
+        }
+        if previous_nodes + index + 1 > MAX_NODES {
+            return Ok(Some(SmartContextJsonShapeViolation::NodeLimit));
+        }
     }
-    match violation {
-        0 => Ok(None),
-        1 => Ok(Some(SmartContextJsonShapeViolation::DepthLimit)),
-        2 => Ok(Some(SmartContextJsonShapeViolation::NodeLimit)),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(None)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,24 +41,6 @@ pub struct SmartContextRewriteQualityInput {
     pub task_completed: Option<bool>,
 }
 
-fn rewrite_quality_metrics(input: SmartContextRewriteQualityInput) -> [i64; 9] {
-    [
-        i64::from(input.upstream_context_errors),
-        i64::from(input.previous_response_not_found),
-        i64::from(input.invalid_tool_call_continuation),
-        i64::from(input.missing_artifact_requests),
-        i64::from(input.repeated_tool_call_count),
-        i64::from(input.model_reread_requests),
-        i64::from(input.corrective_user_messages),
-        i64::from(input.test_or_build_failed_after_rewrite),
-        match input.task_completed {
-            None => 0,
-            Some(false) => 1,
-            Some(true) => 2,
-        },
-    ]
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct SmartContextRewriteSamplePolicyInput<'a> {
     pub rewrite_kind: &'a str,
@@ -84,62 +51,39 @@ pub struct SmartContextRewriteSamplePolicyInput<'a> {
     pub quality: SmartContextRewriteQualityInput,
 }
 
-/// Mojo alone decides if a runtime rewrite sample is relevant and safe to
-/// count. None means no sample, Some(false) a risky/fallback sample.
+/// None means no sample, Some(false) a risky or fallback sample.
 pub fn smart_context_rewrite_sample_policy(
     input: SmartContextRewriteSamplePolicyInput<'_>,
 ) -> Result<Option<bool>, crate::MojoError> {
-    let quality = rewrite_quality_metrics(input.quality);
-    let mut output = [-1_i64; 3];
-    let status = unsafe {
-        prodex_smart_context_rewrite_sample_policy_v1(
-            1,
-            input.rewrite_kind.as_ptr() as usize as u64,
-            i64::try_from(input.rewrite_kind.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            input.status.as_ptr() as usize as u64,
-            i64::try_from(input.status.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            i64::from(input.fallback),
-            input.tokens_before,
-            input.tokens_after,
-            quality.as_ptr() as usize as u64,
-            i64::try_from(quality.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            output.as_mut_ptr() as usize as u64,
-            3,
-        )
-    };
-    match status {
-        0 => {}
-        1 => return Err(crate::MojoError::InvalidInput),
-        4 => return Err(crate::MojoError::AbiMismatch),
-        _ => return Err(crate::MojoError::InvalidOutput),
-    }
-    match output {
-        [0, 0, 0 | 1] => Ok(None),
-        [1, 0, 0 | 1] => Ok(Some(false)),
-        [1, 1, 0] => Ok(Some(true)),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    let rewritten = matches!(input.rewrite_kind, "rewritten" | "minified");
+    let success = matches!(
+        input.status,
+        "ok_saved" | "ok_surgical_rehydrate" | "ok_minified"
+    );
+    let relevant = input.fallback || rewritten || success;
+    Ok(relevant.then(|| {
+        !input.fallback
+            && rewritten
+            && success
+            && input.tokens_after < input.tokens_before
+            && !rewrite_is_risky(input.quality)
+    }))
 }
 
-/// Classify upstream rewrite damage through Mojo, without a Rust OR policy.
 pub fn smart_context_rewrite_telemetry_quality_risk(
     input: SmartContextRewriteQualityInput,
 ) -> Result<bool, crate::MojoError> {
-    let values = rewrite_quality_metrics(input);
-    let mut result = -1i64;
-    let status = unsafe {
-        prodex_smart_context_rewrite_quality_risk_v1(
-            values.as_ptr() as u64,
-            values.len() as i64,
-            &mut result,
-        )
-    };
-    if status != 0 {
-        return Err(crate::MojoError::InvalidInput);
-    }
-    match result {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(crate::MojoError::InvalidOutput),
-    }
+    Ok(rewrite_is_risky(input))
+}
+
+fn rewrite_is_risky(input: SmartContextRewriteQualityInput) -> bool {
+    input.upstream_context_errors != 0
+        || input.previous_response_not_found
+        || input.invalid_tool_call_continuation
+        || input.missing_artifact_requests != 0
+        || input.repeated_tool_call_count != 0
+        || input.model_reread_requests != 0
+        || input.corrective_user_messages != 0
+        || input.test_or_build_failed_after_rewrite
+        || input.task_completed == Some(false)
 }

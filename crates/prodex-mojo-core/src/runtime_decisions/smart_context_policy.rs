@@ -2,7 +2,7 @@
 mod smart_context_request;
 pub use smart_context_request::*;
 
-/// Text input to the Mojo-owned request-local duplicate-reference planner.
+/// Text input to the request-local duplicate-reference planner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SmartContextDuplicateTextCandidate<'a> {
     pub digest: String,
@@ -31,137 +31,67 @@ pub struct SmartContextDuplicateTextPlan {
     pub candidate_limit_exceeded: bool,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct StringView {
-    ptr: u64,
-    len: u64,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct DuplicateTextCandidate {
-    digest: StringView,
-    text: StringView,
-    role: StringView,
-    input_index: i64,
-}
-
-unsafe extern "C" {
-    fn prodex_smart_context_duplicate_text_plan_v1(
-        candidates_address: u64,
-        replacement_sources_address: u64,
-        bucket_slots_address: u64,
-        bucket_slot_count: i64,
-        duplicate_count_address: u64,
-        candidate_limit_exceeded_address: u64,
-        count: i64,
-        mode: i64,
-    ) -> i64;
-}
-
 pub fn smart_context_duplicate_text_plan(
     inputs: &[SmartContextDuplicateTextCandidate<'_>],
     mode: SmartContextDuplicateTextMode,
 ) -> Result<SmartContextDuplicateTextPlan, crate::MojoError> {
-    if inputs.len() > SMART_CONTEXT_DUPLICATE_PLAN_MAX_CANDIDATES {
+    if inputs.len() > SMART_CONTEXT_DUPLICATE_PLAN_MAX_CANDIDATES
+        || inputs
+            .iter()
+            .any(|input| i64::try_from(input.input_index).is_err())
+    {
         return Err(crate::MojoError::InvalidInput);
     }
-    let bucket_slot_count = inputs
-        .len()
-        .max(1)
-        .checked_mul(2)
-        .and_then(usize::checked_next_power_of_two)
-        .ok_or(crate::MojoError::InvalidInput)?;
-    let candidates = inputs
-        .iter()
-        .map(|input| {
-            Ok(DuplicateTextCandidate {
-                digest: string_view(&input.digest),
-                text: string_view(input.text),
-                role: string_view(input.role),
-                input_index: i64::try_from(input.input_index)
-                    .map_err(|_| crate::MojoError::InvalidInput)?,
-            })
-        })
-        .collect::<Result<Vec<_>, crate::MojoError>>()?;
-    let mut replacement_sources = vec![-1_i64; inputs.len()];
-    let mut bucket_slots = vec![-1_i64; bucket_slot_count];
-    let mut duplicate_count = 0_i64;
-    let mut candidate_limit_exceeded = 0_i64;
-    let mode = match mode {
-        SmartContextDuplicateTextMode::Rewrite => 0,
-        SmartContextDuplicateTextMode::Probe => 1,
-    };
-    let status = unsafe {
-        prodex_smart_context_duplicate_text_plan_v1(
-            candidates.as_ptr() as usize as u64,
-            replacement_sources.as_mut_ptr() as usize as u64,
-            bucket_slots.as_mut_ptr() as usize as u64,
-            i64::try_from(bucket_slot_count).map_err(|_| crate::MojoError::InvalidInput)?,
-            &mut duplicate_count as *mut i64 as usize as u64,
-            &mut candidate_limit_exceeded as *mut i64 as usize as u64,
-            i64::try_from(candidates.len()).map_err(|_| crate::MojoError::InvalidInput)?,
-            mode,
-        )
-    };
-    if status != 0
-        || duplicate_count < 0
-        || usize::try_from(duplicate_count)
-            .ok()
-            .is_none_or(|count| count > inputs.len())
-        || !matches!(candidate_limit_exceeded, 0 | 1)
-        || candidate_limit_exceeded == 1 && mode != 1
-    {
-        return Err(crate::MojoError::InvalidOutput);
-    }
-    if candidate_limit_exceeded == 1 {
-        return Ok(SmartContextDuplicateTextPlan {
-            replacement_sources: vec![None; inputs.len()],
-            candidate_limit_exceeded: true,
-        });
-    }
-    let replacement_sources = replacement_sources
-        .into_iter()
-        .zip(inputs)
-        .map(|(source, candidate)| {
-            if source == -1 {
-                return Ok(None);
+    let mut replacement_sources = vec![None; inputs.len()];
+    let mut sources = std::collections::HashMap::new();
+    let mut eligible = 0;
+    for (input, replacement) in inputs.iter().zip(&mut replacement_sources) {
+        if input.text.len() > i32::MAX as usize || input.role.len() > i32::MAX as usize {
+            return Err(crate::MojoError::InvalidInput);
+        }
+        if input.text.len() < 1_024 || matches!(input.role, "system" | "developer") {
+            continue;
+        }
+        let digest = match mode {
+            SmartContextDuplicateTextMode::Probe => {
+                eligible += 1;
+                if eligible > SMART_CONTEXT_DUPLICATE_SCAN_MAX_CANDIDATES {
+                    replacement_sources.fill(None);
+                    return Ok(SmartContextDuplicateTextPlan {
+                        replacement_sources,
+                        candidate_limit_exceeded: true,
+                    });
+                }
+                ""
             }
-            usize::try_from(source)
-                .ok()
-                .filter(|source| *source < candidate.input_index)
-                .map(Some)
-                .ok_or(crate::MojoError::InvalidOutput)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    if replacement_sources
-        .iter()
-        .filter(|source| source.is_some())
-        .count()
-        != duplicate_count as usize
-    {
-        return Err(crate::MojoError::InvalidOutput);
+            SmartContextDuplicateTextMode::Rewrite => {
+                let hex = input
+                    .digest
+                    .strip_prefix("sc2:")
+                    .ok_or(crate::MojoError::InvalidInput)?;
+                if hex.len() != 64
+                    || !hex
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                {
+                    return Err(crate::MojoError::InvalidInput);
+                }
+                input.digest.as_str()
+            }
+        };
+        let source = *sources
+            .entry((digest, input.text))
+            .or_insert(input.input_index);
+        if source > input.input_index {
+            return Err(crate::MojoError::InvalidOutput);
+        }
+        *replacement = (source < input.input_index).then_some(source);
     }
     Ok(SmartContextDuplicateTextPlan {
         replacement_sources,
-        candidate_limit_exceeded: candidate_limit_exceeded == 1,
+        candidate_limit_exceeded: false,
     })
 }
-
-fn string_view(value: &str) -> StringView {
-    StringView {
-        ptr: value.as_ptr() as usize as u64,
-        len: value.len() as u64,
-    }
-}
-
-const _: () = {
-    assert!(std::mem::size_of::<StringView>() == 16);
-    assert!(std::mem::align_of::<StringView>() == 8);
-    assert!(std::mem::size_of::<DuplicateTextCandidate>() == 56);
-    assert!(std::mem::align_of::<DuplicateTextCandidate>() == 8);
-};
 
 #[cfg(test)]
 mod duplicate_text_tests {
