@@ -446,7 +446,7 @@ fn quota_snapshot_and_gate_keep_fixed_decisions_without_feature_fallback() {
 }
 
 #[test]
-fn mojo_observability_labels_preserve_quota_contracts() {
+fn kernel_observability_labels_preserve_quota_contracts() {
     assert_eq!(
         RuntimePrecommitQuotaBlockReason::ExhaustedBeforeSend.as_str(),
         "quota_exhausted_before_send"

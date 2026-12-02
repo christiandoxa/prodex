@@ -10,7 +10,7 @@ use crate::{
     codex_config_value_with_profile_v2, validate_credential_free_http_url,
 };
 use anyhow::Result;
-use prodex_mojo_core::super_provider_config::{
+use prodex_kernel::super_provider_config::{
     RuntimeExternalProviderClass, runtime_model_provider_class,
 };
 

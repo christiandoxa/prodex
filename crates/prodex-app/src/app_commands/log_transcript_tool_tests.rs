@@ -16,7 +16,6 @@ fn show(kind: &str, mut payload: Value) -> Vec<(String, String)> {
 
 #[test]
 fn tool_calls_keep_field_types_defaults_and_full_raw_arguments() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
     for (kind, field, fallback) in [
         ("function_call", "arguments", "tool"),
         ("custom_tool_call", "input", "custom-tool"),

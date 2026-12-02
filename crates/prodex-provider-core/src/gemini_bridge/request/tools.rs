@@ -108,7 +108,7 @@ pub fn gemini_provider_core_request_body_without_tool(
     tool_name: &str,
 ) -> Option<Vec<u8>> {
     let value = serde_json::from_slice::<serde_json::Value>(body).ok()?;
-    // Normalize escaped property names and duplicate keys before Mojo scans the bytes.
+    // Normalize escaped property names and duplicate keys before kernel scans the bytes.
     let body = serde_json::to_vec(&value).ok()?;
     super::request_contents::gemini_bridge_request_without_tool(&body, tool_name)
 }
@@ -117,7 +117,7 @@ pub fn gemini_provider_core_unsupported_tool_fallback_body(
     body: &[u8],
     error_body: &[u8],
 ) -> Option<(&'static str, Vec<u8>)> {
-    // Fixed ABI labels only. Mojo determines retry priority and exhaustion.
+    // Fixed ABI labels only. kernel determines retry priority and exhaustion.
     const TOOL_NAMES: [&str; 4] = ["computerUse", "codeExecution", "urlContext", "googleSearch"];
     let rejected = TOOL_NAMES
         .iter()
@@ -129,10 +129,10 @@ pub fn gemini_provider_core_unsupported_tool_fallback_body(
         });
     let mut attempted = 0_u8;
     while let Some(index) =
-        prodex_mojo_core::gemini_tooling_policy::gemini_unsupported_tool_retry_choice(
+        prodex_kernel::gemini_tooling_policy::gemini_unsupported_tool_retry_choice(
             rejected, attempted,
         )
-        .expect("Mojo Gemini unsupported-tool retry choice returned invalid output")
+        .expect("kernel Gemini unsupported-tool retry choice returned invalid output")
     {
         attempted |= 1 << index;
         let tool_name = TOOL_NAMES[index];
@@ -149,7 +149,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn flattened_function_tool_mojo_source_does_not_override_nested_presence() {
+    fn flattened_function_tool_kernel_source_does_not_override_nested_presence() {
         let request = json!({
             "tools": [
                 {"type": "function", "name": "flat-東京", "description": "flat", "parameters": {"type": "object"}},
@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn function_declaration_uses_the_mojo_union_contract() {
+    fn function_declaration_uses_the_kernel_union_contract() {
         let result = gemini_provider_core_function_tools_from_chat(
             &json!({
                 "tools": [
@@ -387,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn builtin_tools_use_mojo_grouping_and_canonical_order() {
+    fn builtin_tools_use_kernel_grouping_and_canonical_order() {
         let result = gemini_provider_core_tools_from_requests(
             &json!({
                 "tools": [
@@ -487,7 +487,7 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_tool_retry_chooses_next_rejected_available_builtin_via_mojo() {
+    fn unsupported_tool_retry_chooses_next_rejected_available_builtin_via_kernel() {
         let request = br#"{"request":{"tools":[{"googleSearch":{}},{"keep":true}]}}"#;
         let both_rejected = br#"{"error":{"status":"INVALID_ARGUMENT","message":["Unknown name computerUse","Unknown name googleSearch"]}}"#;
         assert_eq!(

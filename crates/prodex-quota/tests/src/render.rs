@@ -658,7 +658,7 @@ include!("render/reset_message_fixtures.rs");
 mod provider;
 
 #[test]
-fn quota_report_pagination_mojo_clamps_extreme_scroll_and_respects_tight_height() {
+fn quota_report_pagination_kernel_clamps_extreme_scroll_and_respects_tight_height() {
     let reports = vec![
         openai_report("first", main_windows(90, 1_700_001_800, 95, 1_700_259_200)),
         openai_report("second", main_windows(70, 1_700_007_200, 80, 1_700_172_800)),

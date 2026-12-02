@@ -10,14 +10,14 @@ pub use self::exact_output::{
 };
 pub use self::intent::gemini_provider_core_tool_intent_without_call;
 use self::tool_text::gemini_provider_core_guardrail_projection;
-use prodex_mojo_core::gemini_guardrails::{
+use prodex_kernel::gemini_guardrails::{
     GeminiGuardrailJsonOperation, GeminiWaitOrPollReason, gemini_success_claim,
     gemini_wait_or_poll_reason,
 };
 
 pub fn gemini_provider_core_non_actionable_wait_or_poll_text(text: &str) -> Option<&'static str> {
     match gemini_wait_or_poll_reason(text)
-        .expect("Mojo Gemini wait/poll guardrail should accept Rust strings")
+        .expect("kernel Gemini wait/poll guardrail should accept Rust strings")
     {
         Some(GeminiWaitOrPollReason::IWillPoll) => Some("i will poll"),
         Some(GeminiWaitOrPollReason::IllPoll) => Some("i'll poll"),
@@ -35,9 +35,9 @@ pub fn gemini_provider_core_unverified_success_claim(
     text: &str,
     conversation_messages: &[serde_json::Value],
 ) -> bool {
-    // Ordinary output avoids acquiring the conversation JSON after this Mojo gate.
+    // Ordinary output avoids acquiring the conversation JSON after this kernel gate.
     if !gemini_success_claim(text)
-        .expect("Mojo Gemini success-claim guardrail should accept Rust strings")
+        .expect("kernel Gemini success-claim guardrail should accept Rust strings")
     {
         return false;
     }

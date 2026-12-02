@@ -10,7 +10,6 @@ fn arguments(values: &[&str]) -> Vec<OsString> {
 
 #[test]
 fn codex_0161_resume_identity_skips_the_program_value_in_each_global_position() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) };
     for program in ["standard", "daybreak_blue", "daybreak_red"] {
         for input in [
             vec![

@@ -60,7 +60,7 @@ fn policy(
 }
 
 #[test]
-fn budget_tier_uses_mojo_thresholds() {
+fn budget_tier_uses_kernel_thresholds() {
     for (tokens, expected) in [
         (0, SmartContextTokenBudgetTier::Minimal),
         (1_999, SmartContextTokenBudgetTier::Minimal),
@@ -311,38 +311,38 @@ fn capsule_selection_preserves_required_and_nan_partial_order_keys() {
 }
 
 #[test]
-fn mojo_budget_and_capsule_abis_keep_input_validation() {
+fn kernel_budget_and_capsule_abis_keep_input_validation() {
     for (mode, tier) in [(-1, 0), (4, 0), (0, -1), (0, 4)] {
         assert_eq!(
-            prodex_mojo_core::rich::smart_context_memory_capsule_token_budget(
+            prodex_kernel::rich::smart_context_memory_capsule_token_budget(
                 None, mode, tier, 0, 0, true
             ),
-            Err(prodex_mojo_core::MojoError::InvalidInput)
+            Err(prodex_kernel::KernelError::InvalidInput)
         );
     }
 
     let inputs = vec![
-        prodex_mojo_core::rich::SmartContextCapsuleInput {
+        prodex_kernel::rich::SmartContextCapsuleInput {
             token_cost: 0,
             required: false,
         };
         65_536
     ];
     assert_eq!(
-        prodex_mojo_core::rich::plan_smart_context_capsules(&inputs, 0)
+        prodex_kernel::rich::plan_smart_context_capsules(&inputs, 0)
             .unwrap()
             .selected
             .len(),
         65_536
     );
     let mut too_many = inputs;
-    too_many.push(prodex_mojo_core::rich::SmartContextCapsuleInput {
+    too_many.push(prodex_kernel::rich::SmartContextCapsuleInput {
         token_cost: 0,
         required: false,
     });
     assert_eq!(
-        prodex_mojo_core::rich::plan_smart_context_capsules(&too_many, 0),
-        Err(prodex_mojo_core::MojoError::InvalidInput)
+        prodex_kernel::rich::plan_smart_context_capsules(&too_many, 0),
+        Err(prodex_kernel::KernelError::InvalidInput)
     );
 }
 
@@ -430,7 +430,7 @@ fn capsule_selection_preserves_merge_order_when_relevance_comparison_cycles() {
 }
 
 #[test]
-fn mojo_u64_budget_conversion_saturates_at_usize_max() {
+fn kernel_u64_budget_conversion_saturates_at_usize_max() {
     assert_eq!(smart_context_u64_saturating_usize(0), 0);
     assert_eq!(smart_context_u64_saturating_usize(u64::MAX), usize::MAX);
 }

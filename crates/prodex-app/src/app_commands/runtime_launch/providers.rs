@@ -33,7 +33,7 @@ use crate::{
     RuntimeLocalRewriteProviderOptions, SuperExternalProvider, remove_provider_secret_env,
 };
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::super_provider_config::RuntimeExternalProviderClass;
+use prodex_kernel::super_provider_config::RuntimeExternalProviderClass;
 use std::path::PathBuf;
 
 pub(super) fn isolate_auto_external_provider_child_env(

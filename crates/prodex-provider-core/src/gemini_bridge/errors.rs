@@ -13,10 +13,10 @@ pub use self::quota_retry::{
 };
 
 use self::quota_retry::gemini_provider_core_quota_body_plan;
-use crate::mojo_json::Document;
+use crate::json_document::Document;
 
 pub fn gemini_provider_core_normalized_error_body(status: u16, body: &[u8]) -> Option<Vec<u8>> {
-    if !prodex_mojo_core::json::gemini_error_normalization_needs_body(status)
+    if !prodex_kernel::json::gemini_error_normalization_needs_body(status)
         .expect("Gemini normalization eligibility failed")
     {
         return None;
@@ -37,13 +37,8 @@ pub fn gemini_provider_core_normalized_error_body(status: u16, body: &[u8]) -> O
     let mut document = Document::default();
     document.push(&context, None, "");
     let raw = std::str::from_utf8(&document.raw).expect("Serde error context must remain UTF-8");
-    prodex_mojo_core::json::gemini_normalized_error_json(
-        status,
-        body_terminal,
-        &document.nodes,
-        raw,
-    )
-    .expect("Gemini error normalization failed")
+    prodex_kernel::json::gemini_normalized_error_json(status, body_terminal, &document.nodes, raw)
+        .expect("Gemini error normalization failed")
 }
 
 #[cfg(test)]

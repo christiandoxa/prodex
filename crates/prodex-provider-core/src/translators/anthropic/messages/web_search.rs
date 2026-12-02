@@ -1,6 +1,6 @@
 use super::super::anthropic_wire_value;
 use super::json_fragment;
-use prodex_mojo_core::rich::{AnthropicRequestKernelInput, AnthropicRequestKernelOperation};
+use prodex_kernel::rich::{AnthropicRequestKernelInput, AnthropicRequestKernelOperation};
 use serde_json::Value;
 
 pub(super) fn anthropic_web_search_call(block: &Value) -> Result<Value, String> {

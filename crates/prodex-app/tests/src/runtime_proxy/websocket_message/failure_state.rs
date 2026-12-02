@@ -48,7 +48,7 @@ fn failure_state_plan_reaches_the_live_websocket_consumer_for_each_class() {
             ),
             _ => unreachable!(),
         }
-        .expect("live WebSocket failure consumer should apply the Mojo plan");
+        .expect("live WebSocket failure consumer should apply the kernel plan");
         assert!(matches!(
             action,
             RuntimeWebsocketMessageLoopAction::Continue

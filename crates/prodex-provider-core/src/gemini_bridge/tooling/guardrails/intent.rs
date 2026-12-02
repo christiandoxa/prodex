@@ -1,10 +1,10 @@
 //! Gemini assistant tool-intent guardrails.
 
-use prodex_mojo_core::gemini_guardrails::{GeminiToolIntent, gemini_tool_intent};
+use prodex_kernel::gemini_guardrails::{GeminiToolIntent, gemini_tool_intent};
 
 pub fn gemini_provider_core_tool_intent_without_call(text: &str) -> Option<&'static str> {
     match gemini_tool_intent(text)
-        .expect("Mojo Gemini tool-intent guardrail should accept Rust strings")
+        .expect("kernel Gemini tool-intent guardrail should accept Rust strings")
     {
         Some(GeminiToolIntent::ExecCommand) => Some("exec_command"),
         Some(GeminiToolIntent::WriteStdin) => Some("write_stdin"),

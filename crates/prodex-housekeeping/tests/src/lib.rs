@@ -200,7 +200,7 @@ fn zero_orphan_retention_selects_fresh_orphan_managed_home() {
 #[test]
 fn compiled_newest_runtime_log_selection_uses_timestamp_then_largest_eligible_filename() {
     use std::time::UNIX_EPOCH;
-    let paths = test_paths("newest-runtime-log-mojo");
+    let paths = test_paths("newest-runtime-log-kernel");
     fs::create_dir_all(&paths.root).unwrap();
     let candidates = [
         ("prodex-runtime-a.log", 10_u64),
@@ -238,7 +238,7 @@ fn compiled_newest_runtime_log_selection_uses_timestamp_then_largest_eligible_fi
 
 #[test]
 fn compiled_newest_runtime_log_selection_handles_empty_directory() {
-    let paths = test_paths("newest-runtime-log-empty-mojo");
+    let paths = test_paths("newest-runtime-log-empty-kernel");
     assert_eq!(
         newest_runtime_proxy_log_in_dir(&paths.root, "prodex-runtime"),
         None,
@@ -266,7 +266,7 @@ fn compiled_lexical_file_key_order_preserves_unicode_runtime_log_directory_order
         fs::write(&path, b"runtime log line\n").unwrap();
         expected.push(path);
     }
-    expected.sort(); // Test oracle only; production sorting stays compiled Mojo.
+    expected.sort(); // Test oracle only; production sorting stays the shared policy.
     #[cfg(unix)]
     {
         use std::os::unix::fs::symlink;

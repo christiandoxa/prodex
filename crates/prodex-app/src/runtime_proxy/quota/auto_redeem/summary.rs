@@ -1,10 +1,8 @@
 //! Auto-redeem quota summary predicates.
 
 use super::RuntimePrecommitQuotaBlockReason;
-#[cfg(any(feature = "mojo-quota", test))]
 use prodex_quota::{RuntimeQuotaSummary, RuntimeQuotaWindowStatus};
 
-#[cfg(any(feature = "mojo-quota", test))]
 pub(super) fn runtime_auto_redeem_quota_summary_allows_retry(summary: RuntimeQuotaSummary) -> bool {
     !matches!(
         summary.five_hour.status,

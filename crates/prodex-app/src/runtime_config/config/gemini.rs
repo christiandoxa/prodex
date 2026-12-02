@@ -1,5 +1,5 @@
 use super::super::{RuntimeConfigParser, RuntimeGeminiConfig};
-use prodex_mojo_core::runtime::{
+use prodex_kernel::runtime::{
     RuntimeConfigScalarStatus, runtime_config_scalar_compat_bool_default_true,
 };
 
@@ -7,7 +7,7 @@ pub(super) fn parse_gemini(parser: &mut RuntimeConfigParser) -> RuntimeGeminiCon
     let key = "PRODEX_GEMINI_STICKY_FRESH_OAUTH";
     let (sticky_fresh_oauth, status) =
         runtime_config_scalar_compat_bool_default_true(parser.scalar_input(key))
-            .expect("required Mojo Gemini compatibility scalar returned an invalid ABI result");
+            .expect("required kernel Gemini compatibility scalar returned an invalid ABI result");
     if status == RuntimeConfigScalarStatus::CompatibilityDefault {
         parser.compatibility_defaults.push(key);
     }

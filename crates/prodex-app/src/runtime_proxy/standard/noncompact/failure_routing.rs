@@ -16,7 +16,7 @@ pub(super) fn handle_runtime_noncompact_local_selection_blocked(
     );
     let session_owned = session_profile.as_deref() == Some(profile_name.as_str());
     let plan = runtime_noncompact_failure_plan(
-        prodex_mojo_core::runtime::NoncompactFailureKind::LocalBlocked,
+        prodex_kernel::runtime::NoncompactFailureKind::LocalBlocked,
         session_profile,
         &profile_name,
         false,
@@ -87,7 +87,7 @@ pub(super) fn handle_runtime_noncompact_transport_failed(
     );
     let session_owned = session_profile.as_deref() == Some(profile_name.as_str());
     let plan = runtime_noncompact_failure_plan(
-        prodex_mojo_core::runtime::NoncompactFailureKind::Transport,
+        prodex_kernel::runtime::NoncompactFailureKind::Transport,
         session_profile,
         &profile_name,
         false,

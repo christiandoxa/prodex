@@ -1,10 +1,10 @@
 //! DeepSeek response-format metadata and degraded JSON-mode notes.
 
-use prodex_mojo_core::rich::{DeepSeekRequestPolicyOperation, deepseek_request_policy};
+use prodex_kernel::rich::{DeepSeekRequestPolicyOperation, deepseek_request_policy};
 
 use super::super::request_policy::{detail, plan_value, validate_plan};
 
-struct MojoMetadataRequest<'a> {
+struct KernelMetadataRequest<'a> {
     existing: serde_json::Map<String, serde_json::Value>,
     provider_label: &'a str,
     provider_key: &'a str,
@@ -16,10 +16,10 @@ struct MojoMetadataRequest<'a> {
     thinking_enabled: bool,
 }
 
-fn mojo_metadata_value(
-    request: MojoMetadataRequest<'_>,
+fn kernel_metadata_value(
+    request: KernelMetadataRequest<'_>,
 ) -> Result<Option<serde_json::Value>, String> {
-    let MojoMetadataRequest {
+    let KernelMetadataRequest {
         existing,
         provider_label,
         provider_key,
@@ -71,7 +71,7 @@ fn mojo_metadata_value(
     input.tool_choice = tool_choice.as_deref();
     input.arguments = omitted_reason.as_deref();
     input.stream = thinking_enabled;
-    let mapped = super::deepseek_provider_core_mojo_value(input).map_err(|error| {
+    let mapped = super::deepseek_provider_core_kernel_value(input).map_err(|error| {
         format!("{provider_label} response metadata normalization failed: {error}")
     })?;
     let object = mapped.as_object().ok_or_else(|| {
@@ -104,7 +104,7 @@ pub fn deepseek_provider_core_response_format_from_responses_request(
             let mut input =
                 super::DeepSeekKernelInput::new(super::DeepSeekKernelOperation::ResponseFormat);
             input.role = Some(&format_type);
-            super::deepseek_provider_core_mojo_value(input)
+            super::deepseek_provider_core_kernel_value(input)
                 .map(Some)
                 .map_err(|error| {
                     format!("{provider_label} response_format could not be normalized: {error}")
@@ -163,7 +163,7 @@ pub fn deepseek_provider_core_response_metadata_from_responses_request(
         .and_then(serde_json::Value::as_str);
     let degraded_from = (plan.tag == 256).then(|| detail(&source, plan)).flatten();
 
-    mojo_metadata_value(MojoMetadataRequest {
+    kernel_metadata_value(KernelMetadataRequest {
         existing: metadata,
         provider_label,
         provider_key,
@@ -194,7 +194,7 @@ pub fn deepseek_provider_core_note_thinking_tool_choice_omission(
         Some(_) => return,
         None => serde_json::Map::new(),
     };
-    let mapped = mojo_metadata_value(MojoMetadataRequest {
+    let mapped = kernel_metadata_value(KernelMetadataRequest {
         existing,
         provider_label,
         provider_key,
@@ -221,11 +221,11 @@ pub fn deepseek_provider_core_ensure_json_prompt_instruction(
         false,
         0,
     )
-    .expect("Mojo DeepSeek JSON guidance policy returned invalid output");
+    .expect("kernel DeepSeek JSON guidance policy returned invalid output");
     match plan.tag {
         1 => return,
         0 => {}
-        _ => panic!("Mojo DeepSeek JSON guidance policy returned invalid tag"),
+        _ => panic!("kernel DeepSeek JSON guidance policy returned invalid tag"),
     }
 
     messages.insert(
@@ -248,7 +248,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn empty_provider_metadata_survives_mojo_normalization() {
+    fn empty_provider_metadata_survives_kernel_normalization() {
         let request = json!({"metadata": {"deepseek": {}}});
         assert_eq!(
             deepseek_provider_core_response_metadata_from_responses_request(
@@ -274,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_response_format_shape_preserves_supported_and_error_classes() {
+    fn kernel_response_format_shape_preserves_supported_and_error_classes() {
         assert_eq!(
             deepseek_provider_core_response_format_from_responses_request(
                 &json!({"response_format": {"type": "text"}}),
@@ -310,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_metadata_shape_keeps_provider_specific_error_precedence() {
+    fn kernel_metadata_shape_keeps_provider_specific_error_precedence() {
         let request = json!({
             "metadata": {"deepseek": "bad"},
             "client_metadata": [],
@@ -339,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_json_guidance_handles_case_and_decoded_escape_content() {
+    fn json_document_guidance_handles_case_and_decoded_escape_content() {
         let mut messages = vec![json!({
             "role": "user",
             "content": "Return J\u{53}ON please"

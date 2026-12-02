@@ -3,7 +3,7 @@ use crate::{
     ProfileProvider, parse_kiro_model_catalog_text, read_provider_model_catalog_text,
 };
 use prodex_cli::SubAgentReasoningEffort;
-use prodex_mojo_core::rich::{CatalogModel, merge_catalog_ids};
+use prodex_kernel::rich::{CatalogModel, merge_catalog_ids};
 use prodex_provider_core::{
     ModelCatalogScope, PROVIDER_IMPLEMENTATION_ORDER, ProviderId, ProviderModelChoice,
     provider_implementation_registry, provider_model_is_retired_in_scope,
@@ -227,7 +227,7 @@ fn append_catalog_entries(
         let (entry, id, set_id) = candidates
             .get_mut(index)
             .and_then(Option::take)
-            .expect("Mojo catalog merge returned a valid candidate index");
+            .expect("kernel catalog merge returned a valid candidate index");
         models.push(catalog_entry_with_id(entry, provider, &id, set_id));
         if models.len() >= model_limit {
             *degraded = true;

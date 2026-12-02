@@ -157,8 +157,8 @@ pub(super) fn select_runtime_cold_start_candidate(
             continue;
         };
         let eligible = runtime_waitable_candidate_eligible(
-            prodex_mojo_core::runtime::WaitableCandidateMode::ColdStart,
-            prodex_mojo_core::runtime::WaitableCandidateInput {
+            prodex_kernel::runtime::WaitableCandidateMode::ColdStart,
+            prodex_kernel::runtime::WaitableCandidateInput {
                 context_allowed: !excluded_profiles.contains(&name),
                 auth_compatible: !entry
                     .cached_auth_summary

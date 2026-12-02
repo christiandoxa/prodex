@@ -1,8 +1,8 @@
 #[cfg(target_os = "linux")]
 use super::TARGET_ENV_KEYS;
 use super::{PROCESS_ANCESTRY_LIMIT, SessionPromptWriteError};
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
-use prodex_mojo_core::session_cli_policy::SessionPromptWriteProcessRole;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
+use prodex_kernel::session_cli_policy::SessionPromptWriteProcessRole;
 use std::collections::{BTreeMap, HashMap};
 #[cfg(target_os = "linux")]
 use std::fs;
@@ -343,7 +343,7 @@ pub(crate) fn is_plain_prodex_session(process: &ProcessRecord) -> bool {
             || arg.contains("release-smoke")
             || arg.contains("release_smoke")
     });
-    prodex_mojo_core::session_cli_policy::prompt_write_process_role_allowed(
+    prodex_kernel::session_cli_policy::prompt_write_process_role_allowed(
         SessionPromptWriteProcessRole::PlainProdex,
         executable_matches,
         u8::from(plain_subcommand),
@@ -363,7 +363,7 @@ pub(crate) fn is_codex_writer(process: &ProcessRecord) -> bool {
         Some("app-server") => 2,
         Some(_) => 3,
     };
-    prodex_mojo_core::session_cli_policy::prompt_write_process_role_allowed(
+    prodex_kernel::session_cli_policy::prompt_write_process_role_allowed(
         SessionPromptWriteProcessRole::CodexWriter,
         executable_matches,
         command,

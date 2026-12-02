@@ -22,13 +22,13 @@ pub fn runtime_profile_effective_score<T: RuntimeProfileHealthEntry>(
     now: i64,
     decay_seconds: i64,
 ) -> u32 {
-    prodex_mojo_core::runtime::profile_health_effective_score(
+    prodex_kernel::runtime::profile_health_effective_score(
         entry.runtime_profile_health_score(),
         entry.runtime_profile_health_updated_at(),
         now,
         decay_seconds,
     )
-    .unwrap_or_else(|error| panic!("Mojo profile effective health score failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel profile effective health score failed: {error:?}"))
 }
 
 pub fn runtime_profile_effective_health_score_from_map<T: RuntimeProfileHealthEntry>(
@@ -106,7 +106,7 @@ pub fn runtime_profile_route_coupling_score_by_key<F>(
 where
     F: Fn(&str) -> Option<RuntimeProfileHealthSnapshot> + Copy,
 {
-    profile_health_coupling_score_mojo(
+    profile_health_coupling_score_kernel(
         profile_health_score_input(
             |key| health_entry(key).map(|entry| (entry.score, entry.updated_at)),
             profile_name,
@@ -145,7 +145,7 @@ pub fn runtime_profile_route_performance_score_by_key<F>(
 where
     F: Fn(&str) -> Option<RuntimeProfileHealthSnapshot> + Copy,
 {
-    profile_health_performance_score_mojo(
+    profile_health_performance_score_kernel(
         profile_health_score_input(
             |key| health_entry(key).map(|entry| (entry.score, entry.updated_at)),
             profile_name,
@@ -184,7 +184,7 @@ pub fn runtime_profile_health_sort_key_by_key<F>(
 where
     F: Fn(&str) -> Option<RuntimeProfileHealthSnapshot> + Copy,
 {
-    runtime_profile_health_sort_key_mojo(
+    runtime_profile_health_sort_key_kernel(
         profile_health_score_input(
             |key| health_entry(key).map(|entry| (entry.score, entry.updated_at)),
             profile_name,
@@ -198,7 +198,7 @@ fn profile_health_score_input<F>(
     health_entry: F,
     profile_name: &str,
     route_kind: RuntimeRouteKind,
-) -> prodex_mojo_core::runtime::ProfileHealthScoreInput
+) -> prodex_kernel::runtime::ProfileHealthScoreInput
 where
     F: Fn(&str) -> Option<(u32, i64)> + Copy,
 {
@@ -232,7 +232,7 @@ where
             ))
         })
         .unwrap_or_default();
-    prodex_mojo_core::runtime::ProfileHealthScoreInput {
+    prodex_kernel::runtime::ProfileHealthScoreInput {
         global_score,
         global_updated_at,
         route_health_score,
@@ -250,11 +250,11 @@ where
     }
 }
 
-fn profile_health_coupling_score_mojo(
-    input: prodex_mojo_core::runtime::ProfileHealthScoreInput,
+fn profile_health_coupling_score_kernel(
+    input: prodex_kernel::runtime::ProfileHealthScoreInput,
     now: i64,
 ) -> u32 {
-    prodex_mojo_core::runtime::profile_health_coupling_score(
+    prodex_kernel::runtime::profile_health_coupling_score(
         input.coupled_health_score,
         input.coupled_health_updated_at,
         input.coupled_bad_pairing_score,
@@ -263,14 +263,14 @@ fn profile_health_coupling_score_mojo(
         RUNTIME_PROFILE_HEALTH_DECAY_SECONDS,
         RUNTIME_PROFILE_BAD_PAIRING_DECAY_SECONDS,
     )
-    .unwrap_or_else(|error| panic!("Mojo profile coupling score failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel profile coupling score failed: {error:?}"))
 }
 
-fn profile_health_performance_score_mojo(
-    input: prodex_mojo_core::runtime::ProfileHealthScoreInput,
+fn profile_health_performance_score_kernel(
+    input: prodex_kernel::runtime::ProfileHealthScoreInput,
     now: i64,
 ) -> u32 {
-    prodex_mojo_core::runtime::profile_health_performance_score(
+    prodex_kernel::runtime::profile_health_performance_score(
         input.route_performance_score,
         input.route_performance_updated_at,
         input.coupled_performance_score,
@@ -278,21 +278,21 @@ fn profile_health_performance_score_mojo(
         now,
         RUNTIME_PROFILE_PERFORMANCE_DECAY_SECONDS,
     )
-    .unwrap_or_else(|error| panic!("Mojo profile performance score failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel profile performance score failed: {error:?}"))
 }
 
-fn runtime_profile_health_sort_key_mojo(
-    input: prodex_mojo_core::runtime::ProfileHealthScoreInput,
+fn runtime_profile_health_sort_key_kernel(
+    input: prodex_kernel::runtime::ProfileHealthScoreInput,
     now: i64,
 ) -> u32 {
-    prodex_mojo_core::runtime::profile_health_sort_key_batch(
+    prodex_kernel::runtime::profile_health_sort_key_batch(
         &[input],
         now,
         RUNTIME_PROFILE_HEALTH_DECAY_SECONDS,
         RUNTIME_PROFILE_BAD_PAIRING_DECAY_SECONDS,
         RUNTIME_PROFILE_PERFORMANCE_DECAY_SECONDS,
     )
-    .unwrap_or_else(|error| panic!("Mojo profile health score failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel profile health score failed: {error:?}"))
     .into_iter()
     .next()
     .expect("single profile health score must be returned")

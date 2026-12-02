@@ -1,14 +1,14 @@
 use super::{PROVIDER_MODEL_CATALOG_HARD_LIMIT, merge_provider_model_catalog_json};
 use crate::ProviderId;
-use crate::mojo_json::Document;
-use prodex_mojo_core::json::{JsonNode, KiroModelCatalogPlan, kiro_model_catalog_plan};
-use prodex_mojo_core::rich::merge_catalog_ids;
+use crate::json_document::Document;
+use prodex_kernel::json::{JsonNode, KiroModelCatalogPlan, kiro_model_catalog_plan};
+use prodex_kernel::rich::merge_catalog_ids;
 use serde_json::Value;
 use std::fmt;
 
 #[derive(Debug)]
 pub enum KiroModelCatalogError {
-    Mojo(prodex_mojo_core::MojoError),
+    Kernel(prodex_kernel::KernelError),
     MissingModelsArray,
     TooManyModels { limit: usize },
     NoUsableModels,
@@ -18,8 +18,11 @@ pub enum KiroModelCatalogError {
 impl fmt::Display for KiroModelCatalogError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Mojo(error) => {
-                write!(formatter, "Mojo Kiro model catalog plan failed: {error:?}")
+            Self::Kernel(error) => {
+                write!(
+                    formatter,
+                    "kernel Kiro model catalog plan failed: {error:?}"
+                )
             }
             Self::MissingModelsArray => {
                 formatter.write_str("Kiro model catalog is missing models array")
@@ -50,7 +53,7 @@ fn normalize_document(
     raw: &str,
 ) -> Result<Vec<Value>, KiroModelCatalogError> {
     let plan = kiro_model_catalog_plan(nodes, raw, PROVIDER_MODEL_CATALOG_HARD_LIMIT)
-        .map_err(KiroModelCatalogError::Mojo)?;
+        .map_err(KiroModelCatalogError::Kernel)?;
     let entries = match plan {
         KiroModelCatalogPlan::Ready { models, .. } => models,
         KiroModelCatalogPlan::MissingModelsArray => {
@@ -88,21 +91,21 @@ fn normalize_document(
         .iter()
         .map(|entry| entry.id.as_str())
         .collect::<Vec<_>>();
-    let accepted = merge_catalog_ids(&[], &ids).map_err(KiroModelCatalogError::Mojo)?;
+    let accepted = merge_catalog_ids(&[], &ids).map_err(KiroModelCatalogError::Kernel)?;
     let models = accepted
         .into_iter()
         .map(|index| {
             normalized
                 .get(index)
                 .cloned()
-                .ok_or(KiroModelCatalogError::Mojo(
-                    prodex_mojo_core::MojoError::InvalidOutput,
+                .ok_or(KiroModelCatalogError::Kernel(
+                    prodex_kernel::KernelError::InvalidOutput,
                 ))
         })
         .collect::<Result<Vec<_>, _>>()?;
     if models.is_empty() {
-        return Err(KiroModelCatalogError::Mojo(
-            prodex_mojo_core::MojoError::InvalidOutput,
+        return Err(KiroModelCatalogError::Kernel(
+            prodex_kernel::KernelError::InvalidOutput,
         ));
     }
     merge_provider_model_catalog_json(ProviderId::Kiro, &models)
@@ -114,8 +117,8 @@ fn normalize_document(
 pub fn normalize_kiro_model_catalog(value: &Value) -> Result<Vec<Value>, KiroModelCatalogError> {
     let mut document = Document::default();
     if document.push(value, None, "") != 0 {
-        return Err(KiroModelCatalogError::Mojo(
-            prodex_mojo_core::MojoError::InvalidInput,
+        return Err(KiroModelCatalogError::Kernel(
+            prodex_kernel::KernelError::InvalidInput,
         ));
     }
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");

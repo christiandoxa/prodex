@@ -29,11 +29,11 @@ fn add_epoch(epochs: &mut BTreeMap<String, i64>, key: &str, at: i64) {
     if at < 0 || !prodex_runtime_state::runtime_lineage_key_is_bounded(key) {
         return;
     }
-    let epoch = prodex_mojo_core::runtime_lineage::merge_session_release_epoch(
+    let epoch = prodex_kernel::runtime_lineage::merge_session_release_epoch(
         epochs.get(key).copied(),
         Some(at),
     )
-    .expect("Mojo session release fence union failed")
+    .expect("kernel session release fence union failed")
     .expect("present release epoch");
     epochs.insert(key.to_owned(), epoch);
 }
@@ -54,8 +54,8 @@ pub(super) fn merge_session_bindings(
 }
 
 fn session_binding_is_live(binding: &ResponseProfileBinding, release: Option<i64>) -> bool {
-    prodex_mojo_core::runtime_lineage::session_binding_survives_release(binding.bound_at, release)
-        .expect("Mojo session release fence validation failed")
+    prodex_kernel::runtime_lineage::session_binding_survives_release(binding.bound_at, release)
+        .expect("kernel session release fence validation failed")
 }
 
 pub(super) fn apply_session_release_fences(

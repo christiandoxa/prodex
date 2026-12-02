@@ -54,7 +54,7 @@ pub fn runtime_proxy_precommit_budget_for_profile_count(
     pressure_mode: bool,
     profile_count: usize,
 ) -> (usize, Duration) {
-    let plan = prodex_mojo_core::runtime::precommit_budget_plan(
+    let plan = prodex_kernel::runtime::precommit_budget_plan(
         continuation,
         pressure_mode,
         RUNTIME_PROXY_PRECOMMIT_ATTEMPT_LIMIT,
@@ -66,7 +66,7 @@ pub fn runtime_proxy_precommit_budget_for_profile_count(
         profile_count,
         RUNTIME_PROXY_PRECOMMIT_ATTEMPTS_PER_PROFILE,
     )
-    .expect("Mojo precommit budget planning returned an invalid result");
+    .expect("kernel precommit budget planning returned an invalid result");
     (plan.attempt_limit, Duration::from_millis(plan.budget_ms))
 }
 
@@ -78,13 +78,13 @@ pub fn runtime_proxy_precommit_budget_exhausted(
 ) -> bool {
     let (attempt_limit, budget) = runtime_proxy_precommit_budget(continuation, pressure_mode);
 
-    prodex_mojo_core::runtime::precommit_budget_exhausted(
+    prodex_kernel::runtime::precommit_budget_exhausted(
         attempts,
         u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX),
         attempt_limit,
         u64::try_from(budget.as_millis()).unwrap_or(u64::MAX),
     )
-    .expect("Mojo precommit exhaustion returned an invalid result")
+    .expect("kernel precommit exhaustion returned an invalid result")
 }
 
 pub fn runtime_proxy_precommit_budget_exhausted_for_profile_count(
@@ -99,13 +99,13 @@ pub fn runtime_proxy_precommit_budget_exhausted_for_profile_count(
         pressure_mode,
         profile_count,
     );
-    prodex_mojo_core::runtime::precommit_budget_exhausted(
+    prodex_kernel::runtime::precommit_budget_exhausted(
         attempts,
         u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX),
         attempt_limit,
         u64::try_from(budget.as_millis()).unwrap_or(u64::MAX),
     )
-    .expect("Mojo precommit exhaustion returned an invalid result")
+    .expect("kernel precommit exhaustion returned an invalid result")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

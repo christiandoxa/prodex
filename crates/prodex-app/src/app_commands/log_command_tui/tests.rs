@@ -189,7 +189,7 @@ fn load_recovery_starts_a_new_busy_episode() {
 }
 
 #[test]
-fn mojo_load_plan_coalesces_at_boundary_and_restarts_after_freshness_window() {
+fn kernel_load_plan_coalesces_at_boundary_and_restarts_after_freshness_window() {
     let mut items = VecDeque::new();
     let now = Instant::now();
     let visible_event = |run_id| {

@@ -23,14 +23,14 @@ async fn inspect_runtime_sse_lookahead(
         // A lookahead slice is only a wakeup interval, not a commit boundary.
         // Keep the original request replayable until actual output or an error.
         let elapsed_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let boundary = prodex_mojo_core::sse_precommit::held_boundary(
+        let boundary = prodex_kernel::sse_precommit::held_boundary(
             buffered.len(),
             prefetch.shared.config.max_buffered_bytes,
             elapsed_ms,
             deadline_ms,
             false,
         )
-        .map_err(|error| anyhow::anyhow!("Mojo SSE precommit boundary failed: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("kernel SSE precommit boundary failed: {error:?}"))?;
         ensure_runtime_sse_held_boundary(boundary, log_path, request_id, buffered.len())?;
         let remaining = Duration::from_millis(deadline_ms.saturating_sub(elapsed_ms));
         match prefetch
@@ -83,12 +83,12 @@ async fn inspect_runtime_sse_lookahead(
 }
 
 fn ensure_runtime_sse_held_boundary(
-    boundary: prodex_mojo_core::sse_precommit::SsePrecommitBoundary,
+    boundary: prodex_kernel::sse_precommit::SsePrecommitBoundary,
     log_path: &Path,
     request_id: u64,
     buffered_bytes: usize,
 ) -> Result<()> {
-    use prodex_mojo_core::sse_precommit::SsePrecommitBoundary;
+    use prodex_kernel::sse_precommit::SsePrecommitBoundary;
     let (kind, reason) = match boundary {
         SsePrecommitBoundary::Wait => return Ok(()),
         SsePrecommitBoundary::DeadlineExceeded => (
@@ -143,14 +143,14 @@ fn runtime_sse_lookahead_finish(
             })
         }
         RuntimeSseInspectionProgress::Hold { .. } => {
-            let boundary = prodex_mojo_core::sse_precommit::held_boundary(
+            let boundary = prodex_kernel::sse_precommit::held_boundary(
                 buffered.len(),
                 usize::MAX,
                 0,
                 1,
                 upstream_eof,
             )
-            .map_err(|error| anyhow::anyhow!("Mojo SSE terminal boundary failed: {error:?}"))?;
+            .map_err(|error| anyhow::anyhow!("kernel SSE terminal boundary failed: {error:?}"))?;
             ensure_runtime_sse_held_boundary(boundary, log_path, request_id, buffered.len())?;
             Err(anyhow::anyhow!(
                 "uncommitted SSE prelude is not a completed response"

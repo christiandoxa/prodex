@@ -1,4 +1,3 @@
-#[cfg(feature = "mojo-quota")]
 use super::{
     RateLimitResetCreditConsumeFlow, RateLimitResetCreditConsumeOutcome,
     fetch_usage_with_proxy_policy, runtime_proxy_log, runtime_quota_summary_for_route,
@@ -7,13 +6,9 @@ use super::{
 };
 use super::{RuntimePrecommitQuotaBlockReason, RuntimeRotationProxyShared, RuntimeRouteKind};
 use anyhow::Result;
-#[cfg(feature = "mojo-quota")]
 use chrono::Local;
-#[cfg(any(feature = "mojo-quota", test))]
 use prodex_domain::RequestId;
-#[cfg(feature = "mojo-quota")]
 use prodex_runtime_quota::runtime_auto_redeem_candidate_is_eligible;
-#[cfg(any(feature = "mojo-quota", test))]
 use redaction::redaction_redact_secret_like_text;
 use std::collections::BTreeSet;
 
@@ -21,27 +16,22 @@ use std::collections::BTreeSet;
 mod pool;
 #[path = "auto_redeem/summary.rs"]
 mod summary;
-#[cfg(feature = "mojo-quota")]
 use pool::runtime_auto_redeem_pool_has_weekly_remaining_profile;
 pub(crate) use pool::runtime_best_auto_redeem_profile_name;
 pub(crate) use summary::runtime_auto_redeem_precommit_reason_warrants_credit;
-#[cfg(feature = "mojo-quota")]
 use summary::runtime_auto_redeem_quota_summary_allows_retry;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RuntimeAutoRedeemResetCreditOutcome {
     Redeemed,
     NothingToRedeem,
-    #[cfg(feature = "mojo-quota")]
     Failed,
 }
 
-#[cfg(any(feature = "mojo-quota", test))]
 fn runtime_auto_redeem_idempotency_key() -> String {
     format!("prodex-auto-redeem-{}", RequestId::new())
 }
 
-#[cfg(any(feature = "mojo-quota", test))]
 fn runtime_auto_redeem_error_log_value(err: &anyhow::Error) -> String {
     redaction_redact_secret_like_text(&err.to_string()).replace('\n', " ")
 }
@@ -60,24 +50,10 @@ pub(crate) fn refresh_runtime_auto_redeem_pool_missing_quota(
     )
 }
 
-#[cfg(any(feature = "mojo-quota", test))]
 fn runtime_auto_redeem_model_is_allowed(requested_model: Option<&str>) -> bool {
     !prodex_quota::openai_model_is_retired_spark(requested_model)
 }
 
-#[cfg(not(feature = "mojo-quota"))]
-pub(crate) fn runtime_auto_redeem_usage_limit_reset_credit(
-    _shared: &RuntimeRotationProxyShared,
-    _profile_name: &str,
-    _route_kind: RuntimeRouteKind,
-    _requested_model: Option<&str>,
-    _context: &str,
-    _prefer_best_pool_profile: bool,
-) -> Result<RuntimeAutoRedeemResetCreditOutcome> {
-    Ok(RuntimeAutoRedeemResetCreditOutcome::NothingToRedeem)
-}
-
-#[cfg(feature = "mojo-quota")]
 pub(crate) fn runtime_auto_redeem_usage_limit_reset_credit(
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,

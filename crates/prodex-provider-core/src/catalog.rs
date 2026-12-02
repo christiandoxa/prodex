@@ -145,12 +145,12 @@ fn merge_provider_catalog_ids(provider: ProviderId, additional: &[&str]) -> Vec<
     let catalog = entries
         .iter()
         .zip(&aliases)
-        .map(|(entry, aliases)| prodex_mojo_core::rich::CatalogModel {
+        .map(|(entry, aliases)| prodex_kernel::rich::CatalogModel {
             id: entry.id.as_str(),
             aliases,
         })
         .collect::<Vec<_>>();
-    prodex_mojo_core::rich::merge_catalog_ids(&catalog, additional)
+    prodex_kernel::rich::merge_catalog_ids(&catalog, additional)
         .expect("invalid catalog identities")
 }
 
@@ -169,11 +169,11 @@ pub fn resolve_provider_model_choices(
         .iter()
         .map(|entry| entry.aliases.iter().map(String::as_str).collect::<Vec<_>>())
         .collect::<Vec<_>>();
-    let plan = prodex_mojo_core::rich::plan_catalog_choices(
+    let plan = prodex_kernel::rich::plan_catalog_choices(
         &entries
             .iter()
             .zip(&aliases)
-            .map(|(entry, aliases)| prodex_mojo_core::rich::CatalogModel {
+            .map(|(entry, aliases)| prodex_kernel::rich::CatalogModel {
                 id: entry.id.as_str(),
                 aliases,
             })
@@ -181,22 +181,22 @@ pub fn resolve_provider_model_choices(
         &configured,
         current_model,
     )
-    .expect("Mojo catalog choice planning returned an invalid structured result");
+    .expect("kernel catalog choice planning returned an invalid structured result");
     plan.into_iter()
         .map(|choice| match choice {
-            prodex_mojo_core::rich::CatalogChoice::ProviderDefault => {
+            prodex_kernel::rich::CatalogChoice::ProviderDefault => {
                 ProviderModelChoice::ProviderDefault
             }
-            prodex_mojo_core::rich::CatalogChoice::Catalog(index) => {
+            prodex_kernel::rich::CatalogChoice::Catalog(index) => {
                 ProviderModelChoice::Model(entries[index].id.clone())
             }
-            prodex_mojo_core::rich::CatalogChoice::Configured(index) => {
+            prodex_kernel::rich::CatalogChoice::Configured(index) => {
                 ProviderModelChoice::Model(normalize_model(provider, &configured_models[index]))
             }
-            prodex_mojo_core::rich::CatalogChoice::Current => ProviderModelChoice::Model(
+            prodex_kernel::rich::CatalogChoice::Current => ProviderModelChoice::Model(
                 normalize_model(provider, current_model.expect("current catalog choice")),
             ),
-            prodex_mojo_core::rich::CatalogChoice::Custom => ProviderModelChoice::Custom,
+            prodex_kernel::rich::CatalogChoice::Custom => ProviderModelChoice::Custom,
         })
         .filter(|choice| {
             !matches!(choice, ProviderModelChoice::Model(model)

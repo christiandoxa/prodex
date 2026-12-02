@@ -1,8 +1,8 @@
 //! RTK shell-command ABI adapters.
 
 pub(crate) fn rtk_prefixed_noisy_shell_command(command: &str) -> Option<String> {
-    prodex_mojo_core::rtk_noisy::prefixed_noisy_shell_command(command)
-        .unwrap_or_else(|error| panic!("Mojo RTK rewrite failed: {error:?}"))
+    prodex_kernel::rtk_noisy::prefixed_noisy_shell_command(command)
+        .unwrap_or_else(|error| panic!("kernel RTK rewrite failed: {error:?}"))
 }
 
 #[cfg(test)]

@@ -26,7 +26,7 @@ pub(super) fn runtime_local_rewrite_native_first_event_error_class(
         return Ok(None);
     };
     Ok(
-        match prodex_mojo_core::rich::classify_native_event_error(
+        match prodex_kernel::rich::classify_native_event_error(
             value.get("type").and_then(Value::as_str),
             value.get("error").is_some(),
             value.pointer("/error/type").and_then(Value::as_str),
@@ -34,7 +34,7 @@ pub(super) fn runtime_local_rewrite_native_first_event_error_class(
             value.get("code").and_then(Value::as_str),
         )
         .map_err(|error| {
-            anyhow::anyhow!("Mojo native-event provider error policy failed: {error:?}")
+            anyhow::anyhow!("kernel native-event provider error policy failed: {error:?}")
         })? {
             Some(0) => Some(ProviderErrorClass::Auth),
             Some(1) => Some(ProviderErrorClass::Quota),
@@ -43,7 +43,7 @@ pub(super) fn runtime_local_rewrite_native_first_event_error_class(
             Some(4) => Some(ProviderErrorClass::NotFound),
             None => None,
             Some(_) => {
-                anyhow::bail!("Mojo native-event provider error policy returned invalid class")
+                anyhow::bail!("kernel native-event provider error policy returned invalid class")
             }
         },
     )

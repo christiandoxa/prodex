@@ -60,28 +60,28 @@ fn provider_policy_tag(provider: &ProfileProvider) -> u8 {
 }
 
 pub(super) fn provider_runtime_pool_priority(provider: &ProfileProvider) -> usize {
-    prodex_mojo_core::state_policy::provider_capabilities(provider_policy_tag(provider))
-        .expect("Mojo provider capability policy returned invalid output")
+    prodex_kernel::state_policy::provider_capabilities(provider_policy_tag(provider))
+        .expect("kernel provider capability policy returned invalid output")
         .provider_priority
 }
 
 impl ProfileProvider {
     pub fn capabilities(&self) -> ProviderCapabilities {
-        let plan = prodex_mojo_core::state_policy::provider_capabilities(provider_policy_tag(self))
-            .expect("Mojo provider capability policy returned invalid output");
+        let plan = prodex_kernel::state_policy::provider_capabilities(provider_policy_tag(self))
+            .expect("kernel provider capability policy returned invalid output");
         ProviderCapabilities {
             runtime_route_policy: match plan.route_policy {
                 0 => RuntimeRoutePolicy::NativeCodex,
                 1 => RuntimeRoutePolicy::ResponsesAdapter,
                 2 => RuntimeRoutePolicy::ExternalCli,
-                _ => unreachable!("validated Mojo provider route-policy tag"),
+                _ => unreachable!("validated kernel provider route-policy tag"),
             },
             quota_shape: match plan.quota_shape {
                 0 => ProviderQuotaShape::OpenAiWindows,
                 1 => ProviderQuotaShape::GeminiBuckets,
                 2 => ProviderQuotaShape::CopilotMonthly,
                 3 => ProviderQuotaShape::ExternalStatus,
-                _ => unreachable!("validated Mojo provider quota-shape tag"),
+                _ => unreachable!("validated kernel provider quota-shape tag"),
             },
             uses_openai_client_format: plan.uses_openai_client_format,
             supports_runtime_rotation: plan.supports_runtime_rotation,

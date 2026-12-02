@@ -3,7 +3,7 @@
 //! Pure provider translation only: no runtime state, auth, or transport.
 
 mod entry;
-mod mojo;
+mod kernel;
 
 pub use entry::*;
 

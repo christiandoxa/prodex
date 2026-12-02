@@ -53,7 +53,7 @@ fn rewrite_telemetry_budget_decision_tightens_after_quality_risk() {
 }
 
 #[test]
-fn rewrite_telemetry_mojo_quality_risk_blocks_relaxation_for_every_signal() {
+fn rewrite_telemetry_kernel_quality_risk_blocks_relaxation_for_every_signal() {
     let baseline = smart_context_test_rewrite_telemetry_sample(10_000, 4_000, 2_500, 1_000);
     let samples = [
         SmartContextRewriteTelemetrySample {

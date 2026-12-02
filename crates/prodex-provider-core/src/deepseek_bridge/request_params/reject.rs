@@ -1,6 +1,6 @@
 //! DeepSeek request-field rejection checks.
 
-use prodex_mojo_core::rich::DeepSeekRequestPolicyOperation;
+use prodex_kernel::rich::DeepSeekRequestPolicyOperation;
 
 use super::super::request_policy;
 

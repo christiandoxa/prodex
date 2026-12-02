@@ -1,5 +1,5 @@
 use super::runtime_launch_dry_run_tui_text;
-use prodex_mojo_core::launch::runtime_launch_tui_height;
+use prodex_kernel::launch::runtime_launch_tui_height;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 

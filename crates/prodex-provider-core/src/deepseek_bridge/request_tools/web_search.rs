@@ -1,7 +1,7 @@
 //! DeepSeek web-search option validation.
 
 use crate::deepseek_bridge::request_policy::try_plan_value;
-use prodex_mojo_core::rich::DeepSeekRequestPolicyOperation;
+use prodex_kernel::rich::DeepSeekRequestPolicyOperation;
 
 pub fn deepseek_provider_core_validate_web_search_options(
     options: &serde_json::Value,

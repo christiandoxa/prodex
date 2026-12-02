@@ -14,9 +14,9 @@ pub(super) fn deepseek_supported_params(endpoint: ProviderEndpoint) -> ProviderP
             | ProviderEndpoint::ChatCompletions
             | ProviderEndpoint::Messages
     ) {
-        let unsupported = prodex_mojo_core::rich::openai_compat_supported_params("DeepSeek")
+        let unsupported = prodex_kernel::rich::openai_compat_supported_params("DeepSeek")
             .unwrap_or_else(|error| {
-                panic!("Mojo DeepSeek supported-parameter report failed: {error:?}")
+                panic!("kernel DeepSeek supported-parameter report failed: {error:?}")
             })
             .into_iter()
             .map(|parameter| ProviderUnsupportedReason {
@@ -46,7 +46,7 @@ mod tests {
     use crate::ProviderEndpoint;
 
     #[test]
-    fn deepseek_supported_parameter_report_comes_from_mojo() {
+    fn deepseek_supported_parameter_report_comes_from_kernel() {
         let report = deepseek_supported_params(ProviderEndpoint::Responses);
         assert!(report.supported);
         assert_eq!(

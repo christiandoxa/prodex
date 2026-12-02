@@ -21,7 +21,6 @@ fn local_compaction_progress_is_visible_with_elapsed_time() {
 
 #[test]
 fn compiled_operational_selection_suppresses_payloads_and_unswitched_profile_commits() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
     for event in [
         "stream_payload",
         "upstream_payload",

@@ -1,5 +1,5 @@
-use crate::{ProviderId, ProviderReasoningEffort, mojo_json::Document};
-use prodex_mojo_core::MojoError;
+use crate::{ProviderId, ProviderReasoningEffort, json_document::Document};
+use prodex_kernel::KernelError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fmt;
@@ -21,7 +21,7 @@ pub struct RuntimeModelCatalogInput<'a> {
 /// A compiled catalog failure, model rejection or invalid returned JSON.
 #[derive(Debug)]
 pub enum RuntimeModelCatalogError {
-    Mojo(MojoError),
+    Kernel(KernelError),
     Json(serde_json::Error),
     Rejected(String),
 }
@@ -29,9 +29,9 @@ pub enum RuntimeModelCatalogError {
 impl fmt::Display for RuntimeModelCatalogError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Mojo(error) => write!(
+            Self::Kernel(error) => write!(
                 formatter,
-                "Mojo runtime model catalog renderer failed: {error:?}"
+                "kernel runtime model catalog renderer failed: {error:?}"
             ),
             Self::Json(error) => fmt::Display::fmt(error, formatter),
             Self::Rejected(message) => formatter.write_str(message),
@@ -42,13 +42,13 @@ impl fmt::Display for RuntimeModelCatalogError {
 impl std::error::Error for RuntimeModelCatalogError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Mojo(_) | Self::Rejected(_) => None,
+            Self::Kernel(_) | Self::Rejected(_) => None,
             Self::Json(error) => Some(error),
         }
     }
 }
 
-/// Render one provider Codex model entry; Mojo owns its schema and defaults.
+/// Render one provider Codex model entry; kernel owns its schema and defaults.
 /// Use `render_local_runtime_model_catalog` for Local's fixed metadata.
 pub fn render_runtime_model_catalog(
     input: RuntimeModelCatalogInput<'_>,
@@ -65,7 +65,7 @@ pub fn render_runtime_model_catalog(
 }
 
 /// Render Local's fixed metadata and schema from its observed slug and budgets.
-/// Mojo chooses descriptions, priority, reasoning levels and capability fields.
+/// kernel chooses descriptions, priority, reasoning levels and capability fields.
 pub fn render_local_runtime_model_catalog(
     slug: &str,
     context_window: u64,
@@ -81,9 +81,9 @@ fn render_runtime_model_catalog_value(value: &Value) -> Result<Value, RuntimeMod
     let mut document = Document::default();
     document.root(value);
     let raw = std::str::from_utf8(&document.raw)
-        .map_err(|_| RuntimeModelCatalogError::Mojo(MojoError::InvalidInput))?;
-    let output = prodex_mojo_core::json::runtime_model_catalog_json(&document.nodes, raw)
-        .map_err(RuntimeModelCatalogError::Mojo)?;
+        .map_err(|_| RuntimeModelCatalogError::Kernel(KernelError::InvalidInput))?;
+    let output = prodex_kernel::json::runtime_model_catalog_json(&document.nodes, raw)
+        .map_err(RuntimeModelCatalogError::Kernel)?;
     serde_json::from_slice(&output).map_err(RuntimeModelCatalogError::Json)
 }
 
@@ -103,13 +103,13 @@ pub fn normalize_runtime_dynamic_catalog(
     let mut document = Document::default();
     document.root(value);
     let raw = std::str::from_utf8(&document.raw)
-        .map_err(|_| RuntimeModelCatalogError::Mojo(MojoError::InvalidInput))?;
-    let output = prodex_mojo_core::json::runtime_dynamic_catalog_json(
+        .map_err(|_| RuntimeModelCatalogError::Kernel(KernelError::InvalidInput))?;
+    let output = prodex_kernel::json::runtime_dynamic_catalog_json(
         &document.nodes,
         raw,
         super::PROVIDER_MODEL_CATALOG_HARD_LIMIT,
     )
-    .map_err(RuntimeModelCatalogError::Mojo)?;
+    .map_err(RuntimeModelCatalogError::Kernel)?;
     serde_json::from_slice::<Result<Vec<RuntimeDynamicCatalogModel>, String>>(&output)
         .map_err(RuntimeModelCatalogError::Json)?
         .map_err(RuntimeModelCatalogError::Rejected)

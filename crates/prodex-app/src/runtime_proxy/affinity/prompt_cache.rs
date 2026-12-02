@@ -1,7 +1,7 @@
 //! Prompt-cache profile affinity state.
 
 use super::*;
-use prodex_mojo_core::runtime_lineage::{
+use prodex_kernel::runtime_lineage::{
     PromptCacheBindingFacts, PromptCacheEvent, PromptCacheKey, PromptCacheOwnerUpdate,
     plan_prompt_cache_update, prepare_prompt_cache_key,
 };
@@ -54,20 +54,20 @@ fn prune_runtime_prompt_cache_profile_bindings(
     now: i64,
 ) {
     bindings.retain(|_, binding| {
-        prodex_mojo_core::state_policy::last_run_selection_keep(
+        prodex_kernel::state_policy::last_run_selection_keep(
             true,
             binding.bound_at,
             now,
             RUNTIME_PROMPT_CACHE_AFFINITY_RETENTION_SECONDS,
         )
-        .expect("Mojo prompt-cache retention failed")
+        .expect("kernel prompt-cache retention failed")
     });
     let ranks = bindings.values().map(|binding| [0, binding.bound_at]);
-    let indices = prodex_mojo_core::state_policy::binding_prune_indices(
+    let indices = prodex_kernel::state_policy::binding_prune_indices(
         ranks,
         RUNTIME_PROMPT_CACHE_AFFINITY_LIMIT,
     )
-    .expect("Mojo prompt-cache pruning failed");
+    .expect("kernel prompt-cache pruning failed");
     if indices.is_empty() {
         return;
     }
@@ -116,7 +116,7 @@ fn update_runtime_prompt_cache_profile_at(
     now: i64,
 ) -> RuntimePromptCacheProfileObservation {
     let key = match prepare_prompt_cache_key(prompt_cache_key, event)
-        .expect("Mojo prompt-cache key plan failed")
+        .expect("kernel prompt-cache key plan failed")
     {
         PromptCacheKey::NoKey => return RuntimePromptCacheProfileObservation::NoKey,
         PromptCacheKey::NoCachedTokens => {
@@ -134,7 +134,7 @@ fn update_runtime_prompt_cache_profile_at(
         cached_input_tokens: binding.cached_input_tokens,
     });
     let plan = plan_prompt_cache_update(event, existing, now)
-        .expect("Mojo prompt-cache owner plan failed");
+        .expect("kernel prompt-cache owner plan failed");
     match plan.owner {
         PromptCacheOwnerUpdate::Inserted | PromptCacheOwnerUpdate::Changed => {
             bindings.insert(
@@ -225,7 +225,7 @@ pub(super) fn runtime_prompt_cache_bound_profile_at(
 ) -> Option<String> {
     let PromptCacheKey::Value(prompt_cache_key) =
         prepare_prompt_cache_key(prompt_cache_key, PromptCacheEvent::Remember)
-            .expect("Mojo prompt-cache key plan failed")
+            .expect("kernel prompt-cache key plan failed")
     else {
         return None;
     };

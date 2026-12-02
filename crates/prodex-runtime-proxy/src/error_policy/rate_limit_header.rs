@@ -2,7 +2,7 @@ use super::{
     RuntimeHttpErrorAction, RuntimeHttpErrorClass, RuntimeHttpErrorPhase, RuntimeHttpErrorPolicy,
     runtime_error_policy_match, runtime_http_error_policy,
 };
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 
 /// Applies the official Codex rate-limit reached header after body classification.
 pub fn runtime_http_error_policy_with_headers<'a>(
@@ -19,12 +19,12 @@ pub fn runtime_http_error_policy_with_headers<'a>(
         .into_iter()
         .filter(|(name, _)| {
             ascii_casefold_equal_exact(name, "x-codex-rate-limit-reached-type")
-                .expect("Mojo rate-limit header-name comparison failed")
+                .expect("kernel rate-limit header-name comparison failed")
         })
         .filter_map(|(_, value)| std::str::from_utf8(value).ok())
         .find(|value| {
-            prodex_mojo_core::rich::rate_limit_header_nonempty(value)
-                .expect("Mojo rate-limit header value selection failed")
+            prodex_kernel::rich::rate_limit_header_nonempty(value)
+                .expect("kernel rate-limit header value selection failed")
         });
     let Some(reached_type) = reached_type else {
         return body_policy;
@@ -50,6 +50,6 @@ pub fn runtime_http_error_policy_with_headers<'a>(
 }
 
 fn runtime_rate_limit_reached_type_class(value: &str) -> i64 {
-    prodex_mojo_core::rich::rate_limit_header_class(value)
-        .expect("Mojo rate-limit header classification failed")
+    prodex_kernel::rich::rate_limit_header_class(value)
+        .expect("kernel rate-limit header classification failed")
 }

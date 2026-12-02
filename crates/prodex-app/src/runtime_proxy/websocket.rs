@@ -1,5 +1,5 @@
 use super::*;
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 use redaction::redaction_redact_secret_like_text;
 mod socket;
 pub(crate) use socket::*;
@@ -228,12 +228,12 @@ fn append_runtime_proxy_websocket_forwarded_headers(
     ) {
         if turn_state_override.is_some()
             && ascii_casefold_equal_exact(name, "x-codex-turn-state")
-                .expect("Mojo websocket turn-state header comparison failed")
+                .expect("kernel websocket turn-state header comparison failed")
         {
             continue;
         }
         if ascii_casefold_equal_exact(name, "cookie")
-            .expect("Mojo websocket cookie header comparison failed")
+            .expect("kernel websocket cookie header comparison failed")
         {
             continue;
         }

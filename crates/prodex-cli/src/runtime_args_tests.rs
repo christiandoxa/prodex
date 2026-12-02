@@ -426,7 +426,7 @@ fn super_external_provider_codex_args_support_copilot_compact() {
 }
 
 #[test]
-fn super_local_provider_token_limits_use_mojo_precedence() {
+fn super_local_provider_token_limits_use_kernel_precedence() {
     let rendered = super_local_provider_codex_args(
         "http://127.0.0.1:4317",
         Some("local-model"),

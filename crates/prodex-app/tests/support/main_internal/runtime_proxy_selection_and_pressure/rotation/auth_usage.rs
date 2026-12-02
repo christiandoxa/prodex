@@ -148,7 +148,6 @@ fn runtime_responses_refreshes_access_token_after_401_before_rotating() {
     assert_eq!(auth_json["tokens"]["refresh_token"], "fresh-refresh-token");
 }
 #[test]
-#[cfg(feature = "mojo-quota")]
 fn runtime_responses_auto_redeems_reset_credit_before_rotating() {
     let temp_dir = TestDir::isolated();
     let backend = RuntimeProxyBackend::start_http_usage_limit_auto_redeem();
@@ -347,7 +346,6 @@ fn runtime_auto_redeem_disabled_by_default_does_not_consume_credit() {
     );
 }
 #[test]
-#[cfg(feature = "mojo-quota")]
 fn runtime_responses_auto_redeem_pool_prefers_plus_before_prolite() {
     let temp_dir = TestDir::isolated();
     let backend = RuntimeProxyBackend::start_http_usage_limit_auto_redeem();
@@ -467,7 +465,6 @@ fn runtime_responses_auto_redeem_pool_prefers_plus_before_prolite() {
     assert!(log.contains("committed profile=main"), "{log}");
 }
 #[test]
-#[cfg(feature = "mojo-quota")]
 fn runtime_auto_redeem_defers_while_pool_quota_probe_is_pending() {
     let temp_dir = TestDir::isolated();
     let backend = RuntimeProxyBackend::start_http_usage_limit_auto_redeem();

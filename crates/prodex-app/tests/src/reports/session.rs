@@ -12,7 +12,7 @@ fn renders_session_reports_from_store_model() {
 }
 
 #[test]
-fn json_output_preserves_mojo_store_order_at_cli_report_boundary() {
+fn json_output_preserves_kernel_store_order_at_cli_report_boundary() {
     let mut reports = [
         SessionReport::from_path(std::path::Path::new("/home/test-user/session-z.jsonl"), 7),
         SessionReport::from_path(std::path::Path::new("/home/test-user/session-a.jsonl"), 7),

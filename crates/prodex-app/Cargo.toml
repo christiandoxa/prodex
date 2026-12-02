@@ -13,25 +13,9 @@ test = false
 doctest = false
 
 [features]
-default = ["mojo-core"]
+default = []
 bench-support = ["dep:prodex_bench_support"]
 allocation-bench-support = ["dep:prodex_bench_support"]
-mojo-quota = [
-    "prodex_mojo_core/mojo-runtime",
-    "runtime_proxy_crate/mojo",
-    "prodex_runtime_quota/mojo",
-]
-mojo-routing = ["prodex_provider_spi/mojo"]
-mojo-core = [
-    "mojo-quota",
-    "mojo-routing",
-    "prodex_provider_core/mojo",
-    "prodex_runtime_store/mojo",
-    "prodex_mojo_core/mojo-core",
-    "prodex_cli/mojo-core",
-    "prodex_runtime_quota/mojo",
-    "prodex_runtime_launch/mojo",
-]
 
 [dependencies]
 percent-encoding = { workspace = true }
@@ -55,7 +39,7 @@ prodex_cli = { workspace = true }
 prodex_config = { workspace = true }
 prodex_context = { workspace = true }
 prodex_domain = { workspace = true }
-prodex_mojo_core = { workspace = true, features = ["mojo-core"] }
+prodex_kernel = { workspace = true }
 prodex_core = { workspace = true }
 prodex_housekeeping = { workspace = true }
 prodex_mcp_stdio = { workspace = true }

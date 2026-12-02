@@ -5,7 +5,7 @@ use super::{
 use serde_json::{Value, json};
 
 #[test]
-fn kiro_request_fixtures_capture_mojo_owned_semantics() {
+fn kiro_request_fixtures_capture_kernel_owned_semantics() {
     let chat = kiro_provider_core_chat_completions_request_body(
         r#"{"model":"auto","messages":[{"role":"user","content":"héllo 界"}]}"#.as_bytes(),
     )

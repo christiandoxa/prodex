@@ -76,7 +76,7 @@ fn model_name_helpers_find_model_after_bounded_prefix() {
 }
 
 #[test]
-fn model_name_helpers_use_mojo_prefix_scan_for_unicode_spacing() {
+fn model_name_helpers_use_kernel_prefix_scan_for_unicode_spacing() {
     let body = format!(
         "{{\"model\" :　\"gpt-5.5-mini\",\"input\":\"{}\"}}",
         "x".repeat(8 * 1024)

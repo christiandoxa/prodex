@@ -1,5 +1,5 @@
 use super::*;
-use prodex_mojo_core::launch::{
+use prodex_kernel::launch::{
     RuntimeLaunchReportInput, RuntimeLaunchReportProxy, render_runtime_launch_report,
 };
 use std::ffi::OsString;

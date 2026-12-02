@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use crossterm::terminal;
-use prodex_mojo_core::super_provider_config::runtime_ci_truth_token;
+use prodex_kernel::super_provider_config::runtime_ci_truth_token;
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
@@ -462,10 +462,10 @@ fn print_profile_panels_scrollable(panels: &[ProfilePanel]) -> Result<()> {
     loop {
         let total_lines = profile_tui_lines(panels).len();
         let size = tui.terminal.size()?;
-        let body_height = prodex_mojo_core::profile_ui_policy::scroll_body_height(size.height)
+        let body_height = prodex_kernel::profile_ui_policy::scroll_body_height(size.height)
             .expect("profile scroll-body policy returned invalid output");
         let max_scroll =
-            prodex_mojo_core::profile_ui_policy::scroll_max_offset(total_lines, body_height)
+            prodex_kernel::profile_ui_policy::scroll_max_offset(total_lines, body_height)
                 .expect("profile scroll-bound policy returned invalid output");
         scroll_offset = scroll_offset.min(max_scroll);
         tui.terminal
@@ -543,7 +543,7 @@ fn render_profile_panels_scroll_tui(
     frame.render_widget(body, chunks[1]);
 
     let max_scroll =
-        prodex_mojo_core::profile_ui_policy::scroll_max_offset(total_lines.len(), body_height)
+        prodex_kernel::profile_ui_policy::scroll_max_offset(total_lines.len(), body_height)
             .expect("profile scroll-bound policy returned invalid output");
     let footer = Paragraph::new(Line::styled(
         profile_scroll_footer(scroll_offset, max_scroll),
@@ -585,14 +585,14 @@ fn profile_scroll_tui_allowed() -> bool {
 
 fn terminal_height() -> usize {
     let raw_height = terminal::size().map(|(_, height)| height).unwrap_or(24);
-    prodex_mojo_core::profile_ui_policy::normalized_terminal_height(raw_height)
+    prodex_kernel::profile_ui_policy::normalized_terminal_height(raw_height)
         .expect("profile terminal-height policy returned invalid output")
 }
 
 fn profile_tui_height(panels: &[ProfilePanel]) -> u16 {
     let rows = profile_tui_lines(panels).len().saturating_add(4).max(4);
     let terminal_height = terminal::size().map(|(_, height)| height).unwrap_or(24);
-    prodex_mojo_core::profile_ui_policy::tui_height(rows, terminal_height)
+    prodex_kernel::profile_ui_policy::tui_height(rows, terminal_height)
         .expect("profile TUI-height policy returned invalid output")
 }
 
@@ -631,13 +631,13 @@ fn profile_tui_lines(panels: &[ProfilePanel]) -> Vec<Line<'static>> {
 }
 
 fn profile_value_color(label: &str, value: &str) -> Color {
-    match prodex_mojo_core::profile_ui_policy::value_color(label, value)
+    match prodex_kernel::profile_ui_policy::value_color(label, value)
         .expect("profile value-color policy returned invalid output")
     {
-        prodex_mojo_core::profile_ui_policy::ProfileValueColor::Reset => Color::Reset,
-        prodex_mojo_core::profile_ui_policy::ProfileValueColor::Red => Color::Red,
-        prodex_mojo_core::profile_ui_policy::ProfileValueColor::Green => Color::Green,
-        prodex_mojo_core::profile_ui_policy::ProfileValueColor::Cyan => Color::Cyan,
+        prodex_kernel::profile_ui_policy::ProfileValueColor::Reset => Color::Reset,
+        prodex_kernel::profile_ui_policy::ProfileValueColor::Red => Color::Red,
+        prodex_kernel::profile_ui_policy::ProfileValueColor::Green => Color::Green,
+        prodex_kernel::profile_ui_policy::ProfileValueColor::Cyan => Color::Cyan,
     }
 }
 
@@ -704,11 +704,11 @@ mod tests {
     #[test]
     fn zero_height_terminal_uses_sane_profile_tui_fallback() {
         assert_eq!(
-            prodex_mojo_core::profile_ui_policy::normalized_terminal_height(0).unwrap(),
+            prodex_kernel::profile_ui_policy::normalized_terminal_height(0).unwrap(),
             24
         );
         assert_eq!(
-            prodex_mojo_core::profile_ui_policy::normalized_terminal_height(10).unwrap(),
+            prodex_kernel::profile_ui_policy::normalized_terminal_height(10).unwrap(),
             10
         );
     }
@@ -716,19 +716,19 @@ mod tests {
     #[test]
     fn profile_scroll_bounds_allow_full_overflow_range() {
         assert_eq!(
-            prodex_mojo_core::profile_ui_policy::scroll_body_height(10).unwrap(),
+            prodex_kernel::profile_ui_policy::scroll_body_height(10).unwrap(),
             4
         );
         assert_eq!(
-            prodex_mojo_core::profile_ui_policy::scroll_max_offset(20, 4).unwrap(),
+            prodex_kernel::profile_ui_policy::scroll_max_offset(20, 4).unwrap(),
             16
         );
         assert_eq!(
-            prodex_mojo_core::profile_ui_policy::scroll_max_offset(4, 4).unwrap(),
+            prodex_kernel::profile_ui_policy::scroll_max_offset(4, 4).unwrap(),
             0
         );
         assert_eq!(
-            prodex_mojo_core::profile_ui_policy::scroll_max_offset(3, 4).unwrap(),
+            prodex_kernel::profile_ui_policy::scroll_max_offset(3, 4).unwrap(),
             0
         );
     }

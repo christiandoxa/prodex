@@ -3,7 +3,7 @@ use super::super::provider_models::{
 };
 use super::{RuntimeProviderBridgeKind, runtime_provider_label};
 use crate::RuntimeHeapTrimmedBufferedResponseParts;
-use prodex_mojo_core::provider_constraints::provider_bridge_native_passthrough;
+use prodex_kernel::provider_constraints::provider_bridge_native_passthrough;
 use prodex_provider_core::{ProviderEndpoint, provider_adapter, provider_model_fallback_chain};
 use runtime_proxy_crate::{
     path_without_query, runtime_proxy_log_field, runtime_proxy_structured_log_message,
@@ -23,7 +23,7 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_native_passthro
         None => (-1, -1),
     };
     provider_bridge_native_passthrough(kind as i64, route_kind, capability_status)
-        .expect("Mojo provider native-passthrough policy returned invalid output")
+        .expect("kernel provider native-passthrough policy returned invalid output")
 }
 
 pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_models_buffered_response(
@@ -190,8 +190,8 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_route_endpoint(
 pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_route_kind(
     path_and_query: &str,
 ) -> Option<RuntimeProviderRouteKind<'_>> {
-    let plan = prodex_mojo_core::rich::runtime_provider_route_plan(path_and_query)
-        .expect("Mojo provider-route planning returned invalid output");
+    let plan = prodex_kernel::rich::runtime_provider_route_plan(path_and_query)
+        .expect("kernel provider-route planning returned invalid output");
     match plan.route_kind {
         -1 => None,
         0 => Some(RuntimeProviderRouteKind::Responses),
@@ -203,12 +203,12 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_route_kind(
         6 => {
             let (start, end) = plan
                 .model_id_range
-                .expect("Mojo model route requires model-id range");
+                .expect("kernel model route requires model-id range");
             Some(RuntimeProviderRouteKind::ModelsSingle(
                 &path_and_query[start..end],
             ))
         }
-        _ => unreachable!("validated Mojo provider route tag"),
+        _ => unreachable!("validated kernel provider route tag"),
     }
 }
 

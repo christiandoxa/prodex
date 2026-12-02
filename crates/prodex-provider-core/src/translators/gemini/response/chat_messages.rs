@@ -1,6 +1,6 @@
 //! Gemini GenerateContent response conversion into chat-compatible assistant messages.
 
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     GeminiChatAssistantResponseOperation, gemini_chat_assistant_response_kernel,
 };
 use serde_json::{Value, json};
@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::response_media::{gemini_media_content_item_from_part, gemini_text_from_special_part};
 use super::response_metadata::gemini_response_metadata;
 use super::response_tool_calls::gemini_rtk_wrapped_tool_arguments;
-use crate::mojo_json::Document;
+use crate::json_document::Document;
 
 #[derive(serde::Deserialize)]
 struct GeminiChatBlockedToolCall {
@@ -42,9 +42,9 @@ pub(crate) fn gemini_chat_assistant_messages_from_generate_value(
         &[value],
         GeminiChatAssistantResponseOperation::BlockedToolCallPlan,
     )
-    .expect("Mojo Gemini chat callback planner returned no result");
+    .expect("kernel Gemini chat callback planner returned no result");
     let calls: Vec<GeminiChatBlockedToolCall> = serde_json::from_slice(&plan)
-        .expect("Mojo Gemini chat callback planner returned invalid JSON");
+        .expect("kernel Gemini chat callback planner returned invalid JSON");
     let mut blocked = Vec::with_capacity(calls.len());
     let mut wrapped_arguments = Vec::with_capacity(calls.len());
     for call in calls {
@@ -79,7 +79,7 @@ pub(crate) fn gemini_chat_assistant_messages_from_generate_value(
         .map(|bytes| {
             vec![
                 serde_json::from_slice(&bytes)
-                    .expect("Mojo Gemini chat message assembler returned invalid JSON"),
+                    .expect("kernel Gemini chat message assembler returned invalid JSON"),
             ]
         })
         .unwrap_or_default()
@@ -93,5 +93,5 @@ fn gemini_chat_response_kernel(
     document.array(values.iter().copied());
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
     gemini_chat_assistant_response_kernel(&document.nodes, raw, operation)
-        .unwrap_or_else(|error| panic!("Mojo Gemini chat response kernel failed: {error:?}"))
+        .unwrap_or_else(|error| panic!("kernel Gemini chat response kernel failed: {error:?}"))
 }

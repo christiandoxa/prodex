@@ -2,7 +2,7 @@ use super::deepseek_rewrite::RuntimeDeepSeekConversationStore;
 use super::deepseek_sse::RuntimeDeepSeekSseState;
 use super::provider_bridge::RuntimeProviderBridgeKind;
 use super::provider_sse_reader::{RuntimeProviderSseJsonReader, RuntimeProviderSseJsonState};
-use prodex_mojo_core::anthropic_stream_policy::{
+use prodex_kernel::anthropic_stream_policy::{
     AnthropicStreamAction, AnthropicStreamFacts, AnthropicWebSearchEntry, anthropic_stream_action,
     anthropic_stream_finish_reason, anthropic_web_search_completion_plan,
 };
@@ -114,7 +114,7 @@ impl RuntimeProviderSseJsonState for RuntimeAnthropicMessagesSseState {
             Err(_) => {
                 return self.failed(
                     "invalid_anthropic_stream",
-                    "Compiled Mojo Anthropic stream event policy failed",
+                    "The shared policy Anthropic stream event policy failed",
                 );
             }
         };
@@ -147,11 +147,11 @@ impl RuntimeProviderSseJsonState for RuntimeAnthropicMessagesSseState {
                 }]
             })),
             StartWebSearch => {
-                self.start_web_search(index, block.expect("Mojo-validated Anthropic block"))
+                self.start_web_search(index, block.expect("Kernel-validated Anthropic block"))
             }
             WebSearchResult => {
                 self.ignored_blocks.insert(index);
-                self.finish_web_search_result(block.expect("Mojo-validated Anthropic block"))
+                self.finish_web_search_result(block.expect("Kernel-validated Anthropic block"))
             }
             DeltaText => self.inner.observe_chat_chunk(&json!({
                 "choices": [{
@@ -194,7 +194,7 @@ impl RuntimeProviderSseJsonState for RuntimeAnthropicMessagesSseState {
                     Err(_) => {
                         return self.failed(
                             "invalid_anthropic_stream",
-                            "Compiled Mojo Anthropic stop reason policy failed",
+                            "The shared policy Anthropic stop reason policy failed",
                         );
                     }
                 };
@@ -280,7 +280,7 @@ impl RuntimeAnthropicMessagesSseState {
     fn planned_web_search_completions(
         &self,
         target: Option<&str>,
-    ) -> Result<Vec<(u64, bool)>, prodex_mojo_core::MojoError> {
+    ) -> Result<Vec<(u64, bool)>, prodex_kernel::KernelError> {
         let indexed = self.web_searches.iter().collect::<Vec<_>>();
         let entries = indexed
             .iter()
@@ -296,7 +296,7 @@ impl RuntimeAnthropicMessagesSseState {
                 indexed
                     .get(choice.position)
                     .map(|(index, _)| (**index, choice.emit))
-                    .ok_or(prodex_mojo_core::MojoError::InvalidOutput)
+                    .ok_or(prodex_kernel::KernelError::InvalidOutput)
             })
             .collect()
     }
@@ -310,7 +310,7 @@ impl RuntimeAnthropicMessagesSseState {
             Err(_) => {
                 return self.failed(
                     "invalid_anthropic_stream",
-                    "Compiled Mojo web-search result selection failed",
+                    "The shared policy web-search result selection failed",
                 );
             }
         };
@@ -337,7 +337,7 @@ impl RuntimeAnthropicMessagesSseState {
             Err(_) => {
                 return self.failed(
                     "invalid_anthropic_stream",
-                    "Compiled Mojo web-search completion planning failed",
+                    "The shared policy web-search completion planning failed",
                 );
             }
         };

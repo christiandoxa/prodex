@@ -584,7 +584,7 @@ fn websocket_terminal_frame_plan_preserves_all_three_text_limits() {
     ] {
         assert_eq!(
             runtime_websocket_terminal_frame_plan(&value, event),
-            Err(MojoError::InvalidInput)
+            Err(KernelError::InvalidInput)
         );
     }
 }

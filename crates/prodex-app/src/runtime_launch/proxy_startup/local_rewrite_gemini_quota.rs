@@ -1,6 +1,6 @@
 use super::provider_bridge::RuntimeProviderErrorClass;
 use crate::RuntimeHeapTrimmedBufferedResponseParts;
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 #[cfg(test)]
 use prodex_provider_core::{
     gemini_provider_core_body_has_terminal_quota,
@@ -40,9 +40,9 @@ pub(super) fn runtime_gemini_normalized_error_parts(
     };
     parts.headers.retain(|(name, _)| {
         !ascii_casefold_equal_exact(name, "content-length")
-            .expect("Mojo Gemini content-length header comparison failed")
+            .expect("kernel Gemini content-length header comparison failed")
             && !ascii_casefold_equal_exact(name, "content-type")
-                .expect("Mojo Gemini content-type header comparison failed")
+                .expect("kernel Gemini content-type header comparison failed")
     });
     parts.headers.push((
         "content-type".to_string(),

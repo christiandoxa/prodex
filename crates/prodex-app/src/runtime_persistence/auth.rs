@@ -96,13 +96,13 @@ pub(crate) fn runtime_profile_usage_auth(
     };
 
     if let Some(entry) = cached_entry {
-        let revalidation_due = prodex_mojo_core::runtime::profile_usage_auth_revalidation_due(
+        let revalidation_due = prodex_kernel::runtime::profile_usage_auth_revalidation_due(
             now,
             entry.checked_at,
             RUNTIME_PROFILE_USAGE_CACHE_FRESH_SECONDS,
             usage_auth_needs_proactive_refresh(&entry.auth, now),
         )
-        .expect("compiled Mojo usage-auth cache refresh policy failed");
+        .expect("the shared policy usage-auth cache refresh policy failed");
         let auth = entry.auth;
         if revalidation_due {
             schedule_runtime_probe_refresh(shared, profile_name, &codex_home);
@@ -244,13 +244,13 @@ pub(crate) fn note_runtime_profile_auth_failure(
         now,
         RUNTIME_PROFILE_AUTH_FAILURE_DECAY_SECONDS,
     );
-    let next_score = prodex_mojo_core::runtime::profile_auth_failure_next_score(
+    let next_score = prodex_kernel::runtime::profile_auth_failure_next_score(
         status,
         existing_score,
         RUNTIME_PROFILE_AUTH_FAILURE_401_SCORE,
         RUNTIME_PROFILE_AUTH_FAILURE_403_SCORE,
     )
-    .expect("compiled Mojo auth-failure score policy failed");
+    .expect("the shared policy auth-failure score policy failed");
     runtime.profile_health.insert(
         runtime_profile_auth_failure_key(profile_name),
         RuntimeProfileHealth {
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn compiled_auth_score_respects_testing_configured_status_weights() {
         assert_eq!(
-            prodex_mojo_core::runtime::profile_auth_failure_next_score(
+            prodex_kernel::runtime::profile_auth_failure_next_score(
                 401,
                 0,
                 RUNTIME_PROFILE_AUTH_FAILURE_401_SCORE,
@@ -299,7 +299,7 @@ mod tests {
             Ok(RUNTIME_PROFILE_AUTH_FAILURE_401_SCORE)
         );
         assert_eq!(
-            prodex_mojo_core::runtime::profile_auth_failure_next_score(
+            prodex_kernel::runtime::profile_auth_failure_next_score(
                 403,
                 0,
                 RUNTIME_PROFILE_AUTH_FAILURE_401_SCORE,

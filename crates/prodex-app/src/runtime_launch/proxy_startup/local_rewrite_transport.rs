@@ -274,7 +274,7 @@ fn runtime_local_rewrite_apply_copilot_auth(
     body: &[u8],
     api_key: Option<&str>,
 ) -> Result<reqwest::RequestBuilder> {
-    let auth_shape = runtime_local_rewrite_mojo_auth_shape(
+    let auth_shape = runtime_local_rewrite_kernel_auth_shape(
         RuntimeProviderBridgeKind::Copilot,
         false,
         false,
@@ -292,10 +292,10 @@ fn runtime_local_rewrite_apply_copilot_auth(
         );
     let api_key = api_key.context("Copilot API credential is unavailable")?;
     upstream_request = match auth_shape {
-        prodex_mojo_core::provider_upstream::ProviderAuthShape::Bearer => {
+        prodex_kernel::provider_upstream::ProviderAuthShape::Bearer => {
             upstream_request.bearer_auth(api_key)
         }
-        _ => unreachable!("validated Mojo Copilot auth shape"),
+        _ => unreachable!("validated kernel Copilot auth shape"),
     };
     if runtime_copilot_request_has_vision_input(body) {
         upstream_request = upstream_request.header("copilot-vision-request", "true");
@@ -308,7 +308,7 @@ fn runtime_local_rewrite_apply_openai_auth(
     request: &RuntimeProxyRequest,
     api_key: Option<&str>,
 ) -> Result<reqwest::RequestBuilder> {
-    let auth_shape = runtime_local_rewrite_mojo_auth_shape(
+    let auth_shape = runtime_local_rewrite_kernel_auth_shape(
         RuntimeProviderBridgeKind::OpenAiResponses,
         api_key.is_some(),
         false,
@@ -316,7 +316,7 @@ fn runtime_local_rewrite_apply_openai_auth(
     );
     let replacing_openai_auth = !matches!(
         auth_shape,
-        prodex_mojo_core::provider_upstream::ProviderAuthShape::Preserve
+        prodex_kernel::provider_upstream::ProviderAuthShape::Preserve
     );
     let mut upstream_request = runtime_local_rewrite_forward_headers(
         request,
@@ -327,10 +327,10 @@ fn runtime_local_rewrite_apply_openai_auth(
     )?;
     if let Some(api_key) = api_key {
         upstream_request = match auth_shape {
-            prodex_mojo_core::provider_upstream::ProviderAuthShape::Bearer => {
+            prodex_kernel::provider_upstream::ProviderAuthShape::Bearer => {
                 upstream_request.bearer_auth(api_key)
             }
-            _ => unreachable!("validated Mojo OpenAI auth shape"),
+            _ => unreachable!("validated kernel OpenAI auth shape"),
         };
     }
     Ok(upstream_request)
@@ -341,7 +341,7 @@ fn runtime_local_rewrite_apply_deepseek_auth(
     api_key: Option<&str>,
     native_messages: bool,
 ) -> Result<reqwest::RequestBuilder> {
-    let auth_shape = runtime_local_rewrite_mojo_auth_shape(
+    let auth_shape = runtime_local_rewrite_kernel_auth_shape(
         RuntimeProviderBridgeKind::DeepSeek,
         false,
         native_messages,
@@ -353,15 +353,15 @@ fn runtime_local_rewrite_apply_deepseek_auth(
     }
     let api_key = api_key.context("DeepSeek API credential is unavailable")?;
     Ok(match auth_shape {
-        prodex_mojo_core::provider_upstream::ProviderAuthShape::XApiKey
-        | prodex_mojo_core::provider_upstream::ProviderAuthShape::Bearer => {
+        prodex_kernel::provider_upstream::ProviderAuthShape::XApiKey
+        | prodex_kernel::provider_upstream::ProviderAuthShape::Bearer => {
             runtime_local_rewrite_apply_direct_api_key_auth(
                 upstream_request,
                 api_key,
                 native_messages,
             )
         }
-        _ => unreachable!("validated Mojo DeepSeek auth shape"),
+        _ => unreachable!("validated kernel DeepSeek auth shape"),
     })
 }
 
@@ -372,31 +372,31 @@ fn runtime_local_rewrite_apply_gemini_auth(
     let upstream_request = runtime_local_rewrite_provider_headers(upstream_request);
     match auth {
         RuntimeGeminiAuth::ApiKey { api_key } => {
-            let auth_shape = runtime_local_rewrite_mojo_auth_shape(
+            let auth_shape = runtime_local_rewrite_kernel_auth_shape(
                 RuntimeProviderBridgeKind::Gemini,
                 false,
                 false,
                 false,
             );
             match auth_shape {
-                prodex_mojo_core::provider_upstream::ProviderAuthShape::GoogleApiKey => {
+                prodex_kernel::provider_upstream::ProviderAuthShape::GoogleApiKey => {
                     upstream_request.header("x-goog-api-key", api_key)
                 }
-                _ => unreachable!("validated Mojo Gemini API-key auth shape"),
+                _ => unreachable!("validated kernel Gemini API-key auth shape"),
             }
         }
         RuntimeGeminiAuth::OAuth { access_token, .. } => {
-            let auth_shape = runtime_local_rewrite_mojo_auth_shape(
+            let auth_shape = runtime_local_rewrite_kernel_auth_shape(
                 RuntimeProviderBridgeKind::Gemini,
                 true,
                 false,
                 false,
             );
             match auth_shape {
-                prodex_mojo_core::provider_upstream::ProviderAuthShape::Bearer => {
+                prodex_kernel::provider_upstream::ProviderAuthShape::Bearer => {
                     upstream_request.bearer_auth(access_token)
                 }
-                _ => unreachable!("validated Mojo Gemini OAuth auth shape"),
+                _ => unreachable!("validated kernel Gemini OAuth auth shape"),
             }
         }
     }
@@ -408,13 +408,17 @@ fn runtime_local_rewrite_apply_gemini_openai_auth(
 ) -> Result<reqwest::RequestBuilder> {
     let upstream_request = runtime_local_rewrite_provider_headers(upstream_request);
     let api_key = api_key.context("Gemini API credential is unavailable")?;
-    let auth_shape =
-        runtime_local_rewrite_mojo_auth_shape(RuntimeProviderBridgeKind::Gemini, true, false, true);
+    let auth_shape = runtime_local_rewrite_kernel_auth_shape(
+        RuntimeProviderBridgeKind::Gemini,
+        true,
+        false,
+        true,
+    );
     Ok(match auth_shape {
-        prodex_mojo_core::provider_upstream::ProviderAuthShape::Bearer => {
+        prodex_kernel::provider_upstream::ProviderAuthShape::Bearer => {
             upstream_request.bearer_auth(api_key)
         }
-        _ => unreachable!("validated Mojo Gemini OpenAI auth shape"),
+        _ => unreachable!("validated kernel Gemini OpenAI auth shape"),
     })
 }
 
@@ -428,19 +432,17 @@ fn runtime_local_rewrite_apply_direct_anthropic_auth(
             runtime_local_rewrite_apply_direct_api_key_auth(request, api_key, native_messages)
         }
         RuntimeAnthropicAuth::OAuth { access_token } => {
-            let auth_shape = runtime_local_rewrite_mojo_auth_shape(
+            let auth_shape = runtime_local_rewrite_kernel_auth_shape(
                 RuntimeProviderBridgeKind::Anthropic,
                 true,
                 native_messages,
                 false,
             );
             match auth_shape {
-                prodex_mojo_core::provider_upstream::ProviderAuthShape::AnthropicBetaBearer => {
-                    request
-                        .bearer_auth(access_token)
-                        .header("anthropic-beta", "oauth-2025-04-20")
-                }
-                _ => unreachable!("validated Mojo Anthropic OAuth auth shape"),
+                prodex_kernel::provider_upstream::ProviderAuthShape::AnthropicBetaBearer => request
+                    .bearer_auth(access_token)
+                    .header("anthropic-beta", "oauth-2025-04-20"),
+                _ => unreachable!("validated kernel Anthropic OAuth auth shape"),
             }
         }
     }
@@ -451,35 +453,33 @@ fn runtime_local_rewrite_apply_direct_api_key_auth(
     api_key: &str,
     native_messages: bool,
 ) -> reqwest::RequestBuilder {
-    match runtime_local_rewrite_mojo_auth_shape(
+    match runtime_local_rewrite_kernel_auth_shape(
         RuntimeProviderBridgeKind::Anthropic,
         false,
         native_messages,
         false,
     ) {
-        prodex_mojo_core::provider_upstream::ProviderAuthShape::XApiKey => {
+        prodex_kernel::provider_upstream::ProviderAuthShape::XApiKey => {
             request.header("x-api-key", api_key)
         }
-        prodex_mojo_core::provider_upstream::ProviderAuthShape::Bearer => {
-            request.bearer_auth(api_key)
-        }
-        _ => unreachable!("validated Mojo direct API-key auth shape"),
+        prodex_kernel::provider_upstream::ProviderAuthShape::Bearer => request.bearer_auth(api_key),
+        _ => unreachable!("validated kernel direct API-key auth shape"),
     }
 }
 
-fn runtime_local_rewrite_mojo_auth_shape(
+fn runtime_local_rewrite_kernel_auth_shape(
     provider: RuntimeProviderBridgeKind,
     credential_present: bool,
     native_messages: bool,
     openai_compatible: bool,
-) -> prodex_mojo_core::provider_upstream::ProviderAuthShape {
-    prodex_mojo_core::provider_upstream::provider_auth_shape(
+) -> prodex_kernel::provider_upstream::ProviderAuthShape {
+    prodex_kernel::provider_upstream::provider_auth_shape(
         provider.provider_id() as i64,
         credential_present,
         native_messages,
         openai_compatible,
     )
-    .expect("Mojo provider upstream auth shape returned invalid output")
+    .expect("kernel provider upstream auth shape returned invalid output")
 }
 
 #[cfg(test)]
@@ -612,15 +612,15 @@ fn runtime_local_rewrite_api_key_attempts_from_start(
 ) -> Vec<(String, &str)> {
     (0..api_keys.len())
         .map(|offset| {
-            let index = prodex_mojo_core::provider_upstream::provider_attempt_index(
+            let index = prodex_kernel::provider_upstream::provider_attempt_index(
                 api_keys.len(),
                 start,
                 offset,
             )
-            .expect("Mojo provider upstream attempt index returned invalid output");
+            .expect("kernel provider upstream attempt index returned invalid output");
             let label =
-                prodex_mojo_core::provider_upstream::provider_attempt_label(api_keys.len(), index)
-                    .expect("Mojo provider upstream attempt label returned invalid output");
+                prodex_kernel::provider_upstream::provider_attempt_label(api_keys.len(), index)
+                    .expect("kernel provider upstream attempt label returned invalid output");
             (label, api_keys[index].as_str())
         })
         .collect()
@@ -655,12 +655,12 @@ pub(super) fn runtime_local_rewrite_anthropic_auth_attempts(
             };
             (0..profiles.len())
                 .map(|offset| {
-                    let index = prodex_mojo_core::provider_upstream::provider_attempt_index(
+                    let index = prodex_kernel::provider_upstream::provider_attempt_index(
                         profiles.len(),
                         start,
                         offset,
                     )
-                    .expect("Mojo provider upstream profile index returned invalid output");
+                    .expect("kernel provider upstream profile index returned invalid output");
                     let profile = profiles[index].clone();
                     RuntimeLocalRewriteSelectedAnthropicAuth {
                         label: profile.profile_name.clone(),

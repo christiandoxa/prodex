@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn gemini_provider_core_buffered_response_transform_rejects_oversized_input() {
-        let text = "x".repeat(prodex_mojo_core::rich::GEMINI_BUFFERED_RESPONSE_MAX_INPUT_BYTES + 1);
+        let text = "x".repeat(prodex_kernel::rich::GEMINI_BUFFERED_RESPONSE_MAX_INPUT_BYTES + 1);
         let body = serde_json::to_vec(&serde_json::json!({
             "candidates": [{"content": {"parts": [{"text": text}]}}]
         }))

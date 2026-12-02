@@ -18,8 +18,8 @@ mod quota_plan;
 #[path = "lib/state.rs"]
 mod state;
 
-#[path = "lib/args_mojo.rs"]
-mod args_mojo;
+#[path = "lib/args_proxy.rs"]
+mod args_proxy;
 #[path = "lib/mount_path.rs"]
 mod mount_path;
 

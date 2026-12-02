@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::path::Path;
 
 pub(crate) fn line_starts_codex_rollout_metadata(line: &str) -> bool {
-    prodex_mojo_core::json::session_report_update_json(line)
+    prodex_kernel::json::session_report_update_json(line)
         .ok()
         .is_some_and(|plan| plan.starts_rollout_metadata)
 }

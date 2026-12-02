@@ -1,7 +1,7 @@
 //! DeepSeek response tool-call normalization helpers.
 
 use crate::translators::tool_args::{rtk_prefixed_noisy_shell_command, wrap_json_string_arg_with};
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     DEEPSEEK_KERNEL_MAX_BYTES, DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES, DeepSeekKernelInput,
     DeepSeekKernelOperation, deepseek_kernel,
 };
@@ -40,18 +40,18 @@ pub(crate) fn deepseek_responses_tool_call_item(
         .and_then(|value| value.get("thought_signature"))
         .and_then(Value::as_str);
     let body = deepseek_kernel(input).map_err(|_| {
-        // Mojo owns the JSON validity decision; Rust only preserves the established
+        // kernel owns the JSON validity decision; Rust only preserves the established
         // serde diagnostic after the authoritative kernel rejects the fragment.
         match serde_json::from_str::<Value>(&arguments) {
             Ok(_) => {
-                "DeepSeek response tool call exceeds the bounded Mojo kernel limit".to_string()
+                "DeepSeek response tool call exceeds the bounded kernel kernel limit".to_string()
             }
             Err(error) => deepseek_tool_call_arguments_error(name, error),
         }
     })?;
-    serde_json::from_slice(&body)
-        .map(Some)
-        .map_err(|error| format!("DeepSeek Mojo returned invalid response tool-call JSON: {error}"))
+    serde_json::from_slice(&body).map(Some).map_err(|error| {
+        format!("DeepSeek kernel returned invalid response tool-call JSON: {error}")
+    })
 }
 
 fn deepseek_tool_call_arguments_error(name: &str, error: serde_json::Error) -> String {

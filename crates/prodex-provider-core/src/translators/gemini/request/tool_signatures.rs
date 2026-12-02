@@ -1,7 +1,7 @@
 //! Gemini request tool-call thought-signature preservation.
 
-use crate::mojo_json::Document;
-use prodex_mojo_core::provider_constraints::{
+use crate::json_document::Document;
+use prodex_kernel::provider_constraints::{
     GeminiBridgeRequestKernelInput, GeminiBridgeRequestOperation, gemini_bridge_request_kernel,
 };
 use serde_json::Value;
@@ -16,11 +16,11 @@ pub(crate) fn gemini_preserve_tool_call_signatures(messages: &mut [Value]) {
         );
         input.primary = Some(raw.as_bytes());
         gemini_bridge_request_kernel(input)
-            .expect("Mojo Gemini thought-signature preservation failed")
+            .expect("kernel Gemini thought-signature preservation failed")
     };
     drop(document);
     let output: Vec<Value> = serde_json::from_slice(&body)
-        .expect("Mojo Gemini thought-signature preservation returned invalid JSON");
+        .expect("kernel Gemini thought-signature preservation returned invalid JSON");
     assert_eq!(output.len(), messages.len());
     messages.clone_from_slice(&output);
 }
@@ -72,7 +72,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_signature_mojo_presence_barrier_is_not_a_fallback_chain() {
+    fn gemini_signature_kernel_presence_barrier_is_not_a_fallback_chain() {
         let mut messages = vec![json!({
             "tool_calls": [
                 {"extra_content": {"google": {"thought_signature": null}},
@@ -99,7 +99,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_signature_mojo_handles_large_selected_string_without_json_reencoding() {
+    fn gemini_signature_kernel_handles_large_selected_string_without_json_reencoding() {
         let signature = "a".repeat(5 * 1024 * 1024);
         let mut messages = vec![json!({
             "tool_calls": [{"thought_signature": signature}]

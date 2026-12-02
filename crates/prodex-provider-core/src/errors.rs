@@ -1,6 +1,6 @@
 mod body;
 use self::body::provider_error_codes;
-use crate::mojo_json::Document;
+use crate::json_document::Document;
 
 #[repr(i64)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,7 +24,7 @@ pub fn classify_provider_error(
     code: Option<&str>,
     text: Option<&str>,
 ) -> ProviderErrorClassification {
-    let (class, cooldown_ms) = prodex_mojo_core::rich::provider_error_classify(status, code, text)
+    let (class, cooldown_ms) = prodex_kernel::rich::provider_error_classify(status, code, text)
         .expect("provider error classification failed");
     ProviderErrorClassification {
         class: match class {
@@ -48,7 +48,7 @@ pub fn classify_provider_error_body(
     let text = std::str::from_utf8(body).ok();
     // A generic 429 cannot trigger provider rotation without a structured error code.
     let include_status =
-        prodex_mojo_core::provider_error_policy::provider_error_body_include_unstructured_status(
+        prodex_kernel::provider_error_policy::provider_error_body_include_unstructured_status(
             status,
         )
         .expect("provider error body policy failed");
@@ -69,7 +69,7 @@ pub fn classify_provider_error_body(
         .map(|candidate| candidate.class as i64)
         .collect::<Vec<_>>();
     let winner =
-        prodex_mojo_core::provider_error_policy::provider_error_body_select_candidate(&classes)
+        prodex_kernel::provider_error_policy::provider_error_body_select_candidate(&classes)
             .expect("provider error precedence failed");
     winner.map_or(
         ProviderErrorClassification {
@@ -82,8 +82,8 @@ pub fn classify_provider_error_body(
 
 /// True only when the provider error explicitly identifies a request member as rejected.
 pub fn provider_error_rejects_request_member(body: &[u8], member: &str) -> bool {
-    if body.len() > prodex_mojo_core::json::PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES
-        || member.len() > prodex_mojo_core::json::PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES
+    if body.len() > prodex_kernel::json::PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES
+        || member.len() > prodex_kernel::json::PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES
     {
         return false;
     }
@@ -93,7 +93,7 @@ pub fn provider_error_rejects_request_member(body: &[u8], member: &str) -> bool 
     document.push(&value, None, "");
     let raw = std::str::from_utf8(&document.raw).expect("Serde emitted valid provider error JSON");
     // Only explicit, validated rejection can enable an unsupported-field retry.
-    prodex_mojo_core::json::provider_error_rejects_member(&document.nodes, raw, member)
+    prodex_kernel::json::provider_error_rejects_member(&document.nodes, raw, member)
         .unwrap_or(false)
 }
 
@@ -412,7 +412,7 @@ mod tests {
         let body = br#"{"error":[{"code":"server_is_overloaded"},{"code":"not_found_error"},{"code":"slow_down"},{"code":"rate_limit_exceeded"}]}"#;
         let mut calls = Vec::new();
         let result = classify_provider_error_body(429, body, |_status, code, _text| {
-            let code = code.expect("Mojo excludes unstructured 429 classification");
+            let code = code.expect("kernel excludes unstructured 429 classification");
             calls.push(code.to_owned());
             match code {
                 "server_is_overloaded" => ProviderErrorClassification {
@@ -604,9 +604,8 @@ mod tests {
     #[test]
     fn request_member_rejection_fails_closed_above_input_bounds() {
         let oversized =
-            vec![b'x'; prodex_mojo_core::json::PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES + 1];
-        let member =
-            "x".repeat(prodex_mojo_core::json::PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES + 1);
+            vec![b'x'; prodex_kernel::json::PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES + 1];
+        let member = "x".repeat(prodex_kernel::json::PROVIDER_ERROR_REJECTION_MAX_INPUT_BYTES + 1);
 
         assert!(!provider_error_rejects_request_member(
             &oversized,

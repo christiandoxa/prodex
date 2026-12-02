@@ -1,4 +1,4 @@
-use prodex_mojo_core::launch_config::{
+use prodex_kernel::launch_config::{
     child_environment_removal_plan, normalize_proxy_bypass_candidates,
 };
 use std::collections::BTreeSet;

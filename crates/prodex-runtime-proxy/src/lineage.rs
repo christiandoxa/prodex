@@ -53,7 +53,7 @@ pub fn runtime_previous_response_turn_state_from_bindings<'a>(
     previous_response_id: &str,
     bound_profile: Option<&str>,
 ) -> Option<String> {
-    use prodex_mojo_core::runtime_lineage::{
+    use prodex_kernel::runtime_lineage::{
         RuntimeLineageLatestBindingFact, runtime_lineage_latest_binding_index,
     };
     const BINDING_BATCH: usize = 65_536;

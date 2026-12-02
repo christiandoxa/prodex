@@ -85,7 +85,6 @@ fn compact_precommit_preserves_valid_model_hard_affinity_quota_bypass() {
 }
 
 #[test]
-#[cfg(feature = "mojo-quota")]
 fn standard_precommit_blocks_retired_model_before_auto_redeem() {
     let backend = RuntimeProxyBackend::start_http_usage_limit_auto_redeem();
     let mut harness = RuntimeProxyProfileHarnessBuilder::single_openai_profile(

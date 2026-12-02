@@ -4,7 +4,7 @@ use super::super::{
     runtime_smart_context_rehydration_values,
 };
 use super::text::{ArtifactReplacement, artifact_lines, replace_artifact_reference};
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 use runtime_proxy_crate::runtime_proxy_request_header_value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,7 +14,7 @@ pub(in crate::runtime_proxy::smart_context) fn runtime_smart_context_exact_heade
     runtime_proxy_request_header_value(&request.headers, "x-prodex-smart-context").is_some_and(
         |value| {
             ascii_casefold_equal_exact(value, "exact")
-                .expect("Mojo smart-context mode comparison failed")
+                .expect("kernel smart-context mode comparison failed")
         },
     )
 }

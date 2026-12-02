@@ -8,7 +8,7 @@ use crate::{
     RuntimeHttpErrorAction, RuntimeHttpErrorClass, RuntimeHttpErrorPhase,
     runtime_stream_error_policy_from_value,
 };
-use prodex_mojo_core::runtime_sse_chunk::{
+use prodex_kernel::runtime_sse_chunk::{
     SSE_INVALID_DATA_MARKER, SseEventStateAction, SseEventStateOperation, sse_event_state_action,
 };
 use std::time::Duration;
@@ -144,7 +144,7 @@ where
             on_event(parse_runtime_sse_event(data_lines));
             data_lines.clear();
         }
-        _ => unreachable!("validated Mojo SSE emission state"),
+        _ => unreachable!("validated kernel SSE emission state"),
     }
 }
 
@@ -175,7 +175,7 @@ fn runtime_sse_finish_line<F>(
         {
             SseEventStateAction::AppendIncoming => {
                 data_lines.push(
-                    text.expect("validated Mojo incoming UTF-8 state")
+                    text.expect("validated kernel incoming UTF-8 state")
                         .to_owned(),
                 );
             }
@@ -184,7 +184,7 @@ fn runtime_sse_finish_line<F>(
                 data_lines.clear();
                 data_lines.push(SSE_INVALID_DATA_MARKER.to_string());
             }
-            _ => unreachable!("validated Mojo SSE incoming-data state"),
+            _ => unreachable!("validated kernel SSE incoming-data state"),
         }
     }
     line.clear();
@@ -249,8 +249,8 @@ fn runtime_sse_consume_lines<F>(
 {
     let mut cursor = 0;
     while cursor < chunk.len() {
-        let plan = prodex_mojo_core::runtime_sse_chunk::newline_plan(&chunk[cursor..])
-            .expect("Mojo SSE chunk boundary scanner returned invalid output");
+        let plan = prodex_kernel::runtime_sse_chunk::newline_plan(&chunk[cursor..])
+            .expect("kernel SSE chunk boundary scanner returned invalid output");
         let consumed = plan.consumed;
         let mut start = 0;
         for end in plan.newlines {
@@ -337,7 +337,7 @@ impl RuntimeSseInspectionState {
                 .chain(event.response_ids.iter())
                 .map(String::as_str)
                 .collect::<Vec<_>>();
-            let selected = prodex_mojo_core::runtime_sse_chunk::response_id_sort_unique(&borrowed)
+            let selected = prodex_kernel::runtime_sse_chunk::response_id_sort_unique(&borrowed)
                 .expect("SSE response-ID ordering failed");
             let sorted = selected
                 .into_iter()
@@ -385,8 +385,8 @@ pub fn parse_runtime_sse_payload(data_lines: &[String]) -> Option<serde_json::Va
         return None;
     }
 
-    let payload = prodex_mojo_core::runtime_sse_chunk::payload_text(data_lines)
-        .expect("Mojo SSE payload assembler returned an invalid output");
+    let payload = prodex_kernel::runtime_sse_chunk::payload_text(data_lines)
+        .expect("kernel SSE payload assembler returned an invalid output");
     serde_json::from_str::<serde_json::Value>(&payload).ok()
 }
 
@@ -397,7 +397,7 @@ pub fn parse_runtime_sse_event(data_lines: &[String]) -> RuntimeParsedSseEvent {
 
     let error_policy =
         runtime_stream_error_policy_from_value(&value, RuntimeHttpErrorPhase::PreCommit);
-    // Rust maps typed error tags into the ABI; Mojo exclusively owns the
+    // Rust maps typed error tags into the ABI; kernel exclusively owns the
     // rotate/retry-class matrix and its three precommit terminal flags.
     let class_tag = match error_policy.class {
         RuntimeHttpErrorClass::Other => 0,
@@ -412,8 +412,8 @@ pub fn parse_runtime_sse_event(data_lines: &[String]) -> RuntimeParsedSseEvent {
         RuntimeHttpErrorAction::RotateProfile => 1,
         RuntimeHttpErrorAction::RetryProfile => 2,
     };
-    let flags = prodex_mojo_core::runtime_sse_chunk::failure_flags(class_tag, action_tag)
-        .expect("Mojo SSE failure action matrix returned invalid output");
+    let flags = prodex_kernel::runtime_sse_chunk::failure_flags(class_tag, action_tag)
+        .expect("kernel SSE failure action matrix returned invalid output");
     RuntimeParsedSseEvent {
         quota_blocked: flags.quota_blocked,
         rate_limited: flags.rate_limited,

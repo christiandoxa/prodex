@@ -1,10 +1,9 @@
 use serde_json::Value;
 
 pub(crate) fn gemini_custom_apply_patch_input(args_value: &Value) -> String {
-    // Host-only Serde acquisition: compiled Mojo owns first-string aliases
+    // Host-only Serde acquisition: the shared policy owns first-string aliases
     // and Unicode path trimming without cloning request patch strings.
-    let mut fields =
-        [None; prodex_mojo_core::gemini_tooling_policy::GEMINI_PATCH_SOURCE_FIELD_COUNT];
+    let mut fields = [None; prodex_kernel::gemini_tooling_policy::GEMINI_PATCH_SOURCE_FIELD_COUNT];
     match args_value {
         Value::String(text) => fields[0] = Some(text.as_str()),
         Value::Object(object) => {
@@ -31,15 +30,15 @@ pub(crate) fn gemini_custom_apply_patch_input(args_value: &Value) -> String {
         }
         _ => {}
     }
-    let plan = prodex_mojo_core::gemini_tooling_policy::gemini_apply_patch_sources(&fields)
-        .expect("compiled Mojo Gemini apply-patch source selection failed");
+    let plan = prodex_kernel::gemini_tooling_policy::gemini_apply_patch_sources(&fields)
+        .expect("the shared policy Gemini apply-patch source selection failed");
     if let Some(input) = plan.explicit {
         return gemini_normalize_apply_patch_input(input).unwrap_or_else(|| input.to_string());
     }
     if let Some(path) = plan.path
         && let Some(input) =
-            prodex_mojo_core::gemini_tooling_policy::gemini_edit_patch(path, plan.old, plan.new)
-                .expect("Mojo Gemini edit patch assembly failed")
+            prodex_kernel::gemini_tooling_policy::gemini_edit_patch(path, plan.old, plan.new)
+                .expect("kernel Gemini edit patch assembly failed")
     {
         return input;
     }
@@ -51,10 +50,10 @@ pub(crate) fn gemini_custom_apply_patch_input(args_value: &Value) -> String {
 }
 
 fn gemini_normalize_apply_patch_input(input: &str) -> Option<String> {
-    prodex_mojo_core::gemini_tooling_policy::gemini_apply_patch_block(input)
-        .expect("Mojo Gemini apply-patch block normalization failed")
+    prodex_kernel::gemini_tooling_policy::gemini_apply_patch_block(input)
+        .expect("kernel Gemini apply-patch block normalization failed")
         .or_else(|| {
-            prodex_mojo_core::gemini_tooling_policy::gemini_unified_diff_to_apply_patch(input)
-                .expect("Mojo Gemini unified-diff conversion failed")
+            prodex_kernel::gemini_tooling_policy::gemini_unified_diff_to_apply_patch(input)
+                .expect("kernel Gemini unified-diff conversion failed")
         })
 }

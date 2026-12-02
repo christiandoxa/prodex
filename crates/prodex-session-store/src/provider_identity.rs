@@ -239,7 +239,7 @@ fn parse_header(line: &str, offset: usize) -> Result<Header> {
     let provider = value["payload"]["model_provider"]
         .as_str()
         .context("missing provider")?;
-    let plan = prodex_mojo_core::json::session_report_metadata_json(line)
+    let plan = prodex_kernel::json::session_report_metadata_json(line)
         .map_err(|error| anyhow::anyhow!("invalid metadata plan: {error:?}"))?;
     let (start, end) = plan.model_provider.context("missing provider span")?;
     let span = line.get(start..end).context("invalid provider span")?;

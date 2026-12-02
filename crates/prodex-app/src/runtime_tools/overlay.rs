@@ -7,13 +7,13 @@ use super::{
 };
 use crate::app_commands::runtime_launch::goal_resume::add_runtime_goal_session_tracking;
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::runtime_overlay_policy::{
+use prodex_kernel::runtime_overlay_policy::{
     FreshProjectionAction, OverlayConfigAssignmentViolation, OverlayToolAvailability,
-    OverlayToolPlanDecision, config_assignments as mojo_overlay_config_assignments,
-    fresh_projection as mojo_fresh_projection,
-    optional_tool_plan_decision as mojo_overlay_optional_tool_plan_decision,
-    transport_flags as mojo_overlay_transport_flags,
-    workspace_trust_indices as mojo_workspace_trust_indices,
+    OverlayToolPlanDecision, config_assignments as kernel_overlay_config_assignments,
+    fresh_projection as kernel_fresh_projection,
+    optional_tool_plan_decision as kernel_overlay_optional_tool_plan_decision,
+    transport_flags as kernel_overlay_transport_flags,
+    workspace_trust_indices as kernel_workspace_trust_indices,
 };
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -84,8 +84,8 @@ fn runtime_optional_tool_decision(
             (status, required.contains(health.id))
         })
         .collect::<Vec<_>>();
-    mojo_overlay_optional_tool_plan_decision(&statuses).map_err(|error| {
-        anyhow::anyhow!("Mojo runtime-overlay optional-tool plan failed: {error:?}")
+    kernel_overlay_optional_tool_plan_decision(&statuses).map_err(|error| {
+        anyhow::anyhow!("kernel runtime-overlay optional-tool plan failed: {error:?}")
     })
 }
 
@@ -168,8 +168,8 @@ fn configure_overlay_codex_home(
 
 fn overlay_config_assignments(args: &[std::ffi::OsString]) -> Result<Vec<String>> {
     let arguments = args.iter().map(|arg| arg.to_str()).collect::<Vec<_>>();
-    match mojo_overlay_config_assignments(&arguments)
-        .expect("Mojo overlay config-assignment scanner returned invalid output")
+    match kernel_overlay_config_assignments(&arguments)
+        .expect("kernel overlay config-assignment scanner returned invalid output")
     {
         Ok(assignments) => Ok(assignments),
         Err(OverlayConfigAssignmentViolation::MissingValue) => {
@@ -199,7 +199,7 @@ fn merge_overlay_toml(target: &mut toml::Value, patch: toml::Value) {
 
 pub(crate) fn runtime_overlay_transport_flags(
     args: &[std::ffi::OsString],
-) -> prodex_mojo_core::runtime_overlay_policy::OverlayTransportFlags {
+) -> prodex_kernel::runtime_overlay_policy::OverlayTransportFlags {
     let lossy = args
         .iter()
         .map(|arg| arg.to_string_lossy())
@@ -208,8 +208,8 @@ pub(crate) fn runtime_overlay_transport_flags(
         .iter()
         .map(|arg| Some(arg.as_ref()))
         .collect::<Vec<_>>();
-    mojo_overlay_transport_flags(&arguments)
-        .expect("Mojo runtime-overlay transport scanner returned invalid output")
+    kernel_overlay_transport_flags(&arguments)
+        .expect("kernel runtime-overlay transport scanner returned invalid output")
 }
 
 fn codex_remote_requested(args: &[std::ffi::OsString]) -> bool {
@@ -228,8 +228,8 @@ fn project_super_workspace_trust(
         .iter()
         .map(|arg| arg.to_str())
         .collect::<Vec<_>>();
-    let indices = mojo_workspace_trust_indices(&arguments)
-        .expect("Mojo workspace-trust argv scanner returned invalid output");
+    let indices = kernel_workspace_trust_indices(&arguments)
+        .expect("kernel workspace-trust argv scanner returned invalid output");
     if indices.is_empty() {
         return Ok(());
     }
@@ -338,8 +338,8 @@ fn project_fresh_super_config(
         .iter()
         .map(|arg| Some(arg.as_ref()))
         .collect::<Vec<_>>();
-    let plan = mojo_fresh_projection(&arguments)
-        .expect("Mojo fresh-Super overlay projection returned invalid output");
+    let plan = kernel_fresh_projection(&arguments)
+        .expect("kernel fresh-Super overlay projection returned invalid output");
     let mut projected_args = Vec::with_capacity(runtime_args.len());
     let mut config_args = Vec::new();
 

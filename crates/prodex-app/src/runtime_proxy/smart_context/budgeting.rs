@@ -11,7 +11,7 @@ pub(super) struct RuntimeSmartContextBudgetInput<'a> {
     pub(super) static_context_changed: bool,
 }
 
-#[cfg(all(test, feature = "mojo-quota"))]
+#[cfg(test)]
 pub(super) fn runtime_smart_context_budget(
     input: RuntimeSmartContextBudgetInput<'_>,
 ) -> RuntimeSmartContextBudget {
@@ -25,7 +25,7 @@ pub(super) fn runtime_smart_context_budget(
         model_name.as_deref(),
         &current_request_token_count,
     )
-    .expect("Smart Context budget requires Mojo")
+    .expect("Smart Context budget requires Kernel")
 }
 
 pub(super) fn runtime_smart_context_budget_for_parsed(
@@ -130,7 +130,7 @@ pub(super) fn runtime_smart_context_budget_for_parsed(
     })
 }
 
-#[cfg(all(test, feature = "mojo-quota"))]
+#[cfg(test)]
 pub(super) fn runtime_smart_context_token_calibration_bucket_key(
     route_kind: RuntimeRouteKind,
     transport: RuntimeSmartContextTransport,

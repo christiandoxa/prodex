@@ -5,7 +5,7 @@ use crate::{
     ProviderEndpoint, ProviderId, ProviderTransformInput, ProviderTransformResult,
     ProviderWireFormat,
 };
-use prodex_mojo_core::rich::{AnthropicRequestKernelInput, AnthropicRequestKernelOperation};
+use prodex_kernel::rich::{AnthropicRequestKernelInput, AnthropicRequestKernelOperation};
 use serde_json::Map;
 use serde_json::Value;
 #[cfg(test)]
@@ -13,8 +13,8 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[path = "messages/mojo_request.rs"]
-mod mojo_request;
+#[path = "messages/kernel_request.rs"]
+mod kernel_request;
 #[path = "messages/response.rs"]
 mod response;
 #[path = "messages/stream.rs"]
@@ -71,12 +71,12 @@ pub(super) fn translate_chat_request_to_anthropic(
             return rejected_chat(format!("failed to parse translated request JSON: {error}"));
         }
     };
-    let transform = match mojo_request::transform(&chat) {
+    let transform = match kernel_request::transform(&chat) {
         Ok(transform) => transform,
         Err(reason) => return rejected_chat(reason),
     };
     match transform {
-        prodex_mojo_core::json::AnthropicChatRequestTransform::Body(body) => {
+        prodex_kernel::json::AnthropicChatRequestTransform::Body(body) => {
             ProviderTransformResult::lossless(
                 ProviderId::Anthropic,
                 ProviderEndpoint::Responses,
@@ -85,7 +85,7 @@ pub(super) fn translate_chat_request_to_anthropic(
                 body,
             )
         }
-        prodex_mojo_core::json::AnthropicChatRequestTransform::Degraded { body, context_size } => {
+        prodex_kernel::json::AnthropicChatRequestTransform::Degraded { body, context_size } => {
             let mut details = BTreeMap::new();
             details.insert(
                 "web_search_options.search_context_size".to_string(),
@@ -101,7 +101,7 @@ pub(super) fn translate_chat_request_to_anthropic(
                 details,
             )
         }
-        prodex_mojo_core::json::AnthropicChatRequestTransform::Rejected(reason) => {
+        prodex_kernel::json::AnthropicChatRequestTransform::Rejected(reason) => {
             rejected_chat(reason)
         }
     }

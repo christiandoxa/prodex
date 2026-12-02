@@ -5,7 +5,7 @@ use super::{
 };
 use crate::app_commands::TranscriptEvent;
 use base64::Engine as _;
-use prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputLineAction::{
+use prodex_kernel::session_cli_policy::SessionPromptWriteOutputLineAction::{
     Malformed, Oversized, Process,
 };
 use serde_json::json;

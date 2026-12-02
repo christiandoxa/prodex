@@ -100,7 +100,7 @@ fn only_known_native_capability_rejections_allow_auto_fallback() {
         ProviderEndpoint::Responses,
         prodex_provider_core::ProviderWireFormat::OpenAiChatCompletions,
         prodex_provider_core::ProviderWireFormat::AnthropicMessages,
-        "Anthropic Messages request translation requires Mojo support",
+        "Anthropic Messages request translation requires kernel support",
     );
     assert!(
         !prodex_provider_core::deepseek_provider_core_native_translation_fallback_is_safe(
@@ -110,7 +110,7 @@ fn only_known_native_capability_rejections_allow_auto_fallback() {
 }
 
 #[test]
-fn production_prepare_route_uses_mojo_plan_for_translation_outcomes() {
+fn production_prepare_route_uses_kernel_plan_for_translation_outcomes() {
     let body = br#"{"web_search_options":{}}"#;
     let rejected = prodex_provider_core::ProviderTransformResult::rejected(
         ProviderId::Anthropic,
@@ -126,7 +126,7 @@ fn production_prepare_route_uses_mojo_plan_for_translation_outcomes() {
             &rejected,
         )
         .unwrap(),
-        prodex_mojo_core::deepseek_local_rewrite::DeepSeekLocalRewriteRoute::AutoChatFallback
+        prodex_kernel::deepseek_local_rewrite::DeepSeekLocalRewriteRoute::AutoChatFallback
     );
 
     let mutated = prodex_provider_core::ProviderTransformResult::rejected(
@@ -143,7 +143,7 @@ fn production_prepare_route_uses_mojo_plan_for_translation_outcomes() {
             &mutated,
         )
         .unwrap(),
-        prodex_mojo_core::deepseek_local_rewrite::DeepSeekLocalRewriteRoute::Incompatible
+        prodex_kernel::deepseek_local_rewrite::DeepSeekLocalRewriteRoute::Incompatible
     );
     assert_eq!(
         runtime_deepseek_local_rewrite_route(
@@ -152,7 +152,7 @@ fn production_prepare_route_uses_mojo_plan_for_translation_outcomes() {
             &rejected,
         )
         .unwrap(),
-        prodex_mojo_core::deepseek_local_rewrite::DeepSeekLocalRewriteRoute::Chat
+        prodex_kernel::deepseek_local_rewrite::DeepSeekLocalRewriteRoute::Chat
     );
 }
 

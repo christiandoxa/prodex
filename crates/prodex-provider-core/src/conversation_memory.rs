@@ -1,7 +1,7 @@
-//! Serde acquisition and host layout facts for the shared Mojo cache estimator.
-use crate::mojo_json::Document;
-use prodex_mojo_core::{
-    MojoError,
+//! Serde acquisition and host layout facts for the shared kernel cache estimator.
+use crate::json_document::Document;
+use prodex_kernel::{
+    KernelError,
     json::{self, JsonMemoryLayout},
 };
 use serde_json::Value;
@@ -10,7 +10,7 @@ use serde_json::Value;
 pub fn provider_core_conversation_estimated_bytes(
     storage_key: &str,
     messages: &[Value],
-) -> Result<usize, MojoError> {
+) -> Result<usize, KernelError> {
     let mut document = Document::default();
     document.borrowed_array(messages);
     json::conversation_estimated_bytes(

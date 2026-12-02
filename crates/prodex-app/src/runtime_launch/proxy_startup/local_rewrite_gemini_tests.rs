@@ -539,7 +539,7 @@ fn gemini_oauth_pool_model_unavailable_cache_is_endpoint_scoped() {
 }
 
 #[test]
-fn gemini_oauth_pool_compiled_mojo_filters_cooldowns_endpoint_blocks_and_duplicate_preferences() {
+fn gemini_oauth_pool_compiled_kernel_filters_cooldowns_endpoint_blocks_and_duplicate_preferences() {
     let pool = gemini_pool(&["alpha"]);
     let endpoint = gemini_code_assist_endpoint();
     let other_endpoint = "https://generativelanguage.googleapis.com/v1beta";

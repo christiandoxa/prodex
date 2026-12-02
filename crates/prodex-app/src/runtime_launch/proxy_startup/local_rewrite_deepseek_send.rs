@@ -32,9 +32,7 @@ use super::super::provider_bridge::{
 };
 use crate::{RuntimeHeapTrimmedBufferedResponseParts, RuntimeProxyRequest};
 use anyhow::Result;
-use prodex_mojo_core::deepseek_local_rewrite::{
-    DeepSeekLocalRewriteRoute, DeepSeekTranslationStatus,
-};
+use prodex_kernel::deepseek_local_rewrite::{DeepSeekLocalRewriteRoute, DeepSeekTranslationStatus};
 use prodex_provider_core::ProviderTransformLoss;
 use prodex_provider_core::{
     ProviderEndpoint, ProviderId, ProviderTransformInput, RuntimeProviderBindingIdentity,
@@ -314,9 +312,9 @@ fn runtime_deepseek_native_first_event_control(
 ) -> Result<RuntimeDeepSeekAttemptControl> {
     let (api_key_index, model_index) = attempt_index;
     let (response, pending, class) = outcome;
-    let action = prodex_mojo_core::deepseek_attempt_policy::attempt_action(
-        prodex_mojo_core::deepseek_attempt_policy::DeepSeekAttemptInput {
-            kind: prodex_mojo_core::deepseek_attempt_policy::DeepSeekAttemptKind::NativeFirstEvent,
+    let action = prodex_kernel::deepseek_attempt_policy::attempt_action(
+        prodex_kernel::deepseek_attempt_policy::DeepSeekAttemptInput {
+            kind: prodex_kernel::deepseek_attempt_policy::DeepSeekAttemptKind::NativeFirstEvent,
             attempted_first_event_retries: *first_event_retries,
             first_event_committed: false,
             model_index,
@@ -337,9 +335,9 @@ fn runtime_deepseek_native_first_event_control(
             ),
         },
     )
-    .map_err(|error| anyhow::anyhow!("Mojo DeepSeek attempt planning failed: {error:?}"))?;
+    .map_err(|error| anyhow::anyhow!("kernel DeepSeek attempt planning failed: {error:?}"))?;
     match action {
-        prodex_mojo_core::deepseek_attempt_policy::DeepSeekAttemptAction::NextModel => {
+        prodex_kernel::deepseek_attempt_policy::DeepSeekAttemptAction::NextModel => {
             runtime_deepseek_log_model_fallback(
                 context,
                 api_key_label,
@@ -351,7 +349,7 @@ fn runtime_deepseek_native_first_event_control(
             *first_event_retries += 1;
             Ok(RuntimeDeepSeekAttemptControl::NextModel)
         }
-        prodex_mojo_core::deepseek_attempt_policy::DeepSeekAttemptAction::NextCredential => {
+        prodex_kernel::deepseek_attempt_policy::DeepSeekAttemptAction::NextCredential => {
             runtime_deepseek_log_auth_rotate(
                 context.shared,
                 context.request_id,
@@ -362,7 +360,7 @@ fn runtime_deepseek_native_first_event_control(
             *first_event_retries += 1;
             Ok(RuntimeDeepSeekAttemptControl::NextCredential)
         }
-        prodex_mojo_core::deepseek_attempt_policy::DeepSeekAttemptAction::Return => {
+        prodex_kernel::deepseek_attempt_policy::DeepSeekAttemptAction::Return => {
             Ok(RuntimeDeepSeekAttemptControl::Return(Box::new(
                 runtime_deepseek_live_result(response, pending),
             )))
@@ -383,9 +381,9 @@ fn runtime_deepseek_error_control(
 ) -> Result<RuntimeDeepSeekAttemptControl> {
     let (api_key_index, model_index) = attempt_index;
     let (parts, class) = error;
-    let action = prodex_mojo_core::deepseek_attempt_policy::attempt_action(
-        prodex_mojo_core::deepseek_attempt_policy::DeepSeekAttemptInput {
-            kind: prodex_mojo_core::deepseek_attempt_policy::DeepSeekAttemptKind::Error,
+    let action = prodex_kernel::deepseek_attempt_policy::attempt_action(
+        prodex_kernel::deepseek_attempt_policy::DeepSeekAttemptInput {
+            kind: prodex_kernel::deepseek_attempt_policy::DeepSeekAttemptKind::Error,
             attempted_first_event_retries: 0,
             first_event_committed: false,
             model_index,
@@ -406,9 +404,9 @@ fn runtime_deepseek_error_control(
             ),
         },
     )
-    .map_err(|error| anyhow::anyhow!("Mojo DeepSeek attempt planning failed: {error:?}"))?;
+    .map_err(|error| anyhow::anyhow!("kernel DeepSeek attempt planning failed: {error:?}"))?;
     match action {
-        prodex_mojo_core::deepseek_attempt_policy::DeepSeekAttemptAction::NextModel => {
+        prodex_kernel::deepseek_attempt_policy::DeepSeekAttemptAction::NextModel => {
             runtime_deepseek_log_model_fallback(
                 context,
                 api_key_label,
@@ -419,7 +417,7 @@ fn runtime_deepseek_error_control(
             );
             Ok(RuntimeDeepSeekAttemptControl::NextModel)
         }
-        prodex_mojo_core::deepseek_attempt_policy::DeepSeekAttemptAction::NextCredential => {
+        prodex_kernel::deepseek_attempt_policy::DeepSeekAttemptAction::NextCredential => {
             runtime_deepseek_log_auth_rotate(
                 context.shared,
                 context.request_id,
@@ -429,7 +427,7 @@ fn runtime_deepseek_error_control(
             );
             Ok(RuntimeDeepSeekAttemptControl::NextCredential)
         }
-        prodex_mojo_core::deepseek_attempt_policy::DeepSeekAttemptAction::Return => {
+        prodex_kernel::deepseek_attempt_policy::DeepSeekAttemptAction::Return => {
             Ok(RuntimeDeepSeekAttemptControl::Return(Box::new(
                 runtime_deepseek_buffered_result(parts),
             )))
@@ -494,13 +492,13 @@ fn runtime_deepseek_prepare_model_request(
     {
         translated.body = body;
     }
-    let initial_route = prodex_mojo_core::deepseek_local_rewrite::route(
+    let initial_route = prodex_kernel::deepseek_local_rewrite::route(
         context.web_search_mode as i64,
         translated.body.as_slice(),
         DeepSeekTranslationStatus::Lossless,
         None,
     )
-    .map_err(|error| anyhow::anyhow!("Mojo DeepSeek local rewrite planning failed: {error:?}"))?;
+    .map_err(|error| anyhow::anyhow!("kernel DeepSeek local rewrite planning failed: {error:?}"))?;
     if initial_route == DeepSeekLocalRewriteRoute::Chat {
         return Ok(Some(RuntimeDeepSeekPreparedModelRequest {
             body: translated.body,
@@ -573,8 +571,9 @@ fn runtime_deepseek_local_rewrite_route(
             Some(reason.as_str()),
         ),
     };
-    prodex_mojo_core::deepseek_local_rewrite::route(mode, body, status, reason)
-        .map_err(|error| anyhow::anyhow!("Mojo DeepSeek local rewrite planning failed: {error:?}"))
+    prodex_kernel::deepseek_local_rewrite::route(mode, body, status, reason).map_err(|error| {
+        anyhow::anyhow!("kernel DeepSeek local rewrite planning failed: {error:?}")
+    })
 }
 
 fn runtime_deepseek_send_model_attempt(

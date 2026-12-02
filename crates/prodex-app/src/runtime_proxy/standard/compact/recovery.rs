@@ -271,12 +271,12 @@ pub(super) fn wait_for_compact_overload_recovery(
             "request={request_id} transport=http rotation_sweep_start route=compact recovered_profiles={recovered} sweep={recovery_sweeps}"
         ),
     );
-    prodex_mojo_core::runtime::recovery_epoch_pending(
+    prodex_kernel::runtime::recovery_epoch_pending(
         recovered,
         runtime_route_has_retryable_profile(shared, RuntimeRouteKind::Compact)?,
         shared.precommit_deadline.is_some(),
         force_reselection_after_wait,
         RuntimeRouteKind::Compact as u8,
     )
-    .map_err(|error| anyhow::anyhow!("Mojo recovery epoch policy failed: {error:?}"))
+    .map_err(|error| anyhow::anyhow!("kernel recovery epoch policy failed: {error:?}"))
 }

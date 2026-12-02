@@ -197,7 +197,7 @@ pub(crate) fn runtime_quota_last_chance_profile_for_route(
 
     for candidate in candidate_plan.fallback_candidates {
         let eligible = runtime_last_chance_candidate_eligible(
-            prodex_mojo_core::runtime::LastChanceCandidateInput {
+            prodex_kernel::runtime::LastChanceCandidateInput {
                 route_kind: route_kind as i64,
                 context_allowed: true,
                 supports_runtime: true,
@@ -229,7 +229,7 @@ pub(crate) fn runtime_quota_last_chance_profile_for_route(
             continue;
         };
         let eligible = runtime_last_chance_candidate_eligible(
-            prodex_mojo_core::runtime::LastChanceCandidateInput {
+            prodex_kernel::runtime::LastChanceCandidateInput {
                 route_kind: route_kind as i64,
                 context_allowed: !excluded_profiles.contains(&name),
                 supports_runtime: entry.supports_codex_runtime(),

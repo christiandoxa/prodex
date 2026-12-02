@@ -75,12 +75,12 @@ pub fn runtime_timestamp_touch_should_persist(
     now: i64,
     persist_interval_seconds: i64,
 ) -> bool {
-    prodex_mojo_core::runtime_state_quota::timestamp_touch_should_persist(
+    prodex_kernel::runtime_state_quota::timestamp_touch_should_persist(
         timestamp,
         now,
         persist_interval_seconds,
     )
-    .expect("Mojo runtime-state timestamp persistence policy returned invalid output")
+    .expect("kernel runtime-state timestamp persistence policy returned invalid output")
 }
 
 pub fn runtime_probe_cache_freshness(
@@ -89,18 +89,18 @@ pub fn runtime_probe_cache_freshness(
     fresh_seconds: i64,
     stale_grace_seconds: i64,
 ) -> RuntimeProbeCacheFreshness {
-    use prodex_mojo_core::runtime_state_quota::ProbeCacheFreshness as MojoFreshness;
-    match prodex_mojo_core::runtime_state_quota::probe_cache_freshness(
+    use prodex_kernel::runtime_state_quota::ProbeCacheFreshness as KernelFreshness;
+    match prodex_kernel::runtime_state_quota::probe_cache_freshness(
         checked_at,
         now,
         fresh_seconds,
         stale_grace_seconds,
     )
-    .expect("Mojo runtime-state probe freshness policy returned invalid output")
+    .expect("kernel runtime-state probe freshness policy returned invalid output")
     {
-        MojoFreshness::Fresh => RuntimeProbeCacheFreshness::Fresh,
-        MojoFreshness::StaleUsable => RuntimeProbeCacheFreshness::StaleUsable,
-        MojoFreshness::Expired => RuntimeProbeCacheFreshness::Expired,
+        KernelFreshness::Fresh => RuntimeProbeCacheFreshness::Fresh,
+        KernelFreshness::StaleUsable => RuntimeProbeCacheFreshness::StaleUsable,
+        KernelFreshness::Expired => RuntimeProbeCacheFreshness::Expired,
     }
 }
 
@@ -109,12 +109,12 @@ fn runtime_profile_usage_snapshot_usability<W, F>(
     now: i64,
     stale_grace_seconds: i64,
     is_exhausted: F,
-) -> prodex_mojo_core::runtime_state_quota::SnapshotUsabilityPlan
+) -> prodex_kernel::runtime_state_quota::SnapshotUsabilityPlan
 where
     W: Copy,
     F: Fn(W) -> bool + Copy,
 {
-    prodex_mojo_core::runtime_state_quota::snapshot_usability(
+    prodex_kernel::runtime_state_quota::snapshot_usability(
         is_exhausted(snapshot.five_hour_status),
         snapshot.five_hour_reset_at,
         is_exhausted(snapshot.weekly_status),
@@ -123,7 +123,7 @@ where
         now,
         stale_grace_seconds,
     )
-    .expect("Mojo runtime-state quota snapshot usability policy returned invalid output")
+    .expect("kernel runtime-state quota snapshot usability policy returned invalid output")
 }
 
 pub fn runtime_profile_usage_snapshot_hold_active<W, F>(
@@ -201,24 +201,24 @@ where
             .iter()
             .map(|candidate| {
                 let candidate = candidate.as_ref().expect("unprocessed probe candidate");
-                prodex_mojo_core::runtime_state_quota::StartupProbeRefreshObservation {
+                prodex_kernel::runtime_state_quota::StartupProbeRefreshObservation {
                     probe_fresh: candidate.probe_fresh,
                     snapshot_usable: candidate.snapshot_usable,
                 }
             })
             .collect::<Vec<_>>();
-        let plan = prodex_mojo_core::runtime_state_quota::startup_probe_refresh_batch(
+        let plan = prodex_kernel::runtime_state_quota::startup_probe_refresh_batch(
             &observations,
             remaining,
         )
-        .expect("compiled Mojo startup probe refresh batch returned invalid output");
+        .expect("the shared policy startup probe refresh batch returned invalid output");
         remaining = plan.remaining;
         for (candidate, take) in batch.iter_mut().zip(plan.selected) {
             if take {
                 selected.push(
                     candidate
                         .take()
-                        .expect("compiled Mojo selected unconsumed probe candidate")
+                        .expect("the shared policy selected unconsumed probe candidate")
                         .profile_name,
                 );
             }
@@ -265,16 +265,16 @@ where
     )
 }
 
-// Generic W and Option<String> Eq are acquired in Rust; compiled Mojo
+// Generic W and Option<String> Eq are acquired in Rust; the shared policy
 // chooses numeric comparisons, missing-previous behavior and touch policy.
 fn runtime_snapshot_compare_facts<W: PartialEq>(
     previous: Option<&RuntimeProfileUsageSnapshot<W>>,
     next: &RuntimeProfileUsageSnapshot<W>,
     now: i64,
     touch_persist_interval_seconds: i64,
-) -> prodex_mojo_core::runtime_state_quota::RuntimeQuotaSnapshotCompareFacts {
+) -> prodex_kernel::runtime_state_quota::RuntimeQuotaSnapshotCompareFacts {
     let prior = previous.unwrap_or(next);
-    prodex_mojo_core::runtime_state_quota::RuntimeQuotaSnapshotCompareFacts {
+    prodex_kernel::runtime_state_quota::RuntimeQuotaSnapshotCompareFacts {
         previous_present: previous.is_some(),
         previous_five_hour_remaining: prior.five_hour_remaining_percent,
         previous_five_hour_reset_at: prior.five_hour_reset_at,
@@ -297,11 +297,11 @@ pub fn runtime_profile_usage_snapshot_materially_matches<W: PartialEq>(
     previous: &RuntimeProfileUsageSnapshot<W>,
     next: &RuntimeProfileUsageSnapshot<W>,
 ) -> bool {
-    prodex_mojo_core::runtime_state_quota::snapshot_compare_plan(
+    prodex_kernel::runtime_state_quota::snapshot_compare_plan(
         runtime_snapshot_compare_facts(Some(previous), next, 0, 0),
         false,
     )
-    .expect("compiled Mojo quota material comparison returned invalid output")
+    .expect("the shared policy quota material comparison returned invalid output")
     .materially_matches
 }
 
@@ -311,11 +311,11 @@ pub fn runtime_profile_usage_snapshot_should_persist<W: PartialEq>(
     now: i64,
     touch_persist_interval_seconds: i64,
 ) -> bool {
-    prodex_mojo_core::runtime_state_quota::snapshot_compare_plan(
+    prodex_kernel::runtime_state_quota::snapshot_compare_plan(
         runtime_snapshot_compare_facts(previous, next, now, touch_persist_interval_seconds),
         true,
     )
-    .expect("compiled Mojo quota snapshot persistence returned invalid output")
+    .expect("the shared policy quota snapshot persistence returned invalid output")
     .should_persist
 }
 
@@ -349,7 +349,7 @@ pub fn runtime_probe_usage_snapshot_apply_plan<W: PartialEq>(
     let previous_checked_at = input
         .previous_snapshot
         .map_or(0, |previous| previous.checked_at);
-    let plan = prodex_mojo_core::runtime_state_quota::probe_usage_snapshot_apply_plan(
+    let plan = prodex_kernel::runtime_state_quota::probe_usage_snapshot_apply_plan(
         previous_snapshot_present,
         snapshots_materially_match,
         previous_checked_at,
@@ -360,7 +360,7 @@ pub fn runtime_probe_usage_snapshot_apply_plan<W: PartialEq>(
         input.quota_quarantine_fallback_seconds,
         input.touch_persist_interval_seconds,
     )
-    .expect("Mojo runtime-state probe-apply policy returned invalid output");
+    .expect("kernel runtime-state probe-apply policy returned invalid output");
 
     RuntimeProbeUsageSnapshotApplyPlan {
         snapshot_should_persist: plan.snapshot_should_persist,

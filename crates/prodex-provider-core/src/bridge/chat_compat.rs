@@ -35,9 +35,9 @@ pub fn provider_core_chat_compatible_validate_top_level_request_shape(
     value: &serde_json::Value,
     provider_label: &str,
 ) -> Result<(), String> {
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     let _ = document.borrowed_shape(value);
-    prodex_mojo_core::json::chat_compatible_request_shape_error(&document.nodes, provider_label)
+    prodex_kernel::json::chat_compatible_request_shape_error(&document.nodes, provider_label)
         .map_err(|error| format!("{provider_label} request shape validation failed: {error:?}"))?
         .map_or(Ok(()), Err)
 }

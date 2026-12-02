@@ -10,8 +10,8 @@ pub(crate) fn chat_compatible_rtk_wrapped_tool_arguments(name: &str, arguments: 
         return arguments.to_string();
     }
     super::wrap_json_string_arg_with(arguments, &["cmd", "command"], |command| {
-        prodex_mojo_core::rtk_noisy::wrapped_shell_command(command)
-            .unwrap_or_else(|error| panic!("Mojo RTK rewrite failed: {error:?}"))
+        prodex_kernel::rtk_noisy::wrapped_shell_command(command)
+            .unwrap_or_else(|error| panic!("kernel RTK rewrite failed: {error:?}"))
     })
 }
 

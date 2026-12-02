@@ -142,7 +142,7 @@ fn previous_response_lookup_uses_decoded_nonblank_ids_once() {
 }
 
 #[test]
-fn eligible_inputs_above_four_mib_reach_mojo_policy() {
+fn eligible_inputs_above_four_mib_reach_kernel_policy() {
     let body = format!(r#"{{"input":"{}"}}"#, "x".repeat(4 * 1024 * 1024));
     assert!(body.len() > 4 * 1024 * 1024);
     assert!(simple(body.as_bytes()));

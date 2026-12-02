@@ -63,7 +63,7 @@ fn kiro_provider_core_shapes_acp_model_value() {
 }
 
 #[test]
-fn kiro_supported_parameter_catalog_preserves_mojo_order_and_messages_exception() {
+fn kiro_supported_parameter_catalog_preserves_kernel_order_and_messages_exception() {
     fn assert_catalog(actual: crate::ProviderParamSupport, expected: &[(&str, &str)]) {
         assert!(actual.supported);
         assert_eq!(

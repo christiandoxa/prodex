@@ -1,5 +1,5 @@
 use super::*;
-use prodex_mojo_core::super_provider_config::RuntimeExternalProviderClass;
+use prodex_kernel::super_provider_config::RuntimeExternalProviderClass;
 
 #[derive(Debug, Clone)]
 pub(super) struct RuntimeLaunchSelection {

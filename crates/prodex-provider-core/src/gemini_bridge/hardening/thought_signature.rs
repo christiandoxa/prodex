@@ -1,6 +1,6 @@
 //! Gemini tool-call thought-signature hardening.
 
-use prodex_mojo_core::provider_constraints::{
+use prodex_kernel::provider_constraints::{
     GeminiBridgeRequestKernelInput, GeminiBridgeRequestOperation, gemini_bridge_request_kernel,
 };
 use serde_json::Value;
@@ -13,8 +13,8 @@ pub fn gemini_provider_core_harden_tool_call_thought_signatures(
     body: &mut Vec<u8>,
     model: &str,
 ) -> Result<usize, serde_json::Error> {
-    if !prodex_mojo_core::json::gemini_model_requires_tool_thought_signature(model)
-        .expect("compiled Mojo Gemini model signature policy returned invalid output")
+    if !prodex_kernel::json::gemini_model_requires_tool_thought_signature(model)
+        .expect("the shared policy Gemini model signature policy returned invalid output")
     {
         return Ok(0);
     }
@@ -25,35 +25,37 @@ pub fn gemini_provider_core_harden_tool_call_thought_signatures(
     );
     input.primary = Some(&canonical);
     let output = gemini_bridge_request_kernel(input)
-        .map_err(|_| hardening_error("Mojo Gemini hardening kernel failed"))?;
+        .map_err(|_| hardening_error("kernel Gemini hardening kernel failed"))?;
     let envelope: Vec<Value> = serde_json::from_slice(&output)?;
     let [rewritten, injected] = envelope.as_slice() else {
         return Err(hardening_error(
-            "Mojo Gemini hardening kernel returned an invalid envelope",
+            "kernel Gemini hardening kernel returned an invalid envelope",
         ));
     };
-    let injected = injected
-        .as_u64()
-        .ok_or_else(|| hardening_error("Mojo Gemini hardening kernel returned an invalid count"))?;
+    let injected = injected.as_u64().ok_or_else(|| {
+        hardening_error("kernel Gemini hardening kernel returned an invalid count")
+    })?;
     if injected == 0 {
         return Ok(0);
     }
     *body = serde_json::to_vec(rewritten)?;
-    usize::try_from(injected)
-        .map_err(|_| hardening_error("Mojo Gemini hardening kernel returned an overflowing count"))
+    usize::try_from(injected).map_err(|_| {
+        hardening_error("kernel Gemini hardening kernel returned an overflowing count")
+    })
 }
 
 pub fn gemini_provider_core_thought_signature(part: &serde_json::Value) -> Option<String> {
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     document.borrowed_shape(part);
-    let result = prodex_mojo_core::json::gemini_value_projection(
+    let result = prodex_kernel::json::gemini_value_projection(
         &document.nodes,
         "",
-        prodex_mojo_core::json::GeminiValueOperation::ThoughtSignature,
+        prodex_kernel::json::GeminiValueOperation::ThoughtSignature,
     )
-    .expect("compiled Mojo Gemini thought-signature selection returned invalid output");
-    serde_json::from_slice(&result)
-        .expect("compiled Mojo Gemini thought-signature selection must return an optional string")
+    .expect("the shared policy Gemini thought-signature selection returned invalid output");
+    serde_json::from_slice(&result).expect(
+        "the shared policy Gemini thought-signature selection must return an optional string",
+    )
 }
 
 #[cfg(test)]
@@ -120,14 +122,14 @@ mod tests {
             ("", false),
         ] {
             assert_eq!(
-                prodex_mojo_core::json::gemini_model_requires_tool_thought_signature(model),
+                prodex_kernel::json::gemini_model_requires_tool_thought_signature(model),
                 Ok(expected),
             );
         }
     }
 
     #[test]
-    fn mojo_hardening_injects_only_the_first_unsigned_call() {
+    fn kernel_hardening_injects_only_the_first_unsigned_call() {
         let mut body = serde_json::to_vec(&serde_json::json!({
             "request": {
                 "contents": [{
@@ -162,7 +164,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_hardening_preserves_signature_presence_barriers_and_root_contents() {
+    fn kernel_hardening_preserves_signature_presence_barriers_and_root_contents() {
         let mut body = serde_json::to_vec(&serde_json::json!({
             "contents": [{
                 "role": "model",
@@ -191,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn non_gemini_three_models_skip_the_mojo_kernel() {
+    fn non_gemini_three_models_skip_the_kernel_kernel() {
         let original = br#"{"contents":[{"role":"model","parts":[{"functionCall":{}}]}]}"#;
         let mut body = original.to_vec();
         assert_eq!(
@@ -215,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn escaped_signature_key_is_seen_before_mojo_rewrite() {
+    fn escaped_signature_key_is_seen_before_kernel_rewrite() {
         let original = br#"{"contents":[{"role":"model","parts":[{"functionCall":{},"thought\u0053ignature":"signed"}]}]}"#;
         let mut body = original.to_vec();
         assert_eq!(

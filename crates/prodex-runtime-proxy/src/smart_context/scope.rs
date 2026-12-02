@@ -16,24 +16,24 @@ impl ContextScopeId {
         workspace: &str,
         session: Option<&str>,
     ) -> Self {
-        let bytes = prodex_mojo_core::rich::smart_context_scope_preimage([
+        let bytes = prodex_kernel::rich::smart_context_scope_preimage([
             tenant,
             profile,
             provider,
             workspace,
             session.unwrap_or(""),
         ])
-        .expect("compiled Mojo Smart Context scope preimage returned invalid output");
+        .expect("the shared policy Smart Context scope preimage returned invalid output");
         let digest = smart_context_sha256_digest(&bytes);
         Self(
-            prodex_mojo_core::rich::smart_context_scope_digest_text(&digest)
-                .expect("compiled Mojo Smart Context scope formatter returned invalid output"),
+            prodex_kernel::rich::smart_context_scope_digest_text(&digest)
+                .expect("the shared policy Smart Context scope formatter returned invalid output"),
         )
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        prodex_mojo_core::rich::smart_context_scope_parse(value)
-            .expect("compiled Mojo ContextScopeId parser returned invalid output")
+        prodex_kernel::rich::smart_context_scope_parse(value)
+            .expect("the shared policy ContextScopeId parser returned invalid output")
             .map(Self)
     }
 

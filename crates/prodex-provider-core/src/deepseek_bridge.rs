@@ -105,7 +105,7 @@ mod abi_matrix_tests;
 #[cfg(test)]
 #[path = "deepseek_bridge/tests/reasoning.rs"]
 mod reasoning_tests;
-#[cfg(all(test, not(feature = "mojo")))]
+#[cfg(test)]
 #[path = "deepseek_bridge/tests/request_reject.rs"]
 mod request_reject_tests;
 #[cfg(test)]

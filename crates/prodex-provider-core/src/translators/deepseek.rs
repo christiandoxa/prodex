@@ -50,19 +50,17 @@ pub(crate) use self::tooling::{
 #[derive(Clone, Copy)]
 pub struct DeepSeekTranslator;
 
-pub(super) fn deepseek_mojo_body(
-    input: prodex_mojo_core::rich::DeepSeekKernelInput<'_>,
-) -> Vec<u8> {
-    prodex_mojo_core::rich::deepseek_kernel(input)
-        .unwrap_or_else(|error| panic!("Mojo DeepSeek kernel failed: {error:?}"))
+pub(super) fn deepseek_kernel_body(input: prodex_kernel::rich::DeepSeekKernelInput<'_>) -> Vec<u8> {
+    prodex_kernel::rich::deepseek_kernel(input)
+        .unwrap_or_else(|error| panic!("kernel DeepSeek kernel failed: {error:?}"))
 }
 
-pub(super) fn deepseek_mojo_value(
-    input: prodex_mojo_core::rich::DeepSeekKernelInput<'_>,
+pub(super) fn deepseek_kernel_value(
+    input: prodex_kernel::rich::DeepSeekKernelInput<'_>,
 ) -> serde_json::Value {
-    let body = deepseek_mojo_body(input);
+    let body = deepseek_kernel_body(input);
     serde_json::from_slice(&body)
-        .unwrap_or_else(|error| panic!("Mojo DeepSeek kernel returned invalid JSON: {error}"))
+        .unwrap_or_else(|error| panic!("kernel DeepSeek kernel returned invalid JSON: {error}"))
 }
 
 impl ProviderTranslator for DeepSeekTranslator {
@@ -213,7 +211,7 @@ mod tests {
                 )
                 .is_ok(),
                 expected,
-                "Mojo stream argument policy diverged for {arguments}"
+                "kernel stream argument policy diverged for {arguments}"
             );
         }
     }

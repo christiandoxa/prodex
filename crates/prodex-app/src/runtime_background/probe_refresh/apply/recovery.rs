@@ -17,8 +17,8 @@ pub(super) fn recover_confirmed_probe_backoffs(
     let auth_key = crate::runtime_profile_auth_failure_key(profile);
     let retry_key = prodex_runtime_store::runtime_profile_retry_backoff_update_key(profile);
     let summary = runtime_quota_summary_from_usage_snapshot(next, RuntimeRouteKind::Responses);
-    let plan = prodex_mojo_core::runtime::profile_probe_recovery_plan(
-        prodex_mojo_core::runtime::ProfileProbeRecoveryInput {
+    let plan = prodex_kernel::runtime::profile_probe_recovery_plan(
+        prodex_kernel::runtime::ProfileProbeRecoveryInput {
             // A malformed/empty 2xx payload is not a conclusive quota receipt.
             authenticated_success: summary.route_band != RuntimeQuotaPressureBand::Unknown,
             same_credentials: runtime
@@ -45,7 +45,7 @@ pub(super) fn recover_confirmed_probe_backoffs(
             retry_updated_at_ms: runtime.profile_backoff_updated_at.get(&retry_key).copied(),
         },
     )
-    .expect("Mojo authenticated probe recovery policy returned invalid output");
+    .expect("kernel authenticated probe recovery policy returned invalid output");
     if !plan.accept_observation {
         messages.push(format!("profile_probe_refresh_stale profile={profile} reason=newer_observation_or_invalid_payload"));
         return None;

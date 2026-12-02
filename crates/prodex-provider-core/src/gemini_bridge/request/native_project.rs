@@ -11,12 +11,12 @@ pub fn gemini_provider_core_native_request_body_with_project(
         Ok(value) => value,
         Err(_) => return Ok(body.to_vec()),
     };
-    // Mojo consumes raw bytes; canonicalize with Serde to preserve the old wire ordering.
+    // kernel consumes raw bytes; canonicalize with Serde to preserve the old wire ordering.
     let body = serde_json::to_vec(&value)?;
     super::request_contents::gemini_bridge_request_native_project(&body, project_id).map_err(
         |error| {
             <serde_json::Error as serde::ser::Error>::custom(format!(
-                "Mojo Gemini native project kernel failed: {error}"
+                "kernel Gemini native project kernel failed: {error}"
             ))
         },
     )

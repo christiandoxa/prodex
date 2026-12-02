@@ -2,7 +2,7 @@ use std::sync::OnceLock;
 
 use crate::ProviderId;
 
-const PROVIDER_COUNT: usize = prodex_mojo_core::provider_registry::PROVIDER_REGISTRY_PROVIDER_COUNT;
+const PROVIDER_COUNT: usize = prodex_kernel::provider_registry::PROVIDER_REGISTRY_PROVIDER_COUNT;
 
 pub const PRODEX_OPENCODE_PROVIDER_ID: &str = "prodex-opencode";
 
@@ -62,11 +62,11 @@ fn leaked(value: String) -> &'static str {
 }
 
 fn load_runtime_metadata(provider: ProviderId) -> ProviderRuntimeMetadata {
-    let plan = prodex_mojo_core::provider_registry::runtime_metadata(provider as i64)
-        .expect("Mojo provider runtime metadata policy failed");
+    let plan = prodex_kernel::provider_registry::runtime_metadata(provider as i64)
+        .expect("kernel provider runtime metadata policy failed");
     assert_eq!(
         plan.provider, provider as i64,
-        "Mojo provider runtime metadata returned the wrong provider"
+        "kernel provider runtime metadata returned the wrong provider"
     );
     ProviderRuntimeMetadata {
         provider,
@@ -106,8 +106,8 @@ static RUNTIME_METADATA: OnceLock<[Option<ProviderRuntimeMetadata>; PROVIDER_COU
     OnceLock::new();
 
 pub fn copilot_prompt_token_limit_for_model(model: &str) -> Option<usize> {
-    prodex_mojo_core::provider_constraints::provider_copilot_prompt_token_limit(model)
-        .expect("Mojo Copilot prompt-token policy failed")
+    prodex_kernel::provider_constraints::provider_copilot_prompt_token_limit(model)
+        .expect("kernel Copilot prompt-token policy failed")
         .or_else(|| {
             crate::provider_catalog_entry(ProviderId::Copilot, model)
                 .and_then(|entry| entry.context_window_tokens)

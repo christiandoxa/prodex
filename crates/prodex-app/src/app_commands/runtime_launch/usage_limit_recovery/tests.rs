@@ -644,13 +644,13 @@ fn explicit_cancellation_does_not_resume_a_pending_session() {
 
 #[cfg(unix)]
 #[test]
-fn sigint_exit_status_uses_mojo_cancellation_policy() {
+fn sigint_exit_status_uses_kernel_cancellation_policy() {
     use std::os::unix::process::ExitStatusExt as _;
 
     let status = std::process::ExitStatus::from_raw(libc::SIGINT);
     assert!(runtime_exit_status_is_cancelled(&status));
     assert_eq!(
-        prodex_mojo_core::launch::runtime_exit_status_cancelled(
+        prodex_kernel::launch::runtime_exit_status_cancelled(
             -1,
             libc::SIGINT.into(),
             libc::SIGINT.into(),
@@ -738,7 +738,7 @@ mod websocket_timeout_tests;
 
 #[cfg(windows)]
 #[test]
-fn windows_signed_exit_status_uses_mojo_without_panicking() {
+fn windows_signed_exit_status_uses_kernel_without_panicking() {
     let control_c_exit = windows_sys::Win32::Foundation::CONTROL_C_EXIT;
     for (code, cancelled) in [
         (0, false),

@@ -261,13 +261,13 @@ pub fn prune_last_run_selection_with_retention(
     retention_seconds: i64,
 ) {
     selections.retain(|profile_name, timestamp| {
-        prodex_mojo_core::state_policy::last_run_selection_keep(
+        prodex_kernel::state_policy::last_run_selection_keep(
             profiles.contains_key(profile_name),
             *timestamp,
             now,
             retention_seconds,
         )
-        .expect("Mojo last-run selection retention policy returned invalid output")
+        .expect("kernel last-run selection retention policy returned invalid output")
     });
 }
 
@@ -287,13 +287,13 @@ pub fn merge_response_profile_binding(
     left: &ResponseProfileBinding,
     right: &ResponseProfileBinding,
 ) -> ResponseProfileBinding {
-    use prodex_mojo_core::state_policy::BindingMergeChoice;
+    use prodex_kernel::state_policy::BindingMergeChoice;
 
     let identities_conflict = matches!(
         (&left.binding_identity, &right.binding_identity),
         (Some(left), Some(right)) if left != right
     );
-    let plan = prodex_mojo_core::state_policy::binding_merge_plan(
+    let plan = prodex_kernel::state_policy::binding_merge_plan(
         is_hard_binding_conflict_profile(&left.profile_name),
         is_hard_binding_conflict_profile(&right.profile_name),
         left.profile_name == right.profile_name,
@@ -303,7 +303,7 @@ pub fn merge_response_profile_binding(
         left.bound_at,
         right.bound_at,
     )
-    .expect("Mojo response-profile binding merge policy returned invalid output");
+    .expect("kernel response-profile binding merge policy returned invalid output");
 
     match plan.choice {
         BindingMergeChoice::Conflict => ResponseProfileBinding {
@@ -329,7 +329,7 @@ fn state_policy_binding_keep(
     retention_seconds: i64,
     apply_retention: bool,
 ) -> bool {
-    prodex_mojo_core::state_policy::binding_keep(
+    prodex_kernel::state_policy::binding_keep(
         is_hard_binding_conflict_profile(&binding.profile_name),
         binding.binding_identity.is_some(),
         profiles.contains_key(&binding.profile_name),
@@ -338,7 +338,7 @@ fn state_policy_binding_keep(
         retention_seconds,
         apply_retention,
     )
-    .expect("Mojo profile-binding retention policy returned invalid output")
+    .expect("kernel profile-binding retention policy returned invalid output")
 }
 
 /// Merge hard-owner bindings without selecting one side of a conflicting write.
@@ -368,8 +368,8 @@ pub fn prune_profile_bindings(
             binding.bound_at,
         ]
     });
-    let indices = prodex_mojo_core::state_policy::binding_prune_indices(ranks, max_entries)
-        .expect("Mojo profile-binding pruning failed");
+    let indices = prodex_kernel::state_policy::binding_prune_indices(ranks, max_entries)
+        .expect("kernel profile-binding pruning failed");
     if indices.is_empty() {
         return;
     }
@@ -516,7 +516,7 @@ fn merge_active_profile(
     incoming: &AppState,
     profiles: &BTreeMap<String, ProfileEntry>,
 ) -> Option<String> {
-    use prodex_mojo_core::state_policy::ActiveProfileChoice;
+    use prodex_kernel::state_policy::ActiveProfileChoice;
 
     let existing_active = existing
         .active_profile
@@ -530,7 +530,7 @@ fn merge_active_profile(
         existing_active.and_then(|name| existing.last_run_selected_at.get(name).copied());
     let incoming_selected_at =
         incoming_active.and_then(|name| incoming.last_run_selected_at.get(name).copied());
-    let choice = prodex_mojo_core::state_policy::active_profile_choice(
+    let choice = prodex_kernel::state_policy::active_profile_choice(
         existing_active.is_some(),
         incoming_active.is_some(),
         matches!(
@@ -540,7 +540,7 @@ fn merge_active_profile(
         existing_selected_at,
         incoming_selected_at,
     )
-    .expect("Mojo active-profile merge policy returned invalid output");
+    .expect("kernel active-profile merge policy returned invalid output");
     match choice {
         ActiveProfileChoice::None => None,
         ActiveProfileChoice::Existing => existing_active.cloned(),

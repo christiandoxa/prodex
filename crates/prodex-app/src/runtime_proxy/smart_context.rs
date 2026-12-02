@@ -1,5 +1,5 @@
 use super::*;
-use prodex_mojo_core::rich::ascii_casefold_starts_with;
+use prodex_kernel::rich::ascii_casefold_starts_with;
 #[cfg(test)]
 mod artifact_manifest;
 mod artifact_refs;
@@ -73,7 +73,7 @@ pub(super) fn runtime_smart_context_effective_websocket_prompt_cache_key(
     runtime_smart_context_static_prompt_cache_key_from_body(request_text.as_bytes())
 }
 
-#[cfg(all(test, feature = "mojo-quota"))]
+#[cfg(test)]
 fn observe_runtime_smart_context_rewrite_safety(
     shared: &RuntimeRotationProxyShared,
     observation: RuntimeSmartContextRewriteSafetyObservation,
@@ -315,7 +315,7 @@ fn runtime_smart_context_admission_fallback_reason(
         runtime_proxy_crate::runtime_proxy_request_header_value(&request.headers, "content-type")
             .is_none_or(|value| {
                 ascii_casefold_starts_with(value, "application/json")
-                    .expect("Mojo Smart Context content-type prefix comparison failed")
+                    .expect("kernel Smart Context content-type prefix comparison failed")
             });
     let route_supported = matches!(
         route_kind,
@@ -327,8 +327,8 @@ fn runtime_smart_context_admission_fallback_reason(
         && !marker_present
         && request.body.len() < 512
         && runtime_smart_context_static_context_tracking_required(request, shared, profile_name);
-    prodex_mojo_core::runtime_decisions::smart_context_body_admission_reason(
-        prodex_mojo_core::runtime_decisions::SmartContextBodyAdmissionInput {
+    prodex_kernel::runtime_decisions::smart_context_body_admission_reason(
+        prodex_kernel::runtime_decisions::SmartContextBodyAdmissionInput {
             body_bytes: u64::try_from(request.body.len()).unwrap_or(u64::MAX),
             websocket,
             route_supported,
@@ -339,7 +339,7 @@ fn runtime_smart_context_admission_fallback_reason(
                 && runtime_smart_context_websocket_generate_false_request(&request.body),
         },
     )
-    .expect("Mojo Smart Context body admission planner returned invalid output")
+    .expect("kernel Smart Context body admission planner returned invalid output")
 }
 
 fn runtime_smart_context_rollout_fallback_reason(
@@ -470,15 +470,15 @@ fn runtime_smart_context_websocket_generate_false_request(body: &[u8]) -> bool {
 }
 
 fn runtime_smart_context_body_may_contain_artifact_ref(body: &[u8]) -> bool {
-    prodex_mojo_core::smart_context_artifact_ref::body_may_contain_artifact_ref(body)
-        .expect("Mojo Smart Context artifact-marker classifier returned invalid output")
+    prodex_kernel::smart_context_artifact_ref::body_may_contain_artifact_ref(body)
+        .expect("kernel Smart Context artifact-marker classifier returned invalid output")
 }
 
 fn runtime_smart_context_enabled(shared: &RuntimeRotationProxyShared) -> bool {
     shared.smart_context_engine.is_enabled()
 }
 
-#[cfg(all(test, feature = "mojo-quota"))]
+#[cfg(test)]
 fn with_runtime_smart_context_artifacts<R>(
     shared: &RuntimeRotationProxyShared,
     action: impl FnOnce(&mut RuntimeSmartContextArtifactStore) -> R,
@@ -488,7 +488,7 @@ fn with_runtime_smart_context_artifacts<R>(
     })
 }
 
-#[cfg(all(test, feature = "mojo-quota"))]
+#[cfg(test)]
 fn with_runtime_smart_context_proxy_state<R>(
     shared: &RuntimeRotationProxyShared,
     action: impl FnOnce(&mut RuntimeSmartContextProxyState) -> R,

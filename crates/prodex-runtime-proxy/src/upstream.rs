@@ -1,6 +1,6 @@
 use crate::response_forwarding::is_runtime_response_transport_header;
 use crate::runtime_proxy_normalize_openai_path;
-use prodex_mojo_core::rich::runtime_proxy_escape_dot_segments;
+use prodex_kernel::rich::runtime_proxy_escape_dot_segments;
 use std::borrow::Cow;
 
 /// Validate the gateway's origin-form target before routing or capturing the body.
@@ -63,7 +63,7 @@ pub fn runtime_proxy_upstream_url(base_url: &str, path_and_query: &str) -> Strin
 
 pub fn runtime_escape_url_path_dot_segments(path_and_query: &str) -> Cow<'_, str> {
     runtime_proxy_escape_dot_segments(path_and_query)
-        .expect("Mojo runtime dot-segment escaping returned invalid output")
+        .expect("kernel runtime dot-segment escaping returned invalid output")
 }
 
 pub fn is_runtime_transport_local_request_header(name: &str) -> bool {

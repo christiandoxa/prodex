@@ -401,7 +401,7 @@ fn compiled_deepseek_sse_tool_event_planner_finishes_calls_once_across_repeated_
             .filter(|value| value["type"] == "response.function_call_arguments.delta")
             .count(),
         1,
-        "compiled Mojo must emit normal shell arguments but not special tool_search arguments",
+        "the shared policy must emit normal shell arguments but not special tool_search arguments",
     );
     assert_eq!(
         values

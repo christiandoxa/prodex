@@ -10,13 +10,13 @@ pub use self::echo::{
 };
 
 pub fn gemini_provider_core_internal_instruction_leak_text(text: &str) -> bool {
-    prodex_mojo_core::gemini_internal_instruction::leak_text(text)
-        .expect("Mojo Gemini instruction leak classifier returned invalid output")
+    prodex_kernel::gemini_internal_instruction::leak_text(text)
+        .expect("kernel Gemini instruction leak classifier returned invalid output")
 }
 
 pub fn gemini_provider_core_sanitize_internal_instruction_leak_text(text: &str) -> Option<String> {
-    prodex_mojo_core::gemini_internal_instruction::sanitize_text(text)
-        .expect("Mojo Gemini instruction leak sanitizer returned invalid output")
+    prodex_kernel::gemini_internal_instruction::sanitize_text(text)
+        .expect("kernel Gemini instruction leak sanitizer returned invalid output")
 }
 
 pub fn gemini_provider_core_visible_text_from_part(part: &serde_json::Value) -> Option<String> {

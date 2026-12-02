@@ -1,6 +1,6 @@
 use crate::audit_log::append_audit_event;
 use anyhow::Result;
-use prodex_mojo_core::super_provider_config::runtime_ci_truth_token;
+use prodex_kernel::super_provider_config::runtime_ci_truth_token;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use std::cell::RefCell;

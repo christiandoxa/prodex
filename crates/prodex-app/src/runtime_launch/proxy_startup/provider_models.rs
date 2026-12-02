@@ -1,5 +1,5 @@
 use super::provider_bridge::RuntimeProviderBridgeKind;
-use prodex_mojo_core::rich::{CatalogModel, resolve_catalog_model_exact};
+use prodex_kernel::rich::{CatalogModel, resolve_catalog_model_exact};
 
 pub(super) fn runtime_provider_model_catalog_json(
     kind: RuntimeProviderBridgeKind,
@@ -31,7 +31,7 @@ pub(super) fn runtime_provider_model_json_for(
         .map(|(_, id)| CatalogModel { id, aliases: &[] })
         .collect::<Vec<_>>();
     if let Some(index) = resolve_catalog_model_exact(&models, model_id)
-        .expect("Mojo exact runtime provider model resolution failed")
+        .expect("kernel exact runtime provider model resolution failed")
     {
         return Some(model_catalog[indexed[index].0].clone());
     }
@@ -43,7 +43,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn runtime_provider_model_lookup_uses_exact_mojo_identity() {
+    fn runtime_provider_model_lookup_uses_exact_kernel_identity() {
         let catalog = vec![
             serde_json::json!({"id": "Dynamic-X", "source": "dynamic"}),
             serde_json::json!({"name": "ignored"}),

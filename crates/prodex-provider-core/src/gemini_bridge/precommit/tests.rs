@@ -9,7 +9,7 @@ fn classify(
 }
 
 #[test]
-fn mojo_precommit_preserves_candidate_order_flags_and_early_returns() {
+fn kernel_precommit_preserves_candidate_order_flags_and_early_returns() {
     for value in [
         json!({"error": null}),
         json!({"error": false}),
@@ -73,7 +73,7 @@ fn mojo_precommit_preserves_candidate_order_flags_and_early_returns() {
 }
 
 #[test]
-fn mojo_precommit_reuses_media_and_instruction_classifiers() {
+fn kernel_precommit_reuses_media_and_instruction_classifiers() {
     for part in [
         json!({"functionCall": null}),
         json!({"functionCall": false}),
@@ -128,7 +128,7 @@ fn mojo_precommit_reuses_media_and_instruction_classifiers() {
 }
 
 #[test]
-fn mojo_precommit_keeps_sse_acquisition_and_terminal_behavior() {
+fn kernel_precommit_keeps_sse_acquisition_and_terminal_behavior() {
     for (lines, expected) in [
         (vec!["broken".to_string()], GeminiProviderCorePrecommitDecision::Commit),
         (vec!["broken".to_string(), "{}".to_string()], GeminiProviderCorePrecommitDecision::Continue),
@@ -140,8 +140,8 @@ fn mojo_precommit_keeps_sse_acquisition_and_terminal_behavior() {
 }
 
 #[test]
-#[should_panic(expected = "Mojo Gemini pre-commit policy returned invalid output")]
-fn mojo_precommit_preserves_rejection_of_nonobject_parts() {
+#[should_panic(expected = "kernel Gemini pre-commit policy returned invalid output")]
+fn kernel_precommit_preserves_rejection_of_nonobject_parts() {
     classify(
         json!({"candidates": [{"content": {"parts": [null]}}]}),
         &mut GeminiProviderCorePrecommitProbe::default(),
@@ -149,7 +149,7 @@ fn mojo_precommit_preserves_rejection_of_nonobject_parts() {
 }
 
 #[test]
-fn mojo_precommit_terminal_frames_preserve_probe_and_case_sensitive_markers() {
+fn kernel_precommit_terminal_frames_preserve_probe_and_case_sensitive_markers() {
     use GeminiProviderCorePrecommitDecision::{Commit, Continue, RetryableInvalid};
     let done = [
         RetryableInvalid("gemini_empty_response".to_string()),

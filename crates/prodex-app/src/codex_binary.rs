@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     ascii_casefold_contains, ascii_casefold_equal_exact, ascii_casefold_starts_with,
 };
 use sha2::{Digest as _, Sha256};
@@ -148,7 +148,7 @@ fn probe_codex(path: &Path, args: &[&str], label: &str) -> Result<std::process::
 
 fn parse_codex_version(output: &str) -> Option<(u64, u64, u64)> {
     if !ascii_casefold_contains(output, "codex")
-        .expect("Mojo Codex version-label comparison failed")
+        .expect("kernel Codex version-label comparison failed")
     {
         return None;
     }
@@ -231,9 +231,9 @@ fn is_recursive_prodex_wrapper(candidate: &Path, current_exe: Option<&Path>) -> 
         .and_then(OsStr::to_str)
         .is_some_and(|name| {
             ascii_casefold_equal_exact(name, "prodex")
-                .expect("Mojo Prodex wrapper filename comparison failed")
+                .expect("kernel Prodex wrapper filename comparison failed")
                 || ascii_casefold_equal_exact(name, "prodex.exe")
-                    .expect("Mojo Prodex wrapper filename comparison failed")
+                    .expect("kernel Prodex wrapper filename comparison failed")
         })
     {
         return true;
@@ -248,17 +248,18 @@ fn is_recursive_prodex_wrapper(candidate: &Path, current_exe: Option<&Path>) -> 
     let Ok(text) = String::from_utf8(bytes) else {
         return false;
     };
-    ascii_casefold_contains(&text, "codex-shim").expect("Mojo Codex shim marker comparison failed")
+    ascii_casefold_contains(&text, "codex-shim")
+        .expect("kernel Codex shim marker comparison failed")
         || ascii_casefold_contains(&text, "@christiandoxa/prodex")
-            .expect("Mojo Prodex package marker comparison failed")
+            .expect("kernel Prodex package marker comparison failed")
         || text.lines().any(|line| {
             let line = line.trim();
             (ascii_casefold_starts_with(line, "exec ")
-                .expect("Mojo wrapper exec-prefix comparison failed")
+                .expect("kernel wrapper exec-prefix comparison failed")
                 || ascii_casefold_contains(line, "spawn")
-                    .expect("Mojo wrapper spawn comparison failed"))
+                    .expect("kernel wrapper spawn comparison failed"))
                 && ascii_casefold_contains(line, "prodex")
-                    .expect("Mojo wrapper Prodex comparison failed")
+                    .expect("kernel wrapper Prodex comparison failed")
         })
 }
 

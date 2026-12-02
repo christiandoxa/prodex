@@ -154,7 +154,7 @@ fn observed_upgrade_to_pro_usage_limit_rotates_on_403() {
 }
 
 #[test]
-fn official_rate_limit_header_duplicate_selection_uses_unicode_mojo_presence_policy() {
+fn official_rate_limit_header_duplicate_selection_uses_unicode_kernel_presence_policy() {
     let header_name = "X-Codex-Rate-Limit-Reached-Type";
     let blank = "\u{2003}\t\u{3000}".as_bytes();
     let quota = "\u{2003}workspace_member_credits_depleted\u{3000}".as_bytes();

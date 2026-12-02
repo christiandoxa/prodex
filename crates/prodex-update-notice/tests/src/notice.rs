@@ -58,7 +58,7 @@ fn install_channel_warnings_cover_legacy_managers() {
 }
 
 #[test]
-fn release_version_comparison_uses_mojo_total_order() {
+fn release_version_comparison_uses_kernel_total_order() {
     assert!(version_is_newer("v0.297.0", "0.296.0").unwrap());
     assert!(version_is_newer("1.10.0", "1.9.0").unwrap());
     assert!(version_is_newer("1.0.0", "1.0.0-rc.1").unwrap());
@@ -191,7 +191,7 @@ fn codex_cached_version_uses_compiled_age_policy_at_clock_extremes() {
 }
 
 #[test]
-fn prodex_version_status_uses_mojo_update_decision_for_cached_releases() {
+fn prodex_version_status_uses_kernel_update_decision_for_cached_releases() {
     let newer_paths = test_paths("version-status-newer");
     save_update_check_cache(
         &newer_paths,

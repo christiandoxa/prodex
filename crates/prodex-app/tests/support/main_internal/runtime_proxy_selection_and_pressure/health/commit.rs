@@ -147,7 +147,7 @@ fn bump_runtime_profile_health_score_keeps_transport_circuit_route_scoped() {
             .profile_route_circuit_open_until
             .get(&responses_circuit_key)
             .is_some_and(|until| *until > Local::now().timestamp()),
-        "Mojo health transition should open the affected route circuit"
+        "kernel health transition should open the affected route circuit"
     );
     assert!(
         !runtime.profile_health.contains_key(&compact_health_key),

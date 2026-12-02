@@ -69,24 +69,24 @@ pub(crate) fn runtime_profile_codex_home(
         .map(|profile| profile.codex_home.clone()))
 }
 
-fn cached_auth_summary_from_mojo_source(
+fn cached_auth_summary_from_kernel_source(
     usage_auth_present: bool,
     probe_auth: Option<&AuthSummary>,
 ) -> Option<AuthSummary> {
-    let source = prodex_mojo_core::runtime::profile_cached_auth_source(
+    let source = prodex_kernel::runtime::profile_cached_auth_source(
         usage_auth_present,
         probe_auth.is_some(),
     )
-    .expect("compiled Mojo cached-auth source selection failed");
+    .expect("the shared policy cached-auth source selection failed");
     match source {
-        prodex_mojo_core::runtime::ProfileCachedAuthSource::None => None,
-        prodex_mojo_core::runtime::ProfileCachedAuthSource::UsageAuth => Some(AuthSummary {
+        prodex_kernel::runtime::ProfileCachedAuthSource::None => None,
+        prodex_kernel::runtime::ProfileCachedAuthSource::UsageAuth => Some(AuthSummary {
             label: "chatgpt".to_string(),
             quota_compatible: true,
         }),
-        prodex_mojo_core::runtime::ProfileCachedAuthSource::Probe => Some(
+        prodex_kernel::runtime::ProfileCachedAuthSource::Probe => Some(
             probe_auth
-                .expect("Mojo selected absent probe-auth summary")
+                .expect("kernel selected absent probe-auth summary")
                 .clone(),
         ),
     }
@@ -96,7 +96,7 @@ pub(crate) fn runtime_profile_cached_auth_summary_for_selection(
     usage_auth_entry: Option<RuntimeProfileUsageAuthCacheEntry>,
     probe_entry: Option<RuntimeProfileProbeCacheEntry>,
 ) -> Option<AuthSummary> {
-    cached_auth_summary_from_mojo_source(
+    cached_auth_summary_from_kernel_source(
         usage_auth_entry.is_some(),
         probe_entry.as_ref().map(|entry| &entry.auth),
     )
@@ -107,7 +107,7 @@ pub(crate) fn runtime_profile_cached_auth_summary_from_maps_for_selection(
     profile_usage_auth: &BTreeMap<String, RuntimeProfileUsageAuthCacheEntry>,
     profile_probe_cache: &BTreeMap<String, RuntimeProfileProbeCacheEntry>,
 ) -> Option<AuthSummary> {
-    cached_auth_summary_from_mojo_source(
+    cached_auth_summary_from_kernel_source(
         profile_usage_auth.contains_key(profile_name),
         profile_probe_cache
             .get(profile_name)
@@ -139,19 +139,19 @@ mod tests {
             label: "external-provider".to_string(),
             quota_compatible: false,
         };
-        assert!(cached_auth_summary_from_mojo_source(false, None).is_none());
+        assert!(cached_auth_summary_from_kernel_source(false, None).is_none());
 
-        let source = cached_auth_summary_from_mojo_source(false, Some(&probe))
+        let source = cached_auth_summary_from_kernel_source(false, Some(&probe))
             .expect("probe source should be selected");
         assert_eq!(source.label, "external-provider");
         assert!(!source.quota_compatible);
 
-        let source = cached_auth_summary_from_mojo_source(true, None)
+        let source = cached_auth_summary_from_kernel_source(true, None)
             .expect("usage auth should supply ChatGPT source");
         assert_eq!(source.label, "chatgpt");
         assert!(source.quota_compatible);
 
-        let source = cached_auth_summary_from_mojo_source(true, Some(&probe))
+        let source = cached_auth_summary_from_kernel_source(true, Some(&probe))
             .expect("usage auth should take precedence over probe auth");
         assert_eq!(source.label, "chatgpt");
         assert!(source.quota_compatible);

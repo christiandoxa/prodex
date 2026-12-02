@@ -1,7 +1,7 @@
 //! Recover an idle native thread through its owned app-server, without ending
 //! the frontend, reloading an overlay, or replaying terminal keyboard input.
 use anyhow::Result;
-use prodex_mojo_core::launch::{
+use prodex_kernel::launch::{
     InPlaceRecoveryAction, NativeRecoveryWireInput, in_place_recovery_action_from_wire,
 };
 use serde_json::{Value, json};
@@ -123,7 +123,7 @@ fn accepted(outcome: AppServerRequestOutcome) -> Option<Value> {
 }
 
 /// Verify that this is our loaded, persistent workspace thread.
-/// Mojo owns wire-status classification and quiescent-state recovery eligibility.
+/// kernel owns wire-status classification and quiescent-state recovery eligibility.
 fn verify_native_thread(
     thread: &Value,
     workspace: &Path,

@@ -10,8 +10,8 @@ use crate::{
 use crate::{RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES, read_blocking_response_body_with_limit};
 use anyhow::{Context, Result, bail};
 use codex_config::codex_non_openai_model_provider;
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
-use prodex_mojo_core::super_provider_config::{
+use prodex_kernel::rich::ascii_casefold_equal_exact;
+use prodex_kernel::super_provider_config::{
     RuntimeModelProviderClass, runtime_model_provider_class,
 };
 use serde_json::Value;
@@ -221,16 +221,16 @@ fn custom_model_provider_display_name(provider_id: &str) -> String {
         Some(RuntimeModelProviderClass::DeepSeek) => "DeepSeek".to_string(),
         Some(RuntimeModelProviderClass::Anthropic) => "Anthropic Claude".to_string(),
         _ if ascii_casefold_equal_exact(provider_id, "amazon-bedrock")
-            .expect("Mojo Bedrock provider comparison failed")
+            .expect("kernel Bedrock provider comparison failed")
             || ascii_casefold_equal_exact(provider_id, "amazon-bedrock-runtime")
-                .expect("Mojo Bedrock provider comparison failed")
+                .expect("kernel Bedrock provider comparison failed")
             || ascii_casefold_equal_exact(provider_id, "bedrock")
-                .expect("Mojo Bedrock provider comparison failed") =>
+                .expect("kernel Bedrock provider comparison failed") =>
         {
             "Amazon Bedrock".to_string()
         }
         _ if ascii_casefold_equal_exact(provider_id, "gcp")
-            .expect("Mojo Vertex provider comparison failed") =>
+            .expect("kernel Vertex provider comparison failed") =>
         {
             "Google Cloud Vertex AI".to_string()
         }

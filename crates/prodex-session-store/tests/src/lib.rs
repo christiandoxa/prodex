@@ -247,7 +247,7 @@ fn session_reports_attach_profile_bindings() {
 }
 
 #[test]
-fn session_filter_mojo_preserves_exact_profile_and_blank_query_semantics() {
+fn session_filter_kernel_preserves_exact_profile_and_blank_query_semantics() {
     let mut report =
         SessionReport::from_path(Path::new("/home/test-user/rollout-example.jsonl"), 1);
     report.id = "id-α".to_owned();

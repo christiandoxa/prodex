@@ -190,10 +190,10 @@ fn parse_gateway_external_provider(value: &str) -> Result<SuperExternalProvider,
 fn parse_super_external_provider(
     value: &str,
 ) -> std::result::Result<SuperExternalProvider, String> {
-    use prodex_mojo_core::super_provider_config::ExternalProviderAliasPlan;
+    use prodex_kernel::super_provider_config::ExternalProviderAliasPlan;
 
-    match prodex_mojo_core::super_provider_config::external_provider_alias(value)
-        .expect("Mojo Super external-provider alias policy returned invalid output")
+    match prodex_kernel::super_provider_config::external_provider_alias(value)
+        .expect("kernel Super external-provider alias policy returned invalid output")
     {
         Some(ExternalProviderAliasPlan::Anthropic) => Ok(SuperExternalProvider::Anthropic),
         Some(ExternalProviderAliasPlan::Copilot) => Ok(SuperExternalProvider::Copilot),
@@ -229,18 +229,16 @@ fn super_local_provider_codex_args(
             context_window,
             auto_compact_token_limit,
         );
-    super_provider_config_codex_args(
-        prodex_mojo_core::super_provider_config::ProviderConfigInput {
-            provider_id: SUPER_LOCAL_PROVIDER_ID,
-            provider_name: prodex_provider_core::PRODEX_LOCAL_PROVIDER_NAME,
-            base_url: &base_url,
-            model,
-            web_search: "disabled",
-            context_window,
-            auto_compact_token_limit,
-            image_generation: false,
-        },
-    )
+    super_provider_config_codex_args(prodex_kernel::super_provider_config::ProviderConfigInput {
+        provider_id: SUPER_LOCAL_PROVIDER_ID,
+        provider_name: prodex_provider_core::PRODEX_LOCAL_PROVIDER_NAME,
+        base_url: &base_url,
+        model,
+        web_search: "disabled",
+        context_window,
+        auto_compact_token_limit,
+        image_generation: false,
+    })
 }
 
 pub fn super_external_provider_codex_args(
@@ -264,25 +262,23 @@ pub fn super_external_provider_codex_args(
             context_window,
             auto_compact_token_limit,
         );
-    super_provider_config_codex_args(
-        prodex_mojo_core::super_provider_config::ProviderConfigInput {
-            provider_id: metadata.model_provider_id,
-            provider_name: metadata.codex_provider_name,
-            base_url: &base_url,
-            model,
-            web_search: metadata.web_search_mode,
-            context_window,
-            auto_compact_token_limit,
-            image_generation: metadata.image_generation_enabled,
-        },
-    )
+    super_provider_config_codex_args(prodex_kernel::super_provider_config::ProviderConfigInput {
+        provider_id: metadata.model_provider_id,
+        provider_name: metadata.codex_provider_name,
+        base_url: &base_url,
+        model,
+        web_search: metadata.web_search_mode,
+        context_window,
+        auto_compact_token_limit,
+        image_generation: metadata.image_generation_enabled,
+    })
 }
 
 fn super_provider_config_codex_args(
-    input: prodex_mojo_core::super_provider_config::ProviderConfigInput<'_>,
+    input: prodex_kernel::super_provider_config::ProviderConfigInput<'_>,
 ) -> Vec<OsString> {
-    let entries = prodex_mojo_core::super_provider_config::provider_config_entries(input)
-        .expect("Mojo Super provider config serializer returned invalid output");
+    let entries = prodex_kernel::super_provider_config::provider_config_entries(input)
+        .expect("kernel Super provider config serializer returned invalid output");
     let mut args = Vec::with_capacity(entries.len() * 2);
     for entry in entries {
         args.push(OsString::from("-c"));
@@ -339,8 +335,8 @@ pub(crate) fn parse_credential_free_http_url(
 }
 
 fn toml_string_literal(value: &str) -> String {
-    prodex_mojo_core::super_provider_config::toml_string_literal(value)
-        .expect("Mojo Super TOML string literal serializer returned invalid output")
+    prodex_kernel::super_provider_config::toml_string_literal(value)
+        .expect("kernel Super TOML string literal serializer returned invalid output")
 }
 
 #[derive(Args, Debug)]

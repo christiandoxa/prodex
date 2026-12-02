@@ -221,7 +221,7 @@ mod plain_envelope_tests {
     use super::RuntimeDoctorParsedLogLine;
 
     #[test]
-    fn compiled_mojo_envelope_owns_plain_text_while_json_keeps_precedence() {
+    fn compiled_kernel_envelope_owns_plain_text_while_json_keeps_precedence() {
         let text =
             RuntimeDoctorParsedLogLine::new("[2026-10-14 10:00:00Z]  selection_pick profile=🧭 ");
         assert_eq!(text.timestamp().as_deref(), Some("2026-10-14 10:00:00Z"));

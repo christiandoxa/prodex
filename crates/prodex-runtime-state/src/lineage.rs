@@ -82,13 +82,13 @@ fn normalize_identity_part(value: Option<&str>) -> Option<String> {
 }
 
 pub fn runtime_identity_component_is_valid(value: &str) -> bool {
-    prodex_mojo_core::runtime_lineage::component_valid(value)
-        .expect("Mojo runtime lineage component classifier returned invalid output")
+    prodex_kernel::runtime_lineage::component_valid(value)
+        .expect("kernel runtime lineage component classifier returned invalid output")
 }
 
 pub fn runtime_lineage_key_is_bounded(key: &str) -> bool {
-    prodex_mojo_core::runtime_lineage::key_valid(key)
-        .expect("Mojo runtime lineage key classifier returned invalid output")
+    prodex_kernel::runtime_lineage::key_valid(key)
+        .expect("kernel runtime lineage key classifier returned invalid output")
 }
 
 impl<'de> Deserialize<'de> for RuntimeHardBindingIdentity {
@@ -222,29 +222,29 @@ impl RuntimeHardBindingOwner {
 }
 
 pub fn runtime_compact_session_lineage_key(session_id: &str) -> String {
-    prodex_mojo_core::runtime_lineage::compact_session_key(session_id)
-        .expect("Mojo compact-session lineage key builder returned invalid output")
+    prodex_kernel::runtime_lineage::compact_session_key(session_id)
+        .expect("kernel compact-session lineage key builder returned invalid output")
 }
 
 pub fn runtime_compact_turn_state_lineage_key(turn_state: &str) -> String {
-    prodex_mojo_core::runtime_lineage::compact_turn_state_key(turn_state)
-        .expect("Mojo compact-turn-state lineage key builder returned invalid output")
+    prodex_kernel::runtime_lineage::compact_turn_state_key(turn_state)
+        .expect("kernel compact-turn-state lineage key builder returned invalid output")
 }
 
 pub fn runtime_response_turn_state_lineage_key(response_id: &str, turn_state: &str) -> String {
-    prodex_mojo_core::runtime_lineage::response_turn_state_key(response_id, turn_state)
-        .expect("Mojo response-turn-state lineage key builder returned invalid output")
+    prodex_kernel::runtime_lineage::response_turn_state_key(response_id, turn_state)
+        .expect("kernel response-turn-state lineage key builder returned invalid output")
 }
 
 pub fn runtime_is_response_turn_state_lineage_key(key: &str) -> bool {
-    prodex_mojo_core::runtime_lineage::is_response_turn_key(key)
-        .expect("Mojo response-turn-state lineage classifier returned invalid output")
+    prodex_kernel::runtime_lineage::is_response_turn_key(key)
+        .expect("kernel response-turn-state lineage classifier returned invalid output")
 }
 
 pub fn runtime_response_turn_state_lineage_parts(key: &str) -> Option<(&str, &str)> {
     let (response_start, response_end, turn_start, turn_end) =
-        prodex_mojo_core::runtime_lineage::response_turn_state_parts(key)
-            .expect("Mojo response-turn-state lineage decoder returned invalid output")?;
+        prodex_kernel::runtime_lineage::response_turn_state_parts(key)
+            .expect("kernel response-turn-state lineage decoder returned invalid output")?;
     Some((
         key.get(response_start..response_end)?,
         key.get(turn_start..turn_end)?,
@@ -252,6 +252,6 @@ pub fn runtime_response_turn_state_lineage_parts(key: &str) -> Option<(&str, &st
 }
 
 pub fn runtime_is_compact_session_lineage_key(key: &str) -> bool {
-    prodex_mojo_core::runtime_lineage::is_compact_session_key(key)
-        .expect("Mojo compact-session lineage classifier returned invalid output")
+    prodex_kernel::runtime_lineage::is_compact_session_key(key)
+        .expect("kernel compact-session lineage classifier returned invalid output")
 }

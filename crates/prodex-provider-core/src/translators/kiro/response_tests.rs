@@ -165,20 +165,20 @@ fn kiro_response_anthropic_handles_eight_mib_text() {
 }
 
 #[test]
-fn kiro_response_mojo_wrappers_reject_over_limit_inputs() {
-    let oversized = " ".repeat(prodex_mojo_core::rich::KIRO_RESPONSE_MAX_BYTES + 1);
+fn kiro_response_kernel_wrappers_reject_over_limit_inputs() {
+    let oversized = " ".repeat(prodex_kernel::rich::KIRO_RESPONSE_MAX_BYTES + 1);
     assert_eq!(
-        prodex_mojo_core::rich::kiro_rewrite_chat_response_json(&oversized, 0),
-        Err(prodex_mojo_core::MojoError::InvalidInput)
+        prodex_kernel::rich::kiro_rewrite_chat_response_json(&oversized, 0),
+        Err(prodex_kernel::KernelError::InvalidInput)
     );
 
-    let mut request = prodex_mojo_core::rich::KiroKernelInput::new(
-        prodex_mojo_core::rich::KiroKernelOperation::RequestBody,
+    let mut request = prodex_kernel::rich::KiroKernelInput::new(
+        prodex_kernel::rich::KiroKernelOperation::RequestBody,
     );
     request.input = Some(&oversized);
     assert_eq!(
-        prodex_mojo_core::rich::kiro_kernel(request),
-        Err(prodex_mojo_core::MojoError::InvalidInput)
+        prodex_kernel::rich::kiro_kernel(request),
+        Err(prodex_kernel::KernelError::InvalidInput)
     );
 }
 
@@ -359,10 +359,10 @@ fn kiro_response_anthropic_sse_body_keeps_event_order_and_unicode() {
             "data: {\"type\":\"message_stop\"}\n\n",
         )
     );
-    let oversized = "x".repeat(prodex_mojo_core::rich::KIRO_RESPONSE_MAX_BYTES + 1);
+    let oversized = "x".repeat(prodex_kernel::rich::KIRO_RESPONSE_MAX_BYTES + 1);
     assert_eq!(
-        prodex_mojo_core::rich::kiro_anthropic_sse_body(&oversized),
-        Err(prodex_mojo_core::MojoError::InvalidInput)
+        prodex_kernel::rich::kiro_anthropic_sse_body(&oversized),
+        Err(prodex_kernel::KernelError::InvalidInput)
     );
 }
 

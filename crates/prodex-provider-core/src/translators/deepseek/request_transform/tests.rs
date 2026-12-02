@@ -1,7 +1,7 @@
 use super::deepseek_transform_request;
 use crate::translator::{ProviderTransformInput, ProviderTransformLoss};
 use crate::{ProviderEndpoint, ProviderId};
-use prodex_mojo_core::rich::{DeepSeekKernelInput, DeepSeekKernelOperation, deepseek_kernel};
+use prodex_kernel::rich::{DeepSeekKernelInput, DeepSeekKernelOperation, deepseek_kernel};
 use serde_json::{Value, json};
 
 #[test]
@@ -107,7 +107,7 @@ fn request_transform_matches_expected_body_and_preserves_boundary_metadata() {
 }
 
 #[test]
-fn request_transform_maps_models_and_reasoning_in_the_mojo_plan() {
+fn request_transform_maps_models_and_reasoning_in_the_kernel_plan() {
     for (request, model, expected_reasoning, omitted_choice) in [
         (
             json!({
@@ -226,7 +226,7 @@ fn request_transform_model_policy_rejects_alias_prefix_mutations() {
 }
 
 #[test]
-fn request_transform_selects_and_normalizes_model_in_mojo() {
+fn request_transform_selects_and_normalizes_model_in_kernel() {
     for (request, adapter_model, expected) in [
         (
             json!({"model": "flash", "input": "x"}),
@@ -422,7 +422,7 @@ fn raw_request_omits_escaped_unicode_whitespace_tool_choice() {
 }
 
 #[test]
-fn raw_request_model_policy_is_owned_by_mojo() {
+fn raw_request_model_policy_is_owned_by_kernel() {
     let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::RawCommonRequest);
     input.input = Some(r#"{"input":"hello"}"#);
     input.model = Some(" flash ");
@@ -468,7 +468,7 @@ fn request_transform_accepts_near_abi_limit_input() {
 }
 
 #[test]
-fn request_transform_rejects_input_over_the_mojo_abi_limit() {
+fn request_transform_rejects_input_over_the_kernel_abi_limit() {
     let request = json!({"input": "a".repeat(4 * 1024 * 1024)});
     let result = deepseek_transform_request(
         ProviderId::DeepSeek,

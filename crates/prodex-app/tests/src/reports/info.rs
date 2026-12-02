@@ -63,7 +63,7 @@ fn token_usage_event_computes_completed_rate_from_generation_time() {
 }
 
 #[test]
-fn token_usage_event_uses_mojo_log_tokenizer_for_quoted_fields() {
+fn token_usage_event_uses_kernel_log_tokenizer_for_quoted_fields() {
     let event = info_token_usage_event_from_line(
         "[2026-06-19 20:00:00.000 +07:00] token_usage request=42 transport=http profile=\"main beta\" source=responses_unary input_tokens=120 output_tokens=15",
     )

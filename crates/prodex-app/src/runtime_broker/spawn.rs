@@ -52,7 +52,7 @@ fn discard_stale_runtime_broker_registry(
         registry.executable_path.as_deref().map(Path::new),
     );
     let action = prodex_runtime_broker::runtime_broker_registry_process_plan(identity, 0, 0)
-        .expect("Mojo runtime broker registry process policy returned invalid output");
+        .expect("kernel runtime broker registry process policy returned invalid output");
     if matches!(
         action,
         prodex_runtime_broker::BrokerRegistryProcessAction::Remove
@@ -249,7 +249,7 @@ pub(crate) fn wait_for_runtime_broker_ready(
             match prodex_runtime_broker::runtime_broker_readiness_plan(
                 false, false, false, false, elapsed_ms, timeout_ms,
             )
-            .expect("Mojo runtime broker readiness policy returned invalid output")
+            .expect("kernel runtime broker readiness policy returned invalid output")
             {
                 prodex_runtime_broker::BrokerReadinessDecision::Timeout => {
                     bail!("timed out waiting for runtime broker readiness")
@@ -280,7 +280,7 @@ pub(crate) fn wait_for_runtime_broker_ready(
             elapsed_ms,
             timeout_ms,
         )
-        .expect("Mojo runtime broker readiness policy returned invalid output")
+        .expect("kernel runtime broker readiness policy returned invalid output")
         {
             prodex_runtime_broker::BrokerReadinessDecision::Ready => return Ok(registry),
             prodex_runtime_broker::BrokerReadinessDecision::Timeout => {

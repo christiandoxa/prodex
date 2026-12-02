@@ -59,12 +59,8 @@ pub fn gemini_provider_core_once_event_should_emit(
     content_present: bool,
     requires_content: bool,
 ) -> bool {
-    prodex_mojo_core::rich::plan_gemini_once_event(
-        already_emitted,
-        content_present,
-        requires_content,
-    )
-    .expect("Mojo Gemini once-event planner returned invalid output")
+    prodex_kernel::rich::plan_gemini_once_event(already_emitted, content_present, requires_content)
+        .expect("kernel Gemini once-event planner returned invalid output")
 }
 
 pub fn gemini_provider_core_completion_guardrail_action(
@@ -75,7 +71,7 @@ pub fn gemini_provider_core_completion_guardrail_action(
     wait_or_poll_present: bool,
     unverified_success: bool,
 ) -> GeminiProviderCoreCompletionGuardrailAction {
-    match prodex_mojo_core::rich::plan_gemini_completion_guardrail(
+    match prodex_kernel::rich::plan_gemini_completion_guardrail(
         output_is_empty,
         reasoning_is_empty,
         tool_calls_empty,
@@ -83,21 +79,21 @@ pub fn gemini_provider_core_completion_guardrail_action(
         wait_or_poll_present,
         unverified_success,
     )
-    .expect("Mojo Gemini completion guardrail planner returned invalid output")
+    .expect("kernel Gemini completion guardrail planner returned invalid output")
     {
-        prodex_mojo_core::rich::GeminiCompletionGuardrailAction::None => {
+        prodex_kernel::rich::GeminiCompletionGuardrailAction::None => {
             GeminiProviderCoreCompletionGuardrailAction::None
         }
-        prodex_mojo_core::rich::GeminiCompletionGuardrailAction::EmptyResponse => {
+        prodex_kernel::rich::GeminiCompletionGuardrailAction::EmptyResponse => {
             GeminiProviderCoreCompletionGuardrailAction::EmptyResponse
         }
-        prodex_mojo_core::rich::GeminiCompletionGuardrailAction::ToolIntentWithoutCall => {
+        prodex_kernel::rich::GeminiCompletionGuardrailAction::ToolIntentWithoutCall => {
             GeminiProviderCoreCompletionGuardrailAction::ToolIntentWithoutCall
         }
-        prodex_mojo_core::rich::GeminiCompletionGuardrailAction::NonActionableWait => {
+        prodex_kernel::rich::GeminiCompletionGuardrailAction::NonActionableWait => {
             GeminiProviderCoreCompletionGuardrailAction::NonActionableWait
         }
-        prodex_mojo_core::rich::GeminiCompletionGuardrailAction::UnverifiedSuccess => {
+        prodex_kernel::rich::GeminiCompletionGuardrailAction::UnverifiedSuccess => {
             GeminiProviderCoreCompletionGuardrailAction::UnverifiedSuccess
         }
     }
@@ -108,7 +104,6 @@ pub enum GeminiProviderCoreResponsePartPlanError {
     InputTooLarge,
     InvalidInput,
     InvalidOutput,
-    AbiMismatch,
 }
 
 impl fmt::Display for GeminiProviderCoreResponsePartPlanError {
@@ -117,7 +112,6 @@ impl fmt::Display for GeminiProviderCoreResponsePartPlanError {
             Self::InputTooLarge => "Gemini response part batch is too large",
             Self::InvalidInput => "invalid Gemini response part input",
             Self::InvalidOutput => "invalid Gemini response part plan output",
-            Self::AbiMismatch => "Gemini response part planner ABI mismatch",
         })
     }
 }
@@ -127,7 +121,7 @@ impl std::error::Error for GeminiProviderCoreResponsePartPlanError {}
 pub fn gemini_provider_core_response_part_plan(
     input: GeminiProviderCoreResponsePartInput,
 ) -> Result<GeminiProviderCoreResponsePartPlan, GeminiProviderCoreResponsePartPlanError> {
-    let input = prodex_mojo_core::rich::GeminiResponsePartInput {
+    let input = prodex_kernel::rich::GeminiResponsePartInput {
         has_text: input.has_text,
         is_thought: input.is_thought,
         has_visible_text: input.has_visible_text,
@@ -142,16 +136,13 @@ pub fn gemini_provider_core_response_part_plan(
         suppress_visible_text: input.suppress_visible_text,
     };
     let actions =
-        prodex_mojo_core::rich::plan_gemini_response_part(input).map_err(|error| match error {
-            prodex_mojo_core::MojoError::InvalidInput => {
+        prodex_kernel::rich::plan_gemini_response_part(input).map_err(|error| match error {
+            prodex_kernel::KernelError::InvalidInput => {
                 GeminiProviderCoreResponsePartPlanError::InvalidInput
             }
-            prodex_mojo_core::MojoError::AbiMismatch => {
-                GeminiProviderCoreResponsePartPlanError::AbiMismatch
-            }
-            prodex_mojo_core::MojoError::InvalidOutput
-            | prodex_mojo_core::MojoError::Capacity
-            | prodex_mojo_core::MojoError::Structured(_) => {
+            prodex_kernel::KernelError::InvalidOutput
+            | prodex_kernel::KernelError::Capacity
+            | prodex_kernel::KernelError::Structured(_) => {
                 GeminiProviderCoreResponsePartPlanError::InvalidOutput
             }
         })?;
@@ -181,13 +172,13 @@ pub fn gemini_provider_core_response_parts_plan(
     grounding_present: bool,
     citations_present: bool,
 ) -> Result<GeminiProviderCoreResponsePartsPlan, GeminiProviderCoreResponsePartPlanError> {
-    if inputs.len() > prodex_mojo_core::rich::GEMINI_RESPONSE_PART_BATCH_MAX {
+    if inputs.len() > prodex_kernel::rich::GEMINI_RESPONSE_PART_BATCH_MAX {
         return Err(GeminiProviderCoreResponsePartPlanError::InputTooLarge);
     }
-    let plan = prodex_mojo_core::rich::plan_gemini_response_parts(
+    let plan = prodex_kernel::rich::plan_gemini_response_parts(
         &inputs
             .iter()
-            .map(|input| prodex_mojo_core::rich::GeminiResponsePartInput {
+            .map(|input| prodex_kernel::rich::GeminiResponsePartInput {
                 has_text: input.has_text,
                 is_thought: input.is_thought,
                 has_visible_text: input.has_visible_text,
@@ -206,15 +197,12 @@ pub fn gemini_provider_core_response_parts_plan(
         citations_present,
     )
     .map_err(|error| match error {
-        prodex_mojo_core::MojoError::InvalidInput => {
+        prodex_kernel::KernelError::InvalidInput => {
             GeminiProviderCoreResponsePartPlanError::InvalidInput
         }
-        prodex_mojo_core::MojoError::AbiMismatch => {
-            GeminiProviderCoreResponsePartPlanError::AbiMismatch
-        }
-        prodex_mojo_core::MojoError::InvalidOutput
-        | prodex_mojo_core::MojoError::Capacity
-        | prodex_mojo_core::MojoError::Structured(_) => {
+        prodex_kernel::KernelError::InvalidOutput
+        | prodex_kernel::KernelError::Capacity
+        | prodex_kernel::KernelError::Structured(_) => {
             GeminiProviderCoreResponsePartPlanError::InvalidOutput
         }
     })?;

@@ -13,10 +13,13 @@ use super::{
     runtime_profile_transport_backoff_key, runtime_profile_transport_backoff_profile_name,
 };
 
-fn mojo_active_profile_backoff(deadlines: impl IntoIterator<Item = i64>, now: i64) -> Option<i64> {
+fn kernel_active_profile_backoff(
+    deadlines: impl IntoIterator<Item = i64>,
+    now: i64,
+) -> Option<i64> {
     let deadlines = deadlines.into_iter().collect::<Vec<_>>();
-    prodex_mojo_core::runtime::profile_active_backoff_max(&deadlines, now)
-        .expect("Mojo active backoff deadline reduction returned invalid output")
+    prodex_kernel::runtime::profile_active_backoff_max(&deadlines, now)
+        .expect("kernel active backoff deadline reduction returned invalid output")
 }
 
 pub fn runtime_profile_transport_backoff_until_from_map(
@@ -26,7 +29,7 @@ pub fn runtime_profile_transport_backoff_until_from_map(
     now: i64,
 ) -> Option<i64> {
     let route_key = runtime_profile_transport_backoff_key(profile_name, route_kind);
-    mojo_active_profile_backoff(
+    kernel_active_profile_backoff(
         [
             transport_backoff_until.get(&route_key).copied(),
             transport_backoff_until.get(profile_name).copied(),
@@ -42,7 +45,7 @@ pub fn runtime_profile_transport_backoff_max_until(
     profile_name: &str,
     now: i64,
 ) -> Option<i64> {
-    mojo_active_profile_backoff(
+    kernel_active_profile_backoff(
         transport_backoff_until
             .iter()
             .filter(|(key, _)| runtime_profile_transport_backoff_profile_name(key) == profile_name)
@@ -56,7 +59,7 @@ pub fn runtime_profile_name_in_retry_backoff(
     retry_backoff_until: &BTreeMap<String, i64>,
     now: i64,
 ) -> bool {
-    mojo_active_profile_backoff(retry_backoff_until.get(profile_name).copied(), now).is_some()
+    kernel_active_profile_backoff(retry_backoff_until.get(profile_name).copied(), now).is_some()
 }
 
 pub fn runtime_profile_name_in_transport_backoff(
@@ -82,7 +85,7 @@ pub fn runtime_profile_name_in_retry_or_transport_backoff(
     now: i64,
 ) -> bool {
     let route_key = runtime_profile_transport_backoff_key(profile_name, route_kind);
-    mojo_active_profile_backoff(
+    kernel_active_profile_backoff(
         [
             retry_backoff_until.get(profile_name).copied(),
             transport_backoff_until.get(&route_key).copied(),
@@ -105,7 +108,7 @@ pub fn runtime_profile_name_in_selection_backoff(
 ) -> bool {
     let route_key = runtime_profile_transport_backoff_key(profile_name, route_kind);
     let circuit_key = runtime_profile_route_circuit_key(profile_name, route_kind);
-    mojo_active_profile_backoff(
+    kernel_active_profile_backoff(
         [
             retry_backoff_until.get(profile_name).copied(),
             transport_backoff_until.get(&route_key).copied(),
@@ -137,13 +140,13 @@ pub fn runtime_profile_backoff_sort_key(
     let circuit_until = route_circuit_open_until
         .get(&runtime_profile_route_circuit_key(profile_name, route_kind))
         .copied();
-    prodex_mojo_core::runtime::profile_backoff_sort_key(
+    prodex_kernel::runtime::profile_backoff_sort_key(
         circuit_until,
         transport_until,
         retry_until,
         now,
     )
-    .unwrap_or_else(|error| panic!("Mojo profile backoff sort key failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel profile backoff sort key failed: {error:?}"))
 }
 
 pub fn runtime_soften_persisted_backoff_map_for_startup(
@@ -153,12 +156,11 @@ pub fn runtime_soften_persisted_backoff_map_for_startup(
 ) -> bool {
     let mut changed = false;
     backoffs.retain(|_, until| {
-        let softened = prodex_mojo_core::runtime::profile_soften_backoff_until(
-            *until,
-            now,
-            max_future_seconds,
-        )
-        .unwrap_or_else(|error| panic!("Mojo profile backoff softening failed: {error:?}"));
+        let softened =
+            prodex_kernel::runtime::profile_soften_backoff_until(*until, now, max_future_seconds)
+                .unwrap_or_else(|error| {
+                    panic!("kernel profile backoff softening failed: {error:?}")
+                });
         changed |= softened.changed;
         *until = softened.until;
         softened.keep
@@ -167,17 +169,17 @@ pub fn runtime_soften_persisted_backoff_map_for_startup(
 }
 
 pub fn runtime_profile_circuit_half_open_probe_seconds(score: u32) -> i64 {
-    prodex_mojo_core::runtime::profile_circuit_half_open_seconds(
+    prodex_kernel::runtime::profile_circuit_half_open_seconds(
         score,
         RUNTIME_PROFILE_CIRCUIT_OPEN_THRESHOLD,
         RUNTIME_PROFILE_CIRCUIT_HALF_OPEN_PROBE_SECONDS,
         RUNTIME_PROFILE_CIRCUIT_HALF_OPEN_PROBE_MAX_SECONDS,
     )
-    .unwrap_or_else(|error| panic!("Mojo half-open circuit timing failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel half-open circuit timing failed: {error:?}"))
 }
 
 pub fn runtime_profile_circuit_open_seconds(score: u32, reopen_stage: u32) -> i64 {
-    prodex_mojo_core::runtime::profile_circuit_open_seconds(
+    prodex_kernel::runtime::profile_circuit_open_seconds(
         score,
         reopen_stage,
         RUNTIME_PROFILE_CIRCUIT_OPEN_THRESHOLD,
@@ -185,7 +187,7 @@ pub fn runtime_profile_circuit_open_seconds(score: u32, reopen_stage: u32) -> i6
         RUNTIME_PROFILE_CIRCUIT_OPEN_SECONDS,
         RUNTIME_PROFILE_CIRCUIT_OPEN_MAX_SECONDS,
     )
-    .unwrap_or_else(|error| panic!("Mojo circuit-open timing failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel circuit-open timing failed: {error:?}"))
 }
 
 pub fn runtime_profile_route_circuit_probe_seconds<T: RuntimeProfileHealthEntry>(
@@ -217,14 +219,14 @@ pub fn runtime_soften_persisted_route_circuits_for_startup<T: RuntimeProfileHeal
     let mut changed = false;
     route_circuit_open_until.retain(|route_profile_key, until| {
         // Rust resolves route/profile health observations; the existing
-        // compiled Mojo softening policy exclusively decides expiry,
+        // the shared policy softening policy exclusively decides expiry,
         // future clipping, retention and whether the value changed.
-        let softened = prodex_mojo_core::runtime::profile_soften_backoff_until(
+        let softened = prodex_kernel::runtime::profile_soften_backoff_until(
             *until,
             now,
             runtime_profile_route_circuit_probe_seconds(profile_scores, route_profile_key, now),
         )
-        .expect("Mojo persisted route circuit softening returned invalid output");
+        .expect("kernel persisted route circuit softening returned invalid output");
         changed |= softened.changed;
         *until = softened.until;
         softened.keep

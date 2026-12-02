@@ -3,7 +3,7 @@ use super::super::super::provider_bridge::{
 };
 use super::RuntimeGeminiSseState;
 use prodex_domain::CallId;
-use prodex_mojo_core::provider_constraints::{
+use prodex_kernel::provider_constraints::{
     GeminiToolCallIndexBinding, GeminiToolCallIndexRecord, gemini_sse_pending_tool_positions,
     gemini_tool_call_index,
 };
@@ -151,7 +151,7 @@ impl RuntimeGeminiSseState {
             .map(|(id, index)| GeminiToolCallIndexBinding { id, index: *index })
             .collect::<Vec<_>>();
         gemini_tool_call_index(part_index, explicit_call_id, name, &records, &bindings)
-            .unwrap_or_else(|error| panic!("Mojo Gemini tool-call index failed: {error:?}"))
+            .unwrap_or_else(|error| panic!("kernel Gemini tool-call index failed: {error:?}"))
     }
 
     pub(super) fn complete_tool_call_events(&mut self) -> Vec<String> {
@@ -167,7 +167,7 @@ impl RuntimeGeminiSseState {
                 return self
                     .failed_event(
                         "gemini_stream_state_plan",
-                        "Compiled Mojo Gemini tool-call completion planning failed",
+                        "The shared policy Gemini tool-call completion planning failed",
                     )
                     .into_iter()
                     .collect();

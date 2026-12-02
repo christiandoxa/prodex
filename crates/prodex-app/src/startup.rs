@@ -1,7 +1,7 @@
 use anyhow::Result;
 use prodex_cli::{Commands, parse_cli_command_from};
 use prodex_core::AppPaths;
-use prodex_mojo_core::app_command_policy::AppCommandStartupPlan;
+use prodex_kernel::app_command_policy::AppCommandStartupPlan;
 use redaction::redaction_redact_secret_like_text;
 use std::env;
 use std::io::{self, Write};

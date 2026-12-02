@@ -1,7 +1,7 @@
 //! Host-only UTF-8 and bounded, borrowed Serde JSON shape acquisition.
-//! Compiled Mojo owns the meaningful traversal, field and error decisions.
+//! The shared policy owns the meaningful traversal, field and error decisions.
 
-use prodex_mojo_core::json::{JsonKind, JsonNode};
+use prodex_kernel::json::{JsonKind, JsonNode};
 
 const RUNTIME_PROXY_JSON_SCAN_LIMIT: usize = 2_048;
 
@@ -11,7 +11,7 @@ pub(super) fn runtime_proxy_utf8_text(body: &[u8]) -> Option<&str> {
 
 /// Acquire the first bounded portion of the original Serde tree in generic
 /// pre-order. No JSON text is cloned or serialized, and no error classification
-/// or key-specific traversal is implemented by the host. Mojo chooses the
+/// or key-specific traversal is implemented by the host. kernel chooses the
 /// match by following the linked tree with its own 2048-node search bound.
 pub(super) fn runtime_json_borrowed_shape<'a>(
     root: &'a serde_json::Value,

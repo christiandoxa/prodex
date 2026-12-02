@@ -271,7 +271,7 @@ fn unknown_luna_capacity_supports_only_unexhausted_unknown_windows() {
 }
 
 #[test]
-fn model_capacity_window_observations_reach_mojo_caller_plan() {
+fn model_capacity_window_observations_reach_kernel_caller_plan() {
     let mut partial = main_windows(50, 1_700_001_800, 60, 1_700_259_200);
     partial
         .rate_limit

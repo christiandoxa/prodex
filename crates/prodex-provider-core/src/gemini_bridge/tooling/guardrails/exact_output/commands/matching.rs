@@ -1,6 +1,6 @@
 //! Exact-output command matching against assistant tool calls.
 
-use prodex_mojo_core::gemini_guardrails::{
+use prodex_kernel::gemini_guardrails::{
     gemini_command_matches_required, gemini_normalized_command_is_empty,
 };
 
@@ -9,7 +9,7 @@ pub(in crate::gemini_bridge::tooling::guardrails::exact_output) fn gemini_provid
     required_command: &str,
 ) -> bool {
     if gemini_normalized_command_is_empty(required_command)
-        .expect("Mojo Gemini command normalization should accept Rust strings")
+        .expect("kernel Gemini command normalization should accept Rust strings")
     {
         return true;
     }
@@ -22,7 +22,7 @@ pub(in crate::gemini_bridge::tooling::guardrails::exact_output) fn gemini_provid
         .flat_map(gemini_provider_core_assistant_tool_commands)
         .any(|command| {
             gemini_command_matches_required(required_command, &command)
-                .expect("Mojo Gemini command matching should accept Rust strings")
+                .expect("kernel Gemini command matching should accept Rust strings")
         })
 }
 

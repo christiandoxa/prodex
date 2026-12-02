@@ -6,7 +6,7 @@ use crate::{
     extract_runtime_turn_state_from_value, runtime_proxy_stale_continuation_message,
     runtime_response_event_type_from_value,
 };
-use prodex_mojo_core::MojoError;
+use prodex_kernel::KernelError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeBufferedWebsocketTextFrame {
@@ -67,8 +67,8 @@ pub enum RuntimeWebsocketDirectCurrentFallbackReason {
 
 impl RuntimeWebsocketDirectCurrentFallbackReason {
     pub fn as_str(self) -> &'static str {
-        prodex_mojo_core::observability::runtime_websocket_direct_fallback_reason_label(self as i64)
-            .expect("Mojo websocket direct-fallback reason label returned invalid output")
+        prodex_kernel::observability::runtime_websocket_direct_fallback_reason_label(self as i64)
+            .expect("kernel websocket direct-fallback reason label returned invalid output")
     }
 
     pub fn reset_previous_response_retry_index_on_local_block(self) -> bool {
@@ -191,7 +191,7 @@ pub fn inspect_runtime_websocket_text_frame_with_phase(
 pub fn inspect_runtime_websocket_text_frame_with_phase_checked(
     payload: &str,
     phase: RuntimeHttpErrorPhase,
-) -> Result<RuntimeInspectedWebsocketTextFrame, MojoError> {
+) -> Result<RuntimeInspectedWebsocketTextFrame, KernelError> {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) else {
         return Ok(RuntimeInspectedWebsocketTextFrame::default());
     };
@@ -270,7 +270,7 @@ struct WebsocketTerminalFramePlan {
 fn runtime_websocket_terminal_frame_plan(
     value: &serde_json::Value,
     event_type: Option<&str>,
-) -> Result<WebsocketTerminalFramePlan, MojoError> {
+) -> Result<WebsocketTerminalFramePlan, KernelError> {
     const MAX_TERMINAL_TEXT_BYTES: usize = 262_144;
     let nested_code = value
         .get("error")
@@ -282,7 +282,7 @@ fn runtime_websocket_terminal_frame_plan(
         .flatten()
         .any(|text| text.len() > MAX_TERMINAL_TEXT_BYTES)
     {
-        return Err(MojoError::InvalidInput);
+        return Err(KernelError::InvalidInput);
     }
     let connection_limit = [nested_code, top_code]
         .into_iter()

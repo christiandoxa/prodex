@@ -45,8 +45,8 @@ impl RuntimePreviousResponseFreshFallbackPolicy {
 pub fn runtime_previous_response_fresh_fallback_policy(
     input: RuntimePreviousResponseFreshFallbackPolicyInput,
 ) -> RuntimePreviousResponseFreshFallbackPolicy {
-    let plan = prodex_mojo_core::rich::previous_response_plan(
-        prodex_mojo_core::rich::PreviousResponsePlanInput {
+    let plan = prodex_kernel::rich::previous_response_plan(
+        prodex_kernel::rich::PreviousResponsePlanInput {
             previous_response_present: input.has_previous_response_context,
             request_requires_previous_response_affinity: input
                 .request_requires_locked_previous_response_affinity,
@@ -56,7 +56,7 @@ pub fn runtime_previous_response_fresh_fallback_policy(
             ..Default::default()
         },
     )
-    .expect("Mojo previous-response fallback planning returned an invalid result");
+    .expect("kernel previous-response fallback planning returned an invalid result");
     if plan.fresh_fail_closed {
         RuntimePreviousResponseFreshFallbackPolicy::FailClosed
     } else {
@@ -79,7 +79,7 @@ fn runtime_previous_response_fallback_shape_from_tag(
         1 => Some(RuntimePreviousResponseFreshFallbackShape::EmptyInputOnly),
         2 => Some(RuntimePreviousResponseFreshFallbackShape::SessionScopedFreshReplay),
         3 => Some(RuntimePreviousResponseFreshFallbackShape::ContextDependentContinuation),
-        _ => unreachable!("validated Mojo previous-response shape"),
+        _ => unreachable!("validated kernel previous-response shape"),
     }
 }
 
@@ -87,8 +87,8 @@ pub fn runtime_previous_response_fresh_fallback_shape_label(
     shape: Option<RuntimePreviousResponseFreshFallbackShape>,
 ) -> &'static str {
     let value = shape.map_or(0, |shape| shape as i64 + 1);
-    prodex_mojo_core::observability::runtime_previous_response_fallback_shape_label(value)
-        .expect("Mojo previous-response fallback-shape label returned invalid output")
+    prodex_kernel::observability::runtime_previous_response_fallback_shape_label(value)
+        .expect("kernel previous-response fallback-shape label returned invalid output")
 }
 
 pub fn runtime_previous_response_fresh_fallback_shape_allows_recovery(
@@ -108,15 +108,15 @@ pub fn runtime_previous_response_fresh_fallback_shape_with_session(
     shape: Option<RuntimePreviousResponseFreshFallbackShape>,
     has_session_affinity: bool,
 ) -> Option<RuntimePreviousResponseFreshFallbackShape> {
-    let plan = prodex_mojo_core::rich::previous_response_plan(
-        prodex_mojo_core::rich::PreviousResponsePlanInput {
+    let plan = prodex_kernel::rich::previous_response_plan(
+        prodex_kernel::rich::PreviousResponsePlanInput {
             previous_response_present: shape.is_some(),
             fresh_fallback_shape: runtime_previous_response_fallback_shape_tag(shape),
             has_session_affinity,
             ..Default::default()
         },
     )
-    .expect("Mojo previous-response shape planning returned an invalid result");
+    .expect("kernel previous-response shape planning returned an invalid result");
     runtime_previous_response_fallback_shape_from_tag(plan.effective_shape)
 }
 
@@ -138,8 +138,8 @@ pub struct RuntimePreviousResponseNotFoundFallbackRequest<'a> {
 pub fn runtime_previous_response_not_found_fallback_policy(
     request: RuntimePreviousResponseNotFoundFallbackRequest<'_>,
 ) -> RuntimePreviousResponseNotFoundFallbackPolicy {
-    let plan = prodex_mojo_core::rich::previous_response_plan(
-        prodex_mojo_core::rich::PreviousResponsePlanInput {
+    let plan = prodex_kernel::rich::previous_response_plan(
+        prodex_kernel::rich::PreviousResponsePlanInput {
             previous_response_present: request.previous_response_id.is_some(),
             has_turn_state_retry: request.has_turn_state_retry,
             request_requires_previous_response_affinity: request
@@ -151,7 +151,7 @@ pub fn runtime_previous_response_not_found_fallback_policy(
             ..Default::default()
         },
     )
-    .expect("Mojo previous-response policy planning returned an invalid result");
+    .expect("kernel previous-response policy planning returned an invalid result");
     RuntimePreviousResponseNotFoundFallbackPolicy {
         stale_continuation: plan.stale_policy == 2,
         fresh_fallback: if plan.fresh_fail_closed {
@@ -168,17 +168,15 @@ pub fn runtime_websocket_request_requires_locked_previous_response_affinity(
     previous_response_id: Option<&str>,
     request_turn_state: Option<&str>,
 ) -> bool {
-    prodex_mojo_core::rich::previous_response_plan(
-        prodex_mojo_core::rich::PreviousResponsePlanInput {
-            route: 1,
-            previous_response_present: previous_response_id.is_some(),
-            request_requires_previous_response_affinity,
-            trusted_previous_response_affinity,
-            request_turn_state_present: request_turn_state.is_some(),
-            ..Default::default()
-        },
-    )
-    .expect("Mojo websocket locked-affinity planning returned an invalid result")
+    prodex_kernel::rich::previous_response_plan(prodex_kernel::rich::PreviousResponsePlanInput {
+        route: 1,
+        previous_response_present: previous_response_id.is_some(),
+        request_requires_previous_response_affinity,
+        trusted_previous_response_affinity,
+        request_turn_state_present: request_turn_state.is_some(),
+        ..Default::default()
+    })
+    .expect("kernel websocket locked-affinity planning returned an invalid result")
     .request_requires_locked_affinity
 }
 
@@ -237,8 +235,8 @@ pub fn runtime_record_previous_response_not_found_retry_state(
 pub fn runtime_previous_response_not_found_decision(
     input: RuntimePreviousResponseNotFoundDecisionInput<'_>,
 ) -> RuntimePreviousResponseNotFoundDecision {
-    let plan = prodex_mojo_core::rich::previous_response_plan(
-        prodex_mojo_core::rich::PreviousResponsePlanInput {
+    let plan = prodex_kernel::rich::previous_response_plan(
+        prodex_kernel::rich::PreviousResponsePlanInput {
             route: input.route as i64,
             previous_response_present: input.previous_response_id.is_some(),
             has_turn_state_retry: input.has_turn_state_retry,
@@ -254,30 +252,30 @@ pub fn runtime_previous_response_not_found_decision(
             ..Default::default()
         },
     )
-    .expect("Mojo previous-response attempt planning returned an invalid result");
+    .expect("kernel previous-response attempt planning returned an invalid result");
     RuntimePreviousResponseNotFoundDecision {
         retry_delay: plan.retry_delay_ms.map(Duration::from_millis),
         retry_reason: (plan.retry_reason > 0).then(|| {
-            prodex_mojo_core::observability::runtime_previous_response_retry_reason_label(
+            prodex_kernel::observability::runtime_previous_response_retry_reason_label(
                 plan.retry_reason - 1,
             )
-            .expect("Mojo previous-response retry-reason label returned invalid output")
+            .expect("kernel previous-response retry-reason label returned invalid output")
         }),
         chain_retry_reason: (plan.chain_reason > 0).then(|| {
-            prodex_mojo_core::observability::runtime_previous_response_chain_reason_label(
+            prodex_kernel::observability::runtime_previous_response_chain_reason_label(
                 plan.chain_reason - 1,
             )
-            .expect("Mojo previous-response chain-reason label returned invalid output")
+            .expect("kernel previous-response chain-reason label returned invalid output")
         }),
         request_requires_locked_previous_response_affinity: plan.request_requires_locked_affinity,
         stale_continuation: plan.stale_policy == 2,
         fresh_fallback_allowed: false,
         fresh_fallback_blocked_without_affinity: plan.fresh_blocked_without_affinity,
         observability_outcome: (plan.observability > 0).then(|| {
-            prodex_mojo_core::observability::runtime_previous_response_outcome_label(
+            prodex_kernel::observability::runtime_previous_response_outcome_label(
                 plan.observability - 1,
             )
-            .expect("Mojo previous-response outcome label returned invalid output")
+            .expect("kernel previous-response outcome label returned invalid output")
         }),
     }
 }

@@ -28,7 +28,7 @@ use crate::{
     prepare_runtime_smart_context_http_body, runtime_proxy_log,
 };
 use anyhow::Result;
-use prodex_mojo_core::rich::ascii_casefold_contains;
+use prodex_kernel::rich::ascii_casefold_contains;
 use prodex_provider_core::{
     ProviderEndpoint, ProviderErrorClass, ProviderId, RuntimeProviderBindingIdentity,
 };
@@ -51,7 +51,7 @@ const RUNTIME_LOCAL_REWRITE_STREAM_CHUNK_BYTES: usize = 64 * 1024;
 
 #[path = "local_rewrite_upstream/binding_candidate.rs"]
 mod binding_candidate;
-pub(super) use binding_candidate::runtime_local_rewrite_mojo_binding_identity;
+pub(super) use binding_candidate::runtime_local_rewrite_kernel_binding_identity;
 use binding_candidate::runtime_local_rewrite_openai_attempts;
 
 #[path = "local_rewrite_upstream/binding_identity.rs"]
@@ -291,15 +291,15 @@ pub(super) fn runtime_local_rewrite_precommit_native_first_event(
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| {
             ascii_casefold_contains(value, "text/event-stream")
-                .expect("Mojo upstream SSE content-type comparison failed")
+                .expect("kernel upstream SSE content-type comparison failed")
         });
-    if !prodex_mojo_core::provider_constraints::provider_precommit_native_first_should_prefetch(
+    if !prodex_kernel::provider_constraints::provider_precommit_native_first_should_prefetch(
         live.native_anthropic_messages,
         live.status,
         content_type_event_stream,
         live.prefix.is_empty(),
     )
-    .expect("Mojo native-first prefetch policy returned invalid output")
+    .expect("kernel native-first prefetch policy returned invalid output")
     {
         return Ok(RuntimeLocalRewriteNativeFirstEvent::Commit);
     }
@@ -688,7 +688,7 @@ pub(super) fn send_runtime_local_rewrite_upstream_request(
         route_kind,
     )?
     .into_owned();
-    let dispatch_kind = prodex_mojo_core::provider_upstream::provider_dispatch_plan(
+    let dispatch_kind = prodex_kernel::provider_upstream::provider_dispatch_plan(
         provider as i64,
         shared.provider.bridge_kind().provider_id() as i64,
         endpoint as i64,
@@ -699,7 +699,7 @@ pub(super) fn send_runtime_local_rewrite_upstream_request(
     )
     .map_err(|error| anyhow::anyhow!("provider upstream dispatch policy failed: {error:?}"))?;
     match dispatch_kind {
-        prodex_mojo_core::provider_upstream::ProviderDispatchKind::Anthropic => {
+        prodex_kernel::provider_upstream::ProviderDispatchKind::Anthropic => {
             let RuntimeLocalRewriteProviderOptions::Anthropic { auth } = shared.provider.as_ref()
             else {
                 anyhow::bail!("application provider dispatch does not match configured adapter")
@@ -708,19 +708,19 @@ pub(super) fn send_runtime_local_rewrite_upstream_request(
                 request_id, request, shared, body, auth, endpoint,
             )
         }
-        prodex_mojo_core::provider_upstream::ProviderDispatchKind::Copilot => {
+        prodex_kernel::provider_upstream::ProviderDispatchKind::Copilot => {
             let RuntimeLocalRewriteProviderOptions::Copilot { auth } = shared.provider.as_ref()
             else {
                 anyhow::bail!("application provider dispatch does not match configured adapter")
             };
             send_runtime_copilot_upstream_request(request_id, request, shared, body, auth, endpoint)
         }
-        prodex_mojo_core::provider_upstream::ProviderDispatchKind::OpenAi => {
+        prodex_kernel::provider_upstream::ProviderDispatchKind::OpenAi => {
             super::local_rewrite_local_chat::send_openai_or_local_request(
                 request_id, request, shared, body, endpoint,
             )
         }
-        prodex_mojo_core::provider_upstream::ProviderDispatchKind::DeepSeek => {
+        prodex_kernel::provider_upstream::ProviderDispatchKind::DeepSeek => {
             let RuntimeLocalRewriteProviderOptions::DeepSeek { api_keys, .. } =
                 shared.provider.as_ref()
             else {
@@ -730,7 +730,7 @@ pub(super) fn send_runtime_local_rewrite_upstream_request(
                 request_id, request, shared, body, api_keys, endpoint,
             )
         }
-        prodex_mojo_core::provider_upstream::ProviderDispatchKind::Gemini => {
+        prodex_kernel::provider_upstream::ProviderDispatchKind::Gemini => {
             let RuntimeLocalRewriteProviderOptions::Gemini { auth, .. } = shared.provider.as_ref()
             else {
                 anyhow::bail!("application provider dispatch does not match configured adapter")
@@ -745,7 +745,7 @@ pub(super) fn send_runtime_local_rewrite_upstream_request(
                 stream_mode,
             )
         }
-        prodex_mojo_core::provider_upstream::ProviderDispatchKind::Kiro => {
+        prodex_kernel::provider_upstream::ProviderDispatchKind::Kiro => {
             let RuntimeLocalRewriteProviderOptions::Kiro { auth } = shared.provider.as_ref() else {
                 anyhow::bail!("application provider dispatch does not match configured adapter")
             };
@@ -946,13 +946,13 @@ fn runtime_local_rewrite_openai_error_can_retry(
             attempt_index,
             attempt_count,
         );
-    prodex_mojo_core::provider_constraints::provider_precommit_openai_credential_retry(
+    prodex_kernel::provider_constraints::provider_precommit_openai_credential_retry(
         parts.status,
         retryable_429,
         hard_binding,
         provider_retry_allowed,
     )
-    .expect("Mojo OpenAI credential retry policy returned invalid output")
+    .expect("kernel OpenAI credential retry policy returned invalid output")
 }
 fn runtime_local_rewrite_openai_response(
     response: RuntimeLocalRewriteAsyncResponse,
@@ -1191,16 +1191,16 @@ pub(super) fn runtime_local_rewrite_json_parts(
 }
 
 pub(super) fn runtime_local_rewrite_route_kind(endpoint: ProviderEndpoint) -> RuntimeRouteKind {
-    match prodex_mojo_core::provider_upstream::provider_route_kind(endpoint as i64)
-        .expect("Mojo provider upstream route policy returned invalid output")
+    match prodex_kernel::provider_upstream::provider_route_kind(endpoint as i64)
+        .expect("kernel provider upstream route policy returned invalid output")
     {
-        prodex_mojo_core::provider_upstream::ProviderUpstreamRouteKind::Responses => {
+        prodex_kernel::provider_upstream::ProviderUpstreamRouteKind::Responses => {
             RuntimeRouteKind::Responses
         }
-        prodex_mojo_core::provider_upstream::ProviderUpstreamRouteKind::Compact => {
+        prodex_kernel::provider_upstream::ProviderUpstreamRouteKind::Compact => {
             RuntimeRouteKind::Compact
         }
-        prodex_mojo_core::provider_upstream::ProviderUpstreamRouteKind::Standard => {
+        prodex_kernel::provider_upstream::ProviderUpstreamRouteKind::Standard => {
             RuntimeRouteKind::Standard
         }
     }
@@ -1593,7 +1593,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn previous_response_id_uses_canonical_mojo_request_semantics() {
+    fn previous_response_id_uses_canonical_kernel_request_semantics() {
         assert_eq!(
             runtime_local_rewrite_previous_response_id(
                 br#"{"previous_response_id":"  resp_local_1  "}"#,
@@ -1612,7 +1612,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn openai_error_retry_preserves_mojo_parity_and_mutation_guards() {
+    fn openai_error_retry_preserves_kernel_parity_and_mutation_guards() {
         let parts = |status, body: &[u8]| crate::RuntimeHeapTrimmedBufferedResponseParts {
             status,
             headers: Vec::new(),

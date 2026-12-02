@@ -147,7 +147,7 @@ fn reasoning_resolves_long_unicode_model_ids_and_rejects_unicode_effort() {
 }
 
 #[test]
-fn omitted_reasoning_metadata_uses_mojo_default_effort_policy() {
+fn omitted_reasoning_metadata_uses_kernel_default_effort_policy() {
     let resolution =
         provider_model_reasoning_resolution(ProviderId::OpenAi, Some("gpt-5.4"), Some("ultra"))
             .unwrap();

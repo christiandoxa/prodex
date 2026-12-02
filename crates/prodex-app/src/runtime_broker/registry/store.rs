@@ -59,22 +59,22 @@ fn load_runtime_broker_registry_unlocked(
     let primary_exists = runtime_broker_file_exists(&path)?;
     let primary_status = legacy::registry_legacy_status(&path)?;
     let backup_status = legacy::registry_legacy_status(&backup_path)?;
-    let plan = prodex_mojo_core::runtime_broker_continuity::registry_store_plan(
+    let plan = prodex_kernel::runtime_broker_continuity::registry_store_plan(
         primary_exists,
         primary_status.status.into(),
         backup_status.status.into(),
         primary_status.current,
     )
-    .expect("Mojo runtime broker registry recovery policy returned invalid output");
+    .expect("kernel runtime broker registry recovery policy returned invalid output");
     match plan.action {
-        prodex_mojo_core::runtime_broker_continuity::BrokerRegistryStoreAction::RemoveLegacyBackup => {
+        prodex_kernel::runtime_broker_continuity::BrokerRegistryStoreAction::RemoveLegacyBackup => {
             remove_runtime_broker_file_checked(&backup_path)?;
         }
-        prodex_mojo_core::runtime_broker_continuity::BrokerRegistryStoreAction::RemoveLegacyArtifacts => {
+        prodex_kernel::runtime_broker_continuity::BrokerRegistryStoreAction::RemoveLegacyArtifacts => {
             legacy::remove_artifacts_unlocked(paths, broker_key, &path, &backup_path)?;
             return Ok(None);
         }
-        prodex_mojo_core::runtime_broker_continuity::BrokerRegistryStoreAction::ReadCurrent => {}
+        prodex_kernel::runtime_broker_continuity::BrokerRegistryStoreAction::ReadCurrent => {}
     }
     let current = read_json_file_with_backup_unlocked::<RuntimeBrokerRegistry>(
         &path,
@@ -85,7 +85,7 @@ fn load_runtime_broker_registry_unlocked(
         Ok(loaded) => Ok(Some(loaded.value)),
         Err(err)
             if plan.error_source
-                == prodex_mojo_core::runtime_broker_continuity::BrokerRegistryErrorSource::Primary =>
+                == prodex_kernel::runtime_broker_continuity::BrokerRegistryErrorSource::Primary =>
         {
             Err(err.context(format!(
                 "runtime broker registry {} exceeds safe size limit ({} bytes)",
@@ -95,7 +95,7 @@ fn load_runtime_broker_registry_unlocked(
         }
         Err(err)
             if plan.error_source
-                == prodex_mojo_core::runtime_broker_continuity::BrokerRegistryErrorSource::Backup =>
+                == prodex_kernel::runtime_broker_continuity::BrokerRegistryErrorSource::Backup =>
         {
             Err(err.context(format!(
                 "runtime broker registry {} exceeds safe size limit ({} bytes)",
@@ -120,8 +120,8 @@ fn runtime_broker_file_exists(path: &Path) -> Result<bool> {
 }
 
 fn runtime_broker_instance_matches(left: &str, right: &str) -> bool {
-    prodex_mojo_core::runtime_broker_continuity::registry_instance_matches(left, right)
-        .expect("Mojo runtime broker instance identity policy returned invalid output")
+    prodex_kernel::runtime_broker_continuity::registry_instance_matches(left, right)
+        .expect("kernel runtime broker instance identity policy returned invalid output")
 }
 
 #[cfg(test)]

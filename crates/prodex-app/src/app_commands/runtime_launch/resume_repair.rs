@@ -28,7 +28,7 @@ fn normalize_super_resume_root_in_home(
         .iter()
         .map(|arg| arg.to_str())
         .collect::<Vec<_>>();
-    let transport = prodex_mojo_core::runtime_overlay_policy::transport_flags(&views)
+    let transport = prodex_kernel::runtime_overlay_policy::transport_flags(&views)
         .map_err(|error| anyhow::anyhow!("failed to inspect resume transport: {error:?}"))?;
     if transport.remote || prodex_runtime_launch::is_codex_exec_invocation(&normalized) {
         return Ok(None);
@@ -81,7 +81,7 @@ pub(crate) fn migrate_legacy_openai_sessions_for_launch(
         .iter()
         .map(|arg| arg.to_str())
         .collect::<Vec<_>>();
-    let transport = prodex_mojo_core::runtime_overlay_policy::transport_flags(&views)
+    let transport = prodex_kernel::runtime_overlay_policy::transport_flags(&views)
         .map_err(|error| anyhow::anyhow!("failed to inspect resume transport: {error:?}"))?;
     if transport.remote {
         return Ok(());

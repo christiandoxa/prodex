@@ -66,21 +66,21 @@ pub fn gemini_provider_core_collect_media_parts(
 ) {
     // Build only a borrowed structural tree. The entire media payload stays
     // in the original Serde value; no raw JSON string is reserialized.
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     let values = document.borrowed_shape(value);
-    let selected = prodex_mojo_core::json::gemini_value_projection(
+    let selected = prodex_kernel::json::gemini_value_projection(
         &document.nodes,
         "",
-        prodex_mojo_core::json::GeminiValueOperation::MediaObjectIndices,
+        prodex_kernel::json::GeminiValueOperation::MediaObjectIndices,
     )
-    .expect("compiled Mojo Gemini media traversal returned invalid output");
+    .expect("the shared policy Gemini media traversal returned invalid output");
     let indices: Vec<usize> = serde_json::from_slice(&selected)
-        .expect("compiled Mojo Gemini media traversal must emit object indices");
+        .expect("the shared policy Gemini media traversal must emit object indices");
     for index in indices {
         let object = values
             .get(index)
             .and_then(|value| value.as_object())
-            .expect("compiled Mojo media traversal selected a valid JSON object");
+            .expect("the shared policy media traversal selected a valid JSON object");
         if let Some(part) =
             gemini_provider_core_media_part_from_content_object(object, &mut *local_path_part)
         {
@@ -95,20 +95,20 @@ pub fn gemini_provider_core_append_media_parts_to_last_user_content(
 ) {
     let rows = contents
         .iter()
-        .map(|content| prodex_mojo_core::rich::GeminiMediaUserRow {
+        .map(|content| prodex_kernel::rich::GeminiMediaUserRow {
             role: content.get("role").and_then(serde_json::Value::as_str),
             parts_is_array: content
                 .get("parts")
                 .is_some_and(serde_json::Value::is_array),
         })
         .collect::<Vec<_>>();
-    if let Some(index) = prodex_mojo_core::rich::gemini_media_append_user_target(&rows)
-        .expect("compiled Mojo Gemini media append selection returned invalid output")
+    if let Some(index) = prodex_kernel::rich::gemini_media_append_user_target(&rows)
+        .expect("the shared policy Gemini media append selection returned invalid output")
     {
         contents[index]
             .get_mut("parts")
             .and_then(serde_json::Value::as_array_mut)
-            .expect("compiled Mojo selected a valid user parts array")
+            .expect("the shared policy selected a valid user parts array")
             .extend(media_parts);
         return;
     }
@@ -299,7 +299,7 @@ mod collected_media_tests {
         for _ in 0..256 {
             value = json!([value]);
         }
-        let mut document = crate::mojo_json::Document::default();
+        let mut document = crate::json_document::Document::default();
         let borrowed = document.borrowed_shape(&value);
         assert!(
             document.raw.is_empty(),

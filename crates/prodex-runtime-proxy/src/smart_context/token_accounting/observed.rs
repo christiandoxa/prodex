@@ -14,8 +14,8 @@ pub(super) struct SmartContextObservedUsageTotals {
 pub(super) fn smart_context_observed_usage_totals(
     usages: &[RuntimeTokenUsage],
 ) -> SmartContextObservedUsageTotals {
-    let summary = crate::quota::mojo::smart_context_token_usage_summary(usages)
-        .expect("Mojo Smart Context usage summary returned invalid output");
+    let summary = crate::quota::kernel::smart_context_token_usage_summary(usages)
+        .expect("kernel Smart Context usage summary returned invalid output");
     SmartContextObservedUsageTotals {
         input_tokens: summary.observed_input_tokens,
         cached_input_tokens: summary.observed_cached_input_tokens,

@@ -21,8 +21,8 @@ use crate::{
     print_stdout_line, print_stdout_text,
 };
 use prodex_cli::CodexRuntimeFeatureArgs;
-use prodex_mojo_core::session_cli_policy::{self as session_cli_mojo, SessionResumeRepairAction};
-use prodex_mojo_core::super_provider_config::runtime_ci_truth_token;
+use prodex_kernel::session_cli_policy::{self as session_cli_kernel, SessionResumeRepairAction};
+use prodex_kernel::super_provider_config::runtime_ci_truth_token;
 
 #[path = "session/presentation.rs"]
 mod presentation;
@@ -424,7 +424,7 @@ fn handle_session_resume(args: SessionResumeArgs) -> Result<()> {
             match session_resume_repair_action(repaired, true, unrepairable_path.is_some())? {
                 SessionResumeRepairAction::Reject => {
                     let Some(path) = unrepairable_path.as_deref() else {
-                        anyhow::bail!("Mojo session resume planner rejected without a path");
+                        anyhow::bail!("kernel session resume planner rejected without a path");
                     };
                     anyhow::bail!(
                         "session '{}' cannot be resumed because {} does not contain session metadata; the file is too incomplete to repair",
@@ -434,13 +434,13 @@ fn handle_session_resume(args: SessionResumeArgs) -> Result<()> {
                 }
                 SessionResumeRepairAction::Continue => {}
                 SessionResumeRepairAction::InspectUnrepairable => {
-                    anyhow::bail!("Mojo session resume planner requested a repeated inspection");
+                    anyhow::bail!("kernel session resume planner requested a repeated inspection");
                 }
             }
         }
         SessionResumeRepairAction::Continue => {}
         SessionResumeRepairAction::Reject => {
-            anyhow::bail!("Mojo session resume planner rejected before inspection");
+            anyhow::bail!("kernel session resume planner rejected before inspection");
         }
     }
     let report = prodex_session_store::resolve_session_report_by_id_in_store(
@@ -470,8 +470,8 @@ fn session_resume_repair_action(
     inspected_unrepairable: bool,
     unrepairable_found: bool,
 ) -> Result<SessionResumeRepairAction> {
-    session_cli_mojo::resume_repair_action(repaired, inspected_unrepairable, unrepairable_found)
-        .map_err(|error| anyhow::anyhow!("Mojo session resume planner rejected input: {error:?}"))
+    session_cli_kernel::resume_repair_action(repaired, inspected_unrepairable, unrepairable_found)
+        .map_err(|error| anyhow::anyhow!("kernel session resume planner rejected input: {error:?}"))
 }
 
 #[cfg(test)]

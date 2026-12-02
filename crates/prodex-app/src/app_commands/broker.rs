@@ -157,7 +157,7 @@ fn runtime_broker_idle_tick(
         idle_elapsed_seconds,
         RUNTIME_BROKER_IDLE_GRACE_SECONDS,
     )
-    .expect("Mojo runtime broker idle policy returned invalid output")
+    .expect("kernel runtime broker idle policy returned invalid output")
     {
         prodex_runtime_broker::BrokerIdleDecision::Reset => {
             *idle_started_at = None;

@@ -1,4 +1,4 @@
-//! Gemini stream payload acquisition and Mojo-backed shaping.
+//! Gemini stream payload acquisition and Kernel-backed shaping.
 
 use super::{
     GeminiProviderCoreStreamChunkMetadata, GeminiProviderCoreStreamFunctionCallDelta,
@@ -6,8 +6,8 @@ use super::{
 };
 use serde_json::Value;
 
-use crate::mojo_json::Document;
-use prodex_mojo_core::{
+use crate::json_document::Document;
+use prodex_kernel::{
     deepseek_messages::{DeepSeekMessageOperation, transform_deepseek_messages},
     rich::{GeminiResponseKernelInput, GeminiResponseKernelOperation},
 };
@@ -20,9 +20,9 @@ fn gemini_stream_identifier(
     let mut input = GeminiResponseKernelInput::new(operation);
     input.sequence_number = request_id;
     input.summary_index = index as u64;
-    super::gemini_mojo_value(input)
+    super::gemini_kernel_value(input)
         .as_str()
-        .unwrap_or_else(|| panic!("Mojo Gemini stream identifier kernel returned a non-string"))
+        .unwrap_or_else(|| panic!("kernel Gemini stream identifier kernel returned a non-string"))
         .to_string()
 }
 
@@ -41,9 +41,9 @@ pub fn gemini_provider_core_merge_stream_metadata(
         raw,
         DeepSeekMessageOperation::MergeValueObjects,
     )
-    .expect("Mojo Gemini stream metadata merge returned invalid output")
-    .expect("Mojo Gemini stream metadata merge must return a result");
-    serde_json::from_slice(&bytes).expect("Mojo Gemini stream metadata merge must return JSON")
+    .expect("kernel Gemini stream metadata merge returned invalid output")
+    .expect("kernel Gemini stream metadata merge must return a result");
+    serde_json::from_slice(&bytes).expect("kernel Gemini stream metadata merge must return JSON")
 }
 
 pub fn gemini_provider_core_stream_output_text_item_id(request_id: u64) -> String {
@@ -93,7 +93,7 @@ pub fn gemini_provider_core_stream_function_call_delta(
     let mut input =
         GeminiResponseKernelInput::new(GeminiResponseKernelOperation::StreamFunctionCallDelta);
     input.response = Some(&raw);
-    let value = super::gemini_mojo_value(input);
+    let value = super::gemini_kernel_value(input);
     GeminiProviderCoreStreamFunctionCallDelta {
         explicit_call_id: value
             .get("explicit_call_id")
@@ -101,11 +101,11 @@ pub fn gemini_provider_core_stream_function_call_delta(
             .map(str::to_string),
         name: value["name"]
             .as_str()
-            .expect("Mojo Gemini stream delta kernel omitted name")
+            .expect("kernel Gemini stream delta kernel omitted name")
             .to_string(),
         arguments: value["arguments"]
             .as_str()
-            .expect("Mojo Gemini stream delta kernel omitted arguments")
+            .expect("kernel Gemini stream delta kernel omitted arguments")
             .to_string(),
     }
 }
@@ -119,7 +119,7 @@ pub(crate) fn gemini_provider_core_stream_chat_tool_call_item(
     input.name = Some(&tool_call.name);
     input.arguments = Some(&tool_call.arguments);
     input.signature = tool_call.thought_signature.as_deref();
-    super::gemini_mojo_value(input)
+    super::gemini_kernel_value(input)
 }
 
 pub fn gemini_provider_core_stream_tool_call(
@@ -141,19 +141,21 @@ pub fn gemini_provider_core_stream_tool_call(
         input.reason_present = name.is_some();
         input.arguments = Some(arguments);
         input.signature = thought_signature;
-        let value = super::gemini_mojo_value(input);
+        let value = super::gemini_kernel_value(input);
         GeminiProviderCoreStreamToolCall {
             call_id: value["call_id"]
                 .as_str()
-                .unwrap_or_else(|| panic!("Mojo Gemini stream tool-call kernel omitted call_id"))
+                .unwrap_or_else(|| panic!("kernel Gemini stream tool-call kernel omitted call_id"))
                 .to_string(),
             name: value["name"]
                 .as_str()
-                .unwrap_or_else(|| panic!("Mojo Gemini stream tool-call kernel omitted name"))
+                .unwrap_or_else(|| panic!("kernel Gemini stream tool-call kernel omitted name"))
                 .to_string(),
             arguments: value["arguments"]
                 .as_str()
-                .unwrap_or_else(|| panic!("Mojo Gemini stream tool-call kernel omitted arguments"))
+                .unwrap_or_else(|| {
+                    panic!("kernel Gemini stream tool-call kernel omitted arguments")
+                })
                 .to_string(),
             thought_signature: value
                 .get("thought_signature")
@@ -174,8 +176,8 @@ pub fn gemini_provider_core_stream_tool_call_ids(
     let mut input =
         GeminiResponseKernelInput::new(GeminiResponseKernelOperation::StreamToolCallIds);
     input.response = Some(&raw);
-    serde_json::from_value(super::gemini_mojo_value(input))
-        .expect("Mojo Gemini call IDs must be strings")
+    serde_json::from_value(super::gemini_kernel_value(input))
+        .expect("kernel Gemini call IDs must be strings")
 }
 
 pub fn gemini_provider_core_stream_should_emit_function_call_arguments_delta(name: &str) -> bool {
@@ -184,9 +186,11 @@ pub fn gemini_provider_core_stream_should_emit_function_call_arguments_delta(nam
             GeminiResponseKernelOperation::StreamShouldEmitArgumentsDelta,
         );
         input.name = Some(name);
-        super::gemini_mojo_value(input)
+        super::gemini_kernel_value(input)
             .as_bool()
-            .unwrap_or_else(|| panic!("Mojo Gemini stream emission kernel returned a non-boolean"))
+            .unwrap_or_else(|| {
+                panic!("kernel Gemini stream emission kernel returned a non-boolean")
+            })
     }
 }
 
@@ -200,7 +204,7 @@ pub fn gemini_provider_core_function_call_arguments_delta_event_with_thought_sig
     );
     input.response = Some(&serialized);
     input.signature = thought_signature;
-    super::gemini_mojo_value(input)
+    super::gemini_kernel_value(input)
 }
 
 pub fn gemini_provider_core_stream_completed_tool_call_arguments(
@@ -249,7 +253,7 @@ pub fn gemini_provider_core_stream_completed_tool_call_item(
     input.created_at_present = arguments_value.is_some();
     input.reason_present = blocked;
     input.message = blocked.then_some(arguments);
-    super::gemini_mojo_value(input)
+    super::gemini_kernel_value(input)
 }
 
 pub fn gemini_provider_core_stream_tool_call_added_item(
@@ -262,7 +266,7 @@ pub fn gemini_provider_core_stream_tool_call_added_item(
     input.call_id = Some(call_id);
     input.name = Some(name);
     input.signature = thought_signature;
-    let value = super::gemini_mojo_value(input);
+    let value = super::gemini_kernel_value(input);
     (!value.is_null()).then_some(value)
 }
 
@@ -274,7 +278,9 @@ pub fn gemini_provider_core_stream_response_id_from_chunk(
     let mut input = GeminiResponseKernelInput::new(GeminiResponseKernelOperation::StreamResponseId);
     input.response_id = Some(current_response_id);
     input.response = Some(&raw);
-    super::gemini_mojo_value(input).as_str().map(str::to_string)
+    super::gemini_kernel_value(input)
+        .as_str()
+        .map(str::to_string)
 }
 
 pub fn gemini_provider_core_stream_chunk_metadata(
@@ -286,8 +292,8 @@ pub fn gemini_provider_core_stream_chunk_metadata(
         GeminiResponseKernelInput::new(GeminiResponseKernelOperation::StreamChunkMetadata);
     input.response_id = Some(current_response_id);
     input.response = Some(&raw);
-    serde_json::from_value(super::gemini_mojo_value(input))
-        .expect("Mojo Gemini chunk metadata must match the adapter contract")
+    serde_json::from_value(super::gemini_kernel_value(input))
+        .expect("kernel Gemini chunk metadata must match the adapter contract")
 }
 
 pub fn gemini_provider_core_stream_candidate_parts(value: &Value) -> Option<&[Value]> {

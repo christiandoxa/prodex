@@ -1,8 +1,6 @@
 use anyhow::{Context, Result, bail};
 use dirs::home_dir;
-use prodex_mojo_core::super_provider_config::{
-    ProfileImportSourceClass, profile_import_source_class,
-};
+use prodex_kernel::super_provider_config::{ProfileImportSourceClass, profile_import_source_class};
 use reqwest::blocking::Client;
 use std::env;
 use std::fmt;

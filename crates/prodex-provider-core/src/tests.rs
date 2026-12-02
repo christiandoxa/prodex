@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn provider_surface_labels_use_mojo_policy() {
+fn provider_surface_labels_use_kernel_policy() {
     assert_eq!(ProviderId::OpenAi.label(), "openai");
     assert_eq!(ProviderId::Local.label(), "local");
     assert_eq!(

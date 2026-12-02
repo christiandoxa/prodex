@@ -18,12 +18,12 @@ fn reasoning_effort_from_responses_request(
     });
     let (source, plan) = super::super::request_policy::try_plan_value(
         relevant.as_ref().unwrap_or(value),
-        prodex_mojo_core::rich::DeepSeekRequestPolicyOperation::ReasoningShape,
+        prodex_kernel::rich::DeepSeekRequestPolicyOperation::ReasoningShape,
         false,
         provider_label,
     )?;
     super::super::request_policy::validate_plan(
-        prodex_mojo_core::rich::DeepSeekRequestPolicyOperation::ReasoningShape,
+        prodex_kernel::rich::DeepSeekRequestPolicyOperation::ReasoningShape,
         &source,
         plan,
         provider_label,
@@ -43,7 +43,7 @@ pub fn deepseek_provider_core_apply_reasoning_from_responses_request(
             super::DeepSeekKernelInput::new(super::DeepSeekKernelOperation::ReasoningParameters);
         input.stream = gemini_compat;
         input.reasoning_content = Some(effort);
-        let mapped = super::deepseek_provider_core_mojo_value(input)
+        let mapped = super::deepseek_provider_core_kernel_value(input)
             .map_err(|_| format!("{provider_label} reasoning effort is not supported"))?;
         let Some(mapped) = mapped.as_object() else {
             return Err(format!(
@@ -66,7 +66,7 @@ pub fn deepseek_provider_core_thinking_enabled(value: &serde_json::Value) -> boo
     let mut input =
         super::DeepSeekKernelInput::new(super::DeepSeekKernelOperation::ReasoningParameters);
     input.reasoning_content = Some(&effort);
-    super::deepseek_provider_core_mojo_value(input)
+    super::deepseek_provider_core_kernel_value(input)
         .ok()
         .is_some_and(|mapped| {
             mapped

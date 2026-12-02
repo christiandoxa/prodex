@@ -37,7 +37,7 @@ pub(super) fn gemini_transform_request(input: ProviderTransformInput) -> Provide
     };
     let obj = value.as_object().expect("validated Gemini request object");
 
-    if let Err(issue) = gemini_validate_request_mojo(&input, obj) {
+    if let Err(issue) = gemini_validate_request_kernel(&input, obj) {
         return gemini_issue_result(input.endpoint, issue);
     }
 
@@ -51,11 +51,11 @@ pub(super) fn gemini_transform_request(input: ProviderTransformInput) -> Provide
         .unwrap_or("gemini-2.5-pro")
         .to_string();
 
-    let body = match gemini_build_body_mojo(&value, &model, system_instruction.as_ref(), &contents)
-    {
-        Ok(body) => body,
-        Err(issue) => return gemini_issue_result(input.endpoint, issue),
-    };
+    let body =
+        match gemini_build_body_kernel(&value, &model, system_instruction.as_ref(), &contents) {
+            Ok(body) => body,
+            Err(issue) => return gemini_issue_result(input.endpoint, issue),
+        };
 
     let result = ProviderTransformResult::lossless(
         ProviderId::Gemini,
@@ -125,7 +125,7 @@ fn gemini_unsupported(
     )
 }
 
-fn gemini_validate_request_mojo(
+fn gemini_validate_request_kernel(
     input: &ProviderTransformInput,
     obj: &serde_json::Map<String, Value>,
 ) -> Result<(), GeminiTransformIssue> {
@@ -150,11 +150,11 @@ fn gemini_validate_request_mojo(
 fn gemini_request_contents(
     value: &Value,
 ) -> Result<(Option<Value>, Vec<Value>), GeminiTransformIssue> {
-    super::request_contents::gemini_request_contents_from_request_mojo(value)
+    super::request_contents::gemini_request_contents_from_request_kernel(value)
         .map_err(GeminiTransformIssue::Rejected)
 }
 
-fn gemini_build_body_mojo(
+fn gemini_build_body_kernel(
     value: &Value,
     model: &str,
     system_instruction: Option<&Value>,
@@ -268,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn system_instruction_uses_fixed_mojo_result() {
+    fn system_instruction_uses_fixed_kernel_result() {
         let request = json!({
             "input": [
                 {"role": "system", "content": "system instruction"},
@@ -624,7 +624,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_request_json_is_rejected_before_mojo_translation() {
+    fn malformed_request_json_is_rejected_before_kernel_translation() {
         let result = gemini_transform_request(ProviderTransformInput::new(
             ProviderEndpoint::Responses,
             b"{\"model\":".to_vec(),

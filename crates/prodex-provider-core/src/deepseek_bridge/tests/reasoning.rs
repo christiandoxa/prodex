@@ -161,7 +161,7 @@ fn deepseek_provider_core_reasoning_preserves_nonobject_and_bounds_input() {
 
     let large_unrelated_input = serde_json::json!({
         "reasoning_effort": "high",
-        "padding": "雪".repeat(prodex_mojo_core::rich::DEEPSEEK_KERNEL_MAX_BYTES / 3 + 1)
+        "padding": "雪".repeat(prodex_kernel::rich::DEEPSEEK_KERNEL_MAX_BYTES / 3 + 1)
     });
     assert_eq!(
         deepseek_provider_core_validate_reasoning_shape(&large_unrelated_input, "Test provider"),
@@ -184,11 +184,11 @@ fn deepseek_provider_core_reasoning_preserves_nonobject_and_bounds_input() {
     );
 
     let oversized = serde_json::json!({
-        "reasoning_effort": "x".repeat(prodex_mojo_core::rich::DEEPSEEK_KERNEL_MAX_BYTES)
+        "reasoning_effort": "x".repeat(prodex_kernel::rich::DEEPSEEK_KERNEL_MAX_BYTES)
     });
     let expected = format!(
         "Test provider request policy input exceeds {} bytes",
-        prodex_mojo_core::rich::DEEPSEEK_KERNEL_MAX_BYTES
+        prodex_kernel::rich::DEEPSEEK_KERNEL_MAX_BYTES
     );
     assert_eq!(
         deepseek_provider_core_validate_reasoning_shape(&oversized, "Test provider").unwrap_err(),

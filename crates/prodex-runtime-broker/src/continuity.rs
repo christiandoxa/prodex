@@ -9,7 +9,7 @@ pub fn runtime_broker_continuation_metrics(
         .response
         .values()
         .map(
-            |status| prodex_mojo_core::runtime_broker_continuity::BrokerContinuationMetricRow {
+            |status| prodex_kernel::runtime_broker_continuity::BrokerContinuationMetricRow {
                 kind: 0,
                 state: status.state as i64,
                 failure_count: status.failure_count,
@@ -20,7 +20,7 @@ pub fn runtime_broker_continuation_metrics(
             },
         )
         .chain(statuses.turn_state.values().map(|status| {
-            prodex_mojo_core::runtime_broker_continuity::BrokerContinuationMetricRow {
+            prodex_kernel::runtime_broker_continuity::BrokerContinuationMetricRow {
                 kind: 1,
                 state: status.state as i64,
                 failure_count: status.failure_count,
@@ -31,7 +31,7 @@ pub fn runtime_broker_continuation_metrics(
             }
         }))
         .chain(statuses.session_id.values().map(|status| {
-            prodex_mojo_core::runtime_broker_continuity::BrokerContinuationMetricRow {
+            prodex_kernel::runtime_broker_continuity::BrokerContinuationMetricRow {
                 kind: 2,
                 state: status.state as i64,
                 failure_count: status.failure_count,
@@ -41,12 +41,12 @@ pub fn runtime_broker_continuation_metrics(
                 last_touched_at: status.last_touched_at,
             }
         }));
-    let plan = prodex_mojo_core::runtime_broker_continuity::continuation_metrics(
+    let plan = prodex_kernel::runtime_broker_continuity::continuation_metrics(
         rows,
         now,
         stale_verified_seconds,
     )
-    .expect("Mojo broker continuation metrics plan returned invalid output");
+    .expect("kernel broker continuation metrics plan returned invalid output");
     RuntimeBrokerContinuationMetrics {
         response_bindings: statuses.response.len(),
         turn_state_bindings: statuses.turn_state.len(),
@@ -78,14 +78,14 @@ pub fn runtime_broker_previous_response_continuity_metrics(
     now: i64,
     negative_cache_decay_seconds: i64,
 ) -> RuntimeBrokerPreviousResponseContinuityMetrics {
-    let plan = prodex_mojo_core::runtime_broker_continuity::previous_response_continuity_metrics(
+    let plan = prodex_kernel::runtime_broker_continuity::previous_response_continuity_metrics(
         profile_health
             .iter()
             .map(|(key, entry)| (key.as_str(), entry.score, entry.updated_at)),
         now,
         negative_cache_decay_seconds,
     )
-    .expect("Mojo broker previous-response continuity plan returned invalid output");
+    .expect("kernel broker previous-response continuity plan returned invalid output");
     RuntimeBrokerPreviousResponseContinuityMetrics {
         negative_cache_entries: RuntimeBrokerRouteContinuityMetrics {
             responses: plan.entries[0],
@@ -107,9 +107,9 @@ pub fn runtime_broker_add_route_continuity_signal(
     route: &str,
     value: usize,
 ) -> bool {
-    use prodex_mojo_core::runtime_broker_continuity::ContinuityRouteKind;
-    match prodex_mojo_core::runtime_broker_continuity::route_kind(route)
-        .expect("Mojo broker route classification returned invalid output")
+    use prodex_kernel::runtime_broker_continuity::ContinuityRouteKind;
+    match prodex_kernel::runtime_broker_continuity::route_kind(route)
+        .expect("kernel broker route classification returned invalid output")
     {
         ContinuityRouteKind::Responses => metrics.responses += value,
         ContinuityRouteKind::Compact => metrics.compact += value,
@@ -326,13 +326,13 @@ fn runtime_broker_effective_score(
     now: i64,
     decay_seconds: i64,
 ) -> u32 {
-    prodex_mojo_core::runtime_broker_continuity::effective_score(
+    prodex_kernel::runtime_broker_continuity::effective_score(
         entry.score,
         entry.updated_at,
         now,
         decay_seconds,
     )
-    .expect("Mojo broker health decay policy returned invalid output")
+    .expect("kernel broker health decay policy returned invalid output")
 }
 
 fn runtime_broker_subtract_reason_metrics(
@@ -364,9 +364,9 @@ pub fn runtime_broker_degraded_health_metrics(
         if runtime_broker_effective_score(entry, now, health_decay_seconds) == 0 {
             continue;
         }
-        use prodex_mojo_core::runtime_broker_continuity::HealthKeyKind;
-        match prodex_mojo_core::runtime_broker_continuity::health_key_kind(key)
-            .expect("Mojo broker health-key classification returned invalid output")
+        use prodex_kernel::runtime_broker_continuity::HealthKeyKind;
+        match prodex_kernel::runtime_broker_continuity::health_key_kind(key)
+            .expect("kernel broker health-key classification returned invalid output")
         {
             HealthKeyKind::Route => metrics.routes += 1,
             HealthKeyKind::Profile => metrics.profiles += 1,

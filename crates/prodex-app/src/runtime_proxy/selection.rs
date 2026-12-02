@@ -6,7 +6,7 @@ mod affinity;
 mod catalog;
 mod current;
 mod dispatch;
-mod mojo;
+mod kernel;
 mod next;
 mod policy;
 mod previous_response;
@@ -42,7 +42,7 @@ pub(crate) use self::catalog::*;
 pub(crate) use self::current::runtime_proxy_optimistic_current_candidate_for_route;
 use self::current::runtime_proxy_optimistic_current_candidate_for_route_with_selection;
 pub(crate) use self::dispatch::*;
-pub(crate) use self::mojo::*;
+pub(crate) use self::kernel::*;
 #[cfg(test)]
 pub(crate) use self::next::next_runtime_response_candidate_for_route;
 use self::next::next_runtime_response_candidate_for_route_with_prompt_cache_key;
@@ -50,7 +50,7 @@ pub(crate) use self::next::runtime_quota_last_chance_profile_for_route;
 pub(crate) use self::previous_response::next_runtime_previous_response_candidate;
 use self::trace::runtime_selection_trace_log;
 pub(crate) use self::trace::runtime_selection_trace_log_direct;
-pub(crate) use prodex_mojo_core::runtime::waitable_candidate_eligible as runtime_waitable_candidate_eligible;
+pub(crate) use prodex_kernel::runtime::waitable_candidate_eligible as runtime_waitable_candidate_eligible;
 
 fn runtime_selection_quota_source_label(source: Option<RuntimeQuotaSource>) -> &'static str {
     source.map(runtime_quota_source_label).unwrap_or("unknown")

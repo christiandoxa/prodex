@@ -199,7 +199,6 @@ fn append_doctor_runtime_json_fields(
         );
     }
     object.insert("secret_backend".to_string(), secret_backend_json_value());
-    object.insert("mojo_core".to_string(), mojo_core_json_value());
     object.insert("runtime_logs".to_string(), runtime_logs_json_value());
     object.insert(
         "disabled_auth_profiles".to_string(),
@@ -248,64 +247,6 @@ fn append_doctor_runtime_json_fields(
             doctor_quota_reports_json_value(context.state),
         );
     }
-}
-
-fn mojo_core_json_value() -> serde_json::Value {
-    let real_mojo = prodex_mojo_core::MOJO_ACTIVE;
-    let self_test = prodex_mojo_core::self_test();
-    let runtime_quota = real_mojo && prodex_mojo_core::runtime::profile_schedule_self_test();
-    let routing = real_mojo && prodex_mojo_core::routing::self_test();
-    let smart_context_pressure =
-        real_mojo && prodex_mojo_core::runtime::smart_context_pressure_snapshot_self_test();
-    let provider_constraints = real_mojo && prodex_mojo_core::provider_constraints::self_test();
-    let runtime_profile_order = runtime_quota;
-    let context_signal_diff = real_mojo
-        && prodex_context::critical_signal_lost_line_ranges("error: context probe\n", "")
-            == [prodex_context::CriticalSignalLineRange { start: 1, end: 1 }];
-    let rich_domain = real_mojo && prodex_mojo_core::rich::rich_self_test();
-    let context_text = context_signal_diff
-        && prodex_context::normalize_command_output("\x1b[31merror\x1b[0m  \r\n")
-            .is_ok_and(|normalized| normalized == "error\n");
-    serde_json::json!({
-        "feature_enabled": true,
-        "active": prodex_mojo_core::MOJO_ACTIVE,
-        "fallback": false,
-        "compiler_required": false,
-        "build_strict": prodex_mojo_core::MOJO_REQUIRED,
-        "version": prodex_mojo_core::MOJO_VERSION,
-        "abi_version": prodex_mojo_core::routing::abi_version().ok(),
-        "rich_abi_version": if real_mojo {
-            Some(prodex_mojo_core::rich::RICH_ABI_VERSION)
-        } else {
-            None
-        },
-        "runtime_dependency_mode": "arena-static",
-        "mojo_packages": [],
-        "implementation": if prodex_mojo_core::MOJO_ACTIVE {
-            "mojo-compiled-in"
-        } else {
-            "invalid-mojo-build"
-        },
-        "self_test": if self_test { "passed" } else { "failed" },
-        "modules": {
-            "runtime_quota": runtime_quota,
-            "routing_score": routing,
-            "candidate_filter": routing,
-            "routing_plan": routing,
-            "provider_capability": routing,
-            "provider_constraints": provider_constraints,
-            "smart_context": real_mojo && prodex_mojo_core::runtime::smart_context_estimate_tokens_from_body_bytes(7) == 2,
-            "smart_context_pressure": smart_context_pressure,
-            "runtime_profile_order": runtime_profile_order,
-            "context_signal_diff": context_signal_diff,
-            "context_text": context_text,
-            "rich_domain": rich_domain,
-            "rich_context_parser": rich_domain && context_signal_diff,
-            "rich_policy_parser": rich_domain,
-            "rich_provider_routing": rich_domain,
-            "rich_context_planner": rich_domain,
-        },
-    })
 }
 
 fn runtime_doctor_configuration_status(error: Option<&str>) -> String {
@@ -585,20 +526,6 @@ mod install_only_tests {
     use super::*;
     use crate::test_support::TestEnvVarGuard;
     use std::time::{SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn doctor_reports_mojo_compiler_as_build_time_only() {
-        let report = mojo_core_json_value();
-        assert_eq!(report["compiler_required"], false);
-        assert_eq!(
-            report["modules"]["context_signal_diff"],
-            prodex_mojo_core::MOJO_ACTIVE
-        );
-        assert_eq!(
-            report["modules"]["context_text"],
-            prodex_mojo_core::MOJO_ACTIVE
-        );
-    }
 
     #[test]
     fn install_only_skips_stateful_doctor_startup() {

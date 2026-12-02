@@ -10,7 +10,6 @@ fn show(record: &str, payload: Value) -> Vec<(String, String)> {
 
 #[test]
 fn response_messages_keep_part_priority_normalization_and_lf_order() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
     assert_eq!(
         show(
             "response_item",

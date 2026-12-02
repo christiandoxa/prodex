@@ -2,7 +2,7 @@ use super::*;
 use serde_json::{Value, json};
 
 #[test]
-fn mojo_payload_collection_preserves_prefix_empty_strings_and_first_present_field() {
+fn kernel_payload_collection_preserves_prefix_empty_strings_and_first_present_field() {
     for (value, prefix, expected) in [
         (None, "seed", "seed"),
         (Some(json!("")), "seed", "seed\n"),
@@ -21,14 +21,14 @@ fn mojo_payload_collection_preserves_prefix_empty_strings_and_first_present_fiel
     ] {
         let output: String = tool_text::gemini_provider_core_guardrail_projection(
             &json!({"value": value, "prefix": prefix}),
-            prodex_mojo_core::gemini_guardrails::GeminiGuardrailJsonOperation::PayloadText,
+            prodex_kernel::gemini_guardrails::GeminiGuardrailJsonOperation::PayloadText,
         );
         assert_eq!(output, expected);
     }
 }
 
 #[test]
-fn mojo_verification_history_keeps_user_boundary_nonblank_window_and_exit_precedence() {
+fn kernel_verification_history_keeps_user_boundary_nonblank_window_and_exit_precedence() {
     let user = json!({"role":"user","content":"Check the result."});
     let failed = json!({"role":"tool","content":"error: unavailable"});
     let verified = json!({"role":"tool","content":"verification: ok"});
@@ -93,7 +93,7 @@ fn mojo_verification_history_keeps_user_boundary_nonblank_window_and_exit_preced
 }
 
 #[test]
-fn mojo_payload_selection_reaches_exact_command_output_callers() {
+fn kernel_payload_selection_reaches_exact_command_output_callers() {
     let messages = [
         json!({"role":"user","content":[{"text":"Return only the command output."}]}),
         json!({"role":"tool","output":{"output":null,"content":"ignored"},"content":"ignored"}),
@@ -103,7 +103,7 @@ fn mojo_payload_selection_reaches_exact_command_output_callers() {
 }
 
 #[test]
-fn compiled_exact_output_selects_latest_user_and_subsequent_tool_via_mojo() {
+fn compiled_exact_output_selects_latest_user_and_subsequent_tool_via_kernel() {
     let request = json!({"role":"user","content":"Return only the command output."});
     assert!(!gemini_provider_core_conversation_requests_command_output_only(&[]));
     assert_eq!(gemini_provider_core_forced_command_output(&[]), None);

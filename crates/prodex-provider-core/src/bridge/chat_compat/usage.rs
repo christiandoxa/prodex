@@ -1,15 +1,15 @@
-//! Chat-compatible usage projection through compiled Mojo.
+//! Chat-compatible usage projection through the shared policy.
 pub fn provider_core_chat_compatible_responses_usage(
     usage: &serde_json::Value,
     provider_metadata_key: &str,
 ) -> Option<serde_json::Value> {
     let key = serde_json::Value::String(provider_metadata_key.to_owned());
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     document.array([usage, &key]);
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    let output = prodex_mojo_core::json::transform_chat_bridge_usage(&document.nodes, raw)
-        .expect("compiled Mojo chat bridge usage mapping failed");
-    Some(serde_json::from_slice(&output).expect("Mojo chat usage must be valid JSON"))
+    let output = prodex_kernel::json::transform_chat_bridge_usage(&document.nodes, raw)
+        .expect("the shared policy chat bridge usage mapping failed");
+    Some(serde_json::from_slice(&output).expect("kernel chat usage must be valid JSON"))
 }
 
 #[cfg(test)]
@@ -18,7 +18,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn mojo_chat_usage_preserves_saturation_zero_and_invalid_numeric_rules() {
+    fn kernel_chat_usage_preserves_saturation_zero_and_invalid_numeric_rules() {
         let usage = json!({"prompt_tokens":u64::MAX,"completion_tokens":2,
             "prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":false,
             "completion_tokens_details":{"reasoning_tokens":0}});

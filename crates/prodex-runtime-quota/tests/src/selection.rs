@@ -1,5 +1,5 @@
 use super::*;
-use prodex_mojo_core::runtime::{
+use prodex_kernel::runtime::{
     QuotaRouteScoreInput, QuotaScoreInput, quota_route_score_batch, quota_score_batch,
 };
 use prodex_quota::AuthSummary;

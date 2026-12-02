@@ -4,14 +4,14 @@ use std::cmp::Ordering;
 pub(in crate::smart_context) fn smart_context_u64_budget_tier(
     available_tokens: u64,
 ) -> SmartContextTokenBudgetTier {
-    match prodex_mojo_core::rich::smart_context_budget_tier(available_tokens)
-        .expect("Mojo Smart Context budget tier returned invalid output")
+    match prodex_kernel::rich::smart_context_budget_tier(available_tokens)
+        .expect("kernel Smart Context budget tier returned invalid output")
     {
         0 => SmartContextTokenBudgetTier::Exact,
         1 => SmartContextTokenBudgetTier::Large,
         2 => SmartContextTokenBudgetTier::Condensed,
         3 => SmartContextTokenBudgetTier::Minimal,
-        _ => unreachable!("Mojo Smart Context budget tier was validated"),
+        _ => unreachable!("kernel Smart Context budget tier was validated"),
     }
 }
 
@@ -29,16 +29,16 @@ pub(in crate::smart_context) fn smart_context_memory_capsule_token_budget_impl(
 ) -> usize {
     let mode = match policy.mode {
         SmartContextBudgetMode::ExactPassThrough => {
-            prodex_mojo_core::runtime::SMART_CONTEXT_BUDGET_MODE_EXACT
+            prodex_kernel::runtime::SMART_CONTEXT_BUDGET_MODE_EXACT
         }
         SmartContextBudgetMode::LargeLossless => {
-            prodex_mojo_core::runtime::SMART_CONTEXT_BUDGET_MODE_LARGE
+            prodex_kernel::runtime::SMART_CONTEXT_BUDGET_MODE_LARGE
         }
         SmartContextBudgetMode::ArtifactCondensed => {
-            prodex_mojo_core::runtime::SMART_CONTEXT_BUDGET_MODE_CONDENSED
+            prodex_kernel::runtime::SMART_CONTEXT_BUDGET_MODE_CONDENSED
         }
         SmartContextBudgetMode::MinimalRefsOnly => {
-            prodex_mojo_core::runtime::SMART_CONTEXT_BUDGET_MODE_MINIMAL
+            prodex_kernel::runtime::SMART_CONTEXT_BUDGET_MODE_MINIMAL
         }
     };
     let tier = match policy.tier {
@@ -62,7 +62,7 @@ pub(in crate::smart_context) fn smart_context_memory_capsule_token_budget_impl(
         }
     });
     smart_context_u64_saturating_usize(
-        prodex_mojo_core::rich::smart_context_memory_capsule_token_budget(
+        prodex_kernel::rich::smart_context_memory_capsule_token_budget(
             accounting.available_context_tokens,
             mode,
             tier,
@@ -70,7 +70,7 @@ pub(in crate::smart_context) fn smart_context_memory_capsule_token_budget_impl(
             reason_bits,
             accounting.accounting_risks.is_empty(),
         )
-        .expect("Mojo Smart Context capsule budget returned invalid output"),
+        .expect("kernel Smart Context capsule budget returned invalid output"),
     )
 }
 
@@ -89,17 +89,15 @@ pub(in crate::smart_context) fn smart_context_select_memory_capsules_impl(
             .iter()
             .map(|&index| {
                 let capsule = &capsules[index];
-                prodex_mojo_core::rich::SmartContextCapsuleInput {
+                prodex_kernel::rich::SmartContextCapsuleInput {
                     token_cost: capsule.token_cost,
                     required: capsule.required,
                 }
             })
             .collect::<Vec<_>>();
-        let plan = prodex_mojo_core::rich::plan_smart_context_capsules(
-            &inputs,
-            token_budget - used_tokens,
-        )
-        .expect("Mojo Smart Context capsule selector returned invalid output");
+        let plan =
+            prodex_kernel::rich::plan_smart_context_capsules(&inputs, token_budget - used_tokens)
+                .expect("kernel Smart Context capsule selector returned invalid output");
         used_tokens += plan.used_tokens;
         for (&index, selected) in batch.iter().zip(plan.selected) {
             let id = std::mem::take(&mut capsules[index].id);

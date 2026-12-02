@@ -2,7 +2,7 @@
 //!
 //! Pure provider capability checks only; routing, transport, and retry policy stay outside provider-core.
 
-use prodex_mojo_core::json::{DeepSeekFunctionToolOperation, deepseek_function_tool_policy};
+use prodex_kernel::json::{DeepSeekFunctionToolOperation, deepseek_function_tool_policy};
 
 mod function_tools;
 mod tool_choice;
@@ -49,19 +49,20 @@ fn function_tool_policy<T: serde::de::DeserializeOwned>(
         "max_name_bytes": max_name_bytes,
         "name": name,
     });
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     document.root(&context);
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    let output = deepseek_function_tool_policy(&document.nodes, raw, operation, strict)
-        .map_err(|error| format!("{provider_label} function-tool Mojo policy failed: {error:?}"))?;
+    let output = deepseek_function_tool_policy(&document.nodes, raw, operation, strict).map_err(
+        |error| format!("{provider_label} function-tool kernel policy failed: {error:?}"),
+    )?;
     let output: FunctionToolResult = serde_json::from_slice(&output).map_err(|error| {
-        format!("{provider_label} function-tool Mojo policy returned invalid JSON: {error}")
+        format!("{provider_label} function-tool kernel policy returned invalid JSON: {error}")
     })?;
     if let Some(error) = output.error {
         return Err(error);
     }
     serde_json::from_value(output.value).map_err(|error| {
-        format!("{provider_label} function-tool Mojo policy returned an invalid value: {error}")
+        format!("{provider_label} function-tool kernel policy returned an invalid value: {error}")
     })
 }
 

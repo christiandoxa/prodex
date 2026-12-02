@@ -66,7 +66,7 @@ fn quota_watch_table_compacts_to_the_available_width() {
 }
 
 #[test]
-fn quota_watch_table_column_plan_reaches_the_mojo_linked_caller() {
+fn quota_watch_table_column_plan_reaches_the_kernel_linked_caller() {
     let table = AllQuotaWatchTuiTable {
         rows: vec![AllQuotaWatchTuiRow {
             profile: "profile".to_string(),

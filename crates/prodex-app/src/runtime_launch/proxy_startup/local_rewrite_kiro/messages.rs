@@ -17,8 +17,10 @@ pub(super) fn runtime_kiro_messages_streaming_upstream_result(
     };
     let message: Value = serde_json::from_slice(&parts.body)
         .context("failed to parse Kiro Anthropic Messages response JSON")?;
-    let body = prodex_provider_core::kiro_provider_core_anthropic_sse_body(&message)
-        .map_err(|error| anyhow::anyhow!("Mojo Kiro Anthropic SSE rendering failed: {error:?}"))?;
+    let body =
+        prodex_provider_core::kiro_provider_core_anthropic_sse_body(&message).map_err(|error| {
+            anyhow::anyhow!("kernel Kiro Anthropic SSE rendering failed: {error:?}")
+        })?;
     Ok(RuntimeLocalRewriteUpstreamResult {
         response: RuntimeLocalRewriteUpstreamResponse::Streaming(
             RuntimeLocalRewriteStreamingResponse {

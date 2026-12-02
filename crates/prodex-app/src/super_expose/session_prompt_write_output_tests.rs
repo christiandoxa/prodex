@@ -78,9 +78,7 @@ fn output_cursor_rejects_invalid_values() {
 }
 
 #[test]
-fn output_cursor_validation_is_required_mojo_at_read_boundary() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
-
+fn output_cursor_validation_is_required_kernel_at_read_boundary() {
     let fixture = fixture();
     let service = service(&fixture, queue(&fixture, None));
     let first = service
@@ -91,7 +89,7 @@ fn output_cursor_validation_is_required_mojo_at_read_boundary() {
             wait_ms: 0,
             prodex_pid: None,
             thread_id: None,
-            binding_key: "required-mojo-cursor".to_string(),
+            binding_key: "required-kernel-cursor".to_string(),
             shutdown: None,
         })
         .unwrap();
@@ -107,7 +105,7 @@ fn output_cursor_validation_is_required_mojo_at_read_boundary() {
             wait_ms: 0,
             prodex_pid: None,
             thread_id: None,
-            binding_key: "required-mojo-cursor".to_string(),
+            binding_key: "required-kernel-cursor".to_string(),
             shutdown: None,
         }),
         Err(SessionPromptWriteError::InvalidCursor)
@@ -326,7 +324,7 @@ fn output_read_keeps_near_limit_user_message_records_bounded() {
 }
 
 #[test]
-fn output_read_uses_mojo_timestamp_boundary_at_caller() {
+fn output_read_uses_kernel_timestamp_boundary_at_caller() {
     let fixture = fixture();
     let path = fixture.root.join("timestamp-boundary.jsonl");
     let record = serde_json::json!({
@@ -714,8 +712,6 @@ fn output_read_classifies_empty_and_unicode_records_without_leaking_payload() {
 
 #[test]
 fn output_page_does_not_drop_events_from_one_rollout_line() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
-
     let fixture = fixture();
     let first = read_output_events(&fixture.rollout, 0, 0, 1).unwrap();
     assert_eq!((first.events.len(), first.next_event_index), (1, 0));

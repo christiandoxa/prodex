@@ -4,7 +4,7 @@ use super::super::provider_bridge::{
     runtime_provider_label, runtime_provider_stream_function_call_arguments_delta_event,
 };
 use super::RuntimeDeepSeekSseState;
-use prodex_mojo_core::deepseek_stream_policy::{
+use prodex_kernel::deepseek_stream_policy::{
     deepseek_sse_pending_tool_positions, deepseek_sse_tool_event_plan,
 };
 use prodex_provider_core::{
@@ -81,7 +81,7 @@ impl RuntimeDeepSeekSseState {
             Err(error) => {
                 if let Some(event) = self.failed_event(
                     "invalid_tool_call_arguments",
-                    &format!("compiled Mojo DeepSeek tool event policy failed: {error:?}"),
+                    &format!("the shared policy DeepSeek tool event policy failed: {error:?}"),
                 ) {
                     events.push(event);
                 }
@@ -138,7 +138,7 @@ impl RuntimeDeepSeekSseState {
 
     pub(super) fn complete_tool_call_events(
         &mut self,
-    ) -> Result<Vec<String>, prodex_mojo_core::MojoError> {
+    ) -> Result<Vec<String>, prodex_kernel::KernelError> {
         let mut events = Vec::new();
         let indexed = self
             .tool_calls
@@ -150,13 +150,13 @@ impl RuntimeDeepSeekSseState {
         let pending = planned
             .into_iter()
             .map(|position| {
-                // Mojo planned only unfinished entries; adapter validated
+                // kernel planned only unfinished entries; adapter validated
                 // the original positions, bounds and duplicate/order.
                 let (index, _) = indexed[position];
                 let tool_call = self
                     .tool_calls
                     .get_mut(&index)
-                    .expect("compiled Mojo selected a known DeepSeek SSE tool");
+                    .expect("the shared policy selected a known DeepSeek SSE tool");
                 tool_call.done = true;
                 let call_id = tool_call.call_id.clone().unwrap_or_else(|| {
                     deepseek_provider_core_stream_fallback_tool_call_id(

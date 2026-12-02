@@ -1,0 +1,544 @@
+#[path = "profile_health/active_backoff.rs"]
+mod active_backoff;
+use active_backoff::latest_active_deadline;
+pub use active_backoff::profile_active_backoff_max;
+
+#[path = "profile_health_load.rs"]
+mod load;
+use super::RUNTIME_PROFILE_SCHEDULE_MAX_COUNT;
+pub use load::{
+    profile_inflight_effective_hard_limit, profile_inflight_soft_limit, profile_inflight_weight,
+    profile_latency_failure_score, profile_latency_next_score, profile_latency_penalty,
+};
+
+mod probe_recovery;
+pub use probe_recovery::{
+    ProfileProbeRecoveryInput, ProfileProbeRecoveryPlan, profile_probe_recovery_plan,
+};
+
+mod recovery_batch;
+pub use recovery_batch::{
+    ProfileRecoveryBatchPlan, ProfileRecoveryCandidate, profile_recovery_plan_batch,
+};
+
+/// Normalized health observations for one profile and one route.
+///
+/// The caller resolves profile names, route keys, and persisted state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileHealthScoreInput {
+    pub global_score: u32,
+    pub global_updated_at: i64,
+    pub route_health_score: u32,
+    pub route_health_updated_at: i64,
+    pub route_bad_pairing_score: u32,
+    pub route_bad_pairing_updated_at: i64,
+    pub coupled_health_score: u32,
+    pub coupled_health_updated_at: i64,
+    pub coupled_bad_pairing_score: u32,
+    pub coupled_bad_pairing_updated_at: i64,
+    pub route_performance_score: u32,
+    pub route_performance_updated_at: i64,
+    pub coupled_performance_score: u32,
+    pub coupled_performance_updated_at: i64,
+}
+
+pub const RUNTIME_PROFILE_HEALTH_SCORE_FIELD_COUNT: usize = 14;
+pub const RUNTIME_PROFILE_HEALTH_SCORE_MAX_COUNT: usize = RUNTIME_PROFILE_SCHEDULE_MAX_COUNT;
+
+/// Computes route health sort keys for a bounded batch of normalized profiles.
+pub fn profile_health_sort_key_batch(
+    inputs: &[ProfileHealthScoreInput],
+    now: i64,
+    health_decay_seconds: i64,
+    bad_pairing_decay_seconds: i64,
+    performance_decay_seconds: i64,
+) -> Result<Vec<u32>, crate::KernelError> {
+    if inputs.len() > RUNTIME_PROFILE_HEALTH_SCORE_MAX_COUNT {
+        return Err(crate::KernelError::InvalidInput);
+    }
+
+    let health_score = |score, at| decayed_score(score, at, now, health_decay_seconds);
+    let bad_pairing_score = |score, at| decayed_score(score, at, now, bad_pairing_decay_seconds);
+    let performance_score = |score, at| decayed_score(score, at, now, performance_decay_seconds);
+    Ok(inputs
+        .iter()
+        .map(|input| {
+            let coupling = weighted_coupling(
+                health_score(input.coupled_health_score, input.coupled_health_updated_at),
+                bad_pairing_score(
+                    input.coupled_bad_pairing_score,
+                    input.coupled_bad_pairing_updated_at,
+                ),
+            );
+            health_score(input.global_score, input.global_updated_at)
+                .saturating_add(health_score(
+                    input.route_health_score,
+                    input.route_health_updated_at,
+                ))
+                .saturating_add(bad_pairing_score(
+                    input.route_bad_pairing_score,
+                    input.route_bad_pairing_updated_at,
+                ))
+                .saturating_add(coupling)
+                .saturating_add(performance_score(
+                    input.route_performance_score,
+                    input.route_performance_updated_at,
+                ))
+                .saturating_add(
+                    performance_score(
+                        input.coupled_performance_score,
+                        input.coupled_performance_updated_at,
+                    ) / 2,
+                )
+        })
+        .collect())
+}
+
+fn decayed_score(score: u32, updated_at: i64, now: i64, decay_seconds: i64) -> u32 {
+    let decay = now.saturating_sub(updated_at).max(0) / decay_seconds.max(1);
+    score.saturating_sub(u32::try_from(decay).unwrap_or(u32::MAX))
+}
+
+fn weighted_coupling(health: u32, bad_pairing: u32) -> u32 {
+    // The coupled sum saturates before its weight is applied.
+    health.saturating_add(bad_pairing) / 2
+}
+
+pub fn profile_health_effective_score(
+    score: u32,
+    updated_at: i64,
+    now: i64,
+    decay_seconds: i64,
+) -> Result<u32, crate::KernelError> {
+    Ok(decayed_score(score, updated_at, now, decay_seconds))
+}
+
+pub fn profile_health_coupling_score(
+    route_score: u32,
+    route_updated_at: i64,
+    bad_pairing_score: u32,
+    bad_pairing_updated_at: i64,
+    now: i64,
+    health_decay_seconds: i64,
+    bad_pairing_decay_seconds: i64,
+) -> Result<u32, crate::KernelError> {
+    Ok(weighted_coupling(
+        decayed_score(route_score, route_updated_at, now, health_decay_seconds),
+        decayed_score(
+            bad_pairing_score,
+            bad_pairing_updated_at,
+            now,
+            bad_pairing_decay_seconds,
+        ),
+    ))
+}
+
+pub fn profile_health_performance_score(
+    route_score: u32,
+    route_updated_at: i64,
+    coupled_score: u32,
+    coupled_updated_at: i64,
+    now: i64,
+    decay_seconds: i64,
+) -> Result<u32, crate::KernelError> {
+    Ok(
+        decayed_score(route_score, route_updated_at, now, decay_seconds).saturating_add(
+            decayed_score(coupled_score, coupled_updated_at, now, decay_seconds) / 2,
+        ),
+    )
+}
+
+pub fn profile_score_should_retain(
+    profile_present: bool,
+    updated_at: i64,
+    now: i64,
+    retention_seconds: i64,
+) -> Result<bool, crate::KernelError> {
+    let oldest_allowed = now.saturating_sub(retention_seconds.max(0));
+    Ok(profile_present && updated_at >= oldest_allowed)
+}
+
+pub fn profile_score_should_replace(
+    current: Option<(u32, i64)>,
+    incoming: (u32, i64),
+) -> Result<bool, crate::KernelError> {
+    let (incoming_score, incoming_at) = incoming;
+    Ok(current.is_none_or(|(current_score, current_at)| {
+        // A score cleared at this timestamp stays cleared through a same-time merge.
+        incoming_at > current_at
+            || incoming_at == current_at
+                && current_score != 0
+                && (incoming_score == 0 || incoming_score > current_score)
+    }))
+}
+
+pub fn profile_score_should_clear(current: Option<u32>) -> Result<bool, crate::KernelError> {
+    Ok(current.is_some_and(|score| score != 0))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn profile_health_score(
+    global_score: u32,
+    global_updated_at: i64,
+    route_score: u32,
+    route_updated_at: i64,
+    coupled_score: u32,
+    coupled_updated_at: i64,
+    coupled_bad_pairing_score: u32,
+    coupled_bad_pairing_updated_at: i64,
+    now: i64,
+    health_decay_seconds: i64,
+    bad_pairing_decay_seconds: i64,
+) -> Result<u32, crate::KernelError> {
+    let health_score = |score, at| decayed_score(score, at, now, health_decay_seconds);
+    let coupling = weighted_coupling(
+        health_score(coupled_score, coupled_updated_at),
+        decayed_score(
+            coupled_bad_pairing_score,
+            coupled_bad_pairing_updated_at,
+            now,
+            bad_pairing_decay_seconds,
+        ),
+    );
+    Ok(health_score(global_score, global_updated_at)
+        .saturating_add(health_score(route_score, route_updated_at))
+        .saturating_add(coupling))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileBackoffMergeAction {
+    Keep,
+    Insert,
+    Remove,
+}
+
+pub fn profile_backoff_should_retain(
+    profile_present: bool,
+    until: i64,
+    now: i64,
+) -> Result<bool, crate::KernelError> {
+    Ok(profile_present && until > now)
+}
+
+pub fn profile_backoff_update_should_retain(
+    key_matches_profile: bool,
+    updated_at_millis: i64,
+    now: i64,
+    retention_seconds: i64,
+) -> Result<bool, crate::KernelError> {
+    let oldest_seconds = now.saturating_sub(retention_seconds.max(0));
+    let oldest_update = oldest_seconds.saturating_mul(1000);
+    Ok(key_matches_profile && updated_at_millis >= oldest_update)
+}
+
+pub fn profile_backoff_merge_action(
+    existing_updated_at: Option<i64>,
+    incoming_updated_at: Option<i64>,
+    incoming_value_present: bool,
+) -> Result<ProfileBackoffMergeAction, crate::KernelError> {
+    Ok(match incoming_updated_at {
+        Some(incoming) if existing_updated_at.is_none_or(|existing| incoming >= existing) => {
+            if incoming_value_present {
+                ProfileBackoffMergeAction::Insert
+            } else {
+                ProfileBackoffMergeAction::Remove
+            }
+        }
+        None if existing_updated_at.is_none() && incoming_value_present => {
+            ProfileBackoffMergeAction::Insert
+        }
+        _ => ProfileBackoffMergeAction::Keep,
+    })
+}
+
+pub fn profile_selection_backoff_active(
+    retry_until: Option<i64>,
+    transport_until: Option<i64>,
+    circuit_until: Option<i64>,
+    now: i64,
+) -> Result<bool, crate::KernelError> {
+    Ok(profile_recovery_at(retry_until, transport_until, circuit_until, now)?.is_some())
+}
+
+pub fn profile_transport_backoff_until(
+    route_until: Option<i64>,
+    global_until: Option<i64>,
+    now: i64,
+) -> Result<Option<i64>, crate::KernelError> {
+    Ok(latest_active_deadline(
+        [route_until, global_until].into_iter().flatten(),
+        now,
+    ))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileBackoffPlan {
+    pub seconds: i64,
+    pub until: i64,
+}
+
+pub fn profile_route_circuit_should_retain(
+    until: i64,
+    now: i64,
+    effective_health_score: u32,
+) -> Result<bool, crate::KernelError> {
+    Ok(until > now || effective_health_score > 0)
+}
+
+pub fn profile_retry_backoff_plan(
+    retry_after_seconds: i64,
+    default_seconds: i64,
+    now: i64,
+) -> Result<ProfileBackoffPlan, crate::KernelError> {
+    if retry_after_seconds < 0 || default_seconds < 0 {
+        return Err(crate::KernelError::InvalidInput);
+    }
+    let seconds = retry_after_seconds.max(default_seconds);
+    Ok(ProfileBackoffPlan {
+        seconds,
+        until: now.saturating_add(seconds),
+    })
+}
+
+pub fn profile_transport_backoff_plan(
+    existing_remaining: i64,
+    minimum_seconds: i64,
+    maximum_seconds: i64,
+    now: i64,
+) -> Result<ProfileBackoffPlan, crate::KernelError> {
+    if existing_remaining < 0 || minimum_seconds < 0 || maximum_seconds < minimum_seconds {
+        return Err(crate::KernelError::InvalidInput);
+    }
+    let seconds = existing_remaining
+        .saturating_mul(2)
+        .clamp(minimum_seconds, maximum_seconds);
+    Ok(ProfileBackoffPlan {
+        seconds,
+        until: now.saturating_add(seconds),
+    })
+}
+
+pub fn profile_recovery_at(
+    retry_until: Option<i64>,
+    transport_until: Option<i64>,
+    circuit_until: Option<i64>,
+    now: i64,
+) -> Result<Option<i64>, crate::KernelError> {
+    Ok(latest_active_deadline(
+        [retry_until, transport_until, circuit_until]
+            .into_iter()
+            .flatten(),
+        now,
+    ))
+}
+
+pub fn profile_backoff_sort_key(
+    circuit_until: Option<i64>,
+    transport_until: Option<i64>,
+    retry_until: Option<i64>,
+    now: i64,
+) -> Result<(usize, i64, i64, i64), crate::KernelError> {
+    // The sorting contract uses only nonnegative deadlines.
+    let active = |until: &i64| *until > now && *until >= 0;
+    Ok(
+        match (
+            circuit_until.filter(active),
+            transport_until.filter(active),
+            retry_until.filter(active),
+        ) {
+            (None, None, None) => (0, 0, 0, 0),
+            (Some(circuit), None, None) => (1, circuit, 0, 0),
+            (None, Some(transport), None) => (2, transport, 0, 0),
+            (None, None, Some(retry)) => (3, retry, 0, 0),
+            (Some(circuit), Some(transport), None) => {
+                (4, circuit.min(transport), circuit.max(transport), 0)
+            }
+            (Some(circuit), None, Some(retry)) => (5, circuit.min(retry), circuit.max(retry), 0),
+            (None, Some(transport), Some(retry)) => {
+                (6, transport.min(retry), transport.max(retry), 0)
+            }
+            (Some(circuit), Some(transport), Some(retry)) => (
+                7,
+                circuit.min(transport).min(retry),
+                circuit.max(transport).max(retry),
+                retry,
+            ),
+        },
+    )
+}
+
+fn circuit_duration(
+    score: u32,
+    threshold: u32,
+    stage: u32,
+    base_seconds: i64,
+    max_seconds: i64,
+) -> i64 {
+    let exponent = score.saturating_sub(threshold).min(3).saturating_add(stage);
+    if exponent >= 62 {
+        return max_seconds;
+    }
+    base_seconds
+        .saturating_mul(1_i64 << exponent)
+        .min(max_seconds)
+}
+
+pub fn profile_circuit_half_open_seconds(
+    score: u32,
+    threshold: u32,
+    base_seconds: i64,
+    max_seconds: i64,
+) -> Result<i64, crate::KernelError> {
+    if base_seconds < 0 || max_seconds < 0 {
+        return Err(crate::KernelError::InvalidInput);
+    }
+    Ok(circuit_duration(
+        score,
+        threshold,
+        0,
+        base_seconds,
+        max_seconds,
+    ))
+}
+
+pub fn profile_circuit_open_seconds(
+    score: u32,
+    reopen_stage: u32,
+    threshold: u32,
+    max_reopen_stage: u32,
+    base_seconds: i64,
+    max_seconds: i64,
+) -> Result<i64, crate::KernelError> {
+    if base_seconds < 0 || max_seconds < 0 {
+        return Err(crate::KernelError::InvalidInput);
+    }
+    Ok(circuit_duration(
+        score,
+        threshold,
+        reopen_stage.min(max_reopen_stage),
+        base_seconds,
+        max_seconds,
+    ))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileBackoffSoftening {
+    pub keep: bool,
+    pub until: i64,
+    pub changed: bool,
+}
+
+pub fn profile_soften_backoff_until(
+    until: i64,
+    now: i64,
+    max_future_seconds: i64,
+) -> Result<ProfileBackoffSoftening, crate::KernelError> {
+    if until <= now {
+        return Ok(ProfileBackoffSoftening {
+            keep: false,
+            until,
+            changed: true,
+        });
+    }
+    let retained = until.min(now.saturating_add(max_future_seconds.max(0)));
+    Ok(ProfileBackoffSoftening {
+        keep: true,
+        until: retained,
+        changed: retained != until,
+    })
+}
+
+pub fn profile_bad_pairing_next_score(
+    current_score: u32,
+    delta: u32,
+    max_score: u32,
+) -> Result<u32, crate::KernelError> {
+    Ok(current_score.saturating_add(delta).min(max_score))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileHealthBumpInput {
+    pub current_score: u32,
+    pub delta: u32,
+    pub max_score: u32,
+    pub circuit_open_threshold: u32,
+    pub circuit_already_open: bool,
+    pub current_reopen_stage: u32,
+    pub max_reopen_stage: u32,
+    pub circuit_open_seconds: i64,
+    pub circuit_open_max_seconds: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileHealthBumpPlan {
+    pub next_score: u32,
+    pub circuit_reopen_stage: Option<u32>,
+    pub circuit_open_seconds: Option<i64>,
+}
+
+pub fn profile_health_bump_plan(
+    input: ProfileHealthBumpInput,
+) -> Result<ProfileHealthBumpPlan, crate::KernelError> {
+    if input.circuit_open_seconds < 0 || input.circuit_open_max_seconds < 0 {
+        return Err(crate::KernelError::InvalidInput);
+    }
+    let next_score = input
+        .current_score
+        .saturating_add(input.delta)
+        .min(input.max_score);
+    if next_score < input.circuit_open_threshold {
+        return Ok(ProfileHealthBumpPlan {
+            next_score,
+            circuit_reopen_stage: None,
+            circuit_open_seconds: None,
+        });
+    }
+    let stage = if input.circuit_already_open {
+        input
+            .current_reopen_stage
+            .saturating_add(1)
+            .min(input.max_reopen_stage)
+    } else {
+        0
+    };
+    Ok(ProfileHealthBumpPlan {
+        next_score,
+        circuit_reopen_stage: Some(stage),
+        circuit_open_seconds: Some(circuit_duration(
+            next_score,
+            input.circuit_open_threshold,
+            stage,
+            input.circuit_open_seconds,
+            input.circuit_open_max_seconds,
+        )),
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileHealthRecoveryPlan {
+    pub next_score: Option<u32>,
+    pub next_success_streak: Option<u32>,
+}
+
+pub fn profile_health_recovery_plan(
+    current_score: Option<u32>,
+    current_success_streak: u32,
+    max_success_streak: u32,
+    recovery_score: u32,
+) -> Result<ProfileHealthRecoveryPlan, crate::KernelError> {
+    let next_streak = current_success_streak
+        .saturating_add(1)
+        .min(max_success_streak);
+    let recovery = recovery_score.saturating_add(u32::from(next_streak > 1));
+    let next_score = current_score
+        .map(|score| score.saturating_sub(recovery))
+        .filter(|&score| score != 0);
+    Ok(ProfileHealthRecoveryPlan {
+        next_score,
+        next_success_streak: next_score.map(|_| next_streak),
+    })
+}
+
+#[cfg(test)]
+#[path = "profile_health/backoff_deadline_tests.rs"]
+mod backoff_deadline_tests;

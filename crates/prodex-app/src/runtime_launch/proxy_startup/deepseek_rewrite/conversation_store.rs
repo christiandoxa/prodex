@@ -1,4 +1,4 @@
-use prodex_mojo_core::provider_conversation_policy::{self, ConversationEntry};
+use prodex_kernel::provider_conversation_policy::{self, ConversationEntry};
 use prodex_provider_core::provider_core_conversation_estimated_bytes;
 use std::collections::BTreeMap;
 use std::fmt;

@@ -8,7 +8,7 @@ use prodex_cli::{
     SUPER_DEFAULT_AUTO_COMPACT_LIMIT, SUPER_DEFAULT_CONTEXT_WINDOW, SUPER_DEFAULT_LOCAL_MODEL,
     SUPER_LOCAL_PROVIDER_ID,
 };
-use prodex_mojo_core::super_provider_config::{
+use prodex_kernel::super_provider_config::{
     RuntimeModelProviderClass, runtime_model_provider_class,
 };
 use prodex_provider_core::render_local_runtime_model_catalog;
@@ -88,7 +88,7 @@ fn local_provider_catalog_codex_args(
         SUPER_DEFAULT_AUTO_COMPACT_LIMIT as u64,
     )?
     .min(context_window.saturating_sub(1));
-    if prodex_mojo_core::json::local_model_uses_chat_completions(&model)
+    if prodex_kernel::json::local_model_uses_chat_completions(&model)
         .map_err(|error| anyhow::anyhow!("local model protocol selection failed: {error:?}"))?
     {
         let catalog =

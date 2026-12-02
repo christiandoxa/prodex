@@ -20,8 +20,8 @@ pub(crate) fn gemini_validate_openai_tools_with_nested_function_paths(
 
 fn gemini_validate_openai_tools_with_kind(value: &Value, kind: i64) -> Result<(), String> {
     // One compiled full-array scan preserves the original invalid-tool index.
-    // For an unsupported Responses tool, validate its Mojo-translated
-    // declarations and mark only that original index as processed. Mojo must
+    // For an unsupported Responses tool, validate its Kernel-translated
+    // declarations and mark only that original index as processed. kernel must
     // still check all later tools, never silently accept their bad shapes.
     let body = serde_json::to_vec(&json!({"tools": value}))
         .map_err(|error| format!("failed to serialize Gemini tool validation: {error}"))?;
@@ -44,7 +44,7 @@ fn gemini_validate_openai_tools_with_kind(value: &Value, kind: i64) -> Result<()
         }
         if plan.tag != 16 {
             return Err(format!(
-                "Mojo Gemini tool validation returned unexpected tag {}",
+                "kernel Gemini tool validation returned unexpected tag {}",
                 plan.tag
             ));
         }
@@ -55,16 +55,18 @@ fn gemini_validate_openai_tools_with_kind(value: &Value, kind: i64) -> Result<()
             );
         };
         let index = usize::try_from(plan.index).map_err(|_| {
-            "Mojo Gemini tool validation returned an invalid array index".to_string()
+            "kernel Gemini tool validation returned an invalid array index".to_string()
         })?;
         let tool = tools.get(index).ok_or_else(|| {
-            "Mojo Gemini tool validation returned an out-of-range index".to_string()
+            "kernel Gemini tool validation returned an out-of-range index".to_string()
         })?;
         let verified = verified.as_mut().ok_or_else(|| {
-            "Mojo Gemini tool validation returned a missing verification mask".to_string()
+            "kernel Gemini tool validation returned a missing verification mask".to_string()
         })?;
         if verified[index] != b'0' {
-            return Err("Mojo Gemini tool validation returned a repeated bridge index".to_string());
+            return Err(
+                "kernel Gemini tool validation returned a repeated bridge index".to_string(),
+            );
         }
         let request = json!({"tools": [tool]});
         let converted = crate::chat_tools_bridge::provider_core_chat_tools_from_responses_request(
@@ -85,17 +87,17 @@ fn gemini_validate_openai_tools_with_kind(value: &Value, kind: i64) -> Result<()
 }
 
 pub(crate) fn gemini_function_declaration_from_openai_tool(tool: &Value) -> Option<Value> {
-    let source = prodex_mojo_core::provider_constraints::gemini_function_tool_source(
+    let source = prodex_kernel::provider_constraints::gemini_function_tool_source(
         tool.get("function").is_some(),
         tool.get("type").and_then(Value::as_str),
     )
-    .expect("compiled Mojo Gemini function-tool source returned invalid output");
+    .expect("the shared policy Gemini function-tool source returned invalid output");
     let function = match source {
-        prodex_mojo_core::provider_constraints::GeminiFunctionToolSource::None => return None,
-        prodex_mojo_core::provider_constraints::GeminiFunctionToolSource::Nested => {
+        prodex_kernel::provider_constraints::GeminiFunctionToolSource::None => return None,
+        prodex_kernel::provider_constraints::GeminiFunctionToolSource::Nested => {
             tool.get("function")?
         }
-        prodex_mojo_core::provider_constraints::GeminiFunctionToolSource::Flat => tool,
+        prodex_kernel::provider_constraints::GeminiFunctionToolSource::Flat => tool,
     };
     let name = function.get("name").and_then(Value::as_str)?;
     let default_parameters = json!({"type": "object"});
@@ -110,8 +112,8 @@ pub(crate) fn gemini_function_declaration_from_openai_tool(tool: &Value) -> Opti
             serde_json::to_vec(description).expect("Gemini tool description serializes")
         });
     Some(
-        crate::translators::gemini::request_contents::gemini_request_content_mojo_value_or_panic(
-            prodex_mojo_core::provider_constraints::GeminiRequestContentOperation::ToolDeclaration,
+        crate::translators::gemini::request_contents::gemini_request_content_kernel_value_or_panic(
+            prodex_kernel::provider_constraints::GeminiRequestContentOperation::ToolDeclaration,
             Some(&name),
             description.as_deref(),
             Some(&parameters),

@@ -1,4 +1,4 @@
-use prodex_mojo_core::runtime_overlay_policy::AppServerConfigAction;
+use prodex_kernel::runtime_overlay_policy::AppServerConfigAction;
 use std::ffi::OsString;
 
 pub(super) fn project_app_server_config_args(
@@ -13,11 +13,11 @@ pub(super) fn project_app_server_config_args(
         .iter()
         .map(|arg| Some(arg.as_str()))
         .collect::<Vec<_>>();
-    let plan = prodex_mojo_core::runtime_overlay_policy::app_server_config_plan(
+    let plan = prodex_kernel::runtime_overlay_policy::app_server_config_plan(
         &arguments,
         include_inline_config,
     )
-    .expect("Mojo app-server config projection returned invalid output");
+    .expect("kernel app-server config projection returned invalid output");
     let mut args = Vec::with_capacity(runtime_args.len());
     for action in plan {
         match action {
@@ -40,7 +40,7 @@ pub(super) fn project_app_server_config_args(
             AppServerConfigAction::ModelInline { index, value_start } => {
                 let value = lossy[index]
                     .get(value_start..)
-                    .expect("Mojo app-server model offset must be a UTF-8 boundary");
+                    .expect("kernel app-server model offset must be a UTF-8 boundary");
                 args.extend([
                     OsString::from("-c"),
                     OsString::from(format!(

@@ -261,14 +261,14 @@ impl<F> RuntimePrecommitLoopState<F> {
                 ],
             ),
         );
-        prodex_mojo_core::runtime::recovery_epoch_pending(
+        prodex_kernel::runtime::recovery_epoch_pending(
             recovered,
             runtime_route_has_retryable_profile(shared, route_kind)?,
             shared.precommit_deadline.is_some(),
             !self.saw_transient_failure(),
             route_kind as u8,
         )
-        .map_err(|error| anyhow::anyhow!("Mojo recovery epoch policy failed: {error:?}"))
+        .map_err(|error| anyhow::anyhow!("kernel recovery epoch policy failed: {error:?}"))
     }
 }
 

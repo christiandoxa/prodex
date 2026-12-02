@@ -1,0 +1,107 @@
+use crate::RuntimeTokenUsage;
+use crate::{
+    RuntimeProxyQuotaSummary, RuntimeProxyQuotaWindowSummary, RuntimeProxyUsageSnapshot,
+    RuntimeRouteKind, RuntimeSelectionQuotaSource, RuntimeSelectionQuotaWindowStatus,
+};
+
+#[path = "quota/kernel.rs"]
+mod common_quota;
+pub(crate) use common_quota::{pressure_band_for_route, quota_band_from_tag, quota_score_batch};
+use common_quota::{quota_source_tag, quota_status_tag};
+pub(crate) use prodex_kernel::runtime::smart_context_pressure_snapshot;
+
+pub(crate) struct RuntimeQuotaSnapshotDecision {
+    pub summary: RuntimeProxyQuotaSummary,
+    pub hold_active: bool,
+    pub hold_expired: bool,
+    pub usable: bool,
+}
+
+fn quota_status_from_tag(
+    status: i64,
+) -> Result<RuntimeSelectionQuotaWindowStatus, prodex_kernel::KernelError> {
+    match status {
+        0 => Ok(RuntimeSelectionQuotaWindowStatus::Ready),
+        1 => Ok(RuntimeSelectionQuotaWindowStatus::Thin),
+        2 => Ok(RuntimeSelectionQuotaWindowStatus::Critical),
+        3 => Ok(RuntimeSelectionQuotaWindowStatus::Exhausted),
+        4 => Ok(RuntimeSelectionQuotaWindowStatus::Unknown),
+        _ => Err(prodex_kernel::KernelError::InvalidOutput),
+    }
+}
+
+pub(crate) fn quota_snapshot_plan(
+    snapshot: RuntimeProxyUsageSnapshot,
+    route_kind: RuntimeRouteKind,
+    now: i64,
+    stale_grace_seconds: i64,
+) -> Result<RuntimeQuotaSnapshotDecision, prodex_kernel::KernelError> {
+    let plan = prodex_kernel::runtime::quota_snapshot_plan(
+        prodex_kernel::runtime::QuotaSnapshotPlanInput {
+            five_hour_status: quota_status_tag(snapshot.five_hour_status),
+            five_hour_remaining: snapshot.five_hour_remaining_percent,
+            five_hour_reset_at: snapshot.five_hour_reset_at,
+            weekly_status: quota_status_tag(snapshot.weekly_status),
+            weekly_remaining: snapshot.weekly_remaining_percent,
+            weekly_reset_at: snapshot.weekly_reset_at,
+            route_kind: route_kind as i64,
+            checked_at: snapshot.checked_at,
+            now,
+            stale_grace_seconds,
+        },
+    )?;
+    Ok(RuntimeQuotaSnapshotDecision {
+        summary: RuntimeProxyQuotaSummary {
+            five_hour: RuntimeProxyQuotaWindowSummary {
+                status: quota_status_from_tag(plan.five_hour_status)?,
+                remaining_percent: plan.five_hour_remaining,
+                reset_at: plan.five_hour_reset_at,
+            },
+            weekly: RuntimeProxyQuotaWindowSummary {
+                status: quota_status_from_tag(plan.weekly_status)?,
+                remaining_percent: plan.weekly_remaining,
+                reset_at: plan.weekly_reset_at,
+            },
+            route_band: quota_band_from_tag(plan.route_band)?,
+        },
+        hold_active: plan.hold_active,
+        hold_expired: plan.hold_expired,
+        usable: plan.usable,
+    })
+}
+
+pub(crate) fn quota_gate_plan(
+    summary: RuntimeProxyQuotaSummary,
+    source: Option<RuntimeSelectionQuotaSource>,
+    route_kind: RuntimeRouteKind,
+    has_continuation_context: bool,
+    has_alternative_quota_profile: bool,
+) -> Result<prodex_kernel::runtime::QuotaGatePlan, prodex_kernel::KernelError> {
+    prodex_kernel::runtime::quota_gate_plan(prodex_kernel::runtime::QuotaGatePlanInput {
+        five_hour_status: quota_status_tag(summary.five_hour.status),
+        five_hour_reset_at: summary.five_hour.reset_at,
+        weekly_status: quota_status_tag(summary.weekly.status),
+        weekly_reset_at: summary.weekly.reset_at,
+        route_kind: route_kind as i64,
+        source: quota_source_tag(source),
+        has_continuation_context,
+        has_alternative_quota_profile,
+    })
+}
+
+pub(crate) fn smart_context_token_usage_summary(
+    usages: &[RuntimeTokenUsage],
+) -> Result<prodex_kernel::runtime::SmartContextTokenUsageSummary, prodex_kernel::KernelError> {
+    let inputs = usages
+        .iter()
+        .map(
+            |usage| prodex_kernel::runtime::SmartContextTokenUsageInput {
+                input_tokens: usage.input_tokens,
+                cached_input_tokens: usage.cached_input_tokens,
+                output_tokens: usage.output_tokens,
+                reasoning_tokens: usage.reasoning_tokens,
+            },
+        )
+        .collect::<Vec<_>>();
+    prodex_kernel::runtime::smart_context_token_usage_summary_batch(&inputs)
+}

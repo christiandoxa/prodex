@@ -7,17 +7,17 @@ mod reasoning;
 mod reject;
 
 use super::request_policy::{try_plan_value, validate_plan};
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     DeepSeekKernelInput, DeepSeekKernelOperation, DeepSeekRequestPolicyOperation,
 };
 
-fn deepseek_provider_core_mojo_value(
+fn deepseek_provider_core_kernel_value(
     input: DeepSeekKernelInput<'_>,
 ) -> Result<serde_json::Value, String> {
-    let body = prodex_mojo_core::rich::deepseek_kernel(input)
-        .map_err(|error| format!("DeepSeek Mojo kernel failed: {error:?}"))?;
+    let body = prodex_kernel::rich::deepseek_kernel(input)
+        .map_err(|error| format!("DeepSeek kernel kernel failed: {error:?}"))?;
     serde_json::from_slice(&body)
-        .map_err(|error| format!("DeepSeek Mojo kernel returned invalid JSON: {error}"))
+        .map_err(|error| format!("DeepSeek kernel kernel returned invalid JSON: {error}"))
 }
 
 pub use self::metadata::{
@@ -65,11 +65,11 @@ pub fn deepseek_provider_core_insert_primitive_request_fields(
     request: &mut serde_json::Map<String, serde_json::Value>,
     provider_label: &str,
 ) -> Result<(), String> {
-    validate_primitive_request_fields_mojo(value, provider_label)?;
-    insert_primitive_request_fields_mojo(value, request, provider_label)
+    validate_primitive_request_fields_kernel(value, provider_label)?;
+    insert_primitive_request_fields_kernel(value, request, provider_label)
 }
 
-fn validate_primitive_request_fields_mojo(
+fn validate_primitive_request_fields_kernel(
     value: &serde_json::Value,
     provider_label: &str,
 ) -> Result<(), String> {
@@ -87,7 +87,7 @@ fn validate_primitive_request_fields_mojo(
     )
 }
 
-fn insert_primitive_request_fields_mojo(
+fn insert_primitive_request_fields_kernel(
     value: &serde_json::Value,
     request: &mut serde_json::Map<String, serde_json::Value>,
     provider_label: &str,
@@ -96,7 +96,7 @@ fn insert_primitive_request_fields_mojo(
         .map_err(|error| format!("{provider_label} request serialization failed: {error}"))?;
     let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::PrimitiveRequestFields);
     input.input = Some(&source);
-    let fields = deepseek_provider_core_mojo_value(input).map_err(|error| {
+    let fields = deepseek_provider_core_kernel_value(input).map_err(|error| {
         format!("{provider_label} primitive request fields could not be normalized: {error}")
     })?;
     let Some(fields) = fields.as_object() else {
@@ -147,7 +147,7 @@ pub fn deepseek_provider_core_user_id_from_responses_request(
     };
     let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::UserId);
     input.input = Some(user_id);
-    let normalized = deepseek_provider_core_mojo_value(input)
+    let normalized = deepseek_provider_core_kernel_value(input)
         .map_err(|error| format!("{provider_label} user_id could not be normalized: {error}"))?;
     if normalized.is_null() {
         return Err(format!(

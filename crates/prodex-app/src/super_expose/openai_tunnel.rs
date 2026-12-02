@@ -29,7 +29,7 @@ const OPENAI_TUNNEL_HEALTH_URL_MAX_BYTES: u64 = 4096;
 const OPENAI_TUNNEL_API_KEY_MAX_BYTES: usize = 4096;
 static NEXT_OPENAI_TUNNEL_CONFIG_ID: AtomicU64 = AtomicU64::new(1);
 
-/// The process probe admits only a Mojo-validated canonical stable version.
+/// The process probe admits only a Kernel-validated canonical stable version.
 pub(super) struct ValidatedTunnelClientVersion(String);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -431,7 +431,7 @@ fn safe_client_version(output: &Output) -> Result<Option<ValidatedTunnelClientVe
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let version = prodex_mojo_core::rich::super_expose_tunnel_supported_version(
+    let version = prodex_kernel::rich::super_expose_tunnel_supported_version(
         &text,
         OPENAI_TUNNEL_CLIENT_MINIMUM_VERSION,
     )
@@ -630,7 +630,7 @@ mod version_policy_tests {
             ),
         ] {
             assert_eq!(
-                prodex_mojo_core::rich::super_expose_tunnel_supported_version(
+                prodex_kernel::rich::super_expose_tunnel_supported_version(
                     value,
                     OPENAI_TUNNEL_CLIENT_MINIMUM_VERSION
                 ),
@@ -732,7 +732,7 @@ mod version_policy_tests {
             "0.0.15",
         ] {
             assert_eq!(
-                prodex_mojo_core::rich::super_expose_tunnel_supported_version(
+                prodex_kernel::rich::super_expose_tunnel_supported_version(
                     value,
                     OPENAI_TUNNEL_CLIENT_MINIMUM_VERSION
                 ),

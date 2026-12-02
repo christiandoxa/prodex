@@ -182,5 +182,5 @@ pub(super) fn deepseek_transform_stream_event(
 }
 
 #[cfg(test)]
-#[path = "stream/mojo_tests.rs"]
-mod mojo_tests;
+#[path = "stream/kernel_tests.rs"]
+mod kernel_tests;

@@ -1,5 +1,4 @@
 #[test]
-#[cfg(feature = "mojo-quota")]
 fn smart_context_rewrite_telemetry_ring_records_bytes_tokens_and_fallback() {
     let shared = smart_context_test_shared("rewrite-telemetry");
     register_runtime_smart_context_proxy_state(&shared, true, None, None);
@@ -232,7 +231,7 @@ fn smart_context_auto_rehydrate_plan_defers_over_budget_refs() {
 
 
 #[test]
-fn smart_context_production_telemetry_samples_use_compiled_mojo_inclusion_and_safety() {
+fn smart_context_production_telemetry_samples_use_compiled_kernel_inclusion_and_safety() {
     let base = RuntimeSmartContextRewriteTelemetryRecord {
         body_bytes_before: 900,
         body_bytes_after: 300,

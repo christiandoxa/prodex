@@ -92,7 +92,7 @@ fn profile_score_compaction_supports_route_scoped_keys() {
 }
 
 #[test]
-fn profile_score_compaction_uses_mojo_profile_suffix_for_colon_bearing_keys() {
+fn profile_score_compaction_uses_kernel_profile_suffix_for_colon_bearing_keys() {
     let profiles = BTreeMap::from([("colons".to_string(), profile())]);
     let scores = BTreeMap::from([(
         "__route_health__:responses:profile:with:colons".to_string(),
@@ -184,7 +184,7 @@ fn cleared_backoff_is_not_resurrected_by_stale_snapshot() {
 }
 
 #[test]
-fn backoff_merge_uses_mojo_timestamp_ties_without_crossing_signal_maps() {
+fn backoff_merge_uses_kernel_timestamp_ties_without_crossing_signal_maps() {
     let profiles = BTreeMap::from([("alpha".to_string(), profile())]);
     let transport_key = runtime_profile_transport_backoff_key("alpha", RuntimeRouteKind::Responses);
     let circuit_key = runtime_profile_route_circuit_key("alpha", RuntimeRouteKind::Responses);

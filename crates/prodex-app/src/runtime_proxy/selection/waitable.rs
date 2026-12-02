@@ -38,8 +38,8 @@ pub(crate) fn runtime_remaining_sync_probe_cold_start_profiles_for_route(
                 runtime_snapshot_blocks_same_request_cold_start_probe(snapshot, route_kind, now)
             });
         let eligible = runtime_waitable_candidate_eligible(
-            prodex_mojo_core::runtime::WaitableCandidateMode::ColdStart,
-            prodex_mojo_core::runtime::WaitableCandidateInput {
+            prodex_kernel::runtime::WaitableCandidateMode::ColdStart,
+            prodex_kernel::runtime::WaitableCandidateInput {
                 context_allowed: !excluded_profiles.contains(&name),
                 auth_compatible: !entry
                     .cached_auth_summary
@@ -117,8 +117,8 @@ pub(crate) fn runtime_waitable_inflight_candidates_for_route(
             .is_some_and(|auth| !auth.quota_compatible);
         let quota_blocked = runtime_inflight_wait_quota_blocked(entry, route_kind, now);
         let eligible = runtime_waitable_candidate_eligible(
-            prodex_mojo_core::runtime::WaitableCandidateMode::Waitable,
-            prodex_mojo_core::runtime::WaitableCandidateInput {
+            prodex_kernel::runtime::WaitableCandidateMode::Waitable,
+            prodex_kernel::runtime::WaitableCandidateInput {
                 context_allowed: !excluded_profiles.contains(&name)
                     && wait_affinity_owner.is_none_or(|owner| owner == name),
                 auth_compatible,
@@ -174,8 +174,8 @@ pub(crate) fn runtime_any_waited_candidate_relieved(
             .is_some_and(|auth| !auth.quota_compatible);
         let quota_blocked = runtime_inflight_wait_quota_blocked(entry, route_kind, now);
         let eligible = runtime_waitable_candidate_eligible(
-            prodex_mojo_core::runtime::WaitableCandidateMode::Relieved,
-            prodex_mojo_core::runtime::WaitableCandidateInput {
+            prodex_kernel::runtime::WaitableCandidateMode::Relieved,
+            prodex_kernel::runtime::WaitableCandidateInput {
                 context_allowed: true,
                 auth_compatible,
                 supports_runtime: entry.supports_codex_runtime(),

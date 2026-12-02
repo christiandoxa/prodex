@@ -76,6 +76,6 @@ pub(in crate::runtime_proxy::smart_context) fn runtime_smart_context_reason_labe
 }
 
 fn runtime_smart_context_telemetry_label(kind: i64, value: u64) -> String {
-    prodex_mojo_core::runtime_decisions::smart_context_telemetry_label(kind, value)
-        .expect("Mojo Smart Context telemetry label returned invalid output")
+    prodex_kernel::runtime_decisions::smart_context_telemetry_label(kind, value)
+        .expect("kernel Smart Context telemetry label returned invalid output")
 }

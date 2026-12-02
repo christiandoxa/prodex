@@ -12,13 +12,13 @@ pub fn compact_runtime_profile_scores(
     now: i64,
 ) -> BTreeMap<String, RuntimeProfileHealth> {
     scores.retain(|key, value| {
-        prodex_mojo_core::runtime::profile_score_should_retain(
+        prodex_kernel::runtime::profile_score_should_retain(
             profiles.contains_key(runtime_profile_score_profile_name(key)),
             value.updated_at,
             now,
             crate::RUNTIME_SCORE_RETENTION_SECONDS,
         )
-        .expect("Mojo profile score retention policy returned invalid output")
+        .expect("kernel profile score retention policy returned invalid output")
     });
     scores
 }
@@ -31,13 +31,13 @@ pub fn merge_runtime_profile_scores(
 ) -> BTreeMap<String, RuntimeProfileHealth> {
     let mut merged = existing.clone();
     for (key, value) in incoming {
-        let should_replace = prodex_mojo_core::runtime::profile_score_should_replace(
+        let should_replace = prodex_kernel::runtime::profile_score_should_replace(
             merged
                 .get(key)
                 .map(|current| (current.score, current.updated_at)),
             (value.score, value.updated_at),
         )
-        .expect("Mojo profile score merge policy returned invalid output");
+        .expect("kernel profile score merge policy returned invalid output");
         if should_replace {
             merged.insert(key.clone(), value.clone());
         }
@@ -50,10 +50,10 @@ pub fn clear_runtime_profile_score(
     key: &str,
     now: i64,
 ) -> bool {
-    let changed = prodex_mojo_core::runtime::profile_score_should_clear(
+    let changed = prodex_kernel::runtime::profile_score_should_clear(
         profile_health.get(key).map(|entry| entry.score),
     )
-    .expect("Mojo profile score clear policy returned invalid output");
+    .expect("kernel profile score clear policy returned invalid output");
     if changed {
         profile_health.insert(
             key.to_string(),
@@ -79,13 +79,13 @@ pub fn runtime_profile_effective_score(
     now: i64,
     decay_seconds: i64,
 ) -> u32 {
-    prodex_mojo_core::runtime::profile_health_effective_score(
+    prodex_kernel::runtime::profile_health_effective_score(
         entry.score,
         entry.updated_at,
         now,
         decay_seconds,
     )
-    .expect("Mojo profile health decay returned invalid output")
+    .expect("kernel profile health decay returned invalid output")
 }
 
 pub fn runtime_profile_effective_health_score_from_map(
@@ -160,7 +160,7 @@ pub fn runtime_profile_route_coupling_score(
         profile_health,
         &runtime_profile_route_bad_pairing_key(profile_name, coupled_kind),
     );
-    prodex_mojo_core::runtime::profile_health_coupling_score(
+    prodex_kernel::runtime::profile_health_coupling_score(
         route_score,
         route_updated_at,
         bad_pairing_score,
@@ -169,7 +169,7 @@ pub fn runtime_profile_route_coupling_score(
         crate::RUNTIME_PROFILE_HEALTH_DECAY_SECONDS,
         crate::RUNTIME_PROFILE_BAD_PAIRING_DECAY_SECONDS,
     )
-    .expect("Mojo profile coupling score returned invalid output")
+    .expect("kernel profile coupling score returned invalid output")
 }
 
 pub fn runtime_profile_route_performance_score(
@@ -190,7 +190,7 @@ pub fn runtime_profile_route_performance_score(
         profile_health,
         &runtime_profile_route_performance_key(profile_name, coupled_kind),
     );
-    prodex_mojo_core::runtime::profile_health_performance_score(
+    prodex_kernel::runtime::profile_health_performance_score(
         route_score,
         route_updated_at,
         coupled_score,
@@ -198,7 +198,7 @@ pub fn runtime_profile_route_performance_score(
         now,
         crate::RUNTIME_PROFILE_PERFORMANCE_DECAY_SECONDS,
     )
-    .expect("Mojo profile performance score returned invalid output")
+    .expect("kernel profile performance score returned invalid output")
 }
 
 pub fn runtime_profile_health_score(
@@ -225,7 +225,7 @@ pub fn runtime_profile_health_score(
         profile_health,
         &runtime_profile_route_bad_pairing_key(profile_name, coupled_kind),
     );
-    prodex_mojo_core::runtime::profile_health_score(
+    prodex_kernel::runtime::profile_health_score(
         global_score,
         global_updated_at,
         route_score,
@@ -238,7 +238,7 @@ pub fn runtime_profile_health_score(
         crate::RUNTIME_PROFILE_HEALTH_DECAY_SECONDS,
         crate::RUNTIME_PROFILE_BAD_PAIRING_DECAY_SECONDS,
     )
-    .expect("Mojo profile health score returned invalid output")
+    .expect("kernel profile health score returned invalid output")
 }
 
 pub fn runtime_profile_health_sort_key(
@@ -257,7 +257,7 @@ fn profile_health_score_input(
     profile_health: &BTreeMap<String, RuntimeProfileHealth>,
     profile_name: &str,
     route_kind: RuntimeRouteKind,
-) -> prodex_mojo_core::runtime::ProfileHealthScoreInput {
+) -> prodex_kernel::runtime::ProfileHealthScoreInput {
     let coupled_kind = runtime_route_coupled_kinds(route_kind)
         .first()
         .copied()
@@ -288,7 +288,7 @@ fn profile_health_score_input(
         profile_health,
         &runtime_profile_route_performance_key(profile_name, coupled_kind),
     );
-    prodex_mojo_core::runtime::ProfileHealthScoreInput {
+    prodex_kernel::runtime::ProfileHealthScoreInput {
         global_score,
         global_updated_at,
         route_health_score,
@@ -314,7 +314,7 @@ pub fn runtime_profile_health_sort_keys(
 ) -> Vec<u32> {
     // ponytail: 256-row ABI batches; raise only with a versioned ABI/capacity review.
     profile_names
-        .chunks(prodex_mojo_core::runtime::RUNTIME_PROFILE_HEALTH_SCORE_MAX_COUNT)
+        .chunks(prodex_kernel::runtime::RUNTIME_PROFILE_HEALTH_SCORE_MAX_COUNT)
         .flat_map(|batch| {
             let inputs = batch
                 .iter()
@@ -322,14 +322,14 @@ pub fn runtime_profile_health_sort_keys(
                     profile_health_score_input(profile_health, profile_name, route_kind)
                 })
                 .collect::<Vec<_>>();
-            prodex_mojo_core::runtime::profile_health_sort_key_batch(
+            prodex_kernel::runtime::profile_health_sort_key_batch(
                 &inputs,
                 now,
                 crate::RUNTIME_PROFILE_HEALTH_DECAY_SECONDS,
                 crate::RUNTIME_PROFILE_BAD_PAIRING_DECAY_SECONDS,
                 crate::RUNTIME_PROFILE_PERFORMANCE_DECAY_SECONDS,
             )
-            .unwrap_or_else(|error| panic!("Mojo profile health score failed: {error:?}"))
+            .unwrap_or_else(|error| panic!("kernel profile health score failed: {error:?}"))
         })
         .collect()
 }

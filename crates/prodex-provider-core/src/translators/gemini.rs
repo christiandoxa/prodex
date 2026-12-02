@@ -105,9 +105,9 @@ impl ProviderTranslator for GeminiTranslator {
                 | ProviderEndpoint::Messages
                 | ProviderEndpoint::Embeddings
         ) {
-            let unsupported = prodex_mojo_core::rich::openai_compat_supported_params("Gemini")
+            let unsupported = prodex_kernel::rich::openai_compat_supported_params("Gemini")
                 .unwrap_or_else(|error| {
-                    panic!("Mojo Gemini supported-parameter report failed: {error:?}")
+                    panic!("kernel Gemini supported-parameter report failed: {error:?}")
                 })
                 .into_iter()
                 .map(|parameter| ProviderUnsupportedReason {

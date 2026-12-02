@@ -9,43 +9,43 @@ pub(crate) fn gemini_prompt_feedback_failure(value: &Value) -> Option<(String, S
         .and_then(Value::as_str)
         .filter(|reason| !reason.trim().is_empty())?;
     gemini_status_pair(
-        prodex_mojo_core::rich::GeminiResponseKernelOperation::PromptFeedbackFailure,
+        prodex_kernel::rich::GeminiResponseKernelOperation::PromptFeedbackFailure,
         reason,
     )
 }
 
 pub(crate) fn gemini_finish_reason(value: &Value) -> Option<String> {
     let raw = serde_json::to_string(value).expect("Gemini response serializes");
-    let mut input = prodex_mojo_core::rich::GeminiResponseKernelInput::new(
-        prodex_mojo_core::rich::GeminiResponseKernelOperation::RawFinishReason,
+    let mut input = prodex_kernel::rich::GeminiResponseKernelInput::new(
+        prodex_kernel::rich::GeminiResponseKernelOperation::RawFinishReason,
     );
     input.response = Some(&raw);
-    super::super::stream::gemini_mojo_value(input)
+    super::super::stream::gemini_kernel_value(input)
         .as_str()
         .map(str::to_string)
 }
 
 pub(crate) fn gemini_finish_reason_failure(reason: &str) -> Option<(String, String)> {
     gemini_status_pair(
-        prodex_mojo_core::rich::GeminiResponseKernelOperation::FinishReasonFailure,
+        prodex_kernel::rich::GeminiResponseKernelOperation::FinishReasonFailure,
         reason,
     )
 }
 
 pub(crate) fn gemini_finish_reason_incomplete(reason: &str) -> Option<(String, String)> {
     gemini_status_pair(
-        prodex_mojo_core::rich::GeminiResponseKernelOperation::FinishReasonIncomplete,
+        prodex_kernel::rich::GeminiResponseKernelOperation::FinishReasonIncomplete,
         reason,
     )
 }
 
 fn gemini_status_pair(
-    operation: prodex_mojo_core::rich::GeminiResponseKernelOperation,
+    operation: prodex_kernel::rich::GeminiResponseKernelOperation,
     reason: &str,
 ) -> Option<(String, String)> {
-    let mut input = prodex_mojo_core::rich::GeminiResponseKernelInput::new(operation);
+    let mut input = prodex_kernel::rich::GeminiResponseKernelInput::new(operation);
     input.reason = Some(reason);
-    let value = super::super::stream::gemini_mojo_value(input);
+    let value = super::super::stream::gemini_kernel_value(input);
     let pair = value.as_array()?;
     Some((
         pair.first()?.as_str()?.to_string(),

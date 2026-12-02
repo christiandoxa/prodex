@@ -1,5 +1,5 @@
 //! Gemini exact command-output policy. Conversation ordering, request intent,
-//! required command discovery and tool text projection are compiled in Mojo.
+//! required command discovery and tool text projection are compiled in Kernel.
 
 mod commands;
 
@@ -8,7 +8,7 @@ use self::commands::{
     gemini_provider_core_tool_command_matches_required,
 };
 use super::tool_text::gemini_provider_core_guardrail_projection;
-use prodex_mojo_core::gemini_guardrails::GeminiGuardrailJsonOperation;
+use prodex_kernel::gemini_guardrails::GeminiGuardrailJsonOperation;
 
 // Typed JSON plan: requested, latest user, latest subsequent tool,
 // optional exact command and optional extracted tool output.
@@ -30,7 +30,7 @@ fn gemini_exact_output_plan(messages: &[serde_json::Value]) -> GeminiExactOutput
     if plan.0 {
         assert!(
             plan.1.is_some_and(|index| index < messages.len()),
-            "compiled Mojo selected an invalid exact-output user"
+            "the shared policy selected an invalid exact-output user"
         );
     } else {
         assert!(plan.2.is_none() && plan.3.is_none() && plan.4.is_none());
@@ -38,7 +38,7 @@ fn gemini_exact_output_plan(messages: &[serde_json::Value]) -> GeminiExactOutput
     if let Some(tool) = plan.2 {
         assert!(
             plan.1.is_some_and(|user| user < tool) && tool < messages.len(),
-            "compiled Mojo selected an invalid exact-output tool"
+            "the shared policy selected an invalid exact-output tool"
         );
     } else {
         assert!(plan.4.is_none());
@@ -53,7 +53,7 @@ pub fn gemini_provider_core_forced_command_output(
     if !requested {
         return None;
     }
-    let user = user.expect("compiled Mojo output-only request must have a user");
+    let user = user.expect("the shared policy output-only request must have a user");
     let tool = tool?;
     let tool_output = output?;
     if let Some(required_command) = required_command

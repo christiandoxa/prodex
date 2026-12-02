@@ -172,6 +172,5 @@ fn gemini_provider_core_conformance_preserves_response_ids(value: &serde_json::V
     let Ok(raw) = serde_json::to_string(value) else {
         return false;
     };
-    prodex_mojo_core::rich::gemini_response_conformance_preserves_response_ids(&raw)
-        .unwrap_or(false)
+    prodex_kernel::rich::gemini_response_conformance_preserves_response_ids(&raw).unwrap_or(false)
 }

@@ -348,13 +348,13 @@ fn runtime_smart_context_merge_persisted_token_calibration(
         .map(|record| record.observed_at_unix_secs)
         .collect::<Vec<_>>();
     let selected =
-        prodex_mojo_core::smart_context_rewrite_history::smart_context_rewrite_history_positions(
+        prodex_kernel::smart_context_rewrite_history::smart_context_rewrite_history_positions(
             &timestamps,
             now,
             SMART_CONTEXT_REWRITE_SAFETY_TTL_SECS,
             SMART_CONTEXT_REWRITE_SAFETY_HISTORY_LIMIT,
         )
-        .expect("compiled Mojo Smart Context rewrite-safety retention planner failed");
+        .expect("the shared policy Smart Context rewrite-safety retention planner failed");
     let combined = existing.rewrite_safety_history;
     existing.rewrite_safety_history = selected.into_iter().map(|index| combined[index]).collect();
 
@@ -376,17 +376,17 @@ fn runtime_smart_context_unique_history_tail<T: Serialize>(
             .collect::<Vec<_>>()
     };
     // Serde produces canonical, ordered JSON for these deterministic
-    // persisted integer/string record types. Mojo owns equality, stable
+    // persisted integer/string record types. kernel owns equality, stable
     // append and bounded tail; Rust only materializes selected records.
     let original = source(&existing);
     let additional = source(&incoming);
     let indexes =
-        prodex_mojo_core::smart_context_rewrite_history::smart_context_unique_tail_positions(
+        prodex_kernel::smart_context_rewrite_history::smart_context_unique_tail_positions(
             &original,
             &additional,
             limit,
         )
-        .expect("compiled Mojo Smart Context token history merge policy failed");
+        .expect("the shared policy Smart Context token history merge policy failed");
     let mut records = existing
         .into_iter()
         .chain(incoming)
@@ -397,7 +397,7 @@ fn runtime_smart_context_unique_history_tail<T: Serialize>(
         .map(|index| {
             records[index]
                 .take()
-                .expect("compiled Mojo token history index must be valid and unique")
+                .expect("the shared policy token history index must be valid and unique")
         })
         .collect()
 }

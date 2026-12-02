@@ -5,26 +5,26 @@ use serde_json::Value;
 pub(crate) fn gemini_responses_usage(usage: &Value) -> Option<Value> {
     Some(gemini_metadata_value(
         usage,
-        prodex_mojo_core::rich::GeminiResponseKernelOperation::RawResponseUsage,
+        prodex_kernel::rich::GeminiResponseKernelOperation::RawResponseUsage,
     ))
 }
 
 pub(crate) fn gemini_response_metadata(value: &Value) -> Option<Value> {
     let value = gemini_metadata_value(
         value,
-        prodex_mojo_core::rich::GeminiResponseKernelOperation::RawResponseMetadata,
+        prodex_kernel::rich::GeminiResponseKernelOperation::RawResponseMetadata,
     );
     (!value.is_null()).then_some(value)
 }
 
 fn gemini_metadata_value(
     value: &Value,
-    operation: prodex_mojo_core::rich::GeminiResponseKernelOperation,
+    operation: prodex_kernel::rich::GeminiResponseKernelOperation,
 ) -> Value {
     let raw = serde_json::to_string(value).expect("Gemini metadata serializes");
-    let mut input = prodex_mojo_core::rich::GeminiResponseKernelInput::new(operation);
+    let mut input = prodex_kernel::rich::GeminiResponseKernelInput::new(operation);
     input.response = Some(&raw);
-    super::super::stream::gemini_mojo_value(input)
+    super::super::stream::gemini_kernel_value(input)
 }
 
 #[cfg(test)]

@@ -244,7 +244,7 @@ fn cookie_jar_rejects_secure_cookie_from_insecure_origin() {
 }
 
 #[test]
-fn cookie_policy_is_case_insensitive_through_mojo() {
+fn cookie_policy_is_case_insensitive_through_kernel() {
     let jar = RuntimeProxyCookieJar::new();
     jar.capture_set_cookie_headers(
         "",
@@ -508,7 +508,7 @@ fn cookie_jar_debug_redacts_cookie_values() {
 }
 
 #[test]
-fn cookie_jar_prunes_oldest_host_cookie_through_mojo_policy() {
+fn cookie_jar_prunes_oldest_host_cookie_through_kernel_policy() {
     let jar = RuntimeProxyCookieJar::new();
     let headers = (0..33)
         .map(|index| format!("cookie{index:02}=value; Path=/"))

@@ -776,10 +776,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "prodex-mojo-core"
-version = "0.172.2"
-
-[[package]]
 name = "prodex-profile-export"
 version = "0.172.2"
 dependencies = [

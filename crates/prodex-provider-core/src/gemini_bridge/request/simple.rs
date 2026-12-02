@@ -16,7 +16,7 @@ mod tests {
     use super::gemini_provider_core_simple_request;
 
     #[test]
-    fn simple_request_uses_mojo_for_classification() {
+    fn simple_request_uses_kernel_for_classification() {
         for (body, expected) in [
             (br#"{"input":"hello"}"#.as_slice(), true),
             (br#"{"tools":[{"type":"\u0077eb_search"}],"input":"q"}"#.as_slice(), true),

@@ -24,7 +24,6 @@ fn header(source: &str) -> String {
 
 #[test]
 fn compiled_log_labels_reach_tui_headers_for_protocol_roles_and_aliases() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
     for (source, label) in [
         ("request", "REQUEST"),
         ("mcp", "MCP"),

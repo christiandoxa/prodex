@@ -1,6 +1,5 @@
 //! Auto-redeem pool probing and candidate selection.
 
-#[cfg(feature = "mojo-quota")]
 use super::super::runtime_quota_summary_for_route;
 use super::super::{
     RUNTIME_PROFILE_SYNC_PROBE_FALLBACK_LIMIT, RuntimeRotationProxyShared, RuntimeRouteKind,
@@ -10,21 +9,17 @@ use super::super::{
     runtime_proxy_log, runtime_proxy_pressure_mode_active_for_route, runtime_route_kind_label,
     schedule_runtime_probe_refresh,
 };
-#[cfg(feature = "mojo-quota")]
 use super::super::{
     RuntimeRotationState, runtime_profile_health_score, runtime_profile_route_circuit_open_until,
 };
 use crate::ProfileProviderExt;
 use anyhow::Result;
 use chrono::Local;
-#[cfg(feature = "mojo-quota")]
 use prodex_runtime_quota::{
     RUNTIME_AUTO_REDEEM_PLAN_MAX_COUNT, RuntimeAutoRedeemCandidate, runtime_auto_redeem_plan,
     runtime_quota_window_usable_for_auto_rotate,
 };
-#[cfg(feature = "mojo-quota")]
 use prodex_runtime_store::runtime_profile_transport_backoff_until_from_map;
-#[cfg(feature = "mojo-quota")]
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
@@ -100,7 +95,6 @@ pub(super) fn refresh_runtime_auto_redeem_pool_missing_quota(
     Ok(scheduled)
 }
 
-#[cfg(feature = "mojo-quota")]
 pub(super) fn runtime_auto_redeem_pool_has_weekly_remaining_profile(
     shared: &RuntimeRotationProxyShared,
     route_kind: RuntimeRouteKind,
@@ -136,7 +130,6 @@ pub(super) fn runtime_auto_redeem_pool_has_weekly_remaining_profile(
     )
 }
 
-#[cfg(feature = "mojo-quota")]
 fn runtime_auto_redeem_profile_has_weekly_remaining(
     runtime: &RuntimeRotationState,
     name: &str,
@@ -171,7 +164,6 @@ fn runtime_auto_redeem_profile_has_weekly_remaining(
     )
 }
 
-#[cfg(feature = "mojo-quota")]
 fn runtime_auto_redeem_profile_is_available(
     runtime: &RuntimeRotationState,
     name: &str,
@@ -208,53 +200,43 @@ pub(crate) fn runtime_best_auto_redeem_profile_name(
     route_kind: RuntimeRouteKind,
     excluded_profiles: &BTreeSet<String>,
 ) -> Result<Option<String>> {
-    #[cfg(not(feature = "mojo-quota"))]
-    {
-        let _ = (shared, route_kind, excluded_profiles);
-        Ok(None)
-    }
+    let now = Local::now().timestamp();
+    let pressure_mode = runtime_proxy_pressure_mode_active_for_route(shared, route_kind);
+    let inflight_soft_limit =
+        runtime_profile_inflight_soft_limit_for_shared(shared, route_kind, pressure_mode);
+    let profile_inflight = shared.lane_admission.profile_inflight_snapshot();
+    let runtime = shared
+        .runtime
+        .lock()
+        .map_err(|_| anyhow::anyhow!("runtime auto-rotate state is poisoned"))?;
+    let order = active_profile_selection_order(&runtime.state, &runtime.current_profile);
 
-    #[cfg(feature = "mojo-quota")]
-    {
-        let now = Local::now().timestamp();
-        let pressure_mode = runtime_proxy_pressure_mode_active_for_route(shared, route_kind);
-        let inflight_soft_limit =
-            runtime_profile_inflight_soft_limit_for_shared(shared, route_kind, pressure_mode);
-        let profile_inflight = shared.lane_admission.profile_inflight_snapshot();
-        let runtime = shared
-            .runtime
-            .lock()
-            .map_err(|_| anyhow::anyhow!("runtime auto-rotate state is poisoned"))?;
-        let order = active_profile_selection_order(&runtime.state, &runtime.current_profile);
-
-        let mut candidates = Vec::new();
-        for (order_index, name) in order.into_iter().enumerate() {
-            if excluded_profiles.contains(&name) {
-                continue;
-            }
-            if candidates.len() >= RUNTIME_AUTO_REDEEM_PLAN_MAX_COUNT {
-                return Err(anyhow::anyhow!(
-                    "auto-redeem candidate count exceeds planner bound"
-                ));
-            }
-            if let Some(candidate) = runtime_auto_redeem_candidate(
-                &runtime,
-                name,
-                order_index,
-                route_kind,
-                now,
-                inflight_soft_limit,
-                &profile_inflight,
-            )? {
-                candidates.push(candidate);
-            }
+    let mut candidates = Vec::new();
+    for (order_index, name) in order.into_iter().enumerate() {
+        if excluded_profiles.contains(&name) {
+            continue;
         }
-        let selected = runtime_auto_redeem_plan(candidates.iter().map(|(_, input)| *input), now)?;
-        Ok(selected.and_then(|index| candidates.into_iter().nth(index).map(|(name, _)| name)))
+        if candidates.len() >= RUNTIME_AUTO_REDEEM_PLAN_MAX_COUNT {
+            return Err(anyhow::anyhow!(
+                "auto-redeem candidate count exceeds planner bound"
+            ));
+        }
+        if let Some(candidate) = runtime_auto_redeem_candidate(
+            &runtime,
+            name,
+            order_index,
+            route_kind,
+            now,
+            inflight_soft_limit,
+            &profile_inflight,
+        )? {
+            candidates.push(candidate);
+        }
     }
+    let selected = runtime_auto_redeem_plan(candidates.iter().map(|(_, input)| *input), now)?;
+    Ok(selected.and_then(|index| candidates.into_iter().nth(index).map(|(name, _)| name)))
 }
 
-#[cfg(feature = "mojo-quota")]
 fn runtime_auto_redeem_candidate<'a>(
     runtime: &'a RuntimeRotationState,
     name: String,

@@ -2343,8 +2343,8 @@ dependencies = [
  "prodex-core",
  "prodex-domain",
  "prodex-housekeeping",
+ "prodex-kernel",
  "prodex-mcp-stdio",
- "prodex-mojo-core",
  "prodex-observability",
  "prodex-optional-tools",
  "prodex-presidio",
@@ -2417,7 +2417,7 @@ name = "prodex-cli"
 version = "0.172.2"
 dependencies = [
  "clap",
- "prodex-mojo-core",
+ "prodex-kernel",
  "prodex-optional-tools",
  "prodex-provider-core",
  "serde",
@@ -2475,16 +2475,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "prodex-kernel"
+version = "0.172.2"
+
+[[package]]
 name = "prodex-mcp-stdio"
 version = "0.172.2"
 dependencies = [
  "anyhow",
  "serde_json",
 ]
-
-[[package]]
-name = "prodex-mojo-core"
-version = "0.172.2"
 
 [[package]]
 name = "prodex-observability"
@@ -2551,7 +2551,7 @@ dependencies = [
 name = "prodex-provider-core"
 version = "0.172.2"
 dependencies = [
- "prodex-mojo-core",
+ "prodex-kernel",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -2592,7 +2592,7 @@ dependencies = [
 name = "prodex-runtime-broker"
 version = "0.172.2"
 dependencies = [
- "prodex-mojo-core",
+ "prodex-kernel",
  "prodex-runtime-state",
  "serde",
  "serde_json",
@@ -2610,7 +2610,7 @@ dependencies = [
 name = "prodex-runtime-cookies"
 version = "0.172.2"
 dependencies = [
- "prodex-mojo-core",
+ "prodex-kernel",
  "prodex-time",
  "reqwest",
  "tungstenite",
@@ -2635,7 +2635,7 @@ dependencies = [
  "anyhow",
  "prodex-codex-config",
  "prodex-core",
- "prodex-mojo-core",
+ "prodex-kernel",
  "prodex-quota",
  "prodex-redaction",
  "prodex-runtime-proxy",
@@ -2674,7 +2674,7 @@ dependencies = [
  "base64 0.23.1",
  "httpdate",
  "percent-encoding",
- "prodex-mojo-core",
+ "prodex-kernel",
  "prodex-provider-core",
  "prodex-redaction",
  "prodex-runtime-state",
@@ -2689,7 +2689,7 @@ dependencies = [
 name = "prodex-runtime-quota"
 version = "0.172.2"
 dependencies = [
- "prodex-mojo-core",
+ "prodex-kernel",
  "prodex-quota",
  "prodex-runtime-proxy",
  "prodex-runtime-state",
@@ -2703,7 +2703,7 @@ dependencies = [
 name = "prodex-runtime-state"
 version = "0.172.2"
 dependencies = [
- "prodex-mojo-core",
+ "prodex-kernel",
  "prodex-provider-core",
  "serde",
 ]
@@ -2712,7 +2712,7 @@ dependencies = [
 name = "prodex-runtime-store"
 version = "0.172.2"
 dependencies = [
- "prodex-mojo-core",
+ "prodex-kernel",
  "prodex-runtime-state",
  "prodex-state",
  "serde",
@@ -2746,7 +2746,7 @@ version = "0.172.2"
 dependencies = [
  "anyhow",
  "prodex-core",
- "prodex-mojo-core",
+ "prodex-kernel",
  "prodex-state",
  "prodex-time",
  "rusqlite",
@@ -2785,7 +2785,7 @@ dependencies = [
 name = "prodex-state"
 version = "0.172.2"
 dependencies = [
- "prodex-mojo-core",
+ "prodex-kernel",
  "prodex-provider-core",
  "serde",
  "serde_json",

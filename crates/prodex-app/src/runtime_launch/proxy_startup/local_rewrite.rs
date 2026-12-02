@@ -52,7 +52,7 @@ use crate::runtime_state_shared::{
 };
 use crate::{RuntimeRotationProxy, runtime_proxy_request_sequence_seed};
 use anyhow::{Context, Result};
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 use prodex_provider_core::provider_adapter;
 use prodex_runtime_state::{RuntimeProxyLaneAdmission, RuntimeProxyLaneLimits};
 use runtime_proxy_crate::RuntimeProxyRequest;
@@ -161,7 +161,7 @@ impl RuntimeLocalRewriteRequestContext {
                             name,
                             RUNTIME_GATEWAY_CONVERSATION_NAMESPACE_HEADER,
                         )
-                        .expect("Mojo conversation-namespace header comparison failed")
+                        .expect("kernel conversation-namespace header comparison failed")
                     })
                     .map(|(_, value)| value.clone())
             })

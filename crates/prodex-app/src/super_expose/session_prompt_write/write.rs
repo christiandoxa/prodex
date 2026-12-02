@@ -3,8 +3,8 @@ use super::{
     SessionPromptWriteError, SessionPromptWriteRequest, SessionPromptWriteService,
     output_source_id, rollout_contains_exact_user_message,
 };
-use prodex_mojo_core::session_cli_policy::{
-    self as session_cli_mojo, SessionPromptWriteQueuePlan, SessionPromptWriteVerification,
+use prodex_kernel::session_cli_policy::{
+    self as session_cli_kernel, SessionPromptWriteQueuePlan, SessionPromptWriteVerification,
 };
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -112,7 +112,7 @@ where
         invocation: &QueueInvocation,
     ) -> std::result::Result<&'static str, SessionPromptWriteError> {
         let action = Self::queue_policy(invocation)?.action;
-        match session_cli_mojo::prompt_write_verification_plan(action)
+        match session_cli_kernel::prompt_write_verification_plan(action)
             .map_err(|_| SessionPromptWriteError::VerificationInconclusive)?
         {
             SessionPromptWriteVerification::QueueFailed => {
@@ -140,7 +140,7 @@ where
     pub(super) fn queue_policy(
         invocation: &QueueInvocation,
     ) -> std::result::Result<SessionPromptWriteQueuePlan, SessionPromptWriteError> {
-        session_cli_mojo::prompt_write_queue_plan(
+        session_cli_kernel::prompt_write_queue_plan(
             invocation.outcome.policy_tag(),
             invocation.queued,
         )
@@ -240,7 +240,7 @@ fn session_target_resolution_error(
     if error == SessionPromptWriteError::NoSession {
         let targeted =
             binding.is_some() || requested_pid.is_some() || requested_thread_id.is_some();
-        return match session_cli_mojo::prompt_write_resolution_plan(targeted, true, false) {
+        return match session_cli_kernel::prompt_write_resolution_plan(targeted, true, false) {
             Ok(plan) if plan.stale => SessionPromptWriteError::StaleTarget,
             Ok(_) => error,
             Err(_) => SessionPromptWriteError::VerificationInconclusive,

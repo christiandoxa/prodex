@@ -6,20 +6,18 @@ use super::{
 };
 
 fn stream_event_body(
-    kind: prodex_mojo_core::rich::OpenAiCompatStreamKind,
+    kind: prodex_kernel::rich::OpenAiCompatStreamKind,
     call_id: Option<&str>,
     name: Option<&str>,
     delta: Option<&str>,
 ) -> Vec<u8> {
-    prodex_mojo_core::rich::openai_compat_stream_event(
-        prodex_mojo_core::rich::OpenAiCompatStreamInput {
-            kind,
-            call_id,
-            name,
-            delta,
-        },
-    )
-    .unwrap_or_else(|error| panic!("Mojo OpenAI compatibility stream event failed: {error:?}"))
+    prodex_kernel::rich::openai_compat_stream_event(prodex_kernel::rich::OpenAiCompatStreamInput {
+        kind,
+        call_id,
+        name,
+        delta,
+    })
+    .unwrap_or_else(|error| panic!("kernel OpenAI compatibility stream event failed: {error:?}"))
 }
 
 pub(crate) fn translate_chat_stream_event_to_responses(
@@ -40,10 +38,10 @@ pub(crate) fn translate_chat_stream_event_to_responses(
     }
 
     let event = String::from_utf8_lossy(&input.body);
-    let data = match prodex_mojo_core::rich::openai_compat_sse_envelope(&event)
-        .expect("compiled Mojo strict chat-completions SSE envelope returned invalid output")
+    let data = match prodex_kernel::rich::openai_compat_sse_envelope(&event)
+        .expect("the shared policy strict chat-completions SSE envelope returned invalid output")
     {
-        prodex_mojo_core::rich::OpenAiCompatSseEnvelope::Unsupported => {
+        prodex_kernel::rich::OpenAiCompatSseEnvelope::Unsupported => {
             return ProviderTransformResult::unsupported(
                 provider,
                 input.endpoint,
@@ -52,21 +50,21 @@ pub(crate) fn translate_chat_stream_event_to_responses(
                 "chat completions SSE event must use data: <json> framing",
             );
         }
-        prodex_mojo_core::rich::OpenAiCompatSseEnvelope::Done => {
+        prodex_kernel::rich::OpenAiCompatSseEnvelope::Done => {
             return ProviderTransformResult::lossless(
                 provider,
                 input.endpoint,
                 ProviderWireFormat::OpenAiChatCompletions,
                 ProviderWireFormat::OpenAiResponses,
                 stream_event_body(
-                    prodex_mojo_core::rich::OpenAiCompatStreamKind::Done,
+                    prodex_kernel::rich::OpenAiCompatStreamKind::Done,
                     None,
                     None,
                     None,
                 ),
             );
         }
-        prodex_mojo_core::rich::OpenAiCompatSseEnvelope::Json(data) => data,
+        prodex_kernel::rich::OpenAiCompatSseEnvelope::Json(data) => data,
     };
 
     let value: Value = match serde_json::from_str(data) {
@@ -82,10 +80,10 @@ pub(crate) fn translate_chat_stream_event_to_responses(
         }
     };
 
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     document.openai_chat_context(&value, None);
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    match prodex_mojo_core::json::transform_openai_chat_stream_event(&document.nodes, raw) {
+    match prodex_kernel::json::transform_openai_chat_stream_event(&document.nodes, raw) {
         Ok(Some(body)) => ProviderTransformResult::lossless(
             provider,
             input.endpoint,
@@ -100,10 +98,10 @@ pub(crate) fn translate_chat_stream_event_to_responses(
             ProviderWireFormat::OpenAiResponses,
             "chat completions SSE event does not contain a supported text delta",
         ),
-        Err(error) => panic!("Mojo OpenAI compatibility stream event failed: {error:?}"),
+        Err(error) => panic!("kernel OpenAI compatibility stream event failed: {error:?}"),
     }
 }
 
 #[cfg(test)]
-#[path = "stream/mojo_tests.rs"]
-mod mojo_tests;
+#[path = "stream/kernel_tests.rs"]
+mod kernel_tests;

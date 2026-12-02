@@ -11,10 +11,10 @@ pub use self::retry_delay::{
 };
 
 use self::body::gemini_provider_core_values_from_body;
-use crate::mojo_json::Document;
+use crate::json_document::Document;
 
 pub fn gemini_provider_core_response_retryable_quota(status: u16) -> bool {
-    prodex_mojo_core::json::gemini_quota_retryable_http_status(status)
+    prodex_kernel::json::gemini_quota_retryable_http_status(status)
         .expect("Gemini quota retry status check failed")
 }
 
@@ -38,7 +38,7 @@ pub fn gemini_provider_core_should_rotate_after_quota_response(
     attempt_index: usize,
     attempt_count: usize,
 ) -> bool {
-    prodex_mojo_core::json::gemini_quota_should_rotate(
+    prodex_kernel::json::gemini_quota_should_rotate(
         status,
         quota_blocked,
         hard_affinity,
@@ -50,12 +50,12 @@ pub fn gemini_provider_core_should_rotate_after_quota_response(
 
 pub(super) fn gemini_provider_core_quota_body_plan(
     value: &serde_json::Value,
-) -> prodex_mojo_core::json::GeminiQuotaBodyPlan {
+) -> prodex_kernel::json::GeminiQuotaBodyPlan {
     let mut document = Document::default();
     document.push(value, None, "");
     let raw =
         std::str::from_utf8(&document.raw).expect("Serde Gemini error body must remain UTF-8");
-    prodex_mojo_core::json::gemini_quota_body_plan(&document.nodes, raw)
+    prodex_kernel::json::gemini_quota_body_plan(&document.nodes, raw)
         .expect("Gemini quota classifier rejected a parsed tree")
 }
 

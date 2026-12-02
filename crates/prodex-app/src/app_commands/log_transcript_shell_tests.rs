@@ -16,7 +16,6 @@ fn shell(kind: &str, mut payload: Value) -> Vec<(String, String)> {
 
 #[test]
 fn shell_projection_keeps_presence_aliases_and_typed_scalar_values() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
     for kind in ["local_shell_call", "shell_call"] {
         assert_eq!(
             shell(

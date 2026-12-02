@@ -1,6 +1,6 @@
 use super::*;
 
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     AnthropicRequestKernelInput, AnthropicRequestKernelOperation, AnthropicResponseBlock,
     AnthropicResponseBlockClassificationError, AnthropicResponseBlockClassificationInput,
     AnthropicResponseBlockKind, AnthropicResponsePlanItem, plan_anthropic_response_blocks,
@@ -105,7 +105,7 @@ pub(super) fn anthropic_response_output(content: &[Value]) -> Result<Vec<Value>,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prodex_mojo_core::rich::AnthropicResponsePlanKind;
+    use prodex_kernel::rich::AnthropicResponsePlanKind;
 
     #[test]
     fn response_block_classification_and_plan_match_expected_values() {

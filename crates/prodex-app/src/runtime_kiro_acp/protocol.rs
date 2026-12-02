@@ -397,7 +397,7 @@ pub(crate) struct RuntimeKiroAcpModelInfo {
 }
 
 #[cfg(test)]
-mod mojo_session_update_tests {
+mod kernel_session_update_tests {
     use super::*;
     use serde_json::json;
 

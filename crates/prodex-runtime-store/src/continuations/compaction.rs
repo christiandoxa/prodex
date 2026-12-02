@@ -32,8 +32,8 @@ pub fn prune_runtime_continuation_status_map(
             bound_at,
         ]
     });
-    let indices = prodex_mojo_core::state_policy::binding_prune_indices(ranks, max_entries)
-        .expect("Mojo continuation-status pruning failed");
+    let indices = prodex_kernel::state_policy::binding_prune_indices(ranks, max_entries)
+        .expect("kernel continuation-status pruning failed");
     if indices.is_empty() {
         return;
     }
@@ -72,8 +72,8 @@ pub fn prune_runtime_continuation_response_bindings(
             bound_at,
         ]
     });
-    let indices = prodex_mojo_core::state_policy::binding_prune_indices(ranks, max_entries)
-        .expect("Mojo continuation-binding pruning failed");
+    let indices = prodex_kernel::state_policy::binding_prune_indices(ranks, max_entries)
+        .expect("kernel continuation-binding pruning failed");
     if indices.is_empty() {
         return;
     }

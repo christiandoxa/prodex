@@ -1,5 +1,5 @@
 use super::*;
-use prodex_mojo_core::runtime_decisions::{
+use prodex_kernel::runtime_decisions::{
     SmartContextDuplicateTextCandidate, SmartContextDuplicateTextMode,
     smart_context_duplicate_text_plan,
 };

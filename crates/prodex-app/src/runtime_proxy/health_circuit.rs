@@ -105,22 +105,22 @@ pub(crate) fn reserve_runtime_profile_route_circuit_half_open_probe(
     } else {
         0
     };
-    let action = prodex_mojo_core::runtime::runtime_profile_route_circuit_action(
-        prodex_mojo_core::runtime::RuntimeProfileRouteCircuitActionInput {
+    let action = prodex_kernel::runtime::runtime_profile_route_circuit_action(
+        prodex_kernel::runtime::RuntimeProfileRouteCircuitActionInput {
             circuit_present,
             circuit_open,
             health_score_zero: health_score == 0,
         },
     )
-    .map_err(|error| anyhow::anyhow!("Mojo route-circuit action planning failed: {error:?}"))?;
+    .map_err(|error| anyhow::anyhow!("kernel route-circuit action planning failed: {error:?}"))?;
     match action {
-        prodex_mojo_core::runtime::RuntimeProfileRouteCircuitAction::AllowNoCircuit => {
+        prodex_kernel::runtime::RuntimeProfileRouteCircuitAction::AllowNoCircuit => {
             return Ok(true);
         }
-        prodex_mojo_core::runtime::RuntimeProfileRouteCircuitAction::RejectOpen => {
+        prodex_kernel::runtime::RuntimeProfileRouteCircuitAction::RejectOpen => {
             return Ok(false);
         }
-        prodex_mojo_core::runtime::RuntimeProfileRouteCircuitAction::ClearAndAllow => {
+        prodex_kernel::runtime::RuntimeProfileRouteCircuitAction::ClearAndAllow => {
             let reopen_key = runtime_profile_route_circuit_reopen_key(profile_name, route_kind);
             runtime.profile_route_circuit_open_until.remove(&key);
             mark_runtime_profile_route_circuit_update(&mut runtime, &key);
@@ -136,7 +136,7 @@ pub(crate) fn reserve_runtime_profile_route_circuit_half_open_probe(
             );
             return Ok(true);
         }
-        prodex_mojo_core::runtime::RuntimeProfileRouteCircuitAction::ReserveAndAllow => {}
+        prodex_kernel::runtime::RuntimeProfileRouteCircuitAction::ReserveAndAllow => {}
     }
 
     let probe_seconds = runtime_profile_circuit_half_open_probe_seconds(health_score);

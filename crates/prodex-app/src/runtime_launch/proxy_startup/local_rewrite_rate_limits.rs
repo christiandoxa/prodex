@@ -1,6 +1,6 @@
 use crate::runtime_launch::proxy_startup::provider_bridge::RuntimeProviderBridgeKind;
 use chrono::{DateTime, Utc};
-use prodex_mojo_core::provider_constraints::{
+use prodex_kernel::provider_constraints::{
     provider_quota_clean_header, provider_quota_duration_reset_epoch,
     provider_quota_duration_seconds, provider_quota_gemini_used_percent, provider_quota_limit_id,
     provider_quota_model_label, provider_quota_numeric_reset_epoch,
@@ -21,12 +21,12 @@ pub(super) fn runtime_gemini_quota_codex_headers(
         .or(info.email.as_deref())
         .map(|value| {
             provider_quota_clean_header(value)
-                .expect("compiled Mojo quota account label returned invalid output")
+                .expect("the shared policy quota account label returned invalid output")
         })
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| {
             provider_quota_clean_header(profile_name)
-                .expect("compiled Mojo quota profile label returned invalid output")
+                .expect("the shared policy quota profile label returned invalid output")
         });
 
     for (index, bucket) in info
@@ -37,7 +37,7 @@ pub(super) fn runtime_gemini_quota_codex_headers(
         .enumerate()
     {
         let Some(used_percent) = provider_quota_gemini_used_percent(bucket.remaining_fraction)
-            .expect("compiled Mojo Gemini quota percentage returned invalid output")
+            .expect("the shared policy Gemini quota percentage returned invalid output")
         else {
             continue;
         };
@@ -49,7 +49,7 @@ pub(super) fn runtime_gemini_quota_codex_headers(
         let mut label = "Gemini".to_string();
         if let Some(model) =
             provider_quota_model_label(bucket.model_id.as_deref(), bucket.token_type.as_deref())
-                .expect("compiled Mojo quota model label returned invalid output")
+                .expect("the shared policy quota model label returned invalid output")
         {
             label.push(' ');
             label.push_str(&model);
@@ -159,7 +159,7 @@ fn push_openai_style_limit_headers(
         header_f64(headers, limit_header),
         header_f64(headers, remaining_header),
     )
-    .expect("compiled Mojo OpenAI-compatible quota percentage returned invalid output") else {
+    .expect("the shared policy OpenAI-compatible quota percentage returned invalid output") else {
         return;
     };
     push_codex_rate_limit_header(output, limit_id, "limit-name", limit_name.to_string());
@@ -177,11 +177,11 @@ fn push_codex_rate_limit_header(
     value: String,
 ) {
     let header_limit = provider_quota_limit_id(limit_id)
-        .expect("compiled Mojo Codex quota header ID returned invalid output");
+        .expect("the shared policy Codex quota header ID returned invalid output");
     headers.push((
         format!("x-{header_limit}-{suffix}"),
         provider_quota_clean_header(&value)
-            .expect("compiled Mojo Codex quota header value returned invalid output"),
+            .expect("the shared policy Codex quota header value returned invalid output"),
     ));
 }
 
@@ -209,14 +209,14 @@ fn parse_reset_epoch_seconds(value: &str) -> Option<i64> {
         let now = Utc::now().timestamp();
         return Some(
             provider_quota_numeric_reset_epoch(number, now)
-                .expect("compiled Mojo quota numeric reset decision returned invalid output"),
+                .expect("the shared policy quota numeric reset decision returned invalid output"),
         );
     }
     provider_quota_duration_seconds(value)
-        .expect("compiled Mojo quota duration parsing returned invalid output")
+        .expect("the shared policy quota duration parsing returned invalid output")
         .map(|seconds| {
             provider_quota_duration_reset_epoch(seconds, Utc::now().timestamp())
-                .expect("compiled Mojo quota duration reset decision returned invalid output")
+                .expect("the shared policy quota duration reset decision returned invalid output")
         })
 }
 
@@ -264,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn quota_header_model_source_and_value_cleaning_are_mojo_owned() {
+    fn quota_header_model_source_and_value_cleaning_are_kernel_owned() {
         let buckets = vec![
             GeminiQuotaBucket {
                 remaining_amount: None,
@@ -374,7 +374,7 @@ mod tests {
     }
 
     #[test]
-    fn quota_reset_headers_observe_compiled_mojo_absolute_and_relative_epochs() {
+    fn quota_reset_headers_observe_compiled_kernel_absolute_and_relative_epochs() {
         let mut headers = HeaderMap::new();
         headers.insert(
             "x-ratelimit-limit-requests",
@@ -404,7 +404,7 @@ mod tests {
         let timestamp: i64 = mapped
             .iter()
             .find(|(name, _)| name == "x-test-requests-primary-reset-at")
-            .expect("Mojo-backed duration reset is present")
+            .expect("Kernel-backed duration reset is present")
             .1
             .parse()
             .unwrap();
@@ -413,7 +413,7 @@ mod tests {
     }
 
     #[test]
-    fn quota_reset_headers_preserve_compound_duration_grammar_through_the_mojo_caller() {
+    fn quota_reset_headers_preserve_compound_duration_grammar_through_the_kernel_caller() {
         let mut headers = HeaderMap::new();
         headers.insert(
             "x-ratelimit-limit-requests",
@@ -460,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn quota_header_limit_id_unicode_projection_is_compiled_mojo_owned() {
+    fn quota_header_limit_id_unicode_projection_is_compiled_kernel_owned() {
         let mut headers = HeaderMap::new();
         headers.insert(
             "x-ratelimit-limit-requests",
@@ -486,7 +486,7 @@ mod tests {
     }
 
     #[test]
-    fn quota_used_percent_rounding_and_saturation_are_mojo_owned() {
+    fn quota_used_percent_rounding_and_saturation_are_kernel_owned() {
         let info = GeminiQuotaInfo {
             email: None,
             plan: None,

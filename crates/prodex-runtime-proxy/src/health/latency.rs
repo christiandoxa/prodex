@@ -13,13 +13,13 @@ pub fn runtime_profile_latency_penalty(
         "connect" => 2,
         _ => 0,
     };
-    prodex_mojo_core::runtime::profile_latency_penalty(
+    prodex_kernel::runtime::profile_latency_penalty(
         elapsed_ms,
         route_kind,
         stage_kind,
         RUNTIME_PROFILE_LATENCY_PENALTY_MAX,
     )
-    .unwrap_or_else(|error| panic!("Mojo latency penalty failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel latency penalty failed: {error:?}"))
 }
 
 pub fn runtime_profile_latency_observation_next_score(
@@ -29,17 +29,17 @@ pub fn runtime_profile_latency_observation_next_score(
     stage: &str,
 ) -> u32 {
     let observed = runtime_profile_latency_penalty(elapsed_ms, route_kind, stage);
-    prodex_mojo_core::runtime::profile_latency_next_score(current_score, observed)
-        .unwrap_or_else(|error| panic!("Mojo latency next score failed: {error:?}"))
+    prodex_kernel::runtime::profile_latency_next_score(current_score, observed)
+        .unwrap_or_else(|error| panic!("kernel latency next score failed: {error:?}"))
 }
 
 pub fn runtime_profile_latency_failure_next_score(current_score: u32) -> u32 {
-    prodex_mojo_core::runtime::profile_latency_failure_score(
+    prodex_kernel::runtime::profile_latency_failure_score(
         current_score,
         crate::RUNTIME_PROFILE_TRANSPORT_FAILURE_HEALTH_PENALTY,
         RUNTIME_PROFILE_LATENCY_PENALTY_MAX,
     )
-    .unwrap_or_else(|error| panic!("Mojo latency failure score failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel latency failure score failed: {error:?}"))
 }
 
 #[cfg(test)]

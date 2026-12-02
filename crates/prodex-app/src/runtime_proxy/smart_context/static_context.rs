@@ -83,7 +83,7 @@ fn runtime_smart_context_static_request_projection(
     Vec<runtime_proxy_crate::SmartContextStaticContextItem>,
     Option<String>,
 ) {
-    use prodex_mojo_core::json::smart_context_static_prompt_role;
+    use prodex_kernel::json::smart_context_static_prompt_role;
     use runtime_proxy_crate::SmartContextStaticContextItem;
     use serde_json::Value;
 

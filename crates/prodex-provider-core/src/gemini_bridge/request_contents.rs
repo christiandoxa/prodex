@@ -1,16 +1,16 @@
-//! Rust-side views for the reachable Gemini request Mojo kernels.
+//! Rust-side views for the reachable Gemini request kernel kernels.
 
 use serde_json::Value;
 
-use prodex_mojo_core::provider_constraints::{
+use prodex_kernel::provider_constraints::{
     GeminiBridgeRequestKernelInput, GeminiBridgeRequestOperation, gemini_bridge_request_kernel,
 };
 
 fn gemini_bridge_request_value(input: GeminiBridgeRequestKernelInput<'_>) -> Result<Value, String> {
     let body = gemini_bridge_request_kernel(input)
-        .map_err(|error| format!("Mojo Gemini bridge request kernel failed: {error:?}"))?;
+        .map_err(|error| format!("kernel Gemini bridge request kernel failed: {error:?}"))?;
     serde_json::from_slice(&body).map_err(|error| {
-        format!("Mojo Gemini bridge request kernel returned invalid JSON: {error}")
+        format!("kernel Gemini bridge request kernel returned invalid JSON: {error}")
     })
 }
 
@@ -32,7 +32,7 @@ pub(crate) fn gemini_bridge_validate_translator(
     )
 }
 
-/// Mojo scans the full tool array once with per-tool local media handling
+/// kernel scans the full tool array once with per-tool local media handling
 /// and reports the original offending array index in its versioned plan.
 pub(crate) fn gemini_bridge_validate_tool_array_with_kind(
     body: &[u8],
@@ -63,11 +63,10 @@ fn gemini_bridge_validate_with_operation(
     let tag = value
         .get("tag")
         .and_then(Value::as_i64)
-        .ok_or_else(|| "Mojo Gemini translator validation returned an invalid tag".to_string())?;
-    let index = value
-        .get("index")
-        .and_then(Value::as_i64)
-        .ok_or_else(|| "Mojo Gemini translator validation returned an invalid index".to_string())?;
+        .ok_or_else(|| "kernel Gemini translator validation returned an invalid tag".to_string())?;
+    let index = value.get("index").and_then(Value::as_i64).ok_or_else(|| {
+        "kernel Gemini translator validation returned an invalid index".to_string()
+    })?;
     let reason = value
         .get("reason")
         .and_then(Value::as_str)
@@ -117,7 +116,7 @@ pub(crate) fn gemini_bridge_raw_translator_request(
         senary: Some(&model),
         ..GeminiBridgeRequestKernelInput::new(GeminiBridgeRequestOperation::RawTranslatorRequest)
     })
-    .map_err(|error| format!("Mojo Gemini raw translator request failed: {error:?}"))
+    .map_err(|error| format!("kernel Gemini raw translator request failed: {error:?}"))
 }
 
 pub(super) fn gemini_bridge_request_simple(body: &[u8]) -> bool {
@@ -142,11 +141,13 @@ pub(super) fn gemini_bridge_request_candidate_count(value: &Value) -> Result<(),
         primary: Some(&input),
         ..GeminiBridgeRequestKernelInput::new(GeminiBridgeRequestOperation::ValidateCandidateCount)
     })
-    .map_err(|error| format!("invalid_candidate_count: Mojo validation failed: {error:?}"))?;
+    .map_err(|error| format!("invalid_candidate_count: kernel validation failed: {error:?}"))?;
     match serde_json::from_slice::<Value>(&body) {
         Ok(Value::Null) => Ok(()),
         Ok(Value::String(error)) => Err(error),
-        _ => Err("invalid_candidate_count: Mojo returned an invalid validation result".to_string()),
+        _ => {
+            Err("invalid_candidate_count: kernel returned an invalid validation result".to_string())
+        }
     }
 }
 
@@ -230,7 +231,7 @@ pub(super) fn gemini_bridge_request_map(
     value
         .as_object()
         .cloned()
-        .ok_or_else(|| "Mojo Gemini request map is not an object".to_string())
+        .ok_or_else(|| "kernel Gemini request map is not an object".to_string())
 }
 
 pub(super) fn gemini_bridge_request_body(
@@ -272,7 +273,7 @@ pub(super) fn gemini_bridge_request_native_project(
         secondary: Some(&project),
         ..GeminiBridgeRequestKernelInput::new(GeminiBridgeRequestOperation::NativeProject)
     })
-    .map_err(|error| format!("Mojo Gemini bridge request kernel failed: {error:?}"))
+    .map_err(|error| format!("kernel Gemini bridge request kernel failed: {error:?}"))
 }
 
 pub(super) fn gemini_bridge_request_without_tool(body: &[u8], tool_name: &str) -> Option<Vec<u8>> {

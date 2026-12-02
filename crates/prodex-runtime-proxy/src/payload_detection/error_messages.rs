@@ -111,15 +111,15 @@ pub fn runtime_proxy_body_snippet(body: &[u8], max_chars: usize) -> String {
 }
 
 // Serde's map access is host acquisition only. First-string field
-// precedence and error classification are exclusively compiled Mojo policy.
+// precedence and error classification are exclusively the shared policy policy.
 fn previous_response_json_fields<'a>(
     originals: &[&'a serde_json::Value],
-) -> Vec<prodex_mojo_core::rich::PreviousResponseJsonObjectFields<'a>> {
+) -> Vec<prodex_kernel::rich::PreviousResponseJsonObjectFields<'a>> {
     originals
         .iter()
         .map(|value| {
             let string = |key: &str| value.get(key).and_then(serde_json::Value::as_str);
-            prodex_mojo_core::rich::PreviousResponseJsonObjectFields {
+            prodex_kernel::rich::PreviousResponseJsonObjectFields {
                 error_type: string("type"),
                 code: string("code"),
                 param: string("param"),
@@ -134,15 +134,15 @@ fn previous_response_json_fields<'a>(
 pub fn extract_runtime_proxy_previous_response_message_from_value(
     value: &serde_json::Value,
 ) -> Option<String> {
-    use prodex_mojo_core::rich::{PreviousResponseJsonOperation, PreviousResponseJsonSelection};
+    use prodex_kernel::rich::{PreviousResponseJsonOperation, PreviousResponseJsonSelection};
     let (nodes, originals) = runtime_json_borrowed_shape(value);
     let fields = previous_response_json_fields(&originals);
-    let selection = prodex_mojo_core::rich::previous_response_json_search(
+    let selection = prodex_kernel::rich::previous_response_json_search(
         &nodes,
         &fields,
         PreviousResponseJsonOperation::Message,
     )
-    .expect("compiled Mojo previous-response JSON search returned invalid output");
+    .expect("the shared policy previous-response JSON search returned invalid output");
     match selection {
         PreviousResponseJsonSelection::None => None,
         PreviousResponseJsonSelection::Message {
@@ -150,15 +150,15 @@ pub fn extract_runtime_proxy_previous_response_message_from_value(
             field,
         } => {
             let key = match field {
-                prodex_mojo_core::rich::PreviousResponseJsonTextField::Message => "message",
-                prodex_mojo_core::rich::PreviousResponseJsonTextField::Detail => "detail",
-                prodex_mojo_core::rich::PreviousResponseJsonTextField::Error => "error",
+                prodex_kernel::rich::PreviousResponseJsonTextField::Message => "message",
+                prodex_kernel::rich::PreviousResponseJsonTextField::Detail => "detail",
+                prodex_kernel::rich::PreviousResponseJsonTextField::Error => "error",
             };
             Some(
                 originals[object_index]
                     .get(key)
                     .and_then(serde_json::Value::as_str)
-                    .expect("Mojo-selected original error field must be text")
+                    .expect("Kernel-selected original error field must be text")
                     .to_string(),
             )
         }
@@ -166,22 +166,22 @@ pub fn extract_runtime_proxy_previous_response_message_from_value(
             Some("Previous response could not be found on the selected Codex account.".to_string())
         }
         PreviousResponseJsonSelection::InvalidId(_) => {
-            unreachable!("validated Mojo message operation")
+            unreachable!("validated kernel message operation")
         }
     }
 }
 
 pub fn runtime_proxy_value_is_invalid_previous_response_id(value: &serde_json::Value) -> bool {
-    use prodex_mojo_core::rich::{PreviousResponseJsonOperation, PreviousResponseJsonSelection};
+    use prodex_kernel::rich::{PreviousResponseJsonOperation, PreviousResponseJsonSelection};
     let (nodes, originals) = runtime_json_borrowed_shape(value);
     let fields = previous_response_json_fields(&originals);
     matches!(
-        prodex_mojo_core::rich::previous_response_json_search(
+        prodex_kernel::rich::previous_response_json_search(
             &nodes,
             &fields,
             PreviousResponseJsonOperation::InvalidId,
         )
-        .expect("compiled Mojo previous-response ID detection returned invalid output"),
+        .expect("the shared policy previous-response ID detection returned invalid output"),
         PreviousResponseJsonSelection::InvalidId(_),
     )
 }
@@ -193,8 +193,8 @@ pub fn runtime_proxy_body_is_invalid_previous_response_id(body: &[u8]) -> bool {
 }
 
 pub fn extract_runtime_proxy_previous_response_message_from_text(text: &str) -> Option<String> {
-    prodex_mojo_core::rich::previous_response_text_message_span(text)
-        .expect("compiled Mojo previous-response text-message selection failed")
+    prodex_kernel::rich::previous_response_text_message_span(text)
+        .expect("the shared policy previous-response text-message selection failed")
         .map(str::to_string)
 }
 

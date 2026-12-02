@@ -1,6 +1,6 @@
 use codex_config::codex_config_value;
-use prodex_mojo_core::codex_auth_headers::{CodexTerminalInput, CodexTerminalKind as TerminalName};
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::codex_auth_headers::{CodexTerminalInput, CodexTerminalKind as TerminalName};
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 use std::env;
 use std::path::Path;
 use std::process::Command;
@@ -39,7 +39,7 @@ fn codex_openai_auth_residency(
     Ok(codex_config_value(codex_home, "enforce_residency")?
         .is_some_and(|value| {
             ascii_casefold_equal_exact(value.trim(), CODEX_OPENAI_AUTH_RESIDENCY_US)
-                .expect("Mojo OpenAI residency comparison failed")
+                .expect("kernel OpenAI residency comparison failed")
         })
         .then_some(CODEX_OPENAI_AUTH_RESIDENCY_US))
 }
@@ -103,8 +103,8 @@ fn resolve_codex_cli_version() -> Option<String> {
 }
 
 pub(crate) fn parse_codex_cli_version_output(output: &str) -> Option<String> {
-    prodex_mojo_core::codex_auth_headers::codex_probe_version(output)
-        .expect("compiled Mojo Codex version-probe lexer returned invalid output")
+    prodex_kernel::codex_auth_headers::codex_probe_version(output)
+        .expect("the shared policy Codex version-probe lexer returned invalid output")
         .map(ToOwned::to_owned)
 }
 
@@ -113,8 +113,8 @@ fn sanitize_codex_user_agent(candidate: String, fallback: &str) -> String {
         return candidate;
     }
 
-    let sanitized = prodex_mojo_core::codex_auth_headers::codex_user_agent_printable(&candidate)
-        .expect("compiled Mojo Codex User-Agent sanitizer returned invalid output");
+    let sanitized = prodex_kernel::codex_auth_headers::codex_user_agent_printable(&candidate)
+        .expect("the shared policy Codex User-Agent sanitizer returned invalid output");
     if !sanitized.is_empty() && reqwest::header::HeaderValue::from_str(sanitized.as_str()).is_ok() {
         sanitized
     } else if reqwest::header::HeaderValue::from_str(fallback).is_ok() {
@@ -173,11 +173,9 @@ impl TerminalInfo {
     }
 
     fn from_term(term: String) -> Self {
-        let kind = prodex_mojo_core::codex_auth_headers::codex_terminal_kind(
-            &term,
-            CodexTerminalInput::Term,
-        )
-        .expect("compiled Mojo exact TERM fallback classifier failed");
+        let kind =
+            prodex_kernel::codex_auth_headers::codex_terminal_kind(&term, CodexTerminalInput::Term)
+                .expect("the shared policy exact TERM fallback classifier failed");
         Self::new(kind, None, None, Some(term))
     }
 
@@ -186,13 +184,13 @@ impl TerminalInfo {
     }
 
     fn user_agent_token(&self) -> String {
-        prodex_mojo_core::codex_auth_headers::codex_terminal_token(
+        prodex_kernel::codex_auth_headers::codex_terminal_token(
             self.name,
             self.term_program.as_deref(),
             self.version.as_deref(),
             self.term.as_deref(),
         )
-        .expect("compiled Mojo terminal User-Agent projection returned invalid output")
+        .expect("the shared policy terminal User-Agent projection returned invalid output")
     }
 }
 
@@ -207,7 +205,7 @@ fn detect_terminal_info() -> TerminalInfo {
 fn detect_terminal_from_term_program(tmux: bool) -> Option<TerminalInfo> {
     let term_program = terminal_env_var_non_empty("TERM_PROGRAM")?;
     if ascii_casefold_equal_exact(&term_program, "tmux")
-        .expect("Mojo terminal-program comparison failed")
+        .expect("kernel terminal-program comparison failed")
         && tmux
         && let Some(terminal) = terminal_from_tmux_client_info(tmux_client_info())
     {
@@ -305,8 +303,8 @@ fn terminal_from_tmux_client_info(client_info: TmuxClientInfo) -> Option<Termina
 }
 
 fn split_term_program_and_version(value: &str) -> (String, Option<String>) {
-    prodex_mojo_core::codex_auth_headers::codex_term_program_parts(value)
-        .expect("compiled Mojo tmux TERM_PROGRAM lexer returned invalid output")
+    prodex_kernel::codex_auth_headers::codex_term_program_parts(value)
+        .expect("the shared policy tmux TERM_PROGRAM lexer returned invalid output")
 }
 
 fn tmux_display_message(format: &str) -> Option<String> {
@@ -320,16 +318,13 @@ fn tmux_display_message(format: &str) -> Option<String> {
 }
 
 fn terminal_name_from_term_program(value: &str) -> TerminalName {
-    prodex_mojo_core::codex_auth_headers::codex_terminal_kind(
-        value,
-        CodexTerminalInput::TermProgram,
-    )
-    .expect("compiled Mojo TERM_PROGRAM classifier returned invalid output")
+    prodex_kernel::codex_auth_headers::codex_terminal_kind(value, CodexTerminalInput::TermProgram)
+        .expect("the shared policy TERM_PROGRAM classifier returned invalid output")
 }
 
 fn none_if_whitespace(value: String) -> Option<String> {
-    let nonblank = prodex_mojo_core::codex_auth_headers::codex_nonwhitespace(&value)
-        .expect("compiled Mojo terminal environment whitespace policy failed");
+    let nonblank = prodex_kernel::codex_auth_headers::codex_nonwhitespace(&value)
+        .expect("the shared policy terminal environment whitespace policy failed");
     nonblank.then_some(value)
 }
 
@@ -380,7 +375,7 @@ mod compiled_auth_headers_tests {
             Some(" \u{2003}Ghostty ".to_owned())
         );
         assert_eq!(
-            prodex_mojo_core::codex_auth_headers::codex_terminal_header_token("A/B-.\tα").unwrap(),
+            prodex_kernel::codex_auth_headers::codex_terminal_header_token("A/B-.\tα").unwrap(),
             "A/B-.__"
         );
     }

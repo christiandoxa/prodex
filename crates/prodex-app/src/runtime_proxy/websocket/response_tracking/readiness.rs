@@ -1,7 +1,7 @@
 //! Host readiness waits must not turn a healthy socket into a timed-out one.
 //! In particular, Winsock documents a connection as indeterminate after a
 //! blocking SO_RCVTIMEO expiry. Read nonblocking, preserving Tungstenite/TLS
-//! partial buffers, then poll readiness for the Mojo-selected wait slice.
+//! partial buffers, then poll readiness for the Kernel-selected wait slice.
 use crate::RuntimeUpstreamWebSocket;
 use std::io;
 use std::net::TcpStream;

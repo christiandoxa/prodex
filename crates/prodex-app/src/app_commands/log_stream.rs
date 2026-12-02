@@ -11,7 +11,7 @@ use crate::app_commands::log_upstream_payload::UpstreamPayloadEvent;
 use crate::app_commands::log_upstream_payload::parse_runtime_log_line;
 use crate::reports::{InfoTokenUsageEvent, info_token_usage_event_from_line};
 use anyhow::{Context, Result};
-use prodex_mojo_core::observability::{OperationalDetailFormat, operational_event_detail_plan};
+use prodex_kernel::observability::{OperationalDetailFormat, operational_event_detail_plan};
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::Path;
@@ -248,7 +248,7 @@ fn operational_event_summary(
     let details: Vec<_> = acquired
         .iter()
         .map(
-            |(spec, original, prepared)| prodex_mojo_core::observability::OperationalDetailText {
+            |(spec, original, prepared)| prodex_kernel::observability::OperationalDetailText {
                 label: spec.label,
                 format: spec.format,
                 original,
@@ -256,7 +256,7 @@ fn operational_event_summary(
             },
         )
         .collect();
-    prodex_mojo_core::observability::render_operational_details(&human_event_name(event), &details)
+    prodex_kernel::observability::render_operational_details(&human_event_name(event), &details)
         .expect("invalid operational log detail text")
 }
 
@@ -334,8 +334,7 @@ pub(crate) fn print_transcript_event(event: &TranscriptEvent) -> Result<()> {
 }
 
 pub(crate) fn log_event_label(source: &str) -> String {
-    prodex_mojo_core::observability::render_log_event_label(source)
-        .expect("invalid log label length")
+    prodex_kernel::observability::render_log_event_label(source).expect("invalid log label length")
 }
 
 pub(crate) fn print_upstream_payload_event(event: &UpstreamPayloadEvent) -> Result<()> {

@@ -1,4 +1,4 @@
-use prodex_mojo_core::provider_constraints::{
+use prodex_kernel::provider_constraints::{
     ProviderReasoningEffortClass, provider_reasoning_effort_class,
 };
 use serde::{Deserialize, Serialize};
@@ -21,13 +21,13 @@ pub enum ProviderReasoningEffort {
 
 impl ProviderReasoningEffort {
     pub fn label(self) -> Option<&'static str> {
-        prodex_mojo_core::provider_constraints::provider_reasoning_effort_label(self as i64)
-            .expect("Mojo provider reasoning-effort label policy failed")
+        prodex_kernel::provider_constraints::provider_reasoning_effort_label(self as i64)
+            .expect("kernel provider reasoning-effort label policy failed")
     }
 
     pub(crate) fn parse(value: &str) -> Self {
         match provider_reasoning_effort_class(value)
-            .expect("Mojo provider reasoning-effort classification failed")
+            .expect("kernel provider reasoning-effort classification failed")
         {
             ProviderReasoningEffortClass::None => Self::None,
             ProviderReasoningEffortClass::Minimal => Self::Minimal,
@@ -47,7 +47,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reasoning_effort_parse_uses_mojo_scalar_policy() {
+    fn reasoning_effort_parse_uses_kernel_scalar_policy() {
         assert_eq!(
             ProviderReasoningEffort::parse(" XHIGH "),
             ProviderReasoningEffort::XHigh

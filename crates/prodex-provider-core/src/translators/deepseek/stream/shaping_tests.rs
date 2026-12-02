@@ -183,7 +183,7 @@ fn deepseek_tool_call_item_builders_keep_tool_kinds_and_namespaces() {
 }
 
 #[test]
-fn deepseek_stream_ids_use_compiled_mojo_exact_legacy_protocol() {
+fn deepseek_stream_ids_use_compiled_kernel_exact_legacy_protocol() {
     assert_eq!(
         deepseek_provider_core_stream_fallback_tool_call_id("provider-東京", u64::MAX, usize::MAX),
         format!("call_provider-東京_{}_{}", u64::MAX, usize::MAX),
@@ -203,7 +203,7 @@ fn deepseek_stream_ids_use_compiled_mojo_exact_legacy_protocol() {
 }
 
 #[test]
-fn deepseek_stream_response_and_tool_delta_mojo_guards_match_legacy() {
+fn deepseek_stream_response_and_tool_delta_kernel_guards_match_legacy() {
     for (provider, current, expected) in [
         ("deepseek", "resp_deepseek_7", Some("chatcmpl_🧭")),
         ("deepseek", "resp_deepseek_", Some("chatcmpl_🧭")),

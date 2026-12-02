@@ -4,11 +4,11 @@ use serde_json::Value;
 
 #[path = "openai_chat_compat_params.rs"]
 mod openai_chat_compat_params;
-#[path = "openai_chat_compat_request_mojo.rs"]
-mod openai_chat_compat_request_mojo;
+#[path = "openai_chat_compat_request.rs"]
+mod openai_chat_compat_request;
 #[cfg(test)]
-#[path = "openai_chat_compat_request_mojo_tests.rs"]
-mod openai_chat_compat_request_mojo_tests;
+#[path = "openai_chat_compat_request_tests.rs"]
+mod openai_chat_compat_request_tests;
 #[path = "openai_chat_compat_response.rs"]
 mod openai_chat_compat_response;
 pub(crate) use self::openai_chat_compat_params::responses_chat_compat_supported_params;
@@ -45,7 +45,7 @@ pub fn translate_responses_request_to_chat(
             );
         }
     };
-    let transformed = openai_chat_compat_request_mojo::transform(
+    let transformed = openai_chat_compat_request::transform(
         provider,
         &value,
         input.model.as_deref(),

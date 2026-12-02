@@ -224,7 +224,7 @@ fn sensitive_key_classification_preserves_normalization_and_priority() {
 }
 
 #[test]
-fn redaction_mojo_boundary_matrix_preserves_exact_fail_closed_contracts() {
+fn redaction_kernel_boundary_matrix_preserves_exact_fail_closed_contracts() {
     for key in [
         "X-API-Key",
         "proxy_authorization",

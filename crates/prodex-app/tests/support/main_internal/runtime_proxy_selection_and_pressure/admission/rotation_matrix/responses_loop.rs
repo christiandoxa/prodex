@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn responses_parent_loop_mojo_plan_drives_candidate_exhaustion_with_nonzero_upstream_count() {
+fn responses_parent_loop_kernel_plan_drives_candidate_exhaustion_with_nonzero_upstream_count() {
     let backend = RuntimeProxyBackend::start_with_fault_script(RuntimeProxyBackendFaultScript::new([
         RuntimeProxyBackendFaultStep::explicit_quota_429(
             RuntimeProxyBackendFaultRoute::Responses,

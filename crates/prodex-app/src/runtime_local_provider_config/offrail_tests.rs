@@ -38,7 +38,7 @@ fn offrail_reasoning_honors_explicit_supported_and_rejects_invalid_before_launch
 fn local_chat_model_policy_is_exact_and_cloud_catalog_remains_unchanged() {
     for (model, expected) in [("offrail-27b", true), ("bonsai-2-27b", true),
         ("local/qwen", false), ("gpt-5.6-luna", false), ("offrail-27b-remote", false), ("", false)] {
-        assert_eq!(prodex_mojo_core::json::local_model_uses_chat_completions(model).unwrap(), expected);
+        assert_eq!(prodex_kernel::json::local_model_uses_chat_completions(model).unwrap(), expected);
         let catalog = render_local_runtime_model_catalog(model, 16000, 12000).unwrap();
         assert_eq!(catalog["supports_search_tool"], !expected);
         assert_eq!(catalog["default_reasoning_level"], if expected { "medium" } else { "high" });

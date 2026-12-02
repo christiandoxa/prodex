@@ -1,6 +1,6 @@
 use super::*;
 
-use prodex_mojo_core::rich::{AnthropicRequestKernelInput, AnthropicRequestKernelOperation};
+use prodex_kernel::rich::{AnthropicRequestKernelInput, AnthropicRequestKernelOperation};
 
 pub(in super::super) fn translate_anthropic_stream_event_to_responses(
     input: ProviderTransformInput,
@@ -12,7 +12,7 @@ pub(in super::super) fn translate_anthropic_stream_event_to_responses(
         );
     }
     let event = String::from_utf8_lossy(&input.body);
-    let Some(data) = prodex_mojo_core::anthropic_stream_policy::anthropic_stream_data_line(&event)
+    let Some(data) = prodex_kernel::anthropic_stream_policy::anthropic_stream_data_line(&event)
         .expect("Anthropic SSE data-line selection failed")
     else {
         return unsupported_stream(

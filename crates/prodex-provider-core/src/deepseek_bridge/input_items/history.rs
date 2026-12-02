@@ -6,28 +6,28 @@ fn deepseek_provider_core_history_summary(
     history: &[serde_json::Value],
 ) -> serde_json::Map<String, serde_json::Value> {
     let source = serde_json::to_string(history).expect("DeepSeek history serializes");
-    let mut input = prodex_mojo_core::rich::DeepSeekKernelInput::new(
-        prodex_mojo_core::rich::DeepSeekKernelOperation::ResponsesHistorySummary,
+    let mut input = prodex_kernel::rich::DeepSeekKernelInput::new(
+        prodex_kernel::rich::DeepSeekKernelOperation::ResponsesHistorySummary,
     );
     input.messages = Some(&source);
-    let output = prodex_mojo_core::rich::deepseek_kernel(input)
-        .expect("Mojo DeepSeek history summary returned invalid output");
+    let output = prodex_kernel::rich::deepseek_kernel(input)
+        .expect("kernel DeepSeek history summary returned invalid output");
     serde_json::from_slice::<serde_json::Value>(&output)
-        .expect("Mojo DeepSeek history summary returned invalid JSON")
+        .expect("kernel DeepSeek history summary returned invalid JSON")
         .as_object()
         .cloned()
-        .expect("Mojo DeepSeek history summary returned a non-object")
+        .expect("kernel DeepSeek history summary returned a non-object")
 }
 
 pub fn deepseek_provider_core_chat_role(role: &str) -> &str {
-    let mut input = prodex_mojo_core::rich::DeepSeekKernelInput::new(
-        prodex_mojo_core::rich::DeepSeekKernelOperation::ChatRole,
+    let mut input = prodex_kernel::rich::DeepSeekKernelInput::new(
+        prodex_kernel::rich::DeepSeekKernelOperation::ChatRole,
     );
     input.role = Some(role);
-    let output = prodex_mojo_core::rich::deepseek_kernel(input)
-        .expect("Mojo DeepSeek role classifier returned invalid output");
+    let output = prodex_kernel::rich::deepseek_kernel(input)
+        .expect("kernel DeepSeek role classifier returned invalid output");
     match serde_json::from_slice::<String>(&output)
-        .expect("Mojo DeepSeek role classifier returned invalid JSON")
+        .expect("kernel DeepSeek role classifier returned invalid JSON")
         .as_str()
     {
         "assistant" => "assistant",
@@ -57,11 +57,11 @@ pub fn deepseek_provider_core_first_function_call_output_call_id(
 ) -> Option<String> {
     let input_value = value.get("input")?;
     let input_json = serde_json::to_string(input_value).ok()?;
-    let mut input = prodex_mojo_core::rich::DeepSeekKernelInput::new(
-        prodex_mojo_core::rich::DeepSeekKernelOperation::ResponsesHistoryCallId,
+    let mut input = prodex_kernel::rich::DeepSeekKernelInput::new(
+        prodex_kernel::rich::DeepSeekKernelOperation::ResponsesHistoryCallId,
     );
     input.input = Some(&input_json);
-    let output = prodex_mojo_core::rich::deepseek_kernel(input).ok()?;
+    let output = prodex_kernel::rich::deepseek_kernel(input).ok()?;
     serde_json::from_slice(&output).ok().flatten()
 }
 
@@ -75,12 +75,12 @@ pub fn deepseek_provider_core_history_has_tool_call(
     let Ok(history_json) = serde_json::to_string(history) else {
         return false;
     };
-    let mut input = prodex_mojo_core::rich::DeepSeekKernelInput::new(
-        prodex_mojo_core::rich::DeepSeekKernelOperation::ResponsesHistoryContainsCallId,
+    let mut input = prodex_kernel::rich::DeepSeekKernelInput::new(
+        prodex_kernel::rich::DeepSeekKernelOperation::ResponsesHistoryContainsCallId,
     );
     input.call_id = Some(&call_id_json);
     input.messages = Some(&history_json);
-    prodex_mojo_core::rich::deepseek_kernel(input)
+    prodex_kernel::rich::deepseek_kernel(input)
         .ok()
         .and_then(|output| serde_json::from_slice::<bool>(&output).ok())
         .unwrap_or(false)

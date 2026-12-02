@@ -3,11 +3,11 @@ use super::*;
 pub(crate) use prodex_runtime_store::RuntimeContinuationBindingKind;
 
 #[cfg(test)]
-static RUNTIME_COMPACT_FOLLOWUP_MOJO_CALLS: AtomicUsize = AtomicUsize::new(0);
+static RUNTIME_COMPACT_FOLLOWUP_KERNEL_CALLS: AtomicUsize = AtomicUsize::new(0);
 
 #[cfg(test)]
-pub(crate) fn runtime_compact_followup_mojo_confirmed_calls() -> usize {
-    RUNTIME_COMPACT_FOLLOWUP_MOJO_CALLS.load(Ordering::Relaxed)
+pub(crate) fn runtime_compact_followup_policy_confirmed_calls() -> usize {
+    RUNTIME_COMPACT_FOLLOWUP_KERNEL_CALLS.load(Ordering::Relaxed)
 }
 
 pub(crate) fn runtime_binding_touch_should_persist(bound_at: i64, now: i64) -> bool {
@@ -152,12 +152,12 @@ fn runtime_compact_followup_policy(
     binding_conflict: bool,
     binding_bound_at: i64,
     now: i64,
-) -> prodex_mojo_core::runtime::RuntimeContinuationFollowupPlan {
+) -> prodex_kernel::runtime::RuntimeContinuationFollowupPlan {
     let default = RuntimeContinuationBindingStatus::default();
     let status_present = status.is_some();
     let status = status.unwrap_or(&default);
-    let plan = prodex_mojo_core::runtime::runtime_continuation_compact_followup_plan(
-        prodex_mojo_core::runtime::RuntimeContinuationFollowupInput {
+    let plan = prodex_kernel::runtime::runtime_continuation_compact_followup_plan(
+        prodex_kernel::runtime::RuntimeContinuationFollowupInput {
             status_present,
             state: status.state as i64,
             confidence: status.confidence,
@@ -177,8 +177,8 @@ fn runtime_compact_followup_policy(
         },
     );
     #[cfg(test)]
-    RUNTIME_COMPACT_FOLLOWUP_MOJO_CALLS.fetch_add(1, Ordering::Relaxed);
-    plan.expect("Mojo compact continuation policy rejected valid runtime state")
+    RUNTIME_COMPACT_FOLLOWUP_KERNEL_CALLS.fetch_add(1, Ordering::Relaxed);
+    plan.expect("kernel compact continuation policy rejected valid runtime state")
 }
 
 pub(crate) fn runtime_touch_compact_lineage_binding(
@@ -252,10 +252,10 @@ pub(crate) fn runtime_touch_compact_lineage_binding(
         );
     }
     match plan.action {
-        prodex_mojo_core::runtime::RuntimeContinuationFollowupAction::Conflict => {
+        prodex_kernel::runtime::RuntimeContinuationFollowupAction::Conflict => {
             Some(prodex_runtime_state::RUNTIME_HARD_BINDING_CONFLICT_PROFILE.to_string())
         }
-        prodex_mojo_core::runtime::RuntimeContinuationFollowupAction::None => {
+        prodex_kernel::runtime::RuntimeContinuationFollowupAction::None => {
             if plan.dead {
                 runtime_proxy_log(
                     shared,
@@ -266,7 +266,7 @@ pub(crate) fn runtime_touch_compact_lineage_binding(
             }
             None
         }
-        prodex_mojo_core::runtime::RuntimeContinuationFollowupAction::Owner => {
+        prodex_kernel::runtime::RuntimeContinuationFollowupAction::Owner => {
             let profile_name = binding.map(|binding| binding.profile_name.clone());
             let persist_touch = runtime_touch_compact_profile_binding(
                 runtime,
@@ -328,20 +328,20 @@ fn runtime_compact_followup_bound_profile_raw(
     let owner = runtime_request_hard_binding_owner(shared, None, turn_state, session_id)?;
     let owner_kind = match &owner {
         prodex_runtime_state::RuntimeHardBindingOwner::Unbound => {
-            prodex_mojo_core::runtime::RuntimeContinuationOwnerKind::Unbound
+            prodex_kernel::runtime::RuntimeContinuationOwnerKind::Unbound
         }
         prodex_runtime_state::RuntimeHardBindingOwner::Owned(_) => {
-            prodex_mojo_core::runtime::RuntimeContinuationOwnerKind::Owned
+            prodex_kernel::runtime::RuntimeContinuationOwnerKind::Owned
         }
         prodex_runtime_state::RuntimeHardBindingOwner::Unavailable(_) => {
-            prodex_mojo_core::runtime::RuntimeContinuationOwnerKind::Unavailable
+            prodex_kernel::runtime::RuntimeContinuationOwnerKind::Unavailable
         }
         prodex_runtime_state::RuntimeHardBindingOwner::Conflict => {
-            prodex_mojo_core::runtime::RuntimeContinuationOwnerKind::Conflict
+            prodex_kernel::runtime::RuntimeContinuationOwnerKind::Conflict
         }
     };
-    let source = prodex_mojo_core::runtime::runtime_continuation_binding_source_plan(
-        prodex_mojo_core::runtime::RuntimeContinuationBindingSourceInput {
+    let source = prodex_kernel::runtime::runtime_continuation_binding_source_plan(
+        prodex_kernel::runtime::RuntimeContinuationBindingSourceInput {
             turn_state_present: turn_state
                 .map(str::trim)
                 .is_some_and(|value| !value.is_empty()),
@@ -351,18 +351,18 @@ fn runtime_compact_followup_bound_profile_raw(
             owner_kind,
         },
     )
-    .map_err(|error| anyhow::anyhow!("Mojo compact binding source planning failed: {error:?}"))?;
+    .map_err(|error| anyhow::anyhow!("kernel compact binding source planning failed: {error:?}"))?;
     match (source, owner) {
         (
-            prodex_mojo_core::runtime::RuntimeContinuationBindingSource::ConflictTurnState
-            | prodex_mojo_core::runtime::RuntimeContinuationBindingSource::ConflictSessionId,
+            prodex_kernel::runtime::RuntimeContinuationBindingSource::ConflictTurnState
+            | prodex_kernel::runtime::RuntimeContinuationBindingSource::ConflictSessionId,
             _,
         ) => {
             let source = match source {
-                prodex_mojo_core::runtime::RuntimeContinuationBindingSource::ConflictTurnState => {
+                prodex_kernel::runtime::RuntimeContinuationBindingSource::ConflictTurnState => {
                     "turn_state"
                 }
-                prodex_mojo_core::runtime::RuntimeContinuationBindingSource::ConflictSessionId => {
+                prodex_kernel::runtime::RuntimeContinuationBindingSource::ConflictSessionId => {
                     "session_id"
                 }
                 _ => return Ok(None),
@@ -373,15 +373,15 @@ fn runtime_compact_followup_bound_profile_raw(
             )));
         }
         (
-            prodex_mojo_core::runtime::RuntimeContinuationBindingSource::TurnState,
+            prodex_kernel::runtime::RuntimeContinuationBindingSource::TurnState,
             prodex_runtime_state::RuntimeHardBindingOwner::Owned(profile_name),
         ) => return Ok(Some((profile_name, "turn_state"))),
         (
-            prodex_mojo_core::runtime::RuntimeContinuationBindingSource::SessionId,
+            prodex_kernel::runtime::RuntimeContinuationBindingSource::SessionId,
             prodex_runtime_state::RuntimeHardBindingOwner::Owned(profile_name),
         ) => return Ok(Some((profile_name, "session_id"))),
         (
-            prodex_mojo_core::runtime::RuntimeContinuationBindingSource::None,
+            prodex_kernel::runtime::RuntimeContinuationBindingSource::None,
             prodex_runtime_state::RuntimeHardBindingOwner::Unbound,
         ) => {}
         _ => return Ok(None),

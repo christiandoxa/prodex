@@ -50,12 +50,12 @@ impl RuntimeProviderBindingIdentity {
         profile: Option<&str>,
     ) -> Option<Self> {
         let endpoint = canonical_endpoint(endpoint)?;
-        let inputs = prodex_mojo_core::rich::provider_binding_identity_inputs(
+        let inputs = prodex_kernel::rich::provider_binding_identity_inputs(
             credential_identity,
             &endpoint,
             profile,
         )
-        .expect("Mojo provider binding identity policy failed")?;
+        .expect("kernel provider binding identity policy failed")?;
         Some(Self {
             provider,
             credential_identity: public_identity("credential", &inputs.credential),
@@ -108,7 +108,7 @@ impl<'de> Deserialize<'de> for RuntimeProviderBindingIdentity {
     {
         let wire = RuntimeProviderBindingIdentityWire::deserialize(deserializer)?;
         let valid_identity = |value: &str| {
-            prodex_mojo_core::rich::provider_binding_identity_digest_is_public(value)
+            prodex_kernel::rich::provider_binding_identity_digest_is_public(value)
                 .map_err(|_| D::Error::custom("provider binding identity policy failed"))
         };
         if !valid_identity(&wire.credential_identity)?
@@ -229,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn binding_identity_mojo_policy_preserves_unicode_and_boundary_inputs() {
+    fn binding_identity_kernel_policy_preserves_unicode_and_boundary_inputs() {
         let identity = RuntimeProviderBindingIdentity::from_raw_key(
             ProviderId::OpenAi,
             "\u{2003}synthetic-key-🦀\u{3000}",
@@ -275,23 +275,23 @@ mod tests {
     }
 
     #[test]
-    fn binding_identity_mojo_boundary_returns_the_normalized_plan() {
-        let plan = prodex_mojo_core::rich::provider_binding_identity_inputs(
+    fn binding_identity_kernel_boundary_returns_the_normalized_plan() {
+        let plan = prodex_kernel::rich::provider_binding_identity_inputs(
             "\u{2003}credential\u{3000}",
             "https://example.com/v1///",
             Some("\u{2003}profile\u{3000}"),
         )
-        .expect("Mojo binding identity boundary should be available")
+        .expect("kernel binding identity boundary should be available")
         .expect("valid input should be accepted");
         assert_eq!(plan.credential, "credential");
         assert_eq!(plan.endpoint, "https://example.com/v1");
         assert_eq!(plan.profile.as_deref(), Some("profile"));
         assert!(
-            prodex_mojo_core::rich::provider_binding_identity_digest_is_public(&format!(
+            prodex_kernel::rich::provider_binding_identity_digest_is_public(&format!(
                 "sha256:{}",
                 "a".repeat(64)
             ))
-            .expect("Mojo digest boundary should be available")
+            .expect("kernel digest boundary should be available")
         );
     }
 }

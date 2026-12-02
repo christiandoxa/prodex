@@ -345,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn followed_log_line_bounds_are_planned_by_compiled_mojo() {
+    fn followed_log_line_bounds_are_planned_by_compiled_kernel() {
         let mut state = FollowedLog::default();
         state
             .pending

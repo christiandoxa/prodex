@@ -3,7 +3,7 @@ use super::{catalog_model, main_model_choices, openai_main_model_choices};
 use serde_json::json;
 
 #[test]
-fn dynamic_catalog_mojo_keeps_order_dedup_and_visibility_contract() {
+fn dynamic_catalog_kernel_keeps_order_dedup_and_visibility_contract() {
     let entries = vec![
         catalog_model("gpt-5.6-luna", "Luna", 3, &[" low ", "LOW", "medium"]),
         catalog_model("future/model:alpha", "Future", 1, &["max"]),
@@ -18,7 +18,7 @@ fn dynamic_catalog_mojo_keeps_order_dedup_and_visibility_contract() {
         json!({"slug": "hidden", "visibility": "hide", "priority": 0}),
         json!({"slug": "unsupported", "supported_in_api": false, "priority": 0}),
     ];
-    let choices = main_model_choices_from_catalog(entries).expect("Mojo catalog plan");
+    let choices = main_model_choices_from_catalog(entries).expect("kernel catalog plan");
     let models = choices
         .iter()
         .filter_map(|choice| match &choice.choice {
@@ -33,7 +33,7 @@ fn dynamic_catalog_mojo_keeps_order_dedup_and_visibility_contract() {
 }
 
 #[test]
-fn dynamic_catalog_bounds_match_the_mojo_input_contract() {
+fn dynamic_catalog_bounds_match_the_kernel_input_contract() {
     for (field, value) in [
         ("slug", json!("x".repeat(4_097))),
         ("display_name", json!("x".repeat(65_537))),
@@ -47,7 +47,7 @@ fn dynamic_catalog_bounds_match_the_mojo_input_contract() {
         let entries = vec![entry];
         assert!(
             main_model_choices_from_catalog(entries.clone()).is_none(),
-            "Mojo accepted oversized {field}"
+            "kernel accepted oversized {field}"
         );
     }
 }

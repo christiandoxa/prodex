@@ -91,7 +91,7 @@ pub(crate) fn remember_runtime_external_binding_identity(
         .map(str::trim)
         .filter(|value| prodex_runtime_state::RuntimeHardBindingIdentity::session(value).is_some())
     {
-        let release_epoch = prodex_mojo_core::runtime_lineage::merge_session_release_epoch(
+        let release_epoch = prodex_kernel::runtime_lineage::merge_session_release_epoch(
             runtime
                 .continuation_statuses
                 .session_release_epochs
@@ -105,7 +105,7 @@ pub(crate) fn remember_runtime_external_binding_identity(
         )
         .map_err(|error| anyhow::anyhow!("invalid external session release epoch: {error:?}"))?;
         let bound_at =
-            prodex_mojo_core::runtime_lineage::session_binding_epoch(bound_at, release_epoch)
+            prodex_kernel::runtime_lineage::session_binding_epoch(bound_at, release_epoch)
                 .map_err(|error| {
                     anyhow::anyhow!("invalid external session rebind epoch: {error:?}")
                 })?;
@@ -243,7 +243,7 @@ pub(crate) fn remember_runtime_session_id(
         .runtime
         .lock()
         .map_err(|_| anyhow::anyhow!("runtime auto-rotate state is poisoned"))?;
-    let bound_at = prodex_mojo_core::runtime_lineage::session_binding_epoch(
+    let bound_at = prodex_kernel::runtime_lineage::session_binding_epoch(
         Local::now().timestamp(),
         runtime
             .continuation_statuses
@@ -516,7 +516,7 @@ fn remember_hard_binding(
         .as_ref()
         .zip(binding_identity)
         .is_some_and(|(previous, current)| previous != current);
-    let plan = prodex_mojo_core::state_policy::binding_merge_plan(
+    let plan = prodex_kernel::state_policy::binding_merge_plan(
         binding.profile_name == prodex_state::HARD_BINDING_CONFLICT_PROFILE,
         false,
         binding.profile_name == profile_name,
@@ -526,17 +526,17 @@ fn remember_hard_binding(
         binding.bound_at,
         bound_at,
     )
-    .expect("Mojo hard-binding remember policy returned invalid output");
+    .expect("kernel hard-binding remember policy returned invalid output");
 
     match plan.choice {
-        prodex_mojo_core::state_policy::BindingMergeChoice::Conflict => {
+        prodex_kernel::state_policy::BindingMergeChoice::Conflict => {
             binding.profile_name = prodex_state::HARD_BINDING_CONFLICT_PROFILE.to_string();
             binding.binding_identity = None;
             binding.bound_at = plan.bound_at;
             (true, true)
         }
-        prodex_mojo_core::state_policy::BindingMergeChoice::Left
-        | prodex_mojo_core::state_policy::BindingMergeChoice::Right => {
+        prodex_kernel::state_policy::BindingMergeChoice::Left
+        | prodex_kernel::state_policy::BindingMergeChoice::Right => {
             if identity_added {
                 binding.binding_identity = binding_identity.cloned();
             }

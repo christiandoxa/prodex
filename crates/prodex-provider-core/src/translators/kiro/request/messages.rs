@@ -1,28 +1,29 @@
-//! Kiro message shaping through the bounded Mojo JSON ABI.
+//! Kiro message shaping through the bounded kernel JSON ABI.
 
-use prodex_mojo_core::rich::{KiroKernelInput, KiroKernelOperation, kiro_kernel};
+use prodex_kernel::rich::{KiroKernelInput, KiroKernelOperation, kiro_kernel};
 use serde_json::Value;
 
 pub fn kiro_provider_core_prompt_from_chat_messages(messages: &[Value]) -> String {
-    let messages = serde_json::to_string(messages).expect("Kiro chat messages serialize for Mojo");
+    let messages =
+        serde_json::to_string(messages).expect("Kiro chat messages serialize for Kernel");
     let mut input = KiroKernelInput::new(KiroKernelOperation::PromptFromChatMessages);
     input.input = Some(&messages);
     let body = kiro_kernel(input)
-        .unwrap_or_else(|error| panic!("Mojo Kiro prompt construction failed: {error:?}"));
-    String::from_utf8(body).expect("Mojo Kiro prompt is UTF-8")
+        .unwrap_or_else(|error| panic!("kernel Kiro prompt construction failed: {error:?}"));
+    String::from_utf8(body).expect("kernel Kiro prompt is UTF-8")
 }
 
 pub fn kiro_provider_core_responses_items_from_chat_message(message: &Value) -> Vec<Value> {
     let message =
-        serde_json::to_string(message).expect("Kiro chat message serializes for Mojo rewrite");
-    let mut input = prodex_mojo_core::rich::KiroKernelInput::new(
-        prodex_mojo_core::rich::KiroKernelOperation::RawResponsesItemsFromChatMessage,
+        serde_json::to_string(message).expect("Kiro chat message serializes for kernel rewrite");
+    let mut input = prodex_kernel::rich::KiroKernelInput::new(
+        prodex_kernel::rich::KiroKernelOperation::RawResponsesItemsFromChatMessage,
     );
     input.input = Some(&message);
-    let body = prodex_mojo_core::rich::kiro_kernel(input)
-        .unwrap_or_else(|error| panic!("Mojo Kiro chat-message rewrite failed: {error:?}"));
+    let body = prodex_kernel::rich::kiro_kernel(input)
+        .unwrap_or_else(|error| panic!("kernel Kiro chat-message rewrite failed: {error:?}"));
     serde_json::from_slice(&body).unwrap_or_else(|error| {
-        panic!("Mojo Kiro chat-message rewrite returned invalid JSON: {error}")
+        panic!("kernel Kiro chat-message rewrite returned invalid JSON: {error}")
     })
 }
 
@@ -44,12 +45,12 @@ fn kiro_provider_core_legacy_json_value(
     let mut input = KiroKernelInput::new(operation);
     input.input = Some(&value);
     let body = kiro_kernel(input)
-        .unwrap_or_else(|error| panic!("Mojo Kiro legacy function shaping failed: {error:?}"));
+        .unwrap_or_else(|error| panic!("kernel Kiro legacy function shaping failed: {error:?}"));
     if body.is_empty() {
         None
     } else {
         Some(serde_json::from_slice(&body).unwrap_or_else(|error| {
-            panic!("Mojo Kiro legacy function shaping returned invalid JSON: {error}")
+            panic!("kernel Kiro legacy function shaping returned invalid JSON: {error}")
         }))
     }
 }

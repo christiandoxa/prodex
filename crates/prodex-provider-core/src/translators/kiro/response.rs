@@ -1,33 +1,33 @@
 //! Kiro provider response compatibility helpers.
 
-use prodex_mojo_core::MojoError;
-use prodex_mojo_core::rich::{CatalogModel, KIRO_RESPONSE_MAX_BYTES, resolve_catalog_model_exact};
+use prodex_kernel::KernelError;
+use prodex_kernel::rich::{CatalogModel, KIRO_RESPONSE_MAX_BYTES, resolve_catalog_model_exact};
 use serde_json::{Value, json};
 
 /// Legacy value-returning adapter. Use the fallible variant for untrusted responses.
 ///
 /// # Panics
 ///
-/// Panics if the bounded Mojo rewrite fails.
+/// Panics if the bounded kernel rewrite fails.
 pub fn kiro_provider_core_chat_completion_value_from_response(
     response: &Value,
     request_id: u64,
 ) -> Value {
     kiro_provider_core_try_chat_completion_value_from_response(response, request_id)
-        .unwrap_or_else(|error| panic!("Mojo Kiro raw response rewrite failed: {error:?}"))
+        .unwrap_or_else(|error| panic!("kernel Kiro raw response rewrite failed: {error:?}"))
 }
 
 /// Rewrites a Kiro response as Chat Completions or returns a bounded kernel error.
 pub fn kiro_provider_core_try_chat_completion_value_from_response(
     response: &Value,
     request_id: u64,
-) -> Result<Value, MojoError> {
-    let canonical = serde_json::to_string(response).map_err(|_| MojoError::InvalidInput)?;
+) -> Result<Value, KernelError> {
+    let canonical = serde_json::to_string(response).map_err(|_| KernelError::InvalidInput)?;
     if canonical.len() > KIRO_RESPONSE_MAX_BYTES {
-        return Err(MojoError::InvalidInput);
+        return Err(KernelError::InvalidInput);
     }
-    let body = prodex_mojo_core::rich::kiro_rewrite_chat_response_json(&canonical, request_id)?;
-    serde_json::from_slice(&body).map_err(|_| MojoError::InvalidOutput)
+    let body = prodex_kernel::rich::kiro_rewrite_chat_response_json(&canonical, request_id)?;
+    serde_json::from_slice(&body).map_err(|_| KernelError::InvalidOutput)
 }
 
 pub fn kiro_provider_core_apply_response_runtime_metadata(
@@ -79,7 +79,7 @@ pub fn kiro_provider_core_model_value_or_not_found(
         .map(|(_, id)| CatalogModel { id, aliases: &[] })
         .collect::<Vec<_>>();
     if let Some(index) = resolve_catalog_model_exact(&catalog, model_id)
-        .expect("Mojo exact Kiro model lookup failed")
+        .expect("kernel exact Kiro model lookup failed")
     {
         return (200, model_catalog[indexed[index].0].clone());
     }
@@ -135,16 +135,16 @@ pub fn kiro_provider_core_anthropic_message_value_from_response(
 ) -> Value {
     let canonical = serde_json::to_string(response).expect("Kiro Anthropic response serializes");
     let body =
-        prodex_mojo_core::rich::kiro_rewrite_anthropic_response_json(&canonical, requested_model)
+        prodex_kernel::rich::kiro_rewrite_anthropic_response_json(&canonical, requested_model)
             .unwrap_or_else(|error| {
-                panic!("Mojo Kiro Anthropic response rewrite failed: {error:?}")
+                panic!("kernel Kiro Anthropic response rewrite failed: {error:?}")
             });
     serde_json::from_slice(&body).unwrap_or_else(|error| {
-        panic!("Mojo Kiro Anthropic response rewrite returned invalid JSON: {error}")
+        panic!("kernel Kiro Anthropic response rewrite returned invalid JSON: {error}")
     })
 }
 
-pub fn kiro_provider_core_anthropic_sse_body(message: &Value) -> Result<Vec<u8>, MojoError> {
-    let canonical = serde_json::to_string(message).map_err(|_| MojoError::InvalidInput)?;
-    prodex_mojo_core::rich::kiro_anthropic_sse_body(&canonical)
+pub fn kiro_provider_core_anthropic_sse_body(message: &Value) -> Result<Vec<u8>, KernelError> {
+    let canonical = serde_json::to_string(message).map_err(|_| KernelError::InvalidInput)?;
+    prodex_kernel::rich::kiro_anthropic_sse_body(&canonical)
 }

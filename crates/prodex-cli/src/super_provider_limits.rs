@@ -17,20 +17,21 @@ pub(crate) fn provider_token_limits(
     } else {
         default_context_window
     };
-    let normalized = prodex_mojo_core::super_provider_config::external_provider_token_limits(
+    let normalized = prodex_kernel::super_provider_config::external_provider_token_limits(
         is_copilot,
-        u64::try_from(default_context_window).expect("usize fits Mojo token-limit ABI"),
-        u64::try_from(default_auto_compact_token_limit).expect("usize fits Mojo token-limit ABI"),
-        context_window.map(|value| u64::try_from(value).expect("usize fits Mojo token-limit ABI")),
+        u64::try_from(default_context_window).expect("usize fits kernel token-limit ABI"),
+        u64::try_from(default_auto_compact_token_limit).expect("usize fits kernel token-limit ABI"),
+        context_window
+            .map(|value| u64::try_from(value).expect("usize fits kernel token-limit ABI")),
         auto_compact_token_limit
-            .map(|value| u64::try_from(value).expect("usize fits Mojo token-limit ABI")),
+            .map(|value| u64::try_from(value).expect("usize fits kernel token-limit ABI")),
     )
-    .expect("Mojo Super provider token-limit policy returned invalid output");
+    .expect("kernel Super provider token-limit policy returned invalid output");
     (
         usize::try_from(normalized.context_window)
-            .expect("Mojo context window fits the host usize"),
+            .expect("kernel context window fits the host usize"),
         usize::try_from(normalized.auto_compact_token_limit)
-            .expect("Mojo compact limit fits the host usize"),
+            .expect("kernel compact limit fits the host usize"),
     )
 }
 

@@ -14,7 +14,6 @@ fn show(event: &str, source: &str, fields: &[(&str, &str)]) -> String {
 
 #[test]
 fn compiled_operational_details_preserve_order_duplicate_labels_and_plain_sentinels() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
     assert_eq!(
         show(
             "request_captured",

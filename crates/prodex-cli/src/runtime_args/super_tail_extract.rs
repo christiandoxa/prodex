@@ -7,7 +7,7 @@ use crate::{
     SubAgentReasoningEffort, parse_sub_agent_max_concurrency, parse_sub_agent_model,
     parse_sub_agent_provider, parse_sub_agent_reasoning_effort, parse_sub_agent_url,
 };
-use prodex_mojo_core::runtime::{
+use prodex_kernel::runtime::{
     RuntimeClockSourceClass, RuntimeWebSearchModeClass, runtime_clock_source_class,
     runtime_web_search_mode_class,
 };
@@ -560,7 +560,8 @@ fn apply_override(args: &mut SuperArgs, value: SuperOverride) {
 }
 
 fn parse_web_search_mode(value: &str) -> Result<CodexWebSearchMode, String> {
-    match runtime_web_search_mode_class(value).expect("Mojo web-search mode classification failed")
+    match runtime_web_search_mode_class(value)
+        .expect("kernel web-search mode classification failed")
     {
         Some(RuntimeWebSearchModeClass::Disabled) => Ok(CodexWebSearchMode::Disabled),
         Some(RuntimeWebSearchModeClass::Cached) => Ok(CodexWebSearchMode::Cached),
@@ -572,7 +573,7 @@ fn parse_web_search_mode(value: &str) -> Result<CodexWebSearchMode, String> {
 
 fn parse_current_time_clock_source(value: &str) -> Result<CodexCurrentTimeClockSource, String> {
     match runtime_clock_source_class(value)
-        .expect("Mojo current-time clock-source classification failed")
+        .expect("kernel current-time clock-source classification failed")
     {
         Some(RuntimeClockSourceClass::System) => Ok(CodexCurrentTimeClockSource::System),
         Some(RuntimeClockSourceClass::External) => Ok(CodexCurrentTimeClockSource::External),

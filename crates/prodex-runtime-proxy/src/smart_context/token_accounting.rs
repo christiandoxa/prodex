@@ -186,19 +186,19 @@ fn smart_context_token_accounting_risks_from_bits(
 ) -> Vec<SmartContextTokenAccountingRisk> {
     [
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_ACCOUNTING_RISK_UNKNOWN_WINDOW,
+            prodex_kernel::runtime::SMART_CONTEXT_ACCOUNTING_RISK_UNKNOWN_WINDOW,
             SmartContextTokenAccountingRisk::UnknownTokenWindow,
         ),
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_ACCOUNTING_RISK_ZERO_WINDOW,
+            prodex_kernel::runtime::SMART_CONTEXT_ACCOUNTING_RISK_ZERO_WINDOW,
             SmartContextTokenAccountingRisk::ZeroContextWindow,
         ),
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_ACCOUNTING_RISK_RESERVED_OUTPUT,
+            prodex_kernel::runtime::SMART_CONTEXT_ACCOUNTING_RISK_RESERVED_OUTPUT,
             SmartContextTokenAccountingRisk::ReservedOutputConsumesWindow,
         ),
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_ACCOUNTING_RISK_UNKNOWN_INPUT,
+            prodex_kernel::runtime::SMART_CONTEXT_ACCOUNTING_RISK_UNKNOWN_INPUT,
             SmartContextTokenAccountingRisk::UnknownCurrentRequestAccounting,
         ),
     ]
@@ -299,7 +299,7 @@ pub(crate) fn smart_context_observed_token_accounting(
             calibration_samples: Vec::new(),
         },
     )
-    .expect("Smart Context accounting requires Mojo")
+    .expect("Smart Context accounting requires Kernel")
 }
 
 fn smart_context_observed_token_accounting_from_decision(
@@ -354,8 +354,8 @@ pub fn smart_context_observed_token_accounting_with_calibration(
         calibration_bucket_key.as_ref(),
         &calibration_samples,
     );
-    let decision = prodex_mojo_core::runtime::smart_context_token_accounting(
-        prodex_mojo_core::runtime::SmartContextTokenAccountingInput {
+    let decision = prodex_kernel::runtime::smart_context_token_accounting(
+        prodex_kernel::runtime::SmartContextTokenAccountingInput {
             model_context_window_tokens: input.model_context_window_tokens,
             reserved_output_tokens: input.reserved_output_tokens,
             current_input_tokens: input.current_input_tokens,
@@ -367,21 +367,21 @@ pub fn smart_context_observed_token_accounting_with_calibration(
             last_accounted_input_tokens: usage_totals.last_accounted_input_tokens,
         },
     )
-    .expect("Mojo Smart Context token accounting returned invalid output");
+    .expect("kernel Smart Context token accounting returned invalid output");
     let effective_input_source = match decision.effective_input_source {
-        prodex_mojo_core::runtime::SMART_CONTEXT_ACCOUNTING_SOURCE_CURRENT_TOKENS => {
+        prodex_kernel::runtime::SMART_CONTEXT_ACCOUNTING_SOURCE_CURRENT_TOKENS => {
             SmartContextTokenAccountingSource::CurrentRequestTokens
         }
-        prodex_mojo_core::runtime::SMART_CONTEXT_ACCOUNTING_SOURCE_BODY_ESTIMATE => {
+        prodex_kernel::runtime::SMART_CONTEXT_ACCOUNTING_SOURCE_BODY_ESTIMATE => {
             SmartContextTokenAccountingSource::CurrentRequestBodyEstimate
         }
-        prodex_mojo_core::runtime::SMART_CONTEXT_ACCOUNTING_SOURCE_OBSERVED_HISTORY => {
+        prodex_kernel::runtime::SMART_CONTEXT_ACCOUNTING_SOURCE_OBSERVED_HISTORY => {
             SmartContextTokenAccountingSource::ObservedHistory
         }
-        prodex_mojo_core::runtime::SMART_CONTEXT_ACCOUNTING_SOURCE_UNKNOWN => {
+        prodex_kernel::runtime::SMART_CONTEXT_ACCOUNTING_SOURCE_UNKNOWN => {
             SmartContextTokenAccountingSource::Unknown
         }
-        _ => unreachable!("Mojo Smart Context token accounting source was validated"),
+        _ => unreachable!("kernel Smart Context token accounting source was validated"),
     };
     let accounting_risks = smart_context_token_accounting_risks_from_bits(decision.risk_bits);
     let pressure = smart_context_pressure_snapshot(SmartContextPressureSnapshotInput {
@@ -424,7 +424,7 @@ pub struct SmartContextPressureSnapshotInput<'a> {
 pub fn smart_context_pressure_snapshot(
     input: SmartContextPressureSnapshotInput<'_>,
 ) -> SmartContextPressureSnapshot {
-    let snapshot = crate::quota::mojo::smart_context_pressure_snapshot(
+    let snapshot = crate::quota::kernel::smart_context_pressure_snapshot(
         input.model_context_window_tokens,
         input.reserved_output_tokens,
         input.effective_input_tokens,
@@ -444,7 +444,7 @@ pub fn smart_context_pressure_snapshot(
             .accounting_risks
             .contains(&SmartContextTokenAccountingRisk::ReservedOutputConsumesWindow),
     )
-    .expect("Mojo Smart Context pressure snapshot returned invalid output");
+    .expect("kernel Smart Context pressure snapshot returned invalid output");
     let pressure_band = match snapshot.pressure_band {
         0 => Some(SmartContextPressureBand::Unknown),
         1 => Some(SmartContextPressureBand::Low),
@@ -460,9 +460,9 @@ pub fn smart_context_pressure_snapshot(
         2 => Some(SmartContextEstimatorConfidence::Low),
         _ => None,
     };
-    let pressure_band = pressure_band.expect("Mojo Smart Context pressure band is invalid");
+    let pressure_band = pressure_band.expect("kernel Smart Context pressure band is invalid");
     let estimator_confidence =
-        estimator_confidence.expect("Mojo Smart Context estimator confidence is invalid");
+        estimator_confidence.expect("kernel Smart Context estimator confidence is invalid");
     SmartContextPressureSnapshot {
         model_context_window_tokens: input.model_context_window_tokens,
         reserved_output_tokens: input.reserved_output_tokens,
@@ -477,8 +477,8 @@ pub fn smart_context_pressure_snapshot(
 }
 
 pub fn smart_context_observed_usage_context_tokens(usage: RuntimeTokenUsage) -> Option<u64> {
-    let summary = crate::quota::mojo::smart_context_token_usage_summary(&[usage])
-        .expect("Mojo Smart Context usage summary returned invalid output");
+    let summary = crate::quota::kernel::smart_context_token_usage_summary(&[usage])
+        .expect("kernel Smart Context usage summary returned invalid output");
     (summary.last_observed_context_tokens > 0).then_some(summary.last_observed_context_tokens)
 }
 

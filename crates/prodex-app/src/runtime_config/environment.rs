@@ -1,5 +1,5 @@
 use super::ConfigError;
-use prodex_mojo_core::runtime::{
+use prodex_kernel::runtime::{
     RuntimeConfigScalarInput, RuntimeConfigScalarStatus, runtime_config_scalar_bool,
     runtime_config_scalar_compat_flag, runtime_config_scalar_compat_u64,
     runtime_config_scalar_positive_i64, runtime_config_scalar_positive_u64,
@@ -214,14 +214,14 @@ impl RuntimeConfigParser {
             minimum,
             maximum,
         )
-        .expect("required Mojo runtime configuration scalar returned an invalid ABI result");
+        .expect("required kernel runtime configuration scalar returned an invalid ABI result");
         self.record_strict_status(key, status);
         value
     }
 
     pub(super) fn strict_bool(&mut self, key: &'static str, default: bool) -> bool {
         let (value, status) = runtime_config_scalar_bool(self.scalar_input(key), default)
-            .expect("required Mojo runtime configuration boolean returned an invalid ABI result");
+            .expect("required kernel runtime configuration boolean returned an invalid ABI result");
         self.record_strict_status(key, status);
         value
     }
@@ -265,7 +265,7 @@ impl RuntimeConfigParser {
             usize::MAX as u64,
         )
         .expect(
-            "required Mojo runtime configuration unsigned scalar returned an invalid ABI result",
+            "required kernel runtime configuration unsigned scalar returned an invalid ABI result",
         );
         self.record_strict_status(key, status);
         value as usize
@@ -286,7 +286,9 @@ impl RuntimeConfigParser {
             minimum,
             maximum,
         )
-        .expect("required Mojo runtime configuration signed scalar returned an invalid ABI result");
+        .expect(
+            "required kernel runtime configuration signed scalar returned an invalid ABI result",
+        );
         self.record_strict_status(key, status);
         value
     }
@@ -306,7 +308,7 @@ impl RuntimeConfigParser {
             allow_zero,
             maximum,
         )
-        .expect("required Mojo compatibility scalar returned an invalid ABI result");
+        .expect("required kernel compatibility scalar returned an invalid ABI result");
         if status == RuntimeConfigScalarStatus::CompatibilityDefault {
             self.compatibility_defaults.push(key);
         }
@@ -315,7 +317,7 @@ impl RuntimeConfigParser {
 
     pub(super) fn compatibility_flag(&self, key: &'static str) -> bool {
         runtime_config_scalar_compat_flag(self.scalar_input(key))
-            .expect("required Mojo compatibility flag returned an invalid ABI result")
+            .expect("required kernel compatibility flag returned an invalid ABI result")
     }
 
     pub(super) fn compatibility_proxy(&mut self, keys: &[&'static str]) -> Option<reqwest::Url> {
@@ -360,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn strict_bool_and_compatibility_flag_use_mojo_boolean_tokens() {
+    fn strict_bool_and_compatibility_flag_use_kernel_boolean_tokens() {
         let mut parser = parser_with("PRODEX_RUNTIME_RESPONSE_CHAIN_TRACE", "YeS");
         assert!(parser.strict_bool("PRODEX_RUNTIME_RESPONSE_CHAIN_TRACE", false));
         assert!(parser.errors.is_empty());

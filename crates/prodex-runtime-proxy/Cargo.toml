@@ -13,15 +13,11 @@ ignored = ["prodex_provider_core"]
 name = "runtime_proxy"
 path = "src/lib.rs"
 
-[features]
-default = []
-mojo = []
-
 [dependencies]
 percent-encoding = { workspace = true }
 httpdate = { workspace = true }
 base64 = { workspace = true }
-prodex_mojo_core = { workspace = true, features = ["mojo-runtime", "mojo-rich", "mojo-routing"] }
+prodex_kernel = { workspace = true }
 prodex_runtime_tuning = { workspace = true }
 prodex_runtime_state = { workspace = true }
 redaction = { workspace = true }

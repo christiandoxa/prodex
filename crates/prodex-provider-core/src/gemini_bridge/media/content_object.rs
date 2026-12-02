@@ -1,10 +1,10 @@
-//! Gemini request-media host acquisition for compiled Mojo field precedence.
+//! Gemini request-media host acquisition for the shared policy field precedence.
 //! The host borrows JSON strings and applies the selected conversion/callback.
 
 use super::{
     gemini_provider_core_media_part_from_data, gemini_provider_core_media_part_from_uri_or_data_url,
 };
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     GEMINI_MEDIA_REQUEST_SLOTS, GeminiMediaField, GeminiMediaRequestOperation,
     GeminiMediaSelectedKind, gemini_media_request_selection,
 };
@@ -56,7 +56,7 @@ pub fn gemini_provider_core_image_url_value(value: &Value) -> Option<&str> {
     fields[1] = acquired_field(value.get("url"));
     fields[2] = acquired_field(value.get("image_url"));
     gemini_media_request_selection(&fields, GeminiMediaRequestOperation::ImageUrl)
-        .expect("compiled Mojo Gemini image URL selection returned invalid output")
+        .expect("the shared policy Gemini image URL selection returned invalid output")
         .map(|selected| selected.source)
 }
 
@@ -68,7 +68,7 @@ pub fn gemini_provider_core_media_part_from_content_object(
     let selected =
         gemini_media_request_selection(&fields, GeminiMediaRequestOperation::ContentObject)
             .expect(
-                "compiled Mojo Gemini media content-object selection returned invalid output",
+                "the shared policy Gemini media content-object selection returned invalid output",
             )?;
     match selected.kind {
         GeminiMediaSelectedKind::Data => {

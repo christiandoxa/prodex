@@ -4,15 +4,15 @@ use crate::translator::{ProviderTransformInput, ProviderTransformResult};
 use crate::{ProviderEndpoint, ProviderId, ProviderWireFormat};
 use serde_json::Value;
 
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     GeminiResponseKernelInput, GeminiResponseKernelOperation, gemini_response_kernel,
 };
 
-pub(super) fn gemini_mojo_value(input: GeminiResponseKernelInput<'_>) -> Value {
+pub(super) fn gemini_kernel_value(input: GeminiResponseKernelInput<'_>) -> Value {
     let body = gemini_response_kernel(input)
-        .unwrap_or_else(|error| panic!("Mojo Gemini response kernel failed: {error:?}"));
+        .unwrap_or_else(|error| panic!("kernel Gemini response kernel failed: {error:?}"));
     serde_json::from_slice(&body).unwrap_or_else(|error| {
-        panic!("Mojo Gemini response kernel returned invalid JSON: {error}")
+        panic!("kernel Gemini response kernel returned invalid JSON: {error}")
     })
 }
 
@@ -73,7 +73,7 @@ pub fn gemini_provider_core_stream_response_value(
         input.model = model;
         input.usage = usage.as_deref();
         input.metadata = metadata.as_deref();
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -82,7 +82,7 @@ pub fn gemini_provider_core_stream_output_text_content(text: &str) -> Value {
         let mut input =
             GeminiResponseKernelInput::new(GeminiResponseKernelOperation::OutputTextContent);
         input.delta = Some(text);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -92,7 +92,7 @@ pub fn gemini_provider_core_stream_message_item(item_id: &str, content: Vec<Valu
         let mut input = GeminiResponseKernelInput::new(GeminiResponseKernelOperation::MessageItem);
         input.response_id = Some(item_id);
         input.content = Some(&content);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -102,7 +102,7 @@ pub fn gemini_provider_core_stream_output_message_item(content: Vec<Value>) -> V
         let mut input =
             GeminiResponseKernelInput::new(GeminiResponseKernelOperation::OutputMessageItem);
         input.content = Some(&content);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -151,7 +151,7 @@ pub fn gemini_provider_core_stream_chat_assistant_message(
         input.output = image_generation.as_deref();
         input.metadata = metadata.as_deref();
         input.arguments = tool_calls.as_deref();
-        Some(gemini_mojo_value(input))
+        Some(gemini_kernel_value(input))
     }
 }
 
@@ -194,9 +194,9 @@ pub fn gemini_provider_core_stream_output_items(
         input.reason = citation_text;
         input.reason_present = citation_text.is_some();
         input.arguments = tool_call_items.as_deref();
-        let value = gemini_mojo_value(input);
+        let value = gemini_kernel_value(input);
         value.as_array().cloned().unwrap_or_else(|| {
-            panic!("Mojo Gemini stream output-items kernel returned a non-array")
+            panic!("kernel Gemini stream output-items kernel returned a non-array")
         })
     }
 }
@@ -229,7 +229,7 @@ pub fn gemini_provider_core_stream_text_delta_source(text: &str) -> Value {
     {
         let mut input = GeminiResponseKernelInput::new(GeminiResponseKernelOperation::TextSource);
         input.delta = Some(text);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -238,7 +238,7 @@ pub fn gemini_provider_core_stream_reasoning_delta_source(text: &str) -> Value {
         let mut input =
             GeminiResponseKernelInput::new(GeminiResponseKernelOperation::ReasoningSource);
         input.delta = Some(text);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -255,7 +255,7 @@ pub fn gemini_provider_core_output_text_delta_event(
         input.created_at = created_at;
         input.response_id = Some(response_id);
         input.delta = Some(delta);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -271,7 +271,7 @@ pub fn gemini_provider_core_reasoning_summary_part_added_event(
         input.sequence_number = sequence_number;
         input.response_id = Some(response_id);
         input.summary_index = summary_index;
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -289,7 +289,7 @@ pub fn gemini_provider_core_reasoning_summary_text_delta_event(
         input.response_id = Some(response_id);
         input.summary_index = summary_index;
         input.delta = Some(delta);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -334,16 +334,16 @@ pub(super) fn gemini_transform_stream_event(
         let mut kernel_input =
             GeminiResponseKernelInput::new(GeminiResponseKernelOperation::StreamEventTransform);
         kernel_input.response = Some(data);
-        let packet = gemini_mojo_value(kernel_input);
+        let packet = gemini_kernel_value(kernel_input);
         match packet.get("status").and_then(Value::as_str) {
             Some("ok") => {
                 let event_name = packet
                     .get("event")
                     .and_then(Value::as_str)
-                    .unwrap_or_else(|| panic!("Mojo Gemini stream transform omitted event"));
+                    .unwrap_or_else(|| panic!("kernel Gemini stream transform omitted event"));
                 let transformed = packet
                     .get("value")
-                    .unwrap_or_else(|| panic!("Mojo Gemini stream transform omitted value"));
+                    .unwrap_or_else(|| panic!("kernel Gemini stream transform omitted value"));
                 let body = format!("event: {event_name}\ndata: {transformed}\n\n");
                 ProviderTransformResult::lossless(
                     ProviderId::Gemini,
@@ -367,7 +367,7 @@ pub(super) fn gemini_transform_stream_event(
                 ProviderWireFormat::OpenAiResponses,
                 "Gemini SSE event does not contain a supported text or function-call delta",
             ),
-            status => panic!("Mojo Gemini stream transform returned invalid status: {status:?}"),
+            status => panic!("kernel Gemini stream transform returned invalid status: {status:?}"),
         }
     }
 }

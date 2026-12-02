@@ -319,18 +319,18 @@ pub(super) fn websocket_unused_local_addr() -> std::net::SocketAddr {
 }
 
 #[test]
-fn websocket_response_completion_classifier_is_mojo_owned() {
+fn websocket_response_completion_classifier_is_kernel_owned() {
     assert!(
-        prodex_mojo_core::json::runtime_response_event_is_completed(Some("response.completed"))
-            .expect("Mojo response event classification should succeed")
+        prodex_kernel::json::runtime_response_event_is_completed(Some("response.completed"))
+            .expect("kernel response event classification should succeed")
     );
     assert!(
-        !prodex_mojo_core::json::runtime_response_event_is_completed(Some("response.failed"))
-            .expect("Mojo response event classification should succeed")
+        !prodex_kernel::json::runtime_response_event_is_completed(Some("response.failed"))
+            .expect("kernel response event classification should succeed")
     );
     assert!(
-        !prodex_mojo_core::json::runtime_response_event_is_completed(None)
-            .expect("Mojo response event classification should accept absent events")
+        !prodex_kernel::json::runtime_response_event_is_completed(None)
+            .expect("kernel response event classification should accept absent events")
     );
 }
 

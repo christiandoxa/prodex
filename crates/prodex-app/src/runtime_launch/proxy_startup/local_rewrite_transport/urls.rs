@@ -66,8 +66,8 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_deepseek_anthropic_messa
     base_url: &str,
 ) -> String {
     let mut base_url = base_url.trim_end_matches('/');
-    match prodex_mojo_core::provider_upstream::provider_suffix_plan(0, base_url)
-        .expect("Mojo DeepSeek upstream suffix policy returned invalid output")
+    match prodex_kernel::provider_upstream::provider_suffix_plan(0, base_url)
+        .expect("kernel DeepSeek upstream suffix policy returned invalid output")
     {
         0 => format!("{base_url}/messages"),
         1 => format!("{base_url}/v1/messages"),
@@ -75,11 +75,11 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_deepseek_anthropic_messa
             base_url = base_url
                 .strip_suffix("/v1")
                 .or_else(|| base_url.strip_suffix("/beta"))
-                .expect("Mojo DeepSeek suffix policy selected a missing suffix");
+                .expect("kernel DeepSeek suffix policy selected a missing suffix");
             format!("{base_url}/anthropic/v1/messages")
         }
         3 => format!("{base_url}/anthropic/v1/messages"),
-        _ => unreachable!("validated Mojo DeepSeek upstream suffix policy"),
+        _ => unreachable!("validated kernel DeepSeek upstream suffix policy"),
     }
 }
 
@@ -91,11 +91,11 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_openai_standard_provider
 ) -> String {
     let adapter = provider_adapter(provider_kind.provider_id());
     let path = path_without_query(path_and_query);
-    let use_chat_path = prodex_mojo_core::provider_upstream::standard_path_uses_chat(
+    let use_chat_path = prodex_kernel::provider_upstream::standard_path_uses_chat(
         adapter.upstream_request_format() as i64,
         path.ends_with("/responses"),
     )
-    .expect("Mojo provider upstream path policy returned invalid output");
+    .expect("kernel provider upstream path policy returned invalid output");
     if use_chat_path {
         return runtime_local_rewrite_upstream_url(base_url, mount_path, "/chat/completions");
     }
@@ -113,11 +113,11 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_gemini_openai_compatible
     base_url: &str,
 ) -> String {
     let base_url = base_url.trim_end_matches('/');
-    match prodex_mojo_core::provider_upstream::provider_suffix_plan(1, base_url)
-        .expect("Mojo Gemini upstream suffix policy returned invalid output")
+    match prodex_kernel::provider_upstream::provider_suffix_plan(1, base_url)
+        .expect("kernel Gemini upstream suffix policy returned invalid output")
     {
         0 => format!("{base_url}/chat/completions"),
         1 => format!("{base_url}/openai/chat/completions"),
-        _ => unreachable!("validated Mojo Gemini upstream suffix policy"),
+        _ => unreachable!("validated kernel Gemini upstream suffix policy"),
     }
 }

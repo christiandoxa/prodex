@@ -14,8 +14,8 @@ pub(crate) fn gemini_rtk_wrapped_tool_arguments(name: &str, arguments: &str) -> 
 }
 
 fn gemini_rtk_wrapped_shell_command(command: &str) -> Option<String> {
-    prodex_mojo_core::gemini_tooling_policy::gemini_rtk_shell_command(command)
-        .expect("compiled Mojo Gemini RTK shell wrapping failed")
+    prodex_kernel::gemini_tooling_policy::gemini_rtk_shell_command(command)
+        .expect("the shared policy Gemini RTK shell wrapping failed")
 }
 
 #[cfg(test)]
@@ -24,7 +24,7 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn gemini_mojo_rtk_wrapping_is_reachable_from_json_tool_arguments() {
+    fn gemini_kernel_rtk_wrapping_is_reachable_from_json_tool_arguments() {
         let args = json!({"cmd":"pwd", "command":"cd /repo; cargo test", "other":42}).to_string();
         let actual: Value =
             serde_json::from_str(&gemini_rtk_wrapped_tool_arguments("exec_command", &args))

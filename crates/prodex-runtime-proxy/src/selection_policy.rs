@@ -59,7 +59,7 @@ pub struct RuntimeHardBindingConflictInput<'a> {
 
 pub fn runtime_hard_binding_conflict(
     input: RuntimeHardBindingConflictInput<'_>,
-) -> Result<bool, prodex_mojo_core::MojoError> {
+) -> Result<bool, prodex_kernel::KernelError> {
     let profiles = [
         input.strict_affinity_profile,
         input.pinned_profile,
@@ -95,7 +95,7 @@ pub fn runtime_candidate_no_rotate_affinity(
 
 pub fn runtime_candidate_no_rotate_affinity_checked(
     affinity: RuntimeCandidateAffinity<'_>,
-) -> Result<Option<RuntimeNoRotateAffinity>, prodex_mojo_core::MojoError> {
+) -> Result<Option<RuntimeNoRotateAffinity>, prodex_kernel::KernelError> {
     validate_candidate_affinity_profiles(affinity)?;
     let candidate = Some(affinity.candidate_name);
     let kind = if affinity.strict_affinity_profile == candidate {
@@ -116,7 +116,7 @@ pub fn runtime_candidate_no_rotate_affinity_checked(
 
 fn validate_candidate_affinity_profiles(
     affinity: RuntimeCandidateAffinity<'_>,
-) -> Result<(), prodex_mojo_core::MojoError> {
+) -> Result<(), prodex_kernel::KernelError> {
     validate_affinity_profiles(&[
         Some(affinity.candidate_name),
         affinity.strict_affinity_profile,
@@ -126,15 +126,13 @@ fn validate_candidate_affinity_profiles(
     ])
 }
 
-fn validate_affinity_profiles(
-    profiles: &[Option<&str>],
-) -> Result<(), prodex_mojo_core::MojoError> {
+fn validate_affinity_profiles(profiles: &[Option<&str>]) -> Result<(), prodex_kernel::KernelError> {
     if profiles
         .iter()
         .flatten()
         .any(|profile| profile.len() > 4_096)
     {
-        return Err(prodex_mojo_core::MojoError::InvalidInput);
+        return Err(prodex_kernel::KernelError::InvalidInput);
     }
     Ok(())
 }
@@ -528,8 +526,8 @@ pub enum RuntimeAffinitySelectionKind {
 
 impl RuntimeAffinitySelectionKind {
     pub fn skip_label(self) -> &'static str {
-        prodex_mojo_core::observability::runtime_affinity_selection_kind_label(self as i64)
-            .expect("Mojo affinity selection-kind label returned invalid output")
+        prodex_kernel::observability::runtime_affinity_selection_kind_label(self as i64)
+            .expect("kernel affinity selection-kind label returned invalid output")
     }
 }
 

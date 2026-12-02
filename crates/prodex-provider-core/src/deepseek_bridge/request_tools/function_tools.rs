@@ -10,7 +10,7 @@ pub fn deepseek_provider_core_function_tool_name(tool: &serde_json::Value) -> Op
         64,
         "",
     )
-    .expect("compiled Mojo function tool name policy failed")
+    .expect("the shared policy function tool name policy failed")
 }
 
 pub fn deepseek_provider_core_tool_name_from_tool_object(
@@ -24,7 +24,7 @@ pub fn deepseek_provider_core_tool_name_from_tool_object(
         64,
         "",
     )
-    .expect("compiled Mojo tool object name policy failed")
+    .expect("the shared policy tool object name policy failed")
 }
 
 pub fn deepseek_provider_core_is_generic_function_tool(tool: &serde_json::Value) -> bool {
@@ -36,7 +36,7 @@ pub fn deepseek_provider_core_is_generic_function_tool(tool: &serde_json::Value)
         64,
         "",
     )
-    .expect("compiled Mojo generic function tool policy failed")
+    .expect("the shared policy generic function tool policy failed")
 }
 
 pub fn deepseek_provider_core_validate_function_name(

@@ -1,6 +1,6 @@
 //! Gemini retry-delay parsing.
 
-use prodex_mojo_core::provider_constraints::{
+use prodex_kernel::provider_constraints::{
     gemini_retry_delay_ms, gemini_retry_inline_threshold_ms, gemini_should_inline_retry,
 };
 #[path = "retry_delay/duration.rs"]
@@ -11,8 +11,8 @@ use self::duration::{
     gemini_provider_core_retry_delay_ms_from_message,
 };
 use super::gemini_provider_core_values_from_body;
-use crate::mojo_json::Document;
-use prodex_mojo_core::json::{
+use crate::json_document::Document;
+use prodex_kernel::json::{
     GeminiRetryCandidateKind, gemini_retry_candidates, gemini_retry_delay_max,
 };
 
@@ -55,12 +55,12 @@ pub fn gemini_provider_core_retry_delay_ms(
         gemini_provider_core_retry_delay_ms_from_body(body),
         retry_index,
     )
-    .expect("Mojo Gemini retry-delay policy returned invalid output")
+    .expect("kernel Gemini retry-delay policy returned invalid output")
 }
 
 pub fn gemini_provider_core_should_inline_rate_limit_retry(delay_ms: u64) -> bool {
     gemini_should_inline_retry(delay_ms)
-        .expect("Mojo Gemini inline-retry policy returned invalid output")
+        .expect("kernel Gemini inline-retry policy returned invalid output")
 }
 
 pub fn gemini_provider_core_invalid_stream_retry_delay_ms(retry_index: usize) -> u64 {
@@ -69,7 +69,7 @@ pub fn gemini_provider_core_invalid_stream_retry_delay_ms(retry_index: usize) ->
 
 pub fn gemini_provider_core_inline_retry_threshold_ms() -> u64 {
     gemini_retry_inline_threshold_ms()
-        .expect("Mojo Gemini inline-retry threshold policy returned invalid output")
+        .expect("kernel Gemini inline-retry threshold policy returned invalid output")
 }
 
 #[cfg(test)]

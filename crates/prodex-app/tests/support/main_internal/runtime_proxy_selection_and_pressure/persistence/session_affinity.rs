@@ -407,7 +407,7 @@ fn previous_response_discovery_skips_exhausted_current_profile() {
 }
 
 #[test]
-fn previous_response_discovery_consumer_uses_mojo_order_and_keeps_hard_affinity() {
+fn previous_response_discovery_consumer_uses_kernel_order_and_keeps_hard_affinity() {
     let temp_dir = TestDir::isolated();
     let mut runtime = RuntimeProxyFixtureBuilder::new().build_runtime(&temp_dir);
     for (name, account_id) in [
@@ -447,7 +447,7 @@ fn previous_response_discovery_consumer_uses_mojo_order_and_keeps_hard_affinity(
         )
         .expect("unbound previous-response discovery should succeed"),
         Some("second".to_string()),
-        "equal provider priorities must retain the Mojo current-relative order"
+        "equal provider priorities must retain the kernel current-relative order"
     );
     exercised += 1;
 

@@ -2,7 +2,7 @@ use super::super_prompt;
 use crate::{canonical_sub_agent_efforts, effective_provider_model_catalog, provider_display_name};
 use prodex_cli::SubAgentReasoningEffort;
 
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     CatalogChoicesPlan, CatalogModel, CatalogPlanModel, plan_dynamic_catalog,
     resolve_catalog_model_exact,
 };
@@ -162,7 +162,7 @@ pub(super) fn main_model_choice_matches(choice: &MainModelChoice, model: &str) -
         }],
         model,
     )
-    .expect("Mojo exact main-model catalog resolution failed")
+    .expect("kernel exact main-model catalog resolution failed")
     .is_some()
 }
 
@@ -207,7 +207,7 @@ fn main_model_catalog_plan(
     entries: Vec<serde_json::Value>,
 ) -> Option<(Vec<DynamicCatalogModel>, CatalogChoicesPlan)> {
     let owned = project_main_catalog_models(&entries)
-        .expect("compiled Mojo main catalog projection failed");
+        .expect("the shared policy main catalog projection failed");
     let effort_views = owned
         .iter()
         .map(|entry| entry.efforts.iter().map(String::as_str).collect::<Vec<_>>())
@@ -234,7 +234,7 @@ fn main_model_catalog_plan(
         .collect::<Vec<_>>();
     let plan = match plan_dynamic_catalog(&models) {
         Ok(plan) => plan,
-        Err(prodex_mojo_core::MojoError::InvalidInput) => return None,
+        Err(prodex_kernel::KernelError::InvalidInput) => return None,
         Err(error) => panic!("dynamic catalog planning failed: {error:?}"),
     };
     Some((owned, plan))
@@ -345,7 +345,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn main_model_choice_matching_uses_exact_mojo_catalog_identity() {
+    fn main_model_choice_matching_uses_exact_kernel_catalog_identity() {
         let choice = MainModelChoice {
             choice: prodex_provider_core::ProviderModelChoice::Model("gpt-main".to_string()),
             label: "Main".to_string(),

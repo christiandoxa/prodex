@@ -5,14 +5,14 @@ pub fn deepseek_provider_core_responses_content_text(value: Option<&serde_json::
         return String::new();
     };
     let source = serde_json::to_string(value).expect("DeepSeek content serializes");
-    let mut input = prodex_mojo_core::rich::DeepSeekKernelInput::new(
-        prodex_mojo_core::rich::DeepSeekKernelOperation::ResponsesContentText,
+    let mut input = prodex_kernel::rich::DeepSeekKernelInput::new(
+        prodex_kernel::rich::DeepSeekKernelOperation::ResponsesContentText,
     );
     input.input = Some(&source);
-    let output = prodex_mojo_core::rich::deepseek_kernel(input)
-        .expect("Mojo DeepSeek content extraction returned invalid output");
+    let output = prodex_kernel::rich::deepseek_kernel(input)
+        .expect("kernel DeepSeek content extraction returned invalid output");
     serde_json::from_slice::<String>(&output)
-        .expect("Mojo DeepSeek content extraction returned invalid JSON")
+        .expect("kernel DeepSeek content extraction returned invalid JSON")
 }
 
 pub fn deepseek_provider_core_responses_content_text_value(value: &serde_json::Value) -> String {

@@ -100,9 +100,9 @@ pub(crate) fn runtime_has_route_recoverable_quota_fallback_for_model(
             &runtime.profile_usage_auth,
             &runtime.profile_probe_cache,
         );
-        if prodex_mojo_core::runtime::waitable_candidate_eligible(
-            prodex_mojo_core::runtime::WaitableCandidateMode::RetryablePool,
-            prodex_mojo_core::runtime::WaitableCandidateInput {
+        if prodex_kernel::runtime::waitable_candidate_eligible(
+            prodex_kernel::runtime::WaitableCandidateMode::RetryablePool,
+            prodex_kernel::runtime::WaitableCandidateInput {
                 context_allowed: true,
                 auth_compatible: auth.is_some_and(|auth| auth.quota_compatible),
                 supports_runtime: profile.provider.supports_codex_runtime(),

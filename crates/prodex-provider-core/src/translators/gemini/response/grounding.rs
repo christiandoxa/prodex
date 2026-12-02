@@ -2,8 +2,8 @@
 
 use serde_json::Value;
 
-use crate::mojo_json::Document;
-use prodex_mojo_core::json::{GeminiGroundingOperation, gemini_grounding};
+use crate::json_document::Document;
+use prodex_kernel::json::{GeminiGroundingOperation, gemini_grounding};
 
 fn gemini_grounding_value(
     value: &Value,

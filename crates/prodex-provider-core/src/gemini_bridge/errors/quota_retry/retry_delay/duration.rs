@@ -1,5 +1,5 @@
 //! Gemini retry-delay duration parsing helpers.
-use prodex_mojo_core::json::{GeminiRetryTextKind, gemini_retry_text_delay_ms};
+use prodex_kernel::json::{GeminiRetryTextKind, gemini_retry_text_delay_ms};
 
 pub(super) fn gemini_provider_core_duration_ms(value: &str) -> Option<u64> {
     gemini_retry_text_delay_ms(GeminiRetryTextKind::Duration, value)

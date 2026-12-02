@@ -317,7 +317,7 @@ pub fn collect_orphan_managed_profile_dirs_at_with_counts(
         .map(|index| {
             original[index]
                 .take()
-                .expect("validated Mojo directory indices are unique")
+                .expect("validated kernel directory indices are unique")
         })
         .collect();
     (names, scan_failures)

@@ -10,22 +10,22 @@ pub fn runtime_profile_inflight_sort_key(
 }
 
 pub fn runtime_profile_inflight_weight(context: &str) -> usize {
-    prodex_mojo_core::runtime::profile_inflight_weight(matches!(
+    prodex_kernel::runtime::profile_inflight_weight(matches!(
         context,
         "websocket_session" | "responses_http"
     ))
-    .unwrap_or_else(|error| panic!("Mojo inflight weight failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel inflight weight failed: {error:?}"))
 }
 
 pub fn runtime_profile_inflight_effective_hard_limit(
     context: &str,
     configured_limit: usize,
 ) -> usize {
-    prodex_mojo_core::runtime::profile_inflight_effective_hard_limit(
+    prodex_kernel::runtime::profile_inflight_effective_hard_limit(
         configured_limit,
         runtime_profile_inflight_weight(context),
     )
-    .unwrap_or_else(|error| panic!("Mojo inflight hard limit failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel inflight hard limit failed: {error:?}"))
 }
 
 pub fn runtime_profile_inflight_soft_limit(
@@ -34,8 +34,8 @@ pub fn runtime_profile_inflight_soft_limit(
     base_limit: usize,
 ) -> usize {
     let route_kind = route_kind as i64;
-    prodex_mojo_core::runtime::profile_inflight_soft_limit(route_kind, pressure_mode, base_limit)
-        .unwrap_or_else(|error| panic!("Mojo inflight soft limit failed: {error:?}"))
+    prodex_kernel::runtime::profile_inflight_soft_limit(route_kind, pressure_mode, base_limit)
+        .unwrap_or_else(|error| panic!("kernel inflight soft limit failed: {error:?}"))
 }
 
 #[cfg(test)]

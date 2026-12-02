@@ -20,7 +20,7 @@ use anyhow::{Context, Result, bail};
 use chrono::Local;
 use codex_config::codex_non_openai_model_provider;
 use prodex_core::AppPaths;
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 use prodex_quota::{
     AuthSummary, UsageAuth, UsageAuthSyncOutcome, UsageAuthSyncSource, usage_auth_changed,
     usage_auth_sync_outcome,
@@ -528,7 +528,7 @@ impl ChatgptAccountEntry {
                     .map(str::trim)
                     .filter(|structure| {
                         ascii_casefold_equal_exact(structure, "personal")
-                            .expect("Mojo ChatGPT account-structure comparison failed")
+                            .expect("kernel ChatGPT account-structure comparison failed")
                     })
                     .map(|_| "Personal".to_string())
             })

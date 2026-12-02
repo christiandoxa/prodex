@@ -30,15 +30,15 @@ pub(super) struct RegistryLegacyInfo {
 }
 
 impl From<RegistryLegacyStatus>
-    for prodex_mojo_core::runtime_broker_continuity::BrokerRegistryArtifactStatus
+    for prodex_kernel::runtime_broker_continuity::BrokerRegistryArtifactStatus
 {
     fn from(status: RegistryLegacyStatus) -> Self {
-        use prodex_mojo_core::runtime_broker_continuity::BrokerRegistryArtifactStatus as MojoStatus;
+        use prodex_kernel::runtime_broker_continuity::BrokerRegistryArtifactStatus as KernelStatus;
         match status {
-            RegistryLegacyStatus::NotLegacy => MojoStatus::NotLegacy,
-            RegistryLegacyStatus::ValidLegacy => MojoStatus::ValidLegacy,
-            RegistryLegacyStatus::Malformed => MojoStatus::Malformed,
-            RegistryLegacyStatus::TooLarge => MojoStatus::TooLarge,
+            RegistryLegacyStatus::NotLegacy => KernelStatus::NotLegacy,
+            RegistryLegacyStatus::ValidLegacy => KernelStatus::ValidLegacy,
+            RegistryLegacyStatus::Malformed => KernelStatus::Malformed,
+            RegistryLegacyStatus::TooLarge => KernelStatus::TooLarge,
         }
     }
 }

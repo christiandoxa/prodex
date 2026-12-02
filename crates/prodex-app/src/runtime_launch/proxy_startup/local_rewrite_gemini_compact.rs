@@ -10,7 +10,7 @@ use crate::{
     build_runtime_proxy_response_from_parts, read_blocking_response_body_with_limit,
 };
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     GeminiCompactErrorReason, ascii_casefold_equal_exact, gemini_compact_error_reason,
 };
 #[cfg(test)]
@@ -44,7 +44,7 @@ pub(super) fn runtime_compact_reason(err: &anyhow::Error) -> &'static str {
         "unavailable"
     } else {
         match gemini_compact_error_reason(&err.to_string())
-            .expect("Mojo compact error-text classification failed")
+            .expect("kernel compact error-text classification failed")
         {
             GeminiCompactErrorReason::Timeout => "timeout",
             GeminiCompactErrorReason::Unavailable => "unavailable",
@@ -299,13 +299,13 @@ fn mark_runtime_compact_parts(
 ) {
     parts.headers.retain(|(name, _)| {
         !ascii_casefold_equal_exact(name, "x-prodex-compact-mode")
-            .expect("Mojo compact header comparison failed")
+            .expect("kernel compact header comparison failed")
             && !ascii_casefold_equal_exact(name, "x-prodex-compact-provider")
-                .expect("Mojo compact header comparison failed")
+                .expect("kernel compact header comparison failed")
             && !ascii_casefold_equal_exact(name, "x-prodex-compact-degraded")
-                .expect("Mojo compact header comparison failed")
+                .expect("kernel compact header comparison failed")
             && !ascii_casefold_equal_exact(name, "x-prodex-compact-reason")
-                .expect("Mojo compact header comparison failed")
+                .expect("kernel compact header comparison failed")
     });
     parts.headers.push((
         "x-prodex-compact-mode".to_string(),

@@ -3,7 +3,6 @@ use serde_json::json;
 
 #[test]
 fn decoded_log_visibility_keeps_absent_metadata_fast_path_and_filters_internal_context() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
     assert!(transcript_user_message_is_visible(
         &json!({"role":"assistant"})
     ));

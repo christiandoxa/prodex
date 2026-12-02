@@ -27,7 +27,7 @@ use crate::core_constants::{
 };
 use crate::runtime_state_shared::{RuntimeRotationProxyShared, RuntimeRouteKind};
 use anyhow::Result;
-use prodex_mojo_core::runtime::{
+use prodex_kernel::runtime::{
     CompactRetryAction, CompactRetryDecisionInput, CompactRetryReason, CompactRetryStage,
 };
 
@@ -89,23 +89,22 @@ pub(super) fn handle_runtime_proxy_compact_retryable_failure(
     let mut released_compact_lineage = false;
 
     loop {
-        let decision =
-            prodex_mojo_core::runtime::compact_retry_decision(CompactRetryDecisionInput {
-                stage,
-                overload,
-                auto_redeemed: auto_redeemed_profiles.contains(&profile_name),
-                owner_retry_used: conservative_overload_retried_profiles.contains(&profile_name),
-                quota_fallback_available,
-                committed: false,
-                candidate_profile: &profile_name,
-                current_profile,
-                compact_followup_profile: compact_followup_profile
-                    .as_ref()
-                    .map(|(profile_name, _)| profile_name.as_str()),
-                previous_response_profile,
-                session_profile: session_profile.as_deref(),
-            })
-            .expect("Mojo compact retry decision returned invalid output");
+        let decision = prodex_kernel::runtime::compact_retry_decision(CompactRetryDecisionInput {
+            stage,
+            overload,
+            auto_redeemed: auto_redeemed_profiles.contains(&profile_name),
+            owner_retry_used: conservative_overload_retried_profiles.contains(&profile_name),
+            quota_fallback_available,
+            committed: false,
+            candidate_profile: &profile_name,
+            current_profile,
+            compact_followup_profile: compact_followup_profile
+                .as_ref()
+                .map(|(profile_name, _)| profile_name.as_str()),
+            previous_response_profile,
+            session_profile: session_profile.as_deref(),
+        })
+        .expect("kernel compact retry decision returned invalid output");
 
         match decision.action {
             CompactRetryAction::TryAutoRedeem => {
@@ -497,7 +496,7 @@ pub(crate) fn test_runtime_compact_quota_fallback_exhausted(
         excluded_profiles,
     )?;
     Ok(
-        prodex_mojo_core::runtime::compact_retry_decision(CompactRetryDecisionInput {
+        prodex_kernel::runtime::compact_retry_decision(CompactRetryDecisionInput {
             stage: CompactRetryStage::AfterQuotaFallback,
             overload: false,
             auto_redeemed: false,
@@ -510,7 +509,7 @@ pub(crate) fn test_runtime_compact_quota_fallback_exhausted(
             previous_response_profile: None,
             session_profile: None,
         })
-        .expect("Mojo compact retry decision returned invalid output")
+        .expect("kernel compact retry decision returned invalid output")
         .action
             == CompactRetryAction::ReturnQuotaExhausted,
     )

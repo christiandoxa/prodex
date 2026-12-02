@@ -118,20 +118,20 @@ fn bound_previous_response_owner<'a>(
     });
     let owner_kind = match &owner {
         prodex_runtime_state::RuntimeHardBindingOwner::Unbound => {
-            prodex_mojo_core::runtime::RuntimeContinuationOwnerKind::Unbound
+            prodex_kernel::runtime::RuntimeContinuationOwnerKind::Unbound
         }
         prodex_runtime_state::RuntimeHardBindingOwner::Owned(_) => {
-            prodex_mojo_core::runtime::RuntimeContinuationOwnerKind::Owned
+            prodex_kernel::runtime::RuntimeContinuationOwnerKind::Owned
         }
         prodex_runtime_state::RuntimeHardBindingOwner::Unavailable(_) => {
-            prodex_mojo_core::runtime::RuntimeContinuationOwnerKind::Unavailable
+            prodex_kernel::runtime::RuntimeContinuationOwnerKind::Unavailable
         }
         prodex_runtime_state::RuntimeHardBindingOwner::Conflict => {
-            prodex_mojo_core::runtime::RuntimeContinuationOwnerKind::Conflict
+            prodex_kernel::runtime::RuntimeContinuationOwnerKind::Conflict
         }
     };
-    let action = prodex_mojo_core::runtime::runtime_previous_response_owner_plan(
-        prodex_mojo_core::runtime::RuntimePreviousResponseOwnerInput {
+    let action = prodex_kernel::runtime::runtime_previous_response_owner_plan(
+        prodex_kernel::runtime::RuntimePreviousResponseOwnerInput {
             id_present,
             id_valid: identity.is_some(),
             owner_kind,
@@ -152,19 +152,21 @@ fn bound_previous_response_owner<'a>(
             identity_matches,
         },
     )
-    .map_err(|error| anyhow::anyhow!("Mojo previous-response owner planning failed: {error:?}"))?;
+    .map_err(|error| {
+        anyhow::anyhow!("kernel previous-response owner planning failed: {error:?}")
+    })?;
     let owner = match action {
-        prodex_mojo_core::runtime::RuntimePreviousResponseOwnerAction::Unbound => {
+        prodex_kernel::runtime::RuntimePreviousResponseOwnerAction::Unbound => {
             RuntimeBoundPreviousResponseOwner::Unbound
         }
-        prodex_mojo_core::runtime::RuntimePreviousResponseOwnerAction::Usable => {
+        prodex_kernel::runtime::RuntimePreviousResponseOwnerAction::Usable => {
             let binding = binding.ok_or_else(|| {
-                anyhow::anyhow!("Mojo accepted previous-response owner without a binding")
+                anyhow::anyhow!("kernel accepted previous-response owner without a binding")
             })?;
             RuntimeBoundPreviousResponseOwner::Usable(binding.profile_name.as_str())
         }
-        prodex_mojo_core::runtime::RuntimePreviousResponseOwnerAction::Unusable
-        | prodex_mojo_core::runtime::RuntimePreviousResponseOwnerAction::Conflict => {
+        prodex_kernel::runtime::RuntimePreviousResponseOwnerAction::Unusable
+        | prodex_kernel::runtime::RuntimePreviousResponseOwnerAction::Conflict => {
             RuntimeBoundPreviousResponseOwner::Unusable
         }
     };
@@ -208,8 +210,8 @@ fn discover_cached_previous_response_candidate(
             &runtime.profile_usage_auth,
             &runtime.profile_probe_cache,
         );
-        let action = prodex_mojo_core::runtime::runtime_previous_response_candidate_plan(
-            prodex_mojo_core::runtime::RuntimePreviousResponseCandidateInput {
+        let action = prodex_kernel::runtime::runtime_previous_response_candidate_plan(
+            prodex_kernel::runtime::RuntimePreviousResponseCandidateInput {
                 negative_cache,
                 auth_failure,
                 quota_exhausted,
@@ -222,17 +224,17 @@ fn discover_cached_previous_response_candidate(
             },
         )
         .map_err(|error| {
-            anyhow::anyhow!("Mojo previous-response candidate planning failed: {error:?}")
+            anyhow::anyhow!("kernel previous-response candidate planning failed: {error:?}")
         })?;
         match action {
-            prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::RejectNegativeCache
-            | prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::RejectAuth
-            | prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::RejectQuota
-            | prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::Skip => {}
-            prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::SelectCached => {
+            prodex_kernel::runtime::RuntimePreviousResponseCandidateAction::RejectNegativeCache
+            | prodex_kernel::runtime::RuntimePreviousResponseCandidateAction::RejectAuth
+            | prodex_kernel::runtime::RuntimePreviousResponseCandidateAction::RejectQuota
+            | prodex_kernel::runtime::RuntimePreviousResponseCandidateAction::Skip => {}
+            prodex_kernel::runtime::RuntimePreviousResponseCandidateAction::SelectCached => {
                 if cached_summary.is_none() {
                     return Err(anyhow::anyhow!(
-                        "Mojo selected cached previous-response auth without a cache"
+                        "kernel selected cached previous-response auth without a cache"
                     ));
                 }
                 return Ok(RuntimePreviousResponseDiscovery {
@@ -240,7 +242,7 @@ fn discover_cached_previous_response_candidate(
                     disk_fallback_entries,
                 });
             }
-            prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::DiskFallback => {
+            prodex_kernel::runtime::RuntimePreviousResponseCandidateAction::DiskFallback => {
                 disk_fallback_entries.push(RuntimePreviousResponseDiskFallbackEntry {
                     name: name.to_string(),
                     codex_home: profile.codex_home.clone(),
@@ -259,8 +261,8 @@ fn select_runtime_previous_response_disk_fallback(
 ) -> Result<Option<String>> {
     for entry in entries {
         let auth = read_auth_summary(&entry.codex_home);
-        let action = prodex_mojo_core::runtime::runtime_previous_response_candidate_plan(
-            prodex_mojo_core::runtime::RuntimePreviousResponseCandidateInput {
+        let action = prodex_kernel::runtime::runtime_previous_response_candidate_plan(
+            prodex_kernel::runtime::RuntimePreviousResponseCandidateInput {
                 negative_cache: false,
                 auth_failure: false,
                 quota_exhausted: false,
@@ -271,10 +273,9 @@ fn select_runtime_previous_response_disk_fallback(
             },
         )
         .map_err(|error| {
-            anyhow::anyhow!("Mojo previous-response disk fallback planning failed: {error:?}")
+            anyhow::anyhow!("kernel previous-response disk fallback planning failed: {error:?}")
         })?;
-        if action == prodex_mojo_core::runtime::RuntimePreviousResponseCandidateAction::SelectCached
-        {
+        if action == prodex_kernel::runtime::RuntimePreviousResponseCandidateAction::SelectCached {
             return Ok(Some(entry.name));
         }
     }
@@ -295,18 +296,18 @@ fn runtime_previous_response_ordered_profiles(
         .map(|(_, profile)| profile.provider.runtime_pool_priority())
         .collect::<Vec<_>>();
     let names = profiles.iter().map(|(name, _)| *name).collect::<Vec<_>>();
-    let ordered_indices = prodex_mojo_core::runtime::profile_selection_order_by_current_name(
+    let ordered_indices = prodex_kernel::runtime::profile_selection_order_by_current_name(
         &names,
         &provider_priorities,
         runtime.current_profile.as_str(),
-        prodex_mojo_core::runtime::ProfileCurrentNameInclusion::IncludeIfPresent,
+        prodex_kernel::runtime::ProfileCurrentNameInclusion::IncludeIfPresent,
     )
-    .map_err(|error| anyhow::anyhow!("Mojo previous-response ordering failed: {error:?}"))?;
+    .map_err(|error| anyhow::anyhow!("kernel previous-response ordering failed: {error:?}"))?;
     ordered_indices
         .into_iter()
         .map(|index| {
             profiles.get(index).copied().ok_or_else(|| {
-                anyhow::anyhow!("Mojo previous-response ordering returned invalid profile index")
+                anyhow::anyhow!("kernel previous-response ordering returned invalid profile index")
             })
         })
         .collect()

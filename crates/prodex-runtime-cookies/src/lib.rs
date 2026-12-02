@@ -4,7 +4,7 @@
 //! profile-scoped cookie jar used to replay upstream `Set-Cookie` values on
 //! later requests without mixing profiles or runtime instances.
 
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Mutex, OnceLock};
@@ -255,18 +255,18 @@ impl RuntimeProxyCookieJar {
                             && runtime_proxy_cookie_path_matches(path, &entry.path)
                     })
                     .collect::<Vec<_>>();
-                let order = prodex_mojo_core::runtime_cookie_policy::cookie_relay_order(
+                let order = prodex_kernel::runtime_cookie_policy::cookie_relay_order(
                     &matching
                         .iter()
-                        .map(|entry| {
-                            prodex_mojo_core::runtime_cookie_policy::CookieRelayOrderInput {
+                        .map(
+                            |entry| prodex_kernel::runtime_cookie_policy::CookieRelayOrderInput {
                                 path_length: entry.path.len(),
                                 name: &entry.name,
-                            }
-                        })
+                            },
+                        )
                         .collect::<Vec<_>>(),
                 )
-                .expect("compiled Mojo cookie relay precedence returned invalid output");
+                .expect("the shared policy cookie relay precedence returned invalid output");
                 for index in order {
                     let entry = matching[index];
                     relayed_segments.push(format!("{}={}", entry.name, entry.value));
@@ -285,7 +285,7 @@ fn runtime_proxy_cookie_caller_segments(
     let mut segments = Vec::new();
     let mut names = BTreeSet::new();
     for (_, value) in request_headers.iter().filter(|(name, _)| {
-        ascii_casefold_equal_exact(name, "cookie").expect("Mojo Cookie header comparison failed")
+        ascii_casefold_equal_exact(name, "cookie").expect("kernel Cookie header comparison failed")
     }) {
         for segment in value
             .split(';')
@@ -313,7 +313,7 @@ impl RuntimeProxyCookieChange {
         secure_origin: bool,
         now: SystemTime,
     ) -> Option<Self> {
-        use prodex_mojo_core::runtime_cookie_policy::CookieAttributePlan;
+        use prodex_kernel::runtime_cookie_policy::CookieAttributePlan;
 
         let mut parts = header.split(';');
         let first = parts.next()?.trim();
@@ -325,12 +325,12 @@ impl RuntimeProxyCookieChange {
         } else {
             RUNTIME_PROXY_COOKIE_MAX_VALUE_BYTES
         };
-        let pair = prodex_mojo_core::runtime_cookie_policy::set_cookie_pair(
+        let pair = prodex_kernel::runtime_cookie_policy::set_cookie_pair(
             first,
             RUNTIME_PROXY_COOKIE_MAX_NAME_BYTES,
             max_value_bytes,
         )
-        .expect("Mojo Set-Cookie pair policy returned invalid output")?;
+        .expect("kernel Set-Cookie pair policy returned invalid output")?;
         let name = &first[pair.name];
         let value = &first[pair.value];
 
@@ -341,12 +341,12 @@ impl RuntimeProxyCookieChange {
         let mut max_age_seen = false;
         for attr in parts {
             let attr = attr.trim();
-            match prodex_mojo_core::runtime_cookie_policy::attribute_plan(
+            match prodex_kernel::runtime_cookie_policy::attribute_plan(
                 attr,
                 RUNTIME_PROXY_COOKIE_MAX_PATH_BYTES,
                 max_age_seen,
             )
-            .expect("Mojo cookie attribute policy returned invalid output")
+            .expect("kernel cookie attribute policy returned invalid output")
             {
                 CookieAttributePlan::Ignore => {}
                 CookieAttributePlan::Secure => secure = true,
@@ -396,21 +396,21 @@ impl RuntimeProxyCookieChange {
 
 fn runtime_proxy_cookie_host_from_reqwest_url(url: &reqwest::Url) -> Option<String> {
     url.host_str().and_then(|host| {
-        prodex_mojo_core::runtime_cookie_policy::normalize_host(host)
-            .expect("Mojo cookie host-normalization policy returned invalid output")
+        prodex_kernel::runtime_cookie_policy::normalize_host(host)
+            .expect("kernel cookie host-normalization policy returned invalid output")
     })
 }
 
 fn runtime_proxy_cookie_url_is_secure(scheme: &str) -> bool {
-    prodex_mojo_core::runtime_cookie_policy::scheme_is_secure(scheme)
-        .expect("Mojo cookie scheme policy returned invalid output")
+    prodex_kernel::runtime_cookie_policy::scheme_is_secure(scheme)
+        .expect("kernel cookie scheme policy returned invalid output")
 }
 
 fn runtime_proxy_cookie_default_path(path: &str) -> String {
-    use prodex_mojo_core::runtime_cookie_policy::CookieDefaultPathPlan;
+    use prodex_kernel::runtime_cookie_policy::CookieDefaultPathPlan;
 
-    match prodex_mojo_core::runtime_cookie_policy::default_path_plan(path)
-        .expect("Mojo cookie default-path policy returned invalid output")
+    match prodex_kernel::runtime_cookie_policy::default_path_plan(path)
+        .expect("kernel cookie default-path policy returned invalid output")
     {
         CookieDefaultPathPlan::Root => "/".to_string(),
         CookieDefaultPathPlan::Prefix(end) => path[..end].to_string(),
@@ -418,17 +418,17 @@ fn runtime_proxy_cookie_default_path(path: &str) -> String {
 }
 
 fn runtime_proxy_cookie_name_from_pair(pair: &str) -> Option<&str> {
-    let range = prodex_mojo_core::runtime_cookie_policy::caller_cookie_name(
+    let range = prodex_kernel::runtime_cookie_policy::caller_cookie_name(
         pair,
         RUNTIME_PROXY_COOKIE_MAX_NAME_BYTES,
     )
-    .expect("Mojo caller-cookie pair policy returned invalid output")?;
+    .expect("kernel caller-cookie pair policy returned invalid output")?;
     Some(&pair[range])
 }
 
 fn runtime_proxy_cookie_path_matches(request_path: &str, cookie_path: &str) -> bool {
-    prodex_mojo_core::runtime_cookie_policy::path_matches(request_path, cookie_path)
-        .expect("Mojo cookie path-match policy returned invalid output")
+    prodex_kernel::runtime_cookie_policy::path_matches(request_path, cookie_path)
+        .expect("kernel cookie path-match policy returned invalid output")
 }
 
 fn runtime_proxy_cookie_parse_expires(value: &str) -> Option<SystemTime> {
@@ -465,13 +465,13 @@ fn runtime_proxy_cookie_prune_host_locked(
             .iter()
             .map(|(identity, entry)| (identity.clone(), entry.updated_at))
             .collect::<Vec<_>>();
-        let Some(oldest_index) = prodex_mojo_core::runtime_cookie_policy::oldest_timestamp_index(
+        let Some(oldest_index) = prodex_kernel::runtime_cookie_policy::oldest_timestamp_index(
             &candidates
                 .iter()
                 .map(|(_, updated_at)| *updated_at)
                 .collect::<Vec<_>>(),
         )
-        .expect("Mojo cookie eviction policy returned invalid output") else {
+        .expect("kernel cookie eviction policy returned invalid output") else {
             break;
         };
         cookies.remove(&candidates[oldest_index].0);
@@ -493,13 +493,13 @@ fn runtime_proxy_cookie_prune_global_locked(
                     .map(move |entry| (key.clone(), entry.updated_at))
             })
             .collect::<Vec<_>>();
-        let Some(oldest_index) = prodex_mojo_core::runtime_cookie_policy::oldest_timestamp_index(
+        let Some(oldest_index) = prodex_kernel::runtime_cookie_policy::oldest_timestamp_index(
             &candidates
                 .iter()
                 .map(|(_, updated_at)| *updated_at)
                 .collect::<Vec<_>>(),
         )
-        .expect("Mojo cookie eviction policy returned invalid output") else {
+        .expect("kernel cookie eviction policy returned invalid output") else {
             break;
         };
         jar.remove(&candidates[oldest_index].0);

@@ -1,0 +1,14 @@
+[package]
+name = "prodex-kernel"
+version.workspace = true
+edition.workspace = true
+description = "Shared deterministic operations for Prodex"
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "prodex_kernel"
+path = "src/lib.rs"
+
+[lints]
+workspace = true

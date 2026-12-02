@@ -1,8 +1,8 @@
 //! Gemini pre-commit stream classification helpers.
 
 use super::gemini_provider_core_normalized_response_value;
-use crate::mojo_json::Document;
-use prodex_mojo_core::rich::{GeminiPrecommitDecision, GeminiPrecommitFrame, GeminiPrecommitState};
+use crate::json_document::Document;
+use prodex_kernel::rich::{GeminiPrecommitDecision, GeminiPrecommitFrame, GeminiPrecommitState};
 
 #[derive(Default)]
 pub struct GeminiProviderCorePrecommitProbe {
@@ -42,7 +42,7 @@ pub fn gemini_provider_core_precommit_decision_for_data_lines(
             decision => return decision,
         }
     }
-    let decision = prodex_mojo_core::rich::gemini_precommit_frame_decision(
+    let decision = prodex_kernel::rich::gemini_precommit_frame_decision(
         GeminiPrecommitFrame {
             data: &data,
             parsed_any,
@@ -52,7 +52,7 @@ pub fn gemini_provider_core_precommit_decision_for_data_lines(
             reasoning_output: probe.reasoning_output,
         },
     )
-    .expect("Mojo Gemini pre-commit frame policy returned invalid output");
+    .expect("kernel Gemini pre-commit frame policy returned invalid output");
     gemini_provider_core_precommit_decision(decision)
 }
 
@@ -64,7 +64,7 @@ fn gemini_provider_core_precommit_decision_for_value(
     let mut document = Document::default();
     document.root(value.as_ref());
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    let plan = prodex_mojo_core::rich::gemini_precommit_plan(
+    let plan = prodex_kernel::rich::gemini_precommit_plan(
         &document.nodes,
         raw,
         &probe.internal_instruction_corpus,
@@ -73,7 +73,7 @@ fn gemini_provider_core_precommit_decision_for_value(
             reasoning_output: probe.reasoning_output,
         },
     )
-    .expect("Mojo Gemini pre-commit policy returned invalid output");
+    .expect("kernel Gemini pre-commit policy returned invalid output");
     probe.visible_output = plan.state.visible_output;
     probe.reasoning_output = plan.state.reasoning_output;
     gemini_provider_core_precommit_decision(plan.decision)

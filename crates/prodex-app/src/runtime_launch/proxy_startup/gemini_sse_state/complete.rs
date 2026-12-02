@@ -97,8 +97,8 @@ impl RuntimeGeminiSseState {
                 true
             }
             super::GeminiProviderCoreCompletionGuardrailAction::ToolIntentWithoutCall => {
-                let tool_name =
-                    tool_intent.expect("Mojo tool-intent guardrail requires detected tool intent");
+                let tool_name = tool_intent
+                    .expect("kernel tool-intent guardrail requires detected tool intent");
                 if let Some(event) = self.failed_event(
                     "gemini_tool_intent_without_call",
                     &format!(
@@ -111,7 +111,7 @@ impl RuntimeGeminiSseState {
             }
             super::GeminiProviderCoreCompletionGuardrailAction::NonActionableWait => {
                 let reason =
-                    wait_or_poll.expect("Mojo wait guardrail requires detected wait narration");
+                    wait_or_poll.expect("kernel wait guardrail requires detected wait narration");
                 if let Some(event) = self.failed_event(
                     "gemini_non_actionable_wait_or_poll",
                     &format!(

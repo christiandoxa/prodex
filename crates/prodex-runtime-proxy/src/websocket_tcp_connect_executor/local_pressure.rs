@@ -10,8 +10,8 @@ pub enum RuntimeWebsocketLocalPressureKind {
 
 impl RuntimeWebsocketLocalPressureKind {
     pub fn as_str(self) -> &'static str {
-        prodex_mojo_core::observability::runtime_websocket_local_pressure_label(self as i64)
-            .expect("Mojo websocket local-pressure label returned invalid output")
+        prodex_kernel::observability::runtime_websocket_local_pressure_label(self as i64)
+            .expect("kernel websocket local-pressure label returned invalid output")
     }
 }
 

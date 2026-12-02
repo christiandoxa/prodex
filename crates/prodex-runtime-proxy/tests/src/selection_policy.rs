@@ -113,7 +113,7 @@ fn hard_binding_conflict_validates_only_participating_profiles_before_comparing(
             route_kind: RuntimeRouteKind::Compact,
             ..input
         }),
-        Err(prodex_mojo_core::MojoError::InvalidInput)
+        Err(prodex_kernel::KernelError::InvalidInput)
     );
     assert_eq!(
         runtime_hard_binding_conflict(RuntimeHardBindingConflictInput {
@@ -130,7 +130,7 @@ fn hard_binding_conflict_validates_only_participating_profiles_before_comparing(
             pinned_profile: Some(&oversized),
             ..input
         }),
-        Err(prodex_mojo_core::MojoError::InvalidInput)
+        Err(prodex_kernel::KernelError::InvalidInput)
     );
 }
 
@@ -227,7 +227,7 @@ fn candidate_affinity_profile_lengths_are_checked_before_matching() {
                 session_profile: Some(&oversized),
                 ..affinity
             }),
-            Err(prodex_mojo_core::MojoError::InvalidInput)
+            Err(prodex_kernel::KernelError::InvalidInput)
         );
     }
 }

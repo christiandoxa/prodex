@@ -89,7 +89,7 @@ fn text_edit_caller_preserves_unicode_optional_escape_and_control_cancel() {
 }
 
 #[test]
-fn concurrency_picker_uses_mojo_menu_and_selection_plan() {
+fn concurrency_picker_uses_kernel_menu_and_selection_plan() {
     assert_eq!(
         super_sub_agent_concurrency_choices(),
         ["default (4)", "4", "8", "16", "32", "custom..."]

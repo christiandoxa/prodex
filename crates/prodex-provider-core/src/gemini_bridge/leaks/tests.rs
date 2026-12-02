@@ -134,7 +134,7 @@ fn compiled_instruction_corpus_borrows_large_unicode_nested_inputs() {
         json!({"role":"system", "content":content}),
         json!({"role":"assistant", "content":"excluded"}),
     ];
-    let mut acquired = crate::mojo_json::Document::default();
+    let mut acquired = crate::json_document::Document::default();
     acquired.borrowed_array(&messages);
     assert!(
         acquired.raw.is_empty(),

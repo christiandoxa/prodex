@@ -106,8 +106,8 @@ pub struct RuntimeProxyAdmissionAcquired {
 fn release_counter(counter: &AtomicUsize) -> bool {
     loop {
         let current = counter.load(Ordering::SeqCst);
-        let plan = prodex_mojo_core::runtime_state::admission_release_plan(current)
-            .expect("Mojo admission release planner returned invalid output");
+        let plan = prodex_kernel::runtime_state::admission_release_plan(current)
+            .expect("kernel admission release planner returned invalid output");
         if plan.underflow {
             return true;
         }
@@ -233,30 +233,27 @@ impl RuntimeProxyLaneAdmission {
         loop {
             let active = active_request_count.load(Ordering::SeqCst);
             let lane_active = lane_active_count.load(Ordering::SeqCst);
-            let plan = prodex_mojo_core::runtime_state::admission_plan(
+            let plan = prodex_kernel::runtime_state::admission_plan(
                 active,
                 active_request_limit,
                 lane_active,
                 lane_limit,
                 bypass_lane_limit,
             )
-            .expect("Mojo admission planner returned invalid output");
+            .expect("kernel admission planner returned invalid output");
             let (next_active, next_lane_active, bypassed_lane_limit) = match plan {
-                prodex_mojo_core::runtime_state::RuntimeAdmissionPlan::Allow {
+                prodex_kernel::runtime_state::RuntimeAdmissionPlan::Allow {
                     next_active,
                     next_lane_active,
                     bypassed_lane_limit,
                 } => (next_active, next_lane_active, bypassed_lane_limit),
-                prodex_mojo_core::runtime_state::RuntimeAdmissionPlan::GlobalLimit {
+                prodex_kernel::runtime_state::RuntimeAdmissionPlan::GlobalLimit {
                     active,
                     limit,
                 } => {
                     return Err(RuntimeProxyAdmissionLimit::Global { active, limit });
                 }
-                prodex_mojo_core::runtime_state::RuntimeAdmissionPlan::LaneLimit {
-                    active,
-                    limit,
-                } => {
+                prodex_kernel::runtime_state::RuntimeAdmissionPlan::LaneLimit { active, limit } => {
                     return Err(RuntimeProxyAdmissionLimit::Lane { active, limit });
                 }
             };
@@ -349,10 +346,10 @@ impl RuntimeProxyLaneAdmission {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let current = inflight.get(profile_name).copied().unwrap_or(0);
-        let plan = prodex_mojo_core::runtime_state::profile_inflight_acquire_plan(
+        let plan = prodex_kernel::runtime_state::profile_inflight_acquire_plan(
             current, weight, hard_limit,
         )
-        .expect("Mojo profile in-flight acquire planner returned invalid output");
+        .expect("kernel profile in-flight acquire planner returned invalid output");
         if !plan.accepted {
             return None;
         }
@@ -371,11 +368,11 @@ impl RuntimeProxyLaneAdmission {
             .profile_inflight
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let plan = prodex_mojo_core::runtime_state::profile_inflight_release_plan(
+        let plan = prodex_kernel::runtime_state::profile_inflight_release_plan(
             inflight.get(profile_name).copied(),
             weight,
         )
-        .expect("Mojo profile in-flight release planner returned invalid output");
+        .expect("kernel profile in-flight release planner returned invalid output");
         if plan.remaining == 0 {
             inflight.remove(profile_name);
         } else {
@@ -461,7 +458,7 @@ impl RuntimeProxyLaneAdmission {
     }
 
     pub fn limit(&self, lane: RuntimeRouteKind) -> usize {
-        prodex_mojo_core::runtime_state::lane_limit(
+        prodex_kernel::runtime_state::lane_limit(
             lane as u8,
             [
                 self.limits.responses,
@@ -470,7 +467,7 @@ impl RuntimeProxyLaneAdmission {
                 self.limits.standard,
             ],
         )
-        .expect("Mojo lane-limit planner returned invalid output")
+        .expect("kernel lane-limit planner returned invalid output")
     }
 
     pub fn admissions_total_counter(&self, lane: RuntimeRouteKind) -> Arc<AtomicU64> {

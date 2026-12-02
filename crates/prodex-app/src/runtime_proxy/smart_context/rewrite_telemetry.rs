@@ -50,14 +50,14 @@ fn runtime_smart_context_rewrite_telemetry_sample(
     record: &RuntimeSmartContextRewriteTelemetryRecord,
 ) -> Option<runtime_proxy_crate::SmartContextRewriteTelemetrySample> {
     let fallback = record.fallback_reason.is_some();
-    let safe = prodex_mojo_core::runtime_decisions::smart_context_rewrite_sample_policy(
-        prodex_mojo_core::runtime_decisions::SmartContextRewriteSamplePolicyInput {
+    let safe = prodex_kernel::runtime_decisions::smart_context_rewrite_sample_policy(
+        prodex_kernel::runtime_decisions::SmartContextRewriteSamplePolicyInput {
             rewrite_kind: &record.rewrite_kind,
             status: &record.status,
             fallback,
             tokens_before: record.tokens_before,
             tokens_after: record.tokens_after,
-            quality: prodex_mojo_core::runtime_decisions::SmartContextRewriteQualityInput {
+            quality: prodex_kernel::runtime_decisions::SmartContextRewriteQualityInput {
                 upstream_context_errors: record.upstream_context_errors,
                 previous_response_not_found: record.previous_response_not_found,
                 invalid_tool_call_continuation: record.invalid_tool_call_continuation,
@@ -70,7 +70,7 @@ fn runtime_smart_context_rewrite_telemetry_sample(
             },
         },
     )
-    .expect("compiled Mojo Smart Context rewrite telemetry policy failed")?;
+    .expect("the shared policy Smart Context rewrite telemetry policy failed")?;
     Some(runtime_proxy_crate::SmartContextRewriteTelemetrySample {
         body_bytes_before: record.body_bytes_before,
         body_bytes_after: record.body_bytes_after,
@@ -436,7 +436,7 @@ pub(super) fn runtime_smart_context_rewrite_self_check(
     body_bytes_after: usize,
     stats: &RuntimeSmartContextTransformStats,
 ) -> &'static str {
-    prodex_mojo_core::runtime_decisions::smart_context_rewrite_outcome(
+    prodex_kernel::runtime_decisions::smart_context_rewrite_outcome(
         body_bytes_before,
         body_bytes_after,
         stats.rehydrated_refs,
@@ -444,7 +444,7 @@ pub(super) fn runtime_smart_context_rewrite_self_check(
         stats.duplicate_texts,
         stats.static_context_deltas,
     )
-    .expect("Mojo Smart Context rewrite outcome returned invalid output")
+    .expect("kernel Smart Context rewrite outcome returned invalid output")
 }
 
 fn runtime_smart_context_rewrite_ratio_percent(

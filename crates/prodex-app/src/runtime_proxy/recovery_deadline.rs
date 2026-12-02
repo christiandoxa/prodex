@@ -18,11 +18,11 @@ impl RuntimeRotationProxyShared {
     pub(crate) fn for_precommit_request(&self) -> Self {
         let mut scoped = self.clone();
         if scoped.precommit_deadline.is_none() {
-            let budget = prodex_mojo_core::runtime::recovery_watchdog_budget_ms(
+            let budget = prodex_kernel::runtime::recovery_watchdog_budget_ms(
                 self.runtime_config.tuning.stream_idle_timeout_ms,
                 runtime_proxy_crate::RUNTIME_PROXY_PRECOMMIT_RECOVERY_BUDGET_MS,
             )
-            .expect("Mojo recovery watchdog budget must be positive");
+            .expect("kernel recovery watchdog budget must be positive");
             let now = Instant::now();
             scoped.precommit_deadline = Some(
                 now.checked_add(Duration::from_millis(budget))

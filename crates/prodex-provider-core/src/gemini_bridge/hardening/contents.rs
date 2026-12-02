@@ -1,6 +1,6 @@
 //! Gemini content sequence hardening.
 
-mod mojo;
+mod kernel;
 mod tool_pairs;
 
 use self::tool_pairs::{
@@ -17,16 +17,16 @@ pub fn gemini_provider_core_harden_contents(contents: &mut Vec<serde_json::Value
 }
 
 fn gemini_provider_core_coalesce_contents(contents: &mut Vec<serde_json::Value>) {
-    mojo::apply(
+    kernel::apply(
         contents,
-        prodex_mojo_core::json::GeminiContentOperation::Coalesce,
+        prodex_kernel::json::GeminiContentOperation::Coalesce,
     );
 }
 
 fn gemini_provider_core_enforce_content_role_shape(contents: &mut Vec<serde_json::Value>) {
-    mojo::apply(
+    kernel::apply(
         contents,
-        prodex_mojo_core::json::GeminiContentOperation::EnforceRoleShape,
+        prodex_kernel::json::GeminiContentOperation::EnforceRoleShape,
     );
 }
 

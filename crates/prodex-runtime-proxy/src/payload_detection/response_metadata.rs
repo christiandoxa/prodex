@@ -64,13 +64,13 @@ pub fn runtime_response_event_type_from_value(value: &Value) -> Option<String> {
 
 fn runtime_response_metadata_from_value(value: &Value) -> RuntimeResponseMetadata {
     let raw = serde_json::to_string(value).expect("runtime response value serializes");
-    let plan = prodex_mojo_core::json::runtime_response_metadata_json(&raw)
-        .expect("Mojo response metadata returned invalid output");
+    let plan = prodex_kernel::json::runtime_response_metadata_json(&raw)
+        .expect("kernel response metadata returned invalid output");
 
     let decode_string = |span: Option<(usize, usize)>, trim: bool| {
         span.map(|(start, end)| {
             let value = serde_json::from_str::<String>(&raw[start..end])
-                .expect("Mojo response metadata selected a string token");
+                .expect("kernel response metadata selected a string token");
             if trim {
                 value.trim().to_string()
             } else {
@@ -84,7 +84,7 @@ fn runtime_response_metadata_from_value(value: &Value) -> RuntimeResponseMetadat
         .flatten()
         .map(|(start, end)| {
             serde_json::from_str::<String>(&raw[start..end])
-                .expect("Mojo response metadata selected a response-id string")
+                .expect("kernel response metadata selected a response-id string")
         })
         .collect();
     let token_usage = plan.token_usage_present.then(|| {
@@ -115,5 +115,5 @@ fn runtime_response_metadata_u64(text: &str) -> u64 {
         return 0;
     }
     text.parse()
-        .expect("Mojo response metadata selected an invalid unsigned integer")
+        .expect("kernel response metadata selected an invalid unsigned integer")
 }

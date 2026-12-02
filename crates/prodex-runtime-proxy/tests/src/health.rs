@@ -227,7 +227,7 @@ fn retry_or_transport_backoff_ignores_expired_entries() {
 }
 
 #[test]
-fn mojo_active_backoff_reduction_respects_route_scope_and_strict_deadline() {
+fn kernel_active_backoff_reduction_respects_route_scope_and_strict_deadline() {
     let now = 100;
     let route = RuntimeRouteKind::Responses;
     let mut transport = BTreeMap::from([
@@ -285,7 +285,7 @@ fn mojo_active_backoff_reduction_respects_route_scope_and_strict_deadline() {
 }
 
 #[test]
-fn mojo_route_circuit_startup_softening_expires_clamps_and_is_idempotent() {
+fn kernel_route_circuit_startup_softening_expires_clamps_and_is_idempotent() {
     let now = 1_000;
     let response_key = runtime_profile_route_circuit_key("alpha", RuntimeRouteKind::Responses);
     let websocket_key = runtime_profile_route_circuit_key("alpha", RuntimeRouteKind::Websocket);

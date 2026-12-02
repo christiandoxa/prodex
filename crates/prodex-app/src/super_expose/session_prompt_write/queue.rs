@@ -2,7 +2,7 @@ use super::{
     OpenProcessFile, ProcessRecord, QUEUE_COMMAND_OUTPUT_LIMIT, QUEUE_COMMAND_TIMEOUT,
     ResolvedTarget, SessionPromptWriteError, first_codex_positional_arg, is_control_socket,
 };
-use prodex_mojo_core::session_cli_policy;
+use prodex_kernel::session_cli_policy;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use std::collections::BTreeSet;
 use std::ffi::OsString;

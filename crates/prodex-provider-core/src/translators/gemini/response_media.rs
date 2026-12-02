@@ -1,5 +1,5 @@
-use crate::mojo_json::Document;
-use prodex_mojo_core::rich::GeminiResponseMediaOperation;
+use crate::json_document::Document;
+use prodex_kernel::rich::GeminiResponseMediaOperation;
 use serde_json::{Value, json};
 
 fn media_kernel_value(
@@ -18,9 +18,9 @@ fn media_kernel_value(
     let mut document = Document::default();
     document.push(&envelope, None, "");
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    let body = prodex_mojo_core::rich::gemini_response_media(&document.nodes, raw, operation)
-        .expect("Mojo Gemini response-media kernel returned invalid output")?;
-    Some(serde_json::from_slice(&body).expect("Mojo Gemini media returned invalid JSON"))
+    let body = prodex_kernel::rich::gemini_response_media(&document.nodes, raw, operation)
+        .expect("kernel Gemini response-media kernel returned invalid output")?;
+    Some(serde_json::from_slice(&body).expect("kernel Gemini media returned invalid JSON"))
 }
 
 pub(crate) fn gemini_media_content_item_from_part(part: &Value) -> Option<Value> {
@@ -51,7 +51,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn response_media_projection_is_mojo_owned_at_provider_boundary() {
+    fn response_media_projection_is_kernel_owned_at_provider_boundary() {
         assert_eq!(
             gemini_media_content_item_from_part(
                 &json!({"fileData": {"fileUri": "https://files.example/IMAGE.PNG"}})

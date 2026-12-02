@@ -120,7 +120,7 @@ fn failed_spawn_releases_its_cross_process_slot() {
 }
 
 #[test]
-fn empty_task_is_rejected_by_mojo_before_slot_admission() {
+fn empty_task_is_rejected_by_kernel_before_slot_admission() {
     let root = temp_test_root("sub-agent-empty-task");
     let spec = slot_spec(&root, 1);
     let args = exec_args(&root, &spec, " \u{3000}\t");
@@ -136,7 +136,7 @@ fn empty_task_is_rejected_by_mojo_before_slot_admission() {
 
 #[cfg(unix)]
 #[test]
-fn mojo_child_outcome_plan_preserves_failure_precedence() {
+fn kernel_child_outcome_plan_preserves_failure_precedence() {
     use std::os::unix::process::ExitStatusExt;
 
     let cancelled = finish_sub_agent_child(SubAgentChildOutcome {

@@ -1,6 +1,6 @@
 //! Gemini tool declaration and tool-output guard helpers.
 
-use prodex_mojo_core::gemini_tooling_policy::gemini_tool_name_policy;
+use prodex_kernel::gemini_tooling_policy::gemini_tool_name_policy;
 use std::collections::BTreeSet;
 
 mod gemini3;
@@ -20,7 +20,7 @@ pub use self::guardrails::{
 
 pub fn gemini_provider_core_tool_aliases(name: &str) -> BTreeSet<String> {
     let policy = gemini_tool_name_policy(name)
-        .expect("Mojo Gemini tool-name policy should accept Rust strings");
+        .expect("kernel Gemini tool-name policy should accept Rust strings");
     let mut aliases = BTreeSet::new();
     aliases.insert(policy.normalized);
     aliases.insert(policy.suffix);
@@ -30,7 +30,7 @@ pub fn gemini_provider_core_tool_aliases(name: &str) -> BTreeSet<String> {
 
 pub fn gemini_provider_core_canonical_output_tool_name(name: &str) -> String {
     let policy = gemini_tool_name_policy(name)
-        .expect("Mojo Gemini tool-name policy should accept Rust strings");
+        .expect("kernel Gemini tool-name policy should accept Rust strings");
     if policy.canonical_exec {
         "exec_command".to_string()
     } else {
@@ -40,13 +40,13 @@ pub fn gemini_provider_core_canonical_output_tool_name(name: &str) -> String {
 
 pub fn gemini_provider_core_normalize_tool_name(name: &str) -> String {
     gemini_tool_name_policy(name)
-        .expect("Mojo Gemini tool-name policy should accept Rust strings")
+        .expect("kernel Gemini tool-name policy should accept Rust strings")
         .normalized
 }
 
 pub fn gemini_provider_core_tool_is_mutating(name: &str) -> bool {
     gemini_tool_name_policy(name)
-        .expect("Mojo Gemini tool-name policy should accept Rust strings")
+        .expect("kernel Gemini tool-name policy should accept Rust strings")
         .mutating
 }
 
@@ -77,7 +77,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gemini_tooling_policy_is_mojo_authoritative() {
+    fn gemini_tooling_policy_is_kernel_authoritative() {
         assert_eq!(
             gemini_provider_core_normalize_tool_name(" Namespace.RUN-SHELL-COMMAND "),
             "run_shell_command"

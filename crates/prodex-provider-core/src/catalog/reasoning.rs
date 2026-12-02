@@ -80,7 +80,7 @@ pub fn provider_model_reasoning_resolution(
             .zip(&aliases)
             .zip(&efforts)
             .map(
-                |((entry, aliases), efforts)| prodex_mojo_core::rich::CatalogReasoningModel {
+                |((entry, aliases), efforts)| prodex_kernel::rich::CatalogReasoningModel {
                     id: entry.id.as_str(),
                     aliases,
                     efforts: efforts.as_deref(),
@@ -90,14 +90,14 @@ pub fn provider_model_reasoning_resolution(
                 },
             )
             .collect::<Vec<_>>();
-        let plan = prodex_mojo_core::rich::resolve_catalog_reasoning(
+        let plan = prodex_kernel::rich::resolve_catalog_reasoning(
             &models,
             model.filter(|model| !model.trim().is_empty()),
             fallback_model,
             requested_effort.filter(|effort| !effort.trim().is_empty()),
         )
         .map_err(|error| match error {
-            prodex_mojo_core::MojoError::Structured(issue) if issue.kind == 5 => {
+            prodex_kernel::KernelError::Structured(issue) if issue.kind == 5 => {
                 ProviderModelReasoningError::UnsupportedEffort
             }
             _ => ProviderModelReasoningError::InvalidCatalog,
@@ -138,14 +138,14 @@ fn reasoning_resolution(plan: ProviderReasoningPlan) -> ProviderModelReasoningRe
 
 /// Resolve a model using available account metadata before static API defaults.
 /// The caller supplies its validated selectable catalog; missing effort metadata
-/// preserves the offline resolution. Identity and effort validation stay in Mojo.
+/// preserves the offline resolution. Identity and effort validation stay in Kernel.
 pub fn provider_model_reasoning_resolution_with_catalog(
     provider: ProviderId,
     model: Option<&str>,
     requested_effort: Option<&str>,
     available_models: &[serde_json::Value],
 ) -> Result<ProviderModelReasoningResolution, ProviderModelReasoningError> {
-    use prodex_mojo_core::rich::{CatalogModel, CatalogReasoningModel};
+    use prodex_kernel::rich::{CatalogModel, CatalogReasoningModel};
     let Some(model) = model.filter(|model| !model.trim().is_empty()) else {
         return provider_model_reasoning_resolution(provider, model, requested_effort);
     };
@@ -166,7 +166,7 @@ pub fn provider_model_reasoning_resolution_with_catalog(
             aliases,
         })
         .collect::<Vec<_>>();
-    let index = prodex_mojo_core::rich::resolve_catalog_model(&identities, canonical)
+    let index = prodex_kernel::rich::resolve_catalog_model(&identities, canonical)
         .map_err(|_| ProviderModelReasoningError::InvalidCatalog)?;
     let Some(index) = index else {
         return provider_model_reasoning_resolution(provider, Some(model), requested_effort);
@@ -176,7 +176,7 @@ pub fn provider_model_reasoning_resolution_with_catalog(
         return provider_model_reasoning_resolution(provider, Some(model), requested_effort);
     }
     let efforts = entry.efforts.iter().map(String::as_str).collect::<Vec<_>>();
-    let plan = prodex_mojo_core::rich::resolve_catalog_reasoning(
+    let plan = prodex_kernel::rich::resolve_catalog_reasoning(
         &[CatalogReasoningModel {
             id: &entry.id,
             aliases: &aliases[index],
@@ -188,7 +188,7 @@ pub fn provider_model_reasoning_resolution_with_catalog(
         requested_effort,
     )
     .map_err(|error| match error {
-        prodex_mojo_core::MojoError::Structured(issue) if issue.kind == 5 => {
+        prodex_kernel::KernelError::Structured(issue) if issue.kind == 5 => {
             ProviderModelReasoningError::UnsupportedEffort
         }
         _ => ProviderModelReasoningError::InvalidCatalog,

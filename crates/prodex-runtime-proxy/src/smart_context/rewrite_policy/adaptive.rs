@@ -28,8 +28,8 @@ pub struct SmartContextAdaptiveBudgetPolicy {
 pub fn smart_context_adaptive_budget_policy(
     input: SmartContextAdaptiveBudgetPolicyInput,
 ) -> Option<SmartContextAdaptiveBudgetPolicy> {
-    let plan = prodex_mojo_core::runtime::smart_context_adaptive_budget_plan(
-        prodex_mojo_core::runtime::SmartContextAdaptiveBudgetPlanInput {
+    let plan = prodex_kernel::runtime::smart_context_adaptive_budget_plan(
+        prodex_kernel::runtime::SmartContextAdaptiveBudgetPlanInput {
             available_context_tokens: input.accounting.available_context_tokens,
             exactness_required: input.exactness_guard.decision
                 == SmartContextExactnessDecision::RequireExact,
@@ -52,34 +52,34 @@ pub fn smart_context_adaptive_budget_policy(
             saved_tokens: input.recent_rewrite_safety.saved_tokens,
         },
     )
-    .expect("Mojo Smart Context adaptive budget planner returned invalid output");
+    .expect("kernel Smart Context adaptive budget planner returned invalid output");
     Some(SmartContextAdaptiveBudgetPolicy {
         tier: match plan.tier {
             0 => SmartContextTokenBudgetTier::Exact,
             1 => SmartContextTokenBudgetTier::Large,
             2 => SmartContextTokenBudgetTier::Condensed,
             3 => SmartContextTokenBudgetTier::Minimal,
-            _ => unreachable!("Mojo Smart Context tier was validated"),
+            _ => unreachable!("kernel Smart Context tier was validated"),
         },
         mode: match plan.mode {
-            prodex_mojo_core::runtime::SMART_CONTEXT_BUDGET_MODE_EXACT => {
+            prodex_kernel::runtime::SMART_CONTEXT_BUDGET_MODE_EXACT => {
                 SmartContextBudgetMode::ExactPassThrough
             }
-            prodex_mojo_core::runtime::SMART_CONTEXT_BUDGET_MODE_LARGE => {
+            prodex_kernel::runtime::SMART_CONTEXT_BUDGET_MODE_LARGE => {
                 SmartContextBudgetMode::LargeLossless
             }
-            prodex_mojo_core::runtime::SMART_CONTEXT_BUDGET_MODE_CONDENSED => {
+            prodex_kernel::runtime::SMART_CONTEXT_BUDGET_MODE_CONDENSED => {
                 SmartContextBudgetMode::ArtifactCondensed
             }
-            prodex_mojo_core::runtime::SMART_CONTEXT_BUDGET_MODE_MINIMAL => {
+            prodex_kernel::runtime::SMART_CONTEXT_BUDGET_MODE_MINIMAL => {
                 SmartContextBudgetMode::MinimalRefsOnly
             }
-            _ => unreachable!("Mojo Smart Context mode was validated"),
+            _ => unreachable!("kernel Smart Context mode was validated"),
         },
         max_inline_bytes: usize::try_from(plan.max_inline_bytes)
-            .expect("Mojo Smart Context inline budget fits usize"),
+            .expect("kernel Smart Context inline budget fits usize"),
         max_inline_tool_output_bytes: usize::try_from(plan.max_inline_bytes)
-            .expect("Mojo Smart Context inline budget fits usize"),
+            .expect("kernel Smart Context inline budget fits usize"),
         max_rehydrate_tokens: plan.max_rehydrate_tokens,
         reasons: smart_context_budget_policy_reasons_from_bits(plan.reason_bits),
     })
@@ -88,43 +88,43 @@ pub fn smart_context_adaptive_budget_policy(
 fn smart_context_budget_policy_reasons_from_bits(bits: u64) -> Vec<SmartContextBudgetPolicyReason> {
     [
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_POLICY_REASON_EXACTNESS_REQUIRED,
+            prodex_kernel::runtime::SMART_CONTEXT_POLICY_REASON_EXACTNESS_REQUIRED,
             SmartContextBudgetPolicyReason::ExactnessRequired,
         ),
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_POLICY_REASON_STATIC_CONTEXT_CHANGED,
+            prodex_kernel::runtime::SMART_CONTEXT_POLICY_REASON_STATIC_CONTEXT_CHANGED,
             SmartContextBudgetPolicyReason::StaticContextChanged,
         ),
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_POLICY_REASON_MISSING_REHYDRATE_REFS,
+            prodex_kernel::runtime::SMART_CONTEXT_POLICY_REASON_MISSING_REHYDRATE_REFS,
             SmartContextBudgetPolicyReason::MissingRehydrateRefs,
         ),
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_POLICY_REASON_UNKNOWN_TOKEN_WINDOW,
+            prodex_kernel::runtime::SMART_CONTEXT_POLICY_REASON_UNKNOWN_TOKEN_WINDOW,
             SmartContextBudgetPolicyReason::UnknownTokenWindow,
         ),
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_POLICY_REASON_UNSAFE_ACCOUNTING,
+            prodex_kernel::runtime::SMART_CONTEXT_POLICY_REASON_UNSAFE_ACCOUNTING,
             SmartContextBudgetPolicyReason::UnsafeAccounting,
         ),
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_POLICY_REASON_MODERATE_BUDGET,
+            prodex_kernel::runtime::SMART_CONTEXT_POLICY_REASON_MODERATE_BUDGET,
             SmartContextBudgetPolicyReason::ModerateBudget,
         ),
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_POLICY_REASON_TIGHT_BUDGET,
+            prodex_kernel::runtime::SMART_CONTEXT_POLICY_REASON_TIGHT_BUDGET,
             SmartContextBudgetPolicyReason::TightBudget,
         ),
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_POLICY_REASON_CRITICAL_BUDGET,
+            prodex_kernel::runtime::SMART_CONTEXT_POLICY_REASON_CRITICAL_BUDGET,
             SmartContextBudgetPolicyReason::CriticalBudget,
         ),
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_POLICY_REASON_RECENT_REWRITE_SAVINGS_SAFE,
+            prodex_kernel::runtime::SMART_CONTEXT_POLICY_REASON_RECENT_REWRITE_SAVINGS_SAFE,
             SmartContextBudgetPolicyReason::RecentRewriteSavingsSafe,
         ),
         (
-            prodex_mojo_core::runtime::SMART_CONTEXT_POLICY_REASON_PLENTY_OF_BUDGET,
+            prodex_kernel::runtime::SMART_CONTEXT_POLICY_REASON_PLENTY_OF_BUDGET,
             SmartContextBudgetPolicyReason::PlentyOfBudget,
         ),
     ]
@@ -135,7 +135,7 @@ fn smart_context_budget_policy_reasons_from_bits(bits: u64) -> Vec<SmartContextB
 
 #[cfg(test)]
 #[test]
-fn adaptive_budget_policy_uses_mojo_in_every_feature_mode() {
+fn adaptive_budget_policy_uses_kernel_in_every_feature_mode() {
     let accounting = SmartContextObservedTokenAccounting {
         model_context_window_tokens: None,
         observed_turns: 0,
@@ -179,7 +179,7 @@ fn adaptive_budget_policy_uses_mojo_in_every_feature_mode() {
         static_context_changed: false,
         missing_rehydrate_refs: Vec::new(),
     })
-    .expect("Mojo adaptive budget policy is available in every feature mode");
+    .expect("kernel adaptive budget policy is available in every feature mode");
     assert_eq!(policy.tier, SmartContextTokenBudgetTier::Exact);
     assert_eq!(policy.mode, SmartContextBudgetMode::ExactPassThrough);
     assert_eq!(

@@ -3,7 +3,7 @@ use super::log_transcript_text::{
 };
 use super::*;
 use crate::app_commands::log_format::local_log_timestamp;
-use prodex_mojo_core::json::SessionPromptWriteJsonCheck;
+use prodex_kernel::json::SessionPromptWriteJsonCheck;
 use prodex_runtime_doctor::read_runtime_log_tail;
 use serde_json::Value;
 use std::path::Path;
@@ -349,7 +349,7 @@ fn response_message_transcript_event(
 fn transcript_user_message_is_visible(payload: &Value) -> bool {
     let tree = crate::json_boundary::app_json_tree_without_wire(payload)
         .expect("transcript payload exceeded the prompt visibility boundary");
-    prodex_mojo_core::json::session_prompt_write_json_check(
+    prodex_kernel::json::session_prompt_write_json_check(
         &tree.nodes,
         SessionPromptWriteJsonCheck::TranscriptPayloadVisible,
     )

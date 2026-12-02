@@ -194,11 +194,11 @@ fn clear_runtime_dead_turn_state_bindings(
             .turn_state_bindings
             .get(turn_state.as_str())
             .is_some_and(|binding| binding.profile_name == profile_name);
-        let release = prodex_mojo_core::runtime_lineage::dead_turn_state_release_plan(
+        let release = prodex_kernel::runtime_lineage::dead_turn_state_release_plan(
             binding_matches,
             surviving_turn_states.contains(turn_state.as_str()),
         )
-        .expect("Mojo dead turn-state release planner returned invalid output");
+        .expect("kernel dead turn-state release planner returned invalid output");
         if release {
             changed = runtime
                 .turn_state_bindings
@@ -249,7 +249,7 @@ pub(super) fn release_runtime_affinity_bindings(
             .get(key)
             .is_some_and(|binding| binding.profile_name == profile_name)
     });
-    let plan = prodex_mojo_core::runtime_lineage::release_plan(
+    let plan = prodex_kernel::runtime_lineage::release_plan(
         previous_response_id.is_some(),
         previous_response_matches,
         turn_state.is_some(),
@@ -258,12 +258,12 @@ pub(super) fn release_runtime_affinity_bindings(
         session_matches,
         compact_session_matches,
     )
-    .expect("Mojo lineage release planner returned invalid output");
+    .expect("kernel lineage release planner returned invalid output");
 
     let mut changed = false;
     if plan.response {
         let response_id =
-            previous_response_id.expect("Mojo response release requires previous-response id");
+            previous_response_id.expect("kernel response release requires previous-response id");
         runtime.state.response_profile_bindings.remove(response_id);
         let _ = clear_runtime_response_turn_state_lineage(
             &mut runtime.state.response_profile_bindings,
@@ -279,7 +279,7 @@ pub(super) fn release_runtime_affinity_bindings(
     }
 
     if plan.turn_state {
-        let turn_state = turn_state.expect("Mojo turn-state release requires turn-state id");
+        let turn_state = turn_state.expect("kernel turn-state release requires turn-state id");
         runtime.turn_state_bindings.remove(turn_state);
         let _ = runtime_mark_continuation_status_dead(
             &mut runtime.continuation_statuses,
@@ -291,7 +291,7 @@ pub(super) fn release_runtime_affinity_bindings(
     }
 
     if plan.session {
-        let session_id = session_id.expect("Mojo session release requires session id");
+        let session_id = session_id.expect("kernel session release requires session id");
         runtime.session_id_bindings.remove(session_id);
         runtime.state.session_profile_bindings.remove(session_id);
         let _ = runtime_mark_continuation_status_dead(
@@ -306,7 +306,7 @@ pub(super) fn release_runtime_affinity_bindings(
     if plan.compact_session {
         let compact_key = compact_key
             .as_deref()
-            .expect("Mojo compact-session release requires compact lineage key");
+            .expect("kernel compact-session release requires compact lineage key");
         runtime.session_id_bindings.remove(compact_key);
         runtime.state.session_profile_bindings.remove(compact_key);
         let _ = runtime_mark_continuation_status_dead(

@@ -92,8 +92,8 @@ pub(crate) fn smart_context_fingerprint(
 }
 
 pub fn smart_context_stabilize_static_context_text(text: &str) -> String {
-    prodex_mojo_core::rich::canonicalize_smart_context_static_text(text)
-        .expect("Mojo Smart Context static canonicalizer returned invalid output")
+    prodex_kernel::rich::canonicalize_smart_context_static_text(text)
+        .expect("kernel Smart Context static canonicalizer returned invalid output")
 }
 
 pub fn smart_context_static_context_prompt_cache_fingerprint(
@@ -104,19 +104,19 @@ pub fn smart_context_static_context_prompt_cache_fingerprint(
     let mut payload = smart_context_static_context_prompt_cache_payload(&items);
     if truncated {
         payload.push_str(
-            &prodex_mojo_core::rich::smart_context_static_truncation_line(
+            &prodex_kernel::rich::smart_context_static_truncation_line(
                 item_count,
                 byte_len,
                 &overflow_hash,
             )
-            .expect("Mojo Smart Context static truncation formatter returned invalid output"),
+            .expect("kernel Smart Context static truncation formatter returned invalid output"),
         );
     }
     let digest = smart_context_sha256_digest(payload.as_bytes());
 
     SmartContextStaticContextPromptCacheFingerprint {
-        content_hash: prodex_mojo_core::rich::smart_context_static_digest_text(&digest, true)
-            .expect("Mojo Smart Context prompt-cache digest formatter returned invalid output"),
+        content_hash: prodex_kernel::rich::smart_context_static_digest_text(&digest, true)
+            .expect("kernel Smart Context prompt-cache digest formatter returned invalid output"),
         items: items
             .iter()
             .map(|item| SmartContextStaticContextItemFingerprint {
@@ -182,8 +182,8 @@ fn smart_context_stabilize_static_context_items_bounded(
         item_count,
         byte_len,
         truncated,
-        prodex_mojo_core::rich::smart_context_static_digest_text(&overflow_digest, false)
-            .expect("Mojo Smart Context overflow digest formatter returned invalid output"),
+        prodex_kernel::rich::smart_context_static_digest_text(&overflow_digest, false)
+            .expect("kernel Smart Context overflow digest formatter returned invalid output"),
     )
 }
 
@@ -209,30 +209,27 @@ fn smart_context_add_static_context_overflow_digest(
     aggregate: &mut [u8; 32],
     item: &SmartContextStableStaticContextItem,
 ) {
-    // Mojo exclusively owns the platform-width binary frame and rolling
+    // kernel exclusively owns the platform-width binary frame and rolling
     // bytewise checksum. Host Rust retains the SHA-256 primitive only.
-    let preimage = prodex_mojo_core::rich::smart_context_static_overflow_preimage(
+    let preimage = prodex_kernel::rich::smart_context_static_overflow_preimage(
         &item.id,
         &item.content_hash,
         item.byte_len,
     )
-    .expect("Mojo Smart Context overflow preimage returned invalid output");
+    .expect("kernel Smart Context overflow preimage returned invalid output");
     let digest = smart_context_sha256_digest(&preimage);
-    *aggregate =
-        prodex_mojo_core::rich::smart_context_static_overflow_accumulate(aggregate, &digest)
-            .expect("Mojo Smart Context overflow aggregation returned invalid output");
+    *aggregate = prodex_kernel::rich::smart_context_static_overflow_accumulate(aggregate, &digest)
+        .expect("kernel Smart Context overflow aggregation returned invalid output");
 }
 
 fn smart_context_bounded_static_context_id(id: &str) -> String {
-    prodex_mojo_core::rich::smart_context_static_bounded_id(id, || smart_context_hash_text(id))
-        .expect("compiled Mojo static-context identifier policy returned invalid output")
+    prodex_kernel::rich::smart_context_static_bounded_id(id, || smart_context_hash_text(id))
+        .expect("the shared policy static-context identifier policy returned invalid output")
 }
 
 fn smart_context_bounded_static_context_text(text: &str) -> String {
-    prodex_mojo_core::rich::smart_context_static_bounded_text(text, || {
-        smart_context_hash_text(text)
-    })
-    .expect("compiled Mojo bounded static text returned invalid output")
+    prodex_kernel::rich::smart_context_static_bounded_text(text, || smart_context_hash_text(text))
+        .expect("the shared policy bounded static text returned invalid output")
 }
 
 pub fn smart_context_fingerprint_delta(
@@ -277,7 +274,7 @@ mod bounded_static_id_tests {
     use super::*;
 
     #[test]
-    fn long_static_text_is_canonicalized_by_mojo_and_hashes_original_input() {
+    fn long_static_text_is_canonicalized_by_kernel_and_hashes_original_input() {
         let source = format!("{}🧭tail", "X".repeat(256 * 1024));
         let expected = format!(
             "{}\npsc static fingerprint item truncated bytes={} hash={}",
@@ -295,7 +292,7 @@ mod bounded_static_id_tests {
     }
 
     #[test]
-    fn static_id_uses_compiled_mojo_and_hashes_original_long_id() {
+    fn static_id_uses_compiled_kernel_and_hashes_original_long_id() {
         assert_eq!(
             smart_context_bounded_static_context_id("  \\folder\\🧭  "),
             "/folder/🧭"

@@ -97,7 +97,7 @@ fn runtime_schema_preserves_provider_capabilities_unsigned_endpoints_and_rejecti
             provider: ProviderId::OpenAi,
             ..observation()
         }),
-        Err(RuntimeModelCatalogError::Mojo(MojoError::InvalidInput))
+        Err(RuntimeModelCatalogError::Kernel(KernelError::InvalidInput))
     ));
 }
 
@@ -293,14 +293,14 @@ fn runtime_catalog_plan_uses_typed_metadata_saturated_budgets_and_provider_rejec
             dynamic_models: &oversized,
             ..input
         }),
-        Err(RuntimeModelCatalogError::Mojo(MojoError::InvalidInput))
+        Err(RuntimeModelCatalogError::Kernel(KernelError::InvalidInput))
     ));
     assert!(matches!(
         plan_runtime_model_catalog(RuntimeModelCatalogPlanInput {
             provider: ProviderId::Gemini,
             ..input
         }),
-        Err(RuntimeModelCatalogError::Mojo(MojoError::InvalidInput))
+        Err(RuntimeModelCatalogError::Kernel(KernelError::InvalidInput))
     ));
 }
 
@@ -394,7 +394,7 @@ fn deepseek_catalog_plan_omits_retired_models_and_keeps_unclamped_budgets() {
             dynamic_models: &dynamic,
             ..input
         }),
-        Err(RuntimeModelCatalogError::Mojo(MojoError::InvalidInput))
+        Err(RuntimeModelCatalogError::Kernel(KernelError::InvalidInput))
     ));
 }
 

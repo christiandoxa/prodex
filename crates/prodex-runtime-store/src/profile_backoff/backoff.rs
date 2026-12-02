@@ -19,20 +19,20 @@ pub fn compact_runtime_profile_backoffs(
     now: i64,
 ) -> RuntimeProfileBackoffs {
     backoffs.retry_backoff_until.retain(|profile_name, until| {
-        prodex_mojo_core::runtime::profile_backoff_should_retain(
+        prodex_kernel::runtime::profile_backoff_should_retain(
             profiles.contains_key(profile_name),
             *until,
             now,
         )
-        .expect("Mojo retry backoff retention returned invalid output")
+        .expect("kernel retry backoff retention returned invalid output")
     });
     backoffs.transport_backoff_until.retain(|key, until| {
-        prodex_mojo_core::runtime::profile_backoff_should_retain(
+        prodex_kernel::runtime::profile_backoff_should_retain(
             runtime_profile_transport_backoff_key_matches_profiles(key, profiles),
             *until,
             now,
         )
-        .expect("Mojo transport backoff retention returned invalid output")
+        .expect("kernel transport backoff retention returned invalid output")
     });
     backoffs
         .route_circuit_open_until
@@ -42,13 +42,13 @@ pub fn compact_runtime_profile_backoffs(
             ))
         });
     backoffs.updated_at.retain(|key, updated_at| {
-        prodex_mojo_core::runtime::profile_backoff_update_should_retain(
+        prodex_kernel::runtime::profile_backoff_update_should_retain(
             runtime_profile_backoff_update_key_matches_profiles(key, profiles),
             *updated_at,
             now,
             crate::RUNTIME_SCORE_RETENTION_SECONDS,
         )
-        .expect("Mojo backoff update retention returned invalid output")
+        .expect("kernel backoff update retention returned invalid output")
     });
     backoffs
 }
@@ -84,19 +84,19 @@ pub fn merge_runtime_profile_backoffs(
         updated_at: existing.updated_at.clone(),
     };
     for (key, updated_at) in &incoming.updated_at {
-        match prodex_mojo_core::runtime::profile_backoff_merge_action(
+        match prodex_kernel::runtime::profile_backoff_merge_action(
             merged.updated_at.get(key).copied(),
             Some(*updated_at),
             true,
         )
-        .expect("Mojo backoff timestamp merge policy returned invalid output")
+        .expect("kernel backoff timestamp merge policy returned invalid output")
         {
-            prodex_mojo_core::runtime::ProfileBackoffMergeAction::Keep => {}
-            prodex_mojo_core::runtime::ProfileBackoffMergeAction::Insert => {
+            prodex_kernel::runtime::ProfileBackoffMergeAction::Keep => {}
+            prodex_kernel::runtime::ProfileBackoffMergeAction::Insert => {
                 merged.updated_at.insert(key.clone(), *updated_at);
             }
-            prodex_mojo_core::runtime::ProfileBackoffMergeAction::Remove => {
-                panic!("Mojo timestamp merge cannot remove an incoming update")
+            prodex_kernel::runtime::ProfileBackoffMergeAction::Remove => {
+                panic!("kernel timestamp merge cannot remove an incoming update")
             }
         }
     }
@@ -128,21 +128,21 @@ fn merge_runtime_profile_backoff_map(
         let update_key = format!("{update_prefix}{key}");
         let existing_updated_at = existing_updates.get(&update_key).copied();
         let incoming_updated_at = incoming_updates.get(&update_key).copied();
-        match prodex_mojo_core::runtime::profile_backoff_merge_action(
+        match prodex_kernel::runtime::profile_backoff_merge_action(
             existing_updated_at,
             incoming_updated_at,
             incoming.contains_key(&key),
         )
-        .expect("Mojo backoff merge policy returned invalid output")
+        .expect("kernel backoff merge policy returned invalid output")
         {
-            prodex_mojo_core::runtime::ProfileBackoffMergeAction::Keep => {}
-            prodex_mojo_core::runtime::ProfileBackoffMergeAction::Insert => {
+            prodex_kernel::runtime::ProfileBackoffMergeAction::Keep => {}
+            prodex_kernel::runtime::ProfileBackoffMergeAction::Insert => {
                 let until = *incoming
                     .get(&key)
-                    .expect("Mojo insert action requires incoming backoff");
+                    .expect("kernel insert action requires incoming backoff");
                 merged.insert(key, until);
             }
-            prodex_mojo_core::runtime::ProfileBackoffMergeAction::Remove => {
+            prodex_kernel::runtime::ProfileBackoffMergeAction::Remove => {
                 merged.remove(&key);
             }
         }
@@ -169,12 +169,12 @@ pub fn runtime_profile_transport_backoff_until_from_map(
     now: i64,
 ) -> Option<i64> {
     let route_key = runtime_profile_transport_backoff_key(profile_name, route_kind);
-    prodex_mojo_core::runtime::profile_transport_backoff_until(
+    prodex_kernel::runtime::profile_transport_backoff_until(
         transport_backoff_until.get(&route_key).copied(),
         transport_backoff_until.get(profile_name).copied(),
         now,
     )
-    .expect("Mojo transport backoff selection returned invalid output")
+    .expect("kernel transport backoff selection returned invalid output")
 }
 
 pub fn runtime_profile_transport_backoff_max_until(
@@ -205,7 +205,7 @@ pub fn runtime_profile_name_in_selection_backoff(
         route_kind,
         now,
     );
-    prodex_mojo_core::runtime::profile_selection_backoff_active(
+    prodex_kernel::runtime::profile_selection_backoff_active(
         retry_backoff_until.get(profile_name).copied(),
         transport_until,
         route_circuit_open_until
@@ -213,7 +213,7 @@ pub fn runtime_profile_name_in_selection_backoff(
             .copied(),
         now,
     )
-    .expect("Mojo selection backoff policy returned invalid output")
+    .expect("kernel selection backoff policy returned invalid output")
 }
 
 pub fn runtime_profile_backoff_sort_key(
@@ -238,13 +238,13 @@ pub fn runtime_profile_backoff_sort_key(
         .get(&runtime_profile_route_circuit_key(profile_name, route_kind))
         .copied()
         .filter(|until| *until > now);
-    prodex_mojo_core::runtime::profile_backoff_sort_key(
+    prodex_kernel::runtime::profile_backoff_sort_key(
         circuit_until,
         transport_until,
         retry_until,
         now,
     )
-    .unwrap_or_else(|error| panic!("Mojo profile backoff sort key failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel profile backoff sort key failed: {error:?}"))
 }
 
 pub fn runtime_soften_persisted_backoff_map_for_startup(
@@ -254,12 +254,11 @@ pub fn runtime_soften_persisted_backoff_map_for_startup(
 ) -> bool {
     let mut changed = false;
     backoffs.retain(|_, until| {
-        let softened = prodex_mojo_core::runtime::profile_soften_backoff_until(
-            *until,
-            now,
-            max_future_seconds,
-        )
-        .unwrap_or_else(|error| panic!("Mojo profile backoff softening failed: {error:?}"));
+        let softened =
+            prodex_kernel::runtime::profile_soften_backoff_until(*until, now, max_future_seconds)
+                .unwrap_or_else(|error| {
+                    panic!("kernel profile backoff softening failed: {error:?}")
+                });
         changed |= softened.changed;
         *until = softened.until;
         softened.keep
@@ -268,7 +267,7 @@ pub fn runtime_soften_persisted_backoff_map_for_startup(
 }
 
 pub fn runtime_profile_circuit_open_seconds(score: u32, reopen_stage: u32) -> i64 {
-    prodex_mojo_core::runtime::profile_circuit_open_seconds(
+    prodex_kernel::runtime::profile_circuit_open_seconds(
         score,
         reopen_stage,
         crate::RUNTIME_PROFILE_CIRCUIT_OPEN_THRESHOLD,
@@ -276,17 +275,17 @@ pub fn runtime_profile_circuit_open_seconds(score: u32, reopen_stage: u32) -> i6
         crate::RUNTIME_PROFILE_CIRCUIT_OPEN_SECONDS,
         crate::RUNTIME_PROFILE_CIRCUIT_OPEN_MAX_SECONDS,
     )
-    .unwrap_or_else(|error| panic!("Mojo circuit-open timing failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel circuit-open timing failed: {error:?}"))
 }
 
 pub fn runtime_profile_circuit_half_open_probe_seconds(score: u32) -> i64 {
-    prodex_mojo_core::runtime::profile_circuit_half_open_seconds(
+    prodex_kernel::runtime::profile_circuit_half_open_seconds(
         score,
         crate::RUNTIME_PROFILE_CIRCUIT_OPEN_THRESHOLD,
         crate::RUNTIME_PROFILE_CIRCUIT_HALF_OPEN_PROBE_SECONDS,
         crate::RUNTIME_PROFILE_CIRCUIT_HALF_OPEN_PROBE_MAX_SECONDS,
     )
-    .unwrap_or_else(|error| panic!("Mojo half-open circuit timing failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel half-open circuit timing failed: {error:?}"))
 }
 
 pub fn runtime_profile_route_circuit_probe_seconds(
@@ -317,12 +316,12 @@ pub fn runtime_soften_persisted_route_circuits_for_startup(
 ) -> bool {
     let mut changed = false;
     route_circuit_open_until.retain(|route_profile_key, until| {
-        let softened = prodex_mojo_core::runtime::profile_soften_backoff_until(
+        let softened = prodex_kernel::runtime::profile_soften_backoff_until(
             *until,
             now,
             runtime_profile_route_circuit_probe_seconds(profile_scores, route_profile_key, now),
         )
-        .expect("Mojo route circuit softening returned invalid output");
+        .expect("kernel route circuit softening returned invalid output");
         changed |= softened.changed;
         *until = softened.until;
         softened.keep

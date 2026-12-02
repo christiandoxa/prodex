@@ -511,7 +511,7 @@ fn handle_runtime_responses_budget_exhausted(
                 return Ok(Some(runtime_responses_final_failure_control(loop_state)));
             }
             Attempt | WaitInflightRelief | WaitColdStart => {
-                unreachable!("invalid Mojo Responses budget loop action")
+                unreachable!("invalid kernel Responses budget loop action")
             }
         }
     }
@@ -649,7 +649,7 @@ fn handle_runtime_responses_candidate_exhausted(
                 return Ok(runtime_responses_final_failure_control(loop_state));
             }
             Attempt => {
-                unreachable!("invalid Mojo Responses candidate loop action")
+                unreachable!("invalid kernel Responses candidate loop action")
             }
         }
     }

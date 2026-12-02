@@ -1,7 +1,7 @@
 use super::*;
 
-#[path = "payload_detection_mojo_sse_payload.rs"]
-mod mojo_sse_payload_tests;
+#[path = "payload_detection_sse_payload.rs"]
+mod kernel_sse_payload_tests;
 use crate::{
     RuntimePreviousResponseFreshFallbackShape, RuntimeProxyRequest,
     runtime_request_previous_response_fresh_fallback_shape, runtime_request_session_id,
@@ -54,7 +54,7 @@ fn collect_runtime_sse_events(chunks: &[&[u8]]) -> Vec<RuntimeParsedSseEvent> {
 }
 
 #[test]
-fn compiled_mojo_sse_scanning_preserves_events_across_more_than_256_lines() {
+fn compiled_kernel_sse_scanning_preserves_events_across_more_than_256_lines() {
     let mut body = ": keep-alive\r\n".repeat(600);
     body.push_str(
         "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp-bulk\"}}\r\n\r\n",

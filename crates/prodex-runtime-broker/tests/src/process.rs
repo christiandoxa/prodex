@@ -323,7 +323,7 @@ fn broker_lifecycle_preserves_process_ownership_and_deadline_boundaries() {
     );
     assert_eq!(
         runtime_broker_readiness_plan(false, true, true, true, 5, 5),
-        Err(prodex_mojo_core::MojoError::InvalidOutput)
+        Err(prodex_kernel::KernelError::InvalidOutput)
     );
     assert_eq!(
         runtime_broker_idle_plan(true, 0, 0, 5, 5).unwrap(),

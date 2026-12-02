@@ -395,11 +395,11 @@ impl RuntimeGeminiOAuthPool {
             })
             .collect::<Vec<_>>();
         let rotation =
-            prodex_mojo_core::gemini_code_assist_policy::gemini_oauth_profile_rotation_plan(
+            prodex_kernel::gemini_code_assist_policy::gemini_oauth_profile_rotation_plan(
                 state.next_index,
                 &eligible,
             )
-            .expect("compiled Mojo Gemini OAuth profile rotation returned invalid output");
+            .expect("the shared policy Gemini OAuth profile rotation returned invalid output");
         state.next_index = rotation.next_index;
         Ok(rotation
             .indices

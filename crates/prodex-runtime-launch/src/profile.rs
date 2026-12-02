@@ -1,6 +1,6 @@
 use anyhow::bail;
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
-use prodex_mojo_core::runtime::{
+use prodex_kernel::rich::ascii_casefold_equal_exact;
+use prodex_kernel::runtime::{
     ProfileNameResolution, profile_exact_visibility_mask, profile_name_resolution_plan,
     profile_next_selection_at,
 };
@@ -14,7 +14,7 @@ pub fn allow_profileless_local_home(
     requested_profile.is_none()
         && model_provider_override.is_some_and(|provider| {
             ascii_casefold_equal_exact(provider, local_provider_id)
-                .expect("Mojo local-provider identity comparison failed")
+                .expect("kernel local-provider identity comparison failed")
         })
 }
 
@@ -26,7 +26,7 @@ pub fn fixed_runtime_proxy_state(
     if !fixed.profiles.contains_key(profile_name) {
         bail!("profile '{}' is missing", profile_name);
     }
-    // Project borrowed profile identifiers while maps are immutable. Mojo
+    // Project borrowed profile identifiers while maps are immutable. Kernel
     // returns the exact-match keep mask for every map in a single call.
     let (profile_keep, selection_keep, response_keep, session_keep) = {
         let mut names = Vec::<&str>::new();
@@ -48,7 +48,7 @@ pub fn fixed_runtime_proxy_state(
                 .map(|binding| binding.profile_name.as_str()),
         );
         let keep = profile_exact_visibility_mask(&names, profile_name)
-            .expect("compiled Mojo fixed-profile visibility planner failed");
+            .expect("the shared policy fixed-profile visibility planner failed");
         (
             keep[..profiles_end].to_vec(),
             keep[profiles_end..selections_end].to_vec(),
@@ -98,7 +98,7 @@ pub fn record_run_selection_at(
         .copied()
         .collect::<Vec<_>>();
     let selected_at = profile_next_selection_at(&timestamps, selected_at)
-        .expect("compiled Mojo run-selection timestamp planner failed");
+        .expect("the shared policy run-selection timestamp planner failed");
     state
         .last_run_selected_at
         .insert(profile_name.to_string(), selected_at);
@@ -114,19 +114,19 @@ pub fn resolve_profile_name(
         active.map(|name| state.profiles.contains_key(name)),
         state.profiles.len(),
     )
-    .expect("compiled Mojo profile-name resolution planner failed");
+    .expect("the shared policy profile-name resolution planner failed");
     match action {
         ProfileNameResolution::Requested => Ok(requested
-            .expect("Mojo chose absent requested profile")
+            .expect("kernel chose absent requested profile")
             .to_string()),
         ProfileNameResolution::Active => Ok(active
-            .expect("Mojo chose absent active profile")
+            .expect("kernel chose absent active profile")
             .to_string()),
         ProfileNameResolution::Single => Ok(state
             .profiles
             .keys()
             .next()
-            .expect("Mojo chose single profile from empty state")
+            .expect("kernel chose single profile from empty state")
             .clone()),
         ProfileNameResolution::MissingRequested => {
             bail!("profile '{}' does not exist", requested.unwrap_or_default())

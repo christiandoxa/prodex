@@ -56,7 +56,7 @@ pub fn prodex_runtime_log_paths_in_dir_with_counts(
         .map(|index| {
             original[index]
                 .take()
-                .expect("validated Mojo file indices are unique")
+                .expect("validated kernel file indices are unique")
         })
         .collect();
     (paths, scan_failures)

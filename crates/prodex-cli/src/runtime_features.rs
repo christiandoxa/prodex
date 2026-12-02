@@ -1,7 +1,7 @@
 use clap::{Args, ValueEnum};
 use std::{error::Error, ffi::OsString, fmt};
 
-use prodex_mojo_core::launch::{
+use prodex_kernel::launch::{
     RuntimeFeatureClockSource, RuntimeFeatureConfigInput, RuntimeFeatureWebSearchMode,
     plan_runtime_feature_config,
 };
@@ -110,7 +110,7 @@ fn runtime_clock_source_config_value(source: RuntimeFeatureClockSource) -> &'sta
 }
 
 fn runtime_feature_toml_string_literal(value: &str) -> Result<String, RuntimeFeaturePlanError> {
-    prodex_mojo_core::super_provider_config::toml_string_literal(value)
+    prodex_kernel::super_provider_config::toml_string_literal(value)
         .map_err(|_| RuntimeFeaturePlanError)
 }
 

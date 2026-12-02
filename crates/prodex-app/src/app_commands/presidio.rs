@@ -1,7 +1,7 @@
 use crate::{AppPaths, print_launch_status};
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
-use prodex_mojo_core::super_provider_config::runtime_bool_token;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
+use prodex_kernel::super_provider_config::runtime_bool_token;
 use prodex_presidio::{
     PresidioBlockingClient, PresidioHealth, ProdexPresidioRuntimeFileConfig,
     validate_presidio_file_config,
@@ -58,7 +58,7 @@ fn ensure_presidio_services_for_super_launch_inner(paths: &AppPaths, required: b
     let config = load_presidio_config(paths)?.unwrap_or_default();
     if required
         && !ascii_casefold_equal_exact(&config.fail_mode, "closed")
-            .expect("Mojo Presidio fail-mode comparison failed")
+            .expect("kernel Presidio fail-mode comparison failed")
     {
         bail!(
             "--require-tool presidio requires fail_mode = \"closed\" in {}",
@@ -175,7 +175,7 @@ mod tests {
     use super::presidio_auto_start_disabled_value;
 
     #[test]
-    fn presidio_auto_start_disabled_value_uses_mojo_boolean_tokens() {
+    fn presidio_auto_start_disabled_value_uses_kernel_boolean_tokens() {
         for value in ["0", "FALSE", " no ", "\u{2003}OFF\u{2003}"] {
             assert!(presidio_auto_start_disabled_value(value));
         }

@@ -141,19 +141,19 @@ pub(crate) fn runtime_turn_state_affinity_profile(
         return Ok(None);
     };
     let bound_profile = runtime_turn_state_bound_profile(shared, turn_state)?;
-    match prodex_mojo_core::runtime_lineage::lookup_affinity_plan(
+    match prodex_kernel::runtime_lineage::lookup_affinity_plan(
         true,
         bound_profile.is_some(),
         fallback_profile.is_some(),
     )
-    .expect("Mojo lineage affinity lookup returned invalid output")
+    .expect("kernel lineage affinity lookup returned invalid output")
     {
-        prodex_mojo_core::runtime_lineage::RuntimeLineageLookupAffinity::None => Ok(None),
-        prodex_mojo_core::runtime_lineage::RuntimeLineageLookupAffinity::Bound => Ok(bound_profile),
-        prodex_mojo_core::runtime_lineage::RuntimeLineageLookupAffinity::Fallback => {
+        prodex_kernel::runtime_lineage::RuntimeLineageLookupAffinity::None => Ok(None),
+        prodex_kernel::runtime_lineage::RuntimeLineageLookupAffinity::Bound => Ok(bound_profile),
+        prodex_kernel::runtime_lineage::RuntimeLineageLookupAffinity::Fallback => {
             Ok(fallback_profile.map(str::to_string))
         }
-        prodex_mojo_core::runtime_lineage::RuntimeLineageLookupAffinity::Current => Ok(Some(
+        prodex_kernel::runtime_lineage::RuntimeLineageLookupAffinity::Current => Ok(Some(
             shared
                 .runtime
                 .lock()
@@ -234,7 +234,7 @@ fn runtime_hard_binding_owner_for_runtime(
     );
     let (owner_kind, profile_name, expected_identity) = match &resolution {
         prodex_runtime_state::RuntimeHardBindingResolution::Unbound => (
-            prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerKind::Unbound,
+            prodex_kernel::runtime_lineage::RuntimeLineageOwnerKind::Unbound,
             None,
             None,
         ),
@@ -242,7 +242,7 @@ fn runtime_hard_binding_owner_for_runtime(
             profile_name,
             binding_identity,
         } => (
-            prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerKind::Owned,
+            prodex_kernel::runtime_lineage::RuntimeLineageOwnerKind::Owned,
             Some(profile_name.as_str()),
             binding_identity.as_ref(),
         ),
@@ -250,12 +250,12 @@ fn runtime_hard_binding_owner_for_runtime(
             profile_name,
             binding_identity,
         } => (
-            prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerKind::Unavailable,
+            prodex_kernel::runtime_lineage::RuntimeLineageOwnerKind::Unavailable,
             Some(profile_name.as_str()),
             binding_identity.as_ref(),
         ),
         prodex_runtime_state::RuntimeHardBindingResolution::Conflict => (
-            prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerKind::Conflict,
+            prodex_kernel::runtime_lineage::RuntimeLineageOwnerKind::Conflict,
             None,
             None,
         ),
@@ -266,31 +266,31 @@ fn runtime_hard_binding_owner_for_runtime(
         }
         _ => true,
     };
-    let plan = prodex_mojo_core::runtime_lineage::owner_lookup_plan(
+    let plan = prodex_kernel::runtime_lineage::owner_lookup_plan(
         owner_kind,
         expected_identity.is_some(),
         identity_matches,
     )
-    .expect("Mojo lineage owner lookup returned invalid output");
+    .expect("kernel lineage owner lookup returned invalid output");
     match plan.owner_kind {
-        prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerKind::Unbound => {
+        prodex_kernel::runtime_lineage::RuntimeLineageOwnerKind::Unbound => {
             prodex_runtime_state::RuntimeHardBindingOwner::Unbound
         }
-        prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerKind::Owned => {
+        prodex_kernel::runtime_lineage::RuntimeLineageOwnerKind::Owned => {
             prodex_runtime_state::RuntimeHardBindingOwner::Owned(
                 profile_name
-                    .expect("Mojo owned lineage lookup requires a profile")
+                    .expect("kernel owned lineage lookup requires a profile")
                     .to_string(),
             )
         }
-        prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerKind::Unavailable => {
+        prodex_kernel::runtime_lineage::RuntimeLineageOwnerKind::Unavailable => {
             prodex_runtime_state::RuntimeHardBindingOwner::Unavailable(
                 profile_name
-                    .expect("Mojo unavailable lineage lookup requires a profile")
+                    .expect("kernel unavailable lineage lookup requires a profile")
                     .to_string(),
             )
         }
-        prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerKind::Conflict => {
+        prodex_kernel::runtime_lineage::RuntimeLineageOwnerKind::Conflict => {
             prodex_runtime_state::RuntimeHardBindingOwner::Conflict
         }
     }
@@ -307,17 +307,17 @@ fn runtime_hard_binding_identity(
         session_id,
     ) {
         Some(identity) => Ok(identity),
-        None => match prodex_mojo_core::runtime_lineage::identity_fallback_plan(
+        None => match prodex_kernel::runtime_lineage::identity_fallback_plan(
             previous_response_id,
             turn_state,
             session_id,
         )
-        .expect("Mojo hard-binding identity fallback returned invalid output")
+        .expect("kernel hard-binding identity fallback returned invalid output")
         {
-            prodex_mojo_core::runtime_lineage::RuntimeLineageIdentityFallback::Empty => {
+            prodex_kernel::runtime_lineage::RuntimeLineageIdentityFallback::Empty => {
                 Ok(prodex_runtime_state::RuntimeHardBindingIdentity::default())
             }
-            prodex_mojo_core::runtime_lineage::RuntimeLineageIdentityFallback::Invalid => {
+            prodex_kernel::runtime_lineage::RuntimeLineageIdentityFallback::Invalid => {
                 Err(anyhow::anyhow!("runtime hard-binding identity is invalid"))
             }
         },
@@ -329,30 +329,30 @@ fn runtime_hard_binding_profile_name(
 ) -> Option<String> {
     let (owner_kind, owner_profile) = match owner {
         prodex_runtime_state::RuntimeHardBindingOwner::Unbound => (
-            prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerKind::Unbound,
+            prodex_kernel::runtime_lineage::RuntimeLineageOwnerKind::Unbound,
             None,
         ),
         prodex_runtime_state::RuntimeHardBindingOwner::Owned(profile_name) => (
-            prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerKind::Owned,
+            prodex_kernel::runtime_lineage::RuntimeLineageOwnerKind::Owned,
             Some(profile_name.as_str()),
         ),
         prodex_runtime_state::RuntimeHardBindingOwner::Unavailable(profile_name) => (
-            prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerKind::Unavailable,
+            prodex_kernel::runtime_lineage::RuntimeLineageOwnerKind::Unavailable,
             Some(profile_name.as_str()),
         ),
         prodex_runtime_state::RuntimeHardBindingOwner::Conflict => (
-            prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerKind::Conflict,
+            prodex_kernel::runtime_lineage::RuntimeLineageOwnerKind::Conflict,
             None,
         ),
     };
-    let plan = prodex_mojo_core::runtime_lineage::owner_lookup_plan(owner_kind, false, true)
-        .expect("Mojo lineage owner profile policy returned invalid output");
+    let plan = prodex_kernel::runtime_lineage::owner_lookup_plan(owner_kind, false, true)
+        .expect("kernel lineage owner profile policy returned invalid output");
     match plan.profile_action {
-        prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerProfileAction::None => None,
-        prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerProfileAction::Owner => {
+        prodex_kernel::runtime_lineage::RuntimeLineageOwnerProfileAction::None => None,
+        prodex_kernel::runtime_lineage::RuntimeLineageOwnerProfileAction::Owner => {
             owner_profile.map(str::to_string)
         }
-        prodex_mojo_core::runtime_lineage::RuntimeLineageOwnerProfileAction::ConflictSentinel => {
+        prodex_kernel::runtime_lineage::RuntimeLineageOwnerProfileAction::ConflictSentinel => {
             Some(prodex_runtime_state::RUNTIME_HARD_BINDING_CONFLICT_PROFILE.to_string())
         }
     }

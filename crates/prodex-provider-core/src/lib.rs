@@ -322,4 +322,4 @@ pub use usage::{
     microusd_to_usd,
 };
 
-mod mojo_json;
+mod json_document;

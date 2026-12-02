@@ -51,29 +51,27 @@ impl RuntimeProviderBridgeKind {
     }
 
     pub(super) fn rate_limit_header_prefix(self) -> &'static str {
-        prodex_mojo_core::provider_constraints::provider_bridge_rate_limit_header_prefix(
-            self as i64,
-        )
-        .expect("Mojo provider bridge rate-limit prefix returned invalid output")
+        prodex_kernel::provider_constraints::provider_bridge_rate_limit_header_prefix(self as i64)
+            .expect("kernel provider bridge rate-limit prefix returned invalid output")
     }
 
     pub(super) fn rate_limit_header_label(self) -> &'static str {
-        prodex_mojo_core::provider_constraints::provider_bridge_rate_limit_header_label(self as i64)
-            .expect("Mojo provider bridge rate-limit label returned invalid output")
+        prodex_kernel::provider_constraints::provider_bridge_rate_limit_header_label(self as i64)
+            .expect("kernel provider bridge rate-limit label returned invalid output")
     }
 
     pub(super) fn chat_compatible_adapter_label(self) -> &'static str {
-        prodex_mojo_core::provider_constraints::provider_bridge_chat_compatible_adapter_label(
+        prodex_kernel::provider_constraints::provider_bridge_chat_compatible_adapter_label(
             self as i64,
         )
-        .expect("Mojo provider bridge adapter label returned invalid output")
+        .expect("kernel provider bridge adapter label returned invalid output")
     }
 
     pub(super) fn function_tool_name_max_bytes(self) -> usize {
-        prodex_mojo_core::provider_constraints::provider_bridge_function_tool_name_max_bytes(
+        prodex_kernel::provider_constraints::provider_bridge_function_tool_name_max_bytes(
             self as i64,
         )
-        .expect("Mojo provider bridge tool-name limit returned invalid output")
+        .expect("kernel provider bridge tool-name limit returned invalid output")
     }
 }
 

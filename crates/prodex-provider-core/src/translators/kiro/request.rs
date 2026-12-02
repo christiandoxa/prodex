@@ -14,7 +14,7 @@ pub use messages::{
 };
 use serde_json::Value;
 
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     KiroChatRewriteIssue, KiroKernelInput, KiroKernelOperation, KiroRequestValidationMode,
     KiroRequestValidationPlan, kiro_kernel, kiro_rewrite_chat_request_json,
     kiro_validate_request_json,
@@ -43,15 +43,15 @@ impl KiroProviderCoreRequestError {
     }
 }
 
-pub(super) fn kiro_mojo_body(input: KiroKernelInput<'_>) -> Vec<u8> {
-    kiro_kernel(input).unwrap_or_else(|error| panic!("Mojo Kiro kernel failed: {error:?}"))
+pub(super) fn kiro_kernel_body(input: KiroKernelInput<'_>) -> Vec<u8> {
+    kiro_kernel(input).unwrap_or_else(|error| panic!("kernel Kiro kernel failed: {error:?}"))
 }
 
 pub fn kiro_provider_core_strip_external_tool_controls(
     body: &str,
     sub_agent: bool,
-) -> Result<Vec<u8>, prodex_mojo_core::MojoError> {
-    prodex_mojo_core::rich::kiro_strip_external_tool_controls_json(body, sub_agent)
+) -> Result<Vec<u8>, prodex_kernel::KernelError> {
+    prodex_kernel::rich::kiro_strip_external_tool_controls_json(body, sub_agent)
 }
 
 fn kiro_validation_error(
@@ -206,11 +206,11 @@ pub fn kiro_provider_core_chat_completions_request_body(
         &canonical,
         false,
     )
-    .unwrap_or_else(|error| panic!("Mojo Kiro raw request validation failed: {error:?}"));
+    .unwrap_or_else(|error| panic!("kernel Kiro raw request validation failed: {error:?}"));
     kiro_validation_error(plan, object)?;
 
     let rewritten = kiro_rewrite_chat_request_json(&canonical)
-        .unwrap_or_else(|error| panic!("Mojo Kiro raw chat rewrite failed: {error:?}"));
+        .unwrap_or_else(|error| panic!("kernel Kiro raw chat rewrite failed: {error:?}"));
     match rewritten.issue {
         KiroChatRewriteIssue::None => {}
         KiroChatRewriteIssue::MissingMessages => {
@@ -246,7 +246,7 @@ pub(super) fn kiro_provider_core_responses_request_body(
     let raw = std::str::from_utf8(body).expect("valid JSON is valid UTF-8");
     let plan =
         kiro_validate_request_json(KiroRequestValidationMode::Responses, raw, allow_token_limit)
-            .unwrap_or_else(|error| panic!("Mojo Kiro raw request validation failed: {error:?}"));
+            .unwrap_or_else(|error| panic!("kernel Kiro raw request validation failed: {error:?}"));
     if matches!(
         plan.reason,
         KiroRequestValidationPlan::REASON_NONE | KiroRequestValidationPlan::REASON_REASONING_EFFORT
@@ -264,7 +264,7 @@ pub(super) fn kiro_provider_core_responses_request_body(
             serde_json::to_string(&value).expect("Kiro Anthropic Messages request serializes");
         let mut input_value = KiroKernelInput::new(KiroKernelOperation::AnthropicRequestRewrite);
         input_value.input = Some(&canonical);
-        return Ok(kiro_mojo_body(input_value));
+        return Ok(kiro_kernel_body(input_value));
     }
     let model = object.get("model").and_then(Value::as_str);
     let input = object
@@ -281,7 +281,7 @@ pub(super) fn kiro_provider_core_responses_request_body(
     input_value.model = model;
     input_value.input = input.as_deref();
     input_value.extra = Some(&extra);
-    Ok(kiro_mojo_body(input_value))
+    Ok(kiro_kernel_body(input_value))
 }
 
 fn kiro_validate_response_input(

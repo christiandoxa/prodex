@@ -65,7 +65,7 @@ fn response_part_plan_preserves_stream_and_buffered_actions() {
 }
 
 #[test]
-fn lifecycle_and_completion_guardrail_precedence_is_mojo_authoritative() {
+fn lifecycle_and_completion_guardrail_precedence_is_kernel_authoritative() {
     assert!(gemini_provider_core_once_event_should_emit(
         false, true, true
     ));

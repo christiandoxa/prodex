@@ -201,7 +201,7 @@ fn extracts_buffered_response_metadata_from_binary_headers() {
 }
 
 #[test]
-fn content_type_selection_is_mojo_owned_and_rejects_invalid_utf8_values() {
+fn content_type_selection_is_kernel_owned_and_rejects_invalid_utf8_values() {
     let headers = [
         ("Content-Type", b"\xfftext/event-stream".as_slice()),
         ("content-type", b" application/json ".as_slice()),

@@ -97,36 +97,36 @@ pub fn runtime_http_error_policy(
     body: &[u8],
     phase: RuntimeHttpErrorPhase,
 ) -> RuntimeHttpErrorPolicy {
-    runtime_error_policy_from_mojo(
-        prodex_mojo_core::rich::RUNTIME_ERROR_MODE_HTTP,
+    runtime_error_policy_from_kernel(
+        prodex_kernel::rich::RUNTIME_ERROR_MODE_HTTP,
         status,
         phase,
         body,
     )
 }
 
-fn runtime_error_policy_from_mojo(
+fn runtime_error_policy_from_kernel(
     operation: i64,
     status: u16,
     phase: RuntimeHttpErrorPhase,
     body: &[u8],
 ) -> RuntimeHttpErrorPolicy {
-    runtime_error_policy_from_mojo_checked(operation, status, phase, body)
+    runtime_error_policy_from_kernel_checked(operation, status, phase, body)
         .unwrap_or_else(|_| RuntimeHttpErrorPolicy::pass_through())
 }
 
-pub(crate) fn runtime_error_policy_from_mojo_checked(
+pub(crate) fn runtime_error_policy_from_kernel_checked(
     operation: i64,
     status: u16,
     phase: RuntimeHttpErrorPhase,
     body: &[u8],
-) -> Result<RuntimeHttpErrorPolicy, prodex_mojo_core::MojoError> {
+) -> Result<RuntimeHttpErrorPolicy, prodex_kernel::KernelError> {
     let phase = match phase {
         RuntimeHttpErrorPhase::PreCommit => 0,
         RuntimeHttpErrorPhase::Committed => 1,
     };
     let (class, action, message) =
-        prodex_mojo_core::MojoError::rich_runtime_error_policy(operation, status, phase, body)?;
+        prodex_kernel::KernelError::rich_runtime_error_policy(operation, status, phase, body)?;
     if class == 0 && action == 0 && message.is_empty() {
         return Ok(RuntimeHttpErrorPolicy::pass_through());
     }
@@ -139,13 +139,13 @@ pub(crate) fn runtime_error_policy_from_mojo_checked(
         ),
         4 => (RuntimeHttpErrorClass::Overload, "explicit_overload"),
         5 => (RuntimeHttpErrorClass::TransientServer, "transient_5xx"),
-        _ => return Err(prodex_mojo_core::MojoError::InvalidOutput),
+        _ => return Err(prodex_kernel::KernelError::InvalidOutput),
     };
     let action = match action {
         0 => RuntimeHttpErrorAction::PassThrough,
         1 => RuntimeHttpErrorAction::RotateProfile,
         2 => RuntimeHttpErrorAction::RetryProfile,
-        _ => return Err(prodex_mojo_core::MojoError::InvalidOutput),
+        _ => return Err(prodex_kernel::KernelError::InvalidOutput),
     };
     Ok(RuntimeHttpErrorPolicy {
         class,
@@ -167,27 +167,27 @@ pub fn runtime_error_signal_message_from_text(
         return None;
     }
     let (mode, expected_class) = match signal {
-        RuntimeHttpErrorClass::Quota => (prodex_mojo_core::rich::RUNTIME_ERROR_MODE_TEXT_QUOTA, 1),
+        RuntimeHttpErrorClass::Quota => (prodex_kernel::rich::RUNTIME_ERROR_MODE_TEXT_QUOTA, 1),
         RuntimeHttpErrorClass::RateLimited => {
-            (prodex_mojo_core::rich::RUNTIME_ERROR_MODE_TEXT_RATE, 2)
+            (prodex_kernel::rich::RUNTIME_ERROR_MODE_TEXT_RATE, 2)
         }
         RuntimeHttpErrorClass::ProfileUnavailable => {
-            (prodex_mojo_core::rich::RUNTIME_ERROR_MODE_TEXT_PROFILE, 3)
+            (prodex_kernel::rich::RUNTIME_ERROR_MODE_TEXT_PROFILE, 3)
         }
         RuntimeHttpErrorClass::Overload => {
-            (prodex_mojo_core::rich::RUNTIME_ERROR_MODE_TEXT_OVERLOAD, 4)
+            (prodex_kernel::rich::RUNTIME_ERROR_MODE_TEXT_OVERLOAD, 4)
         }
         RuntimeHttpErrorClass::TransientServer | RuntimeHttpErrorClass::Other => return None,
     };
-    prodex_mojo_core::MojoError::rich_runtime_error_policy(mode, 0, 0, trimmed.as_bytes())
+    prodex_kernel::KernelError::rich_runtime_error_policy(mode, 0, 0, trimmed.as_bytes())
         .ok()
         .filter(|(class, _, _)| *class == expected_class)
         .map(|_| trimmed.to_string())
 }
 
 pub fn runtime_quota_payload_code(code: &str) -> bool {
-    prodex_mojo_core::MojoError::rich_runtime_error_policy(
-        prodex_mojo_core::rich::RUNTIME_ERROR_MODE_CODE_QUOTA,
+    prodex_kernel::KernelError::rich_runtime_error_policy(
+        prodex_kernel::rich::RUNTIME_ERROR_MODE_CODE_QUOTA,
         0,
         0,
         code.as_bytes(),
@@ -196,8 +196,8 @@ pub fn runtime_quota_payload_code(code: &str) -> bool {
 }
 
 pub fn runtime_rate_limit_payload_code(code: &str) -> bool {
-    prodex_mojo_core::MojoError::rich_runtime_error_policy(
-        prodex_mojo_core::rich::RUNTIME_ERROR_MODE_CODE_RATE,
+    prodex_kernel::KernelError::rich_runtime_error_policy(
+        prodex_kernel::rich::RUNTIME_ERROR_MODE_CODE_RATE,
         0,
         0,
         code.as_bytes(),
@@ -206,8 +206,8 @@ pub fn runtime_rate_limit_payload_code(code: &str) -> bool {
 }
 
 pub fn runtime_overload_payload_code(code: &str) -> bool {
-    prodex_mojo_core::MojoError::rich_runtime_error_policy(
-        prodex_mojo_core::rich::RUNTIME_ERROR_MODE_CODE_OVERLOAD,
+    prodex_kernel::KernelError::rich_runtime_error_policy(
+        prodex_kernel::rich::RUNTIME_ERROR_MODE_CODE_OVERLOAD,
         0,
         0,
         code.as_bytes(),
@@ -216,8 +216,8 @@ pub fn runtime_overload_payload_code(code: &str) -> bool {
 }
 
 pub fn runtime_usage_limit_text_message(message: &str) -> bool {
-    prodex_mojo_core::MojoError::rich_runtime_error_policy(
-        prodex_mojo_core::rich::RUNTIME_ERROR_MODE_TEXT_QUOTA,
+    prodex_kernel::KernelError::rich_runtime_error_policy(
+        prodex_kernel::rich::RUNTIME_ERROR_MODE_TEXT_QUOTA,
         0,
         0,
         message.as_bytes(),
@@ -226,8 +226,8 @@ pub fn runtime_usage_limit_text_message(message: &str) -> bool {
 }
 
 pub fn runtime_authoritative_usage_limit_text_message(message: &str) -> bool {
-    prodex_mojo_core::MojoError::rich_runtime_error_policy(
-        prodex_mojo_core::rich::RUNTIME_ERROR_MODE_TEXT_AUTHORITATIVE_QUOTA,
+    prodex_kernel::KernelError::rich_runtime_error_policy(
+        prodex_kernel::rich::RUNTIME_ERROR_MODE_TEXT_AUTHORITATIVE_QUOTA,
         0,
         0,
         message.as_bytes(),
@@ -236,8 +236,8 @@ pub fn runtime_authoritative_usage_limit_text_message(message: &str) -> bool {
 }
 
 pub fn runtime_overload_text_message(message: &str) -> bool {
-    prodex_mojo_core::MojoError::rich_runtime_error_policy(
-        prodex_mojo_core::rich::RUNTIME_ERROR_MODE_TEXT_OVERLOAD,
+    prodex_kernel::KernelError::rich_runtime_error_policy(
+        prodex_kernel::rich::RUNTIME_ERROR_MODE_TEXT_OVERLOAD,
         0,
         0,
         message.as_bytes(),
@@ -246,8 +246,8 @@ pub fn runtime_overload_text_message(message: &str) -> bool {
 }
 
 pub fn runtime_workspace_credit_exhausted_text_message(message: &str) -> bool {
-    prodex_mojo_core::MojoError::rich_runtime_error_policy(
-        prodex_mojo_core::rich::RUNTIME_ERROR_MODE_TEXT_WORKSPACE,
+    prodex_kernel::KernelError::rich_runtime_error_policy(
+        prodex_kernel::rich::RUNTIME_ERROR_MODE_TEXT_WORKSPACE,
         0,
         0,
         message.as_bytes(),

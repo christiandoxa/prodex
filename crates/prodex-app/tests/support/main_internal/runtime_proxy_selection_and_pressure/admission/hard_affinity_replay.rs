@@ -420,7 +420,7 @@ fn run_retryable_hard_affinity_replay_script(
     before_replay: impl FnOnce(&RuntimeProxyProfileHarness, &RuntimeProxyBackend),
     expected_accounts: &[&str],
 ) {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
+
     let backend = RuntimeProxyBackend::start_with_fault_script(script);
     let ready = runtime_usage_snapshot(
         quota_window_ready(80, 3_600),

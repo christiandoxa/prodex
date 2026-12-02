@@ -296,22 +296,22 @@ fn prompt_super_sub_agent_max_concurrency_with(
     let choices = super_sub_agent_concurrency_choices();
     loop {
         let index = select(&choices)?;
-        let (_, selected) = prodex_mojo_core::rich::super_expose_concurrency_plan(
+        let (_, selected) = prodex_kernel::rich::super_expose_concurrency_plan(
             DEFAULT_SUB_AGENT_MAX_CONCURRENCY,
             &prodex_cli::SUB_AGENT_MAX_CONCURRENCY_PRESETS,
             HARD_MAX_SUB_AGENT_CONCURRENCY,
             Some(index),
         )
-        .expect("Mojo Super expose concurrency planner returned invalid output");
+        .expect("kernel Super expose concurrency planner returned invalid output");
         match selected.expect("selected concurrency choice must be present") {
-            prodex_mojo_core::rich::SuperExposeConcurrencyChoice::Default => {
+            prodex_kernel::rich::SuperExposeConcurrencyChoice::Default => {
                 return Ok(SubAgentMaxConcurrency::default());
             }
-            prodex_mojo_core::rich::SuperExposeConcurrencyChoice::Preset(value) => {
+            prodex_kernel::rich::SuperExposeConcurrencyChoice::Preset(value) => {
                 return SubAgentMaxConcurrency::new(value, SubAgentConcurrencySource::Preset)
                     .map_err(anyhow::Error::msg);
             }
-            prodex_mojo_core::rich::SuperExposeConcurrencyChoice::Custom => {
+            prodex_kernel::rich::SuperExposeConcurrencyChoice::Custom => {
                 if let Some(limit) = prompt_custom()? {
                     return Ok(limit);
                 }
@@ -321,21 +321,21 @@ fn prompt_super_sub_agent_max_concurrency_with(
 }
 
 pub(super) fn super_sub_agent_concurrency_choices() -> Vec<String> {
-    prodex_mojo_core::rich::super_expose_concurrency_plan(
+    prodex_kernel::rich::super_expose_concurrency_plan(
         DEFAULT_SUB_AGENT_MAX_CONCURRENCY,
         &prodex_cli::SUB_AGENT_MAX_CONCURRENCY_PRESETS,
         HARD_MAX_SUB_AGENT_CONCURRENCY,
         None,
     )
-    .expect("Mojo Super expose concurrency planner returned invalid output")
+    .expect("kernel Super expose concurrency planner returned invalid output")
     .0
     .into_iter()
     .map(|choice| match choice {
-        prodex_mojo_core::rich::SuperExposeConcurrencyChoice::Default => {
+        prodex_kernel::rich::SuperExposeConcurrencyChoice::Default => {
             format!("default ({DEFAULT_SUB_AGENT_MAX_CONCURRENCY})")
         }
-        prodex_mojo_core::rich::SuperExposeConcurrencyChoice::Preset(value) => value.to_string(),
-        prodex_mojo_core::rich::SuperExposeConcurrencyChoice::Custom => "custom...".into(),
+        prodex_kernel::rich::SuperExposeConcurrencyChoice::Preset(value) => value.to_string(),
+        prodex_kernel::rich::SuperExposeConcurrencyChoice::Custom => "custom...".into(),
     })
     .collect()
 }

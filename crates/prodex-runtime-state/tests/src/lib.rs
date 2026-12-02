@@ -97,7 +97,7 @@ fn future_jobs_return_wait_duration() {
 }
 
 #[test]
-fn mutation_reasons_are_rendered_by_mojo_with_payloads() {
+fn mutation_reasons_are_rendered_by_kernel_with_payloads() {
     assert_eq!(RuntimeStateMutation::FullState.reason(), "full_state");
     assert_eq!(
         RuntimeStateMutation::PreviousResponseOwner("resp-1".into()).reason(),

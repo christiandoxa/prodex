@@ -303,7 +303,7 @@ pub(crate) fn attempt_runtime_responses_request(
     let request_thread_id = runtime_proxy_crate::runtime_request_thread_id(request);
     let request_compaction_generation =
         runtime_proxy_crate::runtime_request_compaction_generation(request);
-    // Host-side wire fact extraction; Mojo owns the response framing decision.
+    // Host-side wire fact extraction; kernel owns the response framing decision.
     let request_streaming = serde_json::from_slice::<serde_json::Value>(&request.body)
         .ok()
         .and_then(|body| body.get("stream").and_then(serde_json::Value::as_bool))

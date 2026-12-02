@@ -3,8 +3,8 @@ use crate::translator::{
     ProviderUnsupportedReason,
 };
 use crate::{ProviderEndpoint, ProviderId, ProviderWireFormat, provider_supported_endpoints};
-use prodex_mojo_core::MojoError;
-use prodex_mojo_core::rich::{
+use prodex_kernel::KernelError;
+use prodex_kernel::rich::{
     KiroChatResponseInputPlan, kiro_chat_response_input_plan, kiro_rewrite_chat_response_json,
 };
 use serde_json::Value;
@@ -252,7 +252,7 @@ impl ProviderTranslator for KiroTranslator {
                 KiroChatResponseInputPlan::Valid => {}
             }
             let raw = std::str::from_utf8(&input.body)
-                .expect("Mojo Kiro response input planner validated UTF-8");
+                .expect("kernel Kiro response input planner validated UTF-8");
             let body = match kiro_rewrite_chat_response_json(raw, 0) {
                 Ok(body) => body,
                 Err(error) => {
@@ -334,12 +334,11 @@ fn kiro_supported_endpoint(endpoint: ProviderEndpoint) -> bool {
     provider_supported_endpoints(ProviderId::Kiro).contains(&endpoint)
 }
 
-fn kiro_response_error_code(error: MojoError) -> &'static str {
+fn kiro_response_error_code(error: KernelError) -> &'static str {
     match error {
-        MojoError::InvalidInput => "response_too_large",
-        MojoError::Capacity => "capacity",
-        MojoError::AbiMismatch => "mojo_abi_mismatch",
-        MojoError::InvalidOutput | MojoError::Structured(_) => "invalid_response_body",
+        KernelError::InvalidInput => "response_too_large",
+        KernelError::Capacity => "capacity",
+        KernelError::InvalidOutput | KernelError::Structured(_) => "invalid_response_body",
     }
 }
 

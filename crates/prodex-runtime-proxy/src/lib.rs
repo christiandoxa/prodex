@@ -2,7 +2,7 @@
 //! Most modules are side-effect-free; the bounded WebSocket TCP/DNS executor
 //! keeps binary wiring thin while owning runtime state and persistence.
 
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 use std::{borrow::Cow, fmt};
 
 pub use prodex_runtime_state::{
@@ -142,8 +142,8 @@ fn runtime_request_semantic_plan(value: &serde_json::Value) -> RuntimeRequestSem
     };
     let session_id = string_field("session_id", Some("session_id"));
     let raw = request_shape::runtime_request_shape_json(value);
-    let semantics = prodex_mojo_core::json::runtime_proxy_request_shape(&raw, session_id.is_some())
-        .expect("Mojo runtime request shape returned invalid output");
+    let semantics = prodex_kernel::json::runtime_proxy_request_shape(&raw, session_id.is_some())
+        .expect("kernel runtime request shape returned invalid output");
     RuntimeRequestSemanticPlan {
         previous_response_id: string_field("previous_response_id", None),
         session_id,
@@ -158,7 +158,7 @@ fn runtime_request_semantic_plan(value: &serde_json::Value) -> RuntimeRequestSem
             1 => RuntimePreviousResponseFreshFallbackShape::ContextDependentContinuation,
             2 => RuntimePreviousResponseFreshFallbackShape::SessionScopedFreshReplay,
             3 => RuntimePreviousResponseFreshFallbackShape::EmptyInputOnly,
-            _ => unreachable!("validated Mojo previous-response fallback shape"),
+            _ => unreachable!("validated kernel previous-response fallback shape"),
         }),
         reconstructable_full_history: semantics.reconstructable_full_history,
     }
@@ -181,20 +181,20 @@ pub fn path_without_query(path_and_query: &str) -> &str {
 }
 
 pub fn runtime_proxy_openai_suffix(path: &str) -> Option<&str> {
-    let plan = prodex_mojo_core::rich::runtime_proxy_path_plan(path, false)
-        .expect("Mojo runtime proxy path planning returned invalid output");
+    let plan = prodex_kernel::rich::runtime_proxy_path_plan(path, false)
+        .expect("kernel runtime proxy path planning returned invalid output");
     let start = plan.mount_suffix_start?;
     path.get(start..plan.path_end)
 }
 
 pub fn runtime_proxy_normalize_openai_path(path_and_query: &str) -> Cow<'_, str> {
-    let plan = prodex_mojo_core::rich::runtime_proxy_path_plan(path_and_query, false)
-        .expect("Mojo runtime proxy path planning returned invalid output");
+    let plan = prodex_kernel::rich::runtime_proxy_path_plan(path_and_query, false)
+        .expect("kernel runtime proxy path planning returned invalid output");
     let Some(suffix_start) = plan.mount_suffix_start else {
         return Cow::Borrowed(
             path_and_query
                 .get(plan.http_only_prefix_len..)
-                .expect("validated Mojo runtime transport prefix"),
+                .expect("validated kernel runtime transport prefix"),
         );
     };
 
@@ -204,60 +204,60 @@ pub fn runtime_proxy_normalize_openai_path(path_and_query: &str) -> Cow<'_, str>
     normalized.push_str(
         path_and_query
             .get(suffix_start..plan.path_end)
-            .expect("validated Mojo runtime path suffix"),
+            .expect("validated kernel runtime path suffix"),
     );
     if let Some(query_mark) = plan.query_mark {
         normalized.push_str(
             path_and_query
                 .get(query_mark..)
-                .expect("validated Mojo runtime query boundary"),
+                .expect("validated kernel runtime query boundary"),
         );
     }
     Cow::Owned(normalized)
 }
 
 pub fn is_runtime_responses_path(path_and_query: &str) -> bool {
-    prodex_mojo_core::rich::runtime_proxy_path_plan(path_and_query, false)
-        .expect("Mojo runtime proxy path planning returned invalid output")
+    prodex_kernel::rich::runtime_proxy_path_plan(path_and_query, false)
+        .expect("kernel runtime proxy path planning returned invalid output")
         .responses
 }
 
 pub fn is_runtime_chat_completions_path(path_and_query: &str) -> bool {
-    prodex_mojo_core::rich::runtime_proxy_path_plan(path_and_query, false)
-        .expect("Mojo runtime proxy path planning returned invalid output")
+    prodex_kernel::rich::runtime_proxy_path_plan(path_and_query, false)
+        .expect("kernel runtime proxy path planning returned invalid output")
         .chat_completions
 }
 
 pub fn is_runtime_compact_path(path_and_query: &str) -> bool {
-    prodex_mojo_core::rich::runtime_proxy_path_plan(path_and_query, false)
-        .expect("Mojo runtime proxy path planning returned invalid output")
+    prodex_kernel::rich::runtime_proxy_path_plan(path_and_query, false)
+        .expect("kernel runtime proxy path planning returned invalid output")
         .compact
 }
 
 pub fn runtime_proxy_request_lane(path: &str, websocket: bool) -> RuntimeRouteKind {
-    match prodex_mojo_core::rich::runtime_proxy_path_plan(path, websocket)
-        .expect("Mojo runtime proxy path planning returned invalid output")
+    match prodex_kernel::rich::runtime_proxy_path_plan(path, websocket)
+        .expect("kernel runtime proxy path planning returned invalid output")
         .route_kind
     {
         0 => RuntimeRouteKind::Responses,
         1 => RuntimeRouteKind::Compact,
         2 => RuntimeRouteKind::Websocket,
         3 => RuntimeRouteKind::Standard,
-        _ => unreachable!("validated Mojo runtime route kind"),
+        _ => unreachable!("validated kernel runtime route kind"),
     }
 }
 
 pub fn runtime_proxy_request_is_long_lived(path: &str, websocket: bool) -> bool {
-    prodex_mojo_core::rich::runtime_proxy_path_plan(path, websocket)
-        .expect("Mojo runtime proxy path planning returned invalid output")
+    prodex_kernel::rich::runtime_proxy_path_plan(path, websocket)
+        .expect("kernel runtime proxy path planning returned invalid output")
         .long_lived
 }
 
 pub fn runtime_proxy_request_prefers_inflight_wait(request: &RuntimeProxyRequest) -> bool {
     ascii_casefold_equal_exact(&request.method, "GET")
-        .expect("Mojo request-method comparison failed")
-        || prodex_mojo_core::rich::runtime_proxy_path_plan(&request.path_and_query, false)
-            .expect("Mojo runtime proxy path planning returned invalid output")
+        .expect("kernel request-method comparison failed")
+        || prodex_kernel::rich::runtime_proxy_path_plan(&request.path_and_query, false)
+            .expect("kernel runtime proxy path planning returned invalid output")
             .long_lived
 }
 
@@ -278,14 +278,14 @@ pub fn runtime_proxy_admission_wait_budget(path: &str, pressure_mode: bool) -> s
 }
 
 pub fn is_runtime_realtime_call_path(path_and_query: &str) -> bool {
-    prodex_mojo_core::rich::runtime_proxy_path_plan(path_and_query, false)
-        .expect("Mojo runtime proxy path planning returned invalid output")
+    prodex_kernel::rich::runtime_proxy_path_plan(path_and_query, false)
+        .expect("kernel runtime proxy path planning returned invalid output")
         .realtime_call
 }
 
 pub fn is_runtime_realtime_websocket_path(path_and_query: &str) -> bool {
-    prodex_mojo_core::rich::runtime_proxy_path_plan(path_and_query, false)
-        .expect("Mojo runtime proxy path planning returned invalid output")
+    prodex_kernel::rich::runtime_proxy_path_plan(path_and_query, false)
+        .expect("kernel runtime proxy path planning returned invalid output")
         .realtime_websocket
 }
 
@@ -297,7 +297,7 @@ pub fn runtime_proxy_request_header_value<'a>(
         .iter()
         .find_map(|(header_name, value)| {
             ascii_casefold_equal_exact(header_name, name)
-                .expect("Mojo request header-name comparison failed")
+                .expect("kernel request header-name comparison failed")
                 .then_some(value.as_str())
         })
         .map(str::trim)
@@ -418,7 +418,7 @@ pub fn runtime_request_without_turn_state(request: &RuntimeProxyRequest) -> Runt
     let mut request = request.clone();
     request.headers.retain(|(name, _)| {
         !ascii_casefold_equal_exact(name, "x-codex-turn-state")
-            .expect("Mojo turn-state header comparison failed")
+            .expect("kernel turn-state header comparison failed")
     });
     if let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&request.body)
         && remove_runtime_request_turn_state(&mut value)
@@ -458,7 +458,7 @@ pub fn runtime_request_session_id_from_turn_metadata(
         .iter()
         .find_map(|(name, value)| {
             ascii_casefold_equal_exact(name, "x-codex-turn-metadata")
-                .expect("Mojo turn-metadata header comparison failed")
+                .expect("kernel turn-metadata header comparison failed")
                 .then_some(value.as_str())
         })
         .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok())
@@ -519,7 +519,7 @@ pub fn runtime_request_turn_id(request: &RuntimeProxyRequest) -> Option<String> 
         .iter()
         .find_map(|(name, value)| {
             ascii_casefold_equal_exact(name, "x-codex-turn-metadata")
-                .expect("Mojo turn-metadata header comparison failed")
+                .expect("kernel turn-metadata header comparison failed")
                 .then_some(value.as_str())
         })
         .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok())
@@ -538,7 +538,7 @@ pub fn runtime_request_thread_id(request: &RuntimeProxyRequest) -> Option<String
                 .iter()
                 .find_map(|(name, value)| {
                     ascii_casefold_equal_exact(name, "x-codex-turn-metadata")
-                        .expect("Mojo turn-metadata header comparison failed")
+                        .expect("kernel turn-metadata header comparison failed")
                         .then_some(value.as_str())
                 })
                 .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok())
@@ -552,7 +552,7 @@ pub fn runtime_request_compaction_generation(request: &RuntimeProxyRequest) -> O
         .iter()
         .find_map(|(name, value)| {
             ascii_casefold_equal_exact(name, "x-codex-turn-metadata")
-                .expect("Mojo turn-metadata header comparison failed")
+                .expect("kernel turn-metadata header comparison failed")
                 .then_some(value.as_str())
         })
         .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok())

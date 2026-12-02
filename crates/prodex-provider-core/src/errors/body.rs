@@ -1,10 +1,10 @@
 //! Provider error body token extraction.
 
-use crate::mojo_json::Document;
+use crate::json_document::Document;
 use serde_json::Value;
 
 pub(super) fn provider_error_codes(body: &[u8]) -> Vec<String> {
-    crate::mojo_json::values_from_json_or_sse(body)
+    crate::json_document::values_from_json_or_sse(body)
         .iter()
         .flat_map(provider_error_codes_from_value)
         .collect()
@@ -14,7 +14,7 @@ fn provider_error_codes_from_value(value: &Value) -> Vec<String> {
     let mut document = Document::default();
     document.push(value, None, "");
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    prodex_mojo_core::json::provider_error_codes_json(&document.nodes, raw)
+    prodex_kernel::json::provider_error_codes_json(&document.nodes, raw)
         .ok()
         .and_then(|body| serde_json::from_slice(&body).ok())
         .unwrap_or_default()

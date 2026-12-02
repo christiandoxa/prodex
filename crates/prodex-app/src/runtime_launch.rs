@@ -1,7 +1,7 @@
 use super::*;
 
-use prodex_mojo_core::rich::{CatalogModel, resolve_catalog_model};
-use prodex_mojo_core::super_provider_config::{
+use prodex_kernel::rich::{CatalogModel, resolve_catalog_model};
+use prodex_kernel::super_provider_config::{
     RuntimeOpenAiScalarPolicy, runtime_openai_scalar_policy,
 };
 pub(crate) use prodex_runtime_launch::runtime_launch_cli_model;
@@ -202,7 +202,7 @@ fn runtime_launch_openai_model_context_from_models_cache(
         })
         .collect::<Vec<_>>();
     let index = resolve_catalog_model(&catalog, model)
-        .expect("Mojo OpenAI models-cache identity lookup failed")?;
+        .expect("kernel OpenAI models-cache identity lookup failed")?;
     let entry = &entries[indexed[index].0];
     // max_context_window is a supported ceiling, not the active model window.
     // Reading model metadata for proxy budgeting must not promote that ceiling.
@@ -217,7 +217,7 @@ mod openai_model_policy_tests {
     use super::*;
 
     #[test]
-    fn openai_models_cache_uses_mojo_identity_without_promoting_max_context() {
+    fn openai_models_cache_uses_kernel_identity_without_promoting_max_context() {
         let root = crate::test_support::test_temp_root().join(format!(
             "prodex-openai-model-cache-policy-{}",
             std::process::id()

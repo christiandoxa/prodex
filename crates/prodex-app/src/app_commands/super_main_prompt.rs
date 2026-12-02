@@ -8,7 +8,7 @@ use catalog::main_model_choices_from_catalog;
 use catalog::openai_main_model_choices;
 use catalog::{main_model_choices, main_model_efforts, prompt_main_model};
 use prodex_cli::{SubAgentReasoningEffort, SuperArgs, SuperExternalProvider};
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     CatalogConfigurationInput, CatalogPlanModel, CatalogPlanRole, ascii_casefold_equal_exact,
     plan_catalog_configuration,
 };
@@ -137,7 +137,7 @@ pub(super) fn resolve_main_model_and_effort(
             |effort| {
                 validation_fallback_efforts.iter().any(|candidate| {
                     ascii_casefold_equal_exact(candidate, effort)
-                        .expect("Mojo remembered-effort comparison failed")
+                        .expect("kernel remembered-effort comparison failed")
                 })
             },
         );
@@ -150,9 +150,9 @@ pub(super) fn resolve_main_model_and_effort(
     Ok((model, effort))
 }
 
-fn catalog_configuration_error(error: prodex_mojo_core::MojoError) -> anyhow::Error {
+fn catalog_configuration_error(error: prodex_kernel::KernelError) -> anyhow::Error {
     match error {
-        prodex_mojo_core::MojoError::Structured(issue) if issue.kind == 5 => {
+        prodex_kernel::KernelError::Structured(issue) if issue.kind == 5 => {
             anyhow::anyhow!("reasoning effort is unsupported for the selected model")
         }
         error => anyhow::anyhow!("catalog configuration planning failed: {error:?}"),
@@ -216,7 +216,7 @@ fn remembered_effort_for_model(
     let (remembered_model, effort) = selection?;
     model.filter(|selected_model| {
         ascii_casefold_equal_exact(selected_model, remembered_model)
-            .expect("Mojo remembered-model comparison failed")
+            .expect("kernel remembered-model comparison failed")
     })?;
     effort.clone()
 }

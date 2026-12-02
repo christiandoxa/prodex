@@ -97,7 +97,7 @@ fn inspection_result_rejects_weak_classification_and_excess_findings() {
 }
 
 #[test]
-fn inspection_result_ordering_uses_mojo_key_and_deduplicates() {
+fn inspection_result_ordering_uses_kernel_key_and_deduplicates() {
     let result = InspectionResult::new(
         InspectionCoverage::Full,
         DataClassification::Restricted,

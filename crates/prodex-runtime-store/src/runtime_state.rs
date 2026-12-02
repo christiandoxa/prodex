@@ -54,13 +54,13 @@ pub fn compact_runtime_usage_snapshots<W>(
     now: i64,
 ) -> BTreeMap<String, RuntimeProfileUsageSnapshot<W>> {
     snapshots.retain(|profile_name, snapshot| {
-        prodex_mojo_core::runtime_state_quota::usage_snapshot_should_retain(
+        prodex_kernel::runtime_state_quota::usage_snapshot_should_retain(
             profiles.contains_key(profile_name),
             snapshot.checked_at,
             now,
             crate::RUNTIME_USAGE_SNAPSHOT_RETENTION_SECONDS,
         )
-        .expect("Mojo usage snapshot retention returned invalid output")
+        .expect("kernel usage snapshot retention returned invalid output")
     });
     snapshots
 }

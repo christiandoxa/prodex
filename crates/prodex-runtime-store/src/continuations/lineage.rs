@@ -121,7 +121,7 @@ impl<'a> RuntimeHardBindingCandidates<'a> {
         };
         let incoming_identity = binding.binding_identity.as_ref();
         let existing_identity = self.binding_identity.as_ref();
-        let plan = prodex_mojo_core::runtime_lineage::candidate_plan(
+        let plan = prodex_kernel::runtime_lineage::candidate_plan(
             prodex_runtime_state::runtime_identity_component_is_valid(&binding.profile_name),
             binding.profile_name == prodex_runtime_state::RUNTIME_HARD_BINDING_CONFLICT_PROFILE
                 || binding.profile_name == prodex_state::HARD_BINDING_CONFLICT_PROFILE,
@@ -133,62 +133,62 @@ impl<'a> RuntimeHardBindingCandidates<'a> {
                 _ => false,
             },
         )
-        .expect("Mojo hard-binding candidate planner returned invalid output");
+        .expect("kernel hard-binding candidate planner returned invalid output");
 
         match plan.kind {
-            prodex_mojo_core::runtime_lineage::RuntimeLineageCandidateKind::Owner => {
+            prodex_kernel::runtime_lineage::RuntimeLineageCandidateKind::Owner => {
                 self.owners.insert(binding.profile_name.clone());
             }
-            prodex_mojo_core::runtime_lineage::RuntimeLineageCandidateKind::Unavailable => {
+            prodex_kernel::runtime_lineage::RuntimeLineageCandidateKind::Unavailable => {
                 self.unavailable.insert(binding.profile_name.clone());
             }
-            prodex_mojo_core::runtime_lineage::RuntimeLineageCandidateKind::Conflict => {
+            prodex_kernel::runtime_lineage::RuntimeLineageCandidateKind::Conflict => {
                 self.conflict = true;
             }
         }
         match plan.identity_action {
-            prodex_mojo_core::runtime_lineage::RuntimeLineageIdentityAction::Keep => {}
-            prodex_mojo_core::runtime_lineage::RuntimeLineageIdentityAction::Set => {
+            prodex_kernel::runtime_lineage::RuntimeLineageIdentityAction::Keep => {}
+            prodex_kernel::runtime_lineage::RuntimeLineageIdentityAction::Set => {
                 self.binding_identity = incoming_identity.cloned();
             }
-            prodex_mojo_core::runtime_lineage::RuntimeLineageIdentityAction::Conflict => {
+            prodex_kernel::runtime_lineage::RuntimeLineageIdentityAction::Conflict => {
                 self.conflict = true;
             }
         }
     }
 
     fn resolution(self) -> prodex_runtime_state::RuntimeHardBindingResolution {
-        let plan = prodex_mojo_core::runtime_lineage::resolution_plan(
+        let plan = prodex_kernel::runtime_lineage::resolution_plan(
             self.conflict,
             self.owners.len(),
             self.unavailable.len(),
         )
-        .expect("Mojo hard-binding resolution planner returned invalid output");
+        .expect("kernel hard-binding resolution planner returned invalid output");
         match plan {
-            prodex_mojo_core::runtime_lineage::RuntimeLineageResolutionKind::Conflict => {
+            prodex_kernel::runtime_lineage::RuntimeLineageResolutionKind::Conflict => {
                 prodex_runtime_state::RuntimeHardBindingResolution::Conflict
             }
-            prodex_mojo_core::runtime_lineage::RuntimeLineageResolutionKind::Owned => {
+            prodex_kernel::runtime_lineage::RuntimeLineageResolutionKind::Owned => {
                 prodex_runtime_state::RuntimeHardBindingResolution::Owned {
                     profile_name: self
                         .owners
                         .into_iter()
                         .next()
-                        .expect("Mojo owned resolution requires one owner"),
+                        .expect("kernel owned resolution requires one owner"),
                     binding_identity: self.binding_identity,
                 }
             }
-            prodex_mojo_core::runtime_lineage::RuntimeLineageResolutionKind::Unavailable => {
+            prodex_kernel::runtime_lineage::RuntimeLineageResolutionKind::Unavailable => {
                 prodex_runtime_state::RuntimeHardBindingResolution::Unavailable {
                     profile_name: self
                         .unavailable
                         .into_iter()
                         .next()
-                        .expect("Mojo unavailable resolution requires one profile"),
+                        .expect("kernel unavailable resolution requires one profile"),
                     binding_identity: self.binding_identity,
                 }
             }
-            prodex_mojo_core::runtime_lineage::RuntimeLineageResolutionKind::Unbound => {
+            prodex_kernel::runtime_lineage::RuntimeLineageResolutionKind::Unbound => {
                 prodex_runtime_state::RuntimeHardBindingResolution::Unbound
             }
         }

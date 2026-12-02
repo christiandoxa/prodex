@@ -1,5 +1,5 @@
 use super::*;
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 use std::borrow::Cow;
 
 struct RuntimeProxyUpstreamRequestEvents {
@@ -196,11 +196,12 @@ fn build_runtime_proxy_upstream_request(
     ) {
         if turn_state_override.is_some()
             && ascii_casefold_equal_exact(name, "x-codex-turn-state")
-                .expect("Mojo turn-state header comparison failed")
+                .expect("kernel turn-state header comparison failed")
         {
             continue;
         }
-        if ascii_casefold_equal_exact(name, "cookie").expect("Mojo cookie header comparison failed")
+        if ascii_casefold_equal_exact(name, "cookie")
+            .expect("kernel cookie header comparison failed")
         {
             continue;
         }

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use crate::deepseek_bridge::request_policy::{try_plan_value, validate_plan};
-use prodex_mojo_core::rich::DeepSeekRequestPolicyOperation;
+use prodex_kernel::rich::DeepSeekRequestPolicyOperation;
 
 use super::{DeepSeekFunctionToolOperation, function_tool_policy};
 

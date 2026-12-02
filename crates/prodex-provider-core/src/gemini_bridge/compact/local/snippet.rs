@@ -4,7 +4,7 @@ use super::{
     GEMINI_PROVIDER_CORE_LOCAL_COMPACT_MAX_SNIPPET_BYTES,
     gemini_provider_core_local_compact_text_from_content,
 };
-use prodex_mojo_core::rich::{GeminiCompactSnippetInput, format_gemini_compact_snippet};
+use prodex_kernel::rich::{GeminiCompactSnippetInput, format_gemini_compact_snippet};
 
 pub(super) fn gemini_provider_core_local_compact_snippet(
     item: &serde_json::Value,
@@ -52,7 +52,7 @@ pub(super) fn gemini_provider_core_local_compact_snippet(
         },
         GEMINI_PROVIDER_CORE_LOCAL_COMPACT_MAX_SNIPPET_BYTES,
     )
-    .expect("Mojo Gemini compact snippet formatter returned invalid output")
+    .expect("kernel Gemini compact snippet formatter returned invalid output")
 }
 
 #[cfg(test)]
@@ -72,7 +72,7 @@ mod tests {
     }
 
     #[test]
-    fn compact_snippet_shapes_are_mojo_owned_at_provider_boundary() {
+    fn compact_snippet_shapes_are_kernel_owned_at_provider_boundary() {
         let cases = [
             (
                 serde_json::json!({"type":"message","role":"assistant","content":"hello"}),
@@ -103,8 +103,8 @@ mod tests {
                 Some("local shell call c3: pwd"),
             ),
             (
-                serde_json::json!({"type":"web_search_call","action":{"query":"mojo"}}),
-                Some("web search: mojo"),
+                serde_json::json!({"type":"web_search_call","action":{"query":"kernel"}}),
+                Some("web search: kernel"),
             ),
             (
                 serde_json::json!({"type":"reasoning","summary":"think"}),

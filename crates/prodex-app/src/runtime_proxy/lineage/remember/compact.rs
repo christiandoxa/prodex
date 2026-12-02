@@ -89,11 +89,11 @@ fn remember_runtime_compact_binding(
     binding_kind: RuntimeContinuationBindingKind,
 ) -> bool {
     let bound_at = if binding_kind == RuntimeContinuationBindingKind::SessionId {
-        prodex_mojo_core::runtime_lineage::session_binding_epoch(
+        prodex_kernel::runtime_lineage::session_binding_epoch(
             bound_at,
             statuses.session_release_epochs.get(&key).copied(),
         )
-        .expect("Mojo compact session rebind epoch failed")
+        .expect("kernel compact session rebind epoch failed")
     } else {
         bound_at
     };

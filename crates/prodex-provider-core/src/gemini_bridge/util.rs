@@ -1,19 +1,19 @@
 //! Small Gemini bridge value parsing and collection helpers.
 
-use prodex_mojo_core::provider_constraints::provider_boolean_token;
+use prodex_kernel::provider_constraints::provider_boolean_token;
 
 fn gemini_collect_values(
     value: Option<&serde_json::Value>,
-    operation: prodex_mojo_core::json::GeminiValueOperation,
+    operation: prodex_kernel::json::GeminiValueOperation,
 ) -> Vec<String> {
     let envelope = serde_json::json!({"value": value});
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     document.root(&envelope);
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    let bytes = prodex_mojo_core::json::gemini_value_projection(&document.nodes, raw, operation)
-        .expect("compiled Mojo Gemini value collection returned invalid output");
+    let bytes = prodex_kernel::json::gemini_value_projection(&document.nodes, raw, operation)
+        .expect("the shared policy Gemini value collection returned invalid output");
     serde_json::from_slice(&bytes)
-        .expect("compiled Mojo Gemini value collection must emit string array")
+        .expect("the shared policy Gemini value collection must emit string array")
 }
 
 pub fn gemini_provider_core_collect_string_values(
@@ -22,7 +22,7 @@ pub fn gemini_provider_core_collect_string_values(
 ) {
     values.extend(gemini_collect_values(
         value,
-        prodex_mojo_core::json::GeminiValueOperation::Strings,
+        prodex_kernel::json::GeminiValueOperation::Strings,
     ));
 }
 
@@ -31,7 +31,7 @@ pub fn gemini_provider_core_collect_path_values(
     paths: &mut Vec<std::path::PathBuf>,
 ) {
     paths.extend(
-        gemini_collect_values(value, prodex_mojo_core::json::GeminiValueOperation::Paths)
+        gemini_collect_values(value, prodex_kernel::json::GeminiValueOperation::Paths)
             .into_iter()
             .map(std::path::PathBuf::from),
     );
@@ -43,53 +43,53 @@ pub fn gemini_provider_core_collect_input_texts(
 ) {
     texts.extend(gemini_collect_values(
         value,
-        prodex_mojo_core::json::GeminiValueOperation::InputTexts,
+        prodex_kernel::json::GeminiValueOperation::InputTexts,
     ));
 }
 
 pub fn gemini_provider_core_bool_value(value: &serde_json::Value) -> Option<bool> {
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     document.root(value);
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    let result = prodex_mojo_core::json::gemini_value_projection(
+    let result = prodex_kernel::json::gemini_value_projection(
         &document.nodes,
         raw,
-        prodex_mojo_core::json::GeminiValueOperation::Boolean,
+        prodex_kernel::json::GeminiValueOperation::Boolean,
     )
-    .expect("compiled Mojo Gemini JSON-boolean classifier returned invalid output");
+    .expect("the shared policy Gemini JSON-boolean classifier returned invalid output");
     serde_json::from_slice(&result)
-        .expect("compiled Mojo Gemini JSON-boolean classifier must return Option<bool>")
+        .expect("the shared policy Gemini JSON-boolean classifier must return Option<bool>")
 }
 
 pub fn gemini_provider_core_bool_str(value: &str) -> Option<bool> {
-    provider_boolean_token(value).expect("Mojo Gemini boolean token classification failed")
+    provider_boolean_token(value).expect("kernel Gemini boolean token classification failed")
 }
 
 pub fn gemini_provider_core_parse_command_specific_tool(value: &str) -> Option<(String, String)> {
-    prodex_mojo_core::json::gemini_tool_pattern_parts(value)
-        .expect("compiled Mojo Gemini tool-pattern parser failed")
+    prodex_kernel::json::gemini_tool_pattern_parts(value)
+        .expect("the shared policy Gemini tool-pattern parser failed")
         .map(|(tool, pattern)| (tool.to_string(), pattern.to_string()))
 }
 
 pub fn gemini_provider_core_skip_context_path_name(name: &str) -> bool {
-    prodex_mojo_core::json::gemini_skip_context_path_name(name)
-        .expect("compiled Mojo Gemini context-name classifier failed")
+    prodex_kernel::json::gemini_skip_context_path_name(name)
+        .expect("the shared policy Gemini context-name classifier failed")
 }
 
 pub fn gemini_provider_core_stream_error(value: &serde_json::Value) -> Option<(String, String)> {
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     // Acquire only the error member: successful SSE payloads may be large and
     // must not be recopied merely to ask whether an embedded error exists.
     document.member(value, "error");
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    let bytes = prodex_mojo_core::json::gemini_value_projection(
+    let bytes = prodex_kernel::json::gemini_value_projection(
         &document.nodes,
         raw,
-        prodex_mojo_core::json::GeminiValueOperation::StreamError,
+        prodex_kernel::json::GeminiValueOperation::StreamError,
     )
-    .expect("compiled Mojo Gemini stream error projection returned invalid output");
+    .expect("the shared policy Gemini stream error projection returned invalid output");
     serde_json::from_slice(&bytes)
-        .expect("compiled Mojo Gemini stream error projection must return an optional pair")
+        .expect("the shared policy Gemini stream error projection must return an optional pair")
 }
 
 #[cfg(test)]
@@ -330,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_bool_tokens_use_mojo_policy() {
+    fn gemini_bool_tokens_use_kernel_policy() {
         assert_eq!(gemini_provider_core_bool_str(" YES "), Some(true));
         assert_eq!(
             gemini_provider_core_bool_str("\u{2003}off\u{2003}"),

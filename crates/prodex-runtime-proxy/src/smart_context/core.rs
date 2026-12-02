@@ -97,19 +97,19 @@ pub struct SmartContextExactnessGuard {
 pub fn smart_context_exactness_guard(
     input: SmartContextExactnessInput,
 ) -> SmartContextExactnessGuard {
-    let decision = prodex_mojo_core::runtime::smart_context_exactness_plan(
+    let decision = prodex_kernel::runtime::smart_context_exactness_plan(
         input.exact_mode,
         input.previous_response_id.as_deref().is_some_and(non_empty),
         input.turn_state.as_deref().is_some_and(non_empty),
         input.session_id.as_deref().is_some_and(non_empty),
         input.tool_output_without_artifact,
     )
-    .expect("Mojo Smart Context exactness planner returned invalid output");
+    .expect("kernel Smart Context exactness planner returned invalid output");
     SmartContextExactnessGuard {
         decision: match decision.0 {
             0 => SmartContextExactnessDecision::Allow,
             1 => SmartContextExactnessDecision::RequireExact,
-            _ => unreachable!("Mojo Smart Context exactness decision was validated"),
+            _ => unreachable!("kernel Smart Context exactness decision was validated"),
         },
         reasons: smart_context_exactness_reasons_from_bits(decision.1),
     }

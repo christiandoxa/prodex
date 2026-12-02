@@ -10,7 +10,7 @@ use crate::{
     resolve_copilot_runtime_api_auth, resolve_profile_name, write_copilot_runtime_model_catalog,
 };
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::super_provider_config::RuntimeExternalProviderClass;
+use prodex_kernel::super_provider_config::RuntimeExternalProviderClass;
 use redaction::redaction_redact_secret_like_text;
 
 pub(crate) fn resolve_gemini_runtime_launch_profile_name(

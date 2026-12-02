@@ -3,13 +3,13 @@ use std::collections::BTreeSet;
 use crate::RuntimeRouteKind;
 
 pub fn runtime_route_kind_label(route_kind: RuntimeRouteKind) -> &'static str {
-    prodex_mojo_core::runtime_state::route_kind_label(route_kind as u8)
-        .expect("Mojo runtime route label policy returned invalid output")
+    prodex_kernel::runtime_state::route_kind_label(route_kind as u8)
+        .expect("kernel runtime route label policy returned invalid output")
 }
 
 pub fn runtime_route_kind_from_label(label: &str) -> Option<RuntimeRouteKind> {
-    let kind = prodex_mojo_core::runtime_state::route_kind_from_label(label)
-        .expect("Mojo runtime route label parser returned invalid output");
+    let kind = prodex_kernel::runtime_state::route_kind_from_label(label)
+        .expect("kernel runtime route label parser returned invalid output");
     kind.map(runtime_route_kind_from_tag)
 }
 
@@ -19,14 +19,14 @@ pub fn runtime_route_coupled_kinds(route_kind: RuntimeRouteKind) -> &'static [Ru
     const WEBSOCKET: &[RuntimeRouteKind] = &[RuntimeRouteKind::Responses];
     const STANDARD: &[RuntimeRouteKind] = &[RuntimeRouteKind::Compact];
 
-    match prodex_mojo_core::runtime_state::route_coupled_kind(route_kind as u8)
-        .expect("Mojo runtime route coupling policy returned invalid output")
+    match prodex_kernel::runtime_state::route_coupled_kind(route_kind as u8)
+        .expect("kernel runtime route coupling policy returned invalid output")
     {
         0 => WEBSOCKET,
         1 => STANDARD,
         2 => RESPONSES,
         3 => COMPACT,
-        _ => unreachable!("validated Mojo runtime route kind"),
+        _ => unreachable!("validated kernel runtime route kind"),
     }
 }
 
@@ -36,7 +36,7 @@ fn runtime_route_kind_from_tag(tag: u8) -> RuntimeRouteKind {
         1 => RuntimeRouteKind::Compact,
         2 => RuntimeRouteKind::Websocket,
         3 => RuntimeRouteKind::Standard,
-        _ => unreachable!("validated Mojo runtime route kind"),
+        _ => unreachable!("validated kernel runtime route kind"),
     }
 }
 
@@ -45,8 +45,8 @@ fn runtime_profile_route_key(
     profile_name: &str,
     route_kind: RuntimeRouteKind,
 ) -> String {
-    prodex_mojo_core::runtime_state::route_key(key_kind, route_kind as u8, profile_name)
-        .expect("Mojo runtime route key policy returned invalid output")
+    prodex_kernel::runtime_state::route_key(key_kind, route_kind as u8, profile_name)
+        .expect("kernel runtime route key policy returned invalid output")
 }
 
 pub fn runtime_profile_route_health_key(
@@ -54,7 +54,7 @@ pub fn runtime_profile_route_health_key(
     route_kind: RuntimeRouteKind,
 ) -> String {
     runtime_profile_route_key(
-        prodex_mojo_core::runtime_state::ROUTE_KEY_HEALTH,
+        prodex_kernel::runtime_state::ROUTE_KEY_HEALTH,
         profile_name,
         route_kind,
     )
@@ -65,7 +65,7 @@ pub fn runtime_profile_route_bad_pairing_key(
     route_kind: RuntimeRouteKind,
 ) -> String {
     runtime_profile_route_key(
-        prodex_mojo_core::runtime_state::ROUTE_KEY_BAD_PAIRING,
+        prodex_kernel::runtime_state::ROUTE_KEY_BAD_PAIRING,
         profile_name,
         route_kind,
     )
@@ -76,7 +76,7 @@ pub fn runtime_profile_route_success_streak_key(
     route_kind: RuntimeRouteKind,
 ) -> String {
     runtime_profile_route_key(
-        prodex_mojo_core::runtime_state::ROUTE_KEY_SUCCESS_STREAK,
+        prodex_kernel::runtime_state::ROUTE_KEY_SUCCESS_STREAK,
         profile_name,
         route_kind,
     )
@@ -87,7 +87,7 @@ pub fn runtime_profile_route_performance_key(
     route_kind: RuntimeRouteKind,
 ) -> String {
     runtime_profile_route_key(
-        prodex_mojo_core::runtime_state::ROUTE_KEY_PERFORMANCE,
+        prodex_kernel::runtime_state::ROUTE_KEY_PERFORMANCE,
         profile_name,
         route_kind,
     )
@@ -98,22 +98,22 @@ pub fn runtime_profile_route_circuit_key(
     route_kind: RuntimeRouteKind,
 ) -> String {
     runtime_profile_route_key(
-        prodex_mojo_core::runtime_state::ROUTE_KEY_CIRCUIT,
+        prodex_kernel::runtime_state::ROUTE_KEY_CIRCUIT,
         profile_name,
         route_kind,
     )
 }
 
 pub fn runtime_profile_route_circuit_profile_name(key: &str) -> &str {
-    let (start, end) = prodex_mojo_core::runtime_state::route_profile_suffix_span(key)
-        .expect("Mojo runtime route suffix policy returned invalid output");
+    let (start, end) = prodex_kernel::runtime_state::route_profile_suffix_span(key)
+        .expect("kernel runtime route suffix policy returned invalid output");
     key.get(start..end)
-        .expect("Mojo runtime route suffix returned invalid UTF-8 span")
+        .expect("kernel runtime route suffix returned invalid UTF-8 span")
 }
 
 pub fn runtime_profile_route_circuit_health_key(key: &str) -> String {
-    prodex_mojo_core::runtime_state::route_circuit_health_key(key)
-        .expect("Mojo runtime route circuit-health policy returned invalid output")
+    prodex_kernel::runtime_state::route_circuit_health_key(key)
+        .expect("kernel runtime route circuit-health policy returned invalid output")
 }
 
 pub fn runtime_profile_route_circuit_reopen_key(
@@ -121,7 +121,7 @@ pub fn runtime_profile_route_circuit_reopen_key(
     route_kind: RuntimeRouteKind,
 ) -> String {
     runtime_profile_route_key(
-        prodex_mojo_core::runtime_state::ROUTE_KEY_CIRCUIT_REOPEN,
+        prodex_kernel::runtime_state::ROUTE_KEY_CIRCUIT_REOPEN,
         profile_name,
         route_kind,
     )
@@ -132,8 +132,8 @@ pub fn runtime_profile_route_key_parts<'a>(
     prefix: &str,
 ) -> Option<(&'a str, &'a str)> {
     let (route_start, route_end, profile_start, profile_end) =
-        prodex_mojo_core::runtime_state::route_key_parts(key, prefix)
-            .expect("Mojo runtime route parser returned invalid output")?;
+        prodex_kernel::runtime_state::route_key_parts(key, prefix)
+            .expect("kernel runtime route parser returned invalid output")?;
     Some((
         key.get(route_start..route_end)?,
         key.get(profile_start..profile_end)?,
@@ -145,7 +145,7 @@ pub fn runtime_profile_transport_backoff_key(
     route_kind: RuntimeRouteKind,
 ) -> String {
     runtime_profile_route_key(
-        prodex_mojo_core::runtime_state::ROUTE_KEY_TRANSPORT_BACKOFF,
+        prodex_kernel::runtime_state::ROUTE_KEY_TRANSPORT_BACKOFF,
         profile_name,
         route_kind,
     )

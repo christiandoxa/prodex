@@ -1,7 +1,7 @@
-use prodex_mojo_core::MojoError;
-use prodex_mojo_core::json::{smart_context_static_prompt_key, smart_context_static_prompt_role};
-pub(super) use prodex_mojo_core::smart_context_artifact_ref::ArtifactLineRange as RuntimeSmartContextLineRange;
-use prodex_mojo_core::smart_context_artifact_ref::{
+use prodex_kernel::KernelError;
+use prodex_kernel::json::{smart_context_static_prompt_key, smart_context_static_prompt_role};
+pub(super) use prodex_kernel::smart_context_artifact_ref::ArtifactLineRange as RuntimeSmartContextLineRange;
+use prodex_kernel::smart_context_artifact_ref::{
     parse_alias_declaration, parse_alias_reference, parse_reference, text_may_contain_artifact_ref,
 };
 use serde_json::Value;
@@ -37,8 +37,8 @@ fn visit_text<'a>(
     value: &'a Value,
     scope: TextScope,
     path: &mut Vec<PointerSegment<'a>>,
-    visitor: &mut impl FnMut(&'a str, &[PointerSegment<'a>]) -> Result<(), MojoError>,
-) -> Result<(), MojoError> {
+    visitor: &mut impl FnMut(&'a str, &[PointerSegment<'a>]) -> Result<(), KernelError>,
+) -> Result<(), KernelError> {
     match value {
         Value::String(text) => visitor(text, path)?,
         Value::Array(items) => {
@@ -99,7 +99,7 @@ fn append_artifact_references(
     text: &str,
     aliases: &BTreeMap<&str, String>,
     references: &mut Vec<RuntimeSmartContextArtifactReference>,
-) -> Result<(), MojoError> {
+) -> Result<(), KernelError> {
     for token in artifact_tokens(text) {
         if parse_alias_declaration(token)?.is_some() {
             continue;

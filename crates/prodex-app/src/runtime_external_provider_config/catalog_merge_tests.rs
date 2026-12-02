@@ -22,7 +22,7 @@ fn external_catalog_model_indices_preserve_unicode_and_long_ids() {
         "Β",
     ];
     assert_eq!(
-        prodex_mojo_core::rich::merge_catalog_ids(&[], &ids).unwrap(),
+        prodex_kernel::rich::merge_catalog_ids(&[], &ids).unwrap(),
         [1, 3, 4, 5, 6, 7, 9, 11, 12]
     );
 }
@@ -31,7 +31,7 @@ fn external_catalog_model_indices_preserve_unicode_and_long_ids() {
 fn external_provider_launch_uses_first_dynamic_match_and_preserves_os_args() {
     let duplicate_ids = [" gpt-5.3-codex ", "GPT-5.3-CODEX", "copilot-dynamic-only"];
     assert_eq!(
-        prodex_mojo_core::rich::merge_catalog_ids(&[], &duplicate_ids).unwrap(),
+        prodex_kernel::rich::merge_catalog_ids(&[], &duplicate_ids).unwrap(),
         [0, 2]
     );
 

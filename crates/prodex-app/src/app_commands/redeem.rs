@@ -1,4 +1,4 @@
-use prodex_mojo_core::confirmation_policy::{
+use prodex_kernel::confirmation_policy::{
     ConfirmationPolicy, ManualRedeemResetInput, ManualRedeemResetWindow, confirmation_value,
     manual_redeem_reset_window,
 };

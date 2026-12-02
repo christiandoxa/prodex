@@ -1,4 +1,4 @@
-use super::{gemini_contents_from_request, gemini_request_contents_from_request_mojo};
+use super::{gemini_contents_from_request, gemini_request_contents_from_request_kernel};
 use serde_json::json;
 
 #[test]
@@ -134,7 +134,7 @@ fn contextual_user_instructions_are_not_emitted_as_contents() {
 }
 
 #[test]
-fn system_and_contextual_text_are_mojo_owned_with_malformed_fallbacks() {
+fn system_and_contextual_text_are_kernel_owned_with_malformed_fallbacks() {
     let request = json!({
         "input": [
             null,
@@ -145,7 +145,7 @@ fn system_and_contextual_text_are_mojo_owned_with_malformed_fallbacks() {
         ]
     });
     let (system, contents) =
-        gemini_request_contents_from_request_mojo(&request).expect("valid Gemini contents");
+        gemini_request_contents_from_request_kernel(&request).expect("valid Gemini contents");
     assert_eq!(
         system,
         Some(

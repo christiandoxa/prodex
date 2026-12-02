@@ -1,4 +1,4 @@
-use prodex_mojo_core::MojoError;
+use prodex_kernel::KernelError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeWebsocketChainReuseReason {
@@ -125,13 +125,13 @@ pub struct RuntimeWebsocketFailureDecisionInput {
 /// Select retry, terminal, and state effects after validating affinity.
 pub fn runtime_websocket_failure_decision(
     input: RuntimeWebsocketFailureDecisionInput,
-) -> Result<RuntimeWebsocketFailureDecisionPlan, MojoError> {
+) -> Result<RuntimeWebsocketFailureDecisionPlan, KernelError> {
     use RuntimeWebsocketFailureAction as Action;
     use RuntimeWebsocketFailureClass as Class;
     use RuntimeWebsocketFailureDecisionPlan as Plan;
 
     if input.hard_affinity == input.affinity_releasable {
-        return Err(MojoError::InvalidInput);
+        return Err(KernelError::InvalidInput);
     }
     let class = input.failure_class;
     if input.stream_committed {

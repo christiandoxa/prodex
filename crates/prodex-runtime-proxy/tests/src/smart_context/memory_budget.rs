@@ -4,7 +4,7 @@ fn smart_context_adaptive_budget_policy(
     input: SmartContextAdaptiveBudgetPolicyInput,
 ) -> SmartContextAdaptiveBudgetPolicy {
     crate::smart_context_adaptive_budget_policy(input)
-        .expect("Smart Context adaptive policy requires Mojo")
+        .expect("Smart Context adaptive policy requires Kernel")
 }
 
 #[test]

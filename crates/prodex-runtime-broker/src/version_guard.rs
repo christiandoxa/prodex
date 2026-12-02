@@ -7,20 +7,20 @@ pub struct RuntimeProdexBinaryIdentity {
     pub executable_sha256: Option<String>,
 }
 
-fn mojo_binary_identity(
+fn kernel_binary_identity(
     identity: &RuntimeProdexBinaryIdentity,
-) -> prodex_mojo_core::runtime_broker_continuity::BrokerBinaryIdentityView<'_> {
-    prodex_mojo_core::runtime_broker_continuity::BrokerBinaryIdentityView {
+) -> prodex_kernel::runtime_broker_continuity::BrokerBinaryIdentityView<'_> {
+    prodex_kernel::runtime_broker_continuity::BrokerBinaryIdentityView {
         version: identity.prodex_version.as_deref(),
         sha256: identity.executable_sha256.as_deref(),
         path_present: identity.executable_path.is_some(),
     }
 }
 
-fn mojo_replacement_reason(
-    reason: prodex_mojo_core::runtime_broker_continuity::BrokerReplacementReason,
+fn kernel_replacement_reason(
+    reason: prodex_kernel::runtime_broker_continuity::BrokerReplacementReason,
 ) -> &'static str {
-    use prodex_mojo_core::runtime_broker_continuity::BrokerReplacementReason;
+    use prodex_kernel::runtime_broker_continuity::BrokerReplacementReason;
     match reason {
         BrokerReplacementReason::Sha256Mismatch => "sha256_mismatch",
         BrokerReplacementReason::VersionMismatch => "version_mismatch",
@@ -31,10 +31,10 @@ fn mojo_replacement_reason(
 
 impl RuntimeProdexBinaryIdentity {
     pub fn is_present(&self) -> bool {
-        prodex_mojo_core::runtime_broker_continuity::binary_identity_present(mojo_binary_identity(
+        prodex_kernel::runtime_broker_continuity::binary_identity_present(kernel_binary_identity(
             self,
         ))
-        .expect("Mojo runtime broker identity-presence policy returned invalid output")
+        .expect("kernel runtime broker identity-presence policy returned invalid output")
     }
 }
 
@@ -145,34 +145,34 @@ pub fn runtime_prodex_binary_identity_matches(
     current: &RuntimeProdexBinaryIdentity,
     other: &RuntimeProdexBinaryIdentity,
 ) -> bool {
-    prodex_mojo_core::runtime_broker_continuity::binary_identity_matches(
-        mojo_binary_identity(current),
-        mojo_binary_identity(other),
+    prodex_kernel::runtime_broker_continuity::binary_identity_matches(
+        kernel_binary_identity(current),
+        kernel_binary_identity(other),
     )
-    .expect("Mojo runtime broker identity-match policy returned invalid output")
+    .expect("kernel runtime broker identity-match policy returned invalid output")
 }
 
 pub fn runtime_broker_replacement_reason(
     current: &RuntimeProdexBinaryIdentity,
     observed: &RuntimeProdexBinaryIdentity,
 ) -> &'static str {
-    let reason = prodex_mojo_core::runtime_broker_continuity::binary_identity_replacement_reason(
-        mojo_binary_identity(current),
-        mojo_binary_identity(observed),
+    let reason = prodex_kernel::runtime_broker_continuity::binary_identity_replacement_reason(
+        kernel_binary_identity(current),
+        kernel_binary_identity(observed),
     )
-    .expect("Mojo runtime broker replacement-reason policy returned invalid output");
-    mojo_replacement_reason(reason)
+    .expect("kernel runtime broker replacement-reason policy returned invalid output");
+    kernel_replacement_reason(reason)
 }
 
 pub fn runtime_broker_observed_version_mismatch(
     current_version_identity: &RuntimeProdexBinaryIdentity,
     observed_identity: &RuntimeProdexBinaryIdentity,
 ) -> bool {
-    prodex_mojo_core::runtime_broker_continuity::binary_identity_version_mismatch(
-        mojo_binary_identity(current_version_identity),
-        mojo_binary_identity(observed_identity),
+    prodex_kernel::runtime_broker_continuity::binary_identity_version_mismatch(
+        kernel_binary_identity(current_version_identity),
+        kernel_binary_identity(observed_identity),
     )
-    .expect("Mojo runtime broker version-mismatch policy returned invalid output")
+    .expect("kernel runtime broker version-mismatch policy returned invalid output")
 }
 
 pub fn runtime_broker_version_guard_decision(
@@ -183,17 +183,17 @@ pub fn runtime_broker_version_guard_decision(
     active_requests: usize,
     live_leases: usize,
 ) -> RuntimeBrokerVersionGuardDecision {
-    use prodex_mojo_core::runtime_broker_continuity::BrokerVersionGuardOutcome;
+    use prodex_kernel::runtime_broker_continuity::BrokerVersionGuardOutcome;
 
-    let plan = prodex_mojo_core::runtime_broker_continuity::version_guard_plan(
+    let plan = prodex_kernel::runtime_broker_continuity::version_guard_plan(
         process_alive,
-        mojo_binary_identity(current_binary_identity),
-        mojo_binary_identity(current_version_identity),
-        mojo_binary_identity(observed_identity),
+        kernel_binary_identity(current_binary_identity),
+        kernel_binary_identity(current_version_identity),
+        kernel_binary_identity(observed_identity),
         active_requests,
         live_leases,
     )
-    .expect("Mojo runtime broker version-guard policy returned invalid output");
+    .expect("kernel runtime broker version-guard policy returned invalid output");
 
     let current_identity = if plan.use_version_identity {
         current_version_identity.clone()
@@ -210,12 +210,12 @@ pub fn runtime_broker_version_guard_decision(
     RuntimeBrokerVersionGuardDecision {
         outcome,
         current_identity,
-        replacement_reason: plan.replacement_reason.map(mojo_replacement_reason),
+        replacement_reason: plan.replacement_reason.map(kernel_replacement_reason),
     }
 }
 
 pub fn parse_prodex_version_output(output: &str) -> Option<String> {
-    prodex_mojo_core::runtime_broker_continuity::parse_prodex_version(output)
-        .expect("Mojo runtime broker version-output parser returned invalid output")
+    prodex_kernel::runtime_broker_continuity::parse_prodex_version(output)
+        .expect("kernel runtime broker version-output parser returned invalid output")
         .map(str::to_string)
 }

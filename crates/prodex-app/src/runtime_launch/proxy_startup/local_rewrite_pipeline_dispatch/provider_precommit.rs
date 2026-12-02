@@ -17,7 +17,7 @@ use crate::{
     RUNTIME_PROFILE_OVERLOAD_HEALTH_PENALTY, RuntimeHeapTrimmedBufferedResponseParts,
     RuntimeRouteKind,
 };
-use prodex_mojo_core::{
+use prodex_kernel::{
     provider_constraints::{
         ProviderPrecommitHealthAction, ProviderPrecommitLiveProgress, ProviderPrecommitMetricClass,
         ProviderPrecommitSseAction, provider_precommit_buffered_fallback_class,
@@ -40,7 +40,7 @@ fn runtime_provider_error_class_from_tag(tag: i64) -> ProviderErrorClass {
         3 => ProviderErrorClass::Transient,
         4 => ProviderErrorClass::NotFound,
         5 => ProviderErrorClass::Other,
-        _ => unreachable!("validated Mojo provider error class"),
+        _ => unreachable!("validated kernel provider error class"),
     }
 }
 
@@ -60,7 +60,7 @@ pub(super) fn runtime_local_rewrite_record_provider_health(
         status,
         fallback_class.map(|class| class as i64),
     )
-    .expect("Mojo provider precommit health policy returned invalid output");
+    .expect("kernel provider precommit health policy returned invalid output");
     match action {
         ProviderPrecommitHealthAction::TransportFailure => {
             let error = result
@@ -117,7 +117,7 @@ pub(super) fn runtime_local_rewrite_record_provider_metric(
         status,
         fallback_class.map(|class| class as i64),
     )
-    .expect("Mojo provider precommit metric policy returned invalid output")
+    .expect("kernel provider precommit metric policy returned invalid output")
     {
         ProviderPrecommitMetricClass::Success => prodex_observability::ProviderResultClass::Success,
         ProviderPrecommitMetricClass::ProviderError => {
@@ -162,14 +162,14 @@ fn runtime_local_rewrite_buffered_fallback_class(
     let class = runtime_provider_error_class(provider, parts.status, &parts.body);
     let explicit_rate_limit_marker = std::str::from_utf8(&parts.body).is_ok_and(|body| {
         ascii_casefold_contains(body, "rate_limit_exceeded")
-            .expect("Mojo provider rate-limit body comparison failed")
+            .expect("kernel provider rate-limit body comparison failed")
     });
     provider_precommit_buffered_fallback_class(
         parts.status,
         class as i64,
         explicit_rate_limit_marker,
     )
-    .expect("Mojo buffered provider fallback policy returned invalid output")
+    .expect("kernel buffered provider fallback policy returned invalid output")
     .map(runtime_provider_error_class_from_tag)
 }
 
@@ -202,7 +202,7 @@ fn runtime_local_rewrite_live_fallback_class(
     };
     let class = runtime_provider_error_class(provider, live.status, &live.prefix);
     provider_precommit_live_fallback_class(progress, class as i64)
-        .expect("Mojo live provider fallback policy returned invalid output")
+        .expect("kernel live provider fallback policy returned invalid output")
         .map(runtime_provider_error_class_from_tag)
 }
 
@@ -342,7 +342,7 @@ fn runtime_local_rewrite_should_prefetch_provider_response(
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| {
             ascii_casefold_contains(value, "text/event-stream")
-                .expect("Mojo provider SSE content-type comparison failed")
+                .expect("kernel provider SSE content-type comparison failed")
         });
     provider_precommit_should_prefetch(
         provider as i64,
@@ -352,7 +352,7 @@ fn runtime_local_rewrite_should_prefetch_provider_response(
         content_type_event_stream,
         live.prefix.is_empty(),
     )
-    .expect("Mojo provider prefetch policy returned invalid output")
+    .expect("kernel provider prefetch policy returned invalid output")
 }
 
 fn runtime_local_rewrite_sse_event_progress(
@@ -369,7 +369,7 @@ fn runtime_local_rewrite_sse_event_progress(
         event.previous_response_not_found,
         hold_event,
     )
-    .expect("Mojo provider SSE progress policy returned invalid output")
+    .expect("kernel provider SSE progress policy returned invalid output")
     {
         ProviderPrecommitSseAction::None => None,
         ProviderPrecommitSseAction::QuotaBlocked => {

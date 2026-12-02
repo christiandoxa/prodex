@@ -30,8 +30,8 @@ fn runtime_retryable_pool_candidate_eligible(
     quota_blocked: bool,
 ) -> bool {
     runtime_waitable_candidate_eligible(
-        prodex_mojo_core::runtime::WaitableCandidateMode::RetryablePool,
-        prodex_mojo_core::runtime::WaitableCandidateInput {
+        prodex_kernel::runtime::WaitableCandidateMode::RetryablePool,
+        prodex_kernel::runtime::WaitableCandidateInput {
             context_allowed,
             auth_compatible,
             supports_runtime,
@@ -137,7 +137,7 @@ pub(crate) fn runtime_profile_recovery_wait_for_route(
             .profile_route_circuit_open_until
             .get(&runtime_profile_route_circuit_key(profile_name, route_kind))
             .copied();
-        candidates.push(prodex_mojo_core::runtime::ProfileRecoveryCandidate {
+        candidates.push(prodex_kernel::runtime::ProfileRecoveryCandidate {
             eligible,
             retry_until,
             transport_until,
@@ -145,8 +145,8 @@ pub(crate) fn runtime_profile_recovery_wait_for_route(
         });
     }
     Ok(
-        prodex_mojo_core::runtime::profile_recovery_plan_batch(&candidates, now)
-            .map_err(|error| anyhow::anyhow!("Mojo profile recovery planning failed: {error:?}"))?
+        prodex_kernel::runtime::profile_recovery_plan_batch(&candidates, now)
+            .map_err(|error| anyhow::anyhow!("kernel profile recovery planning failed: {error:?}"))?
             .earliest_recovery_at,
     )
 }
@@ -205,15 +205,15 @@ pub(crate) fn clear_runtime_recovered_profiles(
             .profile_route_circuit_open_until
             .get(&runtime_profile_route_circuit_key(profile_name, route_kind))
             .copied();
-        candidates.push(prodex_mojo_core::runtime::ProfileRecoveryCandidate {
+        candidates.push(prodex_kernel::runtime::ProfileRecoveryCandidate {
             eligible,
             retry_until,
             transport_until,
             circuit_until,
         });
     }
-    let plan = prodex_mojo_core::runtime::profile_recovery_plan_batch(&candidates, now)
-        .map_err(|error| anyhow::anyhow!("Mojo profile recovery planning failed: {error:?}"))?;
+    let plan = prodex_kernel::runtime::profile_recovery_plan_batch(&candidates, now)
+        .map_err(|error| anyhow::anyhow!("kernel profile recovery planning failed: {error:?}"))?;
     let recovered = profile_names
         .into_iter()
         .zip(plan.can_clear)
@@ -226,8 +226,8 @@ pub(crate) fn clear_runtime_recovered_profiles(
 
 pub(crate) fn prune_runtime_profile_retry_backoff(runtime: &mut RuntimeRotationState, now: i64) {
     runtime.profile_retry_backoff_until.retain(|_, until| {
-        prodex_mojo_core::runtime::profile_backoff_should_retain(true, *until, now)
-            .expect("Mojo retry-backoff retention returned invalid output")
+        prodex_kernel::runtime::profile_backoff_should_retain(true, *until, now)
+            .expect("kernel retry-backoff retention returned invalid output")
     });
 }
 
@@ -236,8 +236,8 @@ pub(crate) fn prune_runtime_profile_transport_backoff(
     now: i64,
 ) {
     runtime.profile_transport_backoff_until.retain(|_, until| {
-        prodex_mojo_core::runtime::profile_backoff_should_retain(true, *until, now)
-            .expect("Mojo transport-backoff retention returned invalid output")
+        prodex_kernel::runtime::profile_backoff_should_retain(true, *until, now)
+            .expect("kernel transport-backoff retention returned invalid output")
     });
 }
 
@@ -251,12 +251,8 @@ pub(crate) fn prune_runtime_profile_route_circuits(runtime: &mut RuntimeRotation
                 &health_key,
                 now,
             );
-            prodex_mojo_core::runtime::profile_route_circuit_should_retain(
-                *until,
-                now,
-                health_score,
-            )
-            .expect("Mojo route-circuit retention returned invalid output")
+            prodex_kernel::runtime::profile_route_circuit_should_retain(*until, now, health_score)
+                .expect("kernel route-circuit retention returned invalid output")
         });
 }
 
@@ -321,12 +317,12 @@ pub(crate) fn mark_runtime_profile_retry_backoff_for_delay(
         .map(|delay| delay.as_millis().saturating_add(999) / 1_000)
         .and_then(|seconds| i64::try_from(seconds).ok())
         .unwrap_or_default();
-    let plan = prodex_mojo_core::runtime::profile_retry_backoff_plan(
+    let plan = prodex_kernel::runtime::profile_retry_backoff_plan(
         retry_after_seconds,
         RUNTIME_PROFILE_RETRY_BACKOFF_SECONDS,
         now,
     )
-    .expect("Mojo retry-backoff planner returned invalid output");
+    .expect("kernel retry-backoff planner returned invalid output");
     let until = plan.until;
     runtime
         .profile_retry_backoff_until
@@ -380,13 +376,13 @@ pub(crate) fn mark_runtime_profile_transport_backoff(
     )
     .unwrap_or(now)
     .saturating_sub(now);
-    let plan = prodex_mojo_core::runtime::profile_transport_backoff_plan(
+    let plan = prodex_kernel::runtime::profile_transport_backoff_plan(
         existing_remaining,
         RUNTIME_PROFILE_TRANSPORT_BACKOFF_SECONDS,
         RUNTIME_PROFILE_TRANSPORT_BACKOFF_MAX_SECONDS,
         now,
     )
-    .expect("Mojo transport-backoff planner returned invalid output");
+    .expect("kernel transport-backoff planner returned invalid output");
     let next_backoff_seconds = plan.seconds;
     let until = plan.until;
     runtime

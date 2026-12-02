@@ -73,7 +73,7 @@ pub(crate) fn replace_runtime_broker_if_version_mismatch_with_health(
     };
     let termination_plan =
         prodex_runtime_broker::runtime_broker_termination_outcome_plan(termination_code)
-            .expect("Mojo runtime broker termination outcome policy returned invalid output");
+            .expect("kernel runtime broker termination outcome policy returned invalid output");
     if termination_plan == prodex_runtime_broker::BrokerTerminationOutcomePlan::Failure {
         return Ok(RuntimeBrokerVersionGuardOutcome::TerminationFailed);
     }

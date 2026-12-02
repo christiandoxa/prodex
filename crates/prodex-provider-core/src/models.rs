@@ -60,13 +60,13 @@ pub fn provider_model_spec(
     let catalog = models
         .iter()
         .zip(&aliases)
-        .map(|(spec, aliases)| prodex_mojo_core::rich::CatalogModel {
+        .map(|(spec, aliases)| prodex_kernel::rich::CatalogModel {
             id: spec.id,
             aliases,
         })
         .collect::<Vec<_>>();
-    prodex_mojo_core::rich::resolve_catalog_model(&catalog, model.trim())
-        .expect("Mojo model catalog lookup returned an invalid structured result")
+    prodex_kernel::rich::resolve_catalog_model(&catalog, model.trim())
+        .expect("kernel model catalog lookup returned an invalid structured result")
         .and_then(|index| models.get(index))
 }
 

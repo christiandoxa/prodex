@@ -1,6 +1,6 @@
 //! Gemini simple-response fast-path classification.
 
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     GeminiSimplePartAction, GeminiSimplePartInput, GeminiSimpleResponsePlan,
     plan_gemini_simple_response,
 };
@@ -50,7 +50,7 @@ pub fn gemini_provider_core_simple_response(
             }
         })
         .collect::<Vec<_>>();
-    match plan_gemini_simple_response(&inputs).expect("Mojo Gemini simple-response plan failed") {
+    match plan_gemini_simple_response(&inputs).expect("kernel Gemini simple-response plan failed") {
         GeminiSimpleResponsePlan::MessageOnly => true,
         GeminiSimpleResponsePlan::CheckParts(actions) => {
             for ((part, input), action) in parts.iter().zip(&inputs).zip(actions) {
@@ -61,7 +61,7 @@ pub fn gemini_provider_core_simple_response(
                     | GeminiSimplePartAction::CheckCallThenReject => {
                         let name = input
                             .function_name
-                            .expect("Mojo callback plan requires a function name");
+                            .expect("kernel callback plan requires a function name");
                         let args = part
                             .get("functionCall")
                             .and_then(|call| call.get("args"))

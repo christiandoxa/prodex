@@ -3,7 +3,7 @@ use super::super::{
     deepseek_provider_core_responses_content_text,
     deepseek_provider_core_validate_supported_input_item,
 };
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES, DeepSeekKernelInput, DeepSeekKernelOperation,
     DeepSeekRequestPolicyOperation, deepseek_kernel, deepseek_request_policy,
 };

@@ -172,8 +172,8 @@ pub(super) fn observe_runtime_workflow_evidence(
 /// Project activity and terminal events from native envelopes.
 pub(super) fn live_recovery_observation_kind(
     value: &Value,
-) -> prodex_mojo_core::launch::RecoveryObservationKind {
-    use prodex_mojo_core::launch::RecoveryObservationKind;
+) -> prodex_kernel::launch::RecoveryObservationKind {
+    use prodex_kernel::launch::RecoveryObservationKind;
     let outer = value.get("type").and_then(Value::as_str);
     let kind = if outer == Some("event_msg") {
         value

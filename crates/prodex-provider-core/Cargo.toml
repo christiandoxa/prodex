@@ -10,18 +10,12 @@ repository.workspace = true
 name = "prodex_provider_core"
 path = "src/lib.rs"
 
-[features]
-default = []
-# Kept for downstream feature compatibility; chat-tool semantics always use Mojo.
-mojo = []
-
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 url = { workspace = true }
-# Mojo owns provider constraints and model fallback even when the broader feature is disabled.
-prodex_mojo_core = { workspace = true, features = ["mojo-provider-constraints", "mojo-rich"] }
+prodex_kernel = { workspace = true }
 
 [lints]
 workspace = true

@@ -493,13 +493,13 @@ impl RuntimeCompactSelectionContext<'_> {
     }
 
     fn can_wait_for_retryable_recovery(&self) -> bool {
-        prodex_mojo_core::runtime::compact_recovery_unpinned(
+        prodex_kernel::runtime::compact_recovery_unpinned(
             self.request_previous_response_id.is_some(),
             self.request_turn_state.is_some(),
             self.compact_followup_profile.is_some(),
             self.session_profile.is_some(),
         )
-        .expect("Mojo compact recovery ownership predicate failed")
+        .expect("kernel compact recovery ownership predicate failed")
     }
 
     fn wait_for_overload_recovery(&mut self) -> Result<bool> {

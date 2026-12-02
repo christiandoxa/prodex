@@ -1,7 +1,7 @@
 use super::*;
 use std::borrow::Cow;
 
-use prodex_mojo_core::rich::SmartContextNormalizationMode;
+use prodex_kernel::rich::SmartContextNormalizationMode;
 
 mod artifacts;
 mod static_context;
@@ -17,8 +17,8 @@ pub(super) use token_budget::*;
 
 fn normalize_volatile(text: &str, mode: SmartContextNormalizationMode) -> Cow<'_, str> {
     Cow::Owned(
-        prodex_mojo_core::rich::normalize_smart_context_volatile(text, mode)
-            .expect("Mojo Smart Context volatile normalizer returned invalid output"),
+        prodex_kernel::rich::normalize_smart_context_volatile(text, mode)
+            .expect("kernel Smart Context volatile normalizer returned invalid output"),
     )
 }
 

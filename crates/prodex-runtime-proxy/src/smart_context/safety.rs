@@ -6,7 +6,7 @@ pub const SMART_CONTEXT_MAX_JSON_NODES: usize = 50_000;
 pub fn smart_context_unsupported_json_shape_reason(
     value: &serde_json::Value,
 ) -> Option<&'static str> {
-    // Serde_json remains the host-owned tree representation. Mojo owns
+    // Serde_json remains the host-owned tree representation. kernel owns
     // safety limits and first-violation precedence, evaluated in the
     // original depth-first/LIFO order across bounded batches.
     let mut stack = vec![(value, 1usize)];
@@ -29,14 +29,14 @@ pub fn smart_context_unsupported_json_shape_reason(
             }
         }
         if let Some(reason) =
-            prodex_mojo_core::runtime::smart_context_json_shape_scan(&depths, previous_nodes)
-                .expect("Mojo Smart Context JSON shape policy returned invalid output")
+            prodex_kernel::runtime::smart_context_json_shape_scan(&depths, previous_nodes)
+                .expect("kernel Smart Context JSON shape policy returned invalid output")
         {
             return Some(match reason {
-                prodex_mojo_core::runtime::SmartContextJsonShapeViolation::DepthLimit => {
+                prodex_kernel::runtime::SmartContextJsonShapeViolation::DepthLimit => {
                     "json_depth_limit"
                 }
-                prodex_mojo_core::runtime::SmartContextJsonShapeViolation::NodeLimit => {
+                prodex_kernel::runtime::SmartContextJsonShapeViolation::NodeLimit => {
                     "json_node_limit"
                 }
             });

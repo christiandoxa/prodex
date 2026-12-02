@@ -6,7 +6,7 @@ use prodex_provider_core::{
 use serde_json::{Value, json};
 
 #[test]
-fn kiro_compact_request_uses_mojo_policy_and_preserves_allowed_fields() {
+fn kiro_compact_request_uses_kernel_policy_and_preserves_allowed_fields() {
     let body = serde_json::to_vec(&json!({
         "zeta": {"keep": true},
         "stream": true,

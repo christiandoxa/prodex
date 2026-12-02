@@ -67,12 +67,12 @@ pub fn provider_core_chat_compatible_responses_value_from_chat_value_with_fallba
     if !metadata.is_empty() {
         context["metadata"] = serde_json::Value::Object(metadata);
     }
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     document.root(&context);
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    let body = prodex_mojo_core::json::transform_chat_bridge_response(&document.nodes, raw)
-        .expect("compiled Mojo chat bridge response mapping failed");
-    serde_json::from_slice(&body).expect("Mojo chat bridge response must be valid JSON")
+    let body = prodex_kernel::json::transform_chat_bridge_response(&document.nodes, raw)
+        .expect("the shared policy chat bridge response mapping failed");
+    serde_json::from_slice(&body).expect("kernel chat bridge response must be valid JSON")
 }
 
 fn chat_compatible_response_tool_plans(
@@ -104,12 +104,12 @@ fn chat_compatible_response_tool_plans(
 fn chat_compatible_response_metadata(
     value: &serde_json::Value,
 ) -> serde_json::Map<String, serde_json::Value> {
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     document.openai_chat_context(value, None);
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    let output = prodex_mojo_core::json::transform_chat_bridge_metadata(&document.nodes, raw)
-        .expect("compiled Mojo chat bridge metadata mapping failed");
-    serde_json::from_slice(&output).expect("Mojo chat metadata must be a valid JSON object")
+    let output = prodex_kernel::json::transform_chat_bridge_metadata(&document.nodes, raw)
+        .expect("the shared policy chat bridge metadata mapping failed");
+    serde_json::from_slice(&output).expect("kernel chat metadata must be a valid JSON object")
 }
 
 #[cfg(test)]
@@ -118,7 +118,7 @@ mod metadata_tests {
     use serde_json::json;
 
     #[test]
-    fn mojo_chat_metadata_preserves_type_presence_and_first_choice() {
+    fn kernel_chat_metadata_preserves_type_presence_and_first_choice() {
         let value = json!({"choices":[{"logprobs":[],"finish_reason":"","message":{
             "reasoning_content":" ","refusal":"","annotations":[false],
         }},{"logprobs":{"ignored":true}}],"system_fingerprint":"fp"});

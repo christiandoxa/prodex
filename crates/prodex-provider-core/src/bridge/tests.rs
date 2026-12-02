@@ -231,7 +231,7 @@ fn provider_core_chat_compatible_response_maps_tools_usage_and_metadata() {
 }
 
 #[test]
-fn provider_core_chat_compatible_response_mojo_preserves_special_tools_and_unicode() {
+fn provider_core_chat_compatible_response_kernel_preserves_special_tools_and_unicode() {
     let response = serde_json::json!({
         "created": u64::MAX,
         "choices": [{"message": {
@@ -320,7 +320,7 @@ fn compiled_chat_tool_call_classifier_preserves_special_names_and_rejects_blank_
 }
 
 #[test]
-fn provider_core_chat_compatible_response_mojo_keeps_partial_output_on_tool_error() {
+fn provider_core_chat_compatible_response_kernel_keeps_partial_output_on_tool_error() {
     let response = serde_json::json!({
         "id": "chat-error",
         "model": "compat",
@@ -355,7 +355,7 @@ fn provider_core_chat_compatible_response_mojo_keeps_partial_output_on_tool_erro
 }
 
 #[test]
-fn provider_core_chat_compatible_response_mojo_operation_is_directly_reachable() {
+fn provider_core_chat_compatible_response_kernel_operation_is_directly_reachable() {
     let context = serde_json::json!({
         "response": {
             "id": "direct",
@@ -369,11 +369,11 @@ fn provider_core_chat_compatible_response_mojo_operation_is_directly_reachable()
         "provider_metadata_key": "provider",
         "tool_plans": []
     });
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     document.root(&context);
     let raw = std::str::from_utf8(&document.raw).unwrap();
-    let body = prodex_mojo_core::json::transform_chat_bridge_response(&document.nodes, raw)
-        .expect("compiled Mojo operation 5 must accept a valid bridge context");
+    let body = prodex_kernel::json::transform_chat_bridge_response(&document.nodes, raw)
+        .expect("the shared policy operation 5 must accept a valid bridge context");
     let mapped: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(mapped["id"], "direct");
     assert_eq!(mapped["output"][0]["content"][0]["text"], "ok");
@@ -400,7 +400,7 @@ fn anthropic_provider_core_request_stays_lossless_for_simple_responses_history()
 }
 
 #[test]
-fn anthropic_chat_compat_response_and_stream_use_mojo_shape_at_provider_boundary() {
+fn anthropic_chat_compat_response_and_stream_use_kernel_shape_at_provider_boundary() {
     let response =
         provider_translator(ProviderId::Anthropic).transform_response(ProviderTransformInput::new(
             ProviderEndpoint::Responses,

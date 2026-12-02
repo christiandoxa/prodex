@@ -18,8 +18,8 @@ where
         })
         .collect::<Vec<_>>();
     let order = (0..names.len()).collect::<Vec<_>>();
-    let order = prodex_mojo_core::runtime::provider_aware_profile_order_batch(&priorities, &order)
-        .expect("Mojo provider profile order returned invalid output");
+    let order = prodex_kernel::runtime::provider_aware_profile_order_batch(&priorities, &order)
+        .expect("kernel provider profile order returned invalid output");
     order
         .into_iter()
         .map(|index| names[index].clone())

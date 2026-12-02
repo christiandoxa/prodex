@@ -17,8 +17,8 @@ pub fn deepseek_provider_core_simple_request(
     let Ok(source) = serde_json::to_string(&value) else {
         return false;
     };
-    prodex_mojo_core::rich::deepseek_request_policy(
-        prodex_mojo_core::rich::DeepSeekRequestPolicyOperation::SimpleRequest,
+    prodex_kernel::rich::deepseek_request_policy(
+        prodex_kernel::rich::DeepSeekRequestPolicyOperation::SimpleRequest,
         &source,
         previous_response_bound,
         0,

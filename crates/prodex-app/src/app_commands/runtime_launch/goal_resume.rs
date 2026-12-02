@@ -17,7 +17,7 @@ use crate::{
     codex_config_file_toml_value, codex_profile_v2_config_path,
 };
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 #[cfg(test)]
 use rusqlite::OptionalExtension;
 use sha2::{Digest, Sha256};
@@ -408,7 +408,7 @@ pub(super) fn write_runtime_goal_session_marker(marker_path: &Path, payload: &Os
         Err(error) => return Err(error).context("failed to read runtime goal session marker"),
     };
     let should_update = |incoming| {
-        prodex_mojo_core::launch::session_marker_should_update(
+        prodex_kernel::launch::session_marker_should_update(
             canonical_session.is_some(),
             existing_id.is_some(),
             existing_id == Some(incoming),
@@ -452,7 +452,7 @@ pub(super) fn write_runtime_goal_session_marker(marker_path: &Path, payload: &Os
 pub(super) fn codex_args_include_goal_resume(codex_args: &[OsString]) -> bool {
     codex_args.iter().any(|arg| {
         ascii_casefold_equal_exact(arg.to_string_lossy().trim(), "/goal resume")
-            .expect("Mojo goal-resume command comparison failed")
+            .expect("kernel goal-resume command comparison failed")
     })
 }
 
@@ -510,9 +510,10 @@ pub(super) fn shared_goal_needs_resume(shared_codex_root: &Path, thread_id: &str
         .optional()?;
     Ok(status.is_some_and(|status| {
         let status = status.trim();
-        !ascii_casefold_equal_exact(status, "complete").expect("Mojo goal-status comparison failed")
+        !ascii_casefold_equal_exact(status, "complete")
+            .expect("kernel goal-status comparison failed")
             && !ascii_casefold_equal_exact(status, "completed")
-                .expect("Mojo goal-status comparison failed")
+                .expect("kernel goal-status comparison failed")
     }))
 }
 

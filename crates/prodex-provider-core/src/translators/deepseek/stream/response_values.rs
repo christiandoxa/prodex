@@ -1,7 +1,7 @@
 use super::DeepSeekProviderCoreStreamChatToolCall;
 use serde_json::Value;
 
-use prodex_mojo_core::rich::{DeepSeekKernelInput, DeepSeekKernelOperation};
+use prodex_kernel::rich::{DeepSeekKernelInput, DeepSeekKernelOperation};
 
 pub fn deepseek_provider_core_stream_response_value(
     response_id: &str,
@@ -39,7 +39,7 @@ pub fn deepseek_provider_core_stream_response_value(
     input.model = model;
     input.usage = usage.as_deref();
     input.metadata = metadata.as_deref();
-    super::super::deepseek_mojo_value(input)
+    super::super::deepseek_kernel_value(input)
 }
 
 pub fn deepseek_provider_core_stream_chat_assistant_message(
@@ -80,5 +80,5 @@ pub fn deepseek_provider_core_stream_chat_assistant_message(
     input.content = (!output_text.is_empty()).then_some(output_text);
     input.reasoning_content = (!reasoning_content.is_empty()).then_some(reasoning_content);
     input.tool_calls = tool_calls.as_deref();
-    Some(super::super::deepseek_mojo_value(input))
+    Some(super::super::deepseek_kernel_value(input))
 }

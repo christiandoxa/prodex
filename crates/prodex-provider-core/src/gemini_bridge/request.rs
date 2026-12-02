@@ -244,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn bridge_helpers_accept_the_mojo_fragment_limit_and_reject_one_byte_over() {
+    fn bridge_helpers_accept_the_kernel_fragment_limit_and_reject_one_byte_over() {
         const MAX_BYTES: usize = 4 * 1024 * 1024;
 
         let at_limit = request_with_serialized_size(MAX_BYTES);
@@ -295,11 +295,11 @@ mod tests {
     }
 
     #[test]
-    fn runtime_chat_contents_reject_text_over_the_mojo_request_content_limit() {
+    fn runtime_chat_contents_reject_text_over_the_kernel_request_content_limit() {
         let chat = json!({"input": "x".repeat(4 * 1024 * 1024)});
         let error = super::runtime_gemini_contents_from_chat(&chat).unwrap_err();
 
-        assert!(error.starts_with("Mojo Gemini request-content kernel failed:"));
+        assert!(error.starts_with("kernel Gemini request-content kernel failed:"));
     }
 
     #[test]

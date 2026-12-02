@@ -8,7 +8,7 @@ use prodex_cli::{
     SUPER_DEEPSEEK_DEFAULT_AUTO_COMPACT_LIMIT, SUPER_DEEPSEEK_DEFAULT_CONTEXT_WINDOW,
     SUPER_DEEPSEEK_DEFAULT_MODEL,
 };
-use prodex_mojo_core::super_provider_config::{
+use prodex_kernel::super_provider_config::{
     RuntimeDeepSeekWebSearchToken, RuntimeModelProviderClass, runtime_bool_token,
     runtime_deepseek_web_search_token, runtime_model_provider_class,
 };

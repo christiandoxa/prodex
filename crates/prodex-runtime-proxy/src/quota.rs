@@ -5,8 +5,8 @@ use crate::{
     RuntimeSelectionQuotaWindowStatus,
 };
 
-#[path = "mojo.rs"]
-pub(crate) mod mojo;
+#[path = "kernel.rs"]
+pub(crate) mod kernel;
 
 pub type RuntimeProxyQuotaPressureSortKey = (
     RuntimeSelectionQuotaPressureBand,
@@ -80,8 +80,8 @@ pub enum RuntimePrecommitQuotaBlockReason {
 
 impl RuntimePrecommitQuotaBlockReason {
     pub fn as_str(self) -> &'static str {
-        prodex_mojo_core::observability::runtime_precommit_quota_block_reason_label(self as i64)
-            .expect("Mojo precommit quota-block reason label returned invalid output")
+        prodex_kernel::observability::runtime_precommit_quota_block_reason_label(self as i64)
+            .expect("kernel precommit quota-block reason label returned invalid output")
     }
 }
 
@@ -123,20 +123,20 @@ pub struct RuntimeProxyPrecommitQuotaGateFinalInput {
 pub fn runtime_proxy_quota_pressure_band_reason(
     band: RuntimeSelectionQuotaPressureBand,
 ) -> &'static str {
-    prodex_mojo_core::observability::runtime_quota_pressure_band_reason_label(band as i64)
-        .expect("Mojo quota pressure-band reason label returned invalid output")
+    prodex_kernel::observability::runtime_quota_pressure_band_reason_label(band as i64)
+        .expect("kernel quota pressure-band reason label returned invalid output")
 }
 
 pub fn runtime_proxy_quota_window_status_reason(
     status: RuntimeSelectionQuotaWindowStatus,
 ) -> &'static str {
-    prodex_mojo_core::observability::runtime_quota_window_status_reason_label(status as i64)
-        .expect("Mojo quota window-status reason label returned invalid output")
+    prodex_kernel::observability::runtime_quota_window_status_reason_label(status as i64)
+        .expect("kernel quota window-status reason label returned invalid output")
 }
 
 pub fn runtime_selection_quota_source_label(source: RuntimeSelectionQuotaSource) -> &'static str {
-    prodex_mojo_core::observability::runtime_quota_source_label(source as i64)
-        .expect("Mojo quota-source label returned invalid output")
+    prodex_kernel::observability::runtime_quota_source_label(source as i64)
+        .expect("kernel quota-source label returned invalid output")
 }
 
 pub fn runtime_proxy_quota_window_summary(
@@ -199,8 +199,8 @@ pub fn runtime_proxy_quota_summary_blocking_reset_at(
     route_kind: RuntimeRouteKind,
     _responses_critical_floor_percent: i64,
 ) -> Option<i64> {
-    mojo::quota_gate_plan(summary, None, route_kind, false, false)
-        .expect("Mojo quota reset planning returned an invalid result")
+    kernel::quota_gate_plan(summary, None, route_kind, false, false)
+        .expect("kernel quota reset planning returned an invalid result")
         .blocking_reset_at
 }
 
@@ -227,8 +227,8 @@ pub fn runtime_proxy_quota_summary_from_usage_snapshot_at(
     route_kind: RuntimeRouteKind,
     now: i64,
 ) -> RuntimeProxyQuotaSummary {
-    mojo::quota_snapshot_plan(snapshot, route_kind, now, 0)
-        .expect("Mojo quota snapshot planning returned an invalid result")
+    kernel::quota_snapshot_plan(snapshot, route_kind, now, 0)
+        .expect("kernel quota snapshot planning returned an invalid result")
         .summary
 }
 
@@ -247,8 +247,8 @@ pub fn runtime_proxy_quota_window_summary_from_usage_snapshot_at(
         weekly_remaining_percent: remaining_percent,
         weekly_reset_at: reset_at,
     };
-    mojo::quota_snapshot_plan(snapshot, RuntimeRouteKind::Standard, now, 0)
-        .expect("Mojo quota snapshot-window planning returned an invalid result")
+    kernel::quota_snapshot_plan(snapshot, RuntimeRouteKind::Standard, now, 0)
+        .expect("kernel quota snapshot-window planning returned an invalid result")
         .summary
         .five_hour
 }
@@ -257,8 +257,8 @@ pub fn runtime_proxy_usage_snapshot_hold_active(
     snapshot: RuntimeProxyUsageSnapshot,
     now: i64,
 ) -> bool {
-    mojo::quota_snapshot_plan(snapshot, RuntimeRouteKind::Standard, now, 0)
-        .expect("Mojo quota hold planning returned an invalid result")
+    kernel::quota_snapshot_plan(snapshot, RuntimeRouteKind::Standard, now, 0)
+        .expect("kernel quota hold planning returned an invalid result")
         .hold_active
 }
 
@@ -266,8 +266,8 @@ pub fn runtime_proxy_usage_snapshot_hold_expired(
     snapshot: RuntimeProxyUsageSnapshot,
     now: i64,
 ) -> bool {
-    mojo::quota_snapshot_plan(snapshot, RuntimeRouteKind::Standard, now, 0)
-        .expect("Mojo quota hold planning returned an invalid result")
+    kernel::quota_snapshot_plan(snapshot, RuntimeRouteKind::Standard, now, 0)
+        .expect("kernel quota hold planning returned an invalid result")
         .hold_expired
 }
 
@@ -276,13 +276,13 @@ pub fn runtime_proxy_usage_snapshot_is_usable(
     now: i64,
     stale_grace_seconds: i64,
 ) -> bool {
-    mojo::quota_snapshot_plan(
+    kernel::quota_snapshot_plan(
         snapshot,
         RuntimeRouteKind::Standard,
         now,
         stale_grace_seconds,
     )
-    .expect("Mojo quota snapshot usability planning returned an invalid result")
+    .expect("kernel quota snapshot usability planning returned an invalid result")
     .usable
 }
 
@@ -317,7 +317,7 @@ pub fn runtime_proxy_quota_score_for_route(
     runtime_proxy_quota_scores_for_route_batch(&[(five_hour, weekly)], route_kind)
         .into_iter()
         .next()
-        .expect("Mojo runtime quota score batch returned no score")
+        .expect("kernel runtime quota score batch returned no score")
 }
 
 pub fn runtime_proxy_quota_scores_for_route_batch(
@@ -325,16 +325,16 @@ pub fn runtime_proxy_quota_scores_for_route_batch(
     route_kind: RuntimeRouteKind,
 ) -> Vec<RuntimeProxyQuotaScore> {
     let mut scores = Vec::with_capacity(observations.len());
-    for chunk in observations.chunks(prodex_mojo_core::runtime::RUNTIME_QUOTA_SCORE_MAX_COUNT) {
+    for chunk in observations.chunks(prodex_kernel::runtime::RUNTIME_QUOTA_SCORE_MAX_COUNT) {
         scores.extend(
-            mojo::quota_score_batch(chunk, route_kind)
-                .expect("Mojo runtime quota score batch returned invalid output"),
+            kernel::quota_score_batch(chunk, route_kind)
+                .expect("kernel runtime quota score batch returned invalid output"),
         );
     }
     assert_eq!(
         scores.len(),
         observations.len(),
-        "Mojo runtime quota score batch returned the wrong count"
+        "kernel runtime quota score batch returned the wrong count"
     );
     scores
 }
@@ -344,8 +344,8 @@ pub fn runtime_proxy_quota_pressure_band_for_route(
     weekly: Option<RuntimeProxyQuotaWindowObservation>,
     route_kind: RuntimeRouteKind,
 ) -> RuntimeSelectionQuotaPressureBand {
-    mojo::pressure_band_for_route(five_hour, weekly, route_kind)
-        .expect("Mojo runtime quota pressure band returned an invalid result")
+    kernel::pressure_band_for_route(five_hour, weekly, route_kind)
+        .expect("kernel runtime quota pressure band returned an invalid result")
 }
 
 pub fn runtime_proxy_quota_summary_requires_precommit_live_probe(
@@ -353,8 +353,8 @@ pub fn runtime_proxy_quota_summary_requires_precommit_live_probe(
     source: Option<RuntimeSelectionQuotaSource>,
     route_kind: RuntimeRouteKind,
 ) -> bool {
-    mojo::quota_gate_plan(summary, source, route_kind, false, false)
-        .expect("Mojo quota gate planning returned an invalid result")
+    kernel::quota_gate_plan(summary, source, route_kind, false, false)
+        .expect("kernel quota gate planning returned an invalid result")
         .requires_precommit_live_probe
 }
 
@@ -363,8 +363,8 @@ pub fn runtime_proxy_quota_summary_requires_live_source_after_probe(
     source: Option<RuntimeSelectionQuotaSource>,
     route_kind: RuntimeRouteKind,
 ) -> bool {
-    mojo::quota_gate_plan(summary, source, route_kind, false, false)
-        .expect("Mojo quota post-probe planning returned an invalid result")
+    kernel::quota_gate_plan(summary, source, route_kind, false, false)
+        .expect("kernel quota post-probe planning returned an invalid result")
         .requires_live_source_after_probe
 }
 
@@ -374,8 +374,8 @@ pub fn runtime_proxy_precommit_quota_block_reason(
     _responses_critical_floor_percent: i64,
 ) -> Option<RuntimePrecommitQuotaBlockReason> {
     runtime_proxy_precommit_quota_block_reason_from_tag(
-        mojo::quota_gate_plan(summary, None, route_kind, false, false)
-            .expect("Mojo quota block planning returned an invalid result")
+        kernel::quota_gate_plan(summary, None, route_kind, false, false)
+            .expect("kernel quota block planning returned an invalid result")
             .block_reason,
     )
 }
@@ -388,47 +388,47 @@ fn runtime_proxy_precommit_quota_block_reason_from_tag(
         1 => Some(RuntimePrecommitQuotaBlockReason::ExhaustedBeforeSend),
         2 => Some(RuntimePrecommitQuotaBlockReason::CriticalFloorBeforeSend),
         3 => Some(RuntimePrecommitQuotaBlockReason::WindowsUnavailableAfterReprobe),
-        _ => unreachable!("validated Mojo quota block reason"),
+        _ => unreachable!("validated kernel quota block reason"),
     }
 }
 
 pub fn runtime_proxy_precommit_quota_gate_initial_decision(
     input: RuntimeProxyPrecommitQuotaGateInitialInput,
 ) -> RuntimeProxyPrecommitQuotaGateInitialDecision {
-    let plan = mojo::quota_gate_plan(
+    let plan = kernel::quota_gate_plan(
         input.summary,
         input.source,
         input.route_kind,
         input.has_continuation_context,
         false,
     )
-    .expect("Mojo initial quota gate planning returned an invalid result");
+    .expect("kernel initial quota gate planning returned an invalid result");
     match plan.initial_decision {
         0 => RuntimeProxyPrecommitQuotaGateInitialDecision::Continue,
         1 => RuntimeProxyPrecommitQuotaGateInitialDecision::RefreshRequired,
         2 => RuntimeProxyPrecommitQuotaGateInitialDecision::Block {
             reason: runtime_proxy_precommit_quota_block_reason_from_tag(plan.initial_reason)
-                .expect("Mojo blocked initial quota plan omitted reason"),
+                .expect("kernel blocked initial quota plan omitted reason"),
         },
-        _ => unreachable!("validated Mojo initial quota decision"),
+        _ => unreachable!("validated kernel initial quota decision"),
     }
 }
 
 pub fn runtime_proxy_precommit_quota_gate_final_decision(
     input: RuntimeProxyPrecommitQuotaGateFinalInput,
 ) -> RuntimeProxyPrecommitQuotaGateFinalDecision {
-    let plan = mojo::quota_gate_plan(
+    let plan = kernel::quota_gate_plan(
         input.summary,
         input.source,
         input.route_kind,
         false,
         input.has_alternative_quota_profile,
     )
-    .expect("Mojo final quota gate planning returned an invalid result");
+    .expect("kernel final quota gate planning returned an invalid result");
     if plan.final_blocked {
         RuntimeProxyPrecommitQuotaGateFinalDecision::Block {
             reason: runtime_proxy_precommit_quota_block_reason_from_tag(plan.final_reason)
-                .expect("Mojo blocked final quota plan omitted reason"),
+                .expect("kernel blocked final quota plan omitted reason"),
         }
     } else {
         RuntimeProxyPrecommitQuotaGateFinalDecision::Proceed
@@ -440,5 +440,5 @@ pub fn runtime_proxy_precommit_quota_gate_final_decision(
 mod tests;
 
 #[cfg(test)]
-#[path = "../tests/src/quota_mojo.rs"]
-mod mojo_tests;
+#[path = "../tests/src/quota_policy.rs"]
+mod kernel_tests;

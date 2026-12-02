@@ -2,7 +2,7 @@ use std::io::{self, BufRead, Read};
 use std::sync::Arc;
 
 use crate::RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES;
-use prodex_mojo_core::runtime_sse_chunk::{SseJsonFrameDecision, sse_json_frame_decision};
+use prodex_kernel::runtime_sse_chunk::{SseJsonFrameDecision, sse_json_frame_decision};
 
 const RUNTIME_PROVIDER_SSE_LINE_MAX_BYTES: usize = RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES;
 const RUNTIME_PROVIDER_SSE_EVENT_MAX_BYTES: usize = RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES;
@@ -181,7 +181,7 @@ impl<R: Read, S: RuntimeProviderSseJsonState> RuntimeProviderSseJsonReader<R, S>
     fn observe_sse_data_lines(&mut self, data_lines: &[String]) -> io::Result<Vec<String>> {
         let joined = data_lines.join("\n");
         let trimmed = joined.trim();
-        // Serde is the JSON syntax authority; Mojo owns the precedence
+        // Serde is the JSON syntax authority; kernel owns the precedence
         // of the resulting complete/partial frame decisions.
         let joined_json = serde_json::from_str::<serde_json::Value>(trimmed).ok();
         let joined_valid = trimmed.is_empty() || joined_json.is_some();
@@ -200,7 +200,7 @@ impl<R: Read, S: RuntimeProviderSseJsonState> RuntimeProviderSseJsonReader<R, S>
         .map_err(|error| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("compiled Mojo provider SSE frame planner failed: {error:?}"),
+                format!("the shared policy provider SSE frame planner failed: {error:?}"),
             )
         })?;
         match plan {
@@ -208,7 +208,7 @@ impl<R: Read, S: RuntimeProviderSseJsonState> RuntimeProviderSseJsonReader<R, S>
                 .map(|value| self.observe_parsed_value(&value))
                 .unwrap_or_default()),
             SseJsonFrameDecision::Separate => Ok(separate_json
-                .expect("compiled Mojo SSE frame planner requires parsed separate JSON")
+                .expect("the shared policy SSE frame planner requires parsed separate JSON")
                 .iter()
                 .flat_map(|value| self.observe_parsed_value(value))
                 .collect()),

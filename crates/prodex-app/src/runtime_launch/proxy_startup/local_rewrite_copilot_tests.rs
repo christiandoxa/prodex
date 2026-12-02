@@ -751,7 +751,7 @@ fn compiled_copilot_instruction_utf8_limit_preserves_exact_post_lossy_cut_bounda
     let path = scoped.join("copilot-instructions.md");
     // The file reader caps original bytes first. Its lossy UTF-8 decoder
     // adds a replacement character when the cut lands inside a scalar.
-    // Mojo must preserve the original conservative post-decode trimming.
+    // kernel must preserve the original conservative post-decode trimming.
     std::fs::write(&path, format!("{}🦀", "x".repeat(65_535))).unwrap();
     let result = runtime_copilot_workspace_custom_instructions(&root)
         .unwrap()

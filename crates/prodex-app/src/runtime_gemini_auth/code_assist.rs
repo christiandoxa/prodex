@@ -67,10 +67,8 @@ pub(crate) fn gemini_code_assist_endpoint() -> String {
         .or_else(|_| env::var("GEMINI_CODE_ASSIST_ENDPOINT"))
         .ok()
         .and_then(|value| {
-            prodex_mojo_core::gemini_code_assist_policy::normalize_gemini_code_assist_endpoint(
-                &value,
-            )
-            .expect("Gemini Code Assist endpoint policy Mojo kernel must accept Rust strings")
+            prodex_kernel::gemini_code_assist_policy::normalize_gemini_code_assist_endpoint(&value)
+                .expect("Gemini Code Assist endpoint policy kernel kernel must accept Rust strings")
         })
         .unwrap_or_else(|| GEMINI_CODE_ASSIST_ENDPOINT.to_string())
 }
@@ -348,11 +346,11 @@ fn gemini_code_assist_plan_label(response: &GeminiLoadCodeAssistResponse) -> Opt
 }
 
 fn gemini_code_assist_tier_label(tier: &GeminiCodeAssistTier) -> Option<String> {
-    prodex_mojo_core::gemini_code_assist_policy::gemini_code_assist_tier_label(
+    prodex_kernel::gemini_code_assist_policy::gemini_code_assist_tier_label(
         tier.id.as_deref(),
         tier.name.as_deref(),
     )
-    .expect("Gemini Code Assist tier policy Mojo kernel must accept Rust strings")
+    .expect("Gemini Code Assist tier policy kernel kernel must accept Rust strings")
 }
 
 fn gemini_code_assist_ineligible_message(

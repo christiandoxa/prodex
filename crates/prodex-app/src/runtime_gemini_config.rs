@@ -4,7 +4,7 @@ use crate::{
     codex_effective_config_value,
 };
 use anyhow::{Context, Result};
-use prodex_mojo_core::super_provider_config::{
+use prodex_kernel::super_provider_config::{
     RuntimeModelProviderClass, runtime_model_provider_class,
 };
 use prodex_provider_core::{

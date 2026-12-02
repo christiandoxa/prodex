@@ -172,7 +172,7 @@ fn observed_token_accounting_with_calibration_preserves_unbucketed_behavior() {
             calibration_samples: Vec::new(),
         },
     )
-    .expect("Smart Context accounting requires Mojo");
+    .expect("Smart Context accounting requires Kernel");
 
     assert_eq!(explicit, legacy);
     assert_eq!(explicit.estimated_current_request_tokens, 10_064);
@@ -223,7 +223,7 @@ fn observed_token_accounting_calibrates_separately_by_bucket() {
             calibration_samples: samples.clone(),
         },
     )
-    .expect("Smart Context accounting requires Mojo");
+    .expect("Smart Context accounting requires Kernel");
     let compact = smart_context_observed_token_accounting_with_calibration(
         SmartContextObservedTokenAccountingCalibrationInput {
             accounting: SmartContextObservedTokenAccountingInput {
@@ -238,7 +238,7 @@ fn observed_token_accounting_calibrates_separately_by_bucket() {
             calibration_samples: samples,
         },
     )
-    .expect("Smart Context accounting requires Mojo");
+    .expect("Smart Context accounting requires Kernel");
 
     assert_eq!(responses.estimated_current_request_tokens, 10_064);
     assert_eq!(compact.estimated_current_request_tokens, 33_814);
@@ -420,7 +420,7 @@ fn smart_context_test_calibrated_bucket_estimate(
             calibration_samples: samples,
         },
     )
-    .expect("Smart Context accounting requires Mojo")
+    .expect("Smart Context accounting requires Kernel")
     .estimated_current_request_tokens
 }
 

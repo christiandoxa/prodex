@@ -3,12 +3,10 @@
 use std::collections::BTreeMap;
 
 use super::deepseek_passthrough_endpoint;
-use crate::mojo_json::Document;
+use crate::json_document::Document;
 use crate::translator::{ProviderTransformInput, ProviderTransformResult};
 use crate::{ProviderEndpoint, ProviderId, ProviderWireFormat};
-use prodex_mojo_core::rich::{
-    deepseek_request_issue_message, deepseek_responses_request_transform,
-};
+use prodex_kernel::rich::{deepseek_request_issue_message, deepseek_responses_request_transform};
 use serde_json::Value;
 
 struct DeepSeekRequestPlan {

@@ -132,11 +132,11 @@ fn preserve_unknown_window_status(
         ("weekly", &mut summary.weekly),
     ] {
         if let Some(window) = find_main_window(pair, label)
-            && let Some(reset_at) = prodex_mojo_core::runtime_state_quota::unknown_window_override(
+            && let Some(reset_at) = prodex_kernel::runtime_state_quota::unknown_window_override(
                 window.used_percent.is_some(),
                 window.reset_at,
             )
-            .expect("Mojo unknown-window override returned invalid output")
+            .expect("kernel unknown-window override returned invalid output")
         {
             output.status = RuntimeQuotaWindowStatus::Unknown;
             output.remaining_percent = 0;
@@ -158,10 +158,10 @@ pub fn runtime_quota_summary_blocking_reset_at(
     )
 }
 
-fn cached_source_from_mojo(
-    source: prodex_mojo_core::runtime_state_quota::CachedQuotaSourceKind,
+fn cached_source_from_kernel(
+    source: prodex_kernel::runtime_state_quota::CachedQuotaSourceKind,
 ) -> Option<RuntimeQuotaSource> {
-    use prodex_mojo_core::runtime_state_quota::CachedQuotaSourceKind;
+    use prodex_kernel::runtime_state_quota::CachedQuotaSourceKind;
     match source {
         CachedQuotaSourceKind::None => None,
         CachedQuotaSourceKind::Live => Some(RuntimeQuotaSource::LiveProbe),
@@ -171,36 +171,36 @@ fn cached_source_from_mojo(
 
 fn cached_model_kind(requested_model: Option<&str>) -> i64 {
     if prodex_quota::openai_model_is_retired_spark(requested_model) {
-        prodex_mojo_core::runtime_state_quota::CACHED_MODEL_RETIRED
+        prodex_kernel::runtime_state_quota::CACHED_MODEL_RETIRED
     } else if prodex_quota::openai_model_is_luna(requested_model) {
-        prodex_mojo_core::runtime_state_quota::CACHED_MODEL_LUNA
+        prodex_kernel::runtime_state_quota::CACHED_MODEL_LUNA
     } else {
-        prodex_mojo_core::runtime_state_quota::CACHED_MODEL_STANDARD
+        prodex_kernel::runtime_state_quota::CACHED_MODEL_STANDARD
     }
 }
 
 fn cached_summary_from_plan(
-    plan: prodex_mojo_core::runtime_state_quota::CachedQuotaSummaryPlan,
+    plan: prodex_kernel::runtime_state_quota::CachedQuotaSummaryPlan,
     live_probe_usage: Option<&UsageResponse>,
     persisted_snapshot: Option<&RuntimeProfileUsageSnapshot>,
     route_kind: RuntimeRouteKind,
     now: i64,
 ) -> (RuntimeQuotaSummary, Option<RuntimeQuotaSource>) {
-    use prodex_mojo_core::runtime_state_quota::CachedQuotaSummaryKind;
+    use prodex_kernel::runtime_state_quota::CachedQuotaSummaryKind;
     let summary = match plan.summary {
         CachedQuotaSummaryKind::Unknown => unknown_runtime_quota_summary(),
         CachedQuotaSummaryKind::Live => runtime_quota_summary_for_route(
-            live_probe_usage.expect("Mojo cached-source plan selected missing live usage"),
+            live_probe_usage.expect("kernel cached-source plan selected missing live usage"),
             route_kind,
         ),
         CachedQuotaSummaryKind::Snapshot => runtime_quota_summary_from_usage_snapshot_at(
-            persisted_snapshot.expect("Mojo cached-source plan selected missing snapshot"),
+            persisted_snapshot.expect("kernel cached-source plan selected missing snapshot"),
             route_kind,
             now,
         ),
         CachedQuotaSummaryKind::Retired => retired_model_quota_summary(),
     };
-    (summary, cached_source_from_mojo(plan.source))
+    (summary, cached_source_from_kernel(plan.source))
 }
 
 pub fn runtime_quota_summary_from_cached_sources(
@@ -213,12 +213,12 @@ pub fn runtime_quota_summary_from_cached_sources(
     let snapshot_usable = persisted_snapshot.is_some_and(|snapshot| {
         runtime_usage_snapshot_is_usable(snapshot, now, stale_grace_seconds)
     });
-    let plan = prodex_mojo_core::runtime_state_quota::cached_summary_source_plan(
+    let plan = prodex_kernel::runtime_state_quota::cached_summary_source_plan(
         live_probe_usage.is_some(),
         persisted_snapshot.is_some(),
         snapshot_usable,
     )
-    .expect("Mojo cached quota source planner returned invalid output");
+    .expect("kernel cached quota source planner returned invalid output");
     cached_summary_from_plan(plan, live_probe_usage, persisted_snapshot, route_kind, now)
 }
 
@@ -243,7 +243,7 @@ pub fn runtime_quota_summary_from_cached_sources_for_model(
         })
     });
     let model_kind = cached_model_kind(requested_model);
-    let plan = prodex_mojo_core::runtime_state_quota::cached_model_summary_source_plan(
+    let plan = prodex_kernel::runtime_state_quota::cached_model_summary_source_plan(
         model_kind,
         live_probe_usage.is_some(),
         persisted_snapshot.is_some(),
@@ -251,29 +251,29 @@ pub fn runtime_quota_summary_from_cached_sources_for_model(
         requested_model.is_some(),
         snapshot_model_pair_present,
     )
-    .expect("Mojo cached model quota source planner returned invalid output");
+    .expect("kernel cached model quota source planner returned invalid output");
 
-    use prodex_mojo_core::runtime_state_quota::CachedQuotaSummaryKind;
-    let source = cached_source_from_mojo(plan.source);
+    use prodex_kernel::runtime_state_quota::CachedQuotaSummaryKind;
+    let source = cached_source_from_kernel(plan.source);
     let summary = match plan.summary {
         CachedQuotaSummaryKind::Unknown => unknown_runtime_quota_summary(),
         CachedQuotaSummaryKind::Retired => retired_model_quota_summary(),
         CachedQuotaSummaryKind::Live => runtime_quota_summary_for_route_with_model(
-            live_probe_usage.expect("Mojo cached model plan selected missing live usage"),
+            live_probe_usage.expect("kernel cached model plan selected missing live usage"),
             route_kind,
             requested_model,
         ),
         CachedQuotaSummaryKind::Snapshot => runtime_quota_summary_from_usage_snapshot_at(
-            persisted_snapshot.expect("Mojo cached model plan selected missing snapshot"),
+            persisted_snapshot.expect("kernel cached model plan selected missing snapshot"),
             route_kind,
             now,
         ),
     };
-    let force_unknown = prodex_mojo_core::runtime_state_quota::cached_model_summary_force_unknown(
+    let force_unknown = prodex_kernel::runtime_state_quota::cached_model_summary_force_unknown(
         model_kind,
         summary.route_band == RuntimeQuotaPressureBand::Exhausted,
     )
-    .expect("Mojo cached model quota finalizer returned invalid output");
+    .expect("kernel cached model quota finalizer returned invalid output");
     (
         if force_unknown {
             unknown_runtime_quota_summary()
@@ -419,8 +419,8 @@ pub fn runtime_quota_soft_affinity_rejection_reason(
 }
 
 pub fn runtime_quota_summary_log_fields(summary: RuntimeQuotaSummary) -> String {
-    prodex_mojo_core::runtime_state_quota::format_quota_summary_log_fields(
-        prodex_mojo_core::runtime_state_quota::QuotaSummaryLogFields {
+    prodex_kernel::runtime_state_quota::format_quota_summary_log_fields(
+        prodex_kernel::runtime_state_quota::QuotaSummaryLogFields {
             pressure_band: runtime_quota_pressure_band_reason(summary.route_band),
             five_hour_status: runtime_quota_window_status_reason(summary.five_hour.status),
             five_hour_remaining: summary.five_hour.remaining_percent,
@@ -430,5 +430,5 @@ pub fn runtime_quota_summary_log_fields(summary: RuntimeQuotaSummary) -> String 
             weekly_reset_at: summary.weekly.reset_at,
         },
     )
-    .expect("Mojo runtime quota summary formatter returned invalid output")
+    .expect("kernel runtime quota summary formatter returned invalid output")
 }

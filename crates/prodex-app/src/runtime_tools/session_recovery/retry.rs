@@ -1,4 +1,4 @@
-//! Monotonic host bookkeeping for the Mojo-owned no-progress retry schedule.
+//! Monotonic host bookkeeping for the Kernel-owned no-progress retry schedule.
 use std::time::{Duration, Instant};
 
 #[derive(Clone)]
@@ -49,7 +49,7 @@ impl NativeRecoveryRetry {
     }
 
     fn delay(&self) -> Duration {
-        Duration::from_millis(prodex_mojo_core::launch::recovery_retry_delay_ms(
+        Duration::from_millis(prodex_kernel::launch::recovery_retry_delay_ms(
             self.attempts,
         ))
     }

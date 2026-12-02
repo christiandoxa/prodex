@@ -99,7 +99,7 @@ fn websocket_quota_fallback_prefers_ready_candidates_and_respects_affinity() {
 }
 
 #[test]
-fn websocket_transport_failure_precedence_is_mojo_authoritative() {}
+fn websocket_transport_failure_precedence_is_kernel_authoritative() {}
 
 #[test]
 fn websocket_failure_decision_preserves_affinity_pressure_transport_and_commit() {
@@ -204,7 +204,7 @@ fn websocket_transport_replay_releases_ownership_through_recovery() {
     };
     assert_eq!(
         runtime_websocket_failure_decision(invalid_affinity),
-        Err(prodex_mojo_core::MojoError::InvalidInput)
+        Err(prodex_kernel::KernelError::InvalidInput)
     );
 }
 

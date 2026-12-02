@@ -176,7 +176,7 @@ fn kiro_provider_core_maps_chat_response_above_request_limit() {
 
 #[test]
 fn kiro_provider_core_rejects_chat_response_above_safe_limit_before_parsing() {
-    let oversized = vec![b' '; prodex_mojo_core::rich::KIRO_RESPONSE_MAX_BYTES + 1];
+    let oversized = vec![b' '; prodex_kernel::rich::KIRO_RESPONSE_MAX_BYTES + 1];
     let result = provider_implementation_registry()
         .get(ProviderId::Kiro)
         .expect("Kiro registration")

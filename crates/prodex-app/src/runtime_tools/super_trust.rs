@@ -24,7 +24,7 @@ fn canonical_workspace_alias(_path: &Path) -> Option<PathBuf> {
 
 fn lexical_workspace_alias(path: &Path) -> PathBuf {
     // Rust projects OS-aware components without losing non-UTF-8 names.
-    // Compiled Mojo alone chooses which original segments survive.
+    // The shared policy alone chooses which original segments survive.
     let components = path.components().collect::<Vec<_>>();
     let kinds = components
         .iter()
@@ -37,8 +37,8 @@ fn lexical_workspace_alias(path: &Path) -> PathBuf {
         })
         .collect::<Vec<_>>();
     let indices =
-        prodex_mojo_core::runtime_overlay_policy::lexical_workspace_component_indices(&kinds)
-            .expect("compiled Mojo Super lexical path planner returned invalid output");
+        prodex_kernel::runtime_overlay_policy::lexical_workspace_component_indices(&kinds)
+            .expect("the shared policy Super lexical path planner returned invalid output");
     let mut normalized = PathBuf::new();
     for index in indices {
         normalized.push(components[index].as_os_str());
@@ -67,7 +67,7 @@ fn trusted_workspaces_codex_args(
     codex_args: &[OsString],
 ) -> Vec<OsString> {
     // The Rust host resolves the original/lexical/canonical OS paths and
-    // serializes TOML-compatible entries. Compiled Mojo owns exact path
+    // serializes TOML-compatible entries. The shared policy owns exact path
     // deduplication, first occurrence and bounded config selection.
     let mut candidates = Vec::<(String, String)>::new();
     for workspace in workspaces {
@@ -83,11 +83,11 @@ fn trusted_workspaces_codex_args(
         .iter()
         .map(|(path, entry)| (path.as_str(), entry.len()))
         .collect::<Vec<_>>();
-    let selected = prodex_mojo_core::runtime_overlay_policy::workspace_trust_entry_indices(
+    let selected = prodex_kernel::runtime_overlay_policy::workspace_trust_entry_indices(
         &inputs,
         SUPER_TRUST_CONFIG_MAX_BYTES,
     )
-    .expect("compiled Mojo Super trust entry planner returned invalid output");
+    .expect("the shared policy Super trust entry planner returned invalid output");
     let entries = selected
         .into_iter()
         .map(|index| candidates[index].1.as_str())
@@ -113,7 +113,7 @@ pub(crate) fn trusted_workspace_codex_args(
 }
 
 fn deduplicated_super_trust_homes(homes: Vec<PathBuf>) -> Vec<PathBuf> {
-    // Host computes the platform lexical alias; compiled Mojo chooses the
+    // Host computes the platform lexical alias; the shared policy chooses the
     // first original home for each exact alias without a Rust dedup fallback.
     let keys = homes
         .iter()
@@ -123,18 +123,16 @@ fn deduplicated_super_trust_homes(homes: Vec<PathBuf>) -> Vec<PathBuf> {
         .iter()
         .map(|key| (key.as_str(), 0usize))
         .collect::<Vec<_>>();
-    let selected = prodex_mojo_core::runtime_overlay_policy::workspace_trust_entry_indices(
-        &records,
-        usize::MAX,
-    )
-    .expect("compiled Mojo Super profile-home dedup planner failed");
+    let selected =
+        prodex_kernel::runtime_overlay_policy::workspace_trust_entry_indices(&records, usize::MAX)
+            .expect("the shared policy Super profile-home dedup planner failed");
     let mut slots = homes.into_iter().map(Some).collect::<Vec<_>>();
     selected
         .into_iter()
         .map(|index| {
             slots[index]
                 .take()
-                .expect("compiled Mojo Super profile-home index repeated")
+                .expect("the shared policy Super profile-home index repeated")
         })
         .collect()
 }

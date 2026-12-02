@@ -1,5 +1,5 @@
 use anyhow::{Result, bail};
-use prodex_mojo_core::super_provider_config::{CatalogUnsignedPlan, catalog_unsigned_value};
+use prodex_kernel::super_provider_config::{CatalogUnsignedPlan, catalog_unsigned_value};
 
 pub(crate) fn parse_catalog_u64(provider: &str, key: &str, value: &str) -> Result<u64> {
     match catalog_unsigned_value(value)

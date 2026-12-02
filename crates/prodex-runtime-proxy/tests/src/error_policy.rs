@@ -745,7 +745,7 @@ fn failure_policy_is_transport_parity_safe_before_and_after_commit() {
 }
 
 #[test]
-fn mojo_observability_labels_preserve_http_error_contracts() {
+fn kernel_observability_labels_preserve_http_error_contracts() {
     assert_eq!(
         runtime_http_error_class_label(RuntimeHttpErrorClass::Quota),
         "quota"

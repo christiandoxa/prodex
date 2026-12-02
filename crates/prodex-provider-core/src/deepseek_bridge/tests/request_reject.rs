@@ -5,7 +5,7 @@ use super::{
 use serde_json::{Value, json};
 
 #[test]
-fn feature_off_rejections_use_mojo_precedence_and_type_errors() {
+fn feature_off_rejections_use_kernel_precedence_and_type_errors() {
     let request_cases: [(Value, &str); 9] = [
         (
             json!({"frequency_penalty": null, "presence_penalty": 1, "n": 2}),
@@ -87,8 +87,7 @@ fn feature_off_rejections_use_mojo_precedence_and_type_errors() {
         );
     }
 
-    let oversized =
-        json!({"padding": "x".repeat(prodex_mojo_core::rich::DEEPSEEK_KERNEL_MAX_BYTES)});
+    let oversized = json!({"padding": "x".repeat(prodex_kernel::rich::DEEPSEEK_KERNEL_MAX_BYTES)});
     for reject in [
         deepseek_provider_core_reject_unsupported_request_fields,
         deepseek_provider_core_reject_beta_completion_fields,

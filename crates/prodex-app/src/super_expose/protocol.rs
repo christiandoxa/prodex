@@ -48,10 +48,10 @@ pub(super) struct McpRequestHeaders {
     pub(super) mcp_name: Option<String>,
 }
 
-use prodex_mojo_core::rich::{SuperExposeMethod as ExposeMethod, SuperExposeTool as ExposeTool};
+use prodex_kernel::rich::{SuperExposeMethod as ExposeMethod, SuperExposeTool as ExposeTool};
 
 fn tool_allowed(mode: SuperExposeMode, tool_name: &str) -> bool {
-    prodex_mojo_core::rich::super_expose_tool_allowed(mode.exec_only(), tool_name).unwrap_or(false)
+    prodex_kernel::rich::super_expose_tool_allowed(mode.exec_only(), tool_name).unwrap_or(false)
 }
 
 pub(super) struct DispatchContext<'a> {
@@ -371,9 +371,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn expose_route_uses_canonical_mojo_types_and_labels() {
+    fn expose_route_uses_canonical_kernel_types_and_labels() {
         let route =
-            prodex_mojo_core::rich::super_expose_route("tools/call", Some("prodex_super_events"))
+            prodex_kernel::rich::super_expose_route("tools/call", Some("prodex_super_events"))
                 .unwrap();
         let (method, tool) = (route.method, route.tool);
         assert_eq!(method, ExposeMethod::ToolsCall);

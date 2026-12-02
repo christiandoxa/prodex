@@ -399,7 +399,7 @@ fn runtime_doctor_diagnosis_aggregates_compact_exit_alias_counts_in_stable_order
 }
 
 #[test]
-fn runtime_doctor_route_health_caller_preserves_mojo_grouping_order_and_sentinels() {
+fn runtime_doctor_route_health_caller_preserves_kernel_grouping_order_and_sentinels() {
     let mut summary = RuntimeDoctorSummary {
         pointer_exists: true,
         log_exists: true,

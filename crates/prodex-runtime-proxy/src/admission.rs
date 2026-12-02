@@ -134,12 +134,12 @@ pub fn runtime_proxy_owned_affinity_for_route(
     previous_response_binding: bool,
     turn_state_binding: bool,
 ) -> bool {
-    prodex_mojo_core::runtime_state::runtime_proxy_admission_affinity(
+    prodex_kernel::runtime_state::runtime_proxy_admission_affinity(
         route_kind as u8,
         previous_response_binding,
         turn_state_binding,
     )
-    .expect("Mojo runtime-proxy admission affinity policy returned invalid output")
+    .expect("kernel runtime-proxy admission affinity policy returned invalid output")
     .owned
 }
 
@@ -148,14 +148,14 @@ fn runtime_proxy_admission_policy(
     local_overload_pressure: bool,
     background_queue_pressure: bool,
     session_profile_present: bool,
-) -> prodex_mojo_core::runtime_state::RuntimeProxyAdmissionPolicy {
-    prodex_mojo_core::runtime_state::runtime_proxy_admission_policy(
+) -> prodex_kernel::runtime_state::RuntimeProxyAdmissionPolicy {
+    prodex_kernel::runtime_state::runtime_proxy_admission_policy(
         route_kind as u8,
         local_overload_pressure,
         background_queue_pressure,
         session_profile_present,
     )
-    .expect("Mojo runtime-proxy admission policy returned invalid output")
+    .expect("kernel runtime-proxy admission policy returned invalid output")
 }
 
 #[cfg(test)]

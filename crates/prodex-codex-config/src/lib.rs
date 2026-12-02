@@ -332,7 +332,7 @@ mod model_provider_identity_tests {
     use super::*;
 
     #[test]
-    fn codex_model_provider_openai_identity_uses_mojo() {
+    fn codex_model_provider_openai_identity_uses_kernel() {
         let setting = CodexModelProviderSetting {
             provider_id: "OPENAI".to_string(),
             source: CodexModelProviderSource::CliOverride,

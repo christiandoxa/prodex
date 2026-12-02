@@ -11,7 +11,7 @@ use prodex_cli::{
     SUPER_KIRO_DEFAULT_AUTO_COMPACT_LIMIT, SUPER_KIRO_DEFAULT_CONTEXT_WINDOW,
     SUPER_KIRO_DEFAULT_MODEL,
 };
-use prodex_mojo_core::super_provider_config::{
+use prodex_kernel::super_provider_config::{
     ExternalProviderConfigError, ExternalProviderNumericField, ExternalProviderNumericIssue,
     external_provider_numeric_config,
 };
@@ -142,7 +142,7 @@ fn external_provider_catalog_codex_args(
             };
             anyhow::anyhow!("external provider {key} {message}")
         }
-        ExternalProviderConfigError::Mojo(error) => {
+        ExternalProviderConfigError::Kernel(error) => {
             anyhow::anyhow!("external provider config normalization failed: {error:?}")
         }
     })?;

@@ -27,7 +27,7 @@ fn unsupported_json_shape_rejects_too_many_nodes() {
 }
 
 #[test]
-fn unsupported_json_shape_mojo_checks_exact_node_limit_across_batches() {
+fn unsupported_json_shape_kernel_checks_exact_node_limit_across_batches() {
     let within_limit = serde_json::Value::Array(vec![
         serde_json::Value::Null;
         SMART_CONTEXT_MAX_JSON_NODES - 1
@@ -44,7 +44,7 @@ fn unsupported_json_shape_mojo_checks_exact_node_limit_across_batches() {
         Some("json_node_limit")
     );
 
-    // Serde arrays/objects are traversed LIFO. Mojo sees the same
+    // Serde arrays/objects are traversed LIFO. kernel sees the same
     // node-depth order, including container nodes at chunk boundaries.
     let structured = serde_json::json!({"outer": [1, 2, {"leaf": "ok"}]});
     assert_eq!(

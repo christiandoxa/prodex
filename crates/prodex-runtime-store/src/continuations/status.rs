@@ -398,9 +398,8 @@ pub fn runtime_mark_continuation_status_dead(
     if kind == RuntimeContinuationBindingKind::SessionId {
         let event_at = status.last_not_found_at;
         let previous = statuses.session_release_epochs.get(key).copied();
-        let epoch =
-            prodex_mojo_core::runtime_lineage::merge_session_release_epoch(previous, event_at)
-                .expect("invalid session release epoch");
+        let epoch = prodex_kernel::runtime_lineage::merge_session_release_epoch(previous, event_at)
+            .expect("invalid session release epoch");
         if let Some(epoch) = epoch {
             changed |= previous != Some(epoch);
             statuses

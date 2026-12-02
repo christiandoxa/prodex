@@ -1,7 +1,7 @@
-use prodex_mojo_core::rich::{GeminiResponseKernelInput, GeminiResponseKernelOperation};
+use prodex_kernel::rich::{GeminiResponseKernelInput, GeminiResponseKernelOperation};
 use serde_json::{Value, json};
 
-use super::gemini_mojo_value;
+use super::gemini_kernel_value;
 
 pub fn gemini_provider_core_response_created_event(
     sequence_number: u64,
@@ -14,7 +14,7 @@ pub fn gemini_provider_core_response_created_event(
         input.sequence_number = sequence_number;
         input.created_at = created_at;
         input.response_id = Some(response_id);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -30,7 +30,7 @@ pub fn gemini_provider_core_response_completed_event(
         input.sequence_number = sequence_number;
         input.created_at = created_at;
         input.response = Some(&response);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -49,7 +49,7 @@ pub fn gemini_provider_core_response_incomplete_event(
         input.response_id = Some(response_id);
         input.reason = Some(reason);
         input.message = Some(message);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -67,7 +67,7 @@ pub fn gemini_provider_core_response_metadata_event(
         input.created_at = created_at;
         input.response_id = Some(response_id);
         input.metadata = Some(&metadata);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -78,7 +78,7 @@ pub fn gemini_provider_core_output_item_added_event(sequence_number: u64, item: 
             GeminiResponseKernelInput::new(GeminiResponseKernelOperation::OutputItemAdded);
         input.sequence_number = sequence_number;
         input.item = Some(&item);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -94,7 +94,7 @@ pub fn gemini_provider_core_output_item_done_event(
         input.sequence_number = sequence_number;
         input.response_id = response_id;
         input.item = Some(&item);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -111,7 +111,7 @@ pub fn gemini_provider_core_stream_function_call_arguments_delta_source(
         input.call_id = Some(call_id);
         input.name = Some(name);
         input.arguments = Some(&arguments);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }
 
@@ -127,6 +127,6 @@ pub fn gemini_provider_core_function_call_arguments_delta_event(
         input.sequence_number = sequence_number;
         input.call_id = Some(call_id);
         input.delta = Some(arguments);
-        gemini_mojo_value(input)
+        gemini_kernel_value(input)
     }
 }

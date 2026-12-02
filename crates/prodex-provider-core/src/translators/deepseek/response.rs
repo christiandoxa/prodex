@@ -2,17 +2,17 @@ use super::tooling::deepseek_responses_tool_call_item;
 use crate::bridge::provider_core_chat_compatible_created_at;
 use serde_json::Value;
 
-use prodex_mojo_core::rich::{DeepSeekKernelInput, DeepSeekKernelOperation, deepseek_kernel};
+use prodex_kernel::rich::{DeepSeekKernelInput, DeepSeekKernelOperation, deepseek_kernel};
 
 #[path = "response/metadata.rs"]
 mod metadata;
 
 pub(super) fn deepseek_stream_event_from_chat_value(value: &Value) -> Option<Vec<u8>> {
-    let mut document = crate::mojo_json::Document::default();
+    let mut document = crate::json_document::Document::default();
     document.openai_chat_context(value, None);
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    prodex_mojo_core::json::transform_deepseek_chat_stream_event(&document.nodes, raw)
-        .unwrap_or_else(|error| panic!("Mojo DeepSeek stream event failed: {error:?}"))
+    prodex_kernel::json::transform_deepseek_chat_stream_event(&document.nodes, raw)
+        .unwrap_or_else(|error| panic!("kernel DeepSeek stream event failed: {error:?}"))
 }
 
 pub(super) fn deepseek_responses_value_from_chat_value(value: &Value) -> Result<Value, String> {
@@ -43,7 +43,7 @@ pub(super) fn deepseek_responses_value_from_chat_value(value: &Value) -> Result<
             DeepSeekKernelInput::new(DeepSeekKernelOperation::BufferedOutputTextItem);
         text_input.delta = Some(text);
         let bytes = deepseek_kernel(text_input).map_err(|_| {
-            "DeepSeek response exceeds the bounded Mojo normalization limit".to_string()
+            "DeepSeek response exceeds the bounded kernel normalization limit".to_string()
         })?;
         output.push(serde_json::from_slice::<Value>(&bytes).map_err(|error| {
             format!("DeepSeek compiled text item returned invalid JSON: {error}")
@@ -92,10 +92,10 @@ pub(super) fn deepseek_responses_value_from_chat_value(value: &Value) -> Result<
     input.error_code = error_message.map(|_| "invalid_tool_call_arguments");
     input.error_message = error_message;
     let body = deepseek_kernel(input).map_err(|_| {
-        "DeepSeek response exceeds the bounded Mojo normalization limit".to_string()
+        "DeepSeek response exceeds the bounded kernel normalization limit".to_string()
     })?;
     serde_json::from_slice(&body)
-        .map_err(|error| format!("DeepSeek Mojo returned invalid response JSON: {error}"))
+        .map_err(|error| format!("DeepSeek kernel returned invalid response JSON: {error}"))
 }
 
 pub(super) fn deepseek_responses_usage(usage: &Value) -> Option<Value> {
@@ -110,13 +110,13 @@ pub(super) fn deepseek_responses_usage_for_provider(
     let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::ResponseUsage);
     input.role = Some(provider_label);
     input.usage = Some(&raw);
-    let body = prodex_mojo_core::rich::deepseek_kernel(input)
-        .expect("Mojo DeepSeek response usage mapping returned invalid output");
+    let body = prodex_kernel::rich::deepseek_kernel(input)
+        .expect("kernel DeepSeek response usage mapping returned invalid output");
     let output: Value = serde_json::from_slice(&body)
-        .expect("Mojo DeepSeek response usage mapping emitted invalid JSON");
+        .expect("kernel DeepSeek response usage mapping emitted invalid JSON");
     assert!(
         output.is_object(),
-        "Mojo DeepSeek response usage must be a JSON object"
+        "kernel DeepSeek response usage must be a JSON object"
     );
     Some(output)
 }
@@ -131,7 +131,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn response_usage_mapping_uses_the_versioned_mojo_provider_boundary() {
+    fn response_usage_mapping_uses_the_versioned_kernel_provider_boundary() {
         assert_eq!(
             deepseek_responses_usage_for_provider(
                 &json!({
@@ -141,7 +141,7 @@ mod tests {
                 }),
                 "deepseek-test",
             )
-            .expect("Mojo usage mapping"),
+            .expect("kernel usage mapping"),
             json!({
                 "input_tokens": 3,
                 "output_tokens": 4,
@@ -157,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn response_usage_mojo_matches_structured_contract_for_empty_and_extreme_fields() {
+    fn response_usage_kernel_matches_structured_contract_for_empty_and_extreme_fields() {
         let cases = [
             json!({}),
             json!(null),
@@ -302,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn buffered_response_text_item_is_rendered_by_compiled_mojo_with_unicode_and_tools() {
+    fn buffered_response_text_item_is_rendered_by_compiled_kernel_with_unicode_and_tools() {
         let text = "雪🦀\r\n\"quoted\"\\";
         let response = json!({
             "id": "chatcmpl-compiled-text",

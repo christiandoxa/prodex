@@ -165,7 +165,7 @@ pub(crate) fn runtime_exit_status_is_cancelled(status: &std::process::ExitStatus
     let control_c_exit_code = i64::from(windows_sys::Win32::Foundation::CONTROL_C_EXIT);
     #[cfg(not(windows))]
     let control_c_exit_code = -1;
-    prodex_mojo_core::launch::runtime_exit_status_cancelled(
+    prodex_kernel::launch::runtime_exit_status_cancelled(
         exit_code,
         signal,
         interrupt_signal,

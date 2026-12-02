@@ -107,7 +107,7 @@ fn runtime_process_identity_outcome_for<P: RuntimeProcessPlatform>(
             recheck_matches,
         },
     )
-    .expect("Mojo runtime broker process identity policy returned invalid output")
+    .expect("kernel runtime broker process identity policy returned invalid output")
     {
         prodex_runtime_broker::BrokerProcessIdentityPlan::Absent => {
             RuntimeProcessIdentityOutcome::Absent
@@ -165,7 +165,7 @@ fn terminate_runtime_process_with_platform<P: RuntimeProcessPlatform>(
         true,
     );
     match prodex_runtime_broker::runtime_broker_termination_signal_plan(identity)
-        .expect("Mojo runtime broker termination signal policy returned invalid output")
+        .expect("kernel runtime broker termination signal policy returned invalid output")
     {
         prodex_runtime_broker::BrokerTerminationSignalAction::Skip => {
             RuntimeProcessTerminationOutcome::NotRunning

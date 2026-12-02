@@ -5,7 +5,6 @@ use super::{
     runtime_quota_precommit_guard_reason, runtime_route_kind_inflight_context,
     runtime_route_kind_label,
 };
-#[cfg(feature = "mojo-quota")]
 use super::{runtime_profile_health_score, runtime_profile_route_circuit_open_until};
 use crate::{
     AuthSummary, ProfileProviderExt, RUNTIME_PROFILE_QUOTA_QUARANTINE_FALLBACK_SECONDS,
@@ -18,7 +17,6 @@ use crate::{
     runtime_proxy_log, runtime_proxy_responses_quota_critical_floor_percent,
     schedule_runtime_probe_refresh, schedule_runtime_state_save_from_runtime,
 };
-#[cfg(feature = "mojo-quota")]
 use crate::{
     RateLimitResetCreditConsumeFlow, RateLimitResetCreditConsumeOutcome,
     fetch_usage_with_proxy_policy,

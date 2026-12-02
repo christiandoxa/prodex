@@ -1,7 +1,7 @@
 use crate::app_state::{AppStateIoExt, ProfileProviderExt};
 use crate::{AppPaths, AppState};
 use anyhow::{Context, Result};
-use prodex_mojo_core::rich::{RuntimeUsageLimitInputFormat, runtime_session_usage_limit_marker};
+use prodex_kernel::rich::{RuntimeUsageLimitInputFormat, runtime_session_usage_limit_marker};
 use rusqlite::OptionalExtension;
 use std::fs::{self};
 use std::path::{Path, PathBuf};
@@ -482,7 +482,7 @@ pub(crate) fn runtime_goal_session_offset_path(marker_path: &Path) -> PathBuf {
 }
 
 fn goal_resume_line_has_usage_limit(line: &str) -> bool {
-    if line.len() > prodex_mojo_core::rich::RUNTIME_ERROR_SESSION_USAGE_LIMIT_MAX_BYTES {
+    if line.len() > prodex_kernel::rich::RUNTIME_ERROR_SESSION_USAGE_LIMIT_MAX_BYTES {
         return false;
     }
     let trimmed = line.trim();
@@ -494,7 +494,7 @@ fn goal_resume_line_has_usage_limit(line: &str) -> bool {
         Err(_) => (line.to_string(), RuntimeUsageLimitInputFormat::PlainText),
     };
     runtime_session_usage_limit_marker(&input, format)
-        .expect("Mojo session usage-limit classifier returned invalid output")
+        .expect("kernel session usage-limit classifier returned invalid output")
 }
 
 fn observe_usage_limit_scan_line(
@@ -597,7 +597,7 @@ fn goal_status_for_thread(
 }
 
 fn goal_status_is_resumable(status: &str) -> bool {
-    use prodex_mojo_core::launch::{InPlaceRecoveryAction, NativeGoalStatus};
+    use prodex_kernel::launch::{InPlaceRecoveryAction, NativeGoalStatus};
     let status = status.trim();
     let tag = [
         ("active", NativeGoalStatus::Active),
@@ -610,9 +610,9 @@ fn goal_status_is_resumable(status: &str) -> bool {
     .into_iter()
     .find_map(|(wire, tag)| status.eq_ignore_ascii_case(wire).then_some(tag))
     .unwrap_or(NativeGoalStatus::Unknown);
-    prodex_mojo_core::launch::in_place_recovery_action(
+    prodex_kernel::launch::in_place_recovery_action(
         true,
-        prodex_mojo_core::launch::NativeThreadStatus::Idle,
+        prodex_kernel::launch::NativeThreadStatus::Idle,
         true,
         tag,
         true,

@@ -307,7 +307,9 @@ impl RuntimeWebsocketResponseLoop<'_> {
                 runtime_proxy_crate::RuntimeHttpErrorPhase::PreCommit
             },
         )
-        .map_err(|error| anyhow::anyhow!("Mojo websocket failure inspection failed: {error:?}"))?;
+        .map_err(|error| {
+            anyhow::anyhow!("kernel websocket failure inspection failed: {error:?}")
+        })?;
         if self.realtime_websocket
             && inspected
                 .event_type
@@ -485,8 +487,8 @@ impl RuntimeWebsocketResponseLoop<'_> {
         plan: &WebsocketResponseFramePlan,
     ) -> Result<bool> {
         let event_type = inspected.event_type.as_deref();
-        let generation_ms = prodex_mojo_core::json::runtime_response_event_is_completed(event_type)
-            .expect("Mojo websocket response event classification returned an invalid result")
+        let generation_ms = prodex_kernel::json::runtime_response_event_is_completed(event_type)
+            .expect("kernel websocket response event classification returned an invalid result")
             .then(|| runtime_proxy_crate::runtime_generation_elapsed_ms(self.generation_started_at))
             .flatten();
         if plan.record_response_ids {

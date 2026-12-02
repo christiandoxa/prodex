@@ -142,17 +142,17 @@ fn deepseek_provider_core_shapes_unicode_content_arrays_in_order() {
 }
 
 #[test]
-fn deepseek_provider_core_rejects_malformed_mojo_input_item_json() {
-    let mut input = prodex_mojo_core::rich::DeepSeekKernelInput::new(
-        prodex_mojo_core::rich::DeepSeekKernelOperation::RawBridgeInputItem,
+fn deepseek_provider_core_rejects_malformed_kernel_input_item_json() {
+    let mut input = prodex_kernel::rich::DeepSeekKernelInput::new(
+        prodex_kernel::rich::DeepSeekKernelOperation::RawBridgeInputItem,
     );
     input.item = Some(r#"{"type":"message","content":[}"#);
 
-    assert!(prodex_mojo_core::rich::deepseek_kernel(input).is_err());
+    assert!(prodex_kernel::rich::deepseek_kernel(input).is_err());
 }
 
 #[test]
-fn deepseek_mojo_plans_history_key_and_matches_stored_tool_calls() {
+fn deepseek_kernel_plans_history_key_and_matches_stored_tool_calls() {
     for (items, expected) in [
         (
             serde_json::json!([
@@ -190,11 +190,11 @@ fn deepseek_mojo_plans_history_key_and_matches_stored_tool_calls() {
         ),
     ] {
         let input_json = serde_json::to_string(&items).unwrap();
-        let mut input = prodex_mojo_core::rich::DeepSeekKernelInput::new(
-            prodex_mojo_core::rich::DeepSeekKernelOperation::ResponsesHistoryCallId,
+        let mut input = prodex_kernel::rich::DeepSeekKernelInput::new(
+            prodex_kernel::rich::DeepSeekKernelOperation::ResponsesHistoryCallId,
         );
         input.input = Some(&input_json);
-        let output = prodex_mojo_core::rich::deepseek_kernel(input).unwrap();
+        let output = prodex_kernel::rich::deepseek_kernel(input).unwrap();
         assert_eq!(
             serde_json::from_slice::<Option<String>>(&output).unwrap(),
             expected
@@ -228,18 +228,18 @@ fn deepseek_mojo_plans_history_key_and_matches_stored_tool_calls() {
         ),
     ] {
         let history_json = serde_json::to_string(&history).unwrap();
-        let mut input = prodex_mojo_core::rich::DeepSeekKernelInput::new(
-            prodex_mojo_core::rich::DeepSeekKernelOperation::ResponsesHistoryContainsCallId,
+        let mut input = prodex_kernel::rich::DeepSeekKernelInput::new(
+            prodex_kernel::rich::DeepSeekKernelOperation::ResponsesHistoryContainsCallId,
         );
         input.call_id = Some(&call_id_json);
         input.messages = Some(&history_json);
-        let output = prodex_mojo_core::rich::deepseek_kernel(input).unwrap();
+        let output = prodex_kernel::rich::deepseek_kernel(input).unwrap();
         assert_eq!(serde_json::from_slice::<bool>(&output).unwrap(), expected);
     }
 }
 
 #[test]
-fn deepseek_and_kiro_input_item_errors_use_one_compiled_mojo_message_owner() {
+fn deepseek_and_kiro_input_item_errors_use_one_compiled_kernel_message_owner() {
     let cases = [
         (serde_json::json!(false), " input items must be objects"),
         (

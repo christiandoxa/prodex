@@ -10,10 +10,6 @@ repository.workspace = true
 name = "prodex_provider_spi"
 path = "src/lib.rs"
 
-[features]
-default = []
-mojo = ["prodex_provider_core/mojo"]
-
 [dependencies]
 prodex_provider_core = { workspace = true }
 

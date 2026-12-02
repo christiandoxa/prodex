@@ -1,12 +1,12 @@
-use prodex_mojo_core::super_provider_config::{
+use prodex_kernel::super_provider_config::{
     RuntimeExternalProviderClass,
-    runtime_external_provider_class as mojo_runtime_external_provider_class,
+    runtime_external_provider_class as kernel_runtime_external_provider_class,
 };
 
 pub(super) fn runtime_external_provider_class(
     provider: &str,
 ) -> Option<RuntimeExternalProviderClass> {
-    mojo_runtime_external_provider_class(provider)
+    kernel_runtime_external_provider_class(provider)
         .expect("runtime external provider classification should accept Rust strings")
 }
 
@@ -29,7 +29,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn runtime_external_provider_has_rotation_summary_uses_mojo_alias_policy() {
+    fn runtime_external_provider_has_rotation_summary_uses_kernel_alias_policy() {
         for provider in [
             "kiro",
             "CLAUDE",

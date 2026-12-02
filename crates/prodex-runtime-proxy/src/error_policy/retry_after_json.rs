@@ -1,4 +1,4 @@
-use prodex_mojo_core::rich::{RUNTIME_RETRY_AFTER_TEXT_HEADER, runtime_retry_after_text_millis};
+use prodex_kernel::rich::{RUNTIME_RETRY_AFTER_TEXT_HEADER, runtime_retry_after_text_millis};
 use serde_json::Value;
 use std::{
     borrow::Cow,

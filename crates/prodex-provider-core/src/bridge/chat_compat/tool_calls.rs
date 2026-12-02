@@ -20,8 +20,8 @@ pub fn provider_core_chat_compatible_tool_call_thought_signature(
 }
 
 pub fn provider_core_split_flat_namespace_tool_name(name: &str) -> (Option<String>, String) {
-    match prodex_mojo_core::chat_tool_name_policy::split_flat_namespace_tool_name(name)
-        .expect("compiled Mojo chat tool namespace decoder returned invalid output")
+    match prodex_kernel::chat_tool_name_policy::split_flat_namespace_tool_name(name)
+        .expect("the shared policy chat tool namespace decoder returned invalid output")
     {
         Some((namespace, tool)) => (Some(namespace.to_string()), tool.to_string()),
         None => (None, name.to_string()),
@@ -44,12 +44,12 @@ pub(super) fn provider_core_chat_compatible_responses_tool_call_plan(
     let name = function
         .and_then(|value| value.get("name"))
         .and_then(serde_json::Value::as_str);
-    let kind = prodex_mojo_core::chat_tool_name_policy::chat_compatible_tool_call_kind(
+    let kind = prodex_kernel::chat_tool_name_policy::chat_compatible_tool_call_kind(
         function.is_some(),
         name,
     )
-    .expect("compiled Mojo chat tool-call classification returned invalid output");
-    use prodex_mojo_core::chat_tool_name_policy::ChatCompatibleToolCallKind;
+    .expect("the shared policy chat tool-call classification returned invalid output");
+    use prodex_kernel::chat_tool_name_policy::ChatCompatibleToolCallKind;
     match kind {
         ChatCompatibleToolCallKind::InvalidFunction => {
             return Err(format!(
@@ -65,8 +65,8 @@ pub(super) fn provider_core_chat_compatible_responses_tool_call_plan(
         | ChatCompatibleToolCallKind::ApplyPatch
         | ChatCompatibleToolCallKind::Function => {}
     }
-    let name = name.expect("compiled Mojo validated chat tool-call function name");
-    let function = function.expect("compiled Mojo validated chat tool-call function object");
+    let name = name.expect("the shared policy validated chat tool-call function name");
+    let function = function.expect("the shared policy validated chat tool-call function object");
     let arguments = function
         .get("arguments")
         .and_then(serde_json::Value::as_str)

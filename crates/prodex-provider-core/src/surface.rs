@@ -42,8 +42,8 @@ pub enum ProviderId {
 
 impl ProviderId {
     pub fn label(self) -> &'static str {
-        prodex_mojo_core::provider_constraints::provider_id_label(self as i64)
-            .expect("Mojo provider-id label policy failed")
+        prodex_kernel::provider_constraints::provider_id_label(self as i64)
+            .expect("kernel provider-id label policy failed")
     }
 
     pub fn parse(value: &str) -> Option<Self> {
@@ -64,8 +64,8 @@ pub enum ProviderWireFormat {
 
 impl ProviderWireFormat {
     pub fn label(self) -> &'static str {
-        prodex_mojo_core::provider_constraints::provider_wire_format_label(self as i64)
-            .expect("Mojo provider wire-format label policy failed")
+        prodex_kernel::provider_constraints::provider_wire_format_label(self as i64)
+            .expect("kernel provider wire-format label policy failed")
     }
 }
 
@@ -89,8 +89,8 @@ pub enum ProviderEndpoint {
 
 impl ProviderEndpoint {
     pub fn label(self) -> &'static str {
-        prodex_mojo_core::provider_constraints::provider_endpoint_label(self as i64)
-            .expect("Mojo provider endpoint label policy failed")
+        prodex_kernel::provider_constraints::provider_endpoint_label(self as i64)
+            .expect("kernel provider endpoint label policy failed")
     }
 }
 
@@ -109,7 +109,7 @@ pub enum ProviderCapabilityStatus {
 
 impl ProviderCapabilityStatus {
     pub fn label(self) -> &'static str {
-        prodex_mojo_core::provider_constraints::provider_capability_status_label(self as i64)
-            .expect("Mojo provider capability-status label policy failed")
+        prodex_kernel::provider_constraints::provider_capability_status_label(self as i64)
+            .expect("kernel provider capability-status label policy failed")
     }
 }

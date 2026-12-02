@@ -161,7 +161,7 @@ fn repeated_session_release_within_one_second_advances_past_last_verified_bindin
             100,
             status_policy(),
         );
-        let next = prodex_mojo_core::runtime_lineage::session_binding_epoch(
+        let next = prodex_kernel::runtime_lineage::session_binding_epoch(
             100,
             store
                 .statuses

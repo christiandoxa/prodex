@@ -2,14 +2,14 @@
 pub(in crate::gemini_bridge::hardening::contents) fn gemini_provider_core_refine_tool_response_order(
     contents: &mut [serde_json::Value],
 ) {
-    let ordered = super::super::mojo::transform(
+    let ordered = super::super::kernel::transform(
         contents,
-        prodex_mojo_core::json::GeminiContentOperation::OrderResponses,
+        prodex_kernel::json::GeminiContentOperation::OrderResponses,
     );
     assert_eq!(
         ordered.len(),
         contents.len(),
-        "Mojo ordering must preserve content row count"
+        "kernel ordering must preserve content row count"
     );
     for (target, source) in contents.iter_mut().zip(ordered) {
         *target = source;
@@ -90,7 +90,7 @@ mod projection_tests {
     use serde_json::json;
 
     #[test]
-    fn mojo_ordering_preserves_ineligible_rows_and_empty_ids() {
+    fn kernel_ordering_preserves_ineligible_rows_and_empty_ids() {
         let model = json!({"role":"model", "parts":[{"functionCall":null}]});
         let user = json!({"role":"user", "parts":[{"text":"keep"},{"functionResponse":null}], "metadata":42});
         let unchanged =

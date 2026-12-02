@@ -203,7 +203,7 @@ fn compiled_strict_schema_preserves_the_existing_per_schema_byte_limit() {
     let mut schema = serde_json::json!({"type":"object","description":""});
     let size = serde_json::to_vec(&schema).unwrap().len();
     schema["description"] =
-        serde_json::json!("x".repeat(prodex_mojo_core::rich::DEEPSEEK_KERNEL_MAX_BYTES - size));
+        serde_json::json!("x".repeat(prodex_kernel::rich::DEEPSEEK_KERNEL_MAX_BYTES - size));
     let mut tool = function("lookup", schema.clone());
     deepseek_provider_core_apply_strict_function_schema(&mut tool, "DeepSeek").unwrap();
     let mut description = schema["description"].as_str().unwrap().to_string();

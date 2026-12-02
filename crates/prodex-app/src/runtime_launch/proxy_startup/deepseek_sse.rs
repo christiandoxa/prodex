@@ -325,7 +325,9 @@ impl RuntimeDeepSeekSseState {
                 return self
                     .failed_event(
                         "invalid_tool_call_arguments",
-                        &format!("compiled Mojo DeepSeek SSE completion planner failed: {error:?}"),
+                        &format!(
+                            "the shared policy DeepSeek SSE completion planner failed: {error:?}"
+                        ),
                     )
                     .into_iter()
                     .collect();

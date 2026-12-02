@@ -1,0 +1,36 @@
+#[test]
+fn real_kernel_native_event_error_classification_preserves_precedence() {
+    assert_eq!(
+        prodex_kernel::rich::classify_native_event_error(
+            None,
+            false,
+            Some("rate_limit_exceeded"),
+            Some("insufficient_quota"),
+            Some("invalid_api_key"),
+        )
+        .unwrap(),
+        None
+    );
+    assert_eq!(
+        prodex_kernel::rich::classify_native_event_error(
+            Some("error"),
+            true,
+            Some("rate_limit_exceeded"),
+            Some("insufficient_quota"),
+            Some("invalid_api_key"),
+        )
+        .unwrap(),
+        Some(2)
+    );
+    assert_eq!(
+        prodex_kernel::rich::classify_native_event_error(
+            None,
+            true,
+            None,
+            Some("insufficient_quota"),
+            None,
+        )
+        .unwrap(),
+        Some(1)
+    );
+}

@@ -253,7 +253,7 @@ fn quota_runtime_log_ignores_unknown_profiles() {
 }
 
 #[test]
-fn quota_provider_filter_uses_mojo_casefold_identity() {
+fn quota_provider_filter_uses_kernel_casefold_identity() {
     let auth_only = |label: &str| QuotaReport {
         name: "test".to_string(),
         active: false,

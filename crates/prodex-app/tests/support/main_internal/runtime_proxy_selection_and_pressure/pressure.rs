@@ -308,7 +308,7 @@ fn runtime_soften_persisted_backoffs_for_startup_clamps_short_lived_penalties() 
 }
 
 #[test]
-fn runtime_route_circuit_probe_uses_mojo_half_open_policy() {
+fn runtime_route_circuit_probe_uses_kernel_half_open_policy() {
     let now = 100;
     let circuit_key = runtime_profile_route_circuit_key("main", RuntimeRouteKind::Responses);
     let profile_scores = BTreeMap::from([(

@@ -23,7 +23,7 @@ members = [
     "crates/prodex-domain",
     "crates/prodex-housekeeping",
     "crates/prodex-mcp-stdio",
-    "crates/prodex-mojo-core",
+    "crates/prodex-kernel",
     "crates/prodex-observability",
     "crates/prodex-presidio",
     "crates/prodex-profile-export",
@@ -100,7 +100,7 @@ prodex_core = { package = "prodex-core", path = "crates/prodex-core", version = 
 prodex_domain = { package = "prodex-domain", path = "crates/prodex-domain", version = "0.172.2" }
 prodex_housekeeping = { package = "prodex-housekeeping", path = "crates/prodex-housekeeping", version = "0.172.2" }
 prodex_mcp_stdio = { package = "prodex-mcp-stdio", path = "crates/prodex-mcp-stdio", version = "0.172.2" }
-prodex_mojo_core = { package = "prodex-mojo-core", path = "crates/prodex-mojo-core", version = "0.172.2" }
+prodex_kernel = { package = "prodex-kernel", path = "crates/prodex-kernel", version = "0.172.2" }
 prodex_observability = { package = "prodex-observability", path = "crates/prodex-observability", version = "0.172.2" }
 prodex_presidio = { package = "prodex-presidio", path = "crates/prodex-presidio", version = "0.172.2" }
 prodex_profile_export = { package = "prodex-profile-export", path = "crates/prodex-profile-export", version = "0.172.2" }
@@ -154,9 +154,6 @@ zstd = "0.14.5"
 default = []
 bench-support = ["prodex_app/bench-support"]
 allocation-bench-support = ["prodex_app/allocation-bench-support"]
-mojo-quota = ["prodex_app/mojo-quota"]
-mojo-routing = ["prodex_app/mojo-routing"]
-mojo-core = ["prodex_app/mojo-core"]
 
 [[example]]
 name = "runtime_allocator_trim_evidence"

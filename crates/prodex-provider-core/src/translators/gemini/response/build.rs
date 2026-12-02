@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{GeminiProviderCoreResponsePartInput, gemini_provider_core_response_parts_plan};
 
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     GeminiBufferedResponseError, GeminiResponseKernelInput, GeminiResponseKernelOperation,
     gemini_buffered_response_kernel,
 };
@@ -90,7 +90,7 @@ pub(super) fn gemini_build_response_value(
 }
 
 fn gemini_collect_response_parts(
-    // Mojo batch plan owns action and tail decisions; Rust only materializes records.
+    // kernel batch plan owns action and tail decisions; Rust only materializes records.
     parts: Vec<Value>,
     response_id: &str,
     visible_text_from_part: &mut impl FnMut(&Value) -> Option<String>,
@@ -145,8 +145,7 @@ fn gemini_collect_response_parts(
             GeminiResponseBuildError::InputTooLarge
         }
         crate::GeminiProviderCoreResponsePartPlanError::InvalidInput
-        | crate::GeminiProviderCoreResponsePartPlanError::InvalidOutput
-        | crate::GeminiProviderCoreResponsePartPlanError::AbiMismatch => {
+        | crate::GeminiProviderCoreResponsePartPlanError::InvalidOutput => {
             GeminiResponseBuildError::Kernel
         }
     })?;

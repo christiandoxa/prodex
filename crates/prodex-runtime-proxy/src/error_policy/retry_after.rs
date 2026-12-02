@@ -1,18 +1,18 @@
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     RUNTIME_RETRY_AFTER_TEXT_HEADER, RUNTIME_RETRY_AFTER_TEXT_MESSAGE, ascii_casefold_equal_exact,
     runtime_retry_after_text_millis,
 };
 use std::time::Duration;
 
 #[cfg(test)]
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     RUNTIME_RETRY_AFTER_MODE_DURATION_MILLIS, RUNTIME_RETRY_AFTER_MODE_DURATION_SECONDS,
     RUNTIME_RETRY_AFTER_MODE_HEADER_SECONDS,
 };
 
 pub fn runtime_retry_after_from_message(message: &str) -> Option<Duration> {
     runtime_retry_after_text_millis(RUNTIME_RETRY_AFTER_TEXT_MESSAGE, message)
-        .expect("Mojo retry-after message parser returned an invalid result")
+        .expect("kernel retry-after message parser returned an invalid result")
         .map(Duration::from_millis)
 }
 
@@ -23,12 +23,12 @@ pub fn runtime_retry_after_from_headers<'a>(
         .into_iter()
         .filter(|(name, _)| {
             ascii_casefold_equal_exact(name, "retry-after")
-                .expect("Mojo Retry-After header-name comparison failed")
+                .expect("kernel Retry-After header-name comparison failed")
         })
         .filter_map(|(_, value)| std::str::from_utf8(value).ok())
         .filter_map(|value| {
             runtime_retry_after_text_millis(RUNTIME_RETRY_AFTER_TEXT_HEADER, value)
-                .expect("Mojo Retry-After header parser returned an invalid result")
+                .expect("kernel Retry-After header parser returned an invalid result")
                 .map(Duration::from_millis)
         })
         .max()
@@ -39,7 +39,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mojo_retry_after_text_end_to_end_unicode_and_header_maximum() {
+    fn kernel_retry_after_text_end_to_end_unicode_and_header_maximum() {
         assert_eq!(
             runtime_retry_after_from_message("🧭 Please TRY AGAIN IN\u{2003}1.25MS"),
             Some(Duration::from_millis(2)),
@@ -167,7 +167,7 @@ mod tests {
         ];
         for ((number, mode), expected) in cases {
             assert_eq!(
-                prodex_mojo_core::rich::runtime_retry_after_millis(mode, number)
+                prodex_kernel::rich::runtime_retry_after_millis(mode, number)
                     .unwrap()
                     .map(Duration::from_millis),
                 expected,

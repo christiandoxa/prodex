@@ -12,8 +12,8 @@ use crate::{
 };
 use std::sync::LazyLock;
 
-#[path = "implementation_registry/mojo.rs"]
-mod mojo;
+#[path = "implementation_registry/kernel.rs"]
+mod kernel;
 
 pub const PROVIDER_IMPLEMENTATION_ORDER: &[ProviderId] = &[
     ProviderId::OpenAi,
@@ -162,11 +162,11 @@ impl ProviderImplementationRegistry {
     }
 
     pub fn resolve_alias(&self, value: &str) -> Option<ProviderId> {
-        mojo::resolve_alias(value)
+        kernel::resolve_alias(value)
     }
 
     pub fn resolve_model_provider_id(&self, value: &str) -> Option<ProviderId> {
-        mojo::resolve_model_provider_id(value)
+        kernel::resolve_model_provider_id(value)
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &ProviderImplementationDescriptor> {
@@ -180,7 +180,7 @@ impl ProviderImplementationRegistry {
 
 pub fn provider_implementation_registry() -> &'static ProviderImplementationRegistry {
     static REGISTRY: LazyLock<ProviderImplementationRegistry> = LazyLock::new(|| {
-        let descriptors = mojo::builtin_registrations()
+        let descriptors = kernel::builtin_registrations()
             .iter()
             .copied()
             .map(|registration| ProviderImplementationDescriptor {
@@ -259,7 +259,7 @@ mod tests {
         let gemini = registry
             .get(Gemini)
             .and_then(ProviderImplementationDescriptor::runtime_metadata)
-            .expect("Gemini runtime metadata should come from the Mojo registry");
+            .expect("Gemini runtime metadata should come from the kernel registry");
         assert_eq!(gemini.display_name, "Google Gemini");
         assert_eq!(gemini.default_context_window, 1_048_576);
         assert!(gemini.image_generation_enabled);

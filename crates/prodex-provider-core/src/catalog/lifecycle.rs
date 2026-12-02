@@ -71,7 +71,7 @@ pub fn resolve_provider_snapshot_model_choices(
     current_model: Option<&str>,
 ) -> Vec<super::ProviderModelChoice> {
     use super::ProviderModelChoice;
-    use prodex_mojo_core::rich::{
+    use prodex_kernel::rich::{
         CatalogChoice, CatalogModel, plan_catalog_choices, resolve_catalog_model,
     };
     let entries = models

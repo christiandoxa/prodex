@@ -1,5 +1,5 @@
 #[test]
-fn runtime_state_mojo_policy_covers_every_mutation_variant_and_usize_boundaries() {
+fn runtime_state_kernel_policy_covers_every_mutation_variant_and_usize_boundaries() {
     fn sections(
         state: RuntimeStateSaveStateSection,
         continuations: bool,

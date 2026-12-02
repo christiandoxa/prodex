@@ -110,7 +110,7 @@ pub(super) fn runtime_kiro_send_final_stream(
         let event_type = event
             .get("type")
             .and_then(Value::as_str)
-            .context("Mojo Kiro final event omitted its type")?
+            .context("kernel Kiro final event omitted its type")?
             .to_owned();
         sender.send(RuntimeKiroStreamingChunk::Data(
             runtime_provider_sse_event(&event_type, event).into_bytes(),

@@ -2,7 +2,7 @@ use crate::app_state::AppStateIoExt;
 use anyhow::{Result, bail};
 use prodex_cli::SuperExternalProvider;
 use prodex_core::AppPaths;
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 use prodex_provider_core::ProviderId;
 use prodex_state::AppState;
 use std::ffi::OsString;
@@ -124,10 +124,11 @@ fn resolve_bound_provider_identity(value: Option<&str>) -> Result<Option<Provide
         return Ok(None);
     };
     if ascii_casefold_equal_exact(value, "amazon-bedrock")
-        .expect("Mojo Bedrock provider comparison failed")
+        .expect("kernel Bedrock provider comparison failed")
         || ascii_casefold_equal_exact(value, "amazon-bedrock-runtime")
-            .expect("Mojo Bedrock provider comparison failed")
-        || ascii_casefold_equal_exact(value, "gcp").expect("Mojo Vertex provider comparison failed")
+            .expect("kernel Bedrock provider comparison failed")
+        || ascii_casefold_equal_exact(value, "gcp")
+            .expect("kernel Vertex provider comparison failed")
     {
         return Ok(None);
     }

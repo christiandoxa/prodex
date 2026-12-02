@@ -150,7 +150,7 @@ impl Serialize for InputShapes<'_> {
     }
 }
 
-// Mojo's request-shape policy inspects only these fields, not message content.
+// Kernel's request-shape policy inspects only these fields, not message content.
 pub(super) fn runtime_request_shape_json(value: &Value) -> String {
     if !value.is_object() {
         return serde_json::to_string(value).expect("runtime request JSON serializes");
@@ -168,11 +168,11 @@ pub(super) fn runtime_request_shape_json(value: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prodex_mojo_core::json::runtime_proxy_request_shape;
+    use prodex_kernel::json::runtime_proxy_request_shape;
     use serde_json::json;
 
     #[test]
-    fn body_projection_preserves_metadata_and_mojo_decisions() {
+    fn body_projection_preserves_metadata_and_kernel_decisions() {
         let cases = [
             r#"{"previous_response_id":"old","previous_response_id":"resp-1","session_id":null,"client_metadata":{"session_id":"nested","turn_id":"turn","x-codex-window-id":"s:4"},"input":[{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AAAA"}]},{"type":"function_call","call_id":"c"},{"role":"assistant"}]}"#,
             r#"{"previous_response_id":"resp-1","client_metadata":{"session_id":"nested"},"input":[{"type":"function_call_output","call_id":"call-1","output":"secret"}]}"#,
@@ -233,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn projected_request_shape_preserves_mojo_decisions_without_image_payload() {
+    fn projected_request_shape_preserves_kernel_decisions_without_image_payload() {
         let image = "A".repeat(1024 * 1024);
         let inputs = [
             json!(null),

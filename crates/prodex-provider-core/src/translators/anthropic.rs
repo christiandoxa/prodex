@@ -8,7 +8,7 @@ use crate::translators::openai_chat_compat::{
 };
 use crate::translators::{provider_declares_passthrough, unsupported_endpoint_result};
 use crate::{ProviderEndpoint, ProviderId, ProviderWireFormat, provider_supported_endpoints};
-use prodex_mojo_core::rich::{AnthropicRequestKernelInput, anthropic_request_kernel};
+use prodex_kernel::rich::{AnthropicRequestKernelInput, anthropic_request_kernel};
 use serde_json::Value;
 
 #[path = "anthropic/messages.rs"]

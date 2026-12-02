@@ -1,14 +1,14 @@
 pub const SMART_CONTEXT_ESTIMATED_BYTES_PER_TOKEN: u64 = 4;
 
 pub fn smart_context_estimate_tokens_from_body_bytes(body_bytes: usize) -> u64 {
-    prodex_mojo_core::runtime::smart_context_estimate_tokens_from_body_bytes(
+    prodex_kernel::runtime::smart_context_estimate_tokens_from_body_bytes(
         u64::try_from(body_bytes).unwrap_or(u64::MAX),
     )
 }
 
 pub fn smart_context_estimate_tokens_from_body(body: &[u8]) -> u64 {
-    prodex_mojo_core::runtime::smart_context_estimate_tokens_from_body(body)
-        .expect("Mojo text token estimator rejected a Rust byte slice")
+    prodex_kernel::runtime::smart_context_estimate_tokens_from_body(body)
+        .expect("kernel text token estimator rejected a Rust byte slice")
 }
 
 #[cfg(test)]

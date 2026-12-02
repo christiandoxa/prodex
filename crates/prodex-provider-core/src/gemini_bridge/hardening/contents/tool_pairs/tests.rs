@@ -13,7 +13,7 @@ fn call(id: &str, name: &str) -> serde_json::Value {
 }
 
 #[test]
-fn mojo_pairing_matches_id_and_name_without_deduplicating_missing_calls() {
+fn kernel_pairing_matches_id_and_name_without_deduplicating_missing_calls() {
     let model = json!({"role": "model", "parts": [
         {"functionCall": {"id": "a", "name": "lookup"}},
         {"functionCall": {"id": "b", "name": "検索"}},
@@ -38,7 +38,7 @@ fn mojo_pairing_matches_id_and_name_without_deduplicating_missing_calls() {
 }
 
 #[test]
-fn mojo_pairing_inserts_before_a_malformed_user_and_preserves_following_model() {
+fn kernel_pairing_inserts_before_a_malformed_user_and_preserves_following_model() {
     let model = json!({"role": "model", "parts": [{"functionCall": null}]});
     let malformed = json!({"role": "user", "parts": "invalid", "keep": true});
     let next =
@@ -58,7 +58,7 @@ fn mojo_pairing_inserts_before_a_malformed_user_and_preserves_following_model() 
 }
 
 #[test]
-fn mojo_orphan_repair_appends_only_missing_id_name_pairs_to_previous_model() {
+fn kernel_orphan_repair_appends_only_missing_id_name_pairs_to_previous_model() {
     let existing_call = json!({"functionCall": {"id": "a", "name": "known", "args": {"keep": 1}}});
     let user = json!({"role": "user", "parts": [
         {"functionResponse": {"id": "a", "name": "known", "response": {"ok": true}}},
@@ -80,7 +80,7 @@ fn mojo_orphan_repair_appends_only_missing_id_name_pairs_to_previous_model() {
 }
 
 #[test]
-fn mojo_orphan_repair_preserves_the_invalid_previous_parts_edge_case() {
+fn kernel_orphan_repair_preserves_the_invalid_previous_parts_edge_case() {
     let user =
         json!({"role": "user", "parts": [{"functionResponse": {"id": "x", "name": "tool"}}]});
     let mut contents = vec![json!({"role": "model", "parts": false}), user.clone()];

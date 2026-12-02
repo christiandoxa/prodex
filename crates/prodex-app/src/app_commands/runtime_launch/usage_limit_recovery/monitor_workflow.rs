@@ -62,18 +62,18 @@ impl GoalUsageLimitMonitor {
                     progress_revision = progress_revision.saturating_add(1);
                 }
                 let class = runtime_workflow_recovery_class(&value, session_id);
-                let action = prodex_mojo_core::launch::recovery_observation_action(
+                let action = prodex_kernel::launch::recovery_observation_action(
                     workflow::live_recovery_observation_kind(&value),
                     true,
                     class.is_some(),
                 );
                 match action {
-                    prodex_mojo_core::launch::RecoveryObservationAction::Ignore => {}
-                    prodex_mojo_core::launch::RecoveryObservationAction::Clear => {
+                    prodex_kernel::launch::RecoveryObservationAction::Ignore => {}
+                    prodex_kernel::launch::RecoveryObservationAction::Clear => {
                         recovery = None;
                         clear_pending = true;
                     }
-                    prodex_mojo_core::launch::RecoveryObservationAction::Arm => {
+                    prodex_kernel::launch::RecoveryObservationAction::Arm => {
                         failure_revision = failure_revision.saturating_add(1);
                         recovery = class;
                         clear_pending = false;

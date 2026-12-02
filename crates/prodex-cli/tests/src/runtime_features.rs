@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn runtime_feature_config_keeps_budget_saturation_and_override_precedence() {
-    use prodex_mojo_core::launch::{
+    use prodex_kernel::launch::{
         RuntimeFeatureConfigInput, RuntimeFeatureConfigPlan, RuntimeFeatureWebSearchMode,
         plan_runtime_feature_config,
     };

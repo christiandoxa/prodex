@@ -88,9 +88,8 @@ fn kiro_provider_core_rejects_unenforceable_responses_controls() {
     }
 }
 
-#[cfg(feature = "mojo")]
 #[test]
-fn kiro_mojo_request_policy_keeps_surface_precedence_and_field_details() {
+fn kiro_kernel_request_policy_keeps_surface_precedence_and_field_details() {
     let error = kiro_provider_core_responses_request_body(
         br#"{"model":"auto","input":"hello","temperature":1,"stop":["END"]}"#,
         false,
@@ -164,7 +163,7 @@ fn kiro_provider_core_validates_responses_shaped_chat_requests() {
 }
 
 #[test]
-fn kiro_chat_request_legacy_tools_are_rewritten_in_mojo() {
+fn kiro_chat_request_legacy_tools_are_rewritten_in_kernel() {
     let error = kiro_provider_core_chat_completions_request_body(
         serde_json::to_vec(&json!({
             "model": "auto",

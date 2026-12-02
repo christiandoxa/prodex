@@ -4,7 +4,7 @@ use crate::{
     runtime_request_previous_response_id, runtime_request_session_id, runtime_request_turn_state,
 };
 
-// Match the Mojo ABI limit while preserving flags from every tool label.
+// Match the bounded policy limit while preserving flags from every tool label.
 const COMPATIBILITY_SURFACE_MAX_TOOL_LABELS_PER_CALL: usize = 1_024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,22 +74,22 @@ pub fn runtime_detect_request_compatibility_surface(
     let first_chunk_length = tool_labels
         .len()
         .min(COMPATIBILITY_SURFACE_MAX_TOOL_LABELS_PER_CALL);
-    let mut plan = prodex_mojo_core::runtime::compatibility_surface_plan(
+    let mut plan = prodex_kernel::runtime::compatibility_surface_plan(
         facts,
         user_agent.unwrap_or_default(),
         &tool_labels[..first_chunk_length],
     )
-    .expect("Mojo compatibility-surface planning returned an invalid result");
+    .expect("kernel compatibility-surface planning returned an invalid result");
     facts[9] = 0;
     for labels in
         tool_labels[first_chunk_length..].chunks(COMPATIBILITY_SURFACE_MAX_TOOL_LABELS_PER_CALL)
     {
-        let extra_plan = prodex_mojo_core::runtime::compatibility_surface_plan(
+        let extra_plan = prodex_kernel::runtime::compatibility_surface_plan(
             facts,
             user_agent.unwrap_or_default(),
             labels,
         )
-        .expect("Mojo compatibility-surface planning returned an invalid result");
+        .expect("kernel compatibility-surface planning returned an invalid result");
         plan[3] |= extra_plan[3];
     }
 
@@ -109,14 +109,14 @@ pub fn runtime_detect_request_compatibility_surface(
         route,
         transport,
         stream: compatibility_tag_label(&["unary", "streaming"], plan[2]),
-        tool_surface: prodex_mojo_core::runtime::compatibility_tool_surface(plan[3])
-            .expect("Mojo compatibility tool surface returned invalid output"),
-        continuation: prodex_mojo_core::runtime::compatibility_continuation_surface(plan[4])
-            .expect("Mojo compatibility continuation surface returned invalid output"),
+        tool_surface: prodex_kernel::runtime::compatibility_tool_surface(plan[3])
+            .expect("kernel compatibility tool surface returned invalid output"),
+        continuation: prodex_kernel::runtime::compatibility_continuation_surface(plan[4])
+            .expect("kernel compatibility continuation surface returned invalid output"),
         request_origin: compatibility_tag_label(&["external", "internal"], plan[6]),
         approval: plan[3] & 32 != 0,
-        user_agent: prodex_mojo_core::runtime::compatibility_user_agent_display(user_agent)
-            .expect("Mojo compatibility user-agent display returned invalid output"),
+        user_agent: prodex_kernel::runtime::compatibility_user_agent_display(user_agent)
+            .expect("kernel compatibility user-agent display returned invalid output"),
         warnings: compatibility_flag_labels(
             plan[5],
             &[
@@ -171,8 +171,8 @@ pub fn runtime_detect_websocket_message_compatibility_surface(
 }
 
 pub fn runtime_capability_log_safe_value(value: &str) -> String {
-    prodex_mojo_core::runtime::compatibility_log_safe_value(value)
-        .expect("compiled Mojo capability-log sanitization returned invalid output")
+    prodex_kernel::runtime::compatibility_log_safe_value(value)
+        .expect("the shared policy capability-log sanitization returned invalid output")
 }
 
 #[cfg(test)]
@@ -180,7 +180,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compatibility_diagnostics_use_compiled_mojo_sanitization() {
+    fn compatibility_diagnostics_use_compiled_kernel_sanitization() {
         for (text, expected) in [
             ("", "-"),
             ("openai-cli/0.15.3", "openai-cli/0.15.3"),

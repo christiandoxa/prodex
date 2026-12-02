@@ -2,7 +2,7 @@ use super::{gemini_provider_core_coalesce_contents, gemini_provider_core_harden_
 use serde_json::json;
 
 #[test]
-fn mojo_coalescing_preserves_first_metadata_and_order_across_invalid_contents() {
+fn kernel_coalescing_preserves_first_metadata_and_order_across_invalid_contents() {
     let mut contents = vec![
         json!(null),
         json!({"role": "user", "parts": [{"text": "Tokyo"}], "first": {"keep": true}}),
@@ -28,7 +28,7 @@ fn mojo_coalescing_preserves_first_metadata_and_order_across_invalid_contents() 
 }
 
 #[test]
-fn mojo_coalescing_distinguishes_empty_custom_and_model_roles() {
+fn kernel_coalescing_distinguishes_empty_custom_and_model_roles() {
     let mut contents = vec![
         json!({"role": "", "parts": [1]}),
         json!({"role": "", "parts": [2]}),
@@ -50,7 +50,7 @@ fn mojo_coalescing_distinguishes_empty_custom_and_model_roles() {
 }
 
 #[test]
-fn mojo_coalescing_is_used_by_complete_gemini_hardening() {
+fn kernel_coalescing_is_used_by_complete_gemini_hardening() {
     let mut contents = vec![json!({"role": "model", "parts": [{"text": "answer"}]})];
     gemini_provider_core_harden_contents(&mut contents);
     assert_eq!(
@@ -64,7 +64,7 @@ fn mojo_coalescing_is_used_by_complete_gemini_hardening() {
 }
 
 #[test]
-fn mojo_role_shape_coalesces_synthetic_boundaries_using_original_metadata_rules() {
+fn kernel_role_shape_coalesces_synthetic_boundaries_using_original_metadata_rules() {
     let mut contents = vec![
         json!({"role": "model", "parts": []}),
         json!({"role": "user", "parts": [{"text": "existing"}], "metadata": "must not replace synthetic first"}),
@@ -82,7 +82,7 @@ fn mojo_role_shape_coalesces_synthetic_boundaries_using_original_metadata_rules(
 }
 
 #[test]
-fn mojo_role_shape_preserves_the_raw_boundary_decision_before_invalid_rows_are_removed() {
+fn kernel_role_shape_preserves_the_raw_boundary_decision_before_invalid_rows_are_removed() {
     let mut contents = vec![
         json!(null),
         json!({"role": "model", "parts": [{"text": "reply"}]}),

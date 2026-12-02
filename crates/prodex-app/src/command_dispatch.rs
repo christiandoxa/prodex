@@ -1,6 +1,6 @@
 use anyhow::Result;
 use prodex_cli::{Commands, ProfileCommands, SuperArgs};
-use prodex_mojo_core::app_command_policy::AppCommandStartupPlan;
+use prodex_kernel::app_command_policy::AppCommandStartupPlan;
 use prodex_runtime_launch::prodex_dry_run_requested;
 
 use crate::app_commands::{
@@ -60,8 +60,8 @@ pub(crate) fn command_uses_native_agy(command: &Commands) -> bool {
 
 fn command_startup_policy_input(
     command: &Commands,
-) -> prodex_mojo_core::app_command_policy::AppCommandStartupInput {
-    use prodex_mojo_core::app_command_policy::{AppCommandClass, AppCommandStartupInput};
+) -> prodex_kernel::app_command_policy::AppCommandStartupInput {
+    use prodex_kernel::app_command_policy::{AppCommandClass, AppCommandStartupInput};
 
     let command_class = match command {
         Commands::RuntimeBroker(_) => AppCommandClass::RuntimeBroker,
@@ -109,8 +109,8 @@ fn command_startup_policy_input(
 }
 
 pub(crate) fn command_startup_policy(command: &Commands) -> AppCommandStartupPlan {
-    prodex_mojo_core::app_command_policy::startup_plan(command_startup_policy_input(command))
-        .expect("Mojo app command startup policy returned invalid output")
+    prodex_kernel::app_command_policy::startup_plan(command_startup_policy_input(command))
+        .expect("kernel app command startup policy returned invalid output")
 }
 
 pub(crate) fn execute_command(command: Commands, policy: &AppCommandStartupPlan) -> Result<()> {

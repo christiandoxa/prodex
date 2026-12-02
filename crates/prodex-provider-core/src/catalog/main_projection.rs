@@ -23,7 +23,7 @@ pub fn project_main_catalog_models(
     let mut models = Vec::new();
     models
         .try_reserve_exact(entries.len())
-        .map_err(|_| RuntimeModelCatalogError::Mojo(prodex_mojo_core::MojoError::Capacity))?;
+        .map_err(|_| RuntimeModelCatalogError::Kernel(prodex_kernel::KernelError::Capacity))?;
     for entry in entries {
         let string = |primary, alias| {
             entry

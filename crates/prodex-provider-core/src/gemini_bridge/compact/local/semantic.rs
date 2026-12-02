@@ -4,7 +4,7 @@ use super::GEMINI_PROVIDER_CORE_LOCAL_COMPACT_MAX_SUMMARY_BYTES;
 use super::text::{
     gemini_provider_core_local_compact_text_from_content, gemini_provider_core_truncate_utf8_edges,
 };
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     format_gemini_semantic_continuation_summary, plan_gemini_semantic_compact_indices,
 };
 
@@ -33,7 +33,7 @@ pub fn gemini_provider_core_semantic_compact_continuation_summary(
         .collect::<Vec<_>>();
     let (active_user_index, latest_tool_index) =
         plan_gemini_semantic_compact_indices(&item_types, &roles)
-            .expect("Mojo Gemini semantic compact index planner returned invalid output");
+            .expect("kernel Gemini semantic compact index planner returned invalid output");
     let active_user = active_user_index
         .and_then(|index| {
             input[index]
@@ -66,7 +66,7 @@ pub fn gemini_provider_core_semantic_compact_continuation_summary(
         latest_tool.as_deref(),
         GEMINI_PROVIDER_CORE_LOCAL_COMPACT_MAX_SUMMARY_BYTES,
     )
-    .expect("Mojo Gemini semantic continuation formatter returned invalid output")
+    .expect("kernel Gemini semantic continuation formatter returned invalid output")
 }
 
 #[cfg(test)]
@@ -74,7 +74,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn semantic_continuation_formatting_is_mojo_owned_at_provider_boundary() {
+    fn semantic_continuation_formatting_is_kernel_owned_at_provider_boundary() {
         let body = serde_json::to_vec(&serde_json::json!({
             "input": [
                 {"type":"function_call_output","output":"before-user"},

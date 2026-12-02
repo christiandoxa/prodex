@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn operational_event_summary_uses_mojo_detail_plan() {
+fn operational_event_summary_uses_kernel_detail_plan() {
     let fields = [
         ("profile", "profile-a"),
         ("route", "responses"),

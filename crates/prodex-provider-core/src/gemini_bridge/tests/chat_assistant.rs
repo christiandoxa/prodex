@@ -2,7 +2,7 @@ use super::super::gemini_provider_core_chat_assistant_messages;
 use serde_json::{Value, json};
 
 #[test]
-fn gemini_chat_assistant_message_assembly_runs_in_mojo_in_source_order() {
+fn gemini_chat_assistant_message_assembly_runs_in_kernel_in_source_order() {
     let response = json!({
         "candidates": [{
             "content": {"parts": [

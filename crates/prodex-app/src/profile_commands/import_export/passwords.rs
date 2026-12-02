@@ -3,7 +3,7 @@ use std::io::IsTerminal;
 use crate::{ExportProfileArgs, ProfileExportPayload, print_stderr_line, print_stderr_prompt};
 use anyhow::{Context, Result, bail};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use prodex_mojo_core::confirmation_policy::{ConfirmationPolicy, confirmation_value};
+use prodex_kernel::confirmation_policy::{ConfirmationPolicy, confirmation_value};
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};

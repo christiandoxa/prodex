@@ -74,7 +74,7 @@ fn runtime_quota_snapshot_status_tag(status: RuntimeQuotaWindowStatus) -> i64 {
 }
 
 pub fn usage_from_runtime_usage_snapshot(snapshot: &RuntimeProfileUsageSnapshot) -> UsageResponse {
-    let plan = prodex_mojo_core::runtime_state_quota::quota_snapshot_rebuild_plan([
+    let plan = prodex_kernel::runtime_state_quota::quota_snapshot_rebuild_plan([
         runtime_quota_snapshot_status_tag(snapshot.five_hour_status),
         snapshot.five_hour_remaining_percent,
         snapshot.five_hour_reset_at,
@@ -82,9 +82,9 @@ pub fn usage_from_runtime_usage_snapshot(snapshot: &RuntimeProfileUsageSnapshot)
         snapshot.weekly_remaining_percent,
         snapshot.weekly_reset_at,
     ])
-    .expect("compiled Mojo snapshot reconstruction returned invalid output");
+    .expect("the shared policy snapshot reconstruction returned invalid output");
     // Rust only constructs the serde/chrono domain model from the checked plan.
-    let window = |chosen: prodex_mojo_core::runtime_state_quota::QuotaSnapshotRebuildWindow,
+    let window = |chosen: prodex_kernel::runtime_state_quota::QuotaSnapshotRebuildWindow,
                   reset_at: i64,
                   limit_window_seconds: i64| {
         chosen.include.then(|| UsageWindow {

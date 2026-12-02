@@ -252,13 +252,13 @@ fn expect_rpc_result(reply: RpcReply, operation: &str) -> Result<Value> {
 }
 
 fn hook_trust_config_write_succeeded(result: &Value) -> bool {
-    prodex_mojo_core::runtime_overlay_policy::hook_config_write_succeeded(
+    prodex_kernel::runtime_overlay_policy::hook_config_write_succeeded(
         result
             .get("status")
             .and_then(Value::as_str)
             .unwrap_or_default(),
     )
-    .expect("compiled Mojo hook config-write classification failed")
+    .expect("the shared policy hook config-write classification failed")
 }
 
 fn hook_trust_indices(hooks: &[Value]) -> Vec<usize> {
@@ -270,8 +270,8 @@ fn hook_trust_indices(hooks: &[Value]) -> Vec<usize> {
                 .unwrap_or_default()
         })
         .collect::<Vec<_>>();
-    prodex_mojo_core::runtime_overlay_policy::untrusted_hook_indices(&statuses)
-        .expect("compiled Mojo hook trust selection returned invalid output")
+    prodex_kernel::runtime_overlay_policy::untrusted_hook_indices(&statuses)
+        .expect("the shared policy hook trust selection returned invalid output")
 }
 
 fn hook_trust_updates(listed: &Value) -> Result<serde_json::Map<String, Value>> {
@@ -389,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_hook_status_selection_is_case_sensitive_and_reports_missing_key_only_for_selected() {
+    fn kernel_hook_status_selection_is_case_sensitive_and_reports_missing_key_only_for_selected() {
         let listed = json!({
             "data": [{
                 "hooks": [

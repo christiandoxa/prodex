@@ -31,7 +31,7 @@ pub(crate) fn runtime_broker_lease_cleanup_action(
         0,
         false,
     )
-    .expect("Mojo runtime broker lease lifecycle policy returned invalid output")
+    .expect("kernel runtime broker lease lifecycle policy returned invalid output")
 }
 
 pub(crate) fn runtime_random_token(prefix: &str) -> Result<String> {
@@ -65,7 +65,7 @@ pub(crate) fn create_runtime_broker_lease_in_dir_for_pid(
                 0,
                 false,
             )
-            .expect("Mojo runtime broker lease lifecycle policy returned invalid output"),
+            .expect("kernel runtime broker lease lifecycle policy returned invalid output"),
             prodex_runtime_broker::BrokerLeaseLifecycleAction::Acquire
         ),
         "runtime broker lease pid is invalid"

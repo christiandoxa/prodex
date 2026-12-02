@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn compiled_mojo_filters_multiple_connection_headers_without_leaking_hop_bytes() {
+fn compiled_kernel_filters_multiple_connection_headers_without_leaking_hop_bytes() {
     let headers = runtime_forward_binary_response_headers([
         ("Connection", b"Keep-Alive, X-Hop-One".as_slice()),
         ("Connection", b" X-HOP-TWO , trailer".as_slice()),

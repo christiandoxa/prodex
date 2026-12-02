@@ -108,8 +108,8 @@ fn selection_applies_route_scoped_affinity_conflict_policy() {
 }
 
 #[test]
-fn soft_session_affinity_rejects_route_selection_backoff_with_mojo_plan() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
+fn soft_session_affinity_rejects_route_selection_backoff_with_kernel_plan() {
+
 
     for route in [RuntimeRouteKind::Responses, RuntimeRouteKind::Websocket] {
         let temp_dir = TestDir::isolated();

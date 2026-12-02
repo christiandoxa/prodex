@@ -383,7 +383,7 @@ impl RuntimeGeminiSseState {
         ) {
             return None;
         }
-        let item = item.expect("Mojo grounding gate requires a web-search item");
+        let item = item.expect("kernel grounding gate requires a web-search item");
         self.web_search_call = Some(item.clone());
         let sequence_number = self.next_sequence_number();
         Some(self.event(

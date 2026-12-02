@@ -3,7 +3,7 @@ use crate::{
     usage_from_runtime_usage_snapshot,
 };
 use chrono::Local;
-use prodex_mojo_core::runtime::{
+use prodex_kernel::runtime::{
     ProfileCandidateSource, ProfileCandidateSourceInput, profile_candidate_source_batch,
 };
 use prodex_quota::collect_blocked_limits;
@@ -271,7 +271,7 @@ pub fn ready_profile_candidates_with_view_for_model<S: ProfileSelectionRead>(
         usages.push((live_usage, snapshot_usage));
     }
     let sources = profile_candidate_source_batch(&gate_inputs)
-        .expect("Mojo profile candidate source planner returned invalid output");
+        .expect("kernel profile candidate source planner returned invalid output");
     let candidates = reports
         .iter()
         .zip(usages)
@@ -280,11 +280,11 @@ pub fn ready_profile_candidates_with_view_for_model<S: ProfileSelectionRead>(
             let (usage, quota_source) = match source {
                 ProfileCandidateSource::Reject => return None,
                 ProfileCandidateSource::Live => (
-                    live_usage.expect("Mojo selected a missing live profile usage"),
+                    live_usage.expect("kernel selected a missing live profile usage"),
                     RuntimeQuotaSource::LiveProbe,
                 ),
                 ProfileCandidateSource::Snapshot => (
-                    snapshot_usage.expect("Mojo selected a missing profile snapshot"),
+                    snapshot_usage.expect("kernel selected a missing profile snapshot"),
                     RuntimeQuotaSource::PersistedSnapshot,
                 ),
             };

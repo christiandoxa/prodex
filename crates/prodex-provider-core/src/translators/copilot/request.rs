@@ -16,16 +16,16 @@ pub fn copilot_provider_core_request_body_with_canonical_model(body: &[u8]) -> V
 pub fn copilot_provider_core_request_body_without_encrypted_content(
     body: &[u8],
 ) -> (Vec<u8>, bool) {
-    match prodex_mojo_core::copilot_request_policy::strip_encrypted_content(body) {
+    match prodex_kernel::copilot_request_policy::strip_encrypted_content(body) {
         Ok(Some(stripped)) => (stripped, true),
         Ok(None) | Err(_) => (body.to_vec(), false),
     }
 }
 
 pub fn copilot_provider_core_request_has_agent_input(body: &[u8]) -> bool {
-    prodex_mojo_core::copilot_request_policy::has_agent_input(body).unwrap_or(false)
+    prodex_kernel::copilot_request_policy::has_agent_input(body).unwrap_or(false)
 }
 
 pub fn copilot_provider_core_request_has_vision_input(body: &[u8]) -> bool {
-    prodex_mojo_core::copilot_request_policy::has_vision_input(body).unwrap_or(false)
+    prodex_kernel::copilot_request_policy::has_vision_input(body).unwrap_or(false)
 }

@@ -1,6 +1,6 @@
 //! Bounded application JSON validation and Serde acquisition.
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::json::{JsonKind, JsonNode};
+use prodex_kernel::json::{JsonKind, JsonNode};
 use std::io::{self, Write};
 
 pub(crate) const APP_JSON_MAX_BYTES: usize = 64 * 1024 * 1024;
@@ -20,14 +20,14 @@ struct JsonBounds {
 impl JsonBounds {
     fn include(&mut self, value: &serde_json::Value, key: &str) -> Result<()> {
         if self.nodes >= APP_JSON_MAX_NODES {
-            bail!("Mojo application JSON tree exceeded its ABI bound");
+            bail!("kernel application JSON tree exceeded its ABI bound");
         }
         self.decoded_bytes = self
             .decoded_bytes
             .checked_add(key.len())
             .and_then(|count| count.checked_add(value.as_str().map_or(0, str::len)))
             .filter(|count| *count <= APP_JSON_MAX_BYTES)
-            .context("Mojo application decoded JSON exceeded its ABI bound")?;
+            .context("kernel application decoded JSON exceeded its ABI bound")?;
         self.nodes += 1;
         Ok(())
     }

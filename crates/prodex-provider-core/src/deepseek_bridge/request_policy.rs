@@ -1,4 +1,4 @@
-use prodex_mojo_core::rich::{
+use prodex_kernel::rich::{
     DEEPSEEK_KERNEL_MAX_BYTES, DeepSeekRequestPolicyOperation, DeepSeekRequestPolicyPlan,
     deepseek_request_policy,
 };
@@ -10,7 +10,7 @@ pub(super) fn plan_value(
 ) -> (String, DeepSeekRequestPolicyPlan) {
     let source = serde_json::to_string(value).expect("DeepSeek policy input serializes");
     let plan = deepseek_request_policy(operation, &source, flag, 0)
-        .expect("Mojo DeepSeek request policy returned invalid output");
+        .expect("kernel DeepSeek request policy returned invalid output");
     (source, plan)
 }
 
@@ -46,7 +46,7 @@ pub(super) fn validate_plan(
     provider_label: &str,
 ) -> Result<(), String> {
     let detail = detail(source, plan);
-    prodex_mojo_core::rich::deepseek_request_diagnostic(
+    prodex_kernel::rich::deepseek_request_diagnostic(
         operation,
         plan.tag,
         provider_label,
@@ -63,12 +63,12 @@ fn bool_policy(
     scalar: i64,
 ) -> Result<bool, String> {
     let plan = deepseek_request_policy(operation, input, flag, scalar)
-        .map_err(|error| format!("DeepSeek Mojo policy failed: {error:?}"))?;
+        .map_err(|error| format!("DeepSeek kernel policy failed: {error:?}"))?;
     match plan.tag {
         0 => Ok(false),
         1 => Ok(true),
         value => Err(format!(
-            "DeepSeek Mojo policy returned invalid boolean tag {value}"
+            "DeepSeek kernel policy returned invalid boolean tag {value}"
         )),
     }
 }
@@ -99,7 +99,7 @@ pub fn deepseek_provider_core_native_translation_fallback_is_safe(
         false,
         0,
     )
-    .expect("Mojo DeepSeek native fallback policy returned invalid output")
+    .expect("kernel DeepSeek native fallback policy returned invalid output")
 }
 
 pub fn deepseek_provider_core_auto_chat_fallback_body(mode: i64, body: &[u8]) -> Option<Vec<u8>> {
@@ -109,7 +109,7 @@ pub fn deepseek_provider_core_auto_chat_fallback_body(mode: i64, body: &[u8]) ->
         false,
         mode,
     )
-    .expect("Mojo DeepSeek auto-chat fallback policy returned invalid output");
+    .expect("kernel DeepSeek auto-chat fallback policy returned invalid output");
     allowed
         .then(|| crate::provider_core_chat_request_body_without_web_search_options(body))
         .flatten()
@@ -125,5 +125,5 @@ pub fn deepseek_provider_core_use_beta_binding_route(
         strict_tools,
         if endpoint_is_responses { 0 } else { 1 },
     )
-    .expect("Mojo DeepSeek strict binding route policy returned invalid output")
+    .expect("kernel DeepSeek strict binding route policy returned invalid output")
 }

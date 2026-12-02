@@ -1,13 +1,13 @@
 use super::*;
 
 pub(super) fn runtime_noncompact_failure_plan(
-    kind: prodex_mojo_core::runtime::NoncompactFailureKind,
+    kind: prodex_kernel::runtime::NoncompactFailureKind,
     session_profile: &Option<String>,
     profile_name: &str,
     overload: bool,
     quota_fallback_available: bool,
-) -> prodex_mojo_core::runtime::NoncompactFailurePlan {
-    prodex_mojo_core::runtime::noncompact_failure_plan(
+) -> prodex_kernel::runtime::NoncompactFailurePlan {
+    prodex_kernel::runtime::noncompact_failure_plan(
         kind,
         session_profile.as_deref() == Some(profile_name),
         overload,
@@ -48,7 +48,7 @@ pub(super) fn handle_runtime_noncompact_rate_limited(
     );
     let session_owned = session_profile.as_deref() == Some(profile_name.as_str());
     let plan = runtime_noncompact_failure_plan(
-        prodex_mojo_core::runtime::NoncompactFailureKind::RateLimited,
+        prodex_kernel::runtime::NoncompactFailureKind::RateLimited,
         session_profile,
         &profile_name,
         false,
@@ -111,7 +111,7 @@ pub(super) fn handle_runtime_noncompact_profile_unavailable(
     );
     let session_owned = session_profile.as_deref() == Some(profile_name.as_str());
     let plan = runtime_noncompact_failure_plan(
-        prodex_mojo_core::runtime::NoncompactFailureKind::Unavailable,
+        prodex_kernel::runtime::NoncompactFailureKind::Unavailable,
         session_profile,
         &profile_name,
         false,
@@ -221,7 +221,7 @@ pub(super) fn handle_runtime_noncompact_retryable(
         )?
     };
     let plan = runtime_noncompact_failure_plan(
-        prodex_mojo_core::runtime::NoncompactFailureKind::Retryable,
+        prodex_kernel::runtime::NoncompactFailureKind::Retryable,
         session_profile,
         &profile_name,
         overload,
@@ -260,7 +260,7 @@ pub(super) fn handle_runtime_noncompact_auth_failed(
         request_session_id,
     )?;
     let plan = runtime_noncompact_failure_plan(
-        prodex_mojo_core::runtime::NoncompactFailureKind::AuthFailed,
+        prodex_kernel::runtime::NoncompactFailureKind::AuthFailed,
         session_profile,
         &profile_name,
         false,

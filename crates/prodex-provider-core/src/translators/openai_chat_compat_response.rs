@@ -6,7 +6,7 @@ use super::{
     ProviderEndpoint, ProviderId, ProviderTransformInput, ProviderTransformResult,
     ProviderWireFormat, Value,
 };
-use crate::mojo_json::Document;
+use crate::json_document::Document;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) fn translate_chat_response_to_responses(
@@ -50,8 +50,8 @@ fn translate_chat_response_to_responses_at(
     let mut document = Document::default();
     document.openai_chat_context(&value, Some(now_secs));
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");
-    let body = prodex_mojo_core::json::transform_openai_chat_response(&document.nodes, raw)
-        .unwrap_or_else(|error| panic!("Mojo OpenAI chat response transform failed: {error:?}"));
+    let body = prodex_kernel::json::transform_openai_chat_response(&document.nodes, raw)
+        .unwrap_or_else(|error| panic!("kernel OpenAI chat response transform failed: {error:?}"));
     ProviderTransformResult::lossless(
         provider,
         input.endpoint,
@@ -69,8 +69,8 @@ fn unix_now_secs() -> u64 {
 }
 
 #[cfg(test)]
-#[path = "openai_chat_compat_response/mojo_tests.rs"]
-mod mojo_tests;
+#[path = "openai_chat_compat_response/kernel_tests.rs"]
+mod kernel_tests;
 
 #[cfg(test)]
 mod tests {

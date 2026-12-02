@@ -415,8 +415,8 @@ pub(crate) fn print_runtime_launch_dry_run(
         runtime_proxy,
         &plan,
     )?;
-    let output = prodex_mojo_core::launch::complete_runtime_launch_report(
-        prodex_mojo_core::launch::RuntimeLaunchReportCompletion {
+    let output = prodex_kernel::launch::complete_runtime_launch_report(
+        prodex_kernel::launch::RuntimeLaunchReportCompletion {
             report: &output,
             configured_profile,
             extra_report,
@@ -429,7 +429,7 @@ pub(crate) fn print_runtime_launch_dry_run(
 }
 
 pub(crate) fn print_runtime_launch_dry_run_report(flow: &str, output: &str) -> Result<()> {
-    let height = prodex_mojo_core::launch::runtime_launch_tui_height(output)
+    let height = prodex_kernel::launch::runtime_launch_tui_height(output)
         .map_err(|error| anyhow::anyhow!("dry-run TUI height failed: {error:?}"))?;
     let Some(mut terminal) = crate::try_inline_stdout_terminal(height) else {
         print!("{output}");
@@ -463,10 +463,10 @@ pub(crate) fn print_runtime_launch_dry_run_report(flow: &str, output: &str) -> R
 }
 
 fn runtime_launch_dry_run_tui_text(output: &str) -> Result<Text<'_>> {
-    use prodex_mojo_core::launch::{RuntimeLaunchTuiColor, RuntimeLaunchTuiLine};
+    use prodex_kernel::launch::{RuntimeLaunchTuiColor, RuntimeLaunchTuiLine};
     let mut lines = Vec::new();
     for line in output.lines() {
-        let plan = prodex_mojo_core::launch::runtime_launch_tui_line_plan(line)
+        let plan = prodex_kernel::launch::runtime_launch_tui_line_plan(line)
             .map_err(|error| anyhow::anyhow!("dry-run TUI line failed: {error:?}"))?;
         lines.push(match plan {
             RuntimeLaunchTuiLine::Primary => Line::from(Span::styled(line, tui_primary_style())),

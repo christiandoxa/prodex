@@ -137,7 +137,7 @@ pub(super) fn send_openai_or_local_request(
     if *local && endpoint == prodex_provider_core::ProviderEndpoint::Responses {
         let model =
             super::provider_bridge::runtime_provider_model_from_body(&body).unwrap_or_default();
-        if prodex_mojo_core::json::local_model_uses_chat_completions(&model)
+        if prodex_kernel::json::local_model_uses_chat_completions(&model)
             .map_err(|error| anyhow::anyhow!("local model protocol selection failed: {error:?}"))?
         {
             return send_local_chat_request(request_id, request, shared, &body, &model);
@@ -240,13 +240,13 @@ pub(super) fn is_local_chat_history_replay(
     else {
         return false;
     };
-    prodex_mojo_core::json::local_model_uses_chat_completions(&model).unwrap_or(false)
+    prodex_kernel::json::local_model_uses_chat_completions(&model).unwrap_or(false)
 }
 
 /// The compiled classifier owns input kinds; this host check only decides whether
 /// persisted tool-call cache lookup is necessary for the supplied JSON records.
 fn local_chat_input_is_self_contained(value: &serde_json::Value) -> Result<bool> {
-    use prodex_mojo_core::rich::{DeepSeekReplayItemKind, deepseek_replay_item_kind};
+    use prodex_kernel::rich::{DeepSeekReplayItemKind, deepseek_replay_item_kind};
     let Some(input) = value.get("input") else {
         return Ok(false);
     };

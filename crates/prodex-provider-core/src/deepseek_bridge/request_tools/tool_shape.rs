@@ -1,7 +1,7 @@
 //! DeepSeek top-level tools-array shape validation.
 
 use crate::deepseek_bridge::request_policy::{detail, try_plan_value};
-use prodex_mojo_core::rich::DeepSeekRequestPolicyOperation;
+use prodex_kernel::rich::DeepSeekRequestPolicyOperation;
 
 pub fn deepseek_provider_core_validate_tools_shape(
     value: &serde_json::Value,
@@ -20,7 +20,7 @@ pub fn deepseek_provider_core_validate_tools_shape(
     if plan.tag == 0 {
         return Ok(());
     }
-    let reason = prodex_mojo_core::rich::deepseek_tool_shape_issue_message(
+    let reason = prodex_kernel::rich::deepseek_tool_shape_issue_message(
         plan.tag,
         provider_label,
         &detail(&source, plan).unwrap_or_default(),
@@ -74,7 +74,7 @@ mod tests {
     }
 
     #[test]
-    fn mojo_tool_shape_diagnostics_preserve_deepseek_and_kiro_provider_labels() {
+    fn kernel_tool_shape_diagnostics_preserve_deepseek_and_kiro_provider_labels() {
         for provider in ["DeepSeek", "Kiro"] {
             for (request, expected_suffix) in [
                 (
@@ -107,11 +107,11 @@ mod tests {
     fn validation_accepts_limit_and_rejects_one_byte_over() {
         let mut value = serde_json::json!({"tools": [], "padding": ""});
         let size = serde_json::to_string(&value).unwrap().len();
-        let padding = prodex_mojo_core::rich::DEEPSEEK_KERNEL_MAX_BYTES - size;
+        let padding = prodex_kernel::rich::DEEPSEEK_KERNEL_MAX_BYTES - size;
         value["padding"] = serde_json::Value::String("x".repeat(padding));
         assert_eq!(
             serde_json::to_string(&value).unwrap().len(),
-            prodex_mojo_core::rich::DEEPSEEK_KERNEL_MAX_BYTES
+            prodex_kernel::rich::DEEPSEEK_KERNEL_MAX_BYTES
         );
         deepseek_provider_core_validate_tools_shape(&value, false, "DeepSeek").unwrap();
 
@@ -122,7 +122,7 @@ mod tests {
             deepseek_provider_core_validate_tools_shape(&value, false, "DeepSeek").unwrap_err(),
             format!(
                 "DeepSeek request policy input exceeds {} bytes",
-                prodex_mojo_core::rich::DEEPSEEK_KERNEL_MAX_BYTES
+                prodex_kernel::rich::DEEPSEEK_KERNEL_MAX_BYTES
             )
         );
     }

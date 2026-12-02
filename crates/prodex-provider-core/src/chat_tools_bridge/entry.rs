@@ -1,12 +1,12 @@
-//! Public provider tool API backed by the complete Mojo transformation.
-use super::mojo::{transform_bytes, transform_value};
-use prodex_mojo_core::json::ChatToolOperation as Operation;
+//! Public provider tool API backed by the complete kernel transformation.
+use super::kernel::{transform_bytes, transform_value};
+use prodex_kernel::json::ChatToolOperation as Operation;
 use serde_json::Value;
 
 pub fn provider_core_chat_tools_from_responses_request(value: &Value) -> Option<Vec<Value>> {
     transform_value(value, Operation::Tools, false).map(|value| match value {
         Value::Array(tools) => tools,
-        _ => panic!("Mojo provider tools must return an array"),
+        _ => panic!("kernel provider tools must return an array"),
     })
 }
 
@@ -32,6 +32,6 @@ pub fn provider_core_flatten_namespace_tool_name(namespace: &str, name: &str) ->
     let value = serde_json::json!([namespace, name]);
     match transform_value(&value, Operation::FlattenName, false) {
         Some(Value::String(name)) => name,
-        _ => panic!("Mojo namespace name planner must return a string"),
+        _ => panic!("kernel namespace name planner must return a string"),
     }
 }

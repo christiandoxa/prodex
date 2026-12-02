@@ -2,7 +2,7 @@
 
 use super::super::super::gemini_rewrite::RuntimeGeminiOAuthProfileAuth;
 use super::{RuntimeGeminiModelPreference, RuntimeGeminiOAuthPoolState, runtime_gemini_now_ms};
-use prodex_mojo_core::gemini_code_assist_policy::{
+use prodex_kernel::gemini_code_assist_policy::{
     GeminiOAuthBindingChoice, GeminiOAuthModelAvailability, GeminiOAuthModelDeadline,
     gemini_oauth_binding_priority, gemini_oauth_model_availability,
     gemini_oauth_preferred_model_chain,
@@ -57,7 +57,7 @@ impl RuntimeGeminiOAuthPoolState {
             .collect::<Vec<_>>();
         let bound_flags = tool_values.iter().map(Option::is_some).collect::<Vec<_>>();
         let choice = gemini_oauth_binding_priority(previous.is_some(), &bound_flags)
-            .expect("compiled Mojo Gemini OAuth binding priority returned invalid output");
+            .expect("the shared policy Gemini OAuth binding priority returned invalid output");
         match choice {
             Some(GeminiOAuthBindingChoice::PreviousResponse) => previous.cloned(),
             Some(GeminiOAuthBindingChoice::ToolOutput(index)) => {
@@ -211,7 +211,7 @@ impl RuntimeGeminiOAuthPoolState {
             ))
             .map(|entry| entry.model.as_str());
         gemini_oauth_preferred_model_chain(models, preference)
-            .expect("compiled Mojo Gemini OAuth model preference plan returned invalid output")
+            .expect("the shared policy Gemini OAuth model preference plan returned invalid output")
     }
 
     pub(super) fn available_model_chain_for_profile(
@@ -267,7 +267,7 @@ impl RuntimeGeminiOAuthPoolState {
             })
             .collect::<Vec<_>>();
         gemini_oauth_model_availability(&deadlines, now_ms)
-            .expect("compiled Mojo Gemini OAuth availability decision returned invalid output")
+            .expect("the shared policy Gemini OAuth availability decision returned invalid output")
     }
 }
 

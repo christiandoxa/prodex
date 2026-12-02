@@ -1,8 +1,9 @@
 use super::{ProfileSelectionProvider, ProfileSelectionRead, RUN_SELECTION_COOLDOWN_SECONDS};
 use chrono::Local;
-use prodex_mojo_core::runtime::{
-    ProfileScheduleInput as MojoProfileScheduleInput, ProfileScoreInput as MojoProfileScoreInput,
-    QuotaRouteScoreInput as MojoQuotaRouteScoreInput,
+use prodex_kernel::runtime::{
+    ProfileScheduleInput as KernelProfileScheduleInput,
+    ProfileScoreInput as KernelProfileScoreInput,
+    QuotaRouteScoreInput as KernelQuotaRouteScoreInput,
 };
 pub use prodex_quota::required_main_window_snapshot_at;
 use prodex_quota::{
@@ -57,7 +58,7 @@ pub(super) fn schedule_ready_profile_candidates_with_view_for_model_at<S: Profil
                 ready_profile_window_snapshot_at(&candidate.usage, "weekly", requested_model, now);
             let five_hour =
                 ready_profile_window_snapshot_at(&candidate.usage, "5h", requested_model, now);
-            let score = MojoProfileScoreInput {
+            let score = KernelProfileScoreInput {
                 weekly_pressure: weekly.map_or(i64::MAX, |window| window.pressure_score),
                 five_hour_pressure: five_hour.map_or(i64::MAX, |window| window.pressure_score),
                 scale_bps: usage_plan_capacity_pressure_scale_bps(&candidate.usage),
@@ -66,7 +67,7 @@ pub(super) fn schedule_ready_profile_candidates_with_view_for_model_at<S: Profil
                 windows_complete: weekly.is_some() && five_hour.is_some(),
                 weekly_weight: 10,
             };
-            MojoProfileScheduleInput {
+            KernelProfileScheduleInput {
                 score,
                 provider_priority: i64::try_from(candidate.provider_priority)
                     .expect("profile priority fits ABI"),
@@ -92,15 +93,15 @@ pub(super) fn schedule_ready_profile_candidates_with_view_for_model_at<S: Profil
             }
         })
         .collect::<Vec<_>>();
-    let order = prodex_mojo_core::runtime::profile_schedule_batch(&inputs)
-        .expect("Mojo runtime profile schedule returned invalid output");
+    let order = prodex_kernel::runtime::profile_schedule_batch(&inputs)
+        .expect("kernel runtime profile schedule returned invalid output");
     let mut slots = candidates.into_iter().map(Some).collect::<Vec<_>>();
     order
         .into_iter()
         .map(|index| {
             slots[index]
                 .take()
-                .expect("Mojo profile schedule index is unique")
+                .expect("kernel profile schedule index is unique")
         })
         .collect()
 }
@@ -142,8 +143,8 @@ pub fn ready_profile_score_for_route_at(
     let weekly_remaining = weekly.map_or(0, |window| window.remaining_percent);
     let five_hour_remaining = five_hour.map_or(0, |window| window.remaining_percent);
 
-    let score = prodex_mojo_core::runtime::quota_route_score_batch(
-        &[MojoQuotaRouteScoreInput {
+    let score = prodex_kernel::runtime::quota_route_score_batch(
+        &[KernelQuotaRouteScoreInput {
             weekly_pressure,
             five_hour_pressure,
             scale_bps: usage_plan_capacity_pressure_scale_bps(usage),
@@ -156,10 +157,10 @@ pub fn ready_profile_score_for_route_at(
         }],
         route_kind as i64,
     )
-    .expect("Mojo runtime quota score returned invalid output")
+    .expect("kernel runtime quota score returned invalid output")
     .into_iter()
     .next()
-    .expect("Mojo runtime quota score returned no row");
+    .expect("kernel runtime quota score returned no row");
     ReadyProfileScore {
         total_pressure: score.total_pressure,
         weekly_pressure: score.weekly_pressure,
@@ -190,12 +191,12 @@ pub fn runtime_quota_pressure_band_for_route_at(
     let Some(five_hour) = required_main_window_snapshot_at(usage, "5h", now) else {
         return RuntimeQuotaPressureBand::Unknown;
     };
-    match prodex_mojo_core::runtime::pressure_band_for_route(
+    match prodex_kernel::runtime::pressure_band_for_route(
         Some((five_hour.remaining_percent, 1)),
         Some((weekly.remaining_percent, 1)),
         route_kind as i64,
     )
-    .expect("Mojo runtime quota pressure band returned invalid output")
+    .expect("kernel runtime quota pressure band returned invalid output")
     {
         0 => RuntimeQuotaPressureBand::Healthy,
         1 => RuntimeQuotaPressureBand::Thin,
@@ -239,7 +240,7 @@ pub fn active_profile_selection_order_with_view<S: ProfileSelectionRead>(
     current_profile: &str,
 ) -> Vec<String> {
     let names = selection.profile_names();
-    profile_selection_order_with_mojo(selection, names, current_profile, true)
+    profile_selection_order_with_kernel(selection, names, current_profile, true)
 }
 
 pub fn profile_rotation_order_with_view<S: ProfileSelectionRead>(
@@ -247,10 +248,10 @@ pub fn profile_rotation_order_with_view<S: ProfileSelectionRead>(
     current_profile: &str,
 ) -> Vec<String> {
     let names = selection.profile_names();
-    profile_selection_order_with_mojo(selection, names, current_profile, false)
+    profile_selection_order_with_kernel(selection, names, current_profile, false)
 }
 
-fn profile_selection_order_with_mojo<S: ProfileSelectionRead>(
+fn profile_selection_order_with_kernel<S: ProfileSelectionRead>(
     selection: S,
     names: Vec<String>,
     current_profile: &str,
@@ -267,17 +268,17 @@ fn profile_selection_order_with_mojo<S: ProfileSelectionRead>(
         .collect::<Vec<_>>();
     let borrowed = names.iter().map(String::as_str).collect::<Vec<_>>();
     let inclusion = if include_current {
-        prodex_mojo_core::runtime::ProfileCurrentNameInclusion::Include
+        prodex_kernel::runtime::ProfileCurrentNameInclusion::Include
     } else {
-        prodex_mojo_core::runtime::ProfileCurrentNameInclusion::Exclude
+        prodex_kernel::runtime::ProfileCurrentNameInclusion::Exclude
     };
-    let order = prodex_mojo_core::runtime::profile_selection_order_by_current_name(
+    let order = prodex_kernel::runtime::profile_selection_order_by_current_name(
         &borrowed,
         &priorities,
         current_profile,
         inclusion,
     )
-    .expect("Mojo profile rotation order returned invalid output");
+    .expect("kernel profile rotation order returned invalid output");
     order
         .into_iter()
         .map(|index| {

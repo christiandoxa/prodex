@@ -26,14 +26,16 @@ pub(super) fn reset_stale_session_conflict_for_full_history(
     if !conflict {
         return Ok(());
     }
-    let allowed = prodex_mojo_core::runtime_lineage::session_full_history_reset_allowed(
+    let allowed = prodex_kernel::runtime_lineage::session_full_history_reset_allowed(
         previous_response_id.is_some(),
         turn_state.is_some(),
         runtime_proxy_crate::runtime_request_has_reconstructable_full_history(request),
         conflict,
         false,
     )
-    .map_err(|error| anyhow::anyhow!("Mojo full-history session reset policy failed: {error:?}"))?;
+    .map_err(|error| {
+        anyhow::anyhow!("kernel full-history session reset policy failed: {error:?}")
+    })?;
     if allowed
         && release_runtime_session_affinity(shared, session_id, "full_history_conflict_recovery")?
     {

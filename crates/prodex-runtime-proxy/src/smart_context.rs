@@ -10,7 +10,7 @@ mod static_context;
 mod token_accounting;
 mod tokenizer;
 
-#[cfg(all(test, feature = "mojo"))]
+#[cfg(test)]
 use crate::RuntimeTokenUsage;
 
 pub use core::*;

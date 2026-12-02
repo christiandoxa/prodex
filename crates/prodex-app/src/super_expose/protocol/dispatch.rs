@@ -1,5 +1,5 @@
 use super::*;
-use prodex_mojo_core::rich::super_expose_route;
+use prodex_kernel::rich::super_expose_route;
 
 struct ParsedDispatchRequest {
     id: Option<Value>,

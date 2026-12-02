@@ -2,9 +2,9 @@ use super::{ProviderId, RuntimeDynamicCatalogModel, RuntimeModelCatalogError};
 use crate::catalog::{
     PROVIDER_MODEL_CATALOG_HARD_LIMIT, provider_catalog_entries_for, provider_model_is_retired,
 };
-use prodex_mojo_core::{
-    MojoError, provider_constraints::provider_copilot_prompt_token_limit, rich::merge_catalog_ids,
-    super_provider_config::deepseek_catalog_static_models,
+use prodex_kernel::{
+    KernelError, provider_constraints::provider_copilot_prompt_token_limit,
+    rich::merge_catalog_ids, super_provider_config::deepseek_catalog_static_models,
 };
 use serde::Deserialize;
 
@@ -65,7 +65,7 @@ pub fn plan_runtime_model_catalog(
     let bundled_models: Vec<_> = match input.provider {
         ProviderId::DeepSeek => {
             legacy_models =
-                deepseek_catalog_static_models().map_err(RuntimeModelCatalogError::Mojo)?;
+                deepseek_catalog_static_models().map_err(RuntimeModelCatalogError::Kernel)?;
             legacy_models
                 .iter()
                 .map(|model| BundledRuntimeModel {
@@ -90,7 +90,7 @@ pub fn plan_runtime_model_catalog(
                 .collect()
         }
         ProviderId::OpenAi | ProviderId::Local | ProviderId::OpenCode => {
-            return Err(RuntimeModelCatalogError::Mojo(MojoError::InvalidInput));
+            return Err(RuntimeModelCatalogError::Kernel(KernelError::InvalidInput));
         }
     };
     let uses_default_budgets = matches!(input.provider, ProviderId::DeepSeek | ProviderId::Gemini);
@@ -114,7 +114,7 @@ pub fn plan_runtime_model_catalog(
                     .any(|alias| alias.len() > MAX_CATALOG_IDENTIFIER_BYTES)
         })
     {
-        return Err(RuntimeModelCatalogError::Mojo(MojoError::InvalidInput));
+        return Err(RuntimeModelCatalogError::Kernel(KernelError::InvalidInput));
     }
 
     let candidates = std::iter::once(CatalogCandidate::Launch(input.launch_model))
@@ -125,7 +125,7 @@ pub fn plan_runtime_model_catalog(
         .iter()
         .map(|candidate| candidate.slug())
         .collect::<Vec<_>>();
-    let accepted = merge_catalog_ids(&[], &ids).map_err(RuntimeModelCatalogError::Mojo)?;
+    let accepted = merge_catalog_ids(&[], &ids).map_err(RuntimeModelCatalogError::Kernel)?;
     if accepted.len() > PROVIDER_MODEL_CATALOG_HARD_LIMIT {
         let label = if input.provider == ProviderId::Gemini {
             "Gemini"
@@ -224,7 +224,7 @@ fn runtime_candidate_context(
         return Ok(observed.or(fallback));
     }
     let prompt_window = provider_copilot_prompt_token_limit(candidate.slug())
-        .map_err(RuntimeModelCatalogError::Mojo)?
+        .map_err(RuntimeModelCatalogError::Kernel)?
         .map(|tokens| tokens as u64);
     Ok(prompt_window.or(matched_bundled_context).or(fallback))
 }

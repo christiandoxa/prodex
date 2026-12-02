@@ -1,6 +1,6 @@
 use super::*;
-#[path = "http_tool_and_compact/compact_followup_mojo.rs"]
-mod compact_followup_mojo;
+#[path = "http_tool_and_compact/compact_followup_policy.rs"]
+mod compact_followup_policy;
 struct RuntimeCompactionV2Backend {
     addr: SocketAddr,
     shutdown: Arc<AtomicBool>,

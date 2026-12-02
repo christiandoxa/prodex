@@ -29,13 +29,13 @@ pub(crate) fn gemini_response_tool_call_added_item_with_call_id(
         .and_then(Value::as_str)
         .unwrap_or("tool_call");
     let signature = gemini_response_tool_call_signature(part, function_call);
-    let mut input = prodex_mojo_core::rich::GeminiResponseKernelInput::new(
-        prodex_mojo_core::rich::GeminiResponseKernelOperation::StreamAddedToolCallItem,
+    let mut input = prodex_kernel::rich::GeminiResponseKernelInput::new(
+        prodex_kernel::rich::GeminiResponseKernelOperation::StreamAddedToolCallItem,
     );
     input.call_id = Some(call_id);
     input.name = Some(flat_name);
     input.signature = signature.as_deref();
-    let value = super::super::stream::gemini_mojo_value(input);
+    let value = super::super::stream::gemini_kernel_value(input);
     (!value.is_null()).then_some(value)
 }
 
@@ -47,14 +47,14 @@ pub(crate) fn gemini_response_tool_call_raw_item_with_call_id(
 ) -> Value {
     let call_id = call_id_override.unwrap_or("call_1");
     let signature = part.get("thoughtSignature").and_then(Value::as_str);
-    let mut input = prodex_mojo_core::rich::GeminiResponseKernelInput::new(
-        prodex_mojo_core::rich::GeminiResponseKernelOperation::StreamCompletedToolCallItem,
+    let mut input = prodex_kernel::rich::GeminiResponseKernelInput::new(
+        prodex_kernel::rich::GeminiResponseKernelOperation::StreamCompletedToolCallItem,
     );
     input.call_id = Some(call_id);
     input.name = Some(flat_name);
     input.arguments = Some(arguments);
     input.signature = signature;
-    super::super::stream::gemini_mojo_value(input)
+    super::super::stream::gemini_kernel_value(input)
 }
 
 pub(crate) fn gemini_response_tool_call_item_with_call_id(
@@ -80,8 +80,8 @@ pub(crate) fn gemini_response_tool_call_item_with_call_id(
     let custom_input =
         (flat_name == "apply_patch").then(|| gemini_custom_apply_patch_input(&args_value));
     let signature = gemini_response_tool_call_signature(part, function_call);
-    let mut input = prodex_mojo_core::rich::GeminiResponseKernelInput::new(
-        prodex_mojo_core::rich::GeminiResponseKernelOperation::StreamCompletedToolCallItem,
+    let mut input = prodex_kernel::rich::GeminiResponseKernelInput::new(
+        prodex_kernel::rich::GeminiResponseKernelOperation::StreamCompletedToolCallItem,
     );
     input.call_id = Some(call_id);
     input.name = Some(flat_name);
@@ -89,7 +89,7 @@ pub(crate) fn gemini_response_tool_call_item_with_call_id(
     input.signature = signature.as_deref();
     input.response = custom_input.as_deref();
     input.created_at_present = true;
-    super::super::stream::gemini_mojo_value(input)
+    super::super::stream::gemini_kernel_value(input)
 }
 
 pub(super) fn gemini_response_tool_call_signature(
@@ -109,8 +109,8 @@ pub(super) fn gemini_response_tool_call_signature(
         signature_candidate(None),
         signature_candidate(None),
     ];
-    let selected = prodex_mojo_core::provider_constraints::gemini_signature_choice(&candidates)
-        .expect("Mojo Gemini response thought-signature precedence failed")?;
+    let selected = prodex_kernel::provider_constraints::gemini_signature_choice(&candidates)
+        .expect("kernel Gemini response thought-signature precedence failed")?;
     values
         .get(selected)
         .and_then(|value| value.and_then(Value::as_str))
@@ -119,8 +119,8 @@ pub(super) fn gemini_response_tool_call_signature(
 
 fn signature_candidate(
     value: Option<&Value>,
-) -> prodex_mojo_core::provider_constraints::GeminiSignatureCandidate<'_> {
-    prodex_mojo_core::provider_constraints::GeminiSignatureCandidate {
+) -> prodex_kernel::provider_constraints::GeminiSignatureCandidate<'_> {
+    prodex_kernel::provider_constraints::GeminiSignatureCandidate {
         present: value.is_some(),
         text: value.and_then(Value::as_str),
     }

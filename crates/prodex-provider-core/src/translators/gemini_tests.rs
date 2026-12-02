@@ -2,12 +2,12 @@ use super::*;
 use serde_json::json;
 
 #[test]
-fn gemini_supported_parameter_report_comes_from_mojo() {
-    let mojo_report = prodex_mojo_core::rich::openai_compat_supported_params("Gemini")
-        .expect("Mojo Gemini supported-parameter report");
+fn gemini_supported_parameter_report_comes_from_kernel() {
+    let kernel_report = prodex_kernel::rich::openai_compat_supported_params("Gemini")
+        .expect("kernel Gemini supported-parameter report");
     let report = GeminiTranslator.supported_params(ProviderEndpoint::Responses, "gemini-2.5-pro");
     assert!(report.supported);
-    assert_eq!(mojo_report.len(), report.unsupported.len());
+    assert_eq!(kernel_report.len(), report.unsupported.len());
     assert_eq!(
         report
             .unsupported
@@ -21,9 +21,8 @@ fn gemini_supported_parameter_report_comes_from_mojo() {
     );
 }
 
-#[cfg(feature = "mojo")]
 #[test]
-fn gemini_provider_core_mojo_kernel_preserves_escaped_values() {
+fn gemini_provider_core_kernel_kernel_preserves_escaped_values() {
     let response_id = "resp_\"🔥\n";
     assert_eq!(
         gemini_provider_core_response_created_event(1, 2, response_id)["response"]["id"],

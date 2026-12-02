@@ -22,7 +22,7 @@ pub(super) fn spawn_runtime_rotation_proxy_workers(
     let sessions = Arc::new(RuntimeWebsocketSessionPool::new(long_lived_queue_capacity));
     // Cached WebSockets park between messages, releasing workers and admission.
     // Reserve compaction separately from responses and ordinary metadata I/O.
-    // These are bounded host executors; existing Mojo admission, quota, and
+    // These are bounded host executors; existing kernel admission, quota, and
     // affinity policy still decides whether each dequeued request may execute.
     let lanes = [
         (

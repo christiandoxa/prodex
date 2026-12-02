@@ -32,19 +32,19 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_local_rewrite_raw_bindin
 ) -> Option<RuntimeProviderBindingIdentity> {
     let (credential_identity, profile_identity) =
         runtime_local_rewrite_identity_candidates(provider, credential, endpoint, profile);
-    match prodex_mojo_core::runtime_lineage::binding_identity_source(
+    match prodex_kernel::runtime_lineage::binding_identity_source(
         credential.is_some(),
         credential_identity.is_some(),
         profile.is_some(),
         profile_identity.is_some(),
     )
-    .expect("Mojo binding-identity source policy returned invalid output")
+    .expect("kernel binding-identity source policy returned invalid output")
     {
-        prodex_mojo_core::runtime_lineage::RuntimeLineageBindingIdentitySource::None => None,
-        prodex_mojo_core::runtime_lineage::RuntimeLineageBindingIdentitySource::Credential => {
+        prodex_kernel::runtime_lineage::RuntimeLineageBindingIdentitySource::None => None,
+        prodex_kernel::runtime_lineage::RuntimeLineageBindingIdentitySource::Credential => {
             credential_identity
         }
-        prodex_mojo_core::runtime_lineage::RuntimeLineageBindingIdentitySource::Profile => {
+        prodex_kernel::runtime_lineage::RuntimeLineageBindingIdentitySource::Profile => {
             profile_identity
         }
     }

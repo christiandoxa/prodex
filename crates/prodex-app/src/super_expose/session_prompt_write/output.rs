@@ -5,7 +5,7 @@ use super::{
     SessionPromptWriteError, legacy_thread_id,
 };
 use base64::Engine;
-use prodex_mojo_core::json::{SessionPromptWriteJsonCheck, session_prompt_write_json_check};
+use prodex_kernel::json::{SessionPromptWriteJsonCheck, session_prompt_write_json_check};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -386,7 +386,7 @@ fn read_output_lines(
         let line_start = offset.saturating_add(consumed as u64);
         let raw_len = line.len();
         match output_line_plan(line, events.len() >= limit)? {
-            prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputLineAction::Limit => {
+            prodex_kernel::session_cli_policy::SessionPromptWriteOutputLineAction::Limit => {
                 return Ok(OutputReadBatch {
                     events,
                     next_offset: line_start,
@@ -394,7 +394,7 @@ fn read_output_lines(
                     has_more: true,
                 });
             }
-            prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputLineAction::Oversized => {
+            prodex_kernel::session_cli_policy::SessionPromptWriteOutputLineAction::Oversized => {
                 let next_offset = line_start.saturating_add(raw_len as u64);
                 events.push(output_gap_event(line_start, "oversized_record")?);
                 consumed = consumed.saturating_add(raw_len);
@@ -408,17 +408,17 @@ fn read_output_lines(
                 }
                 continue;
             }
-            prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputLineAction::InvalidUtf8 => {
+            prodex_kernel::session_cli_policy::SessionPromptWriteOutputLineAction::InvalidUtf8 => {
                 events.push(output_gap_event(line_start, "invalid_utf8")?);
                 consumed = consumed.saturating_add(raw_len);
                 continue;
             }
-            prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputLineAction::Malformed => {
+            prodex_kernel::session_cli_policy::SessionPromptWriteOutputLineAction::Malformed => {
                 events.push(output_gap_event(line_start, "malformed_record")?);
                 consumed = consumed.saturating_add(raw_len);
                 continue;
             }
-            prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputLineAction::Process => {}
+            prodex_kernel::session_cli_policy::SessionPromptWriteOutputLineAction::Process => {}
         }
         if let Some(batch) = read_output_line(
             line,
@@ -457,8 +457,8 @@ fn read_output_line(
             .saturating_mul(65_536)
             .saturating_add(visible_index as u64);
         let output_event = output_event_from_transcript(sequence, event);
-        let action = prodex_mojo_core::session_cli_policy::output_event_plan(
-            prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputEventInput {
+        let action = prodex_kernel::session_cli_policy::output_event_plan(
+            prodex_kernel::session_cli_policy::SessionPromptWriteOutputEventInput {
                 visible: output_event.is_some(),
                 cursor_index: visible_index,
                 start_index,
@@ -473,19 +473,19 @@ fn read_output_line(
         )
         .map_err(|_| SessionPromptWriteError::OutputReadFailed)?;
         match action {
-            prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputEventAction::Ignore => {}
-            prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputEventAction::AdvanceCursor => {
+            prodex_kernel::session_cli_policy::SessionPromptWriteOutputEventAction::Ignore => {}
+            prodex_kernel::session_cli_policy::SessionPromptWriteOutputEventAction::AdvanceCursor => {
                 visible_index = visible_index.saturating_add(1);
             }
-            prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputEventAction::Include => {
+            prodex_kernel::session_cli_policy::SessionPromptWriteOutputEventAction::Include => {
                 let output_event =
                     output_event.ok_or(SessionPromptWriteError::OutputReadFailed)?;
                 *total_text_bytes = total_text_bytes.saturating_add(output_event.text.len());
                 events.push(output_event);
                 visible_index = visible_index.saturating_add(1);
             }
-            prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputEventAction::Limit
-            | prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputEventAction::TextLimit => {
+            prodex_kernel::session_cli_policy::SessionPromptWriteOutputEventAction::Limit
+            | prodex_kernel::session_cli_policy::SessionPromptWriteOutputEventAction::TextLimit => {
                 return Ok(Some(OutputReadBatch {
                     events: std::mem::take(events),
                     next_offset: line_start,
@@ -511,7 +511,7 @@ fn output_gap_event(
         "malformed_record" => 2,
         _ => return Err(SessionPromptWriteError::OutputReadFailed),
     };
-    let text = prodex_mojo_core::session_cli_policy::prompt_write_gap_text(reason_code)
+    let text = prodex_kernel::session_cli_policy::prompt_write_gap_text(reason_code)
         .map_err(|_| SessionPromptWriteError::OutputReadFailed)?;
     Ok(PromptOutputEvent {
         sequence: sequence.saturating_mul(65_536),
@@ -527,7 +527,7 @@ fn output_line_plan(
     raw_line: &[u8],
     limit_reached: bool,
 ) -> std::result::Result<
-    prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputLineAction,
+    prodex_kernel::session_cli_policy::SessionPromptWriteOutputLineAction,
     SessionPromptWriteError,
 > {
     let line = raw_line.strip_suffix(b"\n").unwrap_or(raw_line);
@@ -553,8 +553,8 @@ fn output_line_plan(
     } else {
         (false, false)
     };
-    prodex_mojo_core::session_cli_policy::prompt_write_output_line_plan(
-        prodex_mojo_core::session_cli_policy::SessionPromptWriteOutputLineInput {
+    prodex_kernel::session_cli_policy::prompt_write_output_line_plan(
+        prodex_kernel::session_cli_policy::SessionPromptWriteOutputLineInput {
             raw_length: raw_line.len(),
             read_limit: OUTPUT_READ_MAX_LINE_BYTES,
             verify_limit: OUTPUT_VERIFY_MAX_LINE_BYTES,

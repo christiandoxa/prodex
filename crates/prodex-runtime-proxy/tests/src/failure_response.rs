@@ -294,7 +294,7 @@ fn precommit_budget_exhaustion_uses_attempt_and_elapsed_limits() {
 
 #[test]
 fn precommit_exhaustion_canonical_boundaries_preserve_actual_attempt_limits() {
-    use prodex_mojo_core::runtime::precommit_budget_exhausted as exhausted;
+    use prodex_kernel::runtime::precommit_budget_exhausted as exhausted;
     assert!(!exhausted(0, u64::MAX, 6, 800).unwrap());
     assert!(!exhausted(1, 799, 6, 800).unwrap());
     assert!(exhausted(1, 800, 6, 800).unwrap());

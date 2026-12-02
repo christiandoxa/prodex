@@ -45,7 +45,7 @@ fn normalizes_nested_any_of_and_array_schemas() {
 }
 
 #[test]
-fn maps_mojo_validation_failure_to_provider_message() {
+fn maps_kernel_validation_failure_to_provider_message() {
     let mut tool = json!({
         "function": {
             "name": "lookup",

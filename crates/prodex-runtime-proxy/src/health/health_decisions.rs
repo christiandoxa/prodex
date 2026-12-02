@@ -26,12 +26,12 @@ pub fn runtime_profile_selection_jitter(
 }
 
 pub fn runtime_profile_bad_pairing_next_score(current_score: u32, delta: u32) -> u32 {
-    prodex_mojo_core::runtime::profile_bad_pairing_next_score(
+    prodex_kernel::runtime::profile_bad_pairing_next_score(
         current_score,
         delta,
         RUNTIME_PROFILE_HEALTH_MAX_SCORE,
     )
-    .unwrap_or_else(|error| panic!("Mojo bad-pairing score failed: {error:?}"))
+    .unwrap_or_else(|error| panic!("kernel bad-pairing score failed: {error:?}"))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,8 +47,8 @@ pub fn runtime_profile_health_bump_decision(
     circuit_already_open: bool,
     current_circuit_reopen_stage: u32,
 ) -> RuntimeProfileHealthBumpDecision {
-    let plan = prodex_mojo_core::runtime::profile_health_bump_plan(
-        prodex_mojo_core::runtime::ProfileHealthBumpInput {
+    let plan = prodex_kernel::runtime::profile_health_bump_plan(
+        prodex_kernel::runtime::ProfileHealthBumpInput {
             current_score,
             delta,
             max_score: RUNTIME_PROFILE_HEALTH_MAX_SCORE,
@@ -60,7 +60,7 @@ pub fn runtime_profile_health_bump_decision(
             circuit_open_max_seconds: super::RUNTIME_PROFILE_CIRCUIT_OPEN_MAX_SECONDS,
         },
     )
-    .unwrap_or_else(|error| panic!("Mojo profile health bump failed: {error:?}"));
+    .unwrap_or_else(|error| panic!("kernel profile health bump failed: {error:?}"));
     RuntimeProfileHealthBumpDecision {
         next_score: plan.next_score,
         circuit_reopen_stage: plan.circuit_reopen_stage,
@@ -78,13 +78,13 @@ pub fn runtime_profile_health_recovery_decision(
     current_score: Option<u32>,
     current_success_streak: u32,
 ) -> RuntimeProfileHealthRecoveryDecision {
-    let plan = prodex_mojo_core::runtime::profile_health_recovery_plan(
+    let plan = prodex_kernel::runtime::profile_health_recovery_plan(
         current_score,
         current_success_streak,
         RUNTIME_PROFILE_SUCCESS_STREAK_MAX,
         RUNTIME_PROFILE_HEALTH_SUCCESS_RECOVERY_SCORE,
     )
-    .unwrap_or_else(|error| panic!("Mojo profile health recovery failed: {error:?}"));
+    .unwrap_or_else(|error| panic!("kernel profile health recovery failed: {error:?}"));
     RuntimeProfileHealthRecoveryDecision {
         next_score: plan.next_score,
         next_success_streak: plan.next_success_streak,

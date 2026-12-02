@@ -1,13 +1,13 @@
 //! HTTP upgrade handling for runtime websocket proxy requests.
 
 use super::super::*;
-use prodex_mojo_core::rich::ascii_casefold_equal_exact;
+use prodex_kernel::rich::ascii_casefold_equal_exact;
 
 pub(crate) fn is_tiny_http_websocket_upgrade(request: &tiny_http::Request) -> bool {
     request.headers().iter().any(|header| {
         header.field.equiv("Upgrade")
             && ascii_casefold_equal_exact(header.value.as_str(), "websocket")
-                .expect("Mojo websocket upgrade-value comparison failed")
+                .expect("kernel websocket upgrade-value comparison failed")
     })
 }
 
@@ -26,8 +26,8 @@ fn runtime_proxy_websocket_response_inspection_policy(
     path_and_query: &str,
     rollout: prodex_config::GovernanceRolloutMode,
 ) -> Option<(&'static str, Option<u16>)> {
-    let path = prodex_mojo_core::rich::runtime_proxy_path_plan(path_and_query, true)
-        .expect("Mojo runtime proxy path planning returned invalid output");
+    let path = prodex_kernel::rich::runtime_proxy_path_plan(path_and_query, true)
+        .expect("kernel runtime proxy path planning returned invalid output");
     let force_http = path.responses && path.http_only_prefix_len > 0;
     match rollout {
         prodex_config::GovernanceRolloutMode::Off => force_http.then_some(("off", Some(426))),
@@ -208,7 +208,7 @@ pub(crate) fn proxy_runtime_responses_websocket_request(
 fn runtime_proxy_websocket_key(request: &RuntimeProxyRequest) -> Option<String> {
     request.headers.iter().find_map(|(name, value)| {
         ascii_casefold_equal_exact(name, "Sec-WebSocket-Key")
-            .expect("Mojo websocket key header-name comparison failed")
+            .expect("kernel websocket key header-name comparison failed")
             .then(|| value.trim().to_string())
             .filter(|value| !value.is_empty())
     })

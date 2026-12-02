@@ -120,27 +120,27 @@ fn runtime_state_mutation_input(mutation: &RuntimeStateMutation) -> (u8, Option<
 impl RuntimeStateMutation {
     pub fn reason(&self) -> String {
         let (kind, value) = runtime_state_mutation_input(self);
-        prodex_mojo_core::runtime_state::mutation_reason(kind, value)
-            .expect("Mojo runtime-state mutation reason returned invalid output")
+        prodex_kernel::runtime_state::mutation_reason(kind, value)
+            .expect("kernel runtime-state mutation reason returned invalid output")
     }
 }
 
 fn runtime_state_mutation_policy(
     mutation: &RuntimeStateMutation,
-) -> prodex_mojo_core::runtime_state::RuntimeStateMutationPolicy {
-    prodex_mojo_core::runtime_state::mutation_policy(runtime_state_mutation_input(mutation).0)
-        .expect("Mojo runtime-state mutation policy returned invalid output")
+) -> prodex_kernel::runtime_state::RuntimeStateMutationPolicy {
+    prodex_kernel::runtime_state::mutation_policy(runtime_state_mutation_input(mutation).0)
+        .expect("kernel runtime-state mutation policy returned invalid output")
 }
 
 fn runtime_state_sections_from_policy(
-    policy: prodex_mojo_core::runtime_state::RuntimeStateMutationPolicy,
+    policy: prodex_kernel::runtime_state::RuntimeStateMutationPolicy,
 ) -> RuntimeStateSaveSections {
     RuntimeStateSaveSections {
         state: match policy.state_section {
             0 => RuntimeStateSaveStateSection::None,
             1 => RuntimeStateSaveStateSection::Core,
             2 => RuntimeStateSaveStateSection::Full,
-            _ => unreachable!("validated Mojo runtime-state section tag"),
+            _ => unreachable!("validated kernel runtime-state section tag"),
         },
         continuations: policy.continuations,
         profile_scores: policy.profile_scores,
@@ -171,19 +171,19 @@ impl RuntimeStateSaveSections {
     }
 
     pub fn union(self, other: Self) -> Self {
-        let policy = prodex_mojo_core::runtime_state::sections_union(
+        let policy = prodex_kernel::runtime_state::sections_union(
             runtime_state_save_state_section_tag(self.state),
             runtime_state_save_section_flags(self),
             runtime_state_save_state_section_tag(other.state),
             runtime_state_save_section_flags(other),
         )
-        .expect("Mojo runtime-state section union returned invalid output");
+        .expect("kernel runtime-state section union returned invalid output");
         Self {
             state: match policy.state_section {
                 0 => RuntimeStateSaveStateSection::None,
                 1 => RuntimeStateSaveStateSection::Core,
                 2 => RuntimeStateSaveStateSection::Full,
-                _ => unreachable!("validated Mojo runtime-state section tag"),
+                _ => unreachable!("validated kernel runtime-state section tag"),
             },
             continuations: policy.flags & 1 != 0,
             profile_scores: policy.flags & 2 != 0,
@@ -221,7 +221,7 @@ pub fn runtime_proxy_queue_pressure_active(
     probe_refresh_backlog: usize,
     thresholds: RuntimeBackgroundQueuePressureThresholds,
 ) -> bool {
-    prodex_mojo_core::runtime_state::queue_pressure_active(
+    prodex_kernel::runtime_state::queue_pressure_active(
         [
             state_save_backlog,
             continuation_journal_backlog,
@@ -229,12 +229,12 @@ pub fn runtime_proxy_queue_pressure_active(
         ],
         runtime_background_thresholds(thresholds),
     )
-    .expect("Mojo runtime background queue-pressure policy returned invalid output")
+    .expect("kernel runtime background queue-pressure policy returned invalid output")
 }
 
 pub fn runtime_background_enqueue_backlog(pending_len_after_enqueue: usize) -> usize {
-    prodex_mojo_core::runtime_state::enqueue_backlog(pending_len_after_enqueue)
-        .expect("Mojo runtime background backlog policy returned invalid output")
+    prodex_kernel::runtime_state::enqueue_backlog(pending_len_after_enqueue)
+        .expect("kernel runtime background backlog policy returned invalid output")
 }
 
 #[repr(u8)]
@@ -247,11 +247,11 @@ pub enum RuntimeBackgroundQueueKind {
 
 impl RuntimeBackgroundQueuePressureThresholds {
     pub fn threshold_for(self, kind: RuntimeBackgroundQueueKind) -> usize {
-        prodex_mojo_core::runtime_state::queue_threshold(
+        prodex_kernel::runtime_state::queue_threshold(
             kind as u8,
             runtime_background_thresholds(self),
         )
-        .expect("Mojo runtime background threshold policy returned invalid output")
+        .expect("kernel runtime background threshold policy returned invalid output")
     }
 }
 
@@ -266,12 +266,12 @@ pub fn runtime_background_queue_enqueue_plan(
     pending_len_after_enqueue: usize,
     thresholds: RuntimeBackgroundQueuePressureThresholds,
 ) -> RuntimeBackgroundQueueEnqueuePlan {
-    let plan = prodex_mojo_core::runtime_state::queue_enqueue_plan(
+    let plan = prodex_kernel::runtime_state::queue_enqueue_plan(
         kind as u8,
         pending_len_after_enqueue,
         runtime_background_thresholds(thresholds),
     )
-    .expect("Mojo runtime background enqueue policy returned invalid output");
+    .expect("kernel runtime background enqueue policy returned invalid output");
     RuntimeBackgroundQueueEnqueuePlan {
         backlog: plan.backlog,
         pressure_active: plan.pressure_active,
@@ -493,8 +493,8 @@ where
         .values()
         .map(|job| scheduled_job_ready_offset(now, job.ready_at()))
         .collect::<Vec<_>>();
-    let plan = prodex_mojo_core::runtime_state::due_jobs_plan(&ready_offsets)
-        .expect("Mojo scheduled-job deadline planner returned invalid output");
+    let plan = prodex_kernel::runtime_state::due_jobs_plan(&ready_offsets)
+        .expect("kernel scheduled-job deadline planner returned invalid output");
     if plan.due_indices.is_empty() {
         let wait_nanos = plan
             .wait_nanos

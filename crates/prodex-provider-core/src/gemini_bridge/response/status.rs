@@ -1,6 +1,6 @@
 //! Gemini response status and finish-reason bridge helpers.
 
-use prodex_mojo_core::provider_constraints::{GeminiFailureOperation, gemini_failure_policy};
+use prodex_kernel::provider_constraints::{GeminiFailureOperation, gemini_failure_policy};
 
 use crate::translators::{
     gemini_finish_reason, gemini_finish_reason_failure, gemini_finish_reason_incomplete,
@@ -31,7 +31,7 @@ pub fn gemini_provider_core_finish_reason_retryable_invalid(reason: &str) -> boo
         Some(reason),
         false,
     )
-    .expect("Mojo Gemini retryable-finish policy returned invalid output")
+    .expect("kernel Gemini retryable-finish policy returned invalid output")
 }
 
 pub fn gemini_provider_core_response_terminal_without_history(
@@ -42,7 +42,7 @@ pub fn gemini_provider_core_response_terminal_without_history(
         response.get("status").and_then(serde_json::Value::as_str),
         response.get("error").is_some(),
     )
-    .expect("Mojo Gemini terminal history policy returned invalid output")
+    .expect("kernel Gemini terminal history policy returned invalid output")
 }
 
 #[cfg(test)]
@@ -51,7 +51,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn gemini_precommit_mojo_retryable_finish_reason_preserves_exact_match() {
+    fn gemini_precommit_kernel_retryable_finish_reason_preserves_exact_match() {
         for (value, retry) in [
             ("MALFORMED_FUNCTION_CALL", true),
             ("UNEXPECTED_TOOL_CALL", true),
@@ -72,7 +72,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_runtime_mojo_terminal_history_preserves_status_and_error_presence() {
+    fn gemini_runtime_kernel_terminal_history_preserves_status_and_error_presence() {
         for (input, expected) in [
             (json!({}), false),
             (json!({"status": "failed"}), true),

@@ -66,9 +66,7 @@ fn gemini_response_signature_selection_preserves_invalid_and_present_fields() {
 }
 
 #[test]
-fn gemini_apply_patch_unified_diff_is_mojo_owned() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
-
+fn gemini_apply_patch_unified_diff_is_kernel_owned() {
     let input = concat!(
         "diff --git a/README.md b/docs/README.md\r\n",
         "--- a/README.md\r\n",
@@ -120,9 +118,7 @@ fn gemini_apply_patch_unified_diff_is_mojo_owned() {
 }
 
 #[test]
-fn gemini_apply_patch_block_normalization_requires_mojo() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
-
+fn gemini_apply_patch_block_normalization_requires_kernel() {
     assert_eq!(
         gemini_custom_apply_patch_input(&json!({
             "input": "  *** Begin Patch\r\n*** Add File: note.txt\r\nhello\r\n*** End Patch"
@@ -132,9 +128,7 @@ fn gemini_apply_patch_block_normalization_requires_mojo() {
 }
 
 #[test]
-fn gemini_edit_patch_assembly_requires_mojo_and_preserves_edge_inputs() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
-
+fn gemini_edit_patch_assembly_requires_kernel_and_preserves_edge_inputs() {
     assert_eq!(
         gemini_custom_apply_patch_input(&json!({
             "path": " note.txt ",
@@ -483,7 +477,6 @@ fn gemini_provider_core_shapes_namespaced_and_special_tool_items() {
 
 #[test]
 fn compiled_gemini_apply_patch_sources_keep_empty_alias_barriers_and_unicode_trim() {
-    const { assert!(prodex_mojo_core::MOJO_ACTIVE) }
     assert_eq!(
         gemini_custom_apply_patch_input(&json!({
             "input": "",

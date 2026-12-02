@@ -170,9 +170,9 @@ fn gemini_citations_sort_and_deduplicate_the_complete_rendered_line() {
 
 #[test]
 fn gemini_grounding_keeps_raw_status_bytes_and_checks_tree_spans() {
-    use crate::mojo_json::Document;
-    use prodex_mojo_core::MojoError;
-    use prodex_mojo_core::json::{GeminiGroundingOperation, gemini_grounding};
+    use crate::json_document::Document;
+    use prodex_kernel::KernelError;
+    use prodex_kernel::json::{GeminiGroundingOperation, gemini_grounding};
 
     let response = serde_json::json!({
         "candidates": [{
@@ -204,7 +204,7 @@ fn gemini_grounding_keeps_raw_status_bytes_and_checks_tree_spans() {
             GeminiGroundingOperation::WebSearchCall,
             Some("resp_test")
         ),
-        Err(MojoError::InvalidInput),
+        Err(KernelError::InvalidInput),
     );
 }
 
@@ -589,7 +589,7 @@ fn gemini_provider_core_buffered_response_handles_large_inputs_and_rejects_overs
     assert!(value.get("status").is_none());
 
     let oversized_text =
-        "x".repeat(prodex_mojo_core::rich::GEMINI_BUFFERED_RESPONSE_MAX_INPUT_BYTES + 1);
+        "x".repeat(prodex_kernel::rich::GEMINI_BUFFERED_RESPONSE_MAX_INPUT_BYTES + 1);
     let oversized = serde_json::json!({
         "responseId": "resp_oversized",
         "candidates": [{"content": {"parts": [{"text": oversized_text}]}}]

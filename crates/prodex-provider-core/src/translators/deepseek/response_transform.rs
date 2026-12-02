@@ -68,7 +68,7 @@ mod tests {
     use super::deepseek_transform_response;
     use crate::translator::{ProviderTransformInput, ProviderTransformLoss};
     use crate::{ProviderEndpoint, ProviderId};
-    use prodex_mojo_core::rich::DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES;
+    use prodex_kernel::rich::DEEPSEEK_LARGE_RESPONSE_KERNEL_MAX_BYTES;
     use serde_json::json;
 
     #[test]

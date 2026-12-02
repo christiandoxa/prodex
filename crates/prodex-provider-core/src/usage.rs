@@ -1,4 +1,4 @@
-use crate::{ProviderModelCost, mojo_json::Document};
+use crate::{ProviderModelCost, json_document::Document};
 use serde_json::Value;
 
 pub fn estimate_request_input_tokens(body: &[u8]) -> u64 {
@@ -6,7 +6,7 @@ pub fn estimate_request_input_tokens(body: &[u8]) -> u64 {
     let document = parsed.as_ref().map(usage_json_document);
     let nodes = document.as_ref().map(usage_json_nodes);
     let text = String::from_utf8_lossy(body);
-    prodex_mojo_core::provider_usage::estimate_request_tokens(
+    prodex_kernel::provider_usage::estimate_request_tokens(
         nodes
             .as_ref()
             .zip(document.as_ref())
@@ -14,19 +14,19 @@ pub fn estimate_request_input_tokens(body: &[u8]) -> u64 {
         &text,
         body.is_empty(),
     )
-    .expect("Mojo provider usage estimate returned invalid output")
+    .expect("kernel provider usage estimate returned invalid output")
 }
 
 pub fn estimate_request_input_tokens_value(value: &Value) -> Option<u64> {
     let document = usage_json_document(value);
     let nodes = usage_json_nodes(&document);
-    prodex_mojo_core::provider_usage::estimate_json_tokens(&nodes, &document.raw)
-        .expect("Mojo provider usage JSON estimate returned invalid output")
+    prodex_kernel::provider_usage::estimate_json_tokens(&nodes, &document.raw)
+        .expect("kernel provider usage JSON estimate returned invalid output")
 }
 
 pub fn estimate_text_tokens(text: &str) -> u64 {
-    prodex_mojo_core::provider_usage::estimate_text_tokens(text)
-        .expect("Mojo provider text estimate returned invalid output")
+    prodex_kernel::provider_usage::estimate_text_tokens(text)
+        .expect("kernel provider text estimate returned invalid output")
 }
 
 fn usage_json_document(value: &Value) -> Document<'_> {
@@ -37,12 +37,12 @@ fn usage_json_document(value: &Value) -> Document<'_> {
 
 fn usage_json_nodes<'a>(
     document: &Document<'a>,
-) -> Vec<prodex_mojo_core::provider_usage::ProviderUsageJsonNode<'a>> {
+) -> Vec<prodex_kernel::provider_usage::ProviderUsageJsonNode<'a>> {
     document
         .nodes
         .iter()
         .map(
-            |node| prodex_mojo_core::provider_usage::ProviderUsageJsonNode {
+            |node| prodex_kernel::provider_usage::ProviderUsageJsonNode {
                 kind: node.kind as i64,
                 first_child: node.first_child,
                 next_sibling: node.next_sibling,
@@ -65,12 +65,12 @@ pub struct ProviderTokenUsage {
 
 impl ProviderTokenUsage {
     pub fn merged_total(self) -> Option<u64> {
-        prodex_mojo_core::provider_usage::merged_total(
+        prodex_kernel::provider_usage::merged_total(
             self.total_tokens,
             self.input_tokens,
             self.output_tokens,
         )
-        .expect("Mojo provider usage merged-total policy returned invalid output")
+        .expect("kernel provider usage merged-total policy returned invalid output")
     }
 }
 
@@ -83,8 +83,8 @@ pub fn extract_usage_tokens(body: &[u8]) -> ProviderTokenUsage {
 
 fn extract_usage_from_value(value: &serde_json::Value) -> ProviderTokenUsage {
     let source = serde_json::to_string(value).expect("validated provider usage JSON serializes");
-    let plan = prodex_mojo_core::provider_usage::extract_json(&source)
-        .expect("Mojo provider usage parser returned invalid output");
+    let plan = prodex_kernel::provider_usage::extract_json(&source)
+        .expect("kernel provider usage parser returned invalid output");
     ProviderTokenUsage {
         input_tokens: plan.input_tokens,
         output_tokens: plan.output_tokens,
@@ -93,12 +93,12 @@ fn extract_usage_from_value(value: &serde_json::Value) -> ProviderTokenUsage {
 }
 
 fn extract_usage_from_sse(body: &[u8]) -> ProviderTokenUsage {
-    use prodex_mojo_core::provider_usage::ProviderUsageSseFrameRecord;
+    use prodex_kernel::provider_usage::ProviderUsageSseFrameRecord;
     let Ok(text) = std::str::from_utf8(body) else {
         return ProviderTokenUsage::default();
     };
-    let records = prodex_mojo_core::provider_usage::sse_frame_scan(text)
-        .expect("compiled Mojo provider usage SSE framing returned invalid output");
+    let records = prodex_kernel::provider_usage::sse_frame_scan(text)
+        .expect("the shared policy provider usage SSE framing returned invalid output");
     let mut data_lines = Vec::new();
     let mut merged = ProviderTokenUsage::default();
     for record in records {
@@ -117,25 +117,25 @@ fn extract_usage_from_sse(body: &[u8]) -> ProviderTokenUsage {
 }
 
 // Serde stays responsible for validating provider JSON. Token usage field
-// precedence and latest-present event merging are both compiled Mojo-owned.
+// precedence and latest-present event merging are both the shared policy-owned.
 fn merge_sse_usage_data(data: &str, merged: &mut ProviderTokenUsage) {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else {
         return;
     };
     let usage = extract_usage_from_value(&value);
-    let plan = prodex_mojo_core::provider_usage::merge_latest_present(
-        prodex_mojo_core::provider_usage::ProviderUsagePlan {
+    let plan = prodex_kernel::provider_usage::merge_latest_present(
+        prodex_kernel::provider_usage::ProviderUsagePlan {
             input_tokens: merged.input_tokens,
             output_tokens: merged.output_tokens,
             total_tokens: merged.total_tokens,
         },
-        prodex_mojo_core::provider_usage::ProviderUsagePlan {
+        prodex_kernel::provider_usage::ProviderUsagePlan {
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
             total_tokens: usage.total_tokens,
         },
     )
-    .expect("Mojo provider usage SSE merge returned invalid output");
+    .expect("kernel provider usage SSE merge returned invalid output");
     merged.input_tokens = plan.input_tokens;
     merged.output_tokens = plan.output_tokens;
     merged.total_tokens = plan.total_tokens;
@@ -146,13 +146,13 @@ pub fn calculate_cost_microusd(
     output_tokens: Option<u64>,
     cost: ProviderModelCost,
 ) -> Option<u64> {
-    prodex_mojo_core::provider_usage::calculate_cost(
+    prodex_kernel::provider_usage::calculate_cost(
         input_tokens,
         output_tokens,
         cost.input_cost_per_million_microusd,
         cost.output_cost_per_million_microusd,
     )
-    .expect("Mojo provider usage cost policy returned invalid output")
+    .expect("kernel provider usage cost policy returned invalid output")
 }
 
 pub fn microusd_to_usd(value: u64) -> f64 {
@@ -173,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn provider_adapter_estimates_selected_request_content_through_mojo() {
+    fn provider_adapter_estimates_selected_request_content_through_kernel() {
         let body = br#"{"model":"gpt-test","messages":[{"role":"user","content":"abcd","parts":["efgh"],"metadata":{"note":"skipme"}}],"tools":[{"description":"ijkl"}],"stream":"ignored"}"#;
         assert_eq!(
             crate::provider_adapter(crate::ProviderId::OpenAi).estimate_input_tokens(body),
@@ -234,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn usage_parser_mojo_preserves_precedence_and_numeric_shape() {
+    fn usage_parser_kernel_preserves_precedence_and_numeric_shape() {
         let usage = extract_usage_tokens(
             br#"{"usage":{"input_tokens":"bad","prompt_tokens":9,"output_tokens":4},"usageMetadata":{"promptTokenCount":99,"candidatesTokenCount":88}}"#,
         );
@@ -253,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn usage_mojo_arithmetic_preserves_saturation_and_presence() {
+    fn usage_kernel_arithmetic_preserves_saturation_and_presence() {
         assert_eq!(
             ProviderTokenUsage {
                 input_tokens: Some(u64::MAX),

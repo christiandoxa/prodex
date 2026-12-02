@@ -19,7 +19,7 @@ pub fn smart_context_rewrite_telemetry_budget_decision(
         .rev()
         .take(SMART_CONTEXT_REWRITE_TELEMETRY_RECENT_LIMIT)
         .map(
-            |sample| prodex_mojo_core::runtime::SmartContextRewriteTelemetryInput {
+            |sample| prodex_kernel::runtime::SmartContextRewriteTelemetryInput {
                 body_bytes_before: u64::try_from(sample.body_bytes_before)
                     .expect("Smart Context body length fits u64"),
                 body_bytes_after: u64::try_from(sample.body_bytes_after)
@@ -31,8 +31,8 @@ pub fn smart_context_rewrite_telemetry_budget_decision(
                 ),
                 safe: sample.safe,
                 fallback: sample.fallback,
-                quality_risk: prodex_mojo_core::runtime::smart_context_rewrite_telemetry_quality_risk(
-                    prodex_mojo_core::runtime::SmartContextRewriteQualityInput {
+                quality_risk: prodex_kernel::runtime::smart_context_rewrite_telemetry_quality_risk(
+                    prodex_kernel::runtime::SmartContextRewriteQualityInput {
                         upstream_context_errors: sample.upstream_context_errors,
                         previous_response_not_found: sample.previous_response_not_found,
                         invalid_tool_call_continuation: sample.invalid_tool_call_continuation,
@@ -44,27 +44,27 @@ pub fn smart_context_rewrite_telemetry_budget_decision(
                         task_completed: sample.task_completed,
                     },
                 )
-                .expect("Mojo Smart Context rewrite telemetry risk classifier returned invalid output"),
+                .expect("kernel Smart Context rewrite telemetry risk classifier returned invalid output"),
             },
         )
         .collect::<Vec<_>>();
-    let decision = prodex_mojo_core::runtime::smart_context_rewrite_telemetry_budget_decision(
+    let decision = prodex_kernel::runtime::smart_context_rewrite_telemetry_budget_decision(
         &recent,
         input.recent_rewrite_safety.safe_rewrites,
         input.recent_rewrite_safety.fallback_rewrites,
         input.recent_rewrite_safety.saved_tokens,
     )
-    .expect("Mojo Smart Context telemetry planner returned invalid output");
+    .expect("kernel Smart Context telemetry planner returned invalid output");
     match decision {
-        prodex_mojo_core::runtime::SMART_CONTEXT_BUDGET_DECISION_NO_CHANGE => {
+        prodex_kernel::runtime::SMART_CONTEXT_BUDGET_DECISION_NO_CHANGE => {
             SmartContextRewriteBudgetDecision::NoChange
         }
-        prodex_mojo_core::runtime::SMART_CONTEXT_BUDGET_DECISION_RELAX => {
+        prodex_kernel::runtime::SMART_CONTEXT_BUDGET_DECISION_RELAX => {
             SmartContextRewriteBudgetDecision::Relax
         }
-        prodex_mojo_core::runtime::SMART_CONTEXT_BUDGET_DECISION_TIGHTEN => {
+        prodex_kernel::runtime::SMART_CONTEXT_BUDGET_DECISION_TIGHTEN => {
             SmartContextRewriteBudgetDecision::Tighten
         }
-        _ => unreachable!("Mojo Smart Context telemetry decision was validated"),
+        _ => unreachable!("kernel Smart Context telemetry decision was validated"),
     }
 }

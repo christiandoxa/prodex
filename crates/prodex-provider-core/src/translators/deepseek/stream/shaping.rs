@@ -2,7 +2,7 @@ use super::{
     DeepSeekProviderCoreStreamChoiceDelta, DeepSeekProviderCoreStreamChoiceMetadata,
     DeepSeekProviderCoreStreamChunkMetadata, DeepSeekProviderCoreStreamToolCallDelta,
 };
-use prodex_mojo_core::rich::{DeepSeekKernelInput, DeepSeekKernelOperation};
+use prodex_kernel::rich::{DeepSeekKernelInput, DeepSeekKernelOperation};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -17,7 +17,7 @@ fn deepseek_provider_core_stream_projection<T: DeserializeOwned>(
     let source = serde_json::to_string(value).expect("DeepSeek stream source serializes");
     let mut input = DeepSeekKernelInput::new(operation);
     input.input = Some(&source);
-    serde_json::from_value(super::super::deepseek_mojo_value(input))
+    serde_json::from_value(super::super::deepseek_kernel_value(input))
         .expect("DeepSeek stream projection matches the typed contract")
 }
 pub fn deepseek_provider_core_response_completed_event(
@@ -30,7 +30,7 @@ pub fn deepseek_provider_core_response_completed_event(
     input.sequence_number = sequence_number;
     input.created_at = created_at;
     input.response = Some(&response);
-    super::super::deepseek_mojo_value(input)
+    super::super::deepseek_kernel_value(input)
 }
 
 pub fn deepseek_provider_core_response_created_event(
@@ -42,7 +42,7 @@ pub fn deepseek_provider_core_response_created_event(
     input.sequence_number = sequence_number;
     input.created_at = created_at;
     input.response_id = Some(response_id);
-    super::super::deepseek_mojo_value(input)
+    super::super::deepseek_kernel_value(input)
 }
 
 pub fn deepseek_provider_core_chat_stream_error(value: &Value) -> Option<(String, String)> {
@@ -51,7 +51,7 @@ pub fn deepseek_provider_core_chat_stream_error(value: &Value) -> Option<(String
         .map(|error| serde_json::to_string(error).expect("DeepSeek stream error serializes"));
     let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::StreamErrorClassification);
     input.input = source.as_deref();
-    let projected = super::super::deepseek_mojo_value(input);
+    let projected = super::super::deepseek_kernel_value(input);
     projected.is_object().then(|| {
         (
             projected["code"]
@@ -72,17 +72,16 @@ pub fn deepseek_provider_core_validate_stream_tool_call_arguments(
     name: Option<&str>,
     arguments: &str,
 ) -> Result<(), String> {
-    let plan =
-        prodex_mojo_core::deepseek_stream_policy::stream_tool_arguments_policy(name, arguments)
-            .expect("Mojo DeepSeek stream tool argument policy returned invalid output");
+    let plan = prodex_kernel::deepseek_stream_policy::stream_tool_arguments_policy(name, arguments)
+        .expect("kernel DeepSeek stream tool argument policy returned invalid output");
     match plan {
-        prodex_mojo_core::deepseek_stream_policy::DeepSeekStreamToolArgumentsPlan::Valid => Ok(()),
-        prodex_mojo_core::deepseek_stream_policy::DeepSeekStreamToolArgumentsPlan::MissingName => {
+        prodex_kernel::deepseek_stream_policy::DeepSeekStreamToolArgumentsPlan::Valid => Ok(()),
+        prodex_kernel::deepseek_stream_policy::DeepSeekStreamToolArgumentsPlan::MissingName => {
             Err(format!(
                 "{provider_label} streamed a tool call without a function name at index {index}"
             ))
         }
-        prodex_mojo_core::deepseek_stream_policy::DeepSeekStreamToolArgumentsPlan::InvalidArguments => {
+        prodex_kernel::deepseek_stream_policy::DeepSeekStreamToolArgumentsPlan::InvalidArguments => {
             let name = name.unwrap_or_default().trim();
             Err(format!(
                 "{provider_label} streamed malformed JSON arguments for tool call `{name}` at index {index}: invalid JSON"
@@ -97,12 +96,12 @@ pub fn deepseek_provider_core_validate_stream_tool_call_delta(
     value: &Value,
 ) -> Result<(), String> {
     let function_object_present = value.get("function").and_then(Value::as_object).is_some();
-    let allowed = prodex_mojo_core::deepseek_stream_policy::stream_delta_accepted(
-        prodex_mojo_core::deepseek_stream_policy::DeepSeekStreamDeltaMode::FunctionObject,
+    let allowed = prodex_kernel::deepseek_stream_policy::stream_delta_accepted(
+        prodex_kernel::deepseek_stream_policy::DeepSeekStreamDeltaMode::FunctionObject,
         function_object_present.then_some(""),
         existing_tool_call,
     )
-    .expect("Mojo DeepSeek streamed tool delta policy returned invalid output");
+    .expect("kernel DeepSeek streamed tool delta policy returned invalid output");
     if !allowed {
         return Err(format!(
             "{provider_label} streamed a tool call without a function object"
@@ -119,15 +118,13 @@ pub fn deepseek_provider_core_stream_tool_call_delta(
             DeepSeekKernelOperation::StreamToolCallDelta,
             value,
         );
-    use prodex_mojo_core::deepseek_stream_policy::{
-        DeepSeekStreamDeltaMode, stream_delta_accepted,
-    };
+    use prodex_kernel::deepseek_stream_policy::{DeepSeekStreamDeltaMode, stream_delta_accepted};
     if !stream_delta_accepted(
         DeepSeekStreamDeltaMode::OptionalArgumentDelta,
         projected.argument_delta.as_deref(),
         false,
     )
-    .expect("Mojo DeepSeek argument delta policy returned invalid output")
+    .expect("kernel DeepSeek argument delta policy returned invalid output")
     {
         projected.argument_delta = None;
     }
@@ -136,7 +133,7 @@ pub fn deepseek_provider_core_stream_tool_call_delta(
         projected.thought_signature.as_deref(),
         false,
     )
-    .expect("Mojo DeepSeek signature delta policy returned invalid output")
+    .expect("kernel DeepSeek signature delta policy returned invalid output")
     {
         projected.thought_signature = None;
     }
@@ -147,27 +144,27 @@ pub fn deepseek_provider_core_incremental_tool_argument_delta(
     _previous: &str,
     incoming: &str,
 ) -> Option<String> {
-    prodex_mojo_core::deepseek_stream_policy::stream_delta_accepted(
-        prodex_mojo_core::deepseek_stream_policy::DeepSeekStreamDeltaMode::IncrementalArguments,
+    prodex_kernel::deepseek_stream_policy::stream_delta_accepted(
+        prodex_kernel::deepseek_stream_policy::DeepSeekStreamDeltaMode::IncrementalArguments,
         Some(incoming),
         false,
     )
-    .expect("Mojo DeepSeek incremental tool argument policy returned invalid output")
+    .expect("kernel DeepSeek incremental tool argument policy returned invalid output")
     .then(|| incoming.to_string())
 }
 
-// Public compatibility value; runtime eligibility is delegated to Mojo below.
+// Public compatibility value; runtime eligibility is delegated to kernel below.
 pub const DEEPSEEK_PROVIDER_CORE_FIRST_EVENT_RETRY_LIMIT: u8 = 1;
 
 pub fn deepseek_provider_core_first_event_retry_allowed(
     attempted_retries: u8,
     first_event_committed: bool,
 ) -> bool {
-    prodex_mojo_core::deepseek_attempt_policy::first_event_retry_allowed(
+    prodex_kernel::deepseek_attempt_policy::first_event_retry_allowed(
         attempted_retries,
         first_event_committed,
     )
-    .expect("Mojo DeepSeek first-event retry policy returned invalid output")
+    .expect("kernel DeepSeek first-event retry policy returned invalid output")
 }
 
 pub fn deepseek_provider_core_stream_fallback_tool_call_id(
@@ -175,39 +172,39 @@ pub fn deepseek_provider_core_stream_fallback_tool_call_id(
     request_id: u64,
     index: usize,
 ) -> String {
-    prodex_mojo_core::deepseek_stream_policy::stream_fallback_identifier(
-        prodex_mojo_core::deepseek_stream_policy::DeepSeekStreamIdKind::ToolCall,
+    prodex_kernel::deepseek_stream_policy::stream_fallback_identifier(
+        prodex_kernel::deepseek_stream_policy::DeepSeekStreamIdKind::ToolCall,
         provider_label,
         request_id,
         index,
     )
-    .expect("Mojo DeepSeek tool-call fallback ID policy returned invalid output")
+    .expect("kernel DeepSeek tool-call fallback ID policy returned invalid output")
 }
 
 pub fn deepseek_provider_core_stream_output_text_item_id(
     provider_label: &str,
     request_id: u64,
 ) -> String {
-    prodex_mojo_core::deepseek_stream_policy::stream_fallback_identifier(
-        prodex_mojo_core::deepseek_stream_policy::DeepSeekStreamIdKind::OutputText,
+    prodex_kernel::deepseek_stream_policy::stream_fallback_identifier(
+        prodex_kernel::deepseek_stream_policy::DeepSeekStreamIdKind::OutputText,
         provider_label,
         request_id,
         0,
     )
-    .expect("Mojo DeepSeek output item ID policy returned invalid output")
+    .expect("kernel DeepSeek output item ID policy returned invalid output")
 }
 
 pub fn deepseek_provider_core_stream_fallback_response_id(
     provider_label: &str,
     request_id: u64,
 ) -> String {
-    prodex_mojo_core::deepseek_stream_policy::stream_fallback_identifier(
-        prodex_mojo_core::deepseek_stream_policy::DeepSeekStreamIdKind::Response,
+    prodex_kernel::deepseek_stream_policy::stream_fallback_identifier(
+        prodex_kernel::deepseek_stream_policy::DeepSeekStreamIdKind::Response,
         provider_label,
         request_id,
         0,
     )
-    .expect("Mojo DeepSeek response ID policy returned invalid output")
+    .expect("kernel DeepSeek response ID policy returned invalid output")
 }
 
 pub fn deepseek_provider_core_stream_response_id_from_chunk(
@@ -219,11 +216,11 @@ pub fn deepseek_provider_core_stream_response_id_from_chunk(
         .get("id")
         .and_then(Value::as_str)
         .filter(|_| {
-            prodex_mojo_core::deepseek_stream_policy::stream_response_id_is_fallback(
+            prodex_kernel::deepseek_stream_policy::stream_response_id_is_fallback(
                 provider_label,
                 current_response_id,
             )
-            .expect("Mojo DeepSeek response ID replacement policy returned invalid output")
+            .expect("kernel DeepSeek response ID replacement policy returned invalid output")
         })
         .map(str::to_string)
 }
@@ -303,23 +300,23 @@ pub fn deepseek_provider_core_stream_response_metadata(
     input.item = annotations.as_deref();
     input.name = finish_reason;
     input.signature = system_fingerprint;
-    let metadata = super::super::deepseek_mojo_value(input);
+    let metadata = super::super::deepseek_kernel_value(input);
     (!metadata.is_null()).then_some(metadata)
 }
 
 pub fn deepseek_provider_core_stream_output_text_item(text: &str) -> Value {
     let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::OutputTextItem);
     input.delta = Some(text);
-    super::super::deepseek_mojo_value(input)
+    super::super::deepseek_kernel_value(input)
 }
 
 pub fn deepseek_provider_core_stream_tool_call_added_item(
     call_id: &str,
     flat_name: &str,
 ) -> Option<Value> {
-    use prodex_mojo_core::deepseek_stream_policy::DeepSeekStreamToolKind;
-    let kind = prodex_mojo_core::deepseek_stream_policy::stream_tool_kind(flat_name)
-        .expect("Mojo DeepSeek streamed tool classifier returned invalid output");
+    use prodex_kernel::deepseek_stream_policy::DeepSeekStreamToolKind;
+    let kind = prodex_kernel::deepseek_stream_policy::stream_tool_kind(flat_name)
+        .expect("kernel DeepSeek streamed tool classifier returned invalid output");
     match kind {
         DeepSeekStreamToolKind::ToolSearch => None,
         DeepSeekStreamToolKind::ApplyPatch => {
@@ -327,7 +324,7 @@ pub fn deepseek_provider_core_stream_tool_call_added_item(
             input.call_id = Some(call_id);
             input.name = Some(flat_name);
             input.input = Some("");
-            Some(super::super::deepseek_mojo_value(input))
+            Some(super::super::deepseek_kernel_value(input))
         }
         DeepSeekStreamToolKind::FunctionCall => {
             let (namespace, name) =
@@ -337,7 +334,7 @@ pub fn deepseek_provider_core_stream_tool_call_added_item(
             input.call_id = Some(call_id);
             input.name = Some(&name);
             input.namespace = namespace.as_deref();
-            Some(super::super::deepseek_mojo_value(input))
+            Some(super::super::deepseek_kernel_value(input))
         }
     }
 }
@@ -348,9 +345,9 @@ pub fn deepseek_provider_core_stream_tool_call_item(
     arguments: &str,
     thought_signature: Option<&str>,
 ) -> Value {
-    use prodex_mojo_core::deepseek_stream_policy::DeepSeekStreamToolKind;
-    let kind = prodex_mojo_core::deepseek_stream_policy::stream_tool_kind(flat_name)
-        .expect("Mojo DeepSeek streamed tool classifier returned invalid output");
+    use prodex_kernel::deepseek_stream_policy::DeepSeekStreamToolKind;
+    let kind = prodex_kernel::deepseek_stream_policy::stream_tool_kind(flat_name)
+        .expect("kernel DeepSeek streamed tool classifier returned invalid output");
     match kind {
         DeepSeekStreamToolKind::ToolSearch => {
             let arguments =
@@ -360,7 +357,7 @@ pub fn deepseek_provider_core_stream_tool_call_item(
             let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::ToolSearchItem);
             input.call_id = Some(call_id);
             input.arguments = Some(&arguments);
-            super::super::deepseek_mojo_value(input)
+            super::super::deepseek_kernel_value(input)
         }
         DeepSeekStreamToolKind::ApplyPatch => {
             let input_value =
@@ -371,7 +368,7 @@ pub fn deepseek_provider_core_stream_tool_call_item(
             input.call_id = Some(call_id);
             input.name = Some(flat_name);
             input.input = Some(&input_value);
-            super::super::deepseek_mojo_value(input)
+            super::super::deepseek_kernel_value(input)
         }
         DeepSeekStreamToolKind::FunctionCall => {
             let (namespace, name) =
@@ -382,7 +379,7 @@ pub fn deepseek_provider_core_stream_tool_call_item(
             input.arguments = Some(arguments);
             input.namespace = namespace.as_deref();
             input.signature = thought_signature;
-            super::super::deepseek_mojo_value(input)
+            super::super::deepseek_kernel_value(input)
         }
     }
 }
@@ -395,13 +392,13 @@ pub fn deepseek_provider_core_stream_function_call_arguments_delta_source(
         DeepSeekKernelInput::new(DeepSeekKernelOperation::FunctionCallArgumentsDeltaSource);
     input.call_id = Some(call_id);
     input.arguments = Some(arguments);
-    super::super::deepseek_mojo_value(input)
+    super::super::deepseek_kernel_value(input)
 }
 
 pub fn deepseek_provider_core_stream_text_delta_source(text: &str) -> Value {
     let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::TextDeltaSource);
     input.delta = Some(text);
-    super::super::deepseek_mojo_value(input)
+    super::super::deepseek_kernel_value(input)
 }
 
 pub fn deepseek_provider_core_output_item_added_event(sequence_number: u64, item: &Value) -> Value {
@@ -409,7 +406,7 @@ pub fn deepseek_provider_core_output_item_added_event(sequence_number: u64, item
     let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::OutputItemAddedEvent);
     input.sequence_number = sequence_number;
     input.item = Some(&item);
-    super::super::deepseek_mojo_value(input)
+    super::super::deepseek_kernel_value(input)
 }
 
 pub fn deepseek_provider_core_function_call_arguments_delta_event(
@@ -422,7 +419,7 @@ pub fn deepseek_provider_core_function_call_arguments_delta_event(
     input.sequence_number = sequence_number;
     input.call_id = Some(call_id);
     input.delta = Some(arguments);
-    super::super::deepseek_mojo_value(input)
+    super::super::deepseek_kernel_value(input)
 }
 
 pub fn deepseek_provider_core_output_text_delta_event(
@@ -436,7 +433,7 @@ pub fn deepseek_provider_core_output_text_delta_event(
     input.created_at = created_at;
     input.response_id = Some(response_id);
     input.delta = Some(delta);
-    super::super::deepseek_mojo_value(input)
+    super::super::deepseek_kernel_value(input)
 }
 
 pub fn deepseek_provider_core_output_item_done_event(sequence_number: u64, item: &Value) -> Value {
@@ -444,5 +441,5 @@ pub fn deepseek_provider_core_output_item_done_event(sequence_number: u64, item:
     let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::OutputItemDoneEvent);
     input.sequence_number = sequence_number;
     input.item = Some(&item);
-    super::super::deepseek_mojo_value(input)
+    super::super::deepseek_kernel_value(input)
 }

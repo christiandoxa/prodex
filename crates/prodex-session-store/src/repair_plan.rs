@@ -1,4 +1,4 @@
-use prodex_mojo_core::{MojoError, json::session_report_update_json};
+use prodex_kernel::{KernelError, json::session_report_update_json};
 
 /// Observed facts for one decoded JSONL line.
 #[derive(Clone, Copy)]
@@ -23,9 +23,9 @@ pub(super) fn session_repair_plan(
     selector: &str,
     lines: &[SessionRepairLine<'_>],
     synthesize_missing: bool,
-) -> Result<SessionRepairPlan, MojoError> {
+) -> Result<SessionRepairPlan, KernelError> {
     if selector.is_empty() {
-        return Err(MojoError::InvalidInput);
+        return Err(KernelError::InvalidInput);
     }
     let mut first_content_line = None;
     let mut metadata_line = None;
@@ -102,9 +102,9 @@ pub(super) fn session_synthetic_metadata_plan(
     lines: &[SessionRepairLine<'_>],
     path_id_present: bool,
     selector_is_full: bool,
-) -> Result<Option<SessionSyntheticMetadataPlan>, MojoError> {
+) -> Result<Option<SessionSyntheticMetadataPlan>, KernelError> {
     if selector.is_empty() {
-        return Err(MojoError::InvalidInput);
+        return Err(KernelError::InvalidInput);
     }
     let mut session_id = None;
     let mut timestamp = None;
@@ -113,7 +113,7 @@ pub(super) fn session_synthetic_metadata_plan(
     for (line_index, line) in lines.iter().enumerate() {
         let update = match session_report_update_json(line.text) {
             Ok(update) => update,
-            Err(MojoError::InvalidInput) => continue,
+            Err(KernelError::InvalidInput) => continue,
             Err(error) => return Err(error),
         };
         let span = |(start, end)| SessionSyntheticSpan {

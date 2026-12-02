@@ -1,5 +1,5 @@
 use super::*;
-use prodex_mojo_core::super_provider_config::{
+use prodex_kernel::super_provider_config::{
     RuntimeModelProviderClass, runtime_model_provider_class,
 };
 use runtime_proxy_crate::parse_plain_log_envelope;

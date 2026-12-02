@@ -1,18 +1,18 @@
 //! Gemini media MIME and data-URL helpers.
 
 pub fn gemini_provider_core_data_url_parts(image_url: &str) -> Option<(&str, &str)> {
-    prodex_mojo_core::rich::gemini_media_data_url_parts(image_url)
-        .expect("Mojo Gemini data-URL parser returned invalid output")
+    prodex_kernel::rich::gemini_media_data_url_parts(image_url)
+        .expect("kernel Gemini data-URL parser returned invalid output")
 }
 
 pub fn gemini_provider_core_mime_type_for_uri(uri: &str) -> &'static str {
-    prodex_mojo_core::rich::gemini_response_media_mime_for_uri(uri)
-        .expect("Mojo Gemini media MIME URI classification failed")
+    prodex_kernel::rich::gemini_response_media_mime_for_uri(uri)
+        .expect("kernel Gemini media MIME URI classification failed")
 }
 
 pub fn gemini_provider_core_mime_type_is_text(mime_type: &str) -> bool {
-    prodex_mojo_core::rich::gemini_response_media_mime_is_text(mime_type)
-        .expect("Mojo Gemini media MIME text classification failed")
+    prodex_kernel::rich::gemini_response_media_mime_is_text(mime_type)
+        .expect("kernel Gemini media MIME text classification failed")
 }
 
 #[cfg(test)]
@@ -23,7 +23,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gemini_media_mime_casefold_uses_mojo_relations() {
+    fn gemini_media_mime_casefold_uses_kernel_relations() {
         assert_eq!(
             gemini_provider_core_data_url_parts("data:image/png;BASE64,AAAA"),
             Some(("image/png", "AAAA"))

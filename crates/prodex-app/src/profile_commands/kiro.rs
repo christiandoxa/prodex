@@ -1,7 +1,5 @@
 use anyhow::{Context, Result, bail};
-use prodex_mojo_core::super_provider_config::{
-    ProfileImportSourceClass, profile_import_source_class,
-};
+use prodex_kernel::super_provider_config::{ProfileImportSourceClass, profile_import_source_class};
 use serde_json::Value;
 use std::env;
 use std::ffi::OsString;

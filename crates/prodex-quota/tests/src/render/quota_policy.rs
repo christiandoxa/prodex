@@ -270,7 +270,7 @@ fn quota_admission_uses_expected_upstream_flags() {
 }
 
 #[test]
-fn quota_windows_use_mojo_in_every_renderer_feature_mode() {
+fn quota_windows_use_kernel_in_every_renderer_feature_mode() {
     let pair = WindowPair {
         allowed: None,
         limit_reached: None,
