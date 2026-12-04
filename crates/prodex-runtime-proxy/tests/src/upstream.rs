@@ -94,6 +94,8 @@ fn request_header_skip_list_preserves_codex_rust_0_131_and_newer_passthrough_hea
         "thread-id",
         "x-codex-parent-thread-id",
         "x-codex-window-id",
+        "x-codex-exclude",
+        "x-codex-exclude-stream-fields",
         "x-codex-inference-call-id",
         "X-OpenAI-Product-Sku",
         "x-codex-ws-stream-request-start-ms",

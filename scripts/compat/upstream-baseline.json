@@ -2,7 +2,7 @@
   "codex": {
     "compatibility": {
       "upstream_repository": "https://github.com/openai/codex",
-      "baseline_source": "openai/codex rust-v0.173.0 release",
+      "baseline_source": "openai/codex rust-v0.174.0 release",
       "guard_command": "node scripts/compat/check-upstream-baseline.mjs",
       "format_version": 2,
       "critical_files": [
@@ -22,7 +22,6 @@
             "X_CODEX_TURN_STATE_HEADER",
             "x-codex-turn-state",
             "X_CODEX_TURN_METADATA_HEADER",
-            "x-codex-turn-metadata",
             "X_CODEX_PARENT_THREAD_ID_HEADER",
             "x-codex-parent-thread-id",
             "X_CODEX_WINDOW_ID_HEADER",
@@ -70,7 +69,8 @@
             "PromptCacheKey::Omit => None",
             "prompt_cache_key: self.prompt_cache_key(responses_metadata)",
             "if websocket_session.auth_owner != auth_owner",
-            "if runtime_id.is_some()",
+            "self.websocket_session.runtime_id != runtime_id",
+            "self.websocket_session.connection_key.as_ref() != Some(&connection_key)",
             "self.websocket_session.auth_owner != auth_owner",
             "!owner.is_current()",
             "self.turn_state = Arc::new(OnceLock::new());",
@@ -94,7 +94,10 @@
             "options.tool_results = self.client.sampling_result_bodies(",
             "let result_body_destination = if warmup {\n                None",
             "payload.tool_results = self.client.sampling_result_bodies(",
-            "payload.input,"
+            "payload.input,",
+            "headers.insert(\"x-codex-exclude\", HeaderValue::from_static(exclusions));",
+            ".entry(\"x-codex-exclude-stream-fields\")",
+            "\"delta.sequence_number,reasoning.added.encrypted_content\""
           ]
         },
         {
@@ -120,7 +123,7 @@
         },
         {
           "path": "codex-rs/core/src/compact_remote_v2_attempt.rs",
-          "reason": "Owns Codex 0.155 compaction request construction by appending a CompactionTrigger to normal Responses input and attaching compaction-specific metadata.",
+          "reason": "Remote compaction appends a CompactionTrigger, carries its own metadata, and retains the output schema for models with a separate compaction channel.",
           "required_contains": [
             "ResponseItem::CompactionTrigger {}",
             "CompactionTurnMetadata",
@@ -132,7 +135,9 @@
             "snapshot.has_tool_declarations()",
             "ResponseItem::AdditionalTools { .. }",
             "tools: if tools_in_history {",
-            ".filter(|tool| matches!(tool, ToolSpec::WebSearch { .. }))"
+            ".filter(|tool| matches!(tool, ToolSpec::WebSearch { .. }))",
+            "output_schema: if uses_legacy_compaction {",
+            "turn_context.final_output_json_schema.clone()"
           ]
         },
         {
@@ -525,11 +530,13 @@
             "x-codex-websocket-max-message-bytes",
             "struct WsRequestText {\n    text: Utf8Bytes,\n    private: bool,",
             "on_encoded(request_text.as_ref());\n        let enriched = with_tool_results(request_text.as_str(), &ws_request.tool_results);",
-            "private: enriched.is_some(),",
+            "let private = enriched.is_some();",
             "if request.private {\n                send.with_subscriber(tracing::Dispatch::none()).await",
             "self.poll_incoming(cx, /*recovering*/ false)?",
             "WsSendOutcome::Interrupted(error)",
-            "map_ws_stream_error(self.recover(error, deadline).await)"
+            "map_ws_stream_error(self.recover(error, deadline).await)",
+            "const X_MODELS_ETAG_HEADER: &str = \"x-models-etag\";",
+            "ws_stream.handshake_models_etag.take()"
           ]
         },
         {
@@ -1065,7 +1072,7 @@
         },
         {
           "path": "codex-rs/models-manager/src/manager.rs",
-          "reason": "Codex 0.160.0 explicit provider catalogs must be authoritative: bundled fallback is suppressed and failed refreshes clear provider catalog state instead of reviving stale entries.",
+          "reason": "Explicit provider catalogs remain authoritative. Eligible HTTPS gateways may also discover a catalog automatically and fall back to bundled models if optional discovery fails.",
           "required_contains": [
             "Only explicit catalogs serialize refresh and suppress bundled fallback.",
             "Self::ExplicitProvider(_) => None",
@@ -1073,7 +1080,8 @@
             "self.remote_models.get_mut().entry.models.clear();",
             "matches!(&self.catalog_source, CatalogSource::ExplicitProvider(_))",
             "current.models.clear();",
-            "if !remote_only && let Some(models) = self.catalog_source.fallback_models()",
+            "!self.endpoint_client.supports_gateway_catalog()",
+            "let Some(models) = self.catalog_source.fallback_models()",
             "let access_denied = matches!(error.http_status_code_value(), Some(401 | 403));",
             "CodexErrorDetails::RefreshTokenFailed(_)",
             "CodexErrorDetails::GatewayLoginRequired(_)",
@@ -1148,7 +1156,7 @@
             "inherited_environments,",
             "resume_thread_with_history_with_source",
             "start_options.reserved_thread_id = Some(child_thread_id);",
-            ".persist_thread_spawn_edge_for_source(ephemeral, child_thread_id, source.as_ref())",
+            ".persist_thread_spawn_edge_for_source(\n                        ephemeral,\n                        child_thread_id,\n                        source.as_ref(),",
             "pending_spawn.wait_for_edge().await?;\n        let edge_write = edge_write_started_at.elapsed();\n        let child_create_started_at = Instant::now();\n        let new_thread = state\n            .spawn_child_thread("
           ]
         },
@@ -1284,7 +1292,7 @@
           "reason": "Owns incremental Responses Lite namespace/tool catalog diffs and removal notices.",
           "required_contains": [
             "pub(crate) struct TopLevelToolsState",
-            "self.messages.tool_update_hint.clone()",
+            "self.messages.tool_update_hint.as_cow()",
             "WorldStateUpdate::prefix_item",
             "self.messages.removed_namespaces_header.as_str()",
             "self.messages.removed_tools_header.as_str()",
@@ -1817,7 +1825,8 @@
             "pub fn build_realtime_thread_headers(",
             "let mut headers = build_session_headers(Some(session_id), Some(thread_id));",
             "&& source.as_str().len() <= 256",
-            "headers.insert(\"x-codex-turn-metadata\", value);"
+            "pub const X_CODEX_TURN_METADATA_HEADER: &str = \"x-codex-turn-metadata\";",
+            "headers.insert(X_CODEX_TURN_METADATA_HEADER, value);"
           ]
         },
         {
@@ -1828,7 +1837,8 @@
             "_ => Err(\"unsupported answer display version\")",
             "#[serde(tag = \"mode\", rename_all = \"camelCase\")]",
             "pub enum AgentMessageDisplay",
-            "moderated: stored.moderated || display.is_none(),"
+            "moderated: stored.moderated || (has_display && display.is_none()),",
+            "#[serde(rename = \"promptWellbeingResults\")]"
           ]
         },
         {
@@ -1911,7 +1921,9 @@
         "ws_request_header_x_openai_internal_codex_responses_lite",
         "OpenAI-Beta",
         "User-Agent",
-        "x-codex-ws-stream-request-start-ms"
+        "x-codex-ws-stream-request-start-ms",
+        "x-codex-exclude",
+        "x-codex-exclude-stream-fields"
       ],
       "proxy_replaced_headers": [
         "Authorization",
@@ -2026,12 +2038,14 @@
           "id": "compact.trigger-request",
           "kind": "metadata_group",
           "file": "codex-rs/core/src/compact_remote_v2_attempt.rs",
-          "reason": "Codex 0.156 compaction appends a CompactionTrigger and obtains compaction-specific Responses metadata before normal /responses streaming.",
+          "reason": "Streaming compaction appends a CompactionTrigger, obtains compaction metadata, and preserves modern models’ final-output schema for cache reuse.",
           "file_contains_all": [
             "ResponseItem::CompactionTrigger {}",
             "compaction_responses_metadata",
             "responses_metadata",
-            "run_remote_compaction_request_v2"
+            "run_remote_compaction_request_v2",
+            "output_schema: if uses_legacy_compaction {",
+            "turn_context.final_output_json_schema.clone()"
           ],
           "expected_routes_all": [
             "/responses"
@@ -2052,7 +2066,7 @@
             "build_session_headers",
             "x-codex-installation-id",
             "x-codex-turn-state",
-            "x-codex-turn-metadata",
+            "X_CODEX_TURN_METADATA_HEADER",
             "x-codex-parent-thread-id",
             "x-codex-window-id",
             "x-openai-memgen-request",
@@ -2089,12 +2103,15 @@
             "build_session_headers",
             "x-openai-subagent",
             "x-codex-turn-state",
-            "x-codex-turn-metadata",
+            "X_CODEX_TURN_METADATA_HEADER",
             "x-codex-beta-features",
             "x-openai-internal-codex-responses-lite",
             "ws_request_header_x_openai_internal_codex_responses_lite",
             "OPENAI_BETA_HEADER",
-            "x-codex-ws-stream-request-start-ms"
+            "x-codex-ws-stream-request-start-ms",
+            "headers.insert(\"x-codex-exclude\", HeaderValue::from_static(exclusions));",
+            ".entry(\"x-codex-exclude-stream-fields\")",
+            "\"delta.sequence_number,reasoning.added.encrypted_content\""
           ],
           "expected_headers_all": [
             "session_id",
@@ -2105,7 +2122,9 @@
             "x-openai-internal-codex-responses-lite",
             "ws_request_header_x_openai_internal_codex_responses_lite",
             "User-Agent",
-            "x-codex-ws-stream-request-start-ms"
+            "x-codex-ws-stream-request-start-ms",
+            "x-codex-exclude",
+            "x-codex-exclude-stream-fields"
           ]
         },
         {
@@ -2472,7 +2491,9 @@
             "event.metadata_events(safety_buffering)",
             "treatment_from_headers",
             "SafetyBufferingTreatment",
-            "safety_buffering(treatment)"
+            "safety_buffering(treatment)",
+            "const X_MODELS_ETAG_HEADER: &str = \"x-models-etag\";",
+            "ws_stream.handshake_models_etag.take()"
           ],
           "expected_stream_events_all": [
             "response.created",
@@ -2919,7 +2940,8 @@
             "self.remote_models.get_mut().entry.models.clear();",
             "matches!(&self.catalog_source, CatalogSource::ExplicitProvider(_))",
             "current.models.clear();",
-            "if !remote_only && let Some(models) = self.catalog_source.fallback_models()"
+            "!self.endpoint_client.supports_gateway_catalog()",
+            "let Some(models) = self.catalog_source.fallback_models()"
           ]
         },
         {
@@ -3740,7 +3762,7 @@
           "reason": "A child receives a reserved identity and its parent edge must finish persisting before child storage is created.",
           "file_contains_all": [
             "start_options.reserved_thread_id = Some(child_thread_id);",
-            ".persist_thread_spawn_edge_for_source(ephemeral, child_thread_id, source.as_ref())",
+            ".persist_thread_spawn_edge_for_source(\n                        ephemeral,\n                        child_thread_id,\n                        source.as_ref(),",
             "pending_spawn.wait_for_edge().await?;\n        let edge_write = edge_write_started_at.elapsed();\n        let child_create_started_at = Instant::now();\n        let new_thread = state\n            .spawn_child_thread("
           ]
         },
@@ -3915,11 +3937,12 @@
           "id": "runtime.websocket-auth-owner",
           "kind": "request_identity",
           "file": "codex-rs/core/src/client.rs",
-          "reason": "Codex revalidates runtime credentials before reusing sockets and invalidates cached state and turn routing when the auth owner changes.",
+          "reason": "Codex can reuse runtime-authenticated sockets while the connection key, runtime identity, routing affinity, and credential owner match. Owner changes clear turn state before reuse.",
           "file_contains_all": [
             "auth_owner: Option<AuthOwner>",
             "if websocket_session.auth_owner != auth_owner",
-            "if runtime_id.is_some()",
+            "self.websocket_session.runtime_id != runtime_id",
+            "self.websocket_session.connection_key.as_ref() != Some(&connection_key)",
             "self.websocket_session.auth_owner != auth_owner",
             "!owner.is_current()",
             "self.turn_state = Arc::new(OnceLock::new());",
@@ -4259,7 +4282,8 @@
             "pub fn build_realtime_thread_headers(",
             "let mut headers = build_session_headers(Some(session_id), Some(thread_id));",
             "&& source.as_str().len() <= 256",
-            "headers.insert(\"x-codex-turn-metadata\", value);"
+            "pub const X_CODEX_TURN_METADATA_HEADER: &str = \"x-codex-turn-metadata\";",
+            "headers.insert(X_CODEX_TURN_METADATA_HEADER, value);"
           ]
         },
         {
@@ -4272,7 +4296,8 @@
             "_ => Err(\"unsupported answer display version\")",
             "#[serde(tag = \"mode\", rename_all = \"camelCase\")]",
             "pub enum AgentMessageDisplay",
-            "moderated: stored.moderated || display.is_none(),"
+            "moderated: stored.moderated || (has_display && display.is_none()),",
+            "#[serde(rename = \"promptWellbeingResults\")]"
           ]
         },
         {
@@ -4492,7 +4517,7 @@
           "file_contains_all": [
             "struct WsRequestText {\n    text: Utf8Bytes,\n    private: bool,",
             "on_encoded(request_text.as_ref());\n        let enriched = with_tool_results(request_text.as_str(), &ws_request.tool_results);",
-            "private: enriched.is_some(),",
+            "let private = enriched.is_some();",
             "if request.private {\n                send.with_subscriber(tracing::Dispatch::none()).await",
             ".is_some_and(|limit| request.text.len() > limit)"
           ]
@@ -4517,7 +4542,7 @@
           ]
         }
       ],
-      "tested_codex_release": "rust-v0.173.0",
+      "tested_codex_release": "rust-v0.174.0",
       "patch_deltas": [
         {
           "from": "rust-v0.150.0",
@@ -5085,12 +5110,42 @@
           "stable_lifecycle_schemas_checked": 13,
           "stable_lifecycle_schemas_changed": [],
           "required_app_server_methods_checked": 12
+        },
+        {
+          "from": "rust-v0.173.0",
+          "to": "rust-v0.174.0",
+          "source_commit": "2d42293d1d32079068f1e4ed8aa70fdbf146ec01",
+          "tag_object": "1aa9d8b4d3737552402b954ea6cd8a83e8307605",
+          "upstream_release_date": "2026-12-04T02:05:06Z",
+          "source_archive_sha256": "e0348cac37dcd3bf0edb6802c24516f79121e80f0fc65f9ca2fba3fc3b5d5e53",
+          "native_linux_asset": "codex-x86_64-unknown-linux-musl.tar.gz",
+          "native_linux_package_sha256": "f724403204e9c42ce4d4f7d4a3de15b1d7aadb267cd0dd86e1f8d6e6da54aca1",
+          "native_linux_asset_sha256": {
+            "codex": "3ad531ae35b6619a9a6545d8d337aefb6efe9a63c7595da813a2c1e837944c1f"
+          },
+          "tree_comparison": {
+            "added": 229,
+            "removed": 85,
+            "modified": 1989
+          },
+          "summary": "Qualifies Responses stream exclusions, runtime-authenticated WebSocket reuse, WebSocket model catalog ETags, structured remote compaction, gateway catalog discovery, and additive app-server prompt wellbeing fields.",
+          "stable_lifecycle_schemas_checked": 13,
+          "stable_lifecycle_schemas_changed": [
+            "ThreadForkResponse.json",
+            "ThreadResumeResponse.json",
+            "ThreadStartResponse.json",
+            "ThreadStartedNotification.json",
+            "TurnCompletedNotification.json",
+            "TurnStartResponse.json",
+            "TurnStartedNotification.json"
+          ],
+          "required_app_server_methods_checked": 12
         }
       ],
       "app_server_protocol": {
         "schema_command": "codex app-server generate-json-schema --out DIR",
         "schema_hash": null,
-        "schema_hash_note": "All 13 selected stable lifecycle schemas generated by the checksum-verified official Codex 0.173.0 Linux binary are byte-identical to 0.172.0. All 12 required methods are present in the generated experimental schema.",
+        "schema_hash_note": "The checksum-verified Codex 0.174.0 Linux binary adds prompt wellbeing fields to seven of the 13 selected stable lifecycle schemas. All 12 required RPC methods are present in its experimental schema.",
         "required_methods": [
           "initialize",
           "initialized",
@@ -5107,27 +5162,27 @@
         ],
         "stable_v2_sha256": {
           "ThreadForkParams.json": "60540b97d453ddbc5e12bfaa007a3718f31847d18dec0da59a5e4b89be4717ad",
-          "ThreadForkResponse.json": "1fc8caab83ef26fd8fbb3881761ed21baa57f73f3c31c71073bf00cec072b30c",
+          "ThreadForkResponse.json": "55b2741cc7f20111835adf4783656d959e0a0b8b895f2a50082e319630cb655a",
           "ThreadResumeParams.json": "cb2daef3e452f9dcb6cdd7a7a389b866ac486614558a46f3ec5538f3fe3b3ea1",
-          "ThreadResumeResponse.json": "d819f4d6614914fb612508d18335bbf95443dde3867ee3bb1aee9f78a3f6a4ee",
+          "ThreadResumeResponse.json": "332832ebbbab2374929275b986c317e8bea846fba717126aa6f85b9b6d5b6ee2",
           "ThreadStartParams.json": "e9c6d3cc18d049bfbc0249add3808fb8e5a27e1a0b5a423767aafbc3859a9428",
-          "ThreadStartResponse.json": "c5eadc366fe2a37f77a2a67f9d79d16035f8c661549eb296d4825fddccaddf49",
-          "ThreadStartedNotification.json": "fd2cdc17f0bce4cc3be52c1aacff63dafcf4ad4c7e900b2405e1b122794af1f7",
-          "TurnCompletedNotification.json": "2396e8b74110357fc1186f4d8299e0104ecc88cd9819f47dd3fd094ee5b25f2e",
+          "ThreadStartResponse.json": "2e8bb865278aa5ca61695b181e66d1ec35f2b059f99f7d3d1a5066b2722373bf",
+          "ThreadStartedNotification.json": "e56eeeb811492b5141e359f85ec4171661a7e73a331554cdf5e8e6a016c03ca5",
+          "TurnCompletedNotification.json": "a6af9794f1dd015d4a0c82d87e3e7a1c414d4f6fe62315936cd14e8d9961b049",
           "TurnInterruptParams.json": "6dff382dae73d1dbc58406ed045605f647e7a49660e2540fbd2c6c24d60c5f2b",
           "TurnInterruptResponse.json": "531de6be06fe979b5963f249bab82498a175e614bf65ac12fb2e849dfe60bcf1",
           "TurnStartParams.json": "7306e8a95152f1071b0fb8bcc22da20a798ae34c1c57b6d26dfafc2c2b47ee9e",
-          "TurnStartResponse.json": "cec5885c0697eadbd1efc25511feba8592a0e069250de2412a89369fbf35ed8b",
-          "TurnStartedNotification.json": "8880cfd9f1dee76f476d2b3d866392f5c4dcc38c2d10cebbad2a8113154e8106"
+          "TurnStartResponse.json": "24b1d4daface084baa8260025726b11d97676a4b1c6f005f571e3a5ba931d224",
+          "TurnStartedNotification.json": "a751c4304cb19265bf3327f8e0dbe6b1bdd6597403da5227f8f657b8864cdbfa"
         }
       }
     },
     "latestRelease": {
-      "tag_name": "rust-v0.173.0",
-      "name": "0.173.0",
-      "published_at": "2026-12-02T02:16:28Z",
-      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.173.0",
-      "body_head": "## New Features\n- Native status-line alignment, shared MCP connections, and support for blocking synchronous PreToolUse hooks.\n\n## Bug Fixes\n- Report native WebSocket request rejection during blocked or failed uploads."
+      "tag_name": "rust-v0.174.0",
+      "name": "0.174.0",
+      "published_at": "2026-12-04T02:05:06Z",
+      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.174.0",
+      "body_head": "## New Features\n- Start and resume Codex Cloud conversations from the CLI. The TUI can show local and Cloud tasks together, and compatible HTTPS gateways can supply a model catalog.\n\n## Bug Fixes\n- Reconnect Cloud chats without losing drafts or queued messages. Noninteractive exec respects configured and saved approval policies."
     }
   },
   "claude": {

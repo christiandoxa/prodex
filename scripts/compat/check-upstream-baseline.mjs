@@ -167,13 +167,15 @@ const REQUIRED_FILE_CONTAINS = {
     "_ => Err(\"unsupported answer display version\")",
     "#[serde(tag = \"mode\", rename_all = \"camelCase\")]",
     "pub enum AgentMessageDisplay",
-    "moderated: stored.moderated || display.is_none(),"
+    "moderated: stored.moderated || (has_display && display.is_none()),",
+    "#[serde(rename = \"promptWellbeingResults\")]"
   ],
   "codex-rs/codex-api/src/requests/headers.rs": [
     "pub fn build_realtime_thread_headers(",
     "let mut headers = build_session_headers(Some(session_id), Some(thread_id));",
     "&& source.as_str().len() <= 256",
-    "headers.insert(\"x-codex-turn-metadata\", value);"
+    "pub const X_CODEX_TURN_METADATA_HEADER: &str = \"x-codex-turn-metadata\";",
+    "headers.insert(X_CODEX_TURN_METADATA_HEADER, value);"
   ],
   "codex-rs/rmcp-client/src/oauth.rs": [
     "pub(super) async fn acquire_persistence_guard(",
@@ -286,7 +288,6 @@ const REQUIRED_FILE_CONTAINS = {
     "X_CODEX_TURN_STATE_HEADER",
     "x-codex-turn-state",
     "X_CODEX_TURN_METADATA_HEADER",
-    "x-codex-turn-metadata",
     "X_CODEX_PARENT_THREAD_ID_HEADER",
     "x-codex-parent-thread-id",
     "X_CODEX_WINDOW_ID_HEADER",
@@ -334,7 +335,8 @@ const REQUIRED_FILE_CONTAINS = {
     "PromptCacheKey::Omit => None",
     "prompt_cache_key: self.prompt_cache_key(responses_metadata)",
     "if websocket_session.auth_owner != auth_owner",
-    "if runtime_id.is_some()",
+    "self.websocket_session.runtime_id != runtime_id",
+    "self.websocket_session.connection_key.as_ref() != Some(&connection_key)",
     "self.websocket_session.auth_owner != auth_owner",
     "!owner.is_current()",
     "self.turn_state = Arc::new(OnceLock::new());",
@@ -358,7 +360,10 @@ const REQUIRED_FILE_CONTAINS = {
     "options.tool_results = self.client.sampling_result_bodies(",
     "let result_body_destination = if warmup {\n                None",
     "payload.tool_results = self.client.sampling_result_bodies(",
-    "payload.input,"
+    "payload.input,",
+    "headers.insert(\"x-codex-exclude\", HeaderValue::from_static(exclusions));",
+    ".entry(\"x-codex-exclude-stream-fields\")",
+    "\"delta.sequence_number,reasoning.added.encrypted_content\"",
   ],
   "codex-rs/core/src/compact_remote_v2.rs": [
     "run_remote_compact_task",
@@ -390,6 +395,8 @@ const REQUIRED_FILE_CONTAINS = {
     "compaction_responses_metadata",
     "responses_metadata",
     "run_remote_compaction_request_v2",
+    "output_schema: if uses_legacy_compaction {",
+    "turn_context.final_output_json_schema.clone()",
   ],
   "codex-rs/core/src/turn_metadata.rs": [
     "detached_memory_responses_metadata",
@@ -736,11 +743,13 @@ const REQUIRED_FILE_CONTAINS = {
     "x-codex-websocket-max-message-bytes",
     "struct WsRequestText {\n    text: Utf8Bytes,\n    private: bool,",
     "on_encoded(request_text.as_ref());\n        let enriched = with_tool_results(request_text.as_str(), &ws_request.tool_results);",
-    "private: enriched.is_some(),",
+    "let private = enriched.is_some();",
     "if request.private {\n                send.with_subscriber(tracing::Dispatch::none()).await",
     "self.poll_incoming(cx, /*recovering*/ false)?",
     "WsSendOutcome::Interrupted(error)",
-    "map_ws_stream_error(self.recover(error, deadline).await)"
+    "map_ws_stream_error(self.recover(error, deadline).await)",
+    "const X_MODELS_ETAG_HEADER: &str = \"x-models-etag\";",
+    "ws_stream.handshake_models_etag.take()",
   ],
   "codex-rs/codex-api/src/endpoint/responses_websocket_upload_tests.rs": [
     "large_turn_is_one_text_message_in_bounded_frames",
@@ -766,7 +775,7 @@ const REQUIRED_FILE_CONTAINS = {
   ],
   "codex-rs/core/src/context/world_state/top_level_tools.rs": [
     "pub(crate) struct TopLevelToolsState",
-    "self.messages.tool_update_hint.clone()",
+    "self.messages.tool_update_hint.as_cow()",
     "WorldStateUpdate::prefix_item",
     "self.messages.removed_namespaces_header.as_str()",
     "self.messages.removed_tools_header.as_str()",
@@ -1221,7 +1230,8 @@ const REQUIRED_FILE_CONTAINS = {
     "self.remote_models.get_mut().entry.models.clear();",
     "matches!(&self.catalog_source, CatalogSource::ExplicitProvider(_))",
     "current.models.clear();",
-    "if !remote_only && let Some(models) = self.catalog_source.fallback_models()",
+    "!self.endpoint_client.supports_gateway_catalog()",
+    "let Some(models) = self.catalog_source.fallback_models()",
     "let access_denied = matches!(error.http_status_code_value(), Some(401 | 403));",
     "CodexErrorDetails::RefreshTokenFailed(_)",
     "CodexErrorDetails::GatewayLoginRequired(_)",
@@ -1271,7 +1281,7 @@ const REQUIRED_FILE_CONTAINS = {
   ],
   "codex-rs/core/src/agent/control/spawn.rs": [
     "start_options.reserved_thread_id = Some(child_thread_id);",
-    ".persist_thread_spawn_edge_for_source(ephemeral, child_thread_id, source.as_ref())",
+    ".persist_thread_spawn_edge_for_source(\n                        ephemeral,\n                        child_thread_id,\n                        source.as_ref(),",
     "pending_spawn.wait_for_edge().await?;\n        let edge_write = edge_write_started_at.elapsed();\n        let child_create_started_at = Instant::now();\n        let new_thread = state\n            .spawn_child_thread(",
     "inherited_environments_for_source",
     "let inherited_environments = self",
@@ -1551,6 +1561,8 @@ const REQUIRED_EXPECTED_HEADERS = [
   "x-codex-ws-stream-request-start-ms",
   "OpenAI-Beta",
   "User-Agent",
+  "x-codex-exclude",
+  "x-codex-exclude-stream-fields",
 ];
 
 const REQUIRED_PRESERVED_TRANSPARENCY_HEADERS = [
@@ -1563,6 +1575,8 @@ const REQUIRED_PRESERVED_TRANSPARENCY_HEADERS = [
   "ws_request_header_x_openai_internal_codex_responses_lite",
   "x-codex-ws-stream-request-start-ms",
   "User-Agent",
+  "x-codex-exclude",
+  "x-codex-exclude-stream-fields",
 ];
 
 const REQUIRED_PROXY_REPLACED_HEADERS = ["Authorization", "ChatGPT-Account-Id"];
@@ -1832,7 +1846,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "file_contains_all": [
       "struct WsRequestText {\n    text: Utf8Bytes,\n    private: bool,",
       "on_encoded(request_text.as_ref());\n        let enriched = with_tool_results(request_text.as_str(), &ws_request.tool_results);",
-      "private: enriched.is_some(),",
+      "let private = enriched.is_some();",
       "if request.private {\n                send.with_subscriber(tracing::Dispatch::none()).await",
       ".is_some_and(|limit| request.text.len() > limit)"
     ]
@@ -1995,7 +2009,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "pub fn build_realtime_thread_headers(",
       "let mut headers = build_session_headers(Some(session_id), Some(thread_id));",
       "&& source.as_str().len() <= 256",
-      "headers.insert(\"x-codex-turn-metadata\", value);"
+      "pub const X_CODEX_TURN_METADATA_HEADER: &str = \"x-codex-turn-metadata\";",
+      "headers.insert(X_CODEX_TURN_METADATA_HEADER, value);"
     ]
   },
   {
@@ -2007,7 +2022,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "_ => Err(\"unsupported answer display version\")",
       "#[serde(tag = \"mode\", rename_all = \"camelCase\")]",
       "pub enum AgentMessageDisplay",
-      "moderated: stored.moderated || display.is_none(),"
+      "moderated: stored.moderated || (has_display && display.is_none()),",
+      "#[serde(rename = \"promptWellbeingResults\")]"
     ]
   },
   {
@@ -2239,6 +2255,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "compaction_responses_metadata",
       "responses_metadata",
       "run_remote_compaction_request_v2",
+      "output_schema: if uses_legacy_compaction {",
+      "turn_context.final_output_json_schema.clone()",
     ],
     expected_routes_all: ["/responses"],
     expected_headers_all: ["x-codex-turn-metadata"],
@@ -2254,7 +2272,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "build_session_headers",
       "x-codex-installation-id",
       "x-codex-turn-state",
-      "x-codex-turn-metadata",
+      "X_CODEX_TURN_METADATA_HEADER",
       "x-codex-parent-thread-id",
       "x-codex-window-id",
       "x-openai-memgen-request",
@@ -2290,12 +2308,15 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "build_session_headers",
       "x-openai-subagent",
       "x-codex-turn-state",
-      "x-codex-turn-metadata",
+      "X_CODEX_TURN_METADATA_HEADER",
       "x-codex-beta-features",
       "x-openai-internal-codex-responses-lite",
       "ws_request_header_x_openai_internal_codex_responses_lite",
       "x-codex-ws-stream-request-start-ms",
       "OPENAI_BETA_HEADER",
+      "headers.insert(\"x-codex-exclude\", HeaderValue::from_static(exclusions));",
+      ".entry(\"x-codex-exclude-stream-fields\")",
+      "\"delta.sequence_number,reasoning.added.encrypted_content\"",
     ],
     expected_headers_all: REQUIRED_PRESERVED_TRANSPARENCY_HEADERS,
   },
@@ -2595,6 +2616,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "SafetyBuffering",
       "safety_buffering",
       "event.metadata_events(safety_buffering)",
+      "const X_MODELS_ETAG_HEADER: &str = \"x-models-etag\";",
+      "ws_stream.handshake_models_etag.take()",
     ],
     expected_stream_events_all: [
       "response.created",
@@ -2923,7 +2946,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "self.remote_models.get_mut().entry.models.clear();",
       "matches!(&self.catalog_source, CatalogSource::ExplicitProvider(_))",
       "current.models.clear();",
-      "if !remote_only && let Some(models) = self.catalog_source.fallback_models()",
+      "!self.endpoint_client.supports_gateway_catalog()",
+      "let Some(models) = self.catalog_source.fallback_models()",
     ],
   },
   {
@@ -3675,7 +3699,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "file": "codex-rs/core/src/agent/control/spawn.rs",
     "file_contains_all": [
       "start_options.reserved_thread_id = Some(child_thread_id);",
-      ".persist_thread_spawn_edge_for_source(ephemeral, child_thread_id, source.as_ref())",
+      ".persist_thread_spawn_edge_for_source(\n                        ephemeral,\n                        child_thread_id,\n                        source.as_ref(),",
       "pending_spawn.wait_for_edge().await?;\n        let edge_write = edge_write_started_at.elapsed();\n        let child_create_started_at = Instant::now();\n        let new_thread = state\n            .spawn_child_thread("
     ]
   },
@@ -3745,7 +3769,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "file_contains_all": [
       "auth_owner: Option<AuthOwner>",
       "if websocket_session.auth_owner != auth_owner",
-      "if runtime_id.is_some()",
+      "self.websocket_session.runtime_id != runtime_id",
+      "self.websocket_session.connection_key.as_ref() != Some(&connection_key)",
       "self.websocket_session.auth_owner != auth_owner",
       "!owner.is_current()",
       "self.turn_state = Arc::new(OnceLock::new());",
