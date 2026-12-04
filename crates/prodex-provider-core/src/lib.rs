@@ -202,7 +202,8 @@ pub use implementation_registry::{
     PROVIDER_IMPLEMENTATION_ORDER, ProviderImplementationDescriptor,
     ProviderImplementationRegistry, provider_implementation_registry,
 };
-pub use models::{provider_model_catalog, provider_model_cost, provider_model_spec};
+pub use models::builtin_model_catalog as provider_model_catalog;
+pub use models::{provider_model_cost, provider_model_spec};
 pub use reasoning_effort::ProviderReasoningEffort;
 pub use runtime_metadata::*;
 pub use surface::*;

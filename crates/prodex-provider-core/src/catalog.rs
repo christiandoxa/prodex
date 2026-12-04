@@ -105,7 +105,10 @@ pub use reasoning::{
 
 #[path = "catalog/serialization.rs"]
 mod serialization;
-pub use serialization::{provider_catalog_json, provider_model_catalog_json, provider_model_json};
+pub use serialization::{
+    merge_provider_model_catalog_json, provider_catalog_json, provider_model_catalog_json,
+    provider_model_json,
+};
 
 #[path = "catalog/kiro.rs"]
 mod kiro;
@@ -128,13 +131,6 @@ pub use runtime::{
     RuntimeModelCatalogPlanInput, RuntimePlannedCatalogModel, normalize_runtime_dynamic_catalog,
     plan_runtime_model_catalog, render_local_runtime_model_catalog, render_runtime_model_catalog,
 };
-
-pub fn merge_provider_model_catalog_json<'a>(
-    provider: ProviderId,
-    additional_models: impl IntoIterator<Item = &'a serde_json::Value>,
-) -> Result<Vec<serde_json::Value>, ProviderModelCatalogLimitError> {
-    serialization::merge_provider_model_catalog_json(provider, additional_models)
-}
 
 fn merge_provider_catalog_ids(provider: ProviderId, additional: &[&str]) -> Vec<usize> {
     let entries = provider_catalog_entries_for(provider);

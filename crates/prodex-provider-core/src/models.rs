@@ -40,19 +40,15 @@ fn build_catalog(provider: ProviderId) -> Box<[ProviderModelSpec]> {
 static MODEL_CATALOGS: LazyLock<[Box<[ProviderModelSpec]>; PROVIDERS.len()]> =
     LazyLock::new(|| std::array::from_fn(|index| build_catalog(PROVIDERS[index])));
 
-pub(crate) fn builtin_model_catalog(provider: ProviderId) -> &'static [ProviderModelSpec] {
+pub fn builtin_model_catalog(provider: ProviderId) -> &'static [ProviderModelSpec] {
     MODEL_CATALOGS[provider_index(provider)].as_ref()
-}
-
-pub fn provider_model_catalog(provider: ProviderId) -> &'static [ProviderModelSpec] {
-    builtin_model_catalog(provider)
 }
 
 pub fn provider_model_spec(
     provider: ProviderId,
     model: &str,
 ) -> Option<&'static ProviderModelSpec> {
-    let models = provider_model_catalog(provider);
+    let models = builtin_model_catalog(provider);
     let aliases = models
         .iter()
         .map(|spec| spec.aliases.to_vec())

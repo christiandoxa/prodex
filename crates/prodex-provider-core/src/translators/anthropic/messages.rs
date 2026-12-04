@@ -227,10 +227,6 @@ fn rejected_response(reason: impl Into<String>) -> ProviderTransformResult {
     )
 }
 
-fn rejected_stream(reason: impl Into<String>) -> ProviderTransformResult {
-    rejected_response(reason)
-}
-
 fn empty_lossless_stream() -> ProviderTransformResult {
     ProviderTransformResult::lossless(
         ProviderId::Anthropic,

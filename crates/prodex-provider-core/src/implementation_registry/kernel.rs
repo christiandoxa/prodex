@@ -55,10 +55,6 @@ fn translator(provider: ProviderId) -> &'static dyn ProviderTranslator {
     }
 }
 
-fn model_catalog(provider: ProviderId) -> &'static [ProviderModelSpec] {
-    builtin_model_catalog(provider)
-}
-
 fn selected_endpoints(mask: u64) -> &'static [ProviderEndpoint] {
     let values = ALL_PROVIDER_ENDPOINTS
         .iter()
@@ -100,7 +96,7 @@ fn registration(provider: ProviderId) -> ProviderImplementationRegistration {
         supported_endpoints: selected_endpoints(plan.endpoint_mask),
         capabilities: capabilities(plan),
         passthrough_endpoints: selected_endpoints(plan.passthrough_mask),
-        model_catalog: model_catalog(provider),
+        model_catalog: builtin_model_catalog(provider),
         runtime_metadata: crate::runtime_metadata::provider_runtime_metadata(provider),
     }
 }

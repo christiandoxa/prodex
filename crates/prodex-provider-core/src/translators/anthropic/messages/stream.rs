@@ -23,7 +23,7 @@ pub(in super::super) fn translate_anthropic_stream_event_to_responses(
     let value: Value = match serde_json::from_str(data) {
         Ok(value) => value,
         Err(error) => {
-            return rejected_stream(format!("failed to parse Anthropic SSE JSON: {error}"));
+            return rejected_response(format!("failed to parse Anthropic SSE JSON: {error}"));
         }
     };
     let created_at = unix_now_secs();
@@ -31,7 +31,7 @@ pub(in super::super) fn translate_anthropic_stream_event_to_responses(
     let translated = match translated {
         Ok(Some(value)) => value,
         Ok(None) => return empty_lossless_stream(),
-        Err(reason) => return rejected_stream(reason),
+        Err(reason) => return rejected_response(reason),
     };
     ProviderTransformResult::lossless(
         ProviderId::Anthropic,
