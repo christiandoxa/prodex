@@ -249,8 +249,12 @@ where
             .map_err(|_| SessionPromptWriteError::VerificationInconclusive)?;
         let workspace_root = write::canonical_session_prompt_write_workspace(&request)?;
         let binding = self.binding(&request.binding_key)?;
-        let mut target =
-            self.resolve_session_prompt_write_target(&request, &workspace_root, binding.as_ref())?;
+        let mut target = self.resolve_session_target(
+            &workspace_root,
+            request.prodex_pid,
+            request.thread_id.as_deref(),
+            binding.as_ref(),
+        )?;
         let rollout_before = match self.output_source(&target) {
             Ok(path) => {
                 let metadata = std::fs::metadata(&path)

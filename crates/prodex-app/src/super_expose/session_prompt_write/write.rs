@@ -15,31 +15,7 @@ where
     P: super::ProcessInspector,
     Q: QueueControl,
 {
-    pub(super) fn resolve_session_prompt_write_target(
-        &self,
-        request: &SessionPromptWriteRequest,
-        workspace_root: &Path,
-        binding: Option<&SessionBinding>,
-    ) -> std::result::Result<ResolvedTarget, SessionPromptWriteError> {
-        self.resolve_session_target(
-            workspace_root,
-            request.prodex_pid,
-            request.thread_id.as_deref(),
-            binding,
-        )
-    }
-
-    pub(super) fn resolve_session_preempt_target(
-        &self,
-        requested_pid: Option<u32>,
-        requested_thread_id: Option<&str>,
-        workspace_root: &Path,
-        binding: Option<&SessionBinding>,
-    ) -> std::result::Result<ResolvedTarget, SessionPromptWriteError> {
-        self.resolve_session_target(workspace_root, requested_pid, requested_thread_id, binding)
-    }
-
-    fn resolve_session_target(
+    pub(super) fn resolve_session_target(
         &self,
         workspace_root: &Path,
         requested_pid: Option<u32>,

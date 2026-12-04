@@ -29,10 +29,10 @@ where
         let workspace_root =
             canonical_session_workspace(&request.workspace_root, request.cwd.as_deref())?;
         let binding = self.binding(&request.binding_key)?;
-        let target = self.resolve_session_preempt_target(
+        let target = self.resolve_session_target(
+            &workspace_root,
             request.prodex_pid,
             request.thread_id.as_deref(),
-            &workspace_root,
             binding.as_ref(),
         )?;
         let target = self.revalidate(&target, &workspace_root)?;
