@@ -340,7 +340,7 @@ fn wait_for_child(
 }
 
 #[cfg(windows)]
-fn assign_command_output_job(child: &Child) -> io::Result<OwnedHandle> {
+pub(crate) fn assign_command_output_job(child: &Child) -> io::Result<OwnedHandle> {
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
@@ -442,11 +442,11 @@ fn bounded_output_reader(
     })
 }
 
-fn join_bounded_output_reader(
-    reader: thread::JoinHandle<io::Result<(Vec<u8>, Option<Duration>)>>,
+pub(crate) fn join_bounded_output_reader<T>(
+    reader: thread::JoinHandle<io::Result<T>>,
     child: &mut Child,
     label: &str,
-) -> Result<(Vec<u8>, Option<Duration>)> {
+) -> Result<T> {
     let deadline = Instant::now() + Duration::from_millis(250);
     while !reader.is_finished() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));

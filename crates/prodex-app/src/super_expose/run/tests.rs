@@ -61,6 +61,7 @@ fn expose_output_preserves_line_redaction_and_utf8_across_pipe_reads() {
         "stdout",
     )
     .join()
+    .unwrap()
     .unwrap();
 
     assert_eq!(
@@ -94,11 +95,52 @@ fn expose_output_reports_an_oversized_line_and_resumes_on_the_next_line() {
         "stdout",
     )
     .join()
+    .unwrap()
     .unwrap();
 
     let result = manager.result(run_id).unwrap();
     assert_eq!(result["output"], "next line\n");
     assert_eq!(result["output_truncated"], true);
+}
+
+#[cfg(unix)]
+#[test]
+fn expose_releases_run_when_a_descendant_keeps_output_open() {
+    use super::{
+        Command, Duration, Stdio, join_child_readers, poll_child_status, spawn_child_readers,
+        spawn_registered_child,
+    };
+    use std::time::Instant;
+
+    let root = TestTempDir::new("expose-held-pipes");
+    let manager = manager_with_test_log(root.path());
+    let run_id = "fixture-run";
+    let running = record();
+    let child = Arc::clone(&running.child);
+    let cancel = Arc::clone(&running.cancel);
+    manager
+        .inner
+        .state
+        .lock()
+        .unwrap()
+        .runs
+        .insert(run_id.to_string(), running);
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", "printf 'finished\\n'; sleep 4 & exit 0"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    crate::configure_child_process_group(&mut command, true);
+    let pipes = spawn_registered_child(command, &child).unwrap();
+    let readers = spawn_child_readers(&manager, run_id, pipes.stdout, pipes.stderr);
+    let status = poll_child_status(&child, &cancel).unwrap();
+    let started = Instant::now();
+
+    assert!(join_child_readers(readers, &child));
+
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(status.success());
+    assert_eq!(manager.result(run_id).unwrap()["output"], "finished\n");
 }
 
 fn manager_with_test_log(root: &Path) -> RunManager {

@@ -1,5 +1,5 @@
 use super::*;
-use std::io::{BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Read};
 
 pub(super) fn prune_terminal_runs(runs: &mut BTreeMap<String, RunRecord>) {
     let mut completed = runs
@@ -32,6 +32,8 @@ pub(super) struct SpawnedChildPipes {
     pub(super) stdout: Option<ChildStdout>,
     pub(super) stderr: Option<ChildStderr>,
     pub(super) stdin: Option<ChildStdin>,
+    #[cfg(windows)]
+    pub(super) job: Option<std::os::windows::io::OwnedHandle>,
 }
 
 pub(super) fn spawn_registered_child(
@@ -39,6 +41,8 @@ pub(super) fn spawn_registered_child(
     child_slot: &Arc<Mutex<Option<Child>>>,
 ) -> std::result::Result<SpawnedChildPipes, String> {
     let mut child = command.spawn().map_err(|error| format!("spawn: {error}"))?;
+    #[cfg(windows)]
+    let job = crate::assign_command_output_job(&child).ok();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let stdin = child.stdin.take();
@@ -51,6 +55,8 @@ pub(super) fn spawn_registered_child(
         stdout,
         stderr,
         stdin,
+        #[cfg(windows)]
+        job,
     })
 }
 
@@ -59,7 +65,7 @@ pub(super) fn spawn_child_readers(
     run_id: &str,
     stdout: Option<ChildStdout>,
     stderr: Option<ChildStderr>,
-) -> Vec<thread::JoinHandle<()>> {
+) -> Vec<thread::JoinHandle<io::Result<()>>> {
     [
         stdout.map(|reader| {
             spawn_reader(
@@ -123,16 +129,18 @@ pub(super) fn terminate_registered_child(child_slot: &Arc<Mutex<Option<Child>>>)
     }
 }
 
-pub(super) fn clear_child_slot(child_slot: &Arc<Mutex<Option<Child>>>) {
-    if let Ok(mut slot) = child_slot.lock() {
-        slot.take();
-    }
-}
-
-pub(super) fn join_child_readers(readers: Vec<thread::JoinHandle<()>>) {
+pub(super) fn join_child_readers(
+    readers: Vec<thread::JoinHandle<io::Result<()>>>,
+    child_slot: &Mutex<Option<Child>>,
+) -> bool {
+    let Some(mut child) = child_slot.lock().ok().and_then(|mut slot| slot.take()) else {
+        return false;
+    };
+    let mut complete = true;
     for reader in readers {
-        let _ = reader.join();
+        complete &= crate::join_bounded_output_reader(reader, &mut child, "expose run").is_ok();
     }
+    complete
 }
 
 pub(super) fn apply_run_terminal_state(
@@ -161,7 +169,7 @@ pub(super) fn spawn_reader(
     run_id: String,
     reader: impl Read + Send + 'static,
     event_type: &'static str,
-) -> thread::JoinHandle<()> {
+) -> thread::JoinHandle<io::Result<()>> {
     thread::spawn(move || {
         let mut reader = BufReader::new(reader);
         let mut line = Vec::new();
@@ -171,16 +179,16 @@ pub(super) fn spawn_reader(
             let read = reader
                 .by_ref()
                 .take(OUTPUT_MAX_BYTES as u64 + 1)
-                .read_until(b'\n', &mut line);
+                .read_until(b'\n', &mut line)?;
             match read {
-                Ok(0) | Err(_) => break,
-                Ok(_) if line.len() <= OUTPUT_MAX_BYTES => {
+                0 => return Ok(()),
+                _ if line.len() <= OUTPUT_MAX_BYTES => {
                     manager.append(&run_id, event_type, Some(&line));
                 }
-                Ok(_) => {
+                _ => {
                     manager.append(&run_id, event_type, None);
-                    if !line.ends_with(b"\n") && reader.skip_until(b'\n').is_err() {
-                        break;
+                    if !line.ends_with(b"\n") {
+                        reader.skip_until(b'\n')?;
                     }
                 }
             }

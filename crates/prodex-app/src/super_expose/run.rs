@@ -5,7 +5,7 @@ use base64::Engine as _;
 use prodex_cli::SuperArgs;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -434,9 +434,10 @@ impl RunManager {
         let readers = spawn_child_readers(self, &run_id, pipes.stdout, pipes.stderr);
         write_child_task(pipes.stdin, &job.task, &job.cancel);
         let status = poll_child_status(&job.child, &job.cancel);
-        clear_child_slot(&job.child);
-        join_child_readers(readers);
-        self.finish_run(&run_id, &job.cancel, status);
+        #[cfg(windows)]
+        drop(pipes.job);
+        let output_complete = join_child_readers(readers, &job.child);
+        self.finish_run(&run_id, &job.cancel, status, output_complete);
     }
 
     fn child_command(&self, args: &SuperArgs) -> std::result::Result<Command, String> {
@@ -471,7 +472,13 @@ impl RunManager {
         self.finish_start_failed(run_id, message);
     }
 
-    fn finish_run(&self, run_id: &str, cancel: &AtomicBool, status: Option<ExitStatus>) {
+    fn finish_run(
+        &self,
+        run_id: &str,
+        cancel: &AtomicBool,
+        status: Option<ExitStatus>,
+        output_complete: bool,
+    ) {
         let Ok(mut state) = self.inner.state.lock() else {
             return;
         };
@@ -481,6 +488,9 @@ impl RunManager {
             };
             if record.state.terminal() {
                 return;
+            }
+            if !output_complete {
+                mark_output_truncated(record);
             }
             record.finished_at = Some(now_millis());
             apply_run_terminal_state(record, cancel.load(Ordering::SeqCst), status);
@@ -580,6 +590,7 @@ impl RunManager {
     fn append(&self, run_id: &str, event_type: &'static str, line: Option<&[u8]>) {
         if let Ok(mut state) = self.inner.state.lock()
             && let Some(record) = state.runs.get_mut(run_id)
+            && !record.state.terminal()
         {
             if let Some(line) = line {
                 append_output(record, event_type, line);
