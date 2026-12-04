@@ -55,7 +55,10 @@ pub fn auth_summary_from_stored_auth(stored_auth: &StoredAuth) -> AuthSummary {
         }
     };
     AuthSummary {
-        label: label.to_owned(),
+        label: label
+            .chars()
+            .filter(|character| !character.is_control())
+            .collect(),
         quota_compatible,
     }
 }

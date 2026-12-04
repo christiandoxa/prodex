@@ -79,6 +79,23 @@ fn openai_report(name: &str, usage: UsageResponse) -> QuotaReport {
     }
 }
 
+#[test]
+fn quota_report_does_not_emit_terminal_controls_from_auth_mode() {
+    let mut report = openai_report("main", main_windows(75, 1_700_000_100, 80, 1_700_604_800));
+    report.auth =
+        crate::auth_summary_from_auth_text(r#"{"auth_mode":"personal\u001b[31mAccessToken"}"#);
+
+    let rendered = render_quota_reports_with_layout(&[report], false, None, 160);
+
+    assert!(
+        !rendered.chars().any(|character| {
+            character.is_control() && !matches!(character, '\n' | '\r' | '\t')
+        }),
+        "rendered quota output contains terminal controls: {rendered:?}"
+    );
+    assert!(rendered.contains("personal[31mAccessToken"), "{rendered}");
+}
+
 fn copilot_report(reset_date: Option<&str>) -> QuotaReport {
     QuotaReport {
         name: "copilot-main".to_string(),
