@@ -1,31 +1,20 @@
 use super::{
-    OUTPUT_MAX_BYTES, RunRecord, RunState, append_output, build_child_args, events_page,
-    new_run_id, push_event, summary_json,
+    ExposeAuditLog, OUTPUT_MAX_BYTES, RunManager, RunRecord, RunState, append_output,
+    build_child_args, events_page, new_run_id, push_event, summary_json,
 };
+use crate::test_support::{TestEnvVarGuard, TestTempDir};
 use std::collections::VecDeque;
 use std::ffi::OsString;
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 #[test]
 fn dropping_run_manager_cancels_work_while_worker_handles_exist() {
-    use super::{ExposeAuditLog, RunManager};
-    use crate::test_support::{TestEnvVarGuard, TestTempDir};
     use std::sync::atomic::Ordering;
 
     let root = TestTempDir::new("expose-run-shutdown");
-    let _log_dir = TestEnvVarGuard::set("PRODEX_RUNTIME_LOG_DIR", &root.path().to_string_lossy());
-    let prodex_cli::Commands::Super(args) =
-        prodex_cli::parse_cli_command_from(["prodex", "s", "--no-presidio"]).unwrap()
-    else {
-        panic!("expected Super arguments");
-    };
-    let manager = RunManager::new(
-        root.path().to_path_buf(),
-        *args,
-        ExposeAuditLog::new().unwrap(),
-        "fixture-instance".to_string(),
-    );
+    let manager = manager_with_test_log(root.path());
     let mut running = record();
     running.state = RunState::Running;
     let cancel = Arc::clone(&running.cancel);
@@ -44,6 +33,87 @@ fn dropping_run_manager_cancels_work_while_worker_handles_exist() {
 
     assert!(cancel.load(Ordering::SeqCst));
     assert!(worker.inner.state.lock().unwrap().shutting_down);
+}
+
+#[test]
+fn expose_output_preserves_line_redaction_and_utf8_across_pipe_reads() {
+    use std::io::Read;
+
+    let root = TestTempDir::new("expose-run-output");
+    let manager = manager_with_test_log(root.path());
+    let run_id = "fixture-run";
+    manager
+        .inner
+        .state
+        .lock()
+        .unwrap()
+        .runs
+        .insert(run_id.to_string(), record());
+    let reader = b"Authorization: Bearer "
+        .as_slice()
+        .chain(b"fixture-token \xf0\x9f".as_slice())
+        .chain(b"\xa6\x80\n".as_slice());
+
+    super::spawn_reader(
+        manager.worker_handle(),
+        run_id.to_string(),
+        reader,
+        "stdout",
+    )
+    .join()
+    .unwrap();
+
+    assert_eq!(
+        manager.result(run_id).unwrap()["output"],
+        "Authorization: Bearer <redacted> 🦀\n",
+    );
+}
+
+#[test]
+fn expose_output_reports_an_oversized_line_and_resumes_on_the_next_line() {
+    use std::io::{self, Read};
+
+    let root = TestTempDir::new("expose-large-output");
+    let manager = manager_with_test_log(root.path());
+    let run_id = "fixture-run";
+    manager
+        .inner
+        .state
+        .lock()
+        .unwrap()
+        .runs
+        .insert(run_id.to_string(), record());
+    let reader = io::repeat(b'x')
+        .take(OUTPUT_MAX_BYTES as u64 + 1)
+        .chain(b"\nnext line\n".as_slice());
+
+    super::spawn_reader(
+        manager.worker_handle(),
+        run_id.to_string(),
+        reader,
+        "stdout",
+    )
+    .join()
+    .unwrap();
+
+    let result = manager.result(run_id).unwrap();
+    assert_eq!(result["output"], "next line\n");
+    assert_eq!(result["output_truncated"], true);
+}
+
+fn manager_with_test_log(root: &Path) -> RunManager {
+    let _log_dir = TestEnvVarGuard::set("PRODEX_RUNTIME_LOG_DIR", &root.to_string_lossy());
+    let prodex_cli::Commands::Super(args) =
+        prodex_cli::parse_cli_command_from(["prodex", "s", "--no-presidio"]).unwrap()
+    else {
+        panic!("expected Super arguments");
+    };
+    RunManager::new(
+        root.to_path_buf(),
+        *args,
+        ExposeAuditLog::new().unwrap(),
+        "fixture-instance".to_string(),
+    )
 }
 
 pub(super) fn record() -> RunRecord {

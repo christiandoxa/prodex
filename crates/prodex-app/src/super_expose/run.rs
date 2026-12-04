@@ -577,11 +577,15 @@ impl RunManager {
         }
     }
 
-    fn append(&self, run_id: &str, event_type: &'static str, bytes: &[u8]) {
+    fn append(&self, run_id: &str, event_type: &'static str, line: Option<&[u8]>) {
         if let Ok(mut state) = self.inner.state.lock()
             && let Some(record) = state.runs.get_mut(run_id)
         {
-            append_output(record, event_type, bytes);
+            if let Some(line) = line {
+                append_output(record, event_type, line);
+            } else {
+                mark_output_truncated(record);
+            }
         }
     }
 }

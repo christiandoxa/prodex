@@ -61,7 +61,7 @@ fn output_planning_preserves_empty_input_and_a_marker_typed_chunk() {
 }
 
 #[test]
-fn output_planning_preserves_lossy_redaction_and_event_only_clipping() {
+fn output_planning_preserves_lossy_redaction_and_splits_events_at_utf8_boundaries() {
     let mut record = record();
     append_output(&mut record, "stdout", &[255, b'a']);
     assert_eq!(record.output, "�a");
@@ -77,8 +77,9 @@ fn output_planning_preserves_lossy_redaction_and_event_only_clipping() {
     let mut record = super::tests::record();
     let text = format!("{}é", "x".repeat(8191));
     append_output(&mut record, "stderr", text.as_bytes());
-    assert_eq!(record.output, "x".repeat(8191));
-    assert_eq!(record.events[0].text, record.output);
+    assert_eq!(record.output, text);
+    assert_eq!(record.events[0].text, "x".repeat(8191));
+    assert_eq!(record.events[1].text, "é");
     assert!(!record.output_truncated);
-    assert_eq!(record.events.len(), 1);
+    assert_eq!(record.events.len(), 2);
 }

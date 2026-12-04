@@ -1,4 +1,5 @@
 use super::*;
+use std::io::{BufRead, BufReader};
 
 pub(super) fn prune_terminal_runs(runs: &mut BTreeMap<String, RunRecord>) {
     let mut completed = runs
@@ -158,16 +159,30 @@ pub(super) fn apply_run_terminal_state(
 pub(super) fn spawn_reader(
     manager: RunManager,
     run_id: String,
-    mut reader: impl Read + Send + 'static,
+    reader: impl Read + Send + 'static,
     event_type: &'static str,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
-        let mut buffer = [0_u8; 4096];
+        let mut reader = BufReader::new(reader);
+        let mut line = Vec::new();
         loop {
-            match reader.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(size) => manager.append(&run_id, event_type, &buffer[..size]),
-                Err(_) => break,
+            line.clear();
+            // Redact a complete line so pipe reads cannot split tokens or UTF-8 characters.
+            let read = reader
+                .by_ref()
+                .take(OUTPUT_MAX_BYTES as u64 + 1)
+                .read_until(b'\n', &mut line);
+            match read {
+                Ok(0) | Err(_) => break,
+                Ok(_) if line.len() <= OUTPUT_MAX_BYTES => {
+                    manager.append(&run_id, event_type, Some(&line));
+                }
+                Ok(_) => {
+                    manager.append(&run_id, event_type, None);
+                    if !line.ends_with(b"\n") && reader.skip_until(b'\n').is_err() {
+                        break;
+                    }
+                }
             }
         }
     })
@@ -175,20 +190,31 @@ pub(super) fn spawn_reader(
 
 pub(super) fn append_output(record: &mut RunRecord, event_type: &str, bytes: &[u8]) {
     let text = crate::redaction_redact_secret_like_text(&String::from_utf8_lossy(bytes));
-    let event_end = text.floor_char_boundary(MAX_RUN_EVENT_TEXT_BYTES);
-    if event_end == 0 {
+    if text.is_empty() {
         return;
     }
-    let remaining = OUTPUT_MAX_BYTES.saturating_sub(record.output.len());
-    let append_end = text.floor_char_boundary(event_end.min(remaining));
-    record.output.push_str(&text[..append_end]);
-    record.output_truncated |= append_end < event_end;
-    append_event(record, event_type, &text[..event_end]);
-    if record.output_truncated
-        && !record
-            .events
-            .iter()
-            .any(|event| event.event_type == "output_truncated")
+    let mut pending = text.as_str();
+    while !pending.is_empty() {
+        let (event_text, remainder) =
+            pending.split_at(pending.floor_char_boundary(MAX_RUN_EVENT_TEXT_BYTES));
+        let remaining = OUTPUT_MAX_BYTES.saturating_sub(record.output.len());
+        let append_end = event_text.floor_char_boundary(remaining);
+        record.output.push_str(&event_text[..append_end]);
+        record.output_truncated |= append_end < event_text.len();
+        append_event(record, event_type, event_text);
+        pending = remainder;
+    }
+    if record.output_truncated {
+        mark_output_truncated(record);
+    }
+}
+
+pub(super) fn mark_output_truncated(record: &mut RunRecord) {
+    record.output_truncated = true;
+    if !record
+        .events
+        .iter()
+        .any(|event| event.event_type == "output_truncated")
     {
         append_event(record, "output_truncated", "output limit reached");
     }
