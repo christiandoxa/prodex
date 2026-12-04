@@ -148,7 +148,7 @@ Every other query remains enabled. CI also reads the JSON report and requires
 exit-code gate.
 
 The parallel `supply-chain` job runs pinned `cargo-audit 0.23.0`, all configured
-`cargo-deny 0.22.2` checks, `cargo-machete 0.10.1`, and source SBOM generation
+`cargo-deny 0.22.3` checks, `cargo-machete 0.10.1`, and source SBOM generation
 with Syft **1.57.2**.
 `deny.toml` allows only the licenses present in the reviewed lockfile, denies
 wildcard dependencies and OpenSSL/native-tls, and treats duplicate versions as

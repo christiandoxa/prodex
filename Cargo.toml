@@ -129,7 +129,7 @@ reqwest = { version = "0.13.5", default-features = false }
 rpassword = "7.5.5"
 crossterm = "0.29.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
-rustls = { version = "0.23.46", default-features = false, features = ["aws-lc-rs", "std"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws-lc-rs", "std"] }
 rustls-native-certs = "0.8.5"
 runtime_log = { package = "prodex-runtime-log", path = "crates/prodex-runtime-log", version = "0.173.0" }
 runtime_proxy_crate = { package = "prodex-runtime-proxy", path = "crates/prodex-runtime-proxy", version = "0.173.0" }

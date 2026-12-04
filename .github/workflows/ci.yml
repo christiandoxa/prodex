@@ -1236,7 +1236,7 @@ jobs:
             ~/.cargo/bin/cargo-audit
             ~/.cargo/bin/cargo-deny
             ~/.cargo/bin/cargo-machete
-          key: ${{ runner.os }}-cargo-supply-chain-tools-audit-0.23.0-deny-0.22.2-machete-0.10.1
+          key: ${{ runner.os }}-cargo-supply-chain-tools-audit-0.23.0-deny-0.22.3-machete-0.10.1
 
       - name: Install cargo supply-chain tools in parallel
         shell: bash
@@ -1264,7 +1264,7 @@ jobs:
             pids+=("$!")
           }
           run_install cargo-audit install_tool cargo-audit cargo-audit --locked --version 0.23.0
-          run_install cargo-deny install_tool cargo-deny cargo-deny --locked --version 0.22.2
+          run_install cargo-deny install_tool cargo-deny cargo-deny --locked --version 0.22.3
           run_install cargo-machete install_tool cargo-machete cargo-machete --locked --version 0.10.1
 
           status=0
