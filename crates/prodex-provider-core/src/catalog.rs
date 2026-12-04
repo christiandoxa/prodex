@@ -209,7 +209,7 @@ fn normalize_model(provider: ProviderId, model: &str) -> String {
         .to_string()
 }
 
-fn provider_catalog_entries_static() -> &'static [ProviderCatalogEntry] {
+pub fn provider_catalog_entries() -> &'static [ProviderCatalogEntry] {
     static ENTRIES: OnceLock<Vec<ProviderCatalogEntry>> = OnceLock::new();
     ENTRIES
         .get_or_init(|| {
@@ -219,12 +219,8 @@ fn provider_catalog_entries_static() -> &'static [ProviderCatalogEntry] {
         .as_slice()
 }
 
-pub fn provider_catalog_entries() -> &'static [ProviderCatalogEntry] {
-    provider_catalog_entries_static()
-}
-
 pub fn provider_catalog_entries_for(provider: ProviderId) -> Vec<&'static ProviderCatalogEntry> {
-    let entries = provider_catalog_entries_static();
+    let entries = provider_catalog_entries();
     assert!(
         entries.len() <= PROVIDER_MODEL_CATALOG_HARD_LIMIT,
         "built-in provider catalog exceeds the model limit"
@@ -243,7 +239,7 @@ pub fn provider_catalog_entry(
     if model.is_empty() || model.len() > 4_096 {
         return None;
     }
-    provider_catalog_entries_static().iter().find(|entry| {
+    provider_catalog_entries().iter().find(|entry| {
         entry.provider == provider
             && (entry.id.eq_ignore_ascii_case(model)
                 || entry

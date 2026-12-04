@@ -35,10 +35,6 @@ pub(crate) struct ProviderReasoningPlan {
     pub(crate) default_effort: Option<String>,
 }
 
-pub(crate) fn reasoning_effort_label(effort: ProviderReasoningEffort) -> Option<&'static str> {
-    effort.label()
-}
-
 type ReasoningCatalogData = (
     Vec<&'static ProviderCatalogEntry>,
     Vec<Option<Vec<&'static str>>>,
@@ -54,7 +50,7 @@ pub(crate) fn reasoning_catalog_data(provider: ProviderId) -> ReasoningCatalogDa
                 values
                     .iter()
                     .copied()
-                    .filter_map(reasoning_effort_label)
+                    .filter_map(ProviderReasoningEffort::label)
                     .collect()
             })
         })
@@ -86,7 +82,7 @@ pub fn provider_model_reasoning_resolution(
                     efforts: efforts.as_deref(),
                     default_effort: entry
                         .default_reasoning_effort
-                        .and_then(reasoning_effort_label),
+                        .and_then(ProviderReasoningEffort::label),
                 },
             )
             .collect::<Vec<_>>();

@@ -2,6 +2,7 @@ mod version;
 pub use version::{parse_prodex_version, version_guard_plan};
 
 use crate::KernelError;
+pub use crate::runtime::profile_health_effective_score as effective_score;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContinuityRouteKind {
@@ -96,15 +97,6 @@ pub struct BrokerVersionGuardPlan {
     pub outcome: BrokerVersionGuardOutcome,
     pub use_version_identity: bool,
     pub replacement_reason: Option<BrokerReplacementReason>,
-}
-
-pub fn effective_score(
-    score: u32,
-    updated_at: i64,
-    now: i64,
-    decay_seconds: i64,
-) -> Result<u32, KernelError> {
-    crate::runtime::profile_health_effective_score(score, updated_at, now, decay_seconds)
 }
 
 pub fn stale_verified(
