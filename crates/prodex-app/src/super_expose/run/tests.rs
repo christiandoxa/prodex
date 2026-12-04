@@ -7,6 +7,45 @@ use std::ffi::OsString;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
+#[test]
+fn dropping_run_manager_cancels_work_while_worker_handles_exist() {
+    use super::{ExposeAuditLog, RunManager};
+    use crate::test_support::{TestEnvVarGuard, TestTempDir};
+    use std::sync::atomic::Ordering;
+
+    let root = TestTempDir::new("expose-run-shutdown");
+    let _log_dir = TestEnvVarGuard::set("PRODEX_RUNTIME_LOG_DIR", &root.path().to_string_lossy());
+    let prodex_cli::Commands::Super(args) =
+        prodex_cli::parse_cli_command_from(["prodex", "s", "--no-presidio"]).unwrap()
+    else {
+        panic!("expected Super arguments");
+    };
+    let manager = RunManager::new(
+        root.path().to_path_buf(),
+        *args,
+        ExposeAuditLog::new().unwrap(),
+        "fixture-instance".to_string(),
+    );
+    let mut running = record();
+    running.state = RunState::Running;
+    let cancel = Arc::clone(&running.cancel);
+    manager
+        .inner
+        .state
+        .lock()
+        .unwrap()
+        .runs
+        .insert("fixture-run".to_string(), running);
+    let worker = manager.worker_handle();
+    drop(manager.worker_handle());
+    assert!(!cancel.load(Ordering::SeqCst));
+
+    drop(manager);
+
+    assert!(cancel.load(Ordering::SeqCst));
+    assert!(worker.inner.state.lock().unwrap().shutting_down);
+}
+
 pub(super) fn record() -> RunRecord {
     RunRecord {
         state: RunState::Queued,

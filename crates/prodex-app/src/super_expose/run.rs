@@ -75,9 +75,9 @@ impl RunState {
     }
 }
 
-#[derive(Clone)]
 pub(super) struct RunManager {
     inner: Arc<RunManagerInner>,
+    owns_shutdown: bool,
 }
 
 struct RunManagerInner {
@@ -163,6 +163,14 @@ impl RunManager {
                 }),
                 threads: Mutex::new(Vec::new()),
             }),
+            owns_shutdown: true,
+        }
+    }
+
+    fn worker_handle(&self) -> Self {
+        Self {
+            inner: Arc::clone(&self.inner),
+            owns_shutdown: false,
         }
     }
 
@@ -328,7 +336,7 @@ impl RunManager {
             record.state = RunState::Starting;
             record.started_at = Some(now_millis());
             push_event(record, "run_started", "");
-            let manager = self.clone();
+            let manager = self.worker_handle();
             let handle = thread::spawn(move || manager.execute(job));
             if let Ok(mut threads) = self.inner.threads.lock() {
                 threads.push(handle);
@@ -423,7 +431,7 @@ impl RunManager {
             "super_expose_run_started",
             [crate::runtime_proxy_log_field("run_id", run_id.clone())],
         );
-        let readers = spawn_child_readers(self.clone(), &run_id, pipes.stdout, pipes.stderr);
+        let readers = spawn_child_readers(self, &run_id, pipes.stdout, pipes.stderr);
         write_child_task(pipes.stdin, &job.task, &job.cancel);
         let status = poll_child_status(&job.child, &job.cancel);
         clear_child_slot(&job.child);
@@ -580,7 +588,7 @@ impl RunManager {
 
 impl Drop for RunManager {
     fn drop(&mut self) {
-        if Arc::strong_count(&self.inner) == 1 {
+        if self.owns_shutdown {
             self.shutdown();
         }
     }

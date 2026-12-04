@@ -54,14 +54,28 @@ pub(super) fn spawn_registered_child(
 }
 
 pub(super) fn spawn_child_readers(
-    manager: RunManager,
+    manager: &RunManager,
     run_id: &str,
     stdout: Option<ChildStdout>,
     stderr: Option<ChildStderr>,
 ) -> Vec<thread::JoinHandle<()>> {
     [
-        stdout.map(|reader| spawn_reader(manager.clone(), run_id.to_string(), reader, "stdout")),
-        stderr.map(|reader| spawn_reader(manager, run_id.to_string(), reader, "stderr")),
+        stdout.map(|reader| {
+            spawn_reader(
+                manager.worker_handle(),
+                run_id.to_string(),
+                reader,
+                "stdout",
+            )
+        }),
+        stderr.map(|reader| {
+            spawn_reader(
+                manager.worker_handle(),
+                run_id.to_string(),
+                reader,
+                "stderr",
+            )
+        }),
     ]
     .into_iter()
     .flatten()
@@ -69,6 +83,9 @@ pub(super) fn spawn_child_readers(
 }
 
 pub(super) fn write_child_task(mut stdin: Option<ChildStdin>, task: &str, cancel: &AtomicBool) {
+    if cancel.load(Ordering::SeqCst) {
+        return;
+    }
     let Some(mut stdin) = stdin.take() else {
         return;
     };
