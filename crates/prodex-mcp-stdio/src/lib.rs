@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 
 const MCP_MESSAGE_MAX_BYTES: usize = 64 * 1024 * 1024;
 // Framing headers are bounded independently so an attacker cannot grow the
@@ -42,8 +42,13 @@ pub fn read_mcp_message<R: BufRead>(reader: &mut R) -> Result<Option<(Value, Mcp
                 anyhow::bail!("duplicate MCP Content-Length header");
             }
         }
-        let mut body = vec![0_u8; content_length];
-        reader.read_exact(&mut body)?;
+        let mut body = Vec::new();
+        reader.take(content_length as u64).read_to_end(&mut body)?;
+        if body.len() != content_length {
+            return Err(
+                io::Error::new(io::ErrorKind::UnexpectedEof, "truncated MCP JSON body").into(),
+            );
+        }
         let value = serde_json::from_slice(&body).context("failed to parse MCP JSON body")?;
         return Ok(Some((value, McpMessageFraming::ContentLength)));
     }
@@ -428,7 +433,20 @@ mod tests {
 
     #[test]
     fn rejects_truncated_content_length_frame() {
-        let mut reader = BufReader::new(b"Content-Length: 8\r\n\r\n{}".as_slice());
+        struct SmallReads<'a>(&'a [u8]);
+
+        impl Read for SmallReads<'_> {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                assert!(
+                    buffer.len() <= 4096,
+                    "a short read should not reserve the advertised body"
+                );
+                self.0.read(buffer)
+            }
+        }
+
+        let raw = format!("Content-Length: {MCP_MESSAGE_MAX_BYTES}\r\n\r\n{{}}");
+        let mut reader = BufReader::with_capacity(128, SmallReads(raw.as_bytes()));
 
         let err = read_mcp_message(&mut reader).expect_err("truncated MCP frame should fail");
 

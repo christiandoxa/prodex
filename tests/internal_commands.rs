@@ -1,5 +1,5 @@
 #[cfg(unix)]
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::Command;
 #[cfg(unix)]
 use std::process::Stdio;
@@ -78,7 +78,7 @@ fn mcp_jsonl_bridge_reports_child_failure_without_waiting_for_stdin_eof() {
             "__mcp-jsonl-bridge",
             "sh",
             "-c",
-            "printf 'cohort mismatch: active daemon build differs\\n' >&2; exit 7",
+            "exec 1>&-; sleep 0.1; printf 'cohort mismatch: active daemon build differs\\n' >&2; exit 7",
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -115,6 +115,40 @@ fn mcp_jsonl_bridge_reports_child_failure_without_waiting_for_stdin_eof() {
     assert!(
         stderr.contains("cohort mismatch: active daemon build differs"),
         "unexpected stderr: {stderr}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn mcp_jsonl_bridge_forwards_a_reply_written_after_client_eof() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_prodex"))
+        .args([
+            "__mcp-jsonl-bridge",
+            "sh",
+            "-c",
+            r#"IFS= read -r request || exit 3
+                if IFS= read -r extra; then exit 4; fi
+                sleep 0.1
+                printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{}}'"#,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("bridge should start");
+    let mut stdin = child.stdin.take().expect("bridge stdin should be piped");
+    writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"fixture"}}"#).unwrap();
+    drop(stdin);
+    let output = child.wait_with_output().expect("bridge should exit");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        serde_json::json!({"jsonrpc":"2.0", "id":1, "result":{}}),
     );
 }
 

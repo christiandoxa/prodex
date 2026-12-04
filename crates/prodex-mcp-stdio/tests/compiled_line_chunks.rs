@@ -21,12 +21,16 @@ fn compiled_line_planner_preserves_utf8_split_and_leaves_following_message_buffe
 
 #[test]
 fn compiled_line_planner_retains_split_content_length_and_header_limits() {
-    let source = b"\r\nContent-Length: 2\r\nX-Extra: yes\r\n\r\n{}";
+    let source = b"\r\nContent-Length: 2\r\nX-Extra: yes\r\n\r\n{}{\"next\":true}\n";
     for capacity in [1, 2, 5, 128] {
         let mut reader = BufReader::with_capacity(capacity, source.as_slice());
         assert_eq!(
             read_mcp_message(&mut reader).unwrap(),
             Some((json!({}), McpMessageFraming::ContentLength))
+        );
+        assert_eq!(
+            read_mcp_message(&mut reader).unwrap(),
+            Some((json!({"next":true}), McpMessageFraming::JsonLine))
         );
     }
     for prefix in [" ", "\x0b"] {

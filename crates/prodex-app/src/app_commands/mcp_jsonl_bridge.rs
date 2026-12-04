@@ -8,6 +8,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 const MCP_BRIDGE_MONITOR_INTERVAL: Duration = Duration::from_millis(10);
+const MCP_BRIDGE_PIPE_CLOSE_GRACE: Duration = Duration::from_millis(500);
 const MCP_BRIDGE_OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 const MCP_BRIDGE_STDERR_LIMIT: usize = 64 * 1024;
 type McpStderrReader = JoinHandle<io::Result<(Vec<u8>, bool)>>;
@@ -104,7 +105,11 @@ fn handle_finished_mcp_input(
         input.take().expect("finished input pump should exist"),
         "input",
     );
-    let child_status = child.try_wait().ok().flatten();
+    let child_status = if input_result.is_ok() {
+        wait_for_mcp_child_after_pipe_close(child)?
+    } else {
+        poll_mcp_child(child)?
+    };
     stop_mcp_child(child);
     let output_result =
         join_mcp_bridge_pump(output.take().expect("output pump should exist"), "output");
@@ -128,12 +133,13 @@ fn handle_finished_mcp_output(
         stop_mcp_child(child);
         return Err(err);
     }
-    if let Some(status) = poll_mcp_child(child)? {
-        join_finished_mcp_input(input)?;
-        return mcp_child_status_result(status, join_mcp_stderr(stderr)?);
-    }
+    let status = wait_for_mcp_child_after_pipe_close(child)?;
     stop_mcp_child(child);
-    bail!("MCP server closed stdout before exiting");
+    let Some(status) = status else {
+        bail!("MCP server closed stdout before exiting");
+    };
+    join_finished_mcp_input(input)?;
+    mcp_child_status_result(status, join_mcp_stderr(stderr)?)
 }
 
 fn handle_exited_mcp_child(
@@ -165,6 +171,18 @@ fn join_finished_mcp_input(input: &mut Option<JoinHandle<Result<()>>>) -> Result
         )?;
     }
     Ok(())
+}
+
+// A pipe can close before the server publishes its final reply or exit status.
+fn wait_for_mcp_child_after_pipe_close(child: &mut Child) -> Result<Option<ExitStatus>> {
+    let deadline = Instant::now() + MCP_BRIDGE_PIPE_CLOSE_GRACE;
+    loop {
+        let status = poll_mcp_child(child)?;
+        if status.is_some() || Instant::now() >= deadline {
+            return Ok(status);
+        }
+        std::thread::sleep(MCP_BRIDGE_MONITOR_INTERVAL);
+    }
 }
 
 fn poll_mcp_child(child: &mut Child) -> Result<Option<ExitStatus>> {
