@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 const OPENAI_TUNNEL_CLIENT_MINIMUM_VERSION: &str = "0.0.13";
-const OPENAI_TUNNEL_CLIENT_LATEST_STABLE_REFERENCE: &str = "0.0.21";
+const OPENAI_TUNNEL_CLIENT_LATEST_STABLE_REFERENCE: &str = "0.0.22";
 const OPENAI_TUNNEL_CLIENT_RELEASE_URL: &str =
     "https://github.com/openai/tunnel-client/releases/latest";
 const OPENAI_TUNNEL_CLIENT_READY_TIMEOUT: Duration = if cfg!(all(test, windows)) {
@@ -334,9 +334,10 @@ fn remove_inherited_tunnel_configuration(command: &mut Command) {
         "TUNNEL_CLIENT_PROFILE_FILE",
         "TUNNEL_CLIENT_PROFILE_DIR",
         "CONTROL_PLANE_BASE_URL",
-        // The managed tunnel pins its endpoint and automatic OAuth discovery.
-        // Unrelated 0.0.21 regional/UI settings must not override that contract.
+        // Keep the managed endpoint, startup behavior, and OAuth discovery isolated.
         "CONTROL_PLANE_RESIDENCY",
+        "CONTROL_PLANE_TUNNEL_BASE_PATH",
+        "CONTROL_PLANE_EXIT_ON_REQUIRED_UPGRADE",
         "MCP_OAUTH_DISCOVERY",
         "ADMIN_UI_BASE_PATH",
         "ADMIN_UI_PUBLIC_ORIGIN",
@@ -628,6 +629,10 @@ mod version_policy_tests {
                 "0.0.21+714f2d67844b660af25754f1d19b0360b346b13b (git sha: 714f2d67844b660af25754f1d19b0360b346b13b)",
                 "0.0.21",
             ),
+            (
+                "0.0.22+a6b1820911559da47f763c0b5e3651eb63702288 (git sha: a6b1820911559da47f763c0b5e3651eb63702288)",
+                "0.0.22",
+            ),
         ] {
             assert_eq!(
                 prodex_kernel::rich::super_expose_tunnel_supported_version(
@@ -675,6 +680,8 @@ mod version_policy_tests {
             ("MCP_STDIO_FAILURE_POLICY", "unrelated-stdio-policy"),
             ("HARPOON_OAUTH_FORWARD_ORIGINS", "https://auth.example.com"),
             ("CONTROL_PLANE_RESIDENCY", "eu"),
+            ("CONTROL_PLANE_TUNNEL_BASE_PATH", "/unrelated-tunnels"),
+            ("CONTROL_PLANE_EXIT_ON_REQUIRED_UPGRADE", "true"),
             ("MCP_OAUTH_DISCOVERY", "disabled"),
             ("ADMIN_UI_BASE_PATH", "/unrelated-tunnel"),
             ("ADMIN_UI_PUBLIC_ORIGIN", "https://admin.example.com"),
