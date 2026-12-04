@@ -585,6 +585,11 @@ prodex exec "review this repo"
 prodex delete 00000000-0000-7000-8000-000000000042
 ```
 
+With Codex 0.174.0 or later, use `prodex --cloud --env example-environment`
+to start a Cloud chat or `prodex run --profile main resume --cloud` to resume one.
+Choose the profile that owns the Cloud chat. Codex manages Cloud inference,
+quota, and session state using that profile's sign-in.
+
 Codex-owned TUI commands such as `/usage`, `/goal`, `/import`, and `/delete` stay upstream Codex behavior. Prodex preserves their request metadata through the proxy and does not add a competing command surface. If an active goal reaches Codex's `usage_limited` state while the TUI remains open, Prodex waits for another quota-ready OpenAI profile, gracefully relaunches the same session, releases its old affinity, and invokes `/goal resume`; `--no-auto-rotate` disables this recovery. The CLI form `prodex delete <session>` passes through to Codex and, after a successful delete, prunes matching Prodex session affinity metadata.
 
 </details>

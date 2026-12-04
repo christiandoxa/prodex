@@ -161,6 +161,7 @@ fn codex_option_takes_value(flag: &str) -> bool {
             | "--enable"
             | "--disable"
             | "--remote"
+            | "--env"
             | "--remote-auth-token-env"
             | "--output-schema"
             | "-o"
@@ -220,6 +221,22 @@ fn literal_tail_start(args: &[OsString]) -> usize {
     args.iter()
         .position(|arg| arg == "--")
         .unwrap_or(args.len())
+}
+
+/// Detect an explicit native Cloud launch without interpreting option values or literal text.
+pub fn codex_cloud_requested(args: &[OsString]) -> bool {
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--cloud") => return true,
+            Some("--") => break,
+            Some(option) if codex_option_takes_value(option) => {
+                args.next();
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 pub fn is_codex_exec_invocation(args: &[OsString]) -> bool {

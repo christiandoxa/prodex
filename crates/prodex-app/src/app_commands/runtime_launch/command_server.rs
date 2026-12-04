@@ -3,9 +3,9 @@ use super::{
     RuntimeLaunchPreparationBuilder, RuntimeLaunchRequest, RuntimeLaunchSelection,
     RuntimeLaunchStrategy, codex_child_plan, default_codex_home, execute_runtime_launch,
     exit_with_status, extract_prodex_dry_run_flag, is_codex_command_server_subcommand,
-    print_runtime_launch_dry_run, print_runtime_launch_dry_run_report, prodex_dry_run_requested,
-    remove_upstream_proxy_env, run_child_plan, validate_credential_free_http_url,
-    validate_runtime_launch_upstream_base_url,
+    prepare_codex_launch_args, print_runtime_launch_dry_run, print_runtime_launch_dry_run_report,
+    prodex_dry_run_requested, remove_upstream_proxy_env, run_child_plan,
+    validate_credential_free_http_url, validate_runtime_launch_upstream_base_url,
 };
 use crate::app_state::load_registered_app_state_and_repair;
 use std::ffi::OsString;
@@ -17,6 +17,9 @@ enum RunLaunchRoute {
 }
 
 pub(crate) fn handle_run(args: RunArgs) -> Result<()> {
+    if prodex_runtime_launch::codex_cloud_requested(&args.codex_args) {
+        return execute_codex_cloud(args);
+    }
     if codex_remote_exec_requested(&args.codex_args) {
         return execute_codex_remote_exec(args);
     }
@@ -78,6 +81,48 @@ fn execute_codex_remote_exec(args: RunArgs) -> Result<()> {
     // Native remote exec rejects client configuration overrides. Keep local inference setup out of its launch.
     let home = default_codex_home(&AppPaths::discover()?)?;
     let mut child = codex_child_plan(home, codex_args);
+    if args.no_proxy {
+        remove_upstream_proxy_env(&mut child);
+    }
+    exit_with_status(run_child_plan(&child, None)?)
+}
+
+fn execute_codex_cloud(args: RunArgs) -> Result<()> {
+    anyhow::ensure!(
+        args.base_url.is_none() && !args.auto_rotate && !args.auto_redeem,
+        "Codex Cloud owns its upstream URL, account routing, and quota"
+    );
+    let (dry_run, codex_args) =
+        extract_prodex_dry_run_flag(&args.codex_args_with_feature_overrides()?);
+    if dry_run || args.dry_run {
+        return print_runtime_launch_dry_run_report(
+            "run",
+            "Codex Cloud owns inference and Cloud session state. Prodex uses the selected Codex home for authentication.\n",
+        );
+    }
+
+    let paths = AppPaths::discover()?;
+    let profiles = load_registered_app_state_and_repair(&paths)?.state;
+    let home = if profiles.profiles.is_empty() && args.profile.is_none() {
+        default_codex_home(&paths)?
+    } else {
+        let name = prodex_runtime_launch::resolve_profile_name(&profiles, args.profile.as_deref())?;
+        let profile = profiles
+            .profiles
+            .get(&name)
+            .ok_or_else(|| anyhow::anyhow!("profile '{name}' is missing"))?;
+        anyhow::ensure!(
+            profile.provider.supports_codex_runtime(),
+            "Codex Cloud requires an OpenAI/Codex profile"
+        );
+        crate::prepare_profile_codex_home(&paths, profile)?;
+        profile.codex_home.clone()
+    };
+
+    // Cloud validates its own CLI options and rejects locally generated config overrides.
+    let (codex_args, _) = prepare_codex_launch_args(&codex_args, args.full_access);
+    let mut child = codex_child_plan(home, codex_args);
+    child.reset_terminal_keyboard_enhancement = true;
     if args.no_proxy {
         remove_upstream_proxy_env(&mut child);
     }

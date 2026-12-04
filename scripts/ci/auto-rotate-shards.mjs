@@ -68,6 +68,7 @@ const AUTO_ROTATE_SHARDS = Object.freeze([
     filters: [
       "run::run_exec_preserves_prompt_and_piped_stdin",
       "run::run_exec_remote_keeps_the_server_in_control",
+      "run::run_cloud_preserves_native_arguments_and_profile_without_quota_preflight",
       "run::explicit_profile_can_disable_auto_rotate",
       "run::run_preflight_checks_fallback_profiles_in_parallel",
       "login::concurrency::run_keeps_profile_removed_during_preflight_deleted",

@@ -176,6 +176,55 @@ fn run_exec_remote_keeps_the_server_in_control() {
 }
 
 #[test]
+fn run_cloud_preserves_native_arguments_and_profile_without_quota_preflight() {
+    let fixture = setup_fixture();
+    let args_log = [(
+        "TEST_CODEX_ARGS_LOG",
+        fixture.codex_args_log.to_str().unwrap(),
+    )];
+    for (args, expected, home) in [
+        (
+            &["--cloud", "--env", "example-environment"][..],
+            &["--cloud", "--env", "example-environment"][..],
+            &fixture.main_home,
+        ),
+        (
+            &[
+                "run",
+                "--profile",
+                "second",
+                "resume",
+                "--cloud",
+                "00000000-0000-4000-8000-000000000001",
+            ][..],
+            &["resume", "--cloud", "00000000-0000-4000-8000-000000000001"][..],
+            &fixture.second_home,
+        ),
+    ] {
+        let output = run_prodex_with_env(&fixture, args, &args_log);
+
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            fs::read_to_string(&fixture.codex_args_log)
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(
+            fs::read_to_string(&fixture.codex_log).unwrap().trim(),
+            home.to_str().unwrap()
+        );
+    }
+    assert_eq!(fixture.usage_server.max_concurrent_requests(), 0);
+    assert_eq!(active_profile(&fixture.prodex_home), "main");
+}
+
+#[test]
 fn explicit_profile_can_disable_auto_rotate() {
     let fixture = setup_fixture();
 

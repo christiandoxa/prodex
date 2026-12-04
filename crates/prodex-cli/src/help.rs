@@ -92,6 +92,8 @@ pub(crate) const CLI_RUN_AFTER_HELP: &str = r#"Examples:
   prodex super
   prodex exec "review this repo"
   prodex run --profile main
+  prodex --cloud --env <env-id>
+  prodex run --profile main resume --cloud
   prodex run --web-search indexed
   prodex run --rollout-budget-tokens 100000
   prodex run --current-time-reminder
@@ -102,6 +104,7 @@ pub(crate) const CLI_RUN_AFTER_HELP: &str = r#"Examples:
 Notes:
   Eligible pre-commit rotation is allowed by default when another supported profile or key is available.
   Bare `prodex <args>` is treated as `prodex run <args>`.
+  With `--cloud`, Codex owns inference, quota, and session state, using the selected profile for authentication.
   A lone session id is forwarded as `codex resume <session-id>`.
   Codex runtime feature overrides are passed through with `-c`: `--web-search disabled|cached|indexed|live`, `--rollout-budget-tokens`, `--current-time-reminder`, and `--respect-system-proxy` / `--no-respect-system-proxy`.
   If the selected profile's `config.toml` sets `model_provider` to a non-OpenAI backend, prodex launches Codex directly without quota preflight or the local auto-rotate proxy."#;

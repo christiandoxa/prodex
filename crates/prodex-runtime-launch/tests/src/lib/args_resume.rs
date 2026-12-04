@@ -122,6 +122,23 @@ fn codex_resume_detection_skips_thread_source_option_values() {
 }
 
 #[test]
+fn cloud_launch_skips_option_values_and_literals() {
+    let environment = "00000000-0000-4000-8000-000000000002";
+    let start = ["--cloud", "--env", environment].map(OsString::from);
+    assert!(codex_cloud_requested(&start));
+    assert_eq!(normalize_run_codex_args(&start), start);
+    assert!(codex_cloud_requested(
+        &["resume", "--cloud"].map(OsString::from)
+    ));
+    assert!(!codex_cloud_requested(
+        &["--env", "--cloud"].map(OsString::from)
+    ));
+    assert!(!codex_cloud_requested(
+        &["exec", "--", "--cloud"].map(OsString::from)
+    ));
+}
+
+#[test]
 fn codex_resume_session_id_extracts_target_before_prompt() {
     let args = [
         OsString::from("resume"),
