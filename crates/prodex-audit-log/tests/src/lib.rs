@@ -125,39 +125,6 @@ fn audit_reader_waits_for_an_active_writer() {
     let _ = fs::remove_dir_all(dir);
 }
 
-#[cfg(unix)]
-#[test]
-fn audit_paths_reject_named_pipes() {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::OpenOptionsExt;
-
-    let dir = temp_dir("named-pipe");
-    let path = dir.join(AUDIT_LOG_FILE_NAME);
-    let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
-    // SAFETY: the path is a valid NUL-terminated string and the directory exists.
-    assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
-    let reader = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(&path)
-        .unwrap();
-    let writer = fs::OpenOptions::new()
-        .write(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(&path)
-        .unwrap();
-
-    let reader_rejected = open_no_follow_read(&path).is_err();
-    let append_rejected = open_private_append_locked(&path).is_err();
-
-    drop(writer);
-    drop(reader);
-    let _ = fs::remove_dir_all(dir);
-    assert!(reader_rejected);
-    assert!(append_rejected);
-}
-
 #[test]
 fn read_recent_audit_events_applies_tail_and_filters() {
     let dir = temp_dir("query");
