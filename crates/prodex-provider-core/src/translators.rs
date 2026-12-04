@@ -52,13 +52,11 @@ pub use deepseek::{
 pub(crate) use deepseek::{
     deepseek_rtk_wrapped_tool_arguments, deepseek_tool_call_thought_signature_object,
 };
-pub(crate) use gemini::gemini_citation_text;
 pub(crate) use gemini::gemini_contents_from_request;
 pub(crate) use gemini::gemini_custom_apply_patch_input;
 pub(crate) use gemini::gemini_function_declaration_from_openai_tool;
-pub(crate) use gemini::gemini_normalized_response_value;
 pub(crate) use gemini::gemini_preserve_tool_call_signatures;
-pub(crate) use gemini::gemini_sanitize_function_schema;
+pub use gemini::gemini_sanitize_function_schema;
 pub(crate) use gemini::gemini_validate_openai_tools;
 pub(crate) use gemini::gemini_validate_openai_tools_with_nested_function_paths;
 pub use gemini::{
@@ -97,17 +95,19 @@ pub use gemini::{
 };
 pub use gemini::{GeminiTranslator, gemini_provider_core_model_uses_thinking_level};
 pub(crate) use gemini::{gemini_builtin_tool_indices, gemini_builtin_tools_from_request};
-pub(crate) use gemini::{
-    gemini_chat_assistant_messages_from_generate_value,
-    gemini_chat_assistant_tool_call_item_with_call_id, gemini_finish_reason,
-    gemini_finish_reason_failure, gemini_finish_reason_incomplete,
+pub use gemini::{
+    gemini_chat_assistant_messages_from_generate_value, gemini_citation_text,
     gemini_image_generation_call_item_from_part, gemini_media_content_item_from_part,
-    gemini_prompt_feedback_failure, gemini_response_metadata,
-    gemini_response_tool_call_added_item_with_call_id, gemini_response_tool_call_item_with_call_id,
-    gemini_response_tool_call_raw_item_with_call_id, gemini_responses_usage,
+    gemini_normalized_response_value, gemini_response_metadata, gemini_responses_usage,
     gemini_runtime_responses_value_from_generate_value,
     gemini_runtime_responses_value_from_generate_value_with_fallback_ids,
     gemini_text_from_special_part, gemini_web_search_call_from_grounding,
+};
+pub(crate) use gemini::{
+    gemini_chat_assistant_tool_call_item_with_call_id, gemini_finish_reason,
+    gemini_finish_reason_failure, gemini_finish_reason_incomplete, gemini_prompt_feedback_failure,
+    gemini_response_tool_call_added_item_with_call_id, gemini_response_tool_call_item_with_call_id,
+    gemini_response_tool_call_raw_item_with_call_id,
 };
 pub use kiro::{
     KIRO_PROVIDER_CORE_MAX_TOOL_ACTIVITY_EVENTS, KIRO_PROVIDER_CORE_MAX_TOOL_ACTIVITY_ID_BYTES,
@@ -152,7 +152,7 @@ pub use kiro::{
     kiro_provider_core_unsupported_path_error_value,
 };
 pub use passthrough::PassthroughTranslator;
-pub(crate) use tool_args::chat_compatible_rtk_wrapped_tool_arguments;
+pub use tool_args::chat_compatible_rtk_wrapped_tool_arguments;
 
 pub(super) fn unsupported_endpoint_result(
     provider: ProviderId,

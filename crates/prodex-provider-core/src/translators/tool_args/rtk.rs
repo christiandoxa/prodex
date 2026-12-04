@@ -5,7 +5,7 @@ mod shell;
 
 pub(crate) use self::shell::rtk_prefixed_noisy_shell_command;
 
-pub(crate) fn chat_compatible_rtk_wrapped_tool_arguments(name: &str, arguments: &str) -> String {
+pub fn chat_compatible_rtk_wrapped_tool_arguments(name: &str, arguments: &str) -> String {
     if !matches!(name, "shell" | "exec_command") {
         return arguments.to_string();
     }

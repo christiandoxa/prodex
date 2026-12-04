@@ -9,28 +9,12 @@ mod kernel_tests;
 
 use super::deepseek_provider_core_rtk_wrapped_tool_arguments;
 
-pub fn deepseek_provider_core_repair_tool_call_adjacency(messages: &mut Vec<serde_json::Value>) {
-    kernel::repair_adjacency(messages)
-}
-
-pub fn deepseek_provider_core_normalize_thinking_tool_call_messages(
-    messages: &mut [serde_json::Value],
-) {
-    kernel::normalize_thinking(messages)
-}
-
-pub fn deepseek_provider_core_normalize_assistant_tool_call_content(
-    message: serde_json::Value,
-) -> serde_json::Value {
-    kernel::normalize_content(message)
-}
-
-pub fn deepseek_provider_core_merge_response_metadata(
-    response: &mut serde_json::Value,
-    metadata: Option<serde_json::Value>,
-) {
-    kernel::merge_metadata(response, metadata)
-}
+pub use self::kernel::{
+    merge_metadata as deepseek_provider_core_merge_response_metadata,
+    normalize_content as deepseek_provider_core_normalize_assistant_tool_call_content,
+    normalize_thinking as deepseek_provider_core_normalize_thinking_tool_call_messages,
+    repair_adjacency as deepseek_provider_core_repair_tool_call_adjacency,
+};
 
 pub fn deepseek_provider_core_chat_assistant_messages_from_response_value(
     value: &serde_json::Value,

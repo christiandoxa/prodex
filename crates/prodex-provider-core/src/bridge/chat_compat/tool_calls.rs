@@ -1,11 +1,6 @@
 //! Chat-compatible tool-call conversion helpers.
 
-pub fn provider_core_chat_compatible_rtk_wrapped_tool_arguments(
-    name: &str,
-    arguments: &str,
-) -> String {
-    crate::translators::chat_compatible_rtk_wrapped_tool_arguments(name, arguments)
-}
+pub use crate::translators::chat_compatible_rtk_wrapped_tool_arguments as provider_core_chat_compatible_rtk_wrapped_tool_arguments;
 
 pub fn provider_core_chat_compatible_tool_call_thought_signature(
     tool_call: &serde_json::Value,

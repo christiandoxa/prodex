@@ -20,7 +20,7 @@ fn messages(document: Document<'_>, operation: Op) -> Vec<Value> {
     }
 }
 
-pub(super) fn normalize_thinking(values: &mut [Value]) {
+pub fn normalize_thinking(values: &mut [Value]) {
     let mut document = Document::default();
     document.array(values.iter());
     let output = messages(document, Op::ThinkingMessages);
@@ -34,19 +34,19 @@ pub(super) fn normalize_thinking(values: &mut [Value]) {
     }
 }
 
-pub(super) fn normalize_content(value: Value) -> Value {
+pub fn normalize_content(value: Value) -> Value {
     let mut document = Document::default();
     document.push(&value, None, "");
     transform(document, Op::AssistantContent)
 }
 
-pub(super) fn repair_adjacency(values: &mut Vec<Value>) {
+pub fn repair_adjacency(values: &mut Vec<Value>) {
     let mut document = Document::default();
     document.array(values.iter());
     *values = messages(document, Op::RepairAdjacency);
 }
 
-pub(super) fn merge_metadata(response: &mut Value, metadata: Option<Value>) {
+pub fn merge_metadata(response: &mut Value, metadata: Option<Value>) {
     let mut document = Document::default();
     let metadata = metadata.unwrap_or(Value::Null);
     document.array([&*response, &metadata]);

@@ -2,9 +2,8 @@ use serde_json::Value;
 
 mod rtk;
 
-pub(crate) use self::rtk::{
-    chat_compatible_rtk_wrapped_tool_arguments, rtk_prefixed_noisy_shell_command,
-};
+pub use self::rtk::chat_compatible_rtk_wrapped_tool_arguments;
+pub(crate) use self::rtk::rtk_prefixed_noisy_shell_command;
 
 pub fn wrap_json_string_arg_with(
     arguments: &str,

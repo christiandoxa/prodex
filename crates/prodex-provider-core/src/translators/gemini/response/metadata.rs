@@ -2,14 +2,14 @@
 
 use serde_json::Value;
 
-pub(crate) fn gemini_responses_usage(usage: &Value) -> Option<Value> {
+pub fn gemini_responses_usage(usage: &Value) -> Option<Value> {
     Some(gemini_metadata_value(
         usage,
         prodex_kernel::rich::GeminiResponseKernelOperation::RawResponseUsage,
     ))
 }
 
-pub(crate) fn gemini_response_metadata(value: &Value) -> Option<Value> {
+pub fn gemini_response_metadata(value: &Value) -> Option<Value> {
     let value = gemini_metadata_value(
         value,
         prodex_kernel::rich::GeminiResponseKernelOperation::RawResponseMetadata,

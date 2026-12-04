@@ -133,7 +133,7 @@ pub(super) fn gemini_bridge_request_simple(body: &[u8]) -> bool {
         .unwrap_or(false)
 }
 
-pub(super) fn gemini_bridge_request_candidate_count(value: &Value) -> Result<(), String> {
+pub fn gemini_bridge_request_candidate_count(value: &Value) -> Result<(), String> {
     let input = serde_json::to_vec(value)
         .map_err(|error| format!("failed to serialize Gemini candidate-count input: {error}"))?;
     let body = gemini_bridge_request_kernel(GeminiBridgeRequestKernelInput {
@@ -151,7 +151,7 @@ pub(super) fn gemini_bridge_request_candidate_count(value: &Value) -> Result<(),
     }
 }
 
-pub(super) fn gemini_bridge_request_tool_config(value: &Value) -> Result<Option<Value>, String> {
+pub fn gemini_bridge_request_tool_config(value: &Value) -> Result<Option<Value>, String> {
     let input = serde_json::to_vec(value)
         .map_err(|error| format!("failed to serialize Gemini tool config: {error}"))?;
     let value = gemini_bridge_request_value(GeminiBridgeRequestKernelInput {
@@ -162,7 +162,7 @@ pub(super) fn gemini_bridge_request_tool_config(value: &Value) -> Result<Option<
     Ok((!value.is_null()).then_some(value))
 }
 
-pub(super) fn gemini_bridge_request_generation_config(
+pub fn gemini_bridge_request_generation_config(
     original: &Value,
     chat: &Value,
     model: &str,
@@ -234,7 +234,7 @@ pub(super) fn gemini_bridge_request_map(
         .ok_or_else(|| "kernel Gemini request map is not an object".to_string())
 }
 
-pub(super) fn gemini_bridge_request_body(
+pub fn gemini_bridge_request_body(
     model: &str,
     project_id: Option<&str>,
     code_assist: bool,

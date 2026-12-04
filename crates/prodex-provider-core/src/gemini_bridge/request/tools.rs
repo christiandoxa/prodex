@@ -2,23 +2,13 @@
 
 use crate::translators::{
     gemini_builtin_tool_indices, gemini_builtin_tools_from_request,
-    gemini_function_declaration_from_openai_tool, gemini_sanitize_function_schema,
-    gemini_validate_openai_tools, gemini_validate_openai_tools_with_nested_function_paths,
+    gemini_function_declaration_from_openai_tool, gemini_validate_openai_tools,
+    gemini_validate_openai_tools_with_nested_function_paths,
 };
 
 use crate::gemini_bridge::gemini_provider_core_apply_gemini3_tool_declaration_overrides;
 
-pub fn gemini_provider_core_sanitize_function_schema(
-    schema: &serde_json::Value,
-) -> serde_json::Value {
-    gemini_sanitize_function_schema(schema)
-}
-
-pub fn gemini_provider_core_tool_config_from_request(
-    value: &serde_json::Value,
-) -> Result<Option<serde_json::Value>, String> {
-    super::request_contents::gemini_bridge_request_tool_config(value)
-}
+pub use crate::translators::gemini_sanitize_function_schema as gemini_provider_core_sanitize_function_schema;
 
 pub fn gemini_provider_core_function_tools_from_chat(
     chat: &serde_json::Value,

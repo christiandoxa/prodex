@@ -3,24 +3,23 @@ pub(crate) use self::request::gemini_preserve_tool_call_signatures;
 pub use self::request::gemini_provider_core_model_uses_thinking_level;
 pub(crate) use self::request::gemini_validate_openai_tools;
 pub(crate) use self::request::gemini_validate_openai_tools_with_nested_function_paths;
-pub(crate) use self::request::sanitize_function_schema as gemini_sanitize_function_schema;
+pub use self::request::sanitize_function_schema as gemini_sanitize_function_schema;
 pub(crate) use self::request::{gemini_builtin_tool_indices, gemini_builtin_tools_from_request};
 pub(crate) use self::request_contents::gemini_contents_from_request;
-pub(crate) use self::response::gemini_normalized_response_value;
-pub(crate) use self::response::{
-    gemini_chat_assistant_messages_from_generate_value,
-    gemini_chat_assistant_tool_call_item_with_call_id, gemini_citation_text,
-    gemini_custom_apply_patch_input, gemini_finish_reason, gemini_finish_reason_failure,
-    gemini_finish_reason_incomplete, gemini_prompt_feedback_failure, gemini_response_metadata,
-    gemini_response_tool_call_added_item_with_call_id, gemini_response_tool_call_item_with_call_id,
-    gemini_response_tool_call_raw_item_with_call_id, gemini_responses_usage,
+pub use self::response::gemini_normalized_response_value;
+pub use self::response::{
+    gemini_chat_assistant_messages_from_generate_value, gemini_citation_text,
+    gemini_image_generation_call_item_from_part, gemini_media_content_item_from_part,
+    gemini_response_metadata, gemini_responses_usage,
     gemini_runtime_responses_value_from_generate_value,
     gemini_runtime_responses_value_from_generate_value_with_fallback_ids,
-    gemini_web_search_call_from_grounding,
+    gemini_text_from_special_part, gemini_web_search_call_from_grounding,
 };
 pub(crate) use self::response::{
-    gemini_image_generation_call_item_from_part, gemini_media_content_item_from_part,
-    gemini_text_from_special_part,
+    gemini_chat_assistant_tool_call_item_with_call_id, gemini_custom_apply_patch_input,
+    gemini_finish_reason, gemini_finish_reason_failure, gemini_finish_reason_incomplete,
+    gemini_prompt_feedback_failure, gemini_response_tool_call_added_item_with_call_id,
+    gemini_response_tool_call_item_with_call_id, gemini_response_tool_call_raw_item_with_call_id,
 };
 pub(crate) use self::stream::gemini_provider_core_stream_chat_tool_call_item;
 pub use self::stream::{

@@ -15,13 +15,18 @@ pub(crate) use self::request_contents::{
     gemini_bridge_raw_translator_request, gemini_bridge_validate_tool_array_with_kind,
     gemini_bridge_validate_translator,
 };
+pub use self::request_contents::{
+    gemini_bridge_request_body as gemini_provider_core_generate_content_body_value,
+    gemini_bridge_request_candidate_count as gemini_provider_core_validate_candidate_count,
+    gemini_bridge_request_generation_config as gemini_provider_core_generation_config_from_request,
+    gemini_bridge_request_tool_config as gemini_provider_core_tool_config_from_request,
+};
 pub use self::simple::gemini_provider_core_simple_request;
 pub use self::tools::{
     gemini_provider_core_function_tools_from_chat,
     gemini_provider_core_function_tools_from_chat_checked,
     gemini_provider_core_request_body_without_tool, gemini_provider_core_sanitize_function_schema,
-    gemini_provider_core_tool_config_from_request, gemini_provider_core_tools_from_requests,
-    gemini_provider_core_tools_from_requests_checked,
+    gemini_provider_core_tools_from_requests, gemini_provider_core_tools_from_requests_checked,
     gemini_provider_core_unsupported_tool_fallback_body,
     gemini_provider_core_validate_request_tools,
     gemini_provider_core_validate_request_tools_with_nested_function_paths,
@@ -120,26 +125,6 @@ pub fn gemini_provider_core_request_body(
     serde_json::to_vec(&base_value).ok()
 }
 
-pub fn gemini_provider_core_generation_config_from_request(
-    original: &serde_json::Value,
-    chat: &serde_json::Value,
-    model: &str,
-    thinking_budget_tokens: Option<u64>,
-) -> Result<serde_json::Value, String> {
-    request_contents::gemini_bridge_request_generation_config(
-        original,
-        chat,
-        model,
-        thinking_budget_tokens,
-    )
-}
-
-pub fn gemini_provider_core_validate_candidate_count(
-    value: &serde_json::Value,
-) -> Result<(), String> {
-    request_contents::gemini_bridge_request_candidate_count(value)
-}
-
 pub fn gemini_provider_core_generate_content_request_map(
     original: &serde_json::Value,
     system_instruction: Option<serde_json::Value>,
@@ -156,15 +141,6 @@ pub fn gemini_provider_core_generate_content_request_map(
         tool_config.as_ref(),
         &generation_config,
     )
-}
-
-pub fn gemini_provider_core_generate_content_body_value(
-    model: &str,
-    project_id: Option<&str>,
-    code_assist: bool,
-    request: &serde_json::Map<String, serde_json::Value>,
-) -> Result<serde_json::Value, String> {
-    request_contents::gemini_bridge_request_body(model, project_id, code_assist, request)
 }
 
 #[cfg(test)]

@@ -23,17 +23,17 @@ fn media_kernel_value(
     Some(serde_json::from_slice(&body).expect("kernel Gemini media returned invalid JSON"))
 }
 
-pub(crate) fn gemini_media_content_item_from_part(part: &Value) -> Option<Value> {
+pub fn gemini_media_content_item_from_part(part: &Value) -> Option<Value> {
     media_kernel_value(part, GeminiResponseMediaOperation::Content, None, None)
 }
 
-pub(crate) fn gemini_text_from_special_part(part: &Value) -> Option<String> {
+pub fn gemini_text_from_special_part(part: &Value) -> Option<String> {
     media_kernel_value(part, GeminiResponseMediaOperation::SpecialText, None, None)?
         .as_str()
         .map(str::to_string)
 }
 
-pub(crate) fn gemini_image_generation_call_item_from_part(
+pub fn gemini_image_generation_call_item_from_part(
     response_id: &str,
     index: usize,
     part: &Value,

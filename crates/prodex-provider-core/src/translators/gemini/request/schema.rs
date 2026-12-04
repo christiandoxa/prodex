@@ -17,7 +17,7 @@ fn sanitize_with_kernel(
     )
 }
 
-pub(crate) fn sanitize_function_schema(schema: &Value) -> Value {
+pub fn sanitize_function_schema(schema: &Value) -> Value {
     sanitize_with_kernel(
         schema,
         prodex_kernel::provider_constraints::GeminiRequestContentOperation::SanitizeFunctionSchema,

@@ -14,6 +14,11 @@ use serde_json::Value;
 #[path = "anthropic/messages.rs"]
 mod messages;
 
+pub use self::messages::{
+    anthropic_web_search_result_sources, anthropic_web_search_stream_item,
+    translate_chat_request_to_anthropic as translate_openai_chat_request_to_anthropic_messages,
+};
+
 #[derive(Clone, Copy)]
 pub struct AnthropicTranslator;
 
@@ -33,27 +38,6 @@ pub(super) fn anthropic_wire_value(
     let body = anthropic_wire_bytes(input)?;
     serde_json::from_slice(&body)
         .map_err(|error| format!("Anthropic request kernel returned invalid JSON: {error}"))
-}
-
-pub fn translate_openai_chat_request_to_anthropic_messages(
-    input: ProviderTransformInput,
-) -> ProviderTransformResult {
-    messages::translate_chat_request_to_anthropic(input)
-}
-
-/// Converts one Anthropic web-search result content block to Responses sources.
-pub fn anthropic_web_search_result_sources(block: &Value) -> Result<Vec<Value>, String> {
-    messages::anthropic_web_search_result_sources(block)
-}
-
-/// Shapes one live Anthropic web-search call item for Responses output.
-pub fn anthropic_web_search_stream_item(
-    id: &str,
-    input_json: &str,
-    sources: &[Value],
-    in_progress: bool,
-) -> Result<Value, String> {
-    messages::anthropic_web_search_stream_item(id, input_json, sources, in_progress)
 }
 
 impl ProviderTranslator for AnthropicTranslator {

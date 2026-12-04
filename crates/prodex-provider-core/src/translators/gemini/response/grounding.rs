@@ -17,16 +17,13 @@ fn gemini_grounding_value(
     serde_json::from_slice(&bytes).ok()
 }
 
-pub(crate) fn gemini_citation_text(value: &Value) -> Option<String> {
+pub fn gemini_citation_text(value: &Value) -> Option<String> {
     gemini_grounding_value(value, GeminiGroundingOperation::CitationText, None)?
         .as_str()
         .map(str::to_string)
 }
 
-pub(crate) fn gemini_web_search_call_from_grounding(
-    value: &Value,
-    response_id: &str,
-) -> Option<Value> {
+pub fn gemini_web_search_call_from_grounding(value: &Value, response_id: &str) -> Option<Value> {
     let value = gemini_grounding_value(
         value,
         GeminiGroundingOperation::WebSearchCall,

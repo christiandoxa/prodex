@@ -16,7 +16,7 @@ struct GeminiChatBlockedToolCall {
     args: Value,
 }
 
-pub(crate) fn gemini_chat_assistant_messages_from_generate_value(
+pub fn gemini_chat_assistant_messages_from_generate_value(
     value: &Value,
     request_id: u64,
     mut blocked_tool_call_message: impl FnMut(&str, &Value) -> Option<String>,

@@ -24,9 +24,7 @@ mod web_search;
 
 pub(super) use stream::translate_anthropic_stream_event_to_responses;
 use web_search::anthropic_web_search_call;
-pub(super) use web_search::{
-    anthropic_web_search_result_sources, anthropic_web_search_stream_item,
-};
+pub use web_search::{anthropic_web_search_result_sources, anthropic_web_search_stream_item};
 
 pub(super) fn translate_responses_request_to_anthropic(
     input: ProviderTransformInput,
@@ -53,7 +51,7 @@ pub(super) fn translate_responses_request_to_anthropic(
     result
 }
 
-pub(super) fn translate_chat_request_to_anthropic(
+pub fn translate_chat_request_to_anthropic(
     input: ProviderTransformInput,
 ) -> ProviderTransformResult {
     if input.endpoint != ProviderEndpoint::Responses {

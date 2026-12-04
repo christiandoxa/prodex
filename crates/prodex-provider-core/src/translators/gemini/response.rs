@@ -1,12 +1,10 @@
-pub(crate) use self::response_chat_messages::gemini_chat_assistant_messages_from_generate_value;
-pub(crate) use self::response_grounding::{
-    gemini_citation_text, gemini_web_search_call_from_grounding,
-};
-pub(crate) use self::response_media::{
+pub use self::response_chat_messages::gemini_chat_assistant_messages_from_generate_value;
+pub use self::response_grounding::{gemini_citation_text, gemini_web_search_call_from_grounding};
+pub use self::response_media::{
     gemini_image_generation_call_item_from_part, gemini_media_content_item_from_part,
     gemini_text_from_special_part,
 };
-pub(crate) use self::response_metadata::{gemini_response_metadata, gemini_responses_usage};
+pub use self::response_metadata::{gemini_response_metadata, gemini_responses_usage};
 pub(crate) use self::response_status::{
     gemini_finish_reason, gemini_finish_reason_failure, gemini_finish_reason_incomplete,
     gemini_prompt_feedback_failure,
@@ -33,7 +31,7 @@ mod response_status;
 #[path = "response_tool_calls.rs"]
 mod response_tool_calls;
 
-pub(crate) fn gemini_normalized_response_value(value: &Value) -> Cow<'_, Value> {
+pub fn gemini_normalized_response_value(value: &Value) -> Cow<'_, Value> {
     let raw = serde_json::to_string(value).expect("Gemini response envelope serializes");
     let normalized = prodex_kernel::rich::gemini_response_normalize_response_envelope(&raw)
         .unwrap_or_else(|error| {
@@ -45,7 +43,7 @@ pub(crate) fn gemini_normalized_response_value(value: &Value) -> Cow<'_, Value> 
     )
 }
 
-pub(crate) fn gemini_runtime_responses_value_from_generate_value(
+pub fn gemini_runtime_responses_value_from_generate_value(
     value: &Value,
     request_id: u64,
     created_at: u64,
@@ -62,7 +60,7 @@ pub(crate) fn gemini_runtime_responses_value_from_generate_value(
     )
 }
 
-pub(crate) fn gemini_runtime_responses_value_from_generate_value_with_fallback_ids(
+pub fn gemini_runtime_responses_value_from_generate_value_with_fallback_ids(
     value: &Value,
     created_at: u64,
     default_model: &str,
