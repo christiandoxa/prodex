@@ -135,6 +135,81 @@ fn copy_directory_contents_does_not_preserve_symlink_escape() {
 
 #[cfg(unix)]
 #[test]
+fn copy_directory_contents_rejects_destination_directory_symlink_escape() {
+    let temp_dir = CopyTestDir::new("destination-symlink-escape");
+    let source = temp_dir.path.join("source");
+    let destination = temp_dir.path.join("destination");
+    let outside = temp_dir.path.join("outside");
+    fs::create_dir_all(source.join("nested")).expect("source directory should be created");
+    fs::create_dir_all(&destination).expect("destination should be created");
+    fs::create_dir_all(&outside).expect("outside directory should be created");
+    fs::write(source.join("nested/secret.txt"), "source data").expect("source should write");
+    std::os::unix::fs::symlink(&outside, destination.join("nested"))
+        .expect("destination symlink should be created");
+
+    copy_directory_contents(&source, &destination)
+        .expect_err("copy must not follow a destination directory symlink");
+
+    assert!(
+        fs::symlink_metadata(outside.join("secret.txt")).is_err(),
+        "copy must not write through a destination symlink"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn copy_directory_contents_restores_private_mode_on_existing_child_directory() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let temp_dir = CopyTestDir::new("existing-child-private-mode");
+    let source = temp_dir.path.join("source");
+    let destination = temp_dir.path.join("destination");
+    fs::create_dir_all(source.join("nested")).expect("source child should be created");
+    fs::create_dir_all(destination.join("nested")).expect("destination child should be created");
+    fs::set_permissions(
+        destination.join("nested"),
+        fs::Permissions::from_mode(0o775),
+    )
+    .expect("destination child mode should update");
+    fs::write(source.join("nested/session.jsonl"), "session")
+        .expect("source file should be written");
+
+    copy_directory_contents(&source, &destination).expect("copy should succeed");
+
+    assert_eq!(
+        fs::metadata(destination.join("nested"))
+            .expect("destination child metadata should read")
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn copy_codex_home_rejects_destination_directory_symlink_escape() {
+    let temp_dir = CopyTestDir::new("destination-root-symlink-escape");
+    let source = temp_dir.path.join("source");
+    let destination = temp_dir.path.join("destination");
+    let outside = temp_dir.path.join("outside");
+    fs::create_dir_all(&source).expect("source should be created");
+    fs::create_dir_all(&outside).expect("outside directory should be created");
+    fs::write(source.join("secret.txt"), "source data").expect("source should write");
+    std::os::unix::fs::symlink(&outside, &destination)
+        .expect("destination symlink should be created");
+
+    copy_codex_home(&source, &destination)
+        .expect_err("copy must not follow a destination root symlink");
+
+    assert!(
+        fs::symlink_metadata(outside.join("secret.txt")).is_err(),
+        "copy must not write through a destination root symlink"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn copy_codex_home_skips_codex_managed_packages_directory() {
     let temp_dir = CopyTestDir::new("codex-packages");
     let source = temp_dir.path.join("source");

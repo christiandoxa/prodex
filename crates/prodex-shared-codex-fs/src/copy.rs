@@ -38,7 +38,11 @@ fn copy_codex_home_internal(
         bail!("copy source and destination are the same path");
     }
 
-    let destination_existed = destination.exists();
+    let destination_metadata = load_shared_codex_entry_metadata(destination)?;
+    if let Some(metadata) = destination_metadata.as_ref() {
+        ensure_shared_codex_directory_public(destination, metadata)?;
+    }
+    let destination_existed = destination_metadata.is_some();
     if destination_existed && !dir_is_empty(destination)? {
         bail!(
             "destination {} already exists and is not empty",
@@ -64,6 +68,10 @@ fn copy_directory_contents_under_root(
     destination: &Path,
     managed_packages: CodexManagedPackages,
 ) -> Result<()> {
+    if let Some(metadata) = load_shared_codex_entry_metadata(destination)? {
+        ensure_shared_codex_directory_public(destination, &metadata)?;
+    }
+
     for entry in fs::read_dir(source)
         .with_context(|| format!("failed to read directory {}", source.display()))?
     {
@@ -109,6 +117,9 @@ fn copy_directory_entry(
     file_type: fs::FileType,
 ) -> Result<()> {
     if file_type.is_dir() {
+        if let Some(metadata) = load_shared_codex_entry_metadata(destination_path)? {
+            ensure_shared_codex_directory_public(destination_path, &metadata)?;
+        }
         create_codex_home_if_missing(destination_path)?;
         return copy_directory_contents_under_root(
             source_root,

@@ -261,6 +261,9 @@ pub(super) fn move_directory(source: &Path, destination: &Path) -> Result<()> {
     match fs::rename(source, destination) {
         Ok(()) => Ok(()),
         Err(_) => {
+            if let Some(metadata) = load_shared_codex_entry_metadata(destination)? {
+                ensure_shared_codex_directory(destination, &metadata)?;
+            }
             create_codex_home_if_missing(destination)?;
             copy_directory_contents(source, destination)?;
             fs::remove_dir_all(source)
