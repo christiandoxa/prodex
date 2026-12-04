@@ -26,6 +26,48 @@ fn model_inspection_uses_unicode_whitespace_and_keeps_the_selected_bytes() {
 }
 
 #[test]
+fn launch_model_inspection_skips_option_values_and_literal_prompt() {
+    for args in [
+        vec!["exec", "--", "--model=literal-prompt"],
+        vec!["exec", "--cd", "-mworkspace", "prompt"],
+        vec!["exec", "--image", "--model=example-image", "prompt"],
+    ] {
+        assert_eq!(
+            runtime_launch_cli_model(&args.into_iter().map(OsString::from).collect::<Vec<_>>()),
+            None
+        );
+    }
+    let args = [
+        "exec",
+        "--cd",
+        "-mworkspace",
+        "-m",
+        "actual-model",
+        "--",
+        "--model=literal-prompt",
+    ]
+    .map(OsString::from);
+    assert_eq!(
+        runtime_launch_cli_model(&args).as_deref(),
+        Some("actual-model")
+    );
+}
+
+#[test]
+fn review_quota_applies_only_to_review_subcommands() {
+    for (args, expected) in [
+        (&["--model", "review", "exec", "prompt"][..], false),
+        (&["exec", "summarize", "review"][..], false),
+        (&["resume", "example-session", "review"][..], false),
+        (&["review"][..], true),
+        (&["exec", "--color", "never", "review"][..], true),
+    ] {
+        let args = args.iter().map(OsString::from).collect::<Vec<_>>();
+        assert_eq!(is_review_invocation(&args), expected, "{args:?}");
+    }
+}
+
+#[test]
 fn runtime_proxy_codex_args_keep_workspace_bootstrap_codex_owned() {
     let args = runtime_proxy_codex_args(
         "127.0.0.1:4455".parse().expect("socket addr"),
@@ -392,7 +434,7 @@ fn prepare_codex_launch_args_extracts_full_access_and_normalizes_resume() {
             OsString::from("review"),
         ]
     );
-    assert!(include_code_review);
+    assert!(!include_code_review);
 }
 
 #[test]
@@ -464,7 +506,7 @@ fn prepare_codex_launch_args_preserves_markers_after_separator() {
 }
 
 #[test]
-fn prepare_codex_launch_args_full_access_keeps_resume_normalization_and_review_detection() {
+fn full_access_retains_review_text_as_a_resume_prompt() {
     let (args, include_code_review) = prepare_codex_launch_args(
         &[
             OsString::from("019c9e3d-45a0-7ad0-a6ee-b194ac2d44f9"),
@@ -482,7 +524,7 @@ fn prepare_codex_launch_args_full_access_keeps_resume_normalization_and_review_d
             OsString::from("review"),
         ]
     );
-    assert!(include_code_review);
+    assert!(!include_code_review);
 }
 
 #[test]

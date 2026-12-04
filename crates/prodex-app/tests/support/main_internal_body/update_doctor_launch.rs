@@ -155,7 +155,7 @@ fn explicit_exec_resume_output_schema_survives_resume_normalization() {
 }
 
 #[test]
-fn prepare_codex_launch_args_preserves_review_detection_after_normalization() {
+fn prepare_codex_launch_args_treats_review_as_a_prompt_after_resume_normalization() {
     let (args, include_code_review) = prepare_codex_launch_args(
         &[
             OsString::from("019c9e3d-45a0-7ad0-a6ee-b194ac2d44f9"),
@@ -172,7 +172,7 @@ fn prepare_codex_launch_args_preserves_review_detection_after_normalization() {
             OsString::from("review"),
         ]
     );
-    assert!(include_code_review);
+    assert!(!include_code_review);
 }
 
 #[test]

@@ -244,13 +244,17 @@ pub fn is_codex_exec_invocation(args: &[OsString]) -> bool {
 }
 
 pub fn runtime_launch_cli_model(args: &[OsString]) -> Option<String> {
-    let mut arguments = args.iter();
+    let mut arguments = args[..literal_tail_start(args)].iter();
     while let Some(argument) = arguments.next() {
         let Some(argument) = argument.to_str() else {
             continue;
         };
         let model = match argument {
             "--model" | "-m" => arguments.next().and_then(|value| value.to_str()),
+            option if codex_option_takes_value(option) => {
+                arguments.next();
+                None
+            }
             value => value.strip_prefix("--model=").or_else(|| {
                 value
                     .strip_prefix("-m")
@@ -559,9 +563,12 @@ pub fn prodex_dry_run_requested(args: &[OsString]) -> bool {
 }
 
 pub fn is_review_invocation(args: &[OsString]) -> bool {
-    args.iter()
-        .take_while(|&arg| arg != "--")
-        .any(|arg| arg == "review")
+    let Some(command) = first_codex_positional(args, 0) else {
+        return false;
+    };
+    args[command] == "review"
+        || (args[command] == "exec"
+            && first_codex_positional(args, command + 1).is_some_and(|arg| args[arg] == "review"))
 }
 
 fn toml_string_literal(value: &str) -> String {

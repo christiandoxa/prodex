@@ -42,6 +42,14 @@ struct RuntimeLaunchCompleted {
     plan: RuntimeLaunchPlan,
 }
 
+impl Drop for RuntimeLaunchCompleted {
+    fn drop(&mut self) {
+        let started = Instant::now();
+        cleanup_runtime_launch_plan(&self.plan);
+        emit_runtime_timing("shutdown.overlay_cleanup_ms", started);
+    }
+}
+
 pub(crate) fn execute_runtime_launch<S>(mut strategy: S) -> Result<()>
 where
     S: RuntimeLaunchStrategy,
@@ -63,16 +71,15 @@ where
             // No inline viewport after the native TUI; preserve its exit output.
             crate::app_commands::print_saved_session_guidance(&completed.plan);
         }
-        let cleanup_started = Instant::now();
-        cleanup_runtime_launch_plan(&completed.plan);
-        emit_runtime_timing("shutdown.overlay_cleanup_ms", cleanup_started);
+        let status = completed.status;
+        drop(completed);
         emit_runtime_timing("shutdown.post_child_ms", shutdown_started);
         emit_runtime_timing("shutdown.total_ms", shutdown_started);
         after_result?;
         if relaunch {
             continue;
         }
-        return exit_with_status(completed.status);
+        return exit_with_status(status);
     }
 }
 
@@ -156,15 +163,8 @@ mod tests {
 
     #[test]
     fn run_runtime_launch_execution_defers_cleanup_until_after_child_exit_work() {
-        let root = std::env::temp_dir().join(format!(
-            "prodex-runtime-execution-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let cleanup_path = root.join("overlay-home");
+        let root = crate::test_support::TestTempDir::new("prodex-runtime-execution");
+        let cleanup_path = root.path().join("overlay-home");
         fs::create_dir_all(&cleanup_path).unwrap();
 
         let (shell, shell_arg) = if cfg!(windows) {
@@ -176,7 +176,7 @@ mod tests {
             (OsString::from("/bin/sh"), OsString::from("-c"))
         };
         let plan = RuntimeLaunchPlan::new(
-            ChildProcessPlan::new(shell, root.join("codex-home"))
+            ChildProcessPlan::new(shell, root.path().join("codex-home"))
                 .with_args(vec![shell_arg, OsString::from("exit 0")]),
         )
         .with_cleanup_path(cleanup_path.clone());
@@ -196,12 +196,11 @@ mod tests {
             "cleanup path must remain available for after_child_exit maintenance"
         );
 
-        cleanup_runtime_launch_plan(&completed.plan);
+        drop(completed);
         assert!(
             !cleanup_path.exists(),
-            "cleanup path should be removable after after_child_exit work"
+            "dropping the completed launch must remove its overlay even on early return"
         );
-        let _ = fs::remove_dir_all(root);
     }
 
     #[cfg(unix)]
@@ -239,7 +238,7 @@ mod tests {
 
         assert!(!completed.status.success());
         assert!(polls >= 3);
-        cleanup_runtime_launch_plan(&completed.plan);
+        drop(completed);
         let _ = fs::remove_dir_all(root);
     }
 }
