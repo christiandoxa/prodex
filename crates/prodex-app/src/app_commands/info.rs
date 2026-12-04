@@ -356,8 +356,6 @@ pub(crate) fn secret_backend_json_value() -> serde_json::Value {
 
 #[cfg(test)]
 mod parity_tests {
-    use super::*;
-
     #[test]
     fn audit_logs_summary_reports_the_real_configured_path_and_existence() {
         let root = crate::test_support::test_temp_root()

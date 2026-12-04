@@ -25,13 +25,8 @@ pub fn tui_secondary_style() -> Style {
     Style::default().fg(Color::Gray)
 }
 
-pub fn tui_muted_style() -> Style {
-    tui_secondary_style()
-}
-
-pub fn tui_detail_style() -> Style {
-    tui_secondary_style()
-}
+pub use tui_secondary_style as tui_muted_style;
+pub use tui_secondary_style as tui_detail_style;
 
 pub fn tui_primary_style() -> Style {
     Style::default()
@@ -91,9 +86,7 @@ pub fn tui_error_style() -> Style {
     Style::default().fg(Color::Red)
 }
 
-pub fn tui_metric_style() -> Style {
-    tui_success_style()
-}
+pub use tui_success_style as tui_metric_style;
 
 pub fn tui_accent_style() -> Style {
     Style::default().fg(Color::LightCyan)

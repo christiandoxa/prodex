@@ -209,14 +209,14 @@ impl GoalUsageLimitMonitor {
         if !self.session_is_resumable(path, &session_id)? {
             return Ok(None);
         }
-        if self.scan_usage_limit_session(path, &session_id)? {
+        if self.scan_usage_limit_session(path, &session_id) {
             self.session_usage_limit_reported = true;
             return Ok(Some(session_id));
         }
         Ok(None)
     }
 
-    fn scan_usage_limit_session(&mut self, path: &Path, session_id: &str) -> Result<bool> {
+    fn scan_usage_limit_session(&mut self, path: &Path, session_id: &str) -> bool {
         let file_len = prodex_session_store::session_file_logical_len(path).unwrap_or_else(|_| {
             fs::metadata(path)
                 .map(|metadata| metadata.len())
@@ -245,7 +245,7 @@ impl GoalUsageLimitMonitor {
             Err(_) => {
                 self.workflow_scan_retry_at =
                     Some(Instant::now() + GOAL_USAGE_LIMIT_RETRY_INTERVAL);
-                return Ok(false);
+                return false;
             }
         };
         let saw_usage_limit = scan.matched;
@@ -260,9 +260,9 @@ impl GoalUsageLimitMonitor {
             self.workflow_evidence,
         ) {
             self.workflow_recovery_class = workflow_class;
-            return Ok(true);
+            return true;
         }
-        Ok(false)
+        false
     }
 
     fn session_is_resumable(&mut self, path: &Path, session_id: &str) -> Result<bool> {

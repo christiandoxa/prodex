@@ -236,16 +236,13 @@ impl RuntimeToolLaunchStrategy {
         &self,
         overlay_home: &std::path::Path,
         runtime_args: &[OsString],
-    ) -> Result<ChildProcessPlan> {
+    ) -> ChildProcessPlan {
         if session_app_server_companion_eligible(self, runtime_args) {
             let mut child = codex_child_plan(overlay_home.to_path_buf(), runtime_args.to_vec());
             child.reset_terminal_keyboard_enhancement = true;
-            return Ok(child);
+            return child;
         }
-        Ok(codex_tui_child_plan(
-            overlay_home.to_path_buf(),
-            runtime_args.to_vec(),
-        ))
+        codex_tui_child_plan(overlay_home.to_path_buf(), runtime_args.to_vec())
     }
 
     fn finalize_child_plan(
@@ -392,7 +389,6 @@ mod tests {
             .join(format!("prodex-session-server-plan-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let (companion, socket) = build_session_app_server_companion(&strategy, &root, &[], false)
-            .unwrap()
             .expect("plain Super needs the session app server");
         assert_eq!(
             companion.args.first().and_then(|arg| arg.to_str()),

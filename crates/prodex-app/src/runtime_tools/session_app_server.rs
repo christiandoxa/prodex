@@ -1,5 +1,4 @@
 use super::{ChildProcessPlan, RuntimeToolLaunchStrategy};
-use anyhow::Result;
 use std::path::{Path, PathBuf};
 
 pub(super) fn session_app_server_socket(overlay_home: &Path) -> PathBuf {
@@ -11,9 +10,9 @@ pub(super) fn build_session_app_server_companion(
     overlay_home: &Path,
     runtime_args: &[std::ffi::OsString],
     legacy_hook_bypass: bool,
-) -> Result<Option<(ChildProcessPlan, PathBuf)>> {
+) -> Option<(ChildProcessPlan, PathBuf)> {
     if !super::session_app_server_companion_eligible(strategy, runtime_args) {
-        return Ok(None);
+        return None;
     }
     let socket = session_app_server_socket(overlay_home);
     let mut args = Vec::with_capacity(runtime_args.len() + 4);
@@ -34,8 +33,8 @@ pub(super) fn build_session_app_server_companion(
             "sandbox_mode=\"danger-full-access\"".into(),
         ]);
     }
-    Ok(Some((
+    Some((
         super::codex_child_plan(overlay_home.to_path_buf(), args),
         socket,
-    )))
+    ))
 }

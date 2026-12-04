@@ -420,7 +420,7 @@ pub(super) fn build_plan(
         &overlay_home,
         &runtime_args,
         runtime_proxy,
-    )?;
+    );
     let explicit_hook_bypass = child
         .args
         .iter()
@@ -449,12 +449,12 @@ pub(super) fn build_plan(
         );
     }
     #[cfg(unix)]
-    let companion = prepare_session_app_server_companion(
+    let companion = super::build_session_app_server_companion(
         strategy,
         &overlay_home,
         &runtime_args,
         legacy_hook_bypass,
-    )?;
+    );
     let mut plan = RuntimeLaunchPlan::new(child).with_cleanup_path(cleanup.keep());
     if let Some(marker) = saved_session_marker {
         plan = plan
@@ -618,13 +618,13 @@ fn preserve_overlay_sqlite_home(
 }
 
 fn prepare_child_plan(
-    strategy: &mut RuntimeToolLaunchStrategy,
+    strategy: &RuntimeToolLaunchStrategy,
     prepared: &PreparedRuntimeLaunch,
     overlay_home: &Path,
     runtime_args: &[std::ffi::OsString],
     runtime_proxy: Option<&RuntimeProxyEndpoint>,
-) -> Result<prodex_runtime_launch::ChildProcessPlan> {
-    let mut child = strategy.build_child_plan(overlay_home, runtime_args)?;
+) -> prodex_runtime_launch::ChildProcessPlan {
+    let mut child = strategy.build_child_plan(overlay_home, runtime_args);
     strategy.finalize_child_plan(&mut child, overlay_home, runtime_proxy);
     preserve_overlay_sqlite_home(&mut child, prepared, std::env::var_os("CODEX_SQLITE_HOME"));
     if !strategy.args.dry_run
@@ -632,23 +632,7 @@ fn prepare_child_plan(
     {
         crate::runtime_thread_index::repair_dirty_thread_index(&prepared.paths, &child);
     }
-    Ok(child)
-}
-
-#[cfg(unix)]
-fn prepare_session_app_server_companion(
-    strategy: &RuntimeToolLaunchStrategy,
-    overlay_home: &Path,
-    runtime_args: &[std::ffi::OsString],
-    legacy_hook_bypass: bool,
-) -> Result<Option<(prodex_runtime_launch::ChildProcessPlan, PathBuf)>> {
-    let companion = super::build_session_app_server_companion(
-        strategy,
-        overlay_home,
-        runtime_args,
-        legacy_hook_bypass,
-    )?;
-    Ok(companion)
+    child
 }
 
 #[cfg(unix)]

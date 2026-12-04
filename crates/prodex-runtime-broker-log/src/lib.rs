@@ -130,10 +130,6 @@ impl RuntimeBrokerContinuityFailureReasonCache {
         }
     }
 
-    fn remove(&mut self, log_path: &Path) {
-        self.entries.remove(log_path);
-    }
-
     #[cfg(test)]
     fn clear(&mut self) {
         *self = Self::default();
@@ -260,6 +256,7 @@ pub fn runtime_broker_cached_continuity_failure_reason_metrics(
         runtime_broker_continuity_failure_reason_cache()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entries
             .remove(log_path);
         return RuntimeBrokerContinuityFailureReasonMetrics::default();
     };
@@ -305,6 +302,7 @@ pub fn runtime_broker_cached_continuity_failure_reason_metrics(
         runtime_broker_continuity_failure_reason_cache()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entries
             .remove(log_path);
         return RuntimeBrokerContinuityFailureReasonMetrics::default();
     };
@@ -529,10 +527,6 @@ impl RuntimeProxyContinuityFailureReasonMetricsStore {
         })
     }
 
-    fn remove(&mut self, log_path: &Path) {
-        self.entries.remove(log_path);
-    }
-
     fn clear(&mut self) {
         self.entries.clear();
         self.next_touch = 0;
@@ -602,6 +596,7 @@ pub fn clear_runtime_proxy_continuity_failure_reason_metrics(log_path: &Path) {
     runtime_proxy_continuity_failure_reason_metrics_store()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .entries
         .remove(log_path);
 }
 
