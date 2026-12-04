@@ -22,7 +22,7 @@ pub(super) fn merge_history_files(source: &Path, destination: &Path) -> Result<(
 
     let destination_metadata = load_shared_codex_entry_metadata(destination)?;
     if let Some(metadata) = destination_metadata.as_ref() {
-        ensure_shared_codex_file_public(destination, metadata)?;
+        ensure_shared_codex_file(destination, metadata)?;
         load_history_lines(destination, &mut merged)?;
     }
     load_history_lines(source, &mut merged)?;

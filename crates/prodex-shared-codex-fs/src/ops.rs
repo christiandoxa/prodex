@@ -23,7 +23,7 @@ pub(super) fn load_shared_codex_entry_metadata(path: &Path) -> Result<Option<fs:
     }
 }
 
-fn ensure_shared_codex_directory(path: &Path, metadata: &fs::Metadata) -> Result<()> {
+pub(super) fn ensure_shared_codex_directory(path: &Path, metadata: &fs::Metadata) -> Result<()> {
     if metadata.is_dir() {
         return Ok(());
     }
@@ -33,7 +33,7 @@ fn ensure_shared_codex_directory(path: &Path, metadata: &fs::Metadata) -> Result
     );
 }
 
-fn ensure_shared_codex_file(path: &Path, metadata: &fs::Metadata) -> Result<()> {
+pub(super) fn ensure_shared_codex_file(path: &Path, metadata: &fs::Metadata) -> Result<()> {
     if metadata.is_file() {
         return Ok(());
     }
@@ -43,7 +43,7 @@ fn ensure_shared_codex_file(path: &Path, metadata: &fs::Metadata) -> Result<()> 
     );
 }
 
-fn ensure_shared_codex_path_is_directory(path: &Path) -> Result<()> {
+pub(super) fn ensure_shared_codex_path_is_directory(path: &Path) -> Result<()> {
     let Some(metadata) = load_shared_codex_entry_metadata(path)? else {
         bail!(
             "expected {} to be a directory for shared Codex state",
@@ -53,7 +53,7 @@ fn ensure_shared_codex_path_is_directory(path: &Path) -> Result<()> {
     ensure_shared_codex_directory(path, &metadata)
 }
 
-fn ensure_shared_codex_path_is_file(path: &Path) -> Result<()> {
+pub(super) fn ensure_shared_codex_path_is_file(path: &Path) -> Result<()> {
     let Some(metadata) = load_shared_codex_entry_metadata(path)? else {
         bail!(
             "expected {} to be a file for shared Codex state",
@@ -63,7 +63,7 @@ fn ensure_shared_codex_path_is_file(path: &Path) -> Result<()> {
     ensure_shared_codex_file(path, &metadata)
 }
 
-fn ensure_shared_codex_target_is_directory(path: &Path) -> Result<()> {
+pub(super) fn ensure_shared_codex_target_is_directory(path: &Path) -> Result<()> {
     if path.is_dir() {
         return Ok(());
     }
@@ -73,7 +73,7 @@ fn ensure_shared_codex_target_is_directory(path: &Path) -> Result<()> {
     );
 }
 
-fn ensure_shared_codex_target_is_file(path: &Path) -> Result<()> {
+pub(super) fn ensure_shared_codex_target_is_file(path: &Path) -> Result<()> {
     if path.is_file() {
         return Ok(());
     }
@@ -566,33 +566,6 @@ pub(super) fn dir_is_empty(path: &Path) -> Result<bool> {
     let mut entries =
         fs::read_dir(path).with_context(|| format!("failed to read {}", path.display()))?;
     Ok(entries.next().is_none())
-}
-
-pub(super) fn ensure_shared_codex_directory_public(
-    path: &Path,
-    metadata: &fs::Metadata,
-) -> Result<()> {
-    ensure_shared_codex_directory(path, metadata)
-}
-
-pub(super) fn ensure_shared_codex_file_public(path: &Path, metadata: &fs::Metadata) -> Result<()> {
-    ensure_shared_codex_file(path, metadata)
-}
-
-pub(super) fn ensure_shared_codex_path_is_directory_public(path: &Path) -> Result<()> {
-    ensure_shared_codex_path_is_directory(path)
-}
-
-pub(super) fn ensure_shared_codex_path_is_file_public(path: &Path) -> Result<()> {
-    ensure_shared_codex_path_is_file(path)
-}
-
-pub(super) fn ensure_shared_codex_target_is_directory_public(path: &Path) -> Result<()> {
-    ensure_shared_codex_target_is_directory(path)
-}
-
-pub(super) fn ensure_shared_codex_target_is_file_public(path: &Path) -> Result<()> {
-    ensure_shared_codex_target_is_file(path)
 }
 
 #[cfg(all(test, unix))]

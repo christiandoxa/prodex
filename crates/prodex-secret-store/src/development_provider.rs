@@ -14,10 +14,6 @@ pub const DEVELOPMENT_SECRET_PROVIDER_NAME: &str = "development";
 const ENV_REFERENCE_PREFIX: &str = "env:";
 const FILE_REFERENCE_PREFIX: &str = "file:";
 
-fn process_environment(name: &str) -> Result<String, env::VarError> {
-    env::var(name)
-}
-
 /// A local-only secret provider for development configuration.
 ///
 /// References use `env:NAME` for an environment variable or
@@ -35,7 +31,7 @@ impl DevelopmentSecretProvider {
     ) -> Result<Self, SecretError> {
         Ok(Self {
             projected: ProjectedSecretProvider::new(root, provider_name)?,
-            environment_reader: process_environment,
+            environment_reader: |name: &str| env::var(name),
         })
     }
 
