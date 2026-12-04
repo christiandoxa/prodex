@@ -30,7 +30,7 @@ use crate::app_commands::collect_recent_runtime_log_paths;
 use crate::app_commands::log_format::log_latest_timestamp_wins;
 use crate::app_commands::log_tui::{
     LogTuiHeaderDetail, LogTuiInput, LogTuiState, LogTuiTerminal, OutputThroughput,
-    OutputThroughputDisplay, log_tui_header_detail, log_tui_header_next_refresh_at,
+    log_tui_header_detail, log_tui_header_next_refresh_at,
 };
 use crate::app_commands::log_upstream::{
     latest_upstream_payload_event, stream_upstream_payload_events,
@@ -203,7 +203,7 @@ fn stream_token_usage_events_tui() -> Result<()> {
 
         tui.terminal
             .draw(|frame| {
-                render_log_stream_tui(
+                render::render_log_stream_tui(
                     frame,
                     &items,
                     &view,
@@ -600,16 +600,6 @@ fn latest_log_stream_profile(items: &VecDeque<LogStreamItem>) -> Option<&str> {
         LogStreamItem::LoadAggregate(_) => None,
         LogStreamItem::Transcript(_) => None,
     })
-}
-
-fn render_log_stream_tui(
-    frame: &mut ratatui::Frame<'_>,
-    items: &VecDeque<LogStreamItem>,
-    state: &LogTuiState,
-    header_detail: Option<&LogTuiHeaderDetail>,
-    throughput_display: Option<OutputThroughputDisplay>,
-) {
-    render::render_log_stream_tui(frame, items, state, header_detail, throughput_display);
 }
 
 #[cfg(test)]

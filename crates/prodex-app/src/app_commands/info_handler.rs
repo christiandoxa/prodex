@@ -12,21 +12,21 @@ use terminal_ui::{
 };
 
 use super::info::{runtime_logs_json_value, runtime_policy_json_value, secret_backend_json_value};
+use crate::audit_log::format_audit_logs_summary;
+use crate::reports::format_runtime_proxy_contract_summary;
 use crate::{
     AppPaths, AppState, AppStateIoExt, InfoArgs, InfoQuotaWindow, RuntimeConfig, codex_cli_version,
     collect_active_runtime_log_paths, collect_info_quota_aggregate,
     collect_info_runtime_load_summary, collect_info_token_usage_summary,
     collect_recent_runtime_log_paths, collect_runtime_broker_metrics_targets,
-    collect_runtime_tuning_snapshot, estimate_info_runway, format_audit_logs_summary,
-    format_info_codex_version, format_info_load_summary, format_info_pool_remaining,
-    format_info_process_summary, format_info_prodex_version,
-    format_info_provider_capabilities_summary, format_info_provider_summary,
-    format_info_quota_data_summary, format_info_runway, format_info_token_usage_summary,
-    format_runtime_logs_summary, format_runtime_policy_summary,
-    format_runtime_proxy_contract_summary, format_runtime_proxy_preset,
-    format_runtime_tuning_budgets, format_runtime_tuning_transport, format_runtime_tuning_workers,
-    format_secret_backend_summary, print_panel, runtime_policy_summary,
-    try_collect_prodex_processes,
+    collect_runtime_tuning_snapshot, estimate_info_runway, format_info_codex_version,
+    format_info_load_summary, format_info_pool_remaining, format_info_process_summary,
+    format_info_prodex_version, format_info_provider_capabilities_summary,
+    format_info_provider_summary, format_info_quota_data_summary, format_info_runway,
+    format_info_token_usage_summary, format_runtime_logs_summary, format_runtime_policy_summary,
+    format_runtime_proxy_preset, format_runtime_tuning_budgets, format_runtime_tuning_transport,
+    format_runtime_tuning_workers, format_secret_backend_summary, print_panel,
+    runtime_policy_summary, try_collect_prodex_processes,
 };
 
 pub(crate) fn handle_info(args: InfoArgs) -> Result<()> {

@@ -544,10 +544,6 @@ pub(crate) fn usage_auth_needs_proactive_refresh(auth: &UsageAuth, now: i64) -> 
     )
 }
 
-pub(crate) fn usage_auth_sync_source_label(source: UsageAuthSyncSource) -> &'static str {
-    prodex_quota::usage_auth_sync_source_label(source)
-}
-
 pub(crate) fn sync_usage_auth_from_disk_or_refresh_with_proxy_policy(
     codex_home: &Path,
     expected_current: Option<&UsageAuth>,

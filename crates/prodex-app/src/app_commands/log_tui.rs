@@ -255,7 +255,10 @@ pub(super) fn log_tui_header_detail(preferred_profile: Option<&str>) -> Option<L
     let state = paths.as_ref().and_then(|paths| AppState::load(paths).ok());
     let profile = canonical_header_profile(preferred_profile, state.as_ref())?;
     let Some((paths, state)) = paths.as_ref().zip(state.as_ref()) else {
-        return Some(log_tui_header_profile_only_detail(profile));
+        return Some(LogTuiHeaderDetail::profile_only(
+            profile,
+            log_tui_header_missing_refresh_interval(),
+        ));
     };
     let now = Local::now().timestamp();
     let quota_watch_cache = load_live_quota_watch_runtime_usage_cache(paths, &state.profiles, now);
@@ -268,14 +271,12 @@ pub(super) fn log_tui_header_detail(preferred_profile: Option<&str>) -> Option<L
             cache.refresh_interval_at(now),
         ));
     }
-    let Ok(snapshots) = load_runtime_usage_snapshots(paths, &state.profiles) else {
-        return Some(log_tui_header_profile_only_detail_with_interval(
-            profile,
-            log_tui_header_cache_or_missing_refresh_interval(quota_watch_cache.as_ref(), now),
-        ));
-    };
-    let Some(snapshot) = snapshots.get(&profile) else {
-        return Some(log_tui_header_profile_only_detail_with_interval(
+    let snapshots = load_runtime_usage_snapshots(paths, &state.profiles).ok();
+    let Some(snapshot) = snapshots
+        .as_ref()
+        .and_then(|snapshots| snapshots.get(&profile))
+    else {
+        return Some(LogTuiHeaderDetail::profile_only(
             profile,
             log_tui_header_cache_or_missing_refresh_interval(quota_watch_cache.as_ref(), now),
         ));
@@ -325,20 +326,6 @@ pub(super) fn seed_output_throughput_from_history(throughput: &mut OutputThrough
             }
         }
     }
-}
-
-fn log_tui_header_profile_only_detail(profile: String) -> LogTuiHeaderDetail {
-    log_tui_header_profile_only_detail_with_interval(
-        profile,
-        log_tui_header_missing_refresh_interval(),
-    )
-}
-
-fn log_tui_header_profile_only_detail_with_interval(
-    profile: String,
-    refresh_interval: Duration,
-) -> LogTuiHeaderDetail {
-    LogTuiHeaderDetail::profile_only(profile, refresh_interval)
 }
 
 fn log_tui_header_cache_or_missing_refresh_interval(

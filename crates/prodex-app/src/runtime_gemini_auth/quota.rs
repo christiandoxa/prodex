@@ -158,15 +158,11 @@ fn retrieve_gemini_user_quota(
     if let Some(validation) = gemini_validation_from_body(&body) {
         bail!("{}", gemini_validation_error_message(&validation));
     }
-    let body = gemini_quota_redacted_error_body(&body);
+    let body = redaction_redact_secret_like_text(&body);
     bail!(
         "Gemini quota request failed (HTTP {}): {body}",
         status.as_u16()
     );
-}
-
-fn gemini_quota_redacted_error_body(body: &str) -> String {
-    redaction_redact_secret_like_text(body)
 }
 
 fn gemini_error_is_http_401(err: &anyhow::Error) -> bool {

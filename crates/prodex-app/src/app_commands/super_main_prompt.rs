@@ -1,5 +1,8 @@
 use super::super_prompt;
-use crate::{AppPaths, codex_cli_config_override_value, effective_sub_agent_efforts};
+use crate::{
+    AppPaths, codex_cli_config_override_value, effective_sub_agent_efforts,
+    provider_model_choices_from_discovery,
+};
 #[path = "super_main_catalog.rs"]
 mod catalog;
 #[cfg(test)]
@@ -238,7 +241,7 @@ pub(super) fn prompt_super_model(
     configured_models: Vec<String>,
 ) -> anyhow::Result<Option<String>> {
     let catalog = crate::effective_provider_model_catalog(provider);
-    let models = super_sub_agent_model_choices(provider, current_model, &configured_models)
+    let models = provider_model_choices_from_discovery(provider, &configured_models, current_model)
         .into_iter()
         .filter(|choice| {
             !matches!(choice,
@@ -260,14 +263,6 @@ pub(super) fn prompt_super_model(
             current_model.unwrap_or_default(),
         )?),
     })
-}
-
-pub(super) fn super_sub_agent_model_choices(
-    provider: prodex_provider_core::ProviderId,
-    current_model: Option<&str>,
-    configured_models: &[String],
-) -> Vec<prodex_provider_core::ProviderModelChoice> {
-    crate::provider_model_choices_from_discovery(provider, configured_models, current_model)
 }
 
 pub(super) fn prompt_super_reasoning_effort(
@@ -475,10 +470,10 @@ mod tests {
             catalog_model("gpt-5.6-luna", "GPT-5.6 Luna", 3, &["medium"]),
         ])
         .unwrap();
-        let sub_agent: Vec<String> = super_sub_agent_model_choices(
+        let sub_agent: Vec<String> = provider_model_choices_from_discovery(
             prodex_provider_core::ProviderId::OpenAi,
-            None,
             &["gpt-5.6-sol".to_string(), "gpt-5.6-terra".to_string()],
+            None,
         )
         .into_iter()
         .filter_map(|choice| match choice {

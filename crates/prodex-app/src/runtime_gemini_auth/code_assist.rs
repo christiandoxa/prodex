@@ -78,14 +78,6 @@ pub(super) fn resolve_gemini_code_assist_project_with_endpoint(
     secret: &GeminiOAuthSecret,
     code_assist_endpoint: &str,
 ) -> Result<Option<String>> {
-    setup_gemini_code_assist_project_with_endpoint(client, secret, code_assist_endpoint)
-}
-
-fn setup_gemini_code_assist_project_with_endpoint(
-    client: &Client,
-    secret: &GeminiOAuthSecret,
-    code_assist_endpoint: &str,
-) -> Result<Option<String>> {
     let project_id = gemini_oauth_project_from_env();
     let value = request_gemini_code_assist_post(
         client,
@@ -276,7 +268,7 @@ fn parse_gemini_code_assist_response(
         if let Some(validation) = gemini_validation_from_body(&body) {
             bail!("{}", gemini_validation_error_message(&validation));
         }
-        let body = gemini_code_assist_redacted_error_body(&body);
+        let body = redaction_redact_secret_like_text(&body);
         bail!(
             "Gemini Code Assist {method} failed (HTTP {}): {body}",
             status.as_u16()
@@ -284,10 +276,6 @@ fn parse_gemini_code_assist_response(
     }
     serde_json::from_str(&body)
         .with_context(|| format!("failed to parse Gemini Code Assist {method} response"))
-}
-
-fn gemini_code_assist_redacted_error_body(body: &str) -> String {
-    redaction_redact_secret_like_text(body)
 }
 
 fn gemini_code_assist_onboard_tier(

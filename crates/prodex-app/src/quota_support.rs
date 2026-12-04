@@ -30,8 +30,9 @@ pub(crate) use prodex_quota::{
     format_copilot_quota_status, format_copilot_reset_summary, format_gemini_main_quota,
     format_gemini_quota_status, format_gemini_reset_summary, format_main_windows,
     format_main_windows_compact, format_openai_quota_status, format_quota_error_status,
-    quota_pool_summary_fields, render_profile_quota_snapshot_with_detail, render_quota_reports,
-    render_quota_reports_window_with_sort, sorted_quota_report_indexes_by,
+    format_response_body, quota_pool_summary_fields, render_profile_quota_snapshot_with_detail,
+    render_quota_reports, render_quota_reports_window_with_sort, sorted_quota_report_indexes_by,
+    usage_auth_sync_source_label, usage_url,
 };
 #[cfg(test)]
 pub(crate) use prodex_quota::{
@@ -623,10 +624,6 @@ pub(crate) fn quota_base_url(explicit: Option<&str>) -> Result<String> {
     Ok(value.trim_end_matches('/').to_string())
 }
 
-pub(crate) fn usage_url(base_url: &str) -> String {
-    prodex_quota::usage_url(base_url)
-}
-
 pub(crate) fn rate_limit_reset_credit_consume_url(base_url: &str) -> String {
     let base_url = base_url.trim_end_matches('/');
     if base_url.contains("/backend-api") {
@@ -634,10 +631,6 @@ pub(crate) fn rate_limit_reset_credit_consume_url(base_url: &str) -> String {
     } else {
         format!("{base_url}/api/codex/rate-limit-reset-credits/consume")
     }
-}
-
-pub(crate) fn format_response_body(body: &[u8]) -> String {
-    prodex_quota::format_response_body(body)
 }
 
 pub(crate) fn quota_error_message(err: &anyhow::Error) -> String {

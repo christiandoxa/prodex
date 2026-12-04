@@ -1,4 +1,5 @@
 use super::*;
+use crate::reports::format_runtime_proxy_contract_summary;
 use redaction::redaction_redact_secret_like_text;
 
 mod bundle;

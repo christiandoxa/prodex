@@ -2,6 +2,7 @@ use super::*;
 
 use fs2::FileExt;
 use prodex_core::runtime_broker_artifact_key;
+use prodex_housekeeping::cleanup_runtime_proxy_latest_pointer_with_counts;
 
 pub(crate) use prodex_housekeeping::{ProdexCleanupCounts, ProdexCleanupSummary};
 
@@ -65,10 +66,6 @@ pub(crate) fn newest_runtime_proxy_log_in_dir(dir: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 pub(crate) use prodex_housekeeping::cleanup_runtime_proxy_latest_pointer;
-
-fn cleanup_runtime_proxy_latest_pointer_with_counts(path: &Path) -> ProdexCleanupCounts {
-    prodex_housekeeping::cleanup_runtime_proxy_latest_pointer_with_counts(path)
-}
 
 fn add_cleanup_counts(summary: &mut ProdexCleanupSummary, counts: ProdexCleanupCounts) {
     summary.scan_failures += counts.scan_failures;

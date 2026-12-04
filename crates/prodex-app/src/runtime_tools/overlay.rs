@@ -716,23 +716,16 @@ fn prepare_overlay_home(
     strategy: &RuntimeToolLaunchStrategy,
     prepared: &PreparedRuntimeLaunch,
 ) -> Result<PathBuf> {
-    let overlay_home = prepare_prodex_overlay_home(&prepared.paths, &prepared.codex_home)?;
+    let overlay_home = prodex_optional_tools::prepare_prodex_overlay_home(
+        &prepared.paths.managed_profiles_root,
+        &prepared.codex_home,
+    )?;
     let cleanup = RuntimeOverlayCleanup::new(overlay_home.clone());
     if strategy.provider_runtime_uses_local_proxy_auth() {
         write_provider_runtime_codex_auth(&overlay_home)?;
     }
     let _ = cleanup.keep();
     Ok(overlay_home)
-}
-
-pub(crate) fn prepare_prodex_overlay_home(
-    paths: &AppPaths,
-    base_codex_home: &Path,
-) -> Result<PathBuf> {
-    prodex_optional_tools::prepare_prodex_overlay_home(
-        &paths.managed_profiles_root,
-        base_codex_home,
-    )
 }
 
 #[cfg(test)]

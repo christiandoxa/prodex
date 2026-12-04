@@ -128,7 +128,7 @@ impl std::fmt::Debug for ResolvedSuperSubAgent {
             .field("effort", &self.effort)
             .field("url_configured", &self.url.is_some())
             .field("max_concurrency", &self.max_concurrency)
-            .field("target", &sub_agent_target_label(&self.target))
+            .field("target", &self.target.redacted_label())
             .field("presidio_enabled", &self.presidio_enabled)
             .field("required_tools", &self.required_tools)
             .field("recursion_disabled", &self.recursion_disabled)
@@ -359,10 +359,6 @@ pub(crate) fn apply_sub_agent_recursion_marker(
     } else {
         child.extra_env.push((launcher_key, OsString::from("1")));
     }
-}
-
-fn sub_agent_target_label(target: &SuperLaunchTarget) -> &'static str {
-    target.redacted_label()
 }
 
 #[cfg(test)]

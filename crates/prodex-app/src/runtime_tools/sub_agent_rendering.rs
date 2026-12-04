@@ -1,6 +1,4 @@
-use super::{
-    ChildLaunchSpec, ResolvedSuperSubAgent, SUB_AGENT_RECURSION_MARKER, sub_agent_target_label,
-};
+use super::{ChildLaunchSpec, ResolvedSuperSubAgent, SUB_AGENT_RECURSION_MARKER};
 use prodex_cli::SubAgentReasoningEffort;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
@@ -167,7 +165,7 @@ pub(crate) fn render_sub_agent_dry_run_report(sub_agent: &ResolvedSuperSubAgent)
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let target = markdown_display(sub_agent_target_label(&sub_agent.target));
+    let target = markdown_display(sub_agent.target.redacted_label());
     let provider = sub_agent.provider.label();
     let model = markdown_display(&redacted_model);
     let maximum = sub_agent.max_concurrency.get();

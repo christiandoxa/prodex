@@ -415,11 +415,8 @@ mod sub_agent_prompt_tests {
             .into_iter()
             .map(String::from)
             .collect::<Vec<_>>();
-        let choices = super::super_main_prompt::super_sub_agent_model_choices(
-            ProviderId::Kiro,
-            None,
-            &configured,
-        );
+        let choices =
+            crate::provider_model_choices_from_discovery(ProviderId::Kiro, &configured, None);
         for expected in ["profile-model", "kiro-model", "slug-model", "model-model"] {
             assert!(choices.iter().any(|choice| matches!(
                 choice,

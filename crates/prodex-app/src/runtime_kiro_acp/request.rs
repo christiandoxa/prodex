@@ -24,10 +24,4 @@ pub(crate) fn runtime_kiro_acp_session_new_request(id: u64, cwd: &Path) -> Value
     prodex_provider_core::kiro_provider_core_acp_session_new_request(id, &cwd.to_string_lossy())
 }
 
-pub(crate) fn runtime_kiro_acp_session_prompt_request(
-    id: u64,
-    session_id: &str,
-    prompt: &str,
-) -> Value {
-    prodex_provider_core::kiro_provider_core_acp_session_prompt_request(id, session_id, prompt)
-}
+pub(crate) use prodex_provider_core::kiro_provider_core_acp_session_prompt_request as runtime_kiro_acp_session_prompt_request;

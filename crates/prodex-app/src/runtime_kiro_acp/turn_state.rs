@@ -119,7 +119,7 @@ impl RuntimeKiroAcpTurnStateBuilder {
     }
 
     fn append_content(target: &mut String, content: &Value) {
-        if let Some(text) = runtime_kiro_acp_content_text(content) {
+        if let Some(text) = prodex_provider_core::kiro_provider_core_stream_content_text(content) {
             target.push_str(&text);
         }
     }
@@ -170,10 +170,6 @@ fn runtime_kiro_acp_session_update(
         .then(|| envelope.parse_session_notification().ok())
         .flatten()
         .map(|notification| notification.update)
-}
-
-fn runtime_kiro_acp_content_text(value: &Value) -> Option<String> {
-    prodex_provider_core::kiro_provider_core_stream_content_text(value)
 }
 
 fn runtime_kiro_acp_usage_update_json(

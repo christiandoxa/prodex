@@ -1,5 +1,5 @@
-use super::super_main_prompt::super_sub_agent_model_choices;
 use crate::app_state::AppStateIoExt;
+use crate::provider_model_choices_from_discovery;
 use crate::{DynamicCatalogStatus, effective_provider_model_catalog_from_paths};
 use prodex_provider_core::ProviderId;
 use std::collections::BTreeMap;
@@ -91,7 +91,7 @@ fn save_kiro_catalog_state(
 }
 
 fn picker_model_ids(configured: &[String]) -> Vec<String> {
-    super_sub_agent_model_choices(ProviderId::Kiro, None, configured)
+    provider_model_choices_from_discovery(ProviderId::Kiro, configured, None)
         .into_iter()
         .filter_map(|choice| match choice {
             prodex_provider_core::ProviderModelChoice::Model(model) => Some(model),
@@ -332,7 +332,8 @@ fn copilot_snapshot_supplies_account_picker_choices() {
         catalog.model_ids(),
         ["account-model", "gpt-5.6-luna", "account-model-b"]
     );
-    let choices = super_sub_agent_model_choices(ProviderId::Copilot, None, &catalog.model_ids());
+    let choices =
+        provider_model_choices_from_discovery(ProviderId::Copilot, &catalog.model_ids(), None);
     assert!(
         choices.contains(&prodex_provider_core::ProviderModelChoice::Model(
             "account-model".to_string()
@@ -374,7 +375,8 @@ fn gemini_snapshot_supplies_account_picker_choices() {
     let catalog = effective_provider_model_catalog_from_paths(&paths, ProviderId::Gemini);
     assert_eq!(catalog.status, DynamicCatalogStatus::Available);
     assert_eq!(catalog.model_ids(), ["account-gemini"]);
-    let choices = super_sub_agent_model_choices(ProviderId::Gemini, None, &catalog.model_ids());
+    let choices =
+        provider_model_choices_from_discovery(ProviderId::Gemini, &catalog.model_ids(), None);
     assert!(
         choices.contains(&prodex_provider_core::ProviderModelChoice::Model(
             "account-gemini".to_string()
@@ -441,7 +443,8 @@ fn openai_models_cache_supplies_sub_agent_choices_without_network() {
 
     let catalog = effective_provider_model_catalog_from_paths(&paths, ProviderId::OpenAi);
     assert_eq!(catalog.status, DynamicCatalogStatus::Available);
-    let choices = super_sub_agent_model_choices(ProviderId::OpenAi, None, &catalog.model_ids());
+    let choices =
+        provider_model_choices_from_discovery(ProviderId::OpenAi, &catalog.model_ids(), None);
     assert!(
         choices.contains(&prodex_provider_core::ProviderModelChoice::Model(
             "account-model".to_string()
@@ -482,7 +485,7 @@ fn provider_matrix_uses_account_models_and_deduplicates_dynamic_ids() {
         ProviderId::Local,
     ] {
         let configured = ["account-model".to_string(), "ACCOUNT-MODEL".to_string()];
-        let choices = super_sub_agent_model_choices(provider, None, &configured);
+        let choices = provider_model_choices_from_discovery(provider, &configured, None);
         assert_eq!(
             choices.first(),
             Some(&prodex_provider_core::ProviderModelChoice::ProviderDefault),
@@ -619,13 +622,13 @@ fn kiro_retirement_is_scoped_and_missing_account_models_are_not_reintroduced_043
 #[test]
 fn generated_gemini_catalog_does_not_hide_new_native_models_04394() {
     let configured = vec!["gemini-3.8-flash".to_string()];
-    let choices = super_sub_agent_model_choices(ProviderId::Gemini, None, &configured);
+    let choices = provider_model_choices_from_discovery(ProviderId::Gemini, &configured, None);
     assert!(
         choices.contains(&prodex_provider_core::ProviderModelChoice::Model(
             "gemini-4-argon".into()
         ))
     );
-    let account = super_sub_agent_model_choices(ProviderId::Copilot, None, &configured);
+    let account = provider_model_choices_from_discovery(ProviderId::Copilot, &configured, None);
     assert!(
         !account.contains(&prodex_provider_core::ProviderModelChoice::Model(
             "gemini-4-argon".into()

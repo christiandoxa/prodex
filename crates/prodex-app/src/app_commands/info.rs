@@ -285,14 +285,6 @@ pub(crate) fn format_runtime_policy_summary(summary: Option<&RuntimePolicySummar
     )
 }
 
-pub(crate) fn format_runtime_proxy_contract_summary() -> String {
-    crate::reports::format_runtime_proxy_contract_summary()
-}
-
-pub(crate) fn format_audit_logs_summary() -> String {
-    crate::audit_log::format_audit_logs_summary()
-}
-
 pub(crate) fn format_info_prodex_version(paths: &AppPaths) -> Result<String> {
     let current = prodex_update_notice::current_prodex_version();
     Ok(match prodex_update_notice::prodex_version_status(paths)? {
@@ -379,13 +371,13 @@ mod parity_tests {
         let path = root.join("prodex-audit.log");
 
         assert_eq!(
-            format_audit_logs_summary(),
+            crate::audit_log::format_audit_logs_summary(),
             format!("{} (missing)", path.display())
         );
 
         std::fs::write(&path, b"audit\n").expect("audit log");
         assert_eq!(
-            format_audit_logs_summary(),
+            crate::audit_log::format_audit_logs_summary(),
             format!("{} (exists)", path.display())
         );
 
