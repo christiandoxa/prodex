@@ -508,86 +508,11 @@ pub use prodex_kernel::runtime_broker_continuity::{
     BrokerIdleDecision, BrokerLeaseLifecycleAction, BrokerLeaseLifecycleOperation,
     BrokerProcessIdentityInput, BrokerProcessIdentityPlan, BrokerReadinessDecision,
     BrokerRegistryProcessAction, BrokerTerminationOutcomePlan, BrokerTerminationSignalAction,
+    idle_plan as runtime_broker_idle_plan,
+    lease_lifecycle_plan as runtime_broker_lease_lifecycle_plan,
+    process_identity_plan as runtime_process_identity_plan,
+    readiness_plan as runtime_broker_readiness_plan,
+    registry_process_plan as runtime_broker_registry_process_plan,
+    termination_outcome_plan as runtime_broker_termination_outcome_plan,
+    termination_signal_plan as runtime_broker_termination_signal_plan,
 };
-
-pub fn runtime_process_identity_plan(
-    input: BrokerProcessIdentityInput,
-) -> Result<BrokerProcessIdentityPlan, prodex_kernel::KernelError> {
-    prodex_kernel::runtime_broker_continuity::process_identity_plan(input)
-}
-
-pub fn runtime_broker_termination_signal_plan(
-    identity: BrokerProcessIdentityPlan,
-) -> Result<BrokerTerminationSignalAction, prodex_kernel::KernelError> {
-    prodex_kernel::runtime_broker_continuity::termination_signal_plan(identity)
-}
-
-pub fn runtime_broker_lease_lifecycle_plan(
-    operation: BrokerLeaseLifecycleOperation,
-    pid_valid: bool,
-    process_absence_proven: bool,
-    process_alive: bool,
-    active_requests: usize,
-    expired: bool,
-) -> Result<BrokerLeaseLifecycleAction, prodex_kernel::KernelError> {
-    prodex_kernel::runtime_broker_continuity::lease_lifecycle_plan(
-        operation,
-        pid_valid,
-        process_absence_proven,
-        process_alive,
-        active_requests,
-        expired,
-    )
-}
-
-pub fn runtime_broker_registry_process_plan(
-    identity: BrokerProcessIdentityPlan,
-    active_requests: usize,
-    live_leases: usize,
-) -> Result<BrokerRegistryProcessAction, prodex_kernel::KernelError> {
-    prodex_kernel::runtime_broker_continuity::registry_process_plan(
-        identity,
-        active_requests,
-        live_leases,
-    )
-}
-
-pub fn runtime_broker_readiness_plan(
-    registry_present: bool,
-    instance_matches: bool,
-    health_present: bool,
-    health_matches: bool,
-    elapsed_ms: u64,
-    timeout_ms: u64,
-) -> Result<BrokerReadinessDecision, prodex_kernel::KernelError> {
-    prodex_kernel::runtime_broker_continuity::readiness_plan(
-        registry_present,
-        instance_matches,
-        health_present,
-        health_matches,
-        elapsed_ms,
-        timeout_ms,
-    )
-}
-
-pub fn runtime_broker_idle_plan(
-    startup_grace_elapsed: bool,
-    active_requests: usize,
-    live_leases: usize,
-    idle_elapsed_seconds: i64,
-    idle_grace_seconds: i64,
-) -> Result<BrokerIdleDecision, prodex_kernel::KernelError> {
-    prodex_kernel::runtime_broker_continuity::idle_plan(
-        startup_grace_elapsed,
-        active_requests,
-        live_leases,
-        idle_elapsed_seconds,
-        idle_grace_seconds,
-    )
-}
-
-pub fn runtime_broker_termination_outcome_plan(
-    termination_outcome: i64,
-) -> Result<BrokerTerminationOutcomePlan, prodex_kernel::KernelError> {
-    prodex_kernel::runtime_broker_continuity::termination_outcome_plan(termination_outcome)
-}

@@ -19,7 +19,7 @@ mod session_selector;
 mod state_db_index;
 
 pub use provider_identity::{ProviderIdentityMigration, migrate_legacy_openai_provider};
-pub use recent_workspaces::collect_recent_session_workspaces;
+pub use recent_workspaces::{collect_recent_session_workspaces, session_cwd_from_path};
 pub use report::{
     SessionReport, apply_session_json_line, apply_session_json_lines, apply_session_value,
     first_string_value, format_epoch, is_session_metadata_file, session_id_from_path,
@@ -292,11 +292,6 @@ pub fn repair_resume_session_metadata_prefix(
     }
 
     Ok(None)
-}
-
-/// Finds a valid exact rollout path without changing the session file.
-pub fn session_cwd_from_path(path: &Path) -> Result<Option<PathBuf>> {
-    recent_workspaces::session_initial_cwd_from_path(path)
 }
 
 pub fn find_resume_session_path(

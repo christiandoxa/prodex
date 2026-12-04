@@ -4,6 +4,10 @@ use prodex_quota::{
     openai_quota_runtime_window_pair,
 };
 use runtime_proxy_crate as runtime_proxy;
+pub use runtime_proxy_crate::{
+    runtime_proxy_quota_window_status_reason as runtime_quota_window_status_reason,
+    runtime_quota_window_usable_for_auto_rotate,
+};
 
 pub fn runtime_quota_window_summary_to_proxy(
     window: RuntimeQuotaWindowSummary,
@@ -71,10 +75,6 @@ pub fn runtime_quota_window_observation_for_model_at(
     })
 }
 
-pub fn runtime_quota_window_status_reason(status: RuntimeQuotaWindowStatus) -> &'static str {
-    runtime_proxy::runtime_proxy_quota_window_status_reason(status)
-}
-
 pub fn runtime_quota_window_summary(
     observation: Option<runtime_proxy::RuntimeProxyQuotaWindowObservation>,
 ) -> RuntimeQuotaWindowSummary {
@@ -97,8 +97,4 @@ pub fn runtime_quota_window_summary_from_usage_snapshot_at(
             now,
         ),
     )
-}
-
-pub fn runtime_quota_window_usable_for_auto_rotate(status: RuntimeQuotaWindowStatus) -> bool {
-    runtime_proxy::runtime_quota_window_usable_for_auto_rotate(status)
 }

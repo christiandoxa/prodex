@@ -50,7 +50,7 @@ fn collect_recent_workspace_candidates(
 ) -> Result<Vec<RecentWorkspaceCandidate>> {
     let mut candidates = Vec::new();
     for path in collect_session_paths(shared_codex_root, None)? {
-        let Ok(Some(workspace)) = session_initial_cwd_from_path(&path) else {
+        let Ok(Some(workspace)) = session_cwd_from_path(&path) else {
             continue;
         };
         let absolute = workspace.is_absolute();
@@ -66,7 +66,8 @@ fn collect_recent_workspace_candidates(
     Ok(candidates)
 }
 
-pub(super) fn session_initial_cwd_from_path(path: &Path) -> Result<Option<PathBuf>> {
+/// Finds a valid exact rollout path without changing the session file.
+pub fn session_cwd_from_path(path: &Path) -> Result<Option<PathBuf>> {
     let mut report = SessionReport::from_path(path, file_modified_epoch(path).unwrap_or(0));
     if path.extension().and_then(|extension| extension.to_str()) == Some("json") {
         if !read_json_session_report(path, &mut report)? {

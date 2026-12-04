@@ -271,14 +271,6 @@ pub fn prune_last_run_selection_with_retention(
     });
 }
 
-pub fn merge_profile_bindings(
-    existing: &BTreeMap<String, ResponseProfileBinding>,
-    incoming: &BTreeMap<String, ResponseProfileBinding>,
-    profiles: &BTreeMap<String, ProfileEntry>,
-) -> BTreeMap<String, ResponseProfileBinding> {
-    merge_hard_profile_bindings(existing, incoming, profiles)
-}
-
 pub fn is_hard_binding_conflict_profile(profile_name: &str) -> bool {
     profile_name == HARD_BINDING_CONFLICT_PROFILE
 }
@@ -357,6 +349,8 @@ pub fn merge_hard_profile_bindings(
     merged.retain(|_, binding| state_policy_binding_keep(binding, profiles, 0, 0, false));
     merged
 }
+
+pub use merge_hard_profile_bindings as merge_profile_bindings;
 
 pub fn prune_profile_bindings(
     bindings: &mut BTreeMap<String, ResponseProfileBinding>,
