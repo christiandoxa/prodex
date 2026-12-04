@@ -226,20 +226,4 @@ fn inspect_runtime_hard_binding_lineage(
     }
 }
 
-pub fn resolve_runtime_hard_binding_identity(
-    identity: &prodex_runtime_state::RuntimeHardBindingIdentity,
-    response_bindings: &BTreeMap<String, ResponseProfileBinding>,
-    turn_state_bindings: &BTreeMap<String, ResponseProfileBinding>,
-    session_id_bindings: &BTreeMap<String, ResponseProfileBinding>,
-    session_profile_bindings: &BTreeMap<String, ResponseProfileBinding>,
-    profiles: &BTreeMap<String, ProfileEntry>,
-) -> prodex_runtime_state::RuntimeHardBindingOwner {
-    runtime_hard_binding_owner(
-        identity,
-        response_bindings,
-        turn_state_bindings,
-        session_id_bindings,
-        session_profile_bindings,
-        profiles,
-    )
-}
+pub use runtime_hard_binding_owner as resolve_runtime_hard_binding_identity;

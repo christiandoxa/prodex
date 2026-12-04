@@ -3,6 +3,7 @@ use crate::{
     runtime_external_response_profile_bindings,
 };
 use prodex_runtime_state::{RuntimeContinuationStore, RuntimeProfileUsageSnapshot};
+pub use prodex_state::merge_runtime_state_snapshot_with_policy as merge_runtime_state_snapshot_for_save;
 use prodex_state::{AppState, AppStateCompactionPolicy, ProfileEntry, ResponseProfileBinding};
 use std::collections::BTreeMap;
 
@@ -10,15 +11,6 @@ use std::collections::BTreeMap;
 pub struct RuntimeMergedStateAndContinuations {
     pub state: AppState,
     pub continuations: RuntimeContinuationStore<ResponseProfileBinding>,
-}
-
-pub fn merge_runtime_state_snapshot_for_save(
-    existing: AppState,
-    snapshot: &AppState,
-    now: i64,
-    policy: AppStateCompactionPolicy,
-) -> AppState {
-    prodex_state::merge_runtime_state_snapshot_with_policy(existing, snapshot, now, policy)
 }
 
 pub fn merge_runtime_state_and_continuations_for_save(

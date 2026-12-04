@@ -111,13 +111,7 @@ pub fn runtime_profile_effective_score_from_map(
         .unwrap_or(0)
 }
 
-pub fn runtime_profile_global_health_score(
-    profile_health: &BTreeMap<String, RuntimeProfileHealth>,
-    profile_name: &str,
-    now: i64,
-) -> u32 {
-    runtime_profile_effective_health_score_from_map(profile_health, profile_name, now)
-}
+pub use runtime_profile_effective_health_score_from_map as runtime_profile_global_health_score;
 
 pub fn runtime_profile_route_health_score(
     profile_health: &BTreeMap<String, RuntimeProfileHealth>,
