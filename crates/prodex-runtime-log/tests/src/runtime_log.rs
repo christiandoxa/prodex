@@ -333,6 +333,35 @@ fn live_logging_does_not_create_a_disk_journal_by_default() {
 }
 
 #[test]
+fn dropping_the_last_logger_handle_releases_the_worker() {
+    let path = test_path("worker-shutdown");
+    let workers = (0..64)
+        .map(|_| {
+            let logger = RuntimeAsyncLogger::new_with_recording(4, dropped_marker, false).unwrap();
+            let worker = Arc::downgrade(&logger.handle.inner);
+            let last = logger.clone();
+            logger.try_enqueue(&path, "entry\n".to_string());
+            logger.flush_path(&path).unwrap();
+            drop(logger);
+            drop(last);
+            worker
+        })
+        .collect::<Vec<_>>();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while workers.iter().any(|worker| worker.strong_count() > 0) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        workers
+            .iter()
+            .filter(|worker| worker.strong_count() > 0)
+            .count(),
+        0,
+        "logger workers must stop after their last handle is dropped"
+    );
+}
+
+#[test]
 fn async_logger_reports_missing_log_instead_of_creating_it() {
     let path = test_path("missing.log");
     let logger =

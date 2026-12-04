@@ -258,7 +258,7 @@ mod tests {
         let path = PathBuf::from("token-usage.log");
         let logger =
             super::super::RuntimeAsyncLogger::new_with_recording(4, dropped_marker, false).unwrap();
-        let live_state = logger.inner.live.state.lock().unwrap();
+        let live_state = logger.handle.inner.live.state.lock().unwrap();
         logger.try_enqueue(&path, "token_usage request=7 output_tokens=4\n".to_string());
 
         let (flushed_tx, flushed_rx) = sync_channel(0);

@@ -125,6 +125,7 @@ struct RuntimeAsyncLoggerWorkItem {
 
 #[derive(Debug, Default)]
 struct RuntimeAsyncLoggerState {
+    closed: bool,
     queue: VecDeque<RuntimeQueuedLogLine>,
     pending_by_path: BTreeMap<PathBuf, usize>,
     dropped_by_path: BTreeMap<PathBuf, u64>,
@@ -146,6 +147,11 @@ struct RuntimeAsyncLoggerInner {
 
 #[derive(Debug, Clone)]
 pub struct RuntimeAsyncLogger {
+    handle: Arc<RuntimeAsyncLoggerHandle>,
+}
+
+#[derive(Debug)]
+struct RuntimeAsyncLoggerHandle {
     inner: Arc<RuntimeAsyncLoggerInner>,
 }
 
@@ -210,18 +216,20 @@ impl RuntimeAsyncLogger {
         thread::Builder::new()
             .name("prodex-runtime-log".to_string())
             .spawn(move || runtime_async_logger_worker_loop(worker_inner))?;
-        Ok(Self { inner })
+        Ok(Self {
+            handle: Arc::new(RuntimeAsyncLoggerHandle { inner }),
+        })
     }
 
     pub fn try_enqueue(&self, log_path: &Path, line: String) {
-        let mut state = self
-            .inner
+        let inner = &self.handle.inner;
+        let mut state = inner
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if state.queue.len() >= self.inner.capacity {
-            state.note_dropped_log(log_path, self.inner.capacity);
-            self.inner.work_available.notify_one();
+        if state.queue.len() >= inner.capacity {
+            state.note_dropped_log(log_path, inner.capacity);
+            inner.work_available.notify_one();
             return;
         }
         state.increment_pending_for_path(log_path);
@@ -229,13 +237,13 @@ impl RuntimeAsyncLogger {
             log_path: log_path.to_path_buf(),
             line,
         });
-        self.inner.work_available.notify_one();
+        inner.work_available.notify_one();
     }
 
     pub fn flush_path(&self, log_path: &Path) -> io::Result<()> {
         let deadline = Instant::now() + RUNTIME_LOG_FLUSH_TIMEOUT;
-        let mut state = self
-            .inner
+        let inner = &self.handle.inner;
+        let mut state = inner
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -247,8 +255,7 @@ impl RuntimeAsyncLogger {
                     "timed out flushing runtime log",
                 ));
             }
-            let (next_state, _) = self
-                .inner
+            let (next_state, _) = inner
                 .path_drained
                 .wait_timeout(state, remaining)
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -266,12 +273,15 @@ impl RuntimeAsyncLogger {
         after: u64,
         limit: usize,
     ) -> RuntimeLiveLogSnapshot {
-        self.inner.live.snapshot_after(log_path, after, limit)
+        self.handle
+            .inner
+            .live
+            .snapshot_after(log_path, after, limit)
     }
 
     #[doc(hidden)]
     pub fn capacity(&self) -> usize {
-        self.inner.capacity
+        self.handle.inner.capacity
     }
 
     #[doc(hidden)]
@@ -397,7 +407,7 @@ fn runtime_async_logger_worker_loop(inner: Arc<RuntimeAsyncLoggerInner>) {
 }
 
 fn next_runtime_async_logger_work_item(
-    inner: &Arc<RuntimeAsyncLoggerInner>,
+    inner: &RuntimeAsyncLoggerInner,
 ) -> Option<RuntimeAsyncLoggerWorkItem> {
     let mut state = inner
         .state
@@ -407,7 +417,7 @@ fn next_runtime_async_logger_work_item(
         if let Some(work_item) = state.pop_work_item(inner.capacity) {
             return Some(work_item);
         }
-        if Arc::strong_count(inner) == 1 {
+        if state.closed {
             return None;
         }
         state = inner
@@ -418,7 +428,7 @@ fn next_runtime_async_logger_work_item(
 }
 
 fn complete_runtime_async_logger_work_item(
-    inner: &Arc<RuntimeAsyncLoggerInner>,
+    inner: &RuntimeAsyncLoggerInner,
     work_item: RuntimeAsyncLoggerWorkItem,
 ) {
     let mut completed = Vec::with_capacity(2);
@@ -445,8 +455,14 @@ fn complete_runtime_async_logger_work_item(
     inner.path_drained.notify_all();
 }
 
-impl Drop for RuntimeAsyncLogger {
+impl Drop for RuntimeAsyncLoggerHandle {
     fn drop(&mut self) {
+        let mut state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.closed = true;
         self.inner.work_available.notify_one();
     }
 }
