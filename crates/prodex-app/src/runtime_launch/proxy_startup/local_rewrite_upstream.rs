@@ -34,6 +34,7 @@ use prodex_provider_core::{
 };
 use prodex_provider_spi::ProviderRetryCause;
 use prodex_state::ResponseProfileBinding;
+pub(super) use runtime_proxy_crate::runtime_request_previous_response_id_from_bytes as runtime_local_rewrite_previous_response_id;
 use runtime_proxy_crate::{runtime_proxy_log_field, runtime_proxy_structured_log_message};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -994,10 +995,6 @@ fn runtime_local_rewrite_live_result(
         gemini_context: None,
         copilot_context: None,
     }
-}
-
-pub(super) fn runtime_local_rewrite_previous_response_id(body: &[u8]) -> Option<String> {
-    runtime_proxy_crate::runtime_request_previous_response_id_from_bytes(body)
 }
 
 pub(super) fn runtime_local_rewrite_binding_context(

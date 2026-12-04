@@ -55,9 +55,7 @@ pub(super) fn runtime_local_rewrite_model_selection(
     }
 }
 
-pub(super) fn runtime_local_rewrite_model_allows_session_memory(model: &str) -> bool {
-    prodex_provider_core::provider_model_allows_session_memory(model)
-}
+pub(super) use prodex_provider_core::provider_model_allows_session_memory as runtime_local_rewrite_model_allows_session_memory;
 
 pub(super) fn runtime_local_rewrite_model_scope(
     provider_kind: RuntimeProviderBridgeKind,

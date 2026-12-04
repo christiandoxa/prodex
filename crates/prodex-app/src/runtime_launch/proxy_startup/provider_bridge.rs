@@ -6,6 +6,7 @@ mod provider_bridge_error_policy;
 mod provider_bridge_routing;
 pub(super) use prodex_provider_core::ProviderErrorClass as RuntimeProviderErrorClass;
 use prodex_provider_core::ProviderId;
+pub(super) use prodex_provider_core::provider_model_from_request_body as runtime_provider_model_from_body;
 
 pub(super) use self::provider_bridge_conformance::{
     runtime_provider_log_request_conformance, runtime_provider_log_response_conformance,
@@ -77,10 +78,6 @@ impl RuntimeProviderBridgeKind {
 
 pub(super) fn runtime_provider_label(kind: RuntimeProviderBridgeKind) -> &'static str {
     kind.provider_id().label()
-}
-
-pub(super) fn runtime_provider_model_from_body(body: &[u8]) -> Option<String> {
-    prodex_provider_core::provider_model_from_request_body(body)
 }
 
 #[cfg(test)]

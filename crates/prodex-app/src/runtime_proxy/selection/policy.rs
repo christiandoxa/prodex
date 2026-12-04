@@ -1,7 +1,7 @@
 use super::*;
 
 pub(crate) use runtime_proxy_crate::{
-    RuntimeAffinitySelectionKind, RuntimeCandidateAffinity,
+    RuntimeAffinitySelectionKind, RuntimeCandidateAffinity, runtime_candidate_has_hard_affinity,
     runtime_websocket_previous_response_reuse_is_nonreplayable,
 };
 #[cfg(test)]
@@ -15,10 +15,6 @@ pub(crate) use runtime_proxy_crate::{
     RuntimeWebsocketReuseWatchdogPreviousResponseFallback,
     runtime_websocket_reuse_watchdog_previous_response_fresh_fallback_allowed,
 };
-
-pub(crate) fn runtime_candidate_has_hard_affinity(affinity: RuntimeCandidateAffinity<'_>) -> bool {
-    runtime_proxy_crate::runtime_candidate_has_hard_affinity(affinity)
-}
 
 pub(crate) fn runtime_quota_blocked_affinity_is_releasable(
     affinity: RuntimeCandidateAffinity<'_>,

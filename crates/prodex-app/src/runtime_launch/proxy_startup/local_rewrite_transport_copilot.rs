@@ -1,29 +1,18 @@
 use crate::RuntimeProxyRequest;
+use prodex_provider_core::copilot_provider_core_request_has_agent_input;
 
-pub(super) fn runtime_copilot_request_body_with_canonical_model(body: &[u8]) -> Vec<u8> {
-    prodex_provider_core::copilot_provider_core_request_body_with_canonical_model(body)
-}
-
-pub(super) fn runtime_copilot_request_body_without_encrypted_content(
-    body: &[u8],
-) -> (Vec<u8>, bool) {
-    prodex_provider_core::copilot_provider_core_request_body_without_encrypted_content(body)
-}
+pub(super) use prodex_provider_core::{
+    copilot_provider_core_request_body_with_canonical_model as runtime_copilot_request_body_with_canonical_model,
+    copilot_provider_core_request_body_without_encrypted_content as runtime_copilot_request_body_without_encrypted_content,
+    copilot_provider_core_request_has_vision_input as runtime_copilot_request_has_vision_input,
+};
 
 pub(super) fn runtime_copilot_initiator_header(request: &RuntimeProxyRequest) -> &'static str {
-    if runtime_copilot_request_has_agent_input(&request.body) {
+    if copilot_provider_core_request_has_agent_input(&request.body) {
         "agent"
     } else {
         "user"
     }
-}
-
-fn runtime_copilot_request_has_agent_input(body: &[u8]) -> bool {
-    prodex_provider_core::copilot_provider_core_request_has_agent_input(body)
-}
-
-pub(super) fn runtime_copilot_request_has_vision_input(body: &[u8]) -> bool {
-    prodex_provider_core::copilot_provider_core_request_has_vision_input(body)
 }
 
 #[cfg(test)]

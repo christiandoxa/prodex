@@ -1,50 +1,22 @@
 #[cfg(test)]
-use prodex_provider_core::provider_core_flatten_namespace_tool_name;
-use prodex_provider_core::{
-    provider_core_chat_request_body_without_web_search_options,
-    provider_core_chat_tool_choice_from_responses_request,
-    provider_core_chat_tools_from_responses_request,
-    provider_core_chat_web_search_options_from_responses_request,
-    provider_error_rejects_request_member,
+pub(super) use prodex_provider_core::provider_core_flatten_namespace_tool_name as runtime_provider_flatten_namespace_tool_name;
+use prodex_provider_core::provider_error_rejects_request_member;
+pub(super) use prodex_provider_core::{
+    provider_core_chat_request_body_without_web_search_options as runtime_provider_chat_request_body_without_web_search_options,
+    provider_core_chat_web_search_options_from_responses_request as runtime_provider_chat_web_search_options_from_responses_request,
 };
-
-pub(super) fn runtime_provider_chat_tools_from_responses_request(
-    value: &serde_json::Value,
-) -> Option<Vec<serde_json::Value>> {
-    provider_core_chat_tools_from_responses_request(value)
-}
-
-pub(super) fn runtime_provider_chat_web_search_options_from_responses_request(
-    value: &serde_json::Value,
-) -> Option<serde_json::Value> {
-    provider_core_chat_web_search_options_from_responses_request(value)
-}
-
-pub(super) fn runtime_provider_chat_request_body_without_web_search_options(
-    body: &[u8],
-) -> Option<Vec<u8>> {
-    provider_core_chat_request_body_without_web_search_options(body)
-}
 
 pub(super) fn runtime_provider_error_rejects_web_search_options(body: &[u8]) -> bool {
     provider_error_rejects_request_member(body, "web_search_options")
 }
 
-pub(super) fn runtime_provider_chat_tool_choice_from_responses_request(
-    value: &serde_json::Value,
-    thinking_enabled: bool,
-) -> Option<serde_json::Value> {
-    provider_core_chat_tool_choice_from_responses_request(value, thinking_enabled)
-}
-
-#[cfg(test)]
-pub(super) fn runtime_provider_flatten_namespace_tool_name(namespace: &str, name: &str) -> String {
-    provider_core_flatten_namespace_tool_name(namespace, name)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prodex_provider_core::{
+        provider_core_chat_tool_choice_from_responses_request as runtime_provider_chat_tool_choice_from_responses_request,
+        provider_core_chat_tools_from_responses_request as runtime_provider_chat_tools_from_responses_request,
+    };
 
     #[test]
     fn provider_error_requires_an_explicit_web_search_rejection() {

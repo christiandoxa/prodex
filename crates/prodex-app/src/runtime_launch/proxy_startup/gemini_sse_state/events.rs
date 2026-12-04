@@ -18,10 +18,6 @@ use super::{
 };
 
 impl RuntimeGeminiSseState {
-    fn output_text_item_id(&self) -> String {
-        gemini_provider_core_stream_output_text_item_id(self.request_id)
-    }
-
     pub(super) fn observe_output_text(&mut self, text: &str) -> Vec<String> {
         let mut events = Vec::new();
         if text.is_empty() {
@@ -85,7 +81,7 @@ impl RuntimeGeminiSseState {
         Some(runtime_provider_sse_output_text_item_added_event(
             sequence_number,
             &self.response_id,
-            &self.output_text_item_id(),
+            &gemini_provider_core_stream_output_text_item_id(self.request_id),
         ))
     }
 
@@ -151,18 +147,10 @@ impl RuntimeGeminiSseState {
         events.push(runtime_provider_sse_output_text_item_done_event(
             sequence_number,
             &self.response_id,
-            &self.output_text_item_id(),
+            &gemini_provider_core_stream_output_text_item_id(self.request_id),
             &self.output_text,
         ));
         events
-    }
-
-    fn media_item_id(&self) -> String {
-        gemini_provider_core_stream_media_item_id(self.request_id)
-    }
-
-    fn citation_item_id(&self) -> String {
-        gemini_provider_core_stream_citation_item_id(self.request_id)
     }
 
     pub(super) fn observe_citation_text(&mut self, text: String) -> Vec<String> {
@@ -177,7 +165,7 @@ impl RuntimeGeminiSseState {
         self.citation_text = Some(text.clone());
         let sequence_number = self.next_sequence_number();
         let item = gemini_provider_core_stream_message_item(
-            &self.citation_item_id(),
+            &gemini_provider_core_stream_citation_item_id(self.request_id),
             vec![gemini_provider_core_stream_output_text_content(&text)],
         );
         vec![self.event(
@@ -201,7 +189,7 @@ impl RuntimeGeminiSseState {
         self.media_item_done = true;
         let sequence_number = self.next_sequence_number();
         let item = gemini_provider_core_stream_message_item(
-            &self.media_item_id(),
+            &gemini_provider_core_stream_media_item_id(self.request_id),
             self.media_content_items.clone(),
         );
         vec![self.event(
