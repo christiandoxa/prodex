@@ -110,7 +110,10 @@ pub fn open_regular_file_with_options_no_follow(
 ) -> std::io::Result<fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
 
-    let file = options.custom_flags(libc::O_NOFOLLOW).open(path)?;
+    // Avoid blocking on special files before rejecting them from their opened metadata.
+    let file = options
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
     ensure_opened_regular_file(&file)?;
     Ok(file)
 }

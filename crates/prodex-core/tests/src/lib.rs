@@ -46,6 +46,71 @@ fn no_follow_open_rejects_a_symlink() {
     let _ = fs::remove_dir_all(root);
 }
 
+#[cfg(unix)]
+#[test]
+fn no_follow_open_rejects_a_fifo_without_waiting_for_a_writer() {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::time::Duration;
+
+    let root = env::temp_dir().join(format!(
+        "prodex-core-no-follow-fifo-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&root).unwrap();
+    let fifo = root.join("pipe");
+    let c_fifo = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+    // SAFETY: the path is a valid NUL-terminated string and the directory exists.
+    assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+    let reader_guard = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&fifo)
+        .unwrap();
+
+    let (send, receive) = std::sync::mpsc::channel();
+    let worker_path = fifo.clone();
+    let worker = std::thread::spawn(move || {
+        let _ = send.send(open_regular_file_no_follow(&worker_path).is_err());
+    });
+    let completed_without_writer = receive.recv_timeout(Duration::from_secs(1));
+    let finished_without_writer = completed_without_writer.is_ok();
+    // Release the old blocking open while keeping the FIFO fixture alive.
+    let writer_guard = if finished_without_writer {
+        None
+    } else {
+        Some(
+            fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&fifo)
+                .unwrap(),
+        )
+    };
+    let rejected_fifo = completed_without_writer
+        .ok()
+        .or_else(|| receive.recv_timeout(Duration::from_secs(1)).ok());
+    if rejected_fifo.is_some() {
+        worker.join().unwrap();
+    } else {
+        drop(worker);
+    }
+    drop(writer_guard);
+    drop(reader_guard);
+    let _ = fs::remove_dir_all(&root);
+
+    assert!(
+        finished_without_writer,
+        "FIFO open must not wait for a writer"
+    );
+    assert_eq!(rejected_fifo, Some(true));
+}
+
 #[test]
 fn binary_resolution_uses_explicit_path_list() {
     let root = env::temp_dir().join(format!(
