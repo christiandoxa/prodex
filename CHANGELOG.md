@@ -2,6 +2,45 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.174.0 - 2026-12-04
+
+### Deps
+
+- Refresh stable Rust dependencies and cargo-deny (`48243aa`)
+
+### Misc
+
+- Launch and resume native Cloud chats (`d6086b2`)
+# Prodex 0.174.0
+
+## New Features
+
+- Start or resume a Codex Cloud chat with `prodex --cloud` or
+  `prodex run --profile main resume --cloud`. The selected profile supplies
+  authentication, and Codex owns Cloud inference, quota, and session state.
+
+## Bug Fixes
+
+- Keep managed tunnel routes and startup behavior isolated from inherited
+  tunnel-client settings.
+
+## Changelog
+
+- Qualify the official [Codex CLI 0.174.0](https://github.com/openai/codex/releases/tag/rust-v0.174.0)
+  for Responses stream exclusions, runtime-authenticated WebSocket reuse, and
+  structured output during remote compaction.
+- Refresh seven stable app-server lifecycle schemas for optional prompt
+  wellbeing results. Verify all 13 selected schemas and 12 required RPC methods
+  against the checksum-verified Codex binary.
+
+- Update Rustls to 0.23.48, Jiff to 1.1.0, and the workspace and fuzz lockfiles.
+  Update the CI dependency checker to cargo-deny 0.22.3.
+- Build with Rust 1.100.1 and use Node.js 26.14.0 LTS and npm 12.2.3 for
+  repository tooling.
+- Qualify tunnel-client 0.0.22 and Kiro CLI 3.8.2.
+
+Full Changelog: [0.173.0...0.174.0](https://github.com/christiandoxa/prodex/compare/0.173.0...0.174.0)
+
 ## 0.173.0 - 2026-12-02
 
 ### Runtime
@@ -102,32 +141,6 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 - Retain the earliest pending journal deadline (`95cc7c3`)
 - Verify installed binaries before skipping updates (`7195790`)
 - Track the Mojo source tree and archive input (`8428797`)
-# Prodex 0.173.0
-
-## New Features
-
-- Qualify the official Codex CLI 0.173.0, including native Responses WebSocket
-  rejection during uploads, shared MCP connections, and blocking synchronous
-  `PreToolUse` hooks.
-- Build standalone binaries and the container image with Rust. The native
-  runtime, provider adapters, and Smart Context work without a separate compiler.
-
-## Bug Fixes
-
-- Redact private paths in quoted launch diagnostics, including Windows paths
-  with escaped separators.
-- Preserve the upstream quota signal when a complete SSE error follows a partial
-  JSON frame, while honoring the post-commit no-rotation boundary.
-
-## Changelog
-
-- Preserve Smart Context scope IDs, static-context fingerprints, quota scoring,
-  and continuation planning during the implementation change.
-- Verify the checksum-pinned [Codex CLI 0.173.0](https://github.com/openai/codex/releases/tag/rust-v0.173.0)
-  against 13 unchanged stable lifecycle schemas and 12 required RPC methods.
-- Refresh the verified release references for RTK 1.3.0 and the optional Kiro CLI 3.8.1.
-
-Full Changelog: [0.172.2...0.173.0](https://github.com/christiandoxa/prodex/compare/0.172.2...0.173.0)
 
 ## 0.172.2 - 2026-11-25
 
@@ -235,14 +248,3 @@ Full Changelog: [0.172.2...0.173.0](https://github.com/christiandoxa/prodex/comp
 - Qualify 0.0.21 and isolate ambient endpoint settings (`5d8797a`)
 - Keep external overlay goals and session indexes persistent (`4ad5fc2`)
 - Preserve untrusted goal context without replaying stale history (`dc938e4`)
-
-## 0.169.0 - 2026-11-13
-
-### Runtime
-
-- Preserve bounded native websocket frames upstream (`c9a7926`)
-
-### Misc
-
-- Retain cold-cache bootstrap with cache-first Playwright (`df2fa86`)
-- Keep Playwright startup independent of npm registry (`28c454d`)
