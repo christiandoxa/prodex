@@ -15,7 +15,8 @@ use super::{
     runtime_smart_context_dedupe_input_text_within_request, runtime_smart_context_exact_header,
     runtime_smart_context_expand_inline_references, runtime_smart_context_fallback_exact_reason,
     runtime_smart_context_has_duplicate_input_text,
-    runtime_smart_context_inline_reference_round_trip_is_exact, runtime_smart_context_log,
+    runtime_smart_context_inline_reference_round_trip_is_exact,
+    runtime_smart_context_is_rehydrate_only, runtime_smart_context_log,
     runtime_smart_context_log_prepare_fallback,
     runtime_smart_context_missing_artifact_refs_in_store,
     runtime_smart_context_normalized_model_name,
@@ -86,6 +87,8 @@ pub(super) fn prepare_runtime_smart_context_body<'a>(
     let outcome = runtime_smart_context_transform_body(
         RuntimeSmartContextBodyTransformInput {
             budget: &prepared.budget,
+            body_exceeds_critical_signal_limit: request.body.len()
+                > prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES,
         },
         &mut prepared.planned_state,
         &mut prepared.value,
@@ -454,20 +457,34 @@ fn finish_runtime_smart_context_body<'a>(
                 .and_then(|value| serde_json::to_vec(value).ok())
         })
         .flatten();
+    let critical_signal_candidate = quality_body.as_deref().unwrap_or(&body);
+    let critical_signal_input_exceeds_limit = request.body.len()
+        > prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES
+        || critical_signal_candidate.len() > prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES;
     let critical_signal_check = if exact_inline_round_trip {
-        let counts =
-            prodex_context::count_critical_signals(&String::from_utf8_lossy(&request.body));
+        // Exact JSON round-trip proves equality; the text scanner has a 1 MiB input cap.
+        let counts = if request.body.len() <= prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES {
+            prodex_context::count_critical_signals(&String::from_utf8_lossy(&request.body))
+        } else {
+            prodex_context::CriticalSignalCounts::default()
+        };
         prodex_context::CriticalSignalSelfCheck {
             before: counts,
             after: counts,
             lost: Default::default(),
             gained: Default::default(),
         }
+    } else if critical_signal_input_exceeds_limit && runtime_smart_context_is_rehydrate_only(&stats)
+    {
+        // The bounded scanner cannot accept either body; rehydration restores verified stored text.
+        prodex_context::CriticalSignalSelfCheck {
+            before: Default::default(),
+            after: Default::default(),
+            lost: Default::default(),
+            gained: Default::default(),
+        }
     } else {
-        runtime_smart_context_critical_signal_self_check(
-            &request.body,
-            quality_body.as_deref().unwrap_or(&body),
-        )
+        runtime_smart_context_critical_signal_self_check(&request.body, critical_signal_candidate)
     };
     let regression_check = runtime_smart_context_regression_self_check(
         &request.body,

@@ -324,13 +324,7 @@ pub(super) fn runtime_smart_context_fallback_exact_reason(
     if critical_signal_check.has_loss() {
         return Some("critical_signal_loss");
     }
-    let rehydrate_only = stats.rehydrated_refs > 0
-        && stats.tool_outputs_condensed == 0
-        && stats.duplicate_texts == 0
-        && stats.cross_turn_duplicate_texts == 0
-        && stats.repeat_tool_output_refs == 0
-        && stats.static_context_deltas == 0;
-    if rehydrate_only
+    if runtime_smart_context_is_rehydrate_only(stats)
         || regression_check.decision
             == runtime_proxy_crate::SmartContextRegressionSelfCheckDecision::Pass
     {
@@ -358,6 +352,17 @@ pub(super) fn runtime_smart_context_fallback_exact_reason(
         .find_map(|(reason, label)| regression_check.reasons.contains(&reason).then_some(label))
         .unwrap_or("token_budget_did_not_improve"),
     )
+}
+
+pub(super) fn runtime_smart_context_is_rehydrate_only(
+    stats: &RuntimeSmartContextTransformStats,
+) -> bool {
+    stats.rehydrated_refs > 0
+        && stats.tool_outputs_condensed == 0
+        && stats.duplicate_texts == 0
+        && stats.cross_turn_duplicate_texts == 0
+        && stats.repeat_tool_output_refs == 0
+        && stats.static_context_deltas == 0
 }
 
 pub(super) fn runtime_smart_context_tier_label(

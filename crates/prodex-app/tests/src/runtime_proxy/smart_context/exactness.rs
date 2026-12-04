@@ -452,3 +452,143 @@ fn smart_context_codex_01690_preserves_cache_options_and_exec_updates() {
         ));
     }
 }
+
+#[test]
+fn smart_context_large_exact_inline_round_trip_does_not_panic() {
+    let shared = smart_context_test_shared("large-exact-inline-round-trip");
+    register_runtime_smart_context_proxy_state(&shared, true, None, None);
+    smart_context_observe_minimal_budget(&shared);
+    let repeated = (0..500)
+        .map(|index| format!("line {index}: repeated compiler diagnostic"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut request = smart_context_test_request(serde_json::json!({
+        "metadata": "psc:",
+        "input": [
+            {"type": "function_call_output", "call_id": "call_large_1", "output": repeated},
+            {"type": "function_call_output", "call_id": "call_large_2", "output": repeated}
+        ]
+    }));
+    let mut body = vec![b' '; 1_048_577 - request.body.len()];
+    body.extend_from_slice(&request.body);
+    request.body = body;
+    let original: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+
+    let prepared = prepare_runtime_smart_context_http_body(
+        1691,
+        &request,
+        &shared,
+        RuntimeRouteKind::Responses,
+    )
+    .expect("large smart-context prepare should pass through exact content");
+    assert!(
+        !read_runtime_proxy_test_log(&shared.log_path).contains("smart_context_panic"),
+        "exact large round-trip must not disable Smart Context"
+    );
+
+    let Cow::Owned(body) = prepared else {
+        panic!("expected duplicate-output rewrite");
+    };
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let mut expanded = runtime_smart_context_expand_inline_references(&original, &value).unwrap();
+    assert!(runtime_smart_context_inline_reference_round_trip_is_exact(
+        &original,
+        &mut expanded
+    ));
+}
+
+#[test]
+fn smart_context_large_artifact_reference_still_rehydrates() {
+    let shared = smart_context_test_shared("large-artifact-rehydration");
+    register_runtime_smart_context_proxy_state(&shared, true, Some(32_000), None);
+    let artifact_text = "setup line\nerror: exact stored diagnostic\nlast line";
+    let artifact =
+        with_runtime_smart_context_artifacts(&shared, |store| store.insert_text(artifact_text))
+            .unwrap()
+            .unwrap();
+    let marker = runtime_smart_context_artifact_ref(&artifact.id);
+    let repeated = (0..500)
+        .map(|index| format!("line {index}: repeated compiler diagnostic"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut request = smart_context_test_request(serde_json::json!({
+        "input": [
+            {
+                "type": "message",
+                "role": "user",
+                "content": format!("inspect {marker}")
+            },
+            {"type": "function_call_output", "call_id": "call_large_1", "output": repeated},
+            {"type": "function_call_output", "call_id": "call_large_2", "output": repeated}
+        ]
+    }));
+    let mut body = vec![b' '; 1_048_577 - request.body.len()];
+    body.extend_from_slice(&request.body);
+    request.body = body;
+    assert!(request.body.len() > prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES);
+
+    let prepared = prepare_runtime_smart_context_http_body(
+        1692,
+        &request,
+        &shared,
+        RuntimeRouteKind::Responses,
+    )
+    .expect("large artifact reference should rehydrate");
+
+    let Cow::Owned(body) = prepared else {
+        panic!("large artifact reference must not be passed through unresolved");
+    };
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        value["input"][0]["content"],
+        format!("inspect {artifact_text}")
+    );
+    assert_eq!(value["input"][1]["output"], repeated);
+    assert_eq!(value["input"][2]["output"], repeated);
+    assert!(
+        !read_runtime_proxy_test_log(&shared.log_path).contains("smart_context_panic"),
+        "rehydration must not be suppressed by Smart Context panic recovery"
+    );
+}
+
+#[test]
+fn smart_context_small_reference_rehydrates_large_stored_text_without_scanning_it() {
+    let shared = smart_context_test_shared("small-reference-large-artifact-rehydration");
+    register_runtime_smart_context_proxy_state(&shared, true, Some(10_000_000), None);
+    let artifact_text = "ordinary stored artifact text ".repeat(45_000);
+    assert!(artifact_text.len() > prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES);
+    let artifact =
+        with_runtime_smart_context_artifacts(&shared, |store| store.insert_text(&artifact_text))
+            .unwrap()
+            .unwrap();
+    let marker = runtime_smart_context_artifact_ref(&artifact.id);
+    let request = smart_context_test_request(serde_json::json!({
+        "input": [{
+            "type": "message",
+            "role": "user",
+            "content": format!("inspect {marker}")
+        }]
+    }));
+    assert!(request.body.len() < prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES);
+
+    let prepared = prepare_runtime_smart_context_http_body(
+        1693,
+        &request,
+        &shared,
+        RuntimeRouteKind::Responses,
+    )
+    .expect("small reference to large artifact should rehydrate");
+
+    let Cow::Owned(body) = prepared else {
+        panic!("large stored artifact must be restored from its reference");
+    };
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        value["input"][0]["content"],
+        format!("inspect {artifact_text}")
+    );
+    assert!(
+        !read_runtime_proxy_test_log(&shared.log_path).contains("smart_context_panic"),
+        "rehydration must not be suppressed by Smart Context panic recovery"
+    );
+}
