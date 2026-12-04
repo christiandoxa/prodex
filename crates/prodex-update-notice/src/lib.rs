@@ -204,7 +204,7 @@ fn latest_prodex_version(paths: &AppPaths) -> Result<Option<String>> {
         return Ok(Some(latest_version));
     }
 
-    let latest_version = match fetch_latest_prodex_version(source) {
+    let latest_version = match fetch_latest_prodex_github_version() {
         Ok(version) => version,
         Err(error) if error.is::<InvalidUpdateNoticeVersion>() => return Err(error),
         Err(_) => return Ok(None),
@@ -432,10 +432,6 @@ fn save_update_check_cache(paths: &AppPaths, cache: &UpdateCheckCache) -> Result
         let _ = fs::remove_file(temp_file);
     }
     result
-}
-
-fn fetch_latest_prodex_version(_source: ProdexReleaseSource) -> Result<String> {
-    fetch_latest_prodex_github_version()
 }
 
 fn fetch_latest_prodex_github_version() -> Result<String> {

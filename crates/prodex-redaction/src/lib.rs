@@ -27,7 +27,7 @@ pub fn redaction_text_snippet(text: &str, max_chars: usize) -> String {
 pub fn redaction_redacted_body_snippet(body: &[u8], max_chars: usize) -> String {
     let redacted = match serde_json::from_slice::<serde_json::Value>(body) {
         Ok(mut value) => {
-            redaction_redact_json_value(&mut value);
+            redaction_redact_json(&mut value);
             serde_json::to_string(&value).unwrap_or_else(|_| {
                 redaction_redact_secret_like_text(&String::from_utf8_lossy(body))
             })
@@ -175,20 +175,20 @@ fn normalized_key(name: &str) -> Cow<'_, str> {
     }
 }
 
-fn redaction_redact_json_value(value: &mut serde_json::Value) {
+pub fn redaction_redact_json(value: &mut serde_json::Value) {
     match value {
         serde_json::Value::Object(map) => {
             for (key, value) in map.iter_mut() {
                 if redaction_key_looks_sensitive(key) {
                     *value = serde_json::Value::String(REDACTED.to_string());
                 } else {
-                    redaction_redact_json_value(value);
+                    redaction_redact_json(value);
                 }
             }
         }
         serde_json::Value::Array(values) => {
             for value in values {
-                redaction_redact_json_value(value);
+                redaction_redact_json(value);
             }
         }
         serde_json::Value::String(value) => {
@@ -196,10 +196,6 @@ fn redaction_redact_json_value(value: &mut serde_json::Value) {
         }
         _ => {}
     }
-}
-
-pub fn redaction_redact_json(value: &mut serde_json::Value) {
-    redaction_redact_json_value(value);
 }
 
 pub fn redaction_redact_secret_like_text(value: &str) -> String {

@@ -1,6 +1,5 @@
 use anyhow::{Context, Result};
 pub use prodex_cli::PresidioLanguageMode;
-use redaction::redaction_redact_secret_like_text;
 use serde::{Deserialize, Deserializer};
 use std::fmt;
 use std::fs;
@@ -350,18 +349,15 @@ pub fn presidio_endpoint(base_url: &str, path: &str) -> String {
     format!("{}/{}", base_url.trim_end_matches('/'), path)
 }
 
-fn presidio_redacted_message(value: &str) -> String {
-    redaction_redact_secret_like_text(value)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use redaction::redaction_redact_secret_like_text;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn presidio_error_message_redacts_secret_like_material() {
-        let message = presidio_redacted_message(
+        let message = redaction_redact_secret_like_text(
             "failed: Authorization: Bearer fixture-token-123 url=https://example.test?api_key=sk-fixture-123",
         );
 

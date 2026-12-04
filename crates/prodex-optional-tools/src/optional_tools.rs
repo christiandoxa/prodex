@@ -300,7 +300,7 @@ pub fn optional_tool_status(id: OptionalToolId) -> ToolHealth {
         OptionalToolId::Rtk => command_tool_status(id, "rtk"),
         OptionalToolId::CodebaseMemoryMcp => command_tool_status(id, "codebase-memory-mcp"),
         OptionalToolId::PlaywrightMcp => playwright_tool_status(),
-        OptionalToolId::Ponytail => ponytail_tool_status(),
+        OptionalToolId::Ponytail => ponytail::tool_status(),
         OptionalToolId::Presidio => ToolHealth {
             id,
             status: ToolHealthStatus::Degraded,
@@ -569,10 +569,6 @@ fn probe_first_line(output: &crate::process::ProbeOutput) -> Result<String> {
         ""
     };
     Ok(format!("{line}{suffix}"))
-}
-
-pub(super) fn ponytail_tool_status() -> ToolHealth {
-    ponytail::tool_status()
 }
 
 fn validated_tool_file(path: &Path) -> Result<PathBuf> {

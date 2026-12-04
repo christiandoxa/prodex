@@ -135,7 +135,8 @@ impl RuntimeLogPolicy {
     }
 }
 
-pub(super) fn runtime_log_recording_enabled() -> bool {
+/// Returns whether explicit bounded raw runtime-log recording is enabled.
+pub fn runtime_log_recording_enabled() -> bool {
     std::env::var(RUNTIME_LOG_RECORD_ENV)
         .as_deref()
         .is_ok_and(runtime_log_recording_enabled_value)

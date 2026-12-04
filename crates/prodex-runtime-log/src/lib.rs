@@ -17,6 +17,7 @@ pub use retention::{
     DEFAULT_RUNTIME_LOG_MAX_AGE_SECONDS, DEFAULT_RUNTIME_LOG_MAX_FILE_BYTES,
     DEFAULT_RUNTIME_LOG_MAX_FILES, DEFAULT_RUNTIME_LOG_TOTAL_BYTES, RuntimeLogCleanupReport,
     RuntimeLogPolicy, cleanup_runtime_log_directory, cleanup_runtime_log_directory_with_prefix,
+    runtime_log_recording_enabled,
 };
 use retention::{RuntimeLogWriterState, write_log_line};
 use runtime_proxy_crate as runtime_proxy;
@@ -35,14 +36,7 @@ const RUNTIME_LOG_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub const RUNTIME_ASYNC_LOG_DROPPED_EVENT: &str = "runtime_proxy_async_log_dropped";
 
-/// Returns whether explicit bounded raw runtime-log recording is enabled.
-pub fn runtime_log_recording_enabled() -> bool {
-    retention::runtime_log_recording_enabled()
-}
-
-pub fn decode_zstd_bounded(payload: &[u8], max_bytes: usize) -> io::Result<Vec<u8>> {
-    zstd::bulk::decompress(payload, max_bytes)
-}
+pub use zstd::bulk::decompress as decode_zstd_bounded;
 
 /// Returns whether a runtime message is routine capacity telemetry rather than a user-facing
 /// operational event. Human renderers may filter these after JSON/live capture.

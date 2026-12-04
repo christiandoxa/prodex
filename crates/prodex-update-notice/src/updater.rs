@@ -1,7 +1,7 @@
 use super::release_version::{InvalidUpdateNoticeVersion, parse_release_version};
 use super::{
     acquire_update_check_lock, cached_latest_prodex_version, current_prodex_release_source,
-    fetch_latest_prodex_version, load_update_check_cache, save_update_check_cache,
+    fetch_latest_prodex_github_version, load_update_check_cache, save_update_check_cache,
 };
 use anyhow::{Context, Result};
 use chrono::Local;
@@ -27,7 +27,7 @@ pub fn latest_prodex_version_for_update(paths: &AppPaths) -> Result<String> {
         return Ok(latest_version);
     }
 
-    let latest_version = match fetch_latest_prodex_version(source) {
+    let latest_version = match fetch_latest_prodex_github_version() {
         Ok(version) => version,
         Err(error) if error.is::<InvalidUpdateNoticeVersion>() => return Err(error),
         Err(error) => {

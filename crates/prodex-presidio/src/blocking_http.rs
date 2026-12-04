@@ -1,11 +1,12 @@
 use anyhow::{Context, Result};
+use redaction::redaction_redact_secret_like_text;
 use std::io::Read;
 use std::time::Duration;
 
 use super::{
     DEFAULT_PRESIDIO_MAX_RESPONSE_BYTES, DEFAULT_PRESIDIO_TIMEOUT_MS, PresidioAnalyzerResult,
     PresidioAnonymizeResponse, PresidioHealth, ProdexPresidioRuntimeFileConfig, presidio_endpoint,
-    presidio_redacted_message, validate_presidio_file_config,
+    validate_presidio_file_config,
 };
 
 pub struct PresidioBlockingClient {
@@ -106,7 +107,7 @@ fn presidio_analyze_with_limit(
         let body = read_presidio_text_response(response, max_response_bytes)?;
         anyhow::bail!(
             "Presidio Analyzer returned {status}: {}",
-            presidio_redacted_message(body.trim())
+            redaction_redact_secret_like_text(body.trim())
         );
     }
     let results =
@@ -153,7 +154,7 @@ fn presidio_anonymize_with_limit(
         let body = read_presidio_text_response(response, max_response_bytes)?;
         anyhow::bail!(
             "Presidio Anonymizer returned {status}: {}",
-            presidio_redacted_message(body.trim())
+            redaction_redact_secret_like_text(body.trim())
         );
     }
     read_presidio_json_response(response, max_response_bytes)
@@ -178,18 +179,21 @@ fn probe_presidio_health_with_limit(
                     message: if message.trim().is_empty() {
                         status.to_string()
                     } else {
-                        format!("{status} {}", presidio_redacted_message(message.trim()))
+                        format!(
+                            "{status} {}",
+                            redaction_redact_secret_like_text(message.trim())
+                        )
                     },
                 },
                 Err(error) => PresidioHealth {
                     ok: false,
-                    message: presidio_redacted_message(&error.to_string()),
+                    message: redaction_redact_secret_like_text(&error.to_string()),
                 },
             }
         }
         Err(err) => PresidioHealth {
             ok: false,
-            message: presidio_redacted_message(&err.to_string()),
+            message: redaction_redact_secret_like_text(&err.to_string()),
         },
     }
 }

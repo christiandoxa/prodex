@@ -41,7 +41,7 @@ fn optional_tool_launch_status(id: OptionalToolId) -> ToolHealth {
         OptionalToolId::Rtk => fast_command_tool_status(id, "rtk"),
         OptionalToolId::CodebaseMemoryMcp => fast_command_tool_status(id, "codebase-memory-mcp"),
         OptionalToolId::PlaywrightMcp => playwright_tool_status(),
-        OptionalToolId::Ponytail => ponytail_tool_status(),
+        OptionalToolId::Ponytail => ponytail::tool_status(),
         OptionalToolId::Presidio => optional_tool_status(id),
     }
 }
@@ -59,7 +59,7 @@ fn fast_command_tool_status(id: OptionalToolId, command: &str) -> ToolHealth {
     for root in path_dirs_from_env() {
         let candidate = root.join(command);
         if candidate.is_file() {
-            return fast_resolved_command(id, candidate, ToolDiscoverySource::Path)
+            return resolved_command_tool_for_launch(id, candidate, ToolDiscoverySource::Path)
                 .map(ToolHealth::installed)
                 .unwrap_or_else(|error| invalid_tool(id, error));
         }
@@ -67,7 +67,7 @@ fn fast_command_tool_status(id: OptionalToolId, command: &str) -> ToolHealth {
         for suffix in ["exe", "cmd", "bat"] {
             let candidate = root.join(format!("{command}.{suffix}"));
             if candidate.is_file() {
-                return fast_resolved_command(id, candidate, ToolDiscoverySource::Path)
+                return resolved_command_tool_for_launch(id, candidate, ToolDiscoverySource::Path)
                     .map(ToolHealth::installed)
                     .unwrap_or_else(|error| invalid_tool(id, error));
             }
@@ -86,14 +86,6 @@ fn fast_resolved_managed_command(
 ) -> Result<ResolvedTool> {
     let program = validated_managed_tool_file(root, &path)?;
     resolved_command_tool_for_launch(id, program, ToolDiscoverySource::ManagedRoot)
-}
-
-fn fast_resolved_command(
-    id: OptionalToolId,
-    path: PathBuf,
-    source: ToolDiscoverySource,
-) -> Result<ResolvedTool> {
-    resolved_command_tool_for_launch(id, path, source)
 }
 
 #[cfg(all(test, unix))]
