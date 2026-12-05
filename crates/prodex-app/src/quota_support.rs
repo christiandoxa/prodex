@@ -75,19 +75,6 @@ impl QuotaProviderFilter {
         }
     }
 
-    pub(crate) fn matches(self, provider: &ProfileProvider) -> bool {
-        match self {
-            Self::All => true,
-            Self::OpenAi => matches!(provider, ProfileProvider::Openai),
-            Self::Gemini => matches!(provider, ProfileProvider::Gemini { .. }),
-            Self::Anthropic => matches!(provider, ProfileProvider::Anthropic { .. }),
-            Self::Copilot => matches!(provider, ProfileProvider::Copilot { .. }),
-            Self::Kiro => matches!(provider, ProfileProvider::Kiro { .. }),
-            Self::Agy => matches!(provider, ProfileProvider::Agy { .. }),
-            Self::DeepSeek | Self::Local => false,
-        }
-    }
-
     pub(crate) fn next(self) -> Self {
         match self {
             Self::All => Self::OpenAi,
@@ -150,26 +137,23 @@ impl QuotaProviderFilter {
     }
 
     pub(crate) fn matches_profile(self, provider: &ProfileProvider, codex_home: &Path) -> bool {
-        if self.matches(provider) {
-            return true;
-        }
-        let model_provider = match codex_non_openai_model_provider(codex_home, None) {
-            Ok(Some(provider)) => provider,
-            Ok(None) | Err(_) => return false,
+        let expected = match self {
+            Self::All => return true,
+            Self::OpenAi => return matches!(provider, ProfileProvider::Openai),
+            Self::Gemini => return matches!(provider, ProfileProvider::Gemini { .. }),
+            Self::Anthropic => return matches!(provider, ProfileProvider::Anthropic { .. }),
+            Self::Copilot => return matches!(provider, ProfileProvider::Copilot { .. }),
+            Self::Kiro => return matches!(provider, ProfileProvider::Kiro { .. }),
+            Self::Agy => return matches!(provider, ProfileProvider::Agy { .. }),
+            Self::DeepSeek => RuntimeModelProviderClass::DeepSeek,
+            Self::Local => RuntimeModelProviderClass::Local,
         };
-        let provider_class = runtime_model_provider_class(&model_provider.provider_id)
-            .expect("runtime model-provider classification should accept Rust strings");
-        match self {
-            Self::DeepSeek => provider_class == Some(RuntimeModelProviderClass::DeepSeek),
-            Self::Local => provider_class == Some(RuntimeModelProviderClass::Local),
-            Self::All
-            | Self::OpenAi
-            | Self::Gemini
-            | Self::Anthropic
-            | Self::Copilot
-            | Self::Kiro
-            | Self::Agy => false,
-        }
+        let Ok(Some(model_provider)) = codex_non_openai_model_provider(codex_home, None) else {
+            return false;
+        };
+        runtime_model_provider_class(&model_provider.provider_id)
+            .expect("runtime model-provider classification should accept Rust strings")
+            == Some(expected)
     }
 }
 

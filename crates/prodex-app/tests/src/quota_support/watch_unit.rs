@@ -451,7 +451,7 @@
     }
 
     #[test]
-    fn quota_provider_filter_parses_aliases_and_matches_all_profile_providers() {
+    fn quota_provider_filter_parses_aliases() {
         assert_eq!(
             QuotaProviderFilter::parse("openai").unwrap(),
             QuotaProviderFilter::OpenAi
@@ -480,39 +480,6 @@
             QuotaProviderFilter::parse("openai-compatible").unwrap(),
             QuotaProviderFilter::Local
         );
-
-        assert!(QuotaProviderFilter::OpenAi.matches(&ProfileProvider::Openai));
-        assert!(
-            QuotaProviderFilter::Gemini.matches(&ProfileProvider::Gemini {
-                email: "gemini@example.com".to_string(),
-                project_id: None,
-            })
-        );
-        assert!(
-            QuotaProviderFilter::Anthropic.matches(&ProfileProvider::Anthropic {
-                account: Some("claude@example.com".to_string()),
-                auth_method: Some("oauth".to_string()),
-            })
-        );
-        assert!(
-            QuotaProviderFilter::Copilot.matches(&ProfileProvider::Copilot {
-                host: "github.com".to_string(),
-                login: "octo".to_string(),
-                api_url: "https://api.githubcopilot.com".to_string(),
-                access_type_sku: None,
-                copilot_plan: None,
-            })
-        );
-        assert!(
-            QuotaProviderFilter::Kiro.matches(&ProfileProvider::Kiro {
-                auth_key: "codewhisperer:odic:token".to_string(),
-                auth_kind: Some("builder-id".to_string()),
-                profile_arn: Some("arn:aws:codewhisperer:us-east-1:123:profile/test".to_string()),
-                profile_name: Some("test".to_string()),
-                start_url: Some("https://view.awsapps.com/start".to_string()),
-                region: Some("us-east-1".to_string()),
-            })
-        );
     }
 
     #[test]
@@ -528,6 +495,7 @@
             QuotaProviderFilter::parse(" UNKNOWN_PROVIDER ").unwrap_err().to_string(),
             "invalid quota provider filter 'unknown-provider'; supported values are all, openai, gemini, anthropic, claude, copilot, kiro, deepseek, local, agy"
         );
+        let codex_home = crate::test_support::TestTempDir::new("quota-provider-filter");
         let profiles = [
             (ProfileProvider::Openai, QuotaProviderFilter::OpenAi),
             (ProfileProvider::Gemini { email: "test@example.com".to_string(), project_id: None }, QuotaProviderFilter::Gemini),
@@ -538,8 +506,25 @@
         ];
         for (provider, owning) in profiles {
             for filter in [QuotaProviderFilter::All, QuotaProviderFilter::OpenAi, QuotaProviderFilter::Gemini, QuotaProviderFilter::Anthropic, QuotaProviderFilter::Copilot, QuotaProviderFilter::Kiro, QuotaProviderFilter::DeepSeek, QuotaProviderFilter::Local, QuotaProviderFilter::Agy] {
-                assert_eq!(filter.matches(&provider), filter == QuotaProviderFilter::All || filter == owning);
+                assert_eq!(
+                    filter.matches_profile(&provider, codex_home.path()),
+                    filter == QuotaProviderFilter::All || filter == owning
+                );
             }
+        }
+        for (provider_id, filter) in [
+            ("prodex-deepseek", QuotaProviderFilter::DeepSeek),
+            ("prodex-local", QuotaProviderFilter::Local),
+        ] {
+            std::fs::write(
+                codex_home.path().join("config.toml"),
+                format!("model_provider = {provider_id:?}\n"),
+            )
+            .unwrap();
+            assert!(
+                filter.matches_profile(&ProfileProvider::Openai, codex_home.path()),
+                "configured model provider {provider_id} should match its quota filter"
+            );
         }
     }
 
