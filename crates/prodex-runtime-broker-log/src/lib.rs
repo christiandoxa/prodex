@@ -286,7 +286,7 @@ pub fn runtime_broker_cached_continuity_failure_reason_metrics(
                 fingerprint.len,
             )
     {
-        let mut metrics = base.metrics.clone();
+        let mut metrics = base.metrics;
         runtime_broker_merge_continuity_failure_reason_metrics(&mut metrics, delta);
         let mut cache = runtime_broker_continuity_failure_reason_cache()
             .lock()

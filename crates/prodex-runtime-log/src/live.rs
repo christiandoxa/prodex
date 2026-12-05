@@ -236,10 +236,9 @@ mod tests {
         let state = store.state.lock().unwrap();
         let (snapshot_tx, snapshot_rx) = sync_channel(0);
         let snapshot_store = Arc::clone(&store);
-        let snapshot_path = path.clone();
         let snapshot_thread = thread::spawn(move || {
             snapshot_tx
-                .send(snapshot_store.snapshot_after(&snapshot_path, 0, 1))
+                .send(snapshot_store.snapshot_after(&path, 0, 1))
                 .unwrap();
         });
 
