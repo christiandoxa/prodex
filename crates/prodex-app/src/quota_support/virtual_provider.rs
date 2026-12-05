@@ -44,8 +44,9 @@ fn collect_deepseek_quota_reports(base_url: Option<&str>) -> Vec<QuotaReport> {
             } else {
                 format!("deepseek-{}", index + 1)
             };
-            let result =
-                fetch_deepseek_quota_info(&key, base_url).map_err(|err| quota_error_message(&err));
+            let result = fetch_deepseek_balance_json(&key, base_url)
+                .and_then(|value| deepseek_quota_from_balance(&value))
+                .map_err(|err| quota_error_message(&err));
             virtual_quota_report(
                 &name,
                 "deepseek-key",
@@ -127,11 +128,6 @@ fn provider_api_keys_from_list(value: &str) -> Option<Vec<String>> {
         .map(str::to_string)
         .collect::<Vec<_>>();
     (!keys.is_empty()).then_some(keys)
-}
-
-fn fetch_deepseek_quota_info(api_key: &str, base_url: Option<&str>) -> Result<ExternalQuotaInfo> {
-    let value = fetch_deepseek_balance_json(api_key, base_url)?;
-    deepseek_quota_from_balance(&value)
 }
 
 fn deepseek_quota_from_balance(value: &Value) -> Result<ExternalQuotaInfo> {

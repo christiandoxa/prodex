@@ -318,7 +318,7 @@ fn print_bulk_profile_removal_result(
             "deleted_home_count": removed_profiles.iter().filter(|profile| profile.deleted_home).count(),
             "active_profile": state.active_profile.clone(),
         }),
-    )?;
+    );
 
     let mut fields = vec![
         (
@@ -369,7 +369,7 @@ fn print_single_profile_removal_result(
             "codex_home": removed_profile.codex_home.display().to_string(),
             "active_profile": state.active_profile.clone(),
         }),
-    )?;
+    );
 
     let fields = vec![
         (

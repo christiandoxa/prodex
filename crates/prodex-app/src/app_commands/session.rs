@@ -165,7 +165,7 @@ fn render_session_reports_tui(reports: &[SessionReport], empty_message: &str) ->
 
     // Inline (short list) — identical to before
     let height = viewport.inline_height;
-    let Some(mut terminal) = crate::try_inline_stdout_terminal(height) else {
+    let Some(mut terminal) = crate::try_inline_terminal(io::stdout(), height) else {
         let output = render_session_reports_output(reports, false, empty_message)
             .context("failed to render session fallback output")?;
         print_stdout_text(&output)?;

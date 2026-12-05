@@ -30,7 +30,7 @@ fn audit_kiro_import(
     profile_name: &str,
     context: &KiroImportContext,
     updated_existing: bool,
-) -> Result<()> {
+) {
     audit_log_event(
         "profile",
         "import_kiro",
@@ -48,7 +48,7 @@ fn audit_kiro_import(
             "activated": state.active_profile.as_deref() == Some(profile_name),
             "updated_existing": updated_existing,
         }),
-    )
+    );
 }
 
 fn default_kiro_profile_name(
@@ -352,7 +352,7 @@ pub(crate) fn handle_import_kiro_profile(args: &ImportProfileArgs) -> Result<()>
             true,
             model_catalog_refreshed,
         )?;
-        audit_kiro_import(&state, existing_name, &context, true)?;
+        audit_kiro_import(&state, existing_name, &context, true);
         return Ok(());
     }
 
@@ -413,7 +413,7 @@ pub(crate) fn handle_import_kiro_profile(args: &ImportProfileArgs) -> Result<()>
         false,
         model_catalog_refreshed,
     )?;
-    audit_kiro_import(&state, &profile_name, &context, false)?;
+    audit_kiro_import(&state, &profile_name, &context, false);
     prodex_profile_export::cleanup_profile_lifecycle_journal(&lifecycle_path);
     Ok(())
 }

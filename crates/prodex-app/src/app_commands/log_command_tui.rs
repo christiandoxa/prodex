@@ -457,7 +457,8 @@ fn print_log_snapshot(
 ) -> Result<()> {
     if !super::no_color_requested()
         && io::stdout().is_terminal()
-        && let Some(mut terminal) = crate::try_inline_stdout_terminal(
+        && let Some(mut terminal) = crate::try_inline_terminal(
+            io::stdout(),
             render::log_snapshot_tui_height(transcript, upstream_payload, token_usage),
         )
     {

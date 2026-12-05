@@ -107,7 +107,7 @@ pub(crate) fn handle_add_profile(args: AddProfileArgs) -> Result<()> {
             "codex_home": codex_home.display().to_string(),
             "source_home": source_home.as_ref().map(|path| path.display().to_string()),
         }),
-    )?;
+    );
 
     let storage_message = if source_home.is_some() {
         "Source copied into managed profile home.".to_string()
@@ -215,7 +215,7 @@ fn update_duplicate_profile_if_needed(
             "codex_home": updated_codex_home.display().to_string(),
             "activated": state.active_profile.as_deref() == Some(updated_profile_name.as_str()),
         }),
-    )?;
+    );
 
     let mut fields = vec![
         (
@@ -335,7 +335,7 @@ pub(crate) fn handle_set_active_profile(selector: ProfileSelector) -> Result<()>
             "profile_name": name.clone(),
             "codex_home": profile.codex_home.display().to_string(),
         }),
-    )?;
+    );
 
     let fields = vec![
         ("Result".to_string(), format!("Active profile: {name}")),
@@ -422,7 +422,7 @@ fn print_profile_panels(panels: &[ProfilePanel]) -> Result<()> {
     }
 
     let height = profile_tui_height(panels);
-    let Some(mut terminal) = crate::try_inline_stdout_terminal(height) else {
+    let Some(mut terminal) = crate::try_inline_terminal(io::stdout(), height) else {
         for panel in panels {
             print_panel(&panel.title, &panel.fields)?;
         }

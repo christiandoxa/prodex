@@ -5,7 +5,7 @@ use prodex_quota::QuotaAuthFilter;
 use prodex_state::AppState;
 use terminal_ui::{print_stdout_line, print_stdout_text};
 
-use super::shared::try_inline_stdout_terminal;
+use super::shared::try_inline_terminal;
 use crate::app_state::AppStateIoExt;
 use crate::quota_support::{
     QuotaProviderFilter, collect_quota_reports_with_filters, fetch_profile_quota,
@@ -85,7 +85,7 @@ fn handle_all_quota(
         .saturating_mul(if args.detail { 4 } else { 3 })
         .saturating_add(8)
         .clamp(8, 32) as u16;
-    if let Some(mut terminal) = try_inline_stdout_terminal(height) {
+    if let Some(mut terminal) = try_inline_terminal(std::io::stdout(), height) {
         terminal.draw(|frame| render_all_quota_reports_once_tui(frame, &reports, args.detail))?;
         let _ = terminal.show_cursor();
     } else {
@@ -122,7 +122,7 @@ fn handle_profile_quota(paths: &AppPaths, state: &AppState, args: &QuotaArgs) ->
     }
 
     let quota = fetch_profile_quota(&profile.provider, &codex_home, args.base_url.as_deref())?;
-    if let Some(mut terminal) = try_inline_stdout_terminal(12) {
+    if let Some(mut terminal) = try_inline_terminal(std::io::stdout(), 12) {
         terminal.draw(|frame| {
             render_profile_quota_once_tui(frame, &profile_name, quota.clone(), args.detail)
         })?;

@@ -53,7 +53,7 @@ fn print_update_notice_tui(
     install_warning: Option<&str>,
 ) -> Result<()> {
     let height = if install_warning.is_some() { 12 } else { 7 };
-    let Some(mut terminal) = crate::try_inline_stderr_terminal(height) else {
+    let Some(mut terminal) = crate::try_inline_terminal(std::io::stderr(), height) else {
         anyhow::bail!("stderr is not an inline-capable terminal");
     };
     terminal

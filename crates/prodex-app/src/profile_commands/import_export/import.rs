@@ -85,7 +85,7 @@ pub(crate) fn handle_import_profiles(args: ImportProfileArgs) -> Result<()> {
             "source_active_profile": source_active_profile.clone(),
             "active_profile": state.active_profile.clone(),
         }),
-    )?;
+    );
 
     let fields = prodex_profile_export::profile_import_summary_fields(
         prodex_profile_export::ProfileImportSummary {

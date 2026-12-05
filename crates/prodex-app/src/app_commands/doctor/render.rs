@@ -16,7 +16,7 @@ pub(super) fn print_doctor_output(
     suggestion_lines: &[String],
 ) -> Result<()> {
     let height = doctor_tui_height(panels, suggestion_lines);
-    let Some(mut terminal) = crate::try_inline_stdout_terminal(height) else {
+    let Some(mut terminal) = crate::try_inline_terminal(std::io::stdout(), height) else {
         for panel in panels {
             print_panel(&panel.title, &panel.fields)?;
         }

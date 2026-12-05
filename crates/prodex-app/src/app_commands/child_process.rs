@@ -431,7 +431,7 @@ pub(crate) fn print_runtime_launch_dry_run(
 pub(crate) fn print_runtime_launch_dry_run_report(flow: &str, output: &str) -> Result<()> {
     let height = prodex_kernel::launch::runtime_launch_tui_height(output)
         .map_err(|error| anyhow::anyhow!("dry-run TUI height failed: {error:?}"))?;
-    let Some(mut terminal) = crate::try_inline_stdout_terminal(height) else {
+    let Some(mut terminal) = crate::try_inline_terminal(io::stdout(), height) else {
         print!("{output}");
         return Ok(());
     };

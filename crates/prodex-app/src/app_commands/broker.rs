@@ -258,7 +258,7 @@ pub(crate) fn runtime_broker_publish_start(
             "executable_path": metadata.executable_path,
             "executable_sha256": metadata.executable_sha256,
         }),
-    )?;
+    );
     Ok(metadata)
 }
 

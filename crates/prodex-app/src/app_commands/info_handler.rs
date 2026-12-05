@@ -215,7 +215,7 @@ fn show_info_field(label: &str, five_hour_profiles_with_data: usize) -> bool {
 
 fn print_info_panel(fields: &[(String, String)]) -> Result<()> {
     let height = info_panel_tui_height(fields);
-    let Some(mut terminal) = crate::try_inline_stdout_terminal(height) else {
+    let Some(mut terminal) = crate::try_inline_terminal(std::io::stdout(), height) else {
         print_panel("Info", fields)?;
         return Ok(());
     };

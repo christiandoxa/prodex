@@ -44,7 +44,7 @@ pub(crate) fn handle_export_profiles(args: ExportProfileArgs) -> Result<()> {
             "output_path": output_path.display().to_string(),
             "active_profile": payload.active_profile.clone(),
         }),
-    )?;
+    );
 
     let fields = prodex_profile_export::profile_export_summary_fields(
         prodex_profile_export::ProfileExportSummary {

@@ -110,7 +110,7 @@ pub(crate) fn replace_runtime_broker_if_version_mismatch_with_health(
             "active_requests": health.map(|health| health.active_requests),
             "platform": env::consts::OS,
         }),
-    )?;
+    );
     remove_runtime_broker_registry_if_instance_matches(paths, broker_key, &registry.instance_id);
     Ok(RuntimeBrokerVersionGuardOutcome::Replaced)
 }

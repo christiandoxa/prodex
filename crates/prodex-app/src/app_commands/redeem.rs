@@ -183,7 +183,7 @@ fn print_redeem_result(profile_name: &str, outcome: &str, request_id: &str) -> R
 }
 
 fn print_redeem_result_tui(fields: &[(String, String)]) -> Result<()> {
-    let Some(mut terminal) = crate::try_inline_stdout_terminal(7) else {
+    let Some(mut terminal) = crate::try_inline_terminal(io::stdout(), 7) else {
         anyhow::bail!("stdout is not an inline-capable terminal");
     };
     terminal.draw(|frame| {

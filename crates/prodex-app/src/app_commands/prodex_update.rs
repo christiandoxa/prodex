@@ -192,7 +192,8 @@ fn finish_prodex_update(child: Child, target_version: &str) -> Result<()> {
         super::print_user_stdout_text_panel("Prodex Update Output", &stdout)?;
     }
     if !stderr.trim().is_empty() {
-        super::print_user_stderr_text_panel("Prodex Update Diagnostics", &stderr)?;
+        let lines = stderr.lines().map(str::to_owned).collect::<Vec<_>>();
+        super::print_user_stderr_panel("Prodex Update Diagnostics", &lines, &lines)?;
     }
     if output.status.success() {
         print_update_panel(

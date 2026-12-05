@@ -6,13 +6,6 @@ use crate::{
     runtime_broker_lease_dir, runtime_process_prodex_version,
 };
 
-pub(crate) fn legacy_runtime_proxy_openai_mount_path(version: &str) -> String {
-    prodex_runtime_broker::runtime_broker_legacy_openai_mount_path(
-        LEGACY_RUNTIME_PROXY_OPENAI_MOUNT_PATH_PREFIX,
-        version,
-    )
-}
-
 pub(crate) fn runtime_broker_openai_mount_path(registry: &RuntimeBrokerRegistry) -> Result<String> {
     if let Some(openai_mount_path) = &registry.openai_mount_path {
         return Ok(openai_mount_path.clone());
@@ -24,7 +17,12 @@ pub(crate) fn runtime_broker_openai_mount_path(registry: &RuntimeBrokerRegistry)
             registry.pid
         )
     })?;
-    Ok(legacy_runtime_proxy_openai_mount_path(&version))
+    Ok(
+        prodex_runtime_broker::runtime_broker_legacy_openai_mount_path(
+            LEGACY_RUNTIME_PROXY_OPENAI_MOUNT_PATH_PREFIX,
+            &version,
+        ),
+    )
 }
 
 pub(crate) fn runtime_broker_realtime_ws_base_url(

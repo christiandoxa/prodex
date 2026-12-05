@@ -68,7 +68,7 @@ pub(crate) fn handle_doctor(args: DoctorArgs) -> Result<()> {
             "repair_import_auth_journals",
             "success",
             serde_json::json!({ "repaired": repaired }),
-        )?;
+        );
         Some(repaired)
     } else {
         None

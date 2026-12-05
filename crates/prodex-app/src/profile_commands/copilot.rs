@@ -150,7 +150,7 @@ pub(crate) fn handle_import_copilot_profile(args: &ImportProfileArgs) -> Result<
                     "activated": state.active_profile.as_deref() == Some(existing_name.as_str()),
                     "updated_existing": true,
                 }),
-            )?;
+            );
 
             let fields = copilot_profile_import_summary_fields(CopilotProfileImportSummary {
                 profile_name: existing_name.clone(),
@@ -233,7 +233,7 @@ pub(crate) fn handle_import_copilot_profile(args: &ImportProfileArgs) -> Result<
             "codex_home": codex_home.display().to_string(),
             "updated_existing": false,
         }),
-    )?;
+    );
 
     let fields = copilot_profile_import_summary_fields(CopilotProfileImportSummary {
         profile_name: profile_name.clone(),

@@ -6,7 +6,7 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use terminal_ui::draw_status_panel_terminal;
 
-use crate::{print_stderr_line, try_inline_stderr_terminal};
+use crate::{print_stderr_line, try_inline_terminal};
 
 thread_local! {
     static PROFILE_IMPORT_PROGRESS_TUI: RefCell<ProfileImportProgressTui> =
@@ -35,7 +35,7 @@ impl ProfileImportProgressTui {
             anyhow::bail!("profile import progress TUI disabled");
         }
         if self.terminal.is_none() {
-            self.terminal = try_inline_stderr_terminal(3);
+            self.terminal = try_inline_terminal(io::stderr(), 3);
         }
         let Some(terminal) = self.terminal.as_mut() else {
             self.disabled = true;

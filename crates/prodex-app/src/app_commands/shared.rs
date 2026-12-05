@@ -5,7 +5,7 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use std::cell::RefCell;
 use std::env;
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 
 #[cfg(test)]
 pub(crate) use prodex_core::select_default_codex_home;
@@ -16,7 +16,7 @@ pub(crate) fn audit_log_event(
     action: &str,
     outcome: &str,
     details: serde_json::Value,
-) -> Result<()> {
+) {
     if append_audit_event(component, action, outcome, details).is_err() {
         let message = format!("Warning: failed to persist local audit event {component}/{action}.");
         let _ = print_user_stderr_panel(
@@ -25,7 +25,6 @@ pub(crate) fn audit_log_event(
             std::slice::from_ref(&message),
         );
     }
-    Ok(())
 }
 
 pub(crate) fn print_user_stdout_panel(
@@ -75,20 +74,6 @@ pub(crate) fn print_user_stdout_text_panel(title: &str, body: &str) -> Result<()
     Ok(())
 }
 
-pub(crate) fn print_user_stderr_text_panel(title: &str, body: &str) -> Result<()> {
-    let messages = body.lines().map(str::to_string).collect::<Vec<_>>();
-    if io::stderr().is_terminal()
-        && env::var_os("CODEX_CI").is_none()
-        && terminal_ui::print_stderr_panel(title, &messages).is_ok()
-    {
-        return Ok(());
-    }
-    for line in body.lines() {
-        terminal_ui::print_stderr_line(line)?;
-    }
-    Ok(())
-}
-
 pub(crate) fn print_launch_status(message: &str) {
     LAUNCH_STATUS_TUI.with(|state| {
         let mut state = state.borrow_mut();
@@ -115,29 +100,15 @@ pub(crate) fn finish_launch_status() {
     });
 }
 
-pub(crate) fn try_inline_stdout_terminal(
+pub(crate) fn try_inline_terminal<W: Write + IsTerminal>(
+    output: W,
     height: u16,
-) -> Option<Terminal<CrosstermBackend<io::Stdout>>> {
-    if !inline_tui_allowed() || !io::stdout().is_terminal() {
+) -> Option<Terminal<CrosstermBackend<W>>> {
+    if !inline_tui_allowed() || !output.is_terminal() {
         return None;
     }
     Terminal::with_options(
-        CrosstermBackend::new(io::stdout()),
-        ratatui::TerminalOptions {
-            viewport: ratatui::Viewport::Inline(height),
-        },
-    )
-    .ok()
-}
-
-pub(crate) fn try_inline_stderr_terminal(
-    height: u16,
-) -> Option<Terminal<CrosstermBackend<io::Stderr>>> {
-    if !inline_tui_allowed() || !io::stderr().is_terminal() {
-        return None;
-    }
-    Terminal::with_options(
-        CrosstermBackend::new(io::stderr()),
+        CrosstermBackend::new(output),
         ratatui::TerminalOptions {
             viewport: ratatui::Viewport::Inline(height),
         },
@@ -174,7 +145,7 @@ impl LaunchStatusTui {
             anyhow::bail!("launch status TUI disabled");
         }
         if self.terminal.is_none() {
-            self.terminal = try_inline_stderr_terminal(3);
+            self.terminal = try_inline_terminal(io::stderr(), 3);
         }
         let Some(terminal) = self.terminal.as_mut() else {
             self.disabled = true;
@@ -191,35 +162,5 @@ impl LaunchStatusTui {
             return Err(error);
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn audit_log_event_reports_persistence_failure_without_failing_operation() {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock should be after epoch")
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "prodex-audit-failure-test-{}-{unique}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&root).expect("test root should be created");
-        let blocker = root.join("not-a-directory");
-        fs::write(&blocker, "blocked").expect("blocking file should be written");
-        let _audit_dir = crate::TestEnvVarGuard::set(
-            "PRODEX_AUDIT_LOG_DIR",
-            blocker.to_str().expect("test path should be UTF-8"),
-        );
-
-        audit_log_event("profile", "add", "success", serde_json::json!({}))
-            .expect("local audit persistence is best effort");
-        let _ = fs::remove_dir_all(root);
     }
 }
