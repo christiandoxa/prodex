@@ -393,7 +393,7 @@ fn prepare_runtime_local_rewrite_application(
         runtime_copilot_init_current_workspace_custom_instructions();
     }
     let process = Arc::new(RuntimeLocalRewriteProcessServices {
-        runtime_shared: runtime_shared.clone(),
+        runtime_shared,
         mount_path: RUNTIME_LOCAL_REWRITE_PROXY_MOUNT_PATH.to_string(),
         deepseek_conversations: RuntimeDeepSeekConversationStore::default(),
         gemini_conversations: RuntimeDeepSeekConversationStore::default(),

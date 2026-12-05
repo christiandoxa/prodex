@@ -117,7 +117,7 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                 RuntimeChatCompatibleRewriteContext {
                     status,
                     content_type: &content_type,
-                    upstream_headers: upstream_headers.clone(),
+                    upstream_headers,
                     shared,
                     captured,
                     provider_kind: RuntimeProviderBridgeKind::OpenAiResponses,
@@ -139,7 +139,7 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                     RuntimeAnthropicMessagesRewriteContext {
                         status,
                         content_type: &content_type,
-                        upstream_headers: upstream_headers.clone(),
+                        upstream_headers,
                         shared,
                         captured,
                         provider_kind,
@@ -155,7 +155,7 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                     RuntimeChatCompatibleRewriteContext {
                         status,
                         content_type: &content_type,
-                        upstream_headers: upstream_headers.clone(),
+                        upstream_headers,
                         shared,
                         captured,
                         provider_kind,
@@ -175,7 +175,7 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                     RuntimeChatCompatibleRewriteContext {
                         status,
                         content_type: &content_type,
-                        upstream_headers: upstream_headers.clone(),
+                        upstream_headers,
                         shared,
                         captured,
                         provider_kind: RuntimeProviderBridgeKind::Gemini,
@@ -191,7 +191,7 @@ pub(super) fn respond_runtime_local_rewrite_live_response(
                     RuntimeGeminiRewriteContext {
                         status,
                         content_type: &content_type,
-                        upstream_headers: upstream_headers.clone(),
+                        upstream_headers,
                         shared,
                         captured,
                         gemini_context,

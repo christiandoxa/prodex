@@ -97,7 +97,7 @@ pub(super) fn respond_runtime_gemini_rewrite(
         let body: Box<dyn Read + Send> = Box::new(runtime_gemini_generate_sse_reader(
             response,
             conversation_messages,
-            conversations.clone(),
+            conversations,
             binding_recorder,
             Some(observer),
         ));

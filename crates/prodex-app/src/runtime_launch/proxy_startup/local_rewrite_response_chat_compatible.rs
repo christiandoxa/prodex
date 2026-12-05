@@ -90,7 +90,7 @@ pub(super) fn respond_runtime_chat_compatible_rewrite(
             request_id,
             conversation_messages,
             response_metadata,
-            conversations.clone(),
+            conversations,
             observer,
         );
         let body: Box<dyn Read + Send> = if let Some(binding_recorder) = binding_recorder {

@@ -250,9 +250,6 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
             &restored_continuations.session_id_bindings,
             &restored_continuations.session_profile_bindings,
         );
-    restored_state.response_profile_bindings =
-        restored_continuations.response_profile_bindings.clone();
-    restored_state.session_profile_bindings = restored_session_id_bindings.clone();
     let persisted_profile_scores = runtime_startup_recovery_or_default(
         &log_path,
         "profile_scores",
@@ -322,6 +319,8 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
         .keys()
         .filter(|key| key.starts_with("__route_success__"))
         .count();
+    restored_state.response_profile_bindings = restored_continuations.response_profile_bindings;
+    restored_state.session_profile_bindings = restored_session_id_bindings;
     let shared = RuntimeRotationProxyShared {
         precommit_deadline: None,
         smart_context_engine: std::sync::Arc::new(crate::RuntimeSmartContextEngine::default()),
@@ -347,14 +346,14 @@ pub(crate) fn start_runtime_rotation_proxy_with_options(
         lane_admission: lane_admission.clone(),
         runtime: Arc::new(Mutex::new(RuntimeRotationState {
             paths: paths.clone(),
-            state: restored_state.clone(),
+            profile_usage_auth: load_runtime_profile_usage_auth_cache(&restored_state),
+            state: restored_state,
             upstream_base_url: upstream_base_url.clone(),
             include_code_review,
             current_profile: current_profile.to_string(),
-            profile_usage_auth: load_runtime_profile_usage_auth_cache(&restored_state),
-            turn_state_bindings: restored_continuations.turn_state_bindings.clone(),
+            turn_state_bindings: restored_continuations.turn_state_bindings,
             session_id_bindings: restored_runtime_session_id_bindings,
-            continuation_statuses: restored_continuations.statuses.clone(),
+            continuation_statuses: restored_continuations.statuses,
             profile_probe_cache: BTreeMap::new(),
             profile_usage_snapshots: persisted_usage_snapshots.value,
             profile_retry_backoff_until: persisted_backoffs.value.retry_backoff_until,

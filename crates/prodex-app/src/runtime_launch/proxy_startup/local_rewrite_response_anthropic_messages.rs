@@ -71,7 +71,7 @@ pub(super) fn respond_runtime_anthropic_messages_rewrite(
                 request_id,
                 pending.messages,
                 pending.response_metadata,
-                conversations.clone(),
+                conversations,
             ));
         let _ = request.stream(RuntimeStreamingResponse {
             status,
