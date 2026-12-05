@@ -2,7 +2,7 @@ use crate::json_boundary::{APP_JSON_MAX_BYTES, validate_app_json_value};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::collections::HashSet;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 
 const MAX_SEEN_CURSORS: usize = 65_536;
 const MAX_SEEN_CURSOR_BYTES: usize = 16 * 1024 * 1024;
@@ -110,15 +110,20 @@ pub(super) fn reconcile_protocol(
 }
 
 fn read_app_server_response(reader: &mut impl BufRead, request_id: i64) -> Result<Value> {
+    let mut line = Vec::new();
     loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 {
+        line.clear();
+        if reader
+            .take(APP_JSON_MAX_BYTES as u64 + 1)
+            .read_until(b'\n', &mut line)?
+            == 0
+        {
             bail!("Codex app-server stopped during thread index reconciliation");
         }
         if line.len() > APP_JSON_MAX_BYTES {
             bail!("thread index reconciliation JSON input exceeded its size limit");
         }
-        let mut message: Value = serde_json::from_str(&line)
+        let mut message: Value = serde_json::from_slice(&line)
             .context("Codex app-server returned invalid JSON during thread index reconciliation")?;
         validate_app_json_value(&message)?;
         if message.get("id").and_then(Value::as_i64) != Some(request_id) {

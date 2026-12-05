@@ -3,6 +3,7 @@ use super::{
     latest_thread_index_state, reconcile_protocol,
 };
 use std::fs;
+use std::io::{self, BufRead, BufReader, Read};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
@@ -63,6 +64,21 @@ fn reconciliation_accepts_large_unrelated_thread_page() {
     let requests = String::from_utf8(written).unwrap();
     assert_eq!(requests.lines().count(), 4);
     assert!(requests.contains("\"archived\":true"));
+}
+
+#[test]
+fn reconciliation_stops_reading_at_the_frame_limit() {
+    let frame_limit = crate::json_boundary::APP_JSON_MAX_BYTES as u64;
+    let mut reader = BufReader::new(io::repeat(b' ').take(frame_limit + 2));
+
+    let error =
+        reconcile_protocol(&mut reader, &mut Vec::new(), ThreadIndexScope::Full).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "thread index reconciliation JSON input exceeded its size limit"
+    );
+    assert_eq!(reader.fill_buf().unwrap(), b" ");
 }
 
 #[test]
