@@ -5,7 +5,7 @@ use prodex_profile_export::{
 };
 
 use super::super::manage::print_profile_panel;
-use super::lifecycle::{update_profile_lifecycle_plan, write_profile_lifecycle_plan};
+use super::lifecycle::{write_profile_lifecycle_plan, write_profile_lifecycle_plan_at};
 use super::passwords::read_profile_export_payload;
 use super::progress::print_profile_import_progress;
 use super::secrets::{
@@ -157,7 +157,7 @@ pub(in crate::profile_commands) fn import_profile_export_payload(
         .map(|path| path.display().to_string())
         .collect();
     if let Err(err) =
-        update_profile_lifecycle_plan(paths, &lifecycle_path, "import", &lifecycle_plan)
+        write_profile_lifecycle_plan_at(paths, &lifecycle_path, "import", &lifecycle_plan)
     {
         rollback_partial_imported_profiles(state, &transaction).with_context(|| {
             format!("failed to roll back profile import after lifecycle update failed: {err:#}")
@@ -424,7 +424,7 @@ fn cleanup_rolled_back_import_journals(
     auth_updates: &[ImportedExistingProfileAuthUpdate],
 ) {
     if let Some(path) = lifecycle_path {
-        super::lifecycle::cleanup_profile_lifecycle_journal(path);
+        prodex_profile_export::cleanup_profile_lifecycle_journal(path);
     }
     for update in auth_updates {
         if let Some(path) = update.journal_path.as_deref() {

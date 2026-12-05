@@ -297,14 +297,6 @@ fn read_complete_output(
     path: &Path,
     offset: u64,
 ) -> std::result::Result<(u64, Vec<u8>, Option<u64>), SessionPromptWriteError> {
-    read_complete_output_with_limit(path, offset, OUTPUT_READ_MAX_BYTES)
-}
-
-fn read_complete_output_with_limit(
-    path: &Path,
-    offset: u64,
-    max_bytes: usize,
-) -> std::result::Result<(u64, Vec<u8>, Option<u64>), SessionPromptWriteError> {
     let metadata =
         fs::metadata(path).map_err(|_| SessionPromptWriteError::OutputSourceUnavailable)?;
     if !metadata.is_file() || offset > metadata.len() {
@@ -321,21 +313,21 @@ fn read_complete_output_with_limit(
         .map_err(|_| SessionPromptWriteError::OutputReadFailed)?;
     let mut bytes = Vec::new();
     (&mut file)
-        .take((max_bytes + 1) as u64)
+        .take(OUTPUT_READ_MAX_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| SessionPromptWriteError::OutputReadFailed)?;
-    let bounded = bytes.len() <= max_bytes;
     let complete_len = bytes
         .iter()
         .rposition(|byte| *byte == b'\n')
         .map_or(0, |index| index + 1);
-    if !bounded && complete_len == 0 {
+    if bytes.len() > OUTPUT_READ_MAX_BYTES && complete_len == 0 {
         let Some(next_offset) = skip_oversized_line(&mut file, offset, metadata.len())? else {
             return Ok((metadata.len(), Vec::new(), None));
         };
         return Ok((metadata.len(), Vec::new(), Some(next_offset)));
     }
-    Ok((metadata.len(), bytes[..complete_len].to_vec(), None))
+    bytes.truncate(complete_len);
+    Ok((metadata.len(), bytes, None))
 }
 
 fn skip_oversized_line(

@@ -180,9 +180,7 @@ impl RuntimeProbeRefreshAttempt {
     }
 }
 
-pub(crate) fn runtime_probe_refresh_error_text(err: &str) -> String {
-    redaction_redact_secret_like_text(err)
-}
+pub(crate) use redaction::redaction_redact_secret_like_text as runtime_probe_refresh_error_text;
 
 pub(crate) fn runtime_probe_refresh_state_update_error(err: &anyhow::Error) -> String {
     format!(

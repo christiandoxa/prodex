@@ -138,13 +138,9 @@ fn log_runtime_background_worker_event(log_path: Option<&Path>, message: String)
         runtime_proxy_log_to_path(log_path, &message);
         return;
     }
-    if let Some(log_path) = runtime_background_latest_log_path() {
+    if let Some(log_path) = runtime_proxy_latest_log_path_from_pointer() {
         runtime_proxy_log_to_path(&log_path, &message);
     }
-}
-
-fn runtime_background_latest_log_path() -> Option<PathBuf> {
-    runtime_proxy_latest_log_path_from_pointer()
 }
 
 #[cfg(test)]

@@ -104,7 +104,7 @@ pub(super) fn run_ping_child(
     run_ping_child_in_cwd(plan, timeout, &cwd)
 }
 
-fn run_ping_child_in_cwd(
+pub(super) fn run_ping_child_in_cwd(
     plan: &ChildProcessPlan,
     timeout: Duration,
     cwd: &Path,
@@ -139,15 +139,6 @@ fn run_ping_child_in_cwd(
             "failed to clean the diagnostic directory: {cleanup_error}"
         )),
     }
-}
-
-#[cfg(test)]
-pub(super) fn run_ping_child_in_test_cwd(
-    plan: &ChildProcessPlan,
-    timeout: Duration,
-    cwd: &Path,
-) -> Result<ObservedCommandOutput> {
-    run_ping_child_in_cwd(plan, timeout, cwd)
 }
 
 fn ping_stdout_line_is_model_response(line: &[u8]) -> bool {

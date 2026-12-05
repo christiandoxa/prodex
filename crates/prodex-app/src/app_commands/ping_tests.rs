@@ -1,7 +1,7 @@
 use super::ping_output::ping_summary_text;
 use super::ping_process::{PING_ERROR_DETAIL_MAX_BYTES, ping_command_args};
 #[cfg(unix)]
-use super::ping_process::{run_ping_child, run_ping_child_in_test_cwd};
+use super::ping_process::{run_ping_child, run_ping_child_in_cwd};
 use super::{
     PING_PROMPT, PingOpenaiArgs, PingProbeOptions, PingStatus, classify_failure_text,
     normalize_ping_effort, ping_result_from_output, ping_should_prompt_selection,
@@ -362,7 +362,7 @@ fn ping_timeout_cleans_diagnostic_directory_and_child_process() {
     let plan = ChildProcessPlan::new(OsString::from("sh"), root.clone())
         .with_args(vec![OsString::from("-c"), OsString::from("sleep 30")]);
     let started = Instant::now();
-    let result = run_ping_child_in_test_cwd(&plan, Duration::from_millis(100), &diagnostic);
+    let result = run_ping_child_in_cwd(&plan, Duration::from_millis(100), &diagnostic);
 
     assert!(result.unwrap_err().to_string().contains("timed out"));
     assert!(started.elapsed() < Duration::from_secs(2));

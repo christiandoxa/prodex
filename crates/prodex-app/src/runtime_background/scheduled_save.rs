@@ -398,18 +398,9 @@ fn runtime_state_save_enqueue_plan(
 }
 
 #[cfg(test)]
-pub(crate) fn runtime_state_save_requires_continuation_journal(
-    mutation: &RuntimeStateMutation,
-) -> bool {
-    prodex_runtime_state::runtime_state_save_requires_continuation_journal(mutation)
-}
-
-#[cfg(test)]
-pub(crate) fn runtime_state_save_sections(
-    mutation: &RuntimeStateMutation,
-) -> RuntimeStateSaveSections {
-    prodex_runtime_state::runtime_state_save_sections(mutation)
-}
+pub(crate) use prodex_runtime_state::{
+    runtime_state_save_requires_continuation_journal, runtime_state_save_sections,
+};
 
 #[cfg(test)]
 pub(crate) fn runtime_state_save_debounce(mutation: &RuntimeStateMutation) -> Duration {

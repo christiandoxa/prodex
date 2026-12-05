@@ -108,16 +108,7 @@ pub(crate) fn write_profile_lifecycle_plan(
     Ok(path)
 }
 
-pub(crate) fn update_profile_lifecycle_plan(
-    paths: &AppPaths,
-    path: &Path,
-    operation: &str,
-    plan: &ProfileLifecyclePlan,
-) -> Result<()> {
-    write_profile_lifecycle_plan_at(paths, path, operation, plan)
-}
-
-fn write_profile_lifecycle_plan_at(
+pub(super) fn write_profile_lifecycle_plan_at(
     paths: &AppPaths,
     path: &Path,
     operation: &str,
@@ -134,10 +125,6 @@ fn write_profile_lifecycle_plan_at(
         Local::now().to_rfc3339(),
     );
     prodex_profile_export::write_profile_lifecycle_journal(path, &journal)
-}
-
-pub(crate) fn cleanup_profile_lifecycle_journal(path: &Path) {
-    prodex_profile_export::cleanup_profile_lifecycle_journal(path);
 }
 
 pub(crate) fn cleanup_profile_lifecycle_and_auth_journal(
@@ -228,7 +215,7 @@ pub(crate) fn prepare_existing_profile_lifecycle(
     )?;
     plan.auth_journal_paths
         .push(auth_path.display().to_string());
-    update_profile_lifecycle_plan(paths, &lifecycle_path, operation, &plan)?;
+    write_profile_lifecycle_plan_at(paths, &lifecycle_path, operation, &plan)?;
     Ok((lifecycle_path, auth_path))
 }
 
@@ -628,7 +615,7 @@ fn restore_lifecycle_state(
 }
 
 fn remove_lifecycle_journal(path: &Path) -> Result<()> {
-    cleanup_profile_lifecycle_journal(path);
+    prodex_profile_export::cleanup_profile_lifecycle_journal(path);
     match fs::symlink_metadata(path) {
         Ok(_) => bail!(
             "failed to remove profile lifecycle journal {}",

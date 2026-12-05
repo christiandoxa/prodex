@@ -14,10 +14,8 @@ pub(crate) fn legacy_runtime_proxy_openai_mount_path(version: &str) -> String {
 }
 
 pub(crate) fn runtime_broker_openai_mount_path(registry: &RuntimeBrokerRegistry) -> Result<String> {
-    if let Some(openai_mount_path) =
-        prodex_runtime_broker::runtime_broker_registry_openai_mount_path(registry)
-    {
-        return Ok(openai_mount_path);
+    if let Some(openai_mount_path) = &registry.openai_mount_path {
+        return Ok(openai_mount_path.clone());
     }
 
     let version = runtime_process_prodex_version(registry.pid).with_context(|| {

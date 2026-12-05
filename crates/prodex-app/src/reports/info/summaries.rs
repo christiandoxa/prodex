@@ -4,6 +4,10 @@ use super::{
     InfoQuotaAggregate, InfoRuntimeLoadSummary, InfoRunwayEstimate, ProdexProcessInfo,
     format_precise_reset_time,
 };
+pub use terminal_ui::{
+    format_runtime_logs_summary_display as format_runtime_logs_summary,
+    format_runtime_policy_summary_display as format_runtime_policy_summary,
+};
 
 pub fn format_info_process_summary(processes: &[ProdexProcessInfo]) -> String {
     let runtime_count = processes.iter().filter(|process| process.runtime).count();
@@ -35,10 +39,6 @@ pub fn format_info_load_summary(
     )
 }
 
-pub fn format_runtime_policy_summary(path: Option<&str>, version: Option<u32>) -> String {
-    terminal_ui::format_runtime_policy_summary_display(path, version)
-}
-
 pub fn format_runtime_proxy_contract_summary() -> String {
     [
         "scoped gateway",
@@ -62,10 +62,6 @@ pub fn runtime_policy_json_value(path: Option<&str>, version: Option<u32>) -> se
             })
         })
         .unwrap_or(serde_json::Value::Null)
-}
-
-pub fn format_runtime_logs_summary(directory: &str, format: &str) -> String {
-    terminal_ui::format_runtime_logs_summary_display(directory, format)
 }
 
 pub fn runtime_logs_json_value(directory: &str, format: &str) -> serde_json::Value {

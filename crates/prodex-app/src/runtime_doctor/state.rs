@@ -4,7 +4,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::*;
-use prodex_runtime_broker::runtime_broker_health_url;
 use prodex_runtime_doctor::{
     RuntimeDoctorBinaryIdentity, RuntimeDoctorBindingSourceInput, RuntimeDoctorBindingStateInput,
     RuntimeDoctorStateSummaryConfig, runtime_doctor_backoff_maps_from_runtime,
@@ -257,7 +256,7 @@ fn runtime_doctor_probe_runtime_broker_health_status(
         return ("health_unreachable", None);
     };
     let response = client
-        .get(runtime_broker_health_url(registry))
+        .get(registry.health_url())
         .header(
             prodex_runtime_broker::RUNTIME_BROKER_ADMIN_TOKEN_HEADER,
             admin_header,

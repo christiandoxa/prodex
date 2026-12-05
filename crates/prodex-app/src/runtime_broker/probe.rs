@@ -10,7 +10,6 @@ use anyhow::{Context, Result, bail};
 use prodex_core::AppPaths;
 use prodex_runtime_broker::{
     RuntimeBrokerHealth, RuntimeBrokerMetrics, RuntimeBrokerObservation, RuntimeBrokerRegistry,
-    runtime_broker_activate_url, runtime_broker_health_url, runtime_broker_metrics_url,
 };
 use reqwest::blocking::Client;
 use reqwest::header::HeaderValue;
@@ -120,12 +119,6 @@ pub(crate) fn probe_runtime_broker_log_snapshot(
     }))
 }
 
-pub(crate) fn runtime_broker_release_session_affinity_url(
-    registry: &RuntimeBrokerRegistry,
-) -> String {
-    prodex_runtime_broker::runtime_broker_release_session_affinity_url(registry)
-}
-
 pub(crate) fn probe_runtime_broker_health(
     client: &Client,
     paths: &AppPaths,
@@ -136,7 +129,7 @@ pub(crate) fn probe_runtime_broker_health(
         return Ok(None);
     };
     let response = match client
-        .get(runtime_broker_health_url(registry))
+        .get(registry.health_url())
         .header(
             prodex_runtime_broker::RUNTIME_BROKER_ADMIN_TOKEN_HEADER,
             admin_header,
@@ -169,7 +162,7 @@ pub(crate) fn probe_runtime_broker_metrics(
         return Ok(None);
     };
     let response = match client
-        .get(runtime_broker_metrics_url(registry))
+        .get(registry.metrics_url())
         .header(
             prodex_runtime_broker::RUNTIME_BROKER_ADMIN_TOKEN_HEADER,
             admin_header,
@@ -233,7 +226,7 @@ pub(crate) fn collect_runtime_broker_metrics_targets(paths: &AppPaths) -> Vec<St
         if runtime_broker_registry_admission(&registry).is_err() {
             continue;
         }
-        targets.push(runtime_broker_metrics_url(&registry));
+        targets.push(registry.metrics_url());
     }
     targets
 }
@@ -247,7 +240,7 @@ pub(crate) fn activate_runtime_broker_profile(
 ) -> Result<()> {
     let admin_header = runtime_broker_admin_header(paths, broker_key, registry)?;
     let response = client
-        .post(runtime_broker_activate_url(registry))
+        .post(registry.activate_url())
         .header(
             prodex_runtime_broker::RUNTIME_BROKER_ADMIN_TOKEN_HEADER,
             admin_header,
@@ -287,7 +280,7 @@ pub(crate) fn release_runtime_broker_session_affinity(
 ) -> Result<()> {
     let admin_header = runtime_broker_admin_header(paths, broker_key, registry)?;
     let response = client
-        .post(runtime_broker_release_session_affinity_url(registry))
+        .post(registry.release_session_affinity_url())
         .header(
             prodex_runtime_broker::RUNTIME_BROKER_ADMIN_TOKEN_HEADER,
             admin_header,

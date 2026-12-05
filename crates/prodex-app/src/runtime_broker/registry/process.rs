@@ -289,10 +289,6 @@ pub(crate) fn runtime_broker_registry_identity_is_valid(registry: &RuntimeBroker
     runtime_broker_registry_identity_is_valid_for::<RuntimeProcessPlatformImpl>(registry)
 }
 
-pub(crate) fn read_prodex_sha256_from_executable(executable: &Path) -> Result<String> {
-    runtime_executable_sha256(executable)
-}
-
 pub(crate) fn read_prodex_version_from_executable(executable: &Path) -> Result<String> {
     let mut command = Command::new(executable);
     command.arg("--version");
@@ -327,7 +323,7 @@ fn resolve_prodex_executable_identity(
         if first_candidate.is_none() {
             first_candidate = Some(executable.clone());
         }
-        let candidate_sha256 = read_prodex_sha256_from_executable(executable).ok();
+        let candidate_sha256 = runtime_executable_sha256(executable).ok();
         if first_sha256.is_none() {
             first_sha256 = candidate_sha256.clone();
         }
@@ -389,7 +385,7 @@ pub(crate) fn runtime_current_prodex_binary_identity() -> RuntimeProdexBinaryIde
             let executable_path = env::current_exe().ok();
             let executable_sha256 = executable_path
                 .as_ref()
-                .and_then(|path| read_prodex_sha256_from_executable(path).ok());
+                .and_then(|path| runtime_executable_sha256(path).ok());
             RuntimeProdexBinaryIdentity {
                 prodex_version: Some(runtime_current_prodex_version().to_string()),
                 executable_path,
