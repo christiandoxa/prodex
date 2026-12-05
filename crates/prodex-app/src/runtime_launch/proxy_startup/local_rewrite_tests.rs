@@ -5,6 +5,7 @@ use super::local_rewrite::{
 use super::local_rewrite_copilot::RuntimeCopilotProviderAuth;
 use super::local_rewrite_kiro::RuntimeKiroProfileAuth;
 use crate::AppState;
+use crate::test_support::write_test_python_executable;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -17,12 +18,8 @@ mod provider_routes;
 mod support;
 use support::*;
 
-fn write_fake_kiro_agent(root: &Path, name: &str, body: &str) -> std::path::PathBuf {
-    crate::test_support::write_test_python_executable(root, name, body)
-}
-
 fn write_fake_kiro_runtime_agent(root: &Path) -> std::path::PathBuf {
-    write_fake_kiro_agent(
+    write_test_python_executable(
         root,
         "fake-kiro-runtime",
         r#"#!/usr/bin/env python3
@@ -44,7 +41,7 @@ print(json.dumps({"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":2}), f
 }
 
 fn write_fake_kiro_runtime_agent_no_prompt_assert(root: &Path) -> std::path::PathBuf {
-    write_fake_kiro_agent(
+    write_test_python_executable(
         root,
         "fake-kiro-runtime-noassert",
         r#"#!/usr/bin/env python3
@@ -64,7 +61,7 @@ print(json.dumps({"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":2}), f
 }
 
 fn write_fake_kiro_streaming_agent(root: &Path) -> std::path::PathBuf {
-    write_fake_kiro_agent(
+    write_test_python_executable(
         root,
         "fake-kiro-streaming",
         r#"#!/usr/bin/env python3
@@ -85,7 +82,7 @@ print(json.dumps({"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":2}), f
 }
 
 fn write_fake_kiro_continuity_agent(root: &Path) -> std::path::PathBuf {
-    write_fake_kiro_agent(
+    write_test_python_executable(
         root,
         "fake-kiro-continuity",
         r#"#!/usr/bin/env python3
@@ -112,7 +109,7 @@ print(json.dumps({"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":2}), f
 }
 
 fn write_fake_kiro_tool_continuity_agent(root: &Path) -> std::path::PathBuf {
-    write_fake_kiro_agent(
+    write_test_python_executable(
         root,
         "fake-kiro-tool-continuity",
         r#"#!/usr/bin/env python3
@@ -138,7 +135,7 @@ print(json.dumps({"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":2}), f
 }
 
 fn write_fake_kiro_streaming_tool_update_agent(root: &Path) -> std::path::PathBuf {
-    write_fake_kiro_agent(
+    write_test_python_executable(
         root,
         "fake-kiro-streaming-tool-update",
         r#"#!/usr/bin/env python3

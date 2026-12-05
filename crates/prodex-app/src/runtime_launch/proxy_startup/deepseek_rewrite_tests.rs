@@ -1,17 +1,11 @@
 #[cfg(test)]
 mod tests {
+    use super::super::response::runtime_deepseek_responses_value_from_chat_value;
     use super::super::*;
     use prodex_provider_core::deepseek_provider_core_history_has_tool_call;
 
     fn conversation_store() -> RuntimeDeepSeekConversationStore {
         RuntimeDeepSeekConversationStore::default()
-    }
-
-    fn runtime_deepseek_responses_value_from_chat_value(
-        value: &serde_json::Value,
-        request_id: u64,
-    ) -> serde_json::Value {
-        super::super::response::runtime_deepseek_responses_value_from_chat_value(value, request_id)
     }
 
     #[test]

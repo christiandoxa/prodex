@@ -1,7 +1,7 @@
 [
   {
     "file": "crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_tests.rs",
-    "maxLines": 2460,
+    "maxLines": 2457,
     "reason": "Local rewrite cross-provider regression coverage is ratcheted after extracting Kiro binding-continuity coverage to a focused sibling test module. Local OpenAI protocol dispatch and trace-context coverage now live in focused local-chat siblings."
   },
   {

@@ -4,9 +4,7 @@ use crate::translator::{ProviderTransformInput, ProviderTransformResult};
 use crate::{ProviderEndpoint, ProviderId, ProviderWireFormat};
 use serde_json::Value;
 
-use super::request::{
-    gemini_continuation_metadata, gemini_tool_config_from_request, gemini_validate_openai_tools,
-};
+use super::request::{gemini_continuation_metadata, gemini_validate_openai_tools};
 
 pub(super) fn gemini_transform_request(input: ProviderTransformInput) -> ProviderTransformResult {
     if super::gemini_passthrough_endpoint(input.endpoint) {
@@ -163,8 +161,8 @@ fn gemini_build_body_kernel(
     let function_tools =
         crate::chat_tools_bridge::provider_core_chat_tools_from_responses_request(value)
             .map(Value::Array);
-    let tool_config =
-        gemini_tool_config_from_request(value).map_err(GeminiTransformIssue::Rejected)?;
+    let tool_config = crate::gemini_provider_core_tool_config_from_request(value)
+        .map_err(GeminiTransformIssue::Rejected)?;
     crate::gemini_bridge::gemini_bridge_raw_translator_request(
         value,
         system_instruction,
