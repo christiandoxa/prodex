@@ -42,6 +42,57 @@ fn runtime_retryable_pool_candidate_eligible(
     )
 }
 
+fn runtime_profile_recovery_candidate(
+    runtime: &RuntimeRotationState,
+    profile_name: &str,
+    route_kind: RuntimeRouteKind,
+    now: i64,
+    include_retry_backoff: bool,
+) -> prodex_kernel::runtime::ProfileRecoveryCandidate {
+    let auth = runtime_profile_cached_auth_summary_from_maps_for_selection(
+        profile_name,
+        &runtime.profile_usage_auth,
+        &runtime.profile_probe_cache,
+    );
+    let (quota_summary, _) =
+        runtime_profile_quota_summary_for_route_from_state(runtime, profile_name, route_kind, now);
+    prodex_kernel::runtime::ProfileRecoveryCandidate {
+        eligible: runtime_retryable_pool_candidate_eligible(
+            auth.is_some(),
+            auth.as_ref().is_some_and(|auth| auth.quota_compatible),
+            runtime
+                .state
+                .profiles
+                .get(profile_name)
+                .is_some_and(|profile| profile.provider.supports_codex_runtime()),
+            runtime_profile_auth_failure_active_from_map(
+                &runtime.profile_health,
+                profile_name,
+                now,
+            ),
+            runtime_quota_precommit_guard_reason(quota_summary, route_kind).is_some(),
+        ),
+        retry_until: include_retry_backoff
+            .then(|| {
+                runtime
+                    .profile_retry_backoff_until
+                    .get(profile_name)
+                    .copied()
+            })
+            .flatten(),
+        transport_until: runtime_profile_transport_backoff_until_from_map(
+            &runtime.profile_transport_backoff_until,
+            profile_name,
+            route_kind,
+            now,
+        ),
+        circuit_until: runtime
+            .profile_route_circuit_open_until
+            .get(&runtime_profile_route_circuit_key(profile_name, route_kind))
+            .copied(),
+    }
+}
+
 pub(crate) fn runtime_route_has_retryable_profile(
     shared: &RuntimeRotationProxyShared,
     route_kind: RuntimeRouteKind,
@@ -95,55 +146,20 @@ pub(crate) fn runtime_profile_recovery_wait_for_route(
         .lock()
         .map_err(|_| anyhow::anyhow!("runtime auto-rotate state is poisoned"))?;
     prune_runtime_profile_selection_backoff(&mut runtime, now);
-    let mut candidates = Vec::with_capacity(runtime.state.profiles.len());
-    for profile_name in runtime.state.profiles.keys() {
-        let auth = runtime_profile_cached_auth_summary_from_maps_for_selection(
-            profile_name,
-            &runtime.profile_usage_auth,
-            &runtime.profile_probe_cache,
-        );
-        let (quota_summary, _) = runtime_profile_quota_summary_for_route_from_state(
-            &runtime,
-            profile_name,
-            route_kind,
-            now,
-        );
-        let eligible = runtime_retryable_pool_candidate_eligible(
-            auth.is_some(),
-            auth.as_ref().is_some_and(|auth| auth.quota_compatible),
-            true,
-            runtime_profile_auth_failure_active_from_map(
-                &runtime.profile_health,
+    let candidates = runtime
+        .state
+        .profiles
+        .keys()
+        .map(|profile_name| {
+            runtime_profile_recovery_candidate(
+                &runtime,
                 profile_name,
+                route_kind,
                 now,
-            ),
-            runtime_quota_precommit_guard_reason(quota_summary, route_kind).is_some(),
-        );
-        let retry_until = include_retry_backoff
-            .then(|| {
-                runtime
-                    .profile_retry_backoff_until
-                    .get(profile_name)
-                    .copied()
-            })
-            .flatten();
-        let transport_until = runtime_profile_transport_backoff_until_from_map(
-            &runtime.profile_transport_backoff_until,
-            profile_name,
-            route_kind,
-            now,
-        );
-        let circuit_until = runtime
-            .profile_route_circuit_open_until
-            .get(&runtime_profile_route_circuit_key(profile_name, route_kind))
-            .copied();
-        candidates.push(prodex_kernel::runtime::ProfileRecoveryCandidate {
-            eligible,
-            retry_until,
-            transport_until,
-            circuit_until,
-        });
-    }
+                include_retry_backoff,
+            )
+        })
+        .collect::<Vec<_>>();
     Ok(
         prodex_kernel::runtime::profile_recovery_plan_batch(&candidates, now)
             .map_err(|error| anyhow::anyhow!("kernel profile recovery planning failed: {error:?}"))?
@@ -163,55 +179,18 @@ pub(crate) fn clear_runtime_recovered_profiles(
         .lock()
         .map_err(|_| anyhow::anyhow!("runtime auto-rotate state is poisoned"))?;
     let profile_names = excluded_profiles.iter().cloned().collect::<Vec<_>>();
-    let mut candidates = Vec::with_capacity(profile_names.len());
-    for profile_name in &profile_names {
-        let auth = runtime_profile_cached_auth_summary_from_maps_for_selection(
-            profile_name,
-            &runtime.profile_usage_auth,
-            &runtime.profile_probe_cache,
-        );
-        let (quota_summary, _) = runtime_profile_quota_summary_for_route_from_state(
-            &runtime,
-            profile_name,
-            route_kind,
-            now,
-        );
-        let eligible = runtime_retryable_pool_candidate_eligible(
-            auth.is_some(),
-            auth.as_ref().is_some_and(|auth| auth.quota_compatible),
-            true,
-            runtime_profile_auth_failure_active_from_map(
-                &runtime.profile_health,
+    let candidates = profile_names
+        .iter()
+        .map(|profile_name| {
+            runtime_profile_recovery_candidate(
+                &runtime,
                 profile_name,
+                route_kind,
                 now,
-            ),
-            runtime_quota_precommit_guard_reason(quota_summary, route_kind).is_some(),
-        );
-        let retry_until = include_retry_backoff
-            .then(|| {
-                runtime
-                    .profile_retry_backoff_until
-                    .get(profile_name)
-                    .copied()
-            })
-            .flatten();
-        let transport_until = runtime_profile_transport_backoff_until_from_map(
-            &runtime.profile_transport_backoff_until,
-            profile_name,
-            route_kind,
-            now,
-        );
-        let circuit_until = runtime
-            .profile_route_circuit_open_until
-            .get(&runtime_profile_route_circuit_key(profile_name, route_kind))
-            .copied();
-        candidates.push(prodex_kernel::runtime::ProfileRecoveryCandidate {
-            eligible,
-            retry_until,
-            transport_until,
-            circuit_until,
-        });
-    }
+                include_retry_backoff,
+            )
+        })
+        .collect::<Vec<_>>();
     let plan = prodex_kernel::runtime::profile_recovery_plan_batch(&candidates, now)
         .map_err(|error| anyhow::anyhow!("kernel profile recovery planning failed: {error:?}"))?;
     let recovered = profile_names

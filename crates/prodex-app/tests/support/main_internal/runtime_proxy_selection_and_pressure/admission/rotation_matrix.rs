@@ -196,6 +196,88 @@ fn retryable_profile_recovery_does_not_require_a_transient_failure_flag() {
 }
 
 #[test]
+fn route_recovery_ignores_profiles_without_codex_runtime_support() {
+    let now = Local::now().timestamp();
+    let ready = || {
+        runtime_usage_snapshot(
+            quota_window_ready(80, 3_600),
+            quota_window_ready(80, 86_400),
+        )
+    };
+    let harness = RuntimeProxyProfileHarnessBuilder::new()
+        .openai_profile("main", "main-account", Some("main@example.com"))
+        .openai_profile("unsupported", "other-account", Some("other@example.com"))
+        .active_profile("main")
+        .current_profile("main")
+        .profile_usage_snapshot("main", ready())
+        .profile_usage_snapshot("unsupported", ready())
+        .build();
+    {
+        let mut runtime = harness.shared().runtime.lock().expect("runtime lock");
+        runtime
+            .state
+            .profiles
+            .get_mut("unsupported")
+            .expect("profile should exist")
+            .provider = ProfileProvider::Gemini {
+            email: "other@example.com".to_string(),
+            project_id: None,
+        };
+        for profile_name in ["main", "unsupported"] {
+            runtime.profile_usage_auth.insert(
+                profile_name.to_string(),
+                RuntimeProfileUsageAuthCacheEntry {
+                    auth: UsageAuth {
+                        access_token: "test-token".to_string(),
+                        account_id: None,
+                        refresh_token: None,
+                        expires_at: None,
+                        last_refresh: None,
+                    },
+                    checked_at: now,
+                    generation: 0,
+                },
+            );
+        }
+        runtime
+            .profile_retry_backoff_until
+            .insert("main".to_string(), now + 60);
+        runtime
+            .profile_retry_backoff_until
+            .insert("unsupported".to_string(), now + 20);
+    }
+
+    assert_eq!(
+        runtime_profile_recovery_wait_for_route(
+            harness.shared(),
+            RuntimeRouteKind::Responses,
+            true,
+        )
+        .expect("recovery planning should succeed"),
+        Some(now + 60),
+    );
+    harness
+        .shared()
+        .runtime
+        .lock()
+        .expect("runtime lock")
+        .profile_retry_backoff_until
+        .remove("unsupported");
+    let mut excluded = BTreeSet::from(["unsupported".to_string()]);
+    assert_eq!(
+        clear_runtime_recovered_profiles(
+            harness.shared(),
+            &mut excluded,
+            RuntimeRouteKind::Responses,
+            true,
+        )
+        .expect("recovery clearing should succeed"),
+        0,
+    );
+    assert!(excluded.contains("unsupported"));
+}
+
+#[test]
 fn fresh_responses_use_last_positive_quota_after_current_exhaustion() {
     let backend = RuntimeProxyBackend::start();
     let harness = RuntimeProxyProfileHarnessBuilder::new()

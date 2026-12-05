@@ -210,7 +210,7 @@ fn runtime_apply_external_http_redaction(
     let redaction = await_runtime_proxy_async_task(
         shared,
         "presidio_redact_request_body",
-        runtime_presidio_redact_body(std::mem::take(&mut request.body), state.clone()),
+        runtime_presidio_redact_body(std::mem::take(&mut request.body), state),
     );
     match redaction {
         Ok(InspectionExecutionOutcome::Redacted(redaction)) => {
