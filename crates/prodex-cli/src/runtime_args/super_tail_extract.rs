@@ -1,6 +1,6 @@
 use super::{
-    SuperArgs, SuperCliAgent, parse_runtime_base_url, parse_super_external_provider,
-    parse_super_local_url,
+    SuperArgs, SuperCliAgent, parse_super_external_provider, parse_super_local_url,
+    validate_credential_free_http_url,
 };
 use crate::{
     CodexCurrentTimeClockSource, CodexWebSearchMode, SubAgentMaxConcurrency,
@@ -138,56 +138,42 @@ enum ScanOutcome {
     Unknown,
 }
 
-pub(super) fn extract_super_overrides_from_codex_args(args: &mut SuperArgs) -> Result<(), String> {
-    extract_super_overrides_from_codex_args_inner(args, true)
-}
-
-pub(super) fn extract_super_overrides_from_codex_args_without_sub_agent_validation(
-    args: &mut SuperArgs,
-) -> Result<(), String> {
-    extract_super_overrides_from_codex_args_inner(args, false)
-}
-
-fn extract_super_overrides_from_codex_args_inner(
-    args: &mut SuperArgs,
-    validate_sub_agent: bool,
-) -> Result<(), String> {
-    let codex_args = std::mem::take(&mut args.codex_args);
-    let mut remaining = Vec::with_capacity(codex_args.len());
-    let mut index = 0;
-    while index < codex_args.len() {
-        if codex_args[index] == "--" {
-            remaining.extend(codex_args[index..].iter().cloned());
-            break;
-        }
-        let outcome = scan_super_override(
-            codex_args[index].to_str(),
-            codex_args.get(index + 1).and_then(|arg| arg.to_str()),
-        );
-        match outcome {
-            Ok(ScanOutcome::Apply {
-                value,
-                consumed_count,
-            }) => {
-                apply_override(args, value);
-                index += consumed_count;
+impl SuperArgs {
+    /// Extracts trailing Super options before native CLI selection and sub-agent validation.
+    pub fn extract_super_overrides_from_codex_args_for_native_preflight(
+        &mut self,
+    ) -> Result<(), String> {
+        let codex_args = std::mem::take(&mut self.codex_args);
+        let mut remaining = Vec::with_capacity(codex_args.len());
+        let mut args = codex_args.into_iter().peekable();
+        while let Some(argument) = args.next() {
+            if argument == "--" {
+                remaining.push(argument);
+                remaining.extend(args);
+                break;
             }
-            Ok(ScanOutcome::Unknown) => {
-                remaining.push(codex_args[index].clone());
-                index += 1;
-            }
-            Err(err) => {
-                remaining.extend(codex_args[index..].iter().cloned());
-                args.codex_args = remaining;
-                return Err(err);
+            match scan_super_override(argument.to_str(), args.peek().and_then(|arg| arg.to_str())) {
+                Ok(ScanOutcome::Apply {
+                    value,
+                    consumed_count,
+                }) => {
+                    apply_override(self, value);
+                    if consumed_count == 2 {
+                        args.next();
+                    }
+                }
+                Ok(ScanOutcome::Unknown) => remaining.push(argument),
+                Err(err) => {
+                    remaining.push(argument);
+                    remaining.extend(args);
+                    self.codex_args = remaining;
+                    return Err(err);
+                }
             }
         }
+        self.codex_args = remaining;
+        Ok(())
     }
-    args.codex_args = remaining;
-    if validate_sub_agent {
-        super::super_validation::validate_sub_agent_flags(args)?;
-    }
-    Ok(())
 }
 
 fn classify_super_override(argument: &str) -> Option<(SuperOverrideKind, Option<&str>)> {
@@ -352,7 +338,7 @@ fn scan_super_override(argument: Option<&str>, next: Option<&str>) -> Result<Sca
         Kind::Profile => parse_required_string(scanned, SuperOverride::Profile, "--profile"),
         Kind::BaseUrl => parse_required(
             scanned,
-            parse_runtime_base_url,
+            |url| validate_credential_free_http_url(url, "--base-url").map(|()| url.to_owned()),
             SuperOverride::BaseUrl,
             "--base-url",
         ),

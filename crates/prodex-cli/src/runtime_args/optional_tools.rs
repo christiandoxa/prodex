@@ -1,7 +1,7 @@
 use super::{
     RuntimeToolArgs, SuperArgs, codex_args_with_feature_overrides,
-    super_external_provider_base_url, super_external_provider_codex_args,
-    super_local_provider_base_url, super_local_provider_codex_args, toml_string_literal,
+    super_external_provider_codex_args, super_local_provider_base_url,
+    super_local_provider_codex_args, toml_string_literal,
 };
 use crate::CodexRuntimeFeatureArgs;
 use prodex_optional_tools::{OptionalToolId, OptionalToolSet};
@@ -41,8 +41,9 @@ impl SuperArgs {
         let external_upstream_base_url = self.provider.map(|provider| {
             self.base_url
                 .as_deref()
-                .map(super_external_provider_base_url)
-                .unwrap_or_else(|| provider.default_base_url().to_string())
+                .map(|url| url.trim_end_matches('/'))
+                .unwrap_or_else(|| provider.default_base_url())
+                .to_owned()
         });
         let local_provider_args = self
             .url

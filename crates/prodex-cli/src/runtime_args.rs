@@ -17,7 +17,6 @@ pub(crate) use super_tail_extract::super_expose_option_takes_value;
 #[path = "runtime_args/super_validation.rs"]
 mod super_validation;
 pub use expose::{SuperExposeArgs, SuperExposeMode};
-use launch_args::parse_runtime_base_url;
 pub use launch_args::{RunArgs, RuntimeToolArgs, SuperArgs, SuperCliAgent};
 pub use optional_tools::runtime_tool_args_with_tool;
 
@@ -249,7 +248,7 @@ pub fn super_external_provider_codex_args(
     auto_compact_token_limit: Option<usize>,
 ) -> Vec<OsString> {
     let metadata = provider.metadata();
-    let base_url = super_external_provider_base_url(base_url);
+    let base_url = base_url.trim_end_matches('/');
     let model = model
         .filter(|model| !model.trim().is_empty())
         .unwrap_or(metadata.default_model);
@@ -265,7 +264,7 @@ pub fn super_external_provider_codex_args(
     super_provider_config_codex_args(prodex_kernel::super_provider_config::ProviderConfigInput {
         provider_id: metadata.model_provider_id,
         provider_name: metadata.codex_provider_name,
-        base_url: &base_url,
+        base_url,
         model,
         web_search: metadata.web_search_mode,
         context_window,
@@ -298,19 +297,15 @@ fn super_local_provider_base_url(url: &str) -> String {
     url.trim_end_matches('/').to_string()
 }
 
-fn super_external_provider_base_url(url: &str) -> String {
-    url.trim_end_matches('/').to_string()
-}
-
 pub fn parse_super_local_url(url: &str) -> std::result::Result<String, String> {
-    parse_credential_free_http_url(url, "--url")?;
-    Ok(url.to_string())
+    validate_credential_free_http_url(url, "--url")?;
+    Ok(url.to_owned())
 }
 
-pub(crate) fn parse_credential_free_http_url(
+pub(crate) fn validate_credential_free_http_url(
     url: &str,
     option: &str,
-) -> std::result::Result<url::Url, String> {
+) -> std::result::Result<(), String> {
     let invalid = || {
         format!(
             "invalid {option}: expected an absolute http(s) URL with host and no credentials, \
@@ -331,7 +326,7 @@ pub(crate) fn parse_credential_free_http_url(
     {
         return Err(invalid());
     }
-    Ok(parsed)
+    Ok(())
 }
 
 fn toml_string_literal(value: &str) -> String {

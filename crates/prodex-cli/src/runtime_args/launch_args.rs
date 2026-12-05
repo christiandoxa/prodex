@@ -301,24 +301,13 @@ pub enum SuperCliAgent {
     Agy,
 }
 
-pub(super) fn parse_runtime_base_url(url: &str) -> std::result::Result<String, String> {
-    super::parse_credential_free_http_url(url, "--base-url").map(|_| url.to_string())
-}
-
 impl SuperArgs {
     /// The first positional arg can look like a session ID when `trailing_var_arg=true`
     /// leaves Super flags unseen by clap. Extract the small set of Super-only flags that
     /// users commonly place after a session id so they do not leak into `codex resume`.
     pub fn extract_super_overrides_from_codex_args(&mut self) -> std::result::Result<(), String> {
-        super::super_tail_extract::extract_super_overrides_from_codex_args(self)
-    }
-
-    pub fn extract_super_overrides_from_codex_args_for_native_preflight(
-        &mut self,
-    ) -> std::result::Result<(), String> {
-        super::super_tail_extract::extract_super_overrides_from_codex_args_without_sub_agent_validation(
-            self,
-        )
+        self.extract_super_overrides_from_codex_args_for_native_preflight()?;
+        super::super_validation::validate_sub_agent_flags(self)
     }
 
     /// Backward-compatible name retained for callers compiled against the provider-only helper.
@@ -331,7 +320,7 @@ impl SuperArgs {
     pub fn validate_urls(&self) -> std::result::Result<(), String> {
         super::super_validation::validate_super_mode_compatibility(self)?;
         if let Some(base_url) = self.base_url.as_deref() {
-            parse_runtime_base_url(base_url)?;
+            super::validate_credential_free_http_url(base_url, "--base-url")?;
         }
         if let Some(url) = self.url.as_deref() {
             super::parse_super_local_url(url)?;

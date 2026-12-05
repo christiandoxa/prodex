@@ -289,7 +289,7 @@ pub const fn sub_agent_provider_url_violation(
 }
 
 pub fn parse_sub_agent_url(value: &str) -> Result<String, String> {
-    crate::runtime_args::parse_credential_free_http_url(value, "--sub-agent-url")?;
+    crate::runtime_args::validate_credential_free_http_url(value, "--sub-agent-url")?;
     Ok(value.to_owned())
 }
 
