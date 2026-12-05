@@ -1,7 +1,8 @@
 use crate::{
     RuntimeProxyRequest, is_runtime_chat_completions_path, is_runtime_compact_path,
     is_runtime_responses_path, runtime_proxy_request_header_value, runtime_proxy_request_origin,
-    runtime_request_previous_response_id, runtime_request_session_id, runtime_request_turn_state,
+    runtime_request_explicit_session_id, runtime_request_session_id_from_turn_metadata,
+    runtime_request_turn_state,
 };
 
 // Match the bounded policy limit while preserving flags from every tool label.
@@ -28,8 +29,26 @@ pub fn runtime_detect_request_compatibility_surface(
     stage: &'static str,
     transport: &'static str,
 ) -> RuntimeRequestCompatibilitySurface {
+    runtime_detect_request_compatibility_surface_with_body(request, &request.body, stage, transport)
+}
+
+fn runtime_detect_request_compatibility_surface_with_body(
+    request: &RuntimeProxyRequest,
+    body: &[u8],
+    stage: &'static str,
+    transport: &'static str,
+) -> RuntimeRequestCompatibilitySurface {
     let route = route_label(request);
-    let value = serde_json::from_slice::<serde_json::Value>(&request.body).ok();
+    let value = serde_json::from_slice::<serde_json::Value>(body).ok();
+    let request_plan = crate::request_shape::runtime_request_body_plan(body);
+    let previous_response_id = request_plan
+        .as_ref()
+        .is_some_and(|plan| plan.previous_response_id.is_some());
+    let session_id = runtime_request_explicit_session_id(request).is_some()
+        || runtime_request_session_id_from_turn_metadata(request).is_some()
+        || request_plan
+            .as_ref()
+            .is_some_and(|plan| plan.session_id.is_some());
     let tools = value
         .as_ref()
         .and_then(|value| value.get("tools"))
@@ -66,9 +85,9 @@ pub fn runtime_detect_request_compatibility_surface(
         i64::from(subagent_header),
         i64::from(runtime_proxy_request_origin(&request.headers).is_some()),
         explicit_stream.map_or(-1, i64::from),
-        i64::from(runtime_request_previous_response_id(request).is_some()),
+        i64::from(previous_response_id),
         i64::from(runtime_request_turn_state(request).is_some()),
-        i64::from(runtime_request_session_id(request).is_some()),
+        i64::from(session_id),
         i64::from(tools.is_some_and(|tools| !tools.is_empty())),
     ];
     let first_chunk_length = tool_labels
@@ -161,13 +180,12 @@ pub fn runtime_detect_websocket_message_compatibility_surface(
     handshake_request: &RuntimeProxyRequest,
     request_text: &str,
 ) -> RuntimeRequestCompatibilitySurface {
-    let request = RuntimeProxyRequest {
-        method: handshake_request.method.clone(),
-        path_and_query: handshake_request.path_and_query.clone(),
-        headers: handshake_request.headers.clone(),
-        body: request_text.as_bytes().to_vec(),
-    };
-    runtime_detect_request_compatibility_surface(&request, "message", "websocket")
+    runtime_detect_request_compatibility_surface_with_body(
+        handshake_request,
+        request_text.as_bytes(),
+        "message",
+        "websocket",
+    )
 }
 
 pub fn runtime_capability_log_safe_value(value: &str) -> String {

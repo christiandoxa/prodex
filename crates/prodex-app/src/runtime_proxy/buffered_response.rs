@@ -127,6 +127,8 @@ pub(crate) fn read_runtime_buffered_response_body_with_limit(
     Ok(body)
 }
 
+pub(crate) use self::read_runtime_buffered_response_body_with_limit as read_blocking_response_body_with_limit;
+
 fn buffered_response_limit_error(max_bytes: usize) -> anyhow::Error {
     anyhow::Error::new(io::Error::new(
         io::ErrorKind::InvalidData,
@@ -134,20 +136,12 @@ fn buffered_response_limit_error(max_bytes: usize) -> anyhow::Error {
     ))
 }
 
-pub(crate) fn read_blocking_response_body_with_limit(
-    response: impl Read,
-    max_bytes: usize,
-    context: &str,
-) -> Result<Vec<u8>> {
-    read_runtime_buffered_response_body_with_limit(response, max_bytes, context)
-}
-
 pub(crate) fn read_blocking_response_text_with_limit(
     response: reqwest::blocking::Response,
     max_bytes: usize,
     context: &str,
 ) -> Result<String> {
-    let body = read_blocking_response_body_with_limit(response, max_bytes, context)?;
+    let body = read_runtime_buffered_response_body_with_limit(response, max_bytes, context)?;
     Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
