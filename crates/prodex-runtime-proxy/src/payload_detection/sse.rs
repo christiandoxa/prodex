@@ -13,6 +13,8 @@ use prodex_kernel::runtime_sse_chunk::{
 };
 use std::time::Duration;
 
+const RUNTIME_SSE_OBSERVATION_MAX_BYTES: usize = 4 * 1024 * 1024;
+
 /// Skips one UTF-8 BOM at offset zero. Forward the original bytes to the client.
 pub fn runtime_sse_without_initial_bom(stream: &[u8]) -> &[u8] {
     stream.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(stream)
@@ -148,10 +150,48 @@ where
     }
 }
 
+fn runtime_sse_mark_invalid_event(data_lines: &mut Vec<String>) {
+    data_lines.clear();
+    data_lines.push(SSE_INVALID_DATA_MARKER.to_string());
+}
+
+fn runtime_sse_append_line_bytes(line: &mut Vec<u8>, bytes: &[u8]) {
+    let remaining = RUNTIME_SSE_OBSERVATION_MAX_BYTES
+        .saturating_add(1)
+        .saturating_sub(line.len());
+    line.extend_from_slice(&bytes[..bytes.len().min(remaining)]);
+}
+
+fn runtime_sse_event_bytes_from_data_lines(data_lines: &mut Vec<String>) -> usize {
+    if data_lines
+        .first()
+        .is_some_and(|line| line == SSE_INVALID_DATA_MARKER)
+    {
+        return 0;
+    }
+    let event_bytes = data_lines.iter().try_fold(0, |current_bytes, data| {
+        let data_bytes = data.len().saturating_add(std::mem::size_of::<String>());
+        let plan = runtime_sse_event_byte_plan(
+            current_bytes,
+            data_bytes,
+            RUNTIME_SSE_OBSERVATION_MAX_BYTES,
+        );
+        (!plan.exceeds_limit).then_some(plan.next_bytes)
+    });
+    match event_bytes {
+        Some(event_bytes) => event_bytes,
+        None => {
+            runtime_sse_mark_invalid_event(data_lines);
+            0
+        }
+    }
+}
+
 fn runtime_sse_finish_line<F>(
     line: &mut Vec<u8>,
     data_lines: &mut Vec<String>,
     first_line_finished: &mut bool,
+    event_bytes: &mut usize,
     on_event: &mut F,
 ) where
     F: FnMut(RuntimeParsedSseEvent),
@@ -162,8 +202,14 @@ fn runtime_sse_finish_line<F>(
         runtime_sse_without_initial_bom(line)
     };
     let plan = runtime_sse_line_plan(parser_line);
-    if plan.kind == RuntimeSseLineKind::Blank {
+    if line.len() > RUNTIME_SSE_OBSERVATION_MAX_BYTES {
+        if plan.kind == RuntimeSseLineKind::Data {
+            runtime_sse_mark_invalid_event(data_lines);
+            *event_bytes = 0;
+        }
+    } else if plan.kind == RuntimeSseLineKind::Blank {
         runtime_sse_emit_event(data_lines, on_event);
+        *event_bytes = 0;
     } else if plan.kind == RuntimeSseLineKind::Data {
         let text = std::str::from_utf8(&parser_line[plan.value_start..plan.value_end]);
         match sse_event_state_action(
@@ -174,15 +220,25 @@ fn runtime_sse_finish_line<F>(
         .expect("SSE incoming data state returned invalid output")
         {
             SseEventStateAction::AppendIncoming => {
-                data_lines.push(
-                    text.expect("validated kernel incoming UTF-8 state")
-                        .to_owned(),
+                let text = text.expect("validated kernel incoming UTF-8 state");
+                let data_bytes = text.len().saturating_add(std::mem::size_of::<String>());
+                let byte_plan = runtime_sse_event_byte_plan(
+                    *event_bytes,
+                    data_bytes,
+                    RUNTIME_SSE_OBSERVATION_MAX_BYTES,
                 );
+                if byte_plan.exceeds_limit {
+                    runtime_sse_mark_invalid_event(data_lines);
+                    *event_bytes = 0;
+                } else {
+                    *event_bytes = byte_plan.next_bytes;
+                    data_lines.push(text.to_owned());
+                }
             }
             SseEventStateAction::IgnoreIncoming => {}
             SseEventStateAction::MarkInvalid => {
-                data_lines.clear();
-                data_lines.push(SSE_INVALID_DATA_MARKER.to_string());
+                runtime_sse_mark_invalid_event(data_lines);
+                *event_bytes = 0;
             }
             _ => unreachable!("validated kernel SSE incoming-data state"),
         }
@@ -195,6 +251,7 @@ fn runtime_sse_finish_line<F>(
 pub struct RuntimeSseEventStream {
     line: Vec<u8>,
     data_lines: Vec<String>,
+    event_bytes: usize,
     first_line_finished: bool,
 }
 
@@ -207,6 +264,7 @@ impl RuntimeSseEventStream {
             &mut self.line,
             &mut self.data_lines,
             &mut self.first_line_finished,
+            &mut self.event_bytes,
             chunk,
             on_event,
         );
@@ -221,6 +279,7 @@ impl RuntimeSseEventStream {
             &mut self.line,
             &mut self.data_lines,
             &mut self.first_line_finished,
+            &mut self.event_bytes,
             on_event,
         );
     }
@@ -235,13 +294,22 @@ pub fn runtime_sse_consume_chunk<F>(
     F: FnMut(RuntimeParsedSseEvent),
 {
     let mut first_line_finished = true;
-    runtime_sse_consume_lines(line, data_lines, &mut first_line_finished, chunk, on_event);
+    let mut event_bytes = runtime_sse_event_bytes_from_data_lines(data_lines);
+    runtime_sse_consume_lines(
+        line,
+        data_lines,
+        &mut first_line_finished,
+        &mut event_bytes,
+        chunk,
+        on_event,
+    );
 }
 
 fn runtime_sse_consume_lines<F>(
     line: &mut Vec<u8>,
     data_lines: &mut Vec<String>,
     first_line_finished: &mut bool,
+    event_bytes: &mut usize,
     chunk: &[u8],
     mut on_event: F,
 ) where
@@ -254,11 +322,17 @@ fn runtime_sse_consume_lines<F>(
         let consumed = plan.consumed;
         let mut start = 0;
         for end in plan.newlines {
-            line.extend_from_slice(&chunk[cursor + start..cursor + end + 1]);
-            runtime_sse_finish_line(line, data_lines, first_line_finished, &mut on_event);
+            runtime_sse_append_line_bytes(line, &chunk[cursor + start..cursor + end + 1]);
+            runtime_sse_finish_line(
+                line,
+                data_lines,
+                first_line_finished,
+                event_bytes,
+                &mut on_event,
+            );
             start = end + 1;
         }
-        line.extend_from_slice(&chunk[cursor + start..cursor + consumed]);
+        runtime_sse_append_line_bytes(line, &chunk[cursor + start..cursor + consumed]);
         cursor += consumed;
     }
 }
@@ -268,21 +342,36 @@ where
     F: FnMut(RuntimeParsedSseEvent),
 {
     let mut first_line_finished = true;
-    runtime_sse_flush_pending(line, data_lines, &mut first_line_finished, on_event);
+    let mut event_bytes = runtime_sse_event_bytes_from_data_lines(data_lines);
+    runtime_sse_flush_pending(
+        line,
+        data_lines,
+        &mut first_line_finished,
+        &mut event_bytes,
+        on_event,
+    );
 }
 
 fn runtime_sse_flush_pending<F>(
     line: &mut Vec<u8>,
     data_lines: &mut Vec<String>,
     first_line_finished: &mut bool,
+    event_bytes: &mut usize,
     mut on_event: F,
 ) where
     F: FnMut(RuntimeParsedSseEvent),
 {
     if !line.is_empty() {
-        runtime_sse_finish_line(line, data_lines, first_line_finished, &mut on_event);
+        runtime_sse_finish_line(
+            line,
+            data_lines,
+            first_line_finished,
+            event_bytes,
+            &mut on_event,
+        );
     }
     runtime_sse_emit_event(data_lines, &mut on_event);
+    *event_bytes = 0;
 }
 
 pub fn inspect_runtime_sse_buffer(buffered: &[u8]) -> RuntimeSseInspectionProgress {
@@ -483,6 +572,50 @@ mod planner_tests {
             }
         );
         assert!(runtime_sse_event_byte_plan(8, 4, 12).exceeds_limit);
+    }
+
+    #[test]
+    fn sse_stream_bounds_an_unterminated_line_and_resumes_response_id_capture() {
+        let oversized_line = format!("data: {}", "x".repeat(RUNTIME_SSE_OBSERVATION_MAX_BYTES));
+        let mut stream = RuntimeSseEventStream::default();
+        stream.consume_chunk(oversized_line.as_bytes(), |_| {});
+
+        assert!(stream.line.len() <= RUNTIME_SSE_OBSERVATION_MAX_BYTES + 1);
+
+        let mut quota_blocked = false;
+        let mut response_ids = Vec::new();
+        stream.consume_chunk(
+            b"\n\ndata: {\"error\":{\"code\":\"insufficient_quota\"}}\n\ndata: {\"type\":\"response.created\",\"response_id\":\"resp-after-line-limit\"}\n\n",
+            |event| {
+                quota_blocked |= event.quota_blocked;
+                response_ids.extend(event.response_ids);
+            },
+        );
+        assert!(quota_blocked);
+        assert_eq!(response_ids, ["resp-after-line-limit"]);
+    }
+
+    #[test]
+    fn sse_stream_discards_an_oversized_event_and_resumes_response_id_capture() {
+        let data = "x".repeat(RUNTIME_SSE_OBSERVATION_MAX_BYTES / 2 + 1);
+        let mut stream = RuntimeSseEventStream::default();
+        stream.consume_chunk(
+            b"data: {\"type\":\"response.created\",\"response_id\":\"resp-oversized\"}\n",
+            |_| {},
+        );
+        stream.consume_chunk(format!("data: {data}\n").as_bytes(), |_| {});
+        stream.consume_chunk(format!("data: {data}\n").as_bytes(), |_| {});
+
+        let retained_data_bytes = stream.data_lines.iter().map(String::len).sum::<usize>();
+        assert!(retained_data_bytes <= RUNTIME_SSE_OBSERVATION_MAX_BYTES);
+        assert_eq!(stream.data_lines, [SSE_INVALID_DATA_MARKER]);
+
+        let mut response_ids = Vec::new();
+        stream.consume_chunk(
+            b"\n\ndata: {\"type\":\"response.created\",\"response_id\":\"resp-after-event-limit\"}\n\n",
+            |event| response_ids.extend(event.response_ids),
+        );
+        assert_eq!(response_ids, ["resp-after-event-limit"]);
     }
 
     #[test]
