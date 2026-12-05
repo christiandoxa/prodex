@@ -1,34 +1,16 @@
 //! DeepSeek buffered response translation.
 
-use super::{deepseek_passthrough_endpoint, response::deepseek_responses_value_from_chat_value};
+use super::{deepseek_response_transform_gate, response::deepseek_responses_value_from_chat_value};
 use crate::translator::{ProviderTransformInput, ProviderTransformResult};
-use crate::{ProviderEndpoint, ProviderId, ProviderWireFormat};
+use crate::{ProviderId, ProviderWireFormat};
 use serde_json::Value;
 
 pub(super) fn deepseek_transform_response(
     provider: ProviderId,
-    input: ProviderTransformInput,
+    mut input: ProviderTransformInput,
 ) -> ProviderTransformResult {
-    if deepseek_passthrough_endpoint(input.endpoint) {
-        return ProviderTransformResult::lossless(
-            provider,
-            input.endpoint,
-            ProviderWireFormat::OpenAiChatCompletions,
-            ProviderWireFormat::OpenAiResponses,
-            input.body,
-        );
-    }
-    if input.endpoint != ProviderEndpoint::Responses {
-        return ProviderTransformResult::unsupported(
-            provider,
-            input.endpoint,
-            ProviderWireFormat::OpenAiChatCompletions,
-            ProviderWireFormat::OpenAiResponses,
-            format!(
-                "DeepSeek translator does not support {}",
-                input.endpoint.label()
-            ),
-        );
+    if let Some(result) = deepseek_response_transform_gate(provider, &mut input) {
+        return result;
     }
     let value: Value = match serde_json::from_slice(&input.body) {
         Ok(value) => value,

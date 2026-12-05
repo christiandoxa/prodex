@@ -244,7 +244,7 @@ pub fn deepseek_provider_core_stream_chunk_metadata(
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
             .map(str::to_string),
-        usage: projected.get("usage").and_then(|usage| {
+        usage: projected.get("usage").map(|usage| {
             super::super::response::deepseek_responses_usage_for_provider(usage, provider_label)
         }),
     }

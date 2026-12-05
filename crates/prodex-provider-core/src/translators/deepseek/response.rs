@@ -68,7 +68,7 @@ pub(super) fn deepseek_responses_value_from_chat_value(value: &Value) -> Result<
         .map_err(|error| format!("failed to serialize DeepSeek response output: {error}"))?;
     let usage = value
         .get("usage")
-        .and_then(deepseek_responses_usage)
+        .map(|usage| deepseek_responses_usage_for_provider(usage, "deepseek"))
         .map(|value| serde_json::to_string(&value))
         .transpose()
         .map_err(|error| format!("failed to serialize DeepSeek response usage: {error}"))?;
@@ -98,14 +98,7 @@ pub(super) fn deepseek_responses_value_from_chat_value(value: &Value) -> Result<
         .map_err(|error| format!("DeepSeek kernel returned invalid response JSON: {error}"))
 }
 
-pub(super) fn deepseek_responses_usage(usage: &Value) -> Option<Value> {
-    deepseek_responses_usage_for_provider(usage, "deepseek")
-}
-
-pub(super) fn deepseek_responses_usage_for_provider(
-    usage: &Value,
-    provider_label: &str,
-) -> Option<Value> {
+pub(super) fn deepseek_responses_usage_for_provider(usage: &Value, provider_label: &str) -> Value {
     let raw = serde_json::to_string(usage).expect("DeepSeek response usage serializes");
     let mut input = DeepSeekKernelInput::new(DeepSeekKernelOperation::ResponseUsage);
     input.role = Some(provider_label);
@@ -118,7 +111,7 @@ pub(super) fn deepseek_responses_usage_for_provider(
         output.is_object(),
         "kernel DeepSeek response usage must be a JSON object"
     );
-    Some(output)
+    output
 }
 
 #[cfg(test)]
@@ -136,8 +129,7 @@ mod tests {
                     "prompt_cache_miss_tokens": 2,
                 }),
                 "deepseek-test",
-            )
-            .expect("kernel usage mapping"),
+            ),
             json!({
                 "input_tokens": 3,
                 "output_tokens": 4,
@@ -170,7 +162,8 @@ mod tests {
         for provider in ["deepseek", "", "provider\"雪\n"] {
             for usage in &cases {
                 let expected =
-                    crate::bridge::provider_core_chat_compatible_responses_usage(usage, provider);
+                    crate::bridge::provider_core_chat_compatible_responses_usage(usage, provider)
+                        .expect("kernel chat usage mapping");
                 assert_eq!(
                     deepseek_responses_usage_for_provider(usage, provider),
                     expected,

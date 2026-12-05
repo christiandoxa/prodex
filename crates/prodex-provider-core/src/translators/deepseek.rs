@@ -100,6 +100,31 @@ fn deepseek_passthrough_endpoint(endpoint: ProviderEndpoint) -> bool {
     )
 }
 
+pub(super) fn deepseek_response_transform_gate(
+    provider: ProviderId,
+    input: &mut ProviderTransformInput,
+) -> Option<crate::translator::ProviderTransformResult> {
+    let endpoint = input.endpoint;
+    if deepseek_passthrough_endpoint(endpoint) {
+        return Some(crate::translator::ProviderTransformResult::lossless(
+            provider,
+            endpoint,
+            ProviderWireFormat::OpenAiChatCompletions,
+            ProviderWireFormat::OpenAiResponses,
+            std::mem::take(&mut input.body),
+        ));
+    }
+    (endpoint != ProviderEndpoint::Responses).then(|| {
+        crate::translator::ProviderTransformResult::unsupported(
+            provider,
+            endpoint,
+            ProviderWireFormat::OpenAiChatCompletions,
+            ProviderWireFormat::OpenAiResponses,
+            format!("DeepSeek translator does not support {}", endpoint.label()),
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
