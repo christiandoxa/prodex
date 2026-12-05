@@ -1,5 +1,7 @@
 use super::*;
 use std::io::{self, BufRead, BufReader, Read};
+#[cfg(windows)]
+use std::os::windows::io::AsHandle;
 
 pub(super) fn prune_terminal_runs(runs: &mut BTreeMap<String, RunRecord>) {
     let mut completed = runs
@@ -42,7 +44,7 @@ pub(super) fn spawn_registered_child(
 ) -> std::result::Result<SpawnedChildPipes, String> {
     let mut child = command.spawn().map_err(|error| format!("spawn: {error}"))?;
     #[cfg(windows)]
-    let job = crate::assign_command_output_job(&child).ok();
+    let job = crate::assign_kill_on_close_job(child.as_handle()).ok();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let stdin = child.stdin.take();

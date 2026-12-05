@@ -221,7 +221,7 @@ fn child_process_group_cleanup_reaches_descendants() {
             "sh",
             pid_file.to_str().unwrap(),
         ]);
-        configure_sub_agent_child_process_group(&mut command);
+        crate::configure_child_process_group(command.as_std_mut(), true);
         let mut child = command.spawn().unwrap();
         let process_group_id = child.id();
         let mut descendant = None;

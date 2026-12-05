@@ -5,7 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 #[cfg(windows)]
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 #[cfg(any(unix, windows))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -284,7 +284,7 @@ pub(crate) fn command_output_with_timeout_matching_stdout_line(
         .spawn()
         .with_context(|| format!("failed to start {label}"))?;
     #[cfg(windows)]
-    let child_job = assign_command_output_job(&child).ok();
+    let child_job = assign_kill_on_close_job(child.as_handle()).ok();
     let stdout = child.stdout.take().context("failed to capture stdout")?;
     let stderr = child.stderr.take().context("failed to capture stderr")?;
     let stdout_reader = bounded_output_reader(stdout, max_output_bytes, started, stdout_match);
@@ -340,20 +340,23 @@ fn wait_for_child(
 }
 
 #[cfg(windows)]
-pub(crate) fn assign_command_output_job(child: &Child) -> io::Result<OwnedHandle> {
+pub(crate) fn assign_kill_on_close_job(child: BorrowedHandle<'_>) -> io::Result<OwnedHandle> {
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
         SetInformationJobObject,
     };
 
+    // SAFETY: Null attributes and name request an unnamed job with default security.
     let raw_job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
     if raw_job.is_null() {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: The successful call transferred a fresh job handle to this process.
     let job = unsafe { OwnedHandle::from_raw_handle(raw_job) };
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // SAFETY: The live job and initialized limits buffer match the information class.
     let configured = unsafe {
         SetInformationJobObject(
             job.as_raw_handle(),
@@ -365,6 +368,7 @@ pub(crate) fn assign_command_output_job(child: &Child) -> io::Result<OwnedHandle
     if !configured {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: Both handles are valid for the duration of the call.
     if unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) } == 0 {
         return Err(io::Error::last_os_error());
     }

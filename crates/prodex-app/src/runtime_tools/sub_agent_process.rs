@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 use std::fs;
 use std::io;
 #[cfg(windows)]
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{BorrowedHandle, OwnedHandle};
 use std::path::Path;
 use std::process::Stdio;
 
@@ -31,7 +31,7 @@ pub(super) async fn run_child(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    configure_sub_agent_child_process_group(&mut command);
+    crate::configure_child_process_group(command.as_std_mut(), true);
     let mut child = command.spawn().context("failed to spawn sub-agent child")?;
     let process_group_id = child.id();
     #[cfg(windows)]
@@ -84,50 +84,16 @@ pub(super) async fn run_child(
     })
 }
 
-pub(super) fn configure_sub_agent_child_process_group(_command: &mut tokio::process::Command) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        _command.as_std_mut().process_group(0);
-    }
-}
-
 #[cfg(windows)]
 pub(super) fn assign_sub_agent_child_job(child: &tokio::process::Child) -> io::Result<OwnedHandle> {
-    use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-        SetInformationJobObject,
-    };
-
-    let raw_job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-    if raw_job.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    let job = unsafe { OwnedHandle::from_raw_handle(raw_job) };
-    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    let configured = unsafe {
-        SetInformationJobObject(
-            job.as_raw_handle(),
-            JobObjectExtendedLimitInformation,
-            std::ptr::from_ref(&limits).cast(),
-            std::mem::size_of_val(&limits) as u32,
-        )
-    } != 0;
-    if !configured {
-        return Err(io::Error::last_os_error());
-    }
     let child_handle = child.raw_handle().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
             "sub-agent child exited before job assignment",
         )
     })?;
-    if unsafe { AssignProcessToJobObject(job.as_raw_handle(), child_handle) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(job)
+    // SAFETY: The borrowed child owns this handle until the assignment returns.
+    crate::assign_kill_on_close_job(unsafe { BorrowedHandle::borrow_raw(child_handle) })
 }
 
 pub(super) fn terminate_sub_agent_child(
