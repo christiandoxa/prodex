@@ -125,7 +125,7 @@ pub(crate) fn open_file(path: &Path, security: FileSecurity) -> io::Result<Optio
     }
 }
 
-pub(crate) fn ensure_private_directory(path: &Path) -> io::Result<()> {
+pub fn ensure_private_directory(path: &Path) -> io::Result<()> {
     let name = path
         .file_name()
         .filter(|name| !name.is_empty())
@@ -148,7 +148,7 @@ pub(crate) fn seal_private_file(path: &Path, max_bytes: u64) -> io::Result<bool>
     Ok(true)
 }
 
-pub(crate) fn write_private_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let (directory, name) = open_parent(path, true)?;
     let mut last_collision = None;
     for _ in 0..16 {

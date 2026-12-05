@@ -6,6 +6,8 @@ use prodex_runtime_state::{RuntimeProfileHealth, RuntimeRouteKind};
 use prodex_state::ProfileEntry;
 use std::collections::BTreeMap;
 
+pub use prodex_runtime_state::runtime_profile_route_circuit_profile_name as runtime_profile_score_profile_name;
+
 pub fn compact_runtime_profile_scores(
     mut scores: BTreeMap<String, RuntimeProfileHealth>,
     profiles: &BTreeMap<String, ProfileEntry>,
@@ -64,10 +66,6 @@ pub fn clear_runtime_profile_score(
         );
     }
     changed
-}
-
-pub fn runtime_profile_score_profile_name(key: &str) -> &str {
-    prodex_runtime_state::runtime_profile_route_circuit_profile_name(key)
 }
 
 pub fn runtime_profile_effective_health_score(entry: &RuntimeProfileHealth, now: i64) -> u32 {

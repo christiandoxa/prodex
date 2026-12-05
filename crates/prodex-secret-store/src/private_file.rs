@@ -5,6 +5,10 @@ use aes_gcm_siv::aead::{Aead, KeyInit, Payload};
 use aes_gcm_siv::{Aes256GcmSiv, Nonce};
 use zeroize::Zeroizing;
 
+/// Creates or tightens a directory for current-user-private secret storage.
+pub use crate::secure_file::ensure_private_directory;
+/// Atomically replaces `path` with a flushed current-user-private regular file.
+pub use crate::secure_file::write_private_atomic as write_private_file_atomic;
 use crate::secure_file::{self, FileSecurity};
 
 const PRIVATE_PAYLOAD_KEY_BYTES: usize = 32;
@@ -31,11 +35,6 @@ impl Drop for InsecureFileAccessGuard {
     }
 }
 
-/// Creates or tightens a directory for current-user-private secret storage.
-pub fn ensure_private_directory(path: &Path) -> io::Result<()> {
-    secure_file::ensure_private_directory(path)
-}
-
 /// Reads a current-user-private regular file without following path indirection.
 ///
 /// Returns `None` when the file does not exist and rejects untrusted parents,
@@ -47,11 +46,6 @@ pub fn read_private_file_bounded(
     secure_file::open_file(path, FileSecurity::Private)?
         .map(|file| file.read_bounded(max_bytes).map(Zeroizing::new))
         .transpose()
-}
-
-/// Atomically replaces `path` with a flushed current-user-private regular file.
-pub fn write_private_file_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    secure_file::write_private_atomic(path, bytes)
 }
 
 /// Creates and flushes a current-user-private regular file without replacing an existing entry.
