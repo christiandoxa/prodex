@@ -146,15 +146,6 @@ pub(super) fn runtime_doctor_effective_score(
     u32::try_from(decay).map_or(0, |decay| entry.score.saturating_sub(decay))
 }
 
-#[cfg(test)]
-pub(super) fn runtime_doctor_effective_health_score(
-    entry: &RuntimeDoctorHealthScore,
-    now: i64,
-    config: RuntimeDoctorStateSummaryConfig,
-) -> u32 {
-    runtime_doctor_effective_score(entry, now, config.health_decay_seconds)
-}
-
 pub fn runtime_doctor_degraded_routes(
     backoffs: RuntimeDoctorBackoffMaps<'_>,
     scores: &BTreeMap<String, RuntimeDoctorHealthScore>,

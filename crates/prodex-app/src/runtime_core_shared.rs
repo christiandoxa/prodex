@@ -9,11 +9,6 @@ fn runtime_proxy_log_queue_capacity() -> usize {
     runtime_config::runtime_tuning_defaults(parallelism).log_queue_capacity
 }
 
-#[cfg(test)]
-fn runtime_proxy_async_logger_set_pause_writes(paused: bool) {
-    runtime_log::RuntimeAsyncLogger::set_pause_writes_for_test(paused);
-}
-
 fn runtime_proxy_async_logger() -> io::Result<&'static runtime_log::RuntimeAsyncLogger> {
     static LOGGER: OnceLock<Result<runtime_log::RuntimeAsyncLogger, (io::ErrorKind, String)>> =
         OnceLock::new();
@@ -287,9 +282,7 @@ pub(crate) fn prepare_runtime_proxy_test_log_path(path: &Path) {
 }
 
 #[cfg(test)]
-pub(super) fn runtime_proxy_long_lived_queue_capacity(worker_count: usize) -> usize {
-    runtime_proxy_long_lived_queue_capacity_default(worker_count)
-}
+pub(super) use prodex_runtime_tuning::runtime_proxy_long_lived_queue_capacity_default as runtime_proxy_long_lived_queue_capacity;
 
 fn runtime_heap_trim_last_requested_at_ms() -> &'static AtomicU64 {
     static LAST_REQUESTED_AT_MS: OnceLock<AtomicU64> = OnceLock::new();

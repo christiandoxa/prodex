@@ -30,14 +30,14 @@ struct RuntimeProxyAsyncLoggerPauseGuard;
 
 impl RuntimeProxyAsyncLoggerPauseGuard {
     fn pause() -> Self {
-        runtime_proxy_async_logger_set_pause_writes(true);
+        runtime_log::RuntimeAsyncLogger::set_pause_writes_for_test(true);
         Self
     }
 }
 
 impl Drop for RuntimeProxyAsyncLoggerPauseGuard {
     fn drop(&mut self) {
-        runtime_proxy_async_logger_set_pause_writes(false);
+        runtime_log::RuntimeAsyncLogger::set_pause_writes_for_test(false);
     }
 }
 

@@ -264,24 +264,6 @@ fn follow_token_usage_events(
     }
 }
 
-#[cfg(test)]
-fn read_token_usage_events_tick(
-    json: bool,
-    followed_runtime_logs: &mut BTreeMap<PathBuf, FollowedLog>,
-    followed_session_logs: &mut BTreeMap<PathBuf, FollowedLog>,
-    runtime_paths: &mut FollowedLogPaths,
-    session_paths: &mut FollowedLogPaths,
-) -> Result<()> {
-    read_token_usage_events_tick_with_live(
-        json,
-        followed_runtime_logs,
-        followed_session_logs,
-        runtime_paths,
-        session_paths,
-        &mut None,
-    )
-}
-
 fn read_token_usage_events_tick_with_live(
     json: bool,
     followed_runtime_logs: &mut BTreeMap<PathBuf, FollowedLog>,
@@ -322,11 +304,6 @@ fn read_token_usage_events_tick_with_live(
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-fn initial_log_stream_items() -> Result<VecDeque<LogStreamItem>> {
-    initial_log_stream_items_with_live(&mut None, None)
 }
 
 fn initial_log_stream_items_with_live(

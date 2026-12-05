@@ -249,16 +249,17 @@ fn stream_tick_survives_temporarily_unreadable_session_root() {
         root.join("logs").to_str().unwrap(),
     );
 
-    assert!(initial_log_stream_items().is_ok());
+    assert!(initial_log_stream_items_with_live(&mut None, None).is_ok());
     let mut runtime_paths = FollowedLogPaths::default();
     let mut session_paths = FollowedLogPaths::default();
     assert!(
-        read_token_usage_events_tick(
+        read_token_usage_events_tick_with_live(
             true,
             &mut BTreeMap::new(),
             &mut BTreeMap::new(),
             &mut runtime_paths,
             &mut session_paths,
+            &mut None,
         )
         .is_ok()
     );

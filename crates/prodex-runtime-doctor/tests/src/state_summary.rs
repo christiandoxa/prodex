@@ -475,27 +475,18 @@ fn runtime_doctor_route_score_preserves_signed_time_boundaries() {
         score: 5,
         updated_at: 90,
     };
-    let mut config = test_config();
     assert_eq!(
-        routes::runtime_doctor_effective_health_score(&entry, 100, config),
+        routes::runtime_doctor_effective_score(&entry, 100, test_config().health_decay_seconds),
         4
     );
-    config.health_decay_seconds = 0;
-    assert_eq!(
-        routes::runtime_doctor_effective_health_score(&entry, 100, config),
-        0
-    );
-    config.health_decay_seconds = -10;
-    assert_eq!(
-        routes::runtime_doctor_effective_health_score(&entry, 80, config),
-        5
-    );
+    assert_eq!(routes::runtime_doctor_effective_score(&entry, 100, 0), 0);
+    assert_eq!(routes::runtime_doctor_effective_score(&entry, 80, -10), 5);
     let old = RuntimeDoctorHealthScore {
         updated_at: i64::MIN,
         ..entry
     };
     assert_eq!(
-        routes::runtime_doctor_effective_health_score(&old, i64::MAX, config),
+        routes::runtime_doctor_effective_score(&old, i64::MAX, -10),
         0
     );
 }

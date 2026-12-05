@@ -3,7 +3,8 @@
 use super::*;
 use crate::runtime_proxy::{
     RuntimeProxyRequestQueue, RuntimeWebsocketSessionPool, enqueue_runtime_proxy_request,
-    handle_runtime_rotation_proxy_request_with_sessions, reject_runtime_proxy_recovery_timeout,
+    handle_runtime_rotation_proxy_request_with_sessions, reject_runtime_proxy_overloaded_request,
+    reject_runtime_proxy_recovery_timeout,
 };
 
 type RuntimeWorkerQueues = BTreeMap<RuntimeRouteKind, Arc<RuntimeProxyRequestQueue>>;
@@ -285,8 +286,9 @@ fn runtime_rotation_dispatch_received_request(
         return;
     }
     let route = runtime_proxy_request_lane(request.url(), is_tiny_http_websocket_upgrade(&request));
+    // Keep rejection lane-local so work on healthy lanes can continue.
     let Some(sender) = queues.get(&route) else {
-        runtime_rotation_reject_queued_request(request, shared, "worker_lane_unavailable");
+        reject_runtime_proxy_overloaded_request(request, shared, "worker_lane_unavailable");
         return;
     };
     let scoped = shared.for_precommit_request();
@@ -301,19 +303,9 @@ fn runtime_rotation_dispatch_received_request(
                 RuntimeProxyQueueRejection::Full => "worker_queue_full",
                 RuntimeProxyQueueRejection::Disconnected => "worker_queue_disconnected",
             };
-            runtime_rotation_reject_queued_request(request, shared, reason);
+            reject_runtime_proxy_overloaded_request(request, shared, reason);
         }
     }
-}
-
-fn runtime_rotation_reject_queued_request(
-    request: tiny_http::Request,
-    shared: &RuntimeRotationProxyShared,
-    reason: &str,
-) {
-    // This lane is full, not the whole proxy or any upstream account. A
-    // global overload marker would make healthy compact/control work fail too.
-    reject_runtime_proxy_overloaded_request(request, shared, reason);
 }
 
 fn runtime_rotation_handle_request_with_panic_log(
