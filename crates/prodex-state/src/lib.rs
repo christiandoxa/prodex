@@ -443,14 +443,13 @@ pub fn merge_app_state_for_save(existing: AppState, desired: &AppState) -> AppSt
 }
 
 pub fn merge_app_state_for_save_with_policy(
-    existing: AppState,
+    mut existing: AppState,
     desired: &AppState,
     now: i64,
     policy: AppStateCompactionPolicy,
 ) -> AppState {
-    let mut profiles = existing.profiles.clone();
-    profiles.extend(desired.profiles.clone());
-    merge_state_with_profiles(&existing, desired, profiles, now, policy)
+    existing.profiles.extend(desired.profiles.clone());
+    merge_state_with_profiles(existing, desired, now, policy)
 }
 
 pub fn merge_runtime_state_snapshot(existing: AppState, snapshot: &AppState) -> AppState {
@@ -463,44 +462,42 @@ pub fn merge_runtime_state_snapshot(existing: AppState, snapshot: &AppState) -> 
 }
 
 pub fn merge_runtime_state_snapshot_with_policy(
-    existing: AppState,
+    mut existing: AppState,
     snapshot: &AppState,
     now: i64,
     policy: AppStateCompactionPolicy,
 ) -> AppState {
-    let profiles = if existing.profiles.is_empty() {
-        snapshot.profiles.clone()
-    } else {
-        existing.profiles.clone()
-    };
-    merge_state_with_profiles(&existing, snapshot, profiles, now, policy)
+    if existing.profiles.is_empty() {
+        existing.profiles.clone_from(&snapshot.profiles);
+    }
+    merge_state_with_profiles(existing, snapshot, now, policy)
 }
 
 fn merge_state_with_profiles(
-    existing: &AppState,
+    existing: AppState,
     incoming: &AppState,
-    profiles: BTreeMap<String, ProfileEntry>,
     now: i64,
     policy: AppStateCompactionPolicy,
 ) -> AppState {
+    let profiles = &existing.profiles;
     let merged = AppState {
-        active_profile: merge_active_profile(existing, incoming, &profiles),
+        active_profile: merge_active_profile(&existing, incoming, profiles),
         last_run_selected_at: merge_last_run_selection(
             &existing.last_run_selected_at,
             &incoming.last_run_selected_at,
-            &profiles,
+            profiles,
         ),
         response_profile_bindings: merge_hard_profile_bindings(
             &existing.response_profile_bindings,
             &incoming.response_profile_bindings,
-            &profiles,
+            profiles,
         ),
         session_profile_bindings: merge_hard_profile_bindings(
             &existing.session_profile_bindings,
             &incoming.session_profile_bindings,
-            &profiles,
+            profiles,
         ),
-        profiles,
+        profiles: existing.profiles,
     };
     compact_app_state_with_policy(merged, now, policy)
 }
