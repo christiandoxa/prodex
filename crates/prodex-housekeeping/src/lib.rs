@@ -113,11 +113,7 @@ impl ProdexCleanupReport {
 }
 
 pub fn remove_file_if_exists(path: &Path) -> bool {
-    match fs::remove_file(path) {
-        Ok(()) => true,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => false,
-        Err(_) => false,
-    }
+    fs::remove_file(path).is_ok()
 }
 
 pub fn cleanup_existing_files_under<I>(root: &Path, paths: I) -> ProdexCleanupReport
@@ -175,7 +171,29 @@ pub fn cleanup_prodex_stale_root_temp_files_at_with_counts(
     retention_seconds: i64,
     pid_alive: impl Fn(u32) -> bool,
 ) -> ProdexCleanupCounts {
-    let entries = match fs::read_dir(&paths.root) {
+    let oldest_allowed = system_time_to_unix_seconds(now).unwrap_or_default() - retention_seconds;
+    cleanup_temp_entries(
+        &paths.root,
+        |name| name.ends_with(".tmp") && owned_root_temp_file_name(name),
+        |entry, name, modified, counts| {
+            let pid_alive = root_temp_file_pid(name).is_some_and(&pid_alive);
+            if should_remove_stale_root_temp_file(name, modified, oldest_allowed, pid_alive) {
+                match fs::remove_file(entry.path()) {
+                    Ok(()) => counts.removed += 1,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(_) => counts.delete_failures += 1,
+                }
+            }
+        },
+    )
+}
+
+fn cleanup_temp_entries(
+    directory: &Path,
+    owns_name: impl Fn(&str) -> bool,
+    cleanup: impl Fn(fs::DirEntry, &str, i64, &mut ProdexCleanupCounts),
+) -> ProdexCleanupCounts {
+    let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return ProdexCleanupCounts::default();
@@ -187,7 +205,6 @@ pub fn cleanup_prodex_stale_root_temp_files_at_with_counts(
             };
         }
     };
-    let oldest_allowed = system_time_to_unix_seconds(now).unwrap_or_default() - retention_seconds;
     let mut counts = ProdexCleanupCounts::default();
 
     for entry in entries {
@@ -198,13 +215,10 @@ pub fn cleanup_prodex_stale_root_temp_files_at_with_counts(
                 continue;
             }
         };
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|name| owns_name(name)) else {
             continue;
         };
-        if !name.ends_with(".tmp") || !owned_root_temp_file_name(name) {
-            continue;
-        }
 
         let modified = match entry
             .metadata()
@@ -218,14 +232,7 @@ pub fn cleanup_prodex_stale_root_temp_files_at_with_counts(
                 continue;
             }
         };
-        let pid_alive = root_temp_file_pid(name).is_some_and(&pid_alive);
-        if should_remove_stale_root_temp_file(name, modified, oldest_allowed, pid_alive) {
-            match fs::remove_file(&path) {
-                Ok(()) => counts.removed += 1,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(_) => counts.delete_failures += 1,
-            }
-        }
+        cleanup(entry, name, modified, &mut counts);
     }
 
     counts
@@ -309,17 +316,7 @@ pub fn collect_orphan_managed_profile_dirs_at_with_counts(
             Err(()) => scan_failures += 1,
         }
     }
-    let name_bytes = names.iter().map(String::as_bytes).collect::<Vec<_>>();
-    let order = prodex_core::lexical_file_key_order(&name_bytes, false);
-    let mut original = names.into_iter().map(Some).collect::<Vec<_>>();
-    let names = order
-        .into_iter()
-        .map(|index| {
-            original[index]
-                .take()
-                .expect("validated kernel directory indices are unique")
-        })
-        .collect();
+    names.sort_unstable();
     (names, scan_failures)
 }
 
@@ -361,53 +358,20 @@ pub fn cleanup_stale_login_dirs_at_with_counts(
     retention_seconds: i64,
     remove_dir: impl Fn(&Path) -> bool,
 ) -> ProdexCleanupCounts {
-    let entries = match fs::read_dir(&paths.managed_profiles_root) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return ProdexCleanupCounts::default();
-        }
-        Err(_) => {
-            return ProdexCleanupCounts {
-                scan_failures: 1,
-                ..ProdexCleanupCounts::default()
-            };
-        }
-    };
     let oldest_allowed = system_time_to_unix_seconds(now).unwrap_or_default() - retention_seconds;
-    let mut counts = ProdexCleanupCounts::default();
-    for entry in entries {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(_) => {
-                counts.scan_failures += 1;
-                continue;
+    cleanup_temp_entries(
+        &paths.managed_profiles_root,
+        login_temp_dir_name_is_owned,
+        |entry, _, modified, counts| {
+            if should_remove_stale_login_dir(modified, oldest_allowed) {
+                if remove_dir(&entry.path()) {
+                    counts.removed += 1;
+                } else {
+                    counts.delete_failures += 1;
+                }
             }
-        };
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        if !login_temp_dir_name_is_owned(name) {
-            continue;
-        }
-        let modified = entry
-            .metadata()
-            .ok()
-            .and_then(|meta| meta.modified().ok())
-            .and_then(system_time_to_unix_seconds);
-        let Some(modified) = modified else {
-            counts.scan_failures += 1;
-            continue;
-        };
-        if should_remove_stale_login_dir(modified, oldest_allowed) {
-            if remove_dir(&path) {
-                counts.removed += 1;
-            } else {
-                counts.delete_failures += 1;
-            }
-        }
-    }
-    counts
+        },
+    )
 }
 
 #[cfg(test)]

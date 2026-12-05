@@ -45,20 +45,11 @@ pub fn prodex_runtime_log_paths_in_dir_with_counts(
             Err(_) => scan_failures += 1,
         }
     }
-    let path_bytes = paths
-        .iter()
-        .map(|path| path.as_os_str().as_encoded_bytes())
-        .collect::<Vec<_>>();
-    let order = prodex_core::lexical_file_key_order(&path_bytes, false);
-    let mut original = paths.into_iter().map(Some).collect::<Vec<_>>();
-    let paths = order
-        .into_iter()
-        .map(|index| {
-            original[index]
-                .take()
-                .expect("validated kernel file indices are unique")
-        })
-        .collect();
+    paths.sort_unstable_by(|left, right| {
+        left.as_os_str()
+            .as_encoded_bytes()
+            .cmp(right.as_os_str().as_encoded_bytes())
+    });
     (paths, scan_failures)
 }
 

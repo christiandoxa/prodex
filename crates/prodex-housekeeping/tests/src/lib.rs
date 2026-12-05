@@ -266,7 +266,7 @@ fn compiled_lexical_file_key_order_preserves_unicode_runtime_log_directory_order
         fs::write(&path, b"runtime log line\n").unwrap();
         expected.push(path);
     }
-    expected.sort(); // Test oracle only; production sorting stays the shared policy.
+    expected.sort();
     #[cfg(unix)]
     {
         use std::os::unix::fs::symlink;
