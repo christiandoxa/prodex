@@ -1,6 +1,6 @@
 use crate::{AppPaths, ChildProcessPlan};
 use anyhow::{Context, Result, bail};
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OpenFlags};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{BufReader, BufWriter};
@@ -210,11 +210,9 @@ pub(crate) fn runtime_thread_workspace_for_session(
                 rusqlite::params![session_id, thread_id],
                 |row| row.get::<_, Option<String>>(0),
             )
-            .optional()
             .ok()
             .flatten()
-            .flatten()
-            .map(|value| PathBuf::from(value.trim()))
+            .map(PathBuf::from)
             .filter(|workspace| workspace.is_absolute());
         if workspace.is_some() {
             return workspace;

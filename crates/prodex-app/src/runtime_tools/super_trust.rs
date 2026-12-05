@@ -448,12 +448,10 @@ mod tests {
 
     #[test]
     fn direct_super_resume_trusts_managed_profile_state_db_workspace_without_rollout_file() {
-        let root = crate::test_temp_root().join(format!(
-            "prodex-super-resume-state-db-trust-{}",
-            std::process::id()
-        ));
+        let temp = crate::TestTempDir::new("prodex-super-resume-state-db-trust");
+        let root = temp.path();
         let launch_workspace = root.join("launch-workspace");
-        let resumed_workspace = root.join("resumed-workspace");
+        let resumed_workspace = root.join("resumed-workspace\u{a0}");
         let managed_profiles_root = root.join("profiles");
         let profile_home = managed_profiles_root.join("profile-a");
         let shared_codex_root = root.join("shared");
@@ -477,7 +475,7 @@ mod tests {
         drop(connection);
 
         let paths = AppPaths {
-            root: root.clone(),
+            root: root.to_path_buf(),
             state_file: root.join("state.json"),
             managed_profiles_root,
             shared_codex_root,
@@ -498,7 +496,6 @@ mod tests {
                 workspace.display(),
             );
         }
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
