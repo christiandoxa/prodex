@@ -25,7 +25,7 @@ pub(super) fn persist_codex_goal_attachment_paths(codex_home: &Path) -> Result<(
 }
 
 fn persist_codex_goal_attachment_paths_in_db(codex_home: &Path, db_path: &Path) -> Result<()> {
-    if !path_looks_like_sqlite_db(db_path)? {
+    if !path_looks_like_sqlite_db(db_path) {
         return Ok(());
     }
     let Ok(conn) = Connection::open(db_path) else {
@@ -101,7 +101,7 @@ fn persist_codex_goal_attachment_path_for_thread_in_db(
     db_path: &Path,
     thread_id: &str,
 ) -> Result<()> {
-    if !path_looks_like_sqlite_db(db_path)? {
+    if !path_looks_like_sqlite_db(db_path) {
         return Ok(());
     }
     let conn = Connection::open(db_path)
@@ -206,21 +206,21 @@ pub(super) fn session_thread_id(contents: &str) -> Option<String> {
     })
 }
 
-fn path_looks_like_sqlite_db(path: &Path) -> Result<bool> {
+fn path_looks_like_sqlite_db(path: &Path) -> bool {
     let Ok(metadata) = fs::symlink_metadata(path) else {
-        return Ok(false);
+        return false;
     };
     if !metadata.file_type().is_file() {
-        return Ok(false);
+        return false;
     }
     let Ok(mut file) = fs::File::open(path) else {
-        return Ok(false);
+        return false;
     };
     let mut header = [0; 16];
     if file.read_exact(&mut header).is_err() {
-        return Ok(false);
+        return false;
     }
-    Ok(header == *b"SQLite format 3\0")
+    header == *b"SQLite format 3\0"
 }
 
 #[cfg(test)]

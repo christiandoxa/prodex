@@ -52,25 +52,13 @@ pub fn repair_state_db_rollout_path(root: &Path, session_path: &Path) -> Result<
         if !is_codex_state_db_path(&db_path) {
             continue;
         }
-        let Ok(connection) =
-            Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        else {
-            continue;
-        };
-        let Ok(mut statement) = connection.prepare(
+        let Some(candidates) = read_state_db_rollout_paths(
+            &db_path,
             "SELECT id, rollout_path FROM threads WHERE (id = ?1 OR id = ?2) AND rollout_path != ?3 AND instr(rollout_path, '.prodex-overlay-') > 0",
-        ) else {
-            continue;
-        };
-        let Ok(rows) = statement.query_map(
             rusqlite::params![session_id, format!("thread_{session_id}"), rollout_path],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         ) else {
             continue;
         };
-        let candidates = rows.flatten().collect::<Vec<_>>();
-        drop(statement);
-        drop(connection);
         for (thread_id, expected_path) in candidates {
             repaired |= repair_state_db_rollout_path_if_current(
                 &db_path,
@@ -99,24 +87,13 @@ pub fn repair_stale_overlay_rollout_paths(root: &Path) -> Result<usize> {
         if !is_codex_state_db_path(&db_path) {
             continue;
         }
-        let Ok(connection) =
-            Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        else {
-            continue;
-        };
-        let Ok(mut statement) = connection.prepare(
+        let Some(candidates) = read_state_db_rollout_paths(
+            &db_path,
             "SELECT id, rollout_path FROM threads WHERE instr(rollout_path, '.prodex-overlay-') > 0",
+            [],
         ) else {
             continue;
         };
-        let Ok(rows) = statement.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        }) else {
-            continue;
-        };
-        let candidates = rows.flatten().collect::<Vec<_>>();
-        drop(statement);
-        drop(connection);
         for (thread_id, stale_path) in candidates {
             let Some(session_id) = state_row_session_id(&thread_id, &stale_path) else {
                 continue;
@@ -164,25 +141,13 @@ pub fn repair_stale_overlay_rollout_path_for_session(
         if !is_codex_state_db_path(&db_path) {
             continue;
         }
-        let Ok(connection) =
-            Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        else {
-            continue;
-        };
-        let Ok(mut statement) = connection.prepare(
+        let Some(candidates) = read_state_db_rollout_paths(
+            &db_path,
             "SELECT id, rollout_path FROM threads WHERE (id = ?1 OR id = ?2) AND instr(rollout_path, '.prodex-overlay-') > 0",
-        ) else {
-            continue;
-        };
-        let Ok(rows) = statement.query_map(
             rusqlite::params![session_id, format!("thread_{session_id}")],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         ) else {
             continue;
         };
-        let candidates = rows.flatten().collect::<Vec<_>>();
-        drop(statement);
-        drop(connection);
         for (thread_id, stale_path) in candidates {
             let Some(persistent_path) =
                 persistent_overlay_replacement(root, &stale_path, &session_id)
@@ -205,6 +170,22 @@ pub fn repair_stale_overlay_rollout_path_for_session(
         }
     }
     Ok(repaired)
+}
+
+fn read_state_db_rollout_paths(
+    db_path: &Path,
+    query: &str,
+    params: impl rusqlite::Params,
+) -> Option<Vec<(String, String)>> {
+    // Materialize the snapshot before callers reopen the database for compare-and-swap writes.
+    let connection = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    let mut statement = connection.prepare(query).ok()?;
+    let rows = statement
+        .query_map(params, |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .ok()?;
+    Some(rows.flatten().collect())
 }
 
 fn repair_state_db_rollout_path_if_current(
