@@ -166,7 +166,7 @@ fn execute_profile_command(command: ProfileCommands) -> Result<()> {
 }
 
 fn execute_super(mut args: SuperArgs) -> Result<()> {
-    args.extract_provider_overrides_from_codex_args()
+    args.extract_super_overrides_from_codex_args()
         .map_err(anyhow::Error::msg)?;
     args.validate_urls().map_err(anyhow::Error::msg)?;
     if super_uses_native_agy(&args) {

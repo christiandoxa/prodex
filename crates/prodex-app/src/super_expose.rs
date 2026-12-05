@@ -162,7 +162,7 @@ fn prepare_super_expose(expose: &mut SuperExposeArgs) -> Result<(Option<String>,
         .transpose()?;
     expose
         .super_args
-        .extract_provider_overrides_from_codex_args()
+        .extract_super_overrides_from_codex_args()
         .map_err(anyhow::Error::msg)?;
     expose
         .super_args

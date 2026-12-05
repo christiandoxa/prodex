@@ -128,7 +128,7 @@ fn repair_session_index(paths: &AppPaths, state: &AppState) -> Result<()> {
         ));
     }
     let result = maintain_managed_codex_sessions(paths)
-        .and_then(|()| crate::reconcile_codex_thread_index(&child.binary, &child))
+        .and_then(|()| crate::reconcile_codex_thread_index(&child, crate::ThreadIndexScope::Full))
         .context("full session index repair failed");
     crate::runtime_launch::emit_runtime_timing("startup.thread_index_reconcile_ms", started);
     result

@@ -1,3 +1,4 @@
+use super::ThreadIndexScope;
 use crate::json_boundary::{APP_JSON_MAX_BYTES, validate_app_json_value};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
@@ -6,12 +7,6 @@ use std::io::{BufRead, Read, Write};
 
 const MAX_SEEN_CURSORS: usize = 65_536;
 const MAX_SEEN_CURSOR_BYTES: usize = 16 * 1024 * 1024;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ThreadIndexScope {
-    Full,
-    Latest,
-}
 
 #[derive(serde::Serialize)]
 struct AppServerRequest<Params> {

@@ -283,7 +283,7 @@ fn targeted_reconciliation_kills_a_hanging_app_server() {
     fs::set_permissions(&script, permissions).unwrap();
     let child = ChildProcessPlan::new(script.into_os_string(), root.clone());
     let started = Instant::now();
-    let result = super::reconcile_latest_codex_thread_index(&child.binary, &child);
+    let result = super::reconcile_codex_thread_index(&child, ThreadIndexScope::Latest);
     assert!(result.is_err());
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
     let _ = fs::remove_dir_all(root);
@@ -329,7 +329,7 @@ printf '%s\n' '{"id":4,"result":{"nextCursor":null}}'
     fs::set_permissions(&script, permissions).unwrap();
     let child = ChildProcessPlan::new(script.into_os_string(), root.clone());
 
-    super::reconcile_codex_thread_index(&child.binary, &child).unwrap();
+    super::reconcile_codex_thread_index(&child, ThreadIndexScope::Full).unwrap();
 
     let _ = fs::remove_dir_all(root);
 }

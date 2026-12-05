@@ -16,48 +16,32 @@ mod thread_index_json;
 mod thread_index_protocol;
 use crate::json_boundary::APP_JSON_MAX_BYTES as THREAD_INDEX_MAX_JSON_BYTES;
 use thread_index_json::{dirty_marker_contents, dirty_marker_rollout_path};
-use thread_index_protocol::{ThreadIndexScope, reconcile_protocol};
+use thread_index_protocol::reconcile_protocol;
 
 const THREAD_INDEX_TIMEOUT: Duration = Duration::from_secs(60);
 const TARGETED_THREAD_INDEX_TIMEOUT: Duration = Duration::from_secs(3);
 const THREAD_INDEX_CLEANUP_TIMEOUT: Duration = Duration::from_secs(1);
 const THREAD_INDEX_DIRTY_FILE: &str = "thread-index-dirty.json";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ThreadIndexScope {
+    Full,
+    Latest,
+}
+
 /// Runs Codex's own scan-and-repair listing against the exact child home and environment.
 ///
 /// `useStateDbOnly` stays false deliberately: Codex owns the SQLite schema and its normal
 /// listing path is the compatibility layer that repairs rollout/index divergence.
 pub(crate) fn reconcile_codex_thread_index(
-    codex_binary: &OsStr,
-    child: &ChildProcessPlan,
-) -> Result<()> {
-    reconcile_codex_thread_index_with_scope(
-        codex_binary,
-        child,
-        ThreadIndexScope::Full,
-        THREAD_INDEX_TIMEOUT,
-    )
-}
-
-/// Runs one bounded active-session scan to repair a missing latest SQLite row.
-pub(crate) fn reconcile_latest_codex_thread_index(
-    codex_binary: &OsStr,
-    child: &ChildProcessPlan,
-) -> Result<()> {
-    reconcile_codex_thread_index_with_scope(
-        codex_binary,
-        child,
-        ThreadIndexScope::Latest,
-        TARGETED_THREAD_INDEX_TIMEOUT,
-    )
-}
-
-fn reconcile_codex_thread_index_with_scope(
-    codex_binary: &OsStr,
     child: &ChildProcessPlan,
     scope: ThreadIndexScope,
-    timeout: Duration,
 ) -> Result<()> {
+    let timeout = match scope {
+        ThreadIndexScope::Full => THREAD_INDEX_TIMEOUT,
+        ThreadIndexScope::Latest => TARGETED_THREAD_INDEX_TIMEOUT,
+    };
+    let codex_binary = &child.binary;
     crate::validate_selected_codex_binary(codex_binary)?;
     let mut command = Command::new(codex_binary);
     command
@@ -422,7 +406,7 @@ fn repair_latest_thread_index(
     match latest_thread_index_state(&index_child, session_file)? {
         LatestThreadIndexState::Present => {}
         LatestThreadIndexState::Stale | LatestThreadIndexState::Missing => {
-            if reconcile_latest_codex_thread_index(&index_child.binary, &index_child).is_err()
+            if reconcile_codex_thread_index(&index_child, ThreadIndexScope::Latest).is_err()
                 || latest_thread_index_state(&index_child, session_file)?
                     != LatestThreadIndexState::Present
             {
