@@ -1,14 +1,14 @@
 //! Gemini response tool-call bridge helpers.
 
-use crate::translators::{
-    gemini_chat_assistant_tool_call_item_with_call_id, gemini_custom_apply_patch_input,
-    gemini_preserve_tool_call_signatures, gemini_response_tool_call_added_item_with_call_id,
-    gemini_response_tool_call_item_with_call_id, gemini_response_tool_call_raw_item_with_call_id,
+pub use crate::translators::{
+    gemini_chat_assistant_tool_call_item_with_call_id as gemini_provider_core_chat_assistant_tool_call_item,
+    gemini_preserve_tool_call_signatures as gemini_provider_core_preserve_tool_call_signatures,
+    gemini_response_tool_call_added_item_with_call_id as gemini_provider_core_response_tool_call_added_item,
+    gemini_response_tool_call_raw_item_with_call_id as gemini_provider_core_response_tool_call_raw_item,
 };
-
-pub fn gemini_provider_core_preserve_tool_call_signatures(messages: &mut [serde_json::Value]) {
-    gemini_preserve_tool_call_signatures(messages);
-}
+use crate::translators::{
+    gemini_custom_apply_patch_input, gemini_response_tool_call_item_with_call_id,
+};
 
 pub fn gemini_provider_core_custom_tool_input_from_arguments(arguments: &str) -> String {
     serde_json::from_str::<serde_json::Value>(arguments)
@@ -41,29 +41,4 @@ pub fn gemini_provider_core_response_tool_call_item(
         });
     }
     gemini_response_tool_call_item_with_call_id(part, function_call, call_id_override)
-}
-
-pub fn gemini_provider_core_response_tool_call_added_item(
-    part: &serde_json::Value,
-    function_call: &serde_json::Value,
-    call_id_override: Option<&str>,
-) -> Option<serde_json::Value> {
-    gemini_response_tool_call_added_item_with_call_id(part, function_call, call_id_override)
-}
-
-pub fn gemini_provider_core_response_tool_call_raw_item(
-    part: &serde_json::Value,
-    flat_name: &str,
-    arguments: &str,
-    call_id_override: Option<&str>,
-) -> serde_json::Value {
-    gemini_response_tool_call_raw_item_with_call_id(part, flat_name, arguments, call_id_override)
-}
-
-pub fn gemini_provider_core_chat_assistant_tool_call_item(
-    part: &serde_json::Value,
-    function_call: &serde_json::Value,
-    call_id_override: Option<&str>,
-) -> serde_json::Value {
-    gemini_chat_assistant_tool_call_item_with_call_id(part, function_call, call_id_override)
 }

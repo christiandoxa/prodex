@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-pub(crate) fn deepseek_tool_call_thought_signature_object(
+pub fn deepseek_tool_call_thought_signature_object(
     object: &serde_json::Map<String, Value>,
 ) -> Option<String> {
     deepseek_string_field(

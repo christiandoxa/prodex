@@ -7,14 +7,14 @@ mod response_tool_calls_apply_patch;
 #[path = "response_tool_calls/rtk.rs"]
 mod rtk;
 
-pub(crate) use self::chat::gemini_chat_assistant_tool_call_item_with_call_id;
+pub use self::chat::gemini_chat_assistant_tool_call_item_with_call_id;
 pub(crate) use self::rtk::gemini_rtk_wrapped_tool_arguments;
 
 pub(super) fn gemini_response_tool_call_item(part: &Value, function_call: &Value) -> Value {
     gemini_response_tool_call_item_with_call_id(part, function_call, None)
 }
 
-pub(crate) fn gemini_response_tool_call_added_item_with_call_id(
+pub fn gemini_response_tool_call_added_item_with_call_id(
     part: &Value,
     function_call: &Value,
     call_id_override: Option<&str>,
@@ -39,7 +39,7 @@ pub(crate) fn gemini_response_tool_call_added_item_with_call_id(
     (!value.is_null()).then_some(value)
 }
 
-pub(crate) fn gemini_response_tool_call_raw_item_with_call_id(
+pub fn gemini_response_tool_call_raw_item_with_call_id(
     part: &Value,
     flat_name: &str,
     arguments: &str,

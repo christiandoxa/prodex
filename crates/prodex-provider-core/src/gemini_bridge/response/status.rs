@@ -2,28 +2,12 @@
 
 use prodex_kernel::provider_constraints::{GeminiFailureOperation, gemini_failure_policy};
 
-use crate::translators::{
-    gemini_finish_reason, gemini_finish_reason_failure, gemini_finish_reason_incomplete,
-    gemini_prompt_feedback_failure,
+pub use crate::translators::{
+    gemini_finish_reason as gemini_provider_core_finish_reason,
+    gemini_finish_reason_failure as gemini_provider_core_finish_reason_failure,
+    gemini_finish_reason_incomplete as gemini_provider_core_finish_reason_incomplete,
+    gemini_prompt_feedback_failure as gemini_provider_core_prompt_feedback_failure,
 };
-
-pub fn gemini_provider_core_prompt_feedback_failure(
-    value: &serde_json::Value,
-) -> Option<(String, String)> {
-    gemini_prompt_feedback_failure(value)
-}
-
-pub fn gemini_provider_core_finish_reason(value: &serde_json::Value) -> Option<String> {
-    gemini_finish_reason(value)
-}
-
-pub fn gemini_provider_core_finish_reason_failure(reason: &str) -> Option<(String, String)> {
-    gemini_finish_reason_failure(reason)
-}
-
-pub fn gemini_provider_core_finish_reason_incomplete(reason: &str) -> Option<(String, String)> {
-    gemini_finish_reason_incomplete(reason)
-}
 
 pub fn gemini_provider_core_finish_reason_retryable_invalid(reason: &str) -> bool {
     gemini_failure_policy(

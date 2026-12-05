@@ -2,11 +2,11 @@
 //!
 //! These stay pure: no transport, auth, retry, or session state ownership.
 
-use crate::{
-    ProviderTransformResult, provider_core_rewritten_body,
-    translators::{
-        deepseek_rtk_wrapped_tool_arguments, deepseek_tool_call_thought_signature_object,
-    },
+use crate::{ProviderTransformResult, provider_core_rewritten_body};
+
+pub use crate::translators::{
+    deepseek_rtk_wrapped_tool_arguments as deepseek_provider_core_rtk_wrapped_tool_arguments,
+    deepseek_tool_call_thought_signature_object as deepseek_provider_core_tool_call_thought_signature,
 };
 
 mod input_items;
@@ -87,16 +87,6 @@ pub use self::request_tools::{
 
 pub fn deepseek_provider_core_request_body(result: &ProviderTransformResult) -> Option<Vec<u8>> {
     provider_core_rewritten_body(Some(result))
-}
-
-pub fn deepseek_provider_core_tool_call_thought_signature(
-    object: &serde_json::Map<String, serde_json::Value>,
-) -> Option<String> {
-    deepseek_tool_call_thought_signature_object(object)
-}
-
-pub fn deepseek_provider_core_rtk_wrapped_tool_arguments(name: &str, arguments: &str) -> String {
-    deepseek_rtk_wrapped_tool_arguments(name, arguments)
 }
 
 #[cfg(test)]

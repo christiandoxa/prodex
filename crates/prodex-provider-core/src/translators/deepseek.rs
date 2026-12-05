@@ -43,7 +43,7 @@ pub use self::stream::{
     deepseek_provider_core_validate_stream_tool_call_arguments,
     deepseek_provider_core_validate_stream_tool_call_delta,
 };
-pub(crate) use self::tooling::{
+pub use self::tooling::{
     deepseek_rtk_wrapped_tool_arguments, deepseek_tool_call_thought_signature_object,
 };
 

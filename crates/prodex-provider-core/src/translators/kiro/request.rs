@@ -47,12 +47,7 @@ pub(super) fn kiro_kernel_body(input: KiroKernelInput<'_>) -> Vec<u8> {
     kiro_kernel(input).unwrap_or_else(|error| panic!("kernel Kiro kernel failed: {error:?}"))
 }
 
-pub fn kiro_provider_core_strip_external_tool_controls(
-    body: &str,
-    sub_agent: bool,
-) -> Result<Vec<u8>, prodex_kernel::KernelError> {
-    prodex_kernel::rich::kiro_strip_external_tool_controls_json(body, sub_agent)
-}
+pub use prodex_kernel::rich::kiro_strip_external_tool_controls_json as kiro_provider_core_strip_external_tool_controls;
 
 fn kiro_validation_error(
     plan: KiroRequestValidationPlan,

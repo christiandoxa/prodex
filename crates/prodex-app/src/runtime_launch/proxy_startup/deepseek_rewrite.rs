@@ -2,9 +2,6 @@ pub(super) use self::input_items::runtime_deepseek_messages_from_responses_reque
 pub(super) use self::request_validation::{
     runtime_deepseek_apply_web_search_mode, runtime_deepseek_dedup_and_validate_function_tools,
 };
-#[cfg(test)]
-pub(in crate::runtime_launch::proxy_startup) use self::response::runtime_deepseek_chat_assistant_messages_from_response_value;
-pub(in crate::runtime_launch::proxy_startup) use self::response::runtime_deepseek_merge_response_metadata;
 pub(in crate::runtime_launch::proxy_startup) use self::response::{
     runtime_deepseek_chat_buffered_response_parts, runtime_deepseek_store_conversation,
 };
@@ -18,6 +15,9 @@ pub(super) use super::deepseek_sse_reader::RuntimeDeepSeekChatSseReader;
 use super::provider_bridge::RuntimeProviderBridgeKind;
 use anyhow::Result;
 use prodex_cli::SUPER_DEEPSEEK_DEFAULT_MODEL;
+#[cfg(test)]
+pub(in crate::runtime_launch::proxy_startup) use prodex_provider_core::deepseek_provider_core_chat_assistant_messages_from_response_value as runtime_deepseek_chat_assistant_messages_from_response_value;
+pub(in crate::runtime_launch::proxy_startup) use prodex_provider_core::deepseek_provider_core_merge_response_metadata as runtime_deepseek_merge_response_metadata;
 use std::fmt;
 
 mod conversation_store;

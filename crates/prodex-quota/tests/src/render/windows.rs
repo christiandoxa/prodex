@@ -42,36 +42,36 @@ fn quota_windows_handle_missing_and_invalid_observations() {
     for pair in [&missing, &invalid, &unknown] {
         assert!(!window_pair_has_ready_limit(pair));
     }
-    assert!(required_window_snapshot_at(&missing, "5h", 1_000).is_none());
-    assert!(required_window_snapshot_at(&invalid, "5h", 1_000).is_none());
-    assert!(required_window_snapshot_at(&unknown, "5h", 1_000).is_none());
+    assert!(required_window_snapshot_for_pair_at(&missing, "5h", 1_000).is_none());
+    assert!(required_window_snapshot_for_pair_at(&invalid, "5h", 1_000).is_none());
+    assert!(required_window_snapshot_for_pair_at(&unknown, "5h", 1_000).is_none());
 }
 
 #[test]
 fn quota_windows_clamp_observations_and_preserve_reset_pressure() {
     let zero = pair(Some(window(Some(0), None, Some(18_000))), None);
     assert!(window_pair_has_ready_limit(&zero));
-    let snapshot = required_window_snapshot_at(&zero, "5h", 1_000).unwrap();
+    let snapshot = required_window_snapshot_for_pair_at(&zero, "5h", 1_000).unwrap();
     assert_eq!(snapshot.remaining_percent, 100);
     assert_eq!(snapshot.reset_at, i64::MAX);
     assert_eq!(snapshot.pressure_score, 92_233_720_368_547_758);
 
     let over = pair(Some(window(Some(101), Some(2_000), Some(18_000))), None);
     assert!(!window_pair_has_ready_limit(&over));
-    let snapshot = required_window_snapshot_at(&over, "5h", 1_000).unwrap();
+    let snapshot = required_window_snapshot_for_pair_at(&over, "5h", 1_000).unwrap();
     assert_eq!(snapshot.remaining_percent, 0);
     assert_eq!(snapshot.reset_at, 2_000);
     assert_eq!(snapshot.pressure_score, 1_000_000);
 
     let negative = pair(Some(window(Some(-1), Some(2_000), Some(18_000))), None);
     assert!(window_pair_has_ready_limit(&negative));
-    let snapshot = required_window_snapshot_at(&negative, "5h", 1_000).unwrap();
+    let snapshot = required_window_snapshot_for_pair_at(&negative, "5h", 1_000).unwrap();
     assert_eq!(snapshot.remaining_percent, 100);
     assert_eq!(snapshot.pressure_score, 10_000);
 
     let expired = pair(Some(window(Some(80), Some(900), Some(18_000))), None);
     assert_eq!(
-        required_window_snapshot_at(&expired, "5h", 1_000)
+        required_window_snapshot_for_pair_at(&expired, "5h", 1_000)
             .unwrap()
             .pressure_score,
         0
@@ -84,7 +84,7 @@ fn quota_window_hold_keeps_only_exhausted_observation() {
         let mut pair = pair(Some(window(Some(used), Some(2_000), Some(18_000))), None);
         pair.allowed = Some(false);
         assert!(!window_pair_has_ready_limit(&pair));
-        let actual = required_window_snapshot_at(&pair, "5h", 1_000).map(|snapshot| {
+        let actual = required_window_snapshot_for_pair_at(&pair, "5h", 1_000).map(|snapshot| {
             (
                 snapshot.remaining_percent,
                 snapshot.reset_at,
@@ -99,7 +99,7 @@ fn quota_window_hold_keeps_only_exhausted_observation() {
         .extra
         .insert("ordinaryUsageAllowed".to_string(), serde_json::json!(false));
     assert!(!window_pair_has_ready_limit(&usage_hold));
-    assert!(required_window_snapshot_at(&usage_hold, "5h", 1_000).is_none());
+    assert!(required_window_snapshot_for_pair_at(&usage_hold, "5h", 1_000).is_none());
 }
 
 #[test]

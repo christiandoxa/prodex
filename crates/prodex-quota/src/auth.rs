@@ -238,12 +238,7 @@ pub fn parse_jwt_chatgpt_account_id(raw_jwt: &str) -> Result<Option<String>> {
     Ok(claims.into_chatgpt_account_id())
 }
 
-pub fn parse_jwt_payload<T>(raw_jwt: &str) -> Result<T>
-where
-    T: serde::de::DeserializeOwned,
-{
-    prodex_profile_identity::parse_jwt_payload(raw_jwt)
-}
+pub use prodex_profile_identity::parse_jwt_payload;
 
 #[derive(Deserialize, Serialize)]
 pub struct ChatgptRefreshResponse {

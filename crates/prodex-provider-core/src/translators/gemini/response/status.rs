@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-pub(crate) fn gemini_prompt_feedback_failure(value: &Value) -> Option<(String, String)> {
+pub fn gemini_prompt_feedback_failure(value: &Value) -> Option<(String, String)> {
     let feedback = value.get("promptFeedback")?;
     let reason = feedback
         .get("blockReason")
@@ -14,7 +14,7 @@ pub(crate) fn gemini_prompt_feedback_failure(value: &Value) -> Option<(String, S
     )
 }
 
-pub(crate) fn gemini_finish_reason(value: &Value) -> Option<String> {
+pub fn gemini_finish_reason(value: &Value) -> Option<String> {
     let raw = serde_json::to_string(value).expect("Gemini response serializes");
     let mut input = prodex_kernel::rich::GeminiResponseKernelInput::new(
         prodex_kernel::rich::GeminiResponseKernelOperation::RawFinishReason,
@@ -25,14 +25,14 @@ pub(crate) fn gemini_finish_reason(value: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-pub(crate) fn gemini_finish_reason_failure(reason: &str) -> Option<(String, String)> {
+pub fn gemini_finish_reason_failure(reason: &str) -> Option<(String, String)> {
     gemini_status_pair(
         prodex_kernel::rich::GeminiResponseKernelOperation::FinishReasonFailure,
         reason,
     )
 }
 
-pub(crate) fn gemini_finish_reason_incomplete(reason: &str) -> Option<(String, String)> {
+pub fn gemini_finish_reason_incomplete(reason: &str) -> Option<(String, String)> {
     gemini_status_pair(
         prodex_kernel::rich::GeminiResponseKernelOperation::FinishReasonIncomplete,
         reason,

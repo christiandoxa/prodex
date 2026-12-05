@@ -1,5 +1,5 @@
 pub(crate) use self::request::gemini_function_declaration_from_openai_tool;
-pub(crate) use self::request::gemini_preserve_tool_call_signatures;
+pub use self::request::gemini_preserve_tool_call_signatures;
 pub use self::request::gemini_provider_core_model_uses_thinking_level;
 pub(crate) use self::request::gemini_validate_openai_tools;
 pub(crate) use self::request::gemini_validate_openai_tools_with_nested_function_paths;
@@ -15,11 +15,14 @@ pub use self::response::{
     gemini_runtime_responses_value_from_generate_value_with_fallback_ids,
     gemini_text_from_special_part, gemini_web_search_call_from_grounding,
 };
+pub use self::response::{
+    gemini_chat_assistant_tool_call_item_with_call_id, gemini_finish_reason,
+    gemini_finish_reason_failure, gemini_finish_reason_incomplete, gemini_prompt_feedback_failure,
+    gemini_response_tool_call_added_item_with_call_id,
+    gemini_response_tool_call_raw_item_with_call_id,
+};
 pub(crate) use self::response::{
-    gemini_chat_assistant_tool_call_item_with_call_id, gemini_custom_apply_patch_input,
-    gemini_finish_reason, gemini_finish_reason_failure, gemini_finish_reason_incomplete,
-    gemini_prompt_feedback_failure, gemini_response_tool_call_added_item_with_call_id,
-    gemini_response_tool_call_item_with_call_id, gemini_response_tool_call_raw_item_with_call_id,
+    gemini_custom_apply_patch_input, gemini_response_tool_call_item_with_call_id,
 };
 pub(crate) use self::stream::gemini_provider_core_stream_chat_tool_call_item;
 pub use self::stream::{

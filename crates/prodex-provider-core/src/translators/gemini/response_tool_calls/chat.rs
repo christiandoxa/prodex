@@ -33,7 +33,7 @@ pub(crate) fn gemini_chat_assistant_tool_call_with_call_id(
     }
 }
 
-pub(crate) fn gemini_chat_assistant_tool_call_item_with_call_id(
+pub fn gemini_chat_assistant_tool_call_item_with_call_id(
     part: &Value,
     function_call: &Value,
     call_id_override: Option<&str>,

@@ -64,7 +64,7 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_deepseek_chat_buffered_r
     } else {
         runtime_chat_compatible_responses_value(&value, provider_kind)
     };
-    runtime_deepseek_merge_response_metadata(&mut response, response_metadata);
+    deepseek_provider_core_merge_response_metadata(&mut response, response_metadata);
     if response.get("status").and_then(serde_json::Value::as_str) != Some("failed")
         && let Some(response_id) = response.get("id").and_then(serde_json::Value::as_str)
     {
@@ -72,7 +72,7 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_deepseek_chat_buffered_r
             conversations,
             response_id,
             conversation_messages,
-            runtime_deepseek_chat_assistant_messages_from_response_value(&value),
+            deepseek_provider_core_chat_assistant_messages_from_response_value(&value),
         );
     }
     let body = serde_json::to_vec(&response).context("failed to serialize Responses JSON")?;
@@ -123,19 +123,6 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_deepseek_store_conversat
             .map(deepseek_provider_core_normalize_assistant_tool_call_content),
     );
     conversations.insert(response_id, messages);
-}
-
-pub(in crate::runtime_launch::proxy_startup) fn runtime_deepseek_merge_response_metadata(
-    response: &mut serde_json::Value,
-    metadata: Option<serde_json::Value>,
-) {
-    deepseek_provider_core_merge_response_metadata(response, metadata);
-}
-
-pub(in crate::runtime_launch::proxy_startup) fn runtime_deepseek_chat_assistant_messages_from_response_value(
-    value: &serde_json::Value,
-) -> Vec<serde_json::Value> {
-    deepseek_provider_core_chat_assistant_messages_from_response_value(value)
 }
 
 fn runtime_deepseek_apply_typed_fallback_ids(

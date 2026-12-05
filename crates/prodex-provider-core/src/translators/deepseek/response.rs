@@ -23,7 +23,7 @@ pub(super) fn deepseek_responses_value_from_chat_value(value: &Value) -> Result<
     let created_at = value
         .get("created")
         .and_then(Value::as_u64)
-        .unwrap_or_else(deepseek_created_at);
+        .unwrap_or_else(provider_core_chat_compatible_created_at);
     let message = value
         .get("choices")
         .and_then(Value::as_array)
@@ -119,10 +119,6 @@ pub(super) fn deepseek_responses_usage_for_provider(
         "kernel DeepSeek response usage must be a JSON object"
     );
     Some(output)
-}
-
-pub(super) fn deepseek_created_at() -> u64 {
-    provider_core_chat_compatible_created_at()
 }
 
 #[cfg(test)]

@@ -4,8 +4,8 @@ mod response_tool_calls;
 mod thought_signature;
 
 pub(super) use self::response_tool_calls::deepseek_responses_tool_call_item;
-pub(crate) use self::response_tool_calls::deepseek_rtk_wrapped_tool_arguments;
-pub(crate) use self::thought_signature::deepseek_tool_call_thought_signature_object;
+pub use self::response_tool_calls::deepseek_rtk_wrapped_tool_arguments;
+pub use self::thought_signature::deepseek_tool_call_thought_signature_object;
 
 #[cfg(test)]
 mod tests {

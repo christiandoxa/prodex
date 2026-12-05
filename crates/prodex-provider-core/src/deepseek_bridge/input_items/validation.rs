@@ -31,7 +31,7 @@ fn deepseek_provider_core_input_item_plan(
     Ok((tag, detail))
 }
 
-pub(super) fn deepseek_provider_core_validate_supported_input_item(
+pub fn deepseek_provider_core_validate_supported_input_item(
     item: &serde_json::Value,
     gemini_compat: bool,
     provider_label: &str,

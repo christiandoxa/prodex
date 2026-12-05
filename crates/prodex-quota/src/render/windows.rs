@@ -16,10 +16,10 @@ pub fn required_main_window_snapshot_at(
     label: &str,
     now: i64,
 ) -> Option<MainWindowSnapshot> {
-    required_window_snapshot_at(usage.rate_limit.as_ref()?, label, now)
+    required_window_snapshot_for_pair_at(usage.rate_limit.as_ref()?, label, now)
 }
 
-pub(super) fn required_window_snapshot_at(
+pub fn required_window_snapshot_for_pair_at(
     pair: &WindowPair,
     label: &str,
     now: i64,

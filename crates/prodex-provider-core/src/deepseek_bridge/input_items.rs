@@ -11,16 +11,8 @@ pub use self::history::{
     deepseek_provider_core_history_has_tool_call, deepseek_provider_core_message_signatures,
     deepseek_provider_core_tool_call_ids, deepseek_provider_core_tool_output_call_ids,
 };
-use self::validation::deepseek_provider_core_validate_supported_input_item as validate_input_item_kernel;
+pub use self::validation::deepseek_provider_core_validate_supported_input_item;
 use super::deepseek_provider_core_responses_content_text;
-
-pub fn deepseek_provider_core_validate_supported_input_item(
-    item: &serde_json::Value,
-    gemini_compat: bool,
-    provider_label: &str,
-) -> Result<(), String> {
-    validate_input_item_kernel(item, gemini_compat, provider_label)
-}
 
 /// Recognize native untrusted context records without inventing a tool-call owner.
 /// The compiled classifier is shared with input validation and message lowering.

@@ -6,7 +6,7 @@ use prodex_kernel::provider_constraints::{
 };
 use serde_json::Value;
 
-pub(crate) fn gemini_preserve_tool_call_signatures(messages: &mut [Value]) {
+pub fn gemini_preserve_tool_call_signatures(messages: &mut [Value]) {
     let mut document = Document::default();
     document.array(messages.iter());
     let raw = std::str::from_utf8(&document.raw).expect("Serde emits UTF-8 JSON");

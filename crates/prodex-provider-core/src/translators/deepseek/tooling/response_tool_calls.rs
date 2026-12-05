@@ -58,7 +58,7 @@ fn deepseek_tool_call_arguments_error(name: &str, error: serde_json::Error) -> S
     format!("DeepSeek returned malformed JSON arguments for tool call `{name}`: {error}")
 }
 
-pub(crate) fn deepseek_rtk_wrapped_tool_arguments(name: &str, arguments: &str) -> String {
+pub fn deepseek_rtk_wrapped_tool_arguments(name: &str, arguments: &str) -> String {
     if !matches!(name, "shell" | "exec" | "functions.exec_command") || arguments.trim().is_empty() {
         return arguments.to_string();
     }

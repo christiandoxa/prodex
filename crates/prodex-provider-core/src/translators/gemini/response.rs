@@ -5,16 +5,16 @@ pub use self::response_media::{
     gemini_text_from_special_part,
 };
 pub use self::response_metadata::{gemini_response_metadata, gemini_responses_usage};
-pub(crate) use self::response_status::{
+pub use self::response_status::{
     gemini_finish_reason, gemini_finish_reason_failure, gemini_finish_reason_incomplete,
     gemini_prompt_feedback_failure,
 };
-pub(crate) use self::response_tool_calls::gemini_chat_assistant_tool_call_item_with_call_id;
+pub use self::response_tool_calls::gemini_chat_assistant_tool_call_item_with_call_id;
 pub(crate) use self::response_tool_calls::gemini_custom_apply_patch_input;
-pub(crate) use self::response_tool_calls::gemini_response_tool_call_added_item_with_call_id;
+pub use self::response_tool_calls::gemini_response_tool_call_added_item_with_call_id;
 use self::response_tool_calls::gemini_response_tool_call_item;
 pub(crate) use self::response_tool_calls::gemini_response_tool_call_item_with_call_id;
-pub(crate) use self::response_tool_calls::gemini_response_tool_call_raw_item_with_call_id;
+pub use self::response_tool_calls::gemini_response_tool_call_raw_item_with_call_id;
 use serde_json::{Value, json};
 use std::borrow::Cow;
 

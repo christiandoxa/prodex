@@ -49,13 +49,14 @@ pub use deepseek::{
     deepseek_provider_core_validate_stream_tool_call_arguments,
     deepseek_provider_core_validate_stream_tool_call_delta,
 };
-pub(crate) use deepseek::{
+pub use deepseek::{
     deepseek_rtk_wrapped_tool_arguments, deepseek_tool_call_thought_signature_object,
 };
 pub(crate) use gemini::gemini_contents_from_request;
 pub(crate) use gemini::gemini_custom_apply_patch_input;
 pub(crate) use gemini::gemini_function_declaration_from_openai_tool;
-pub(crate) use gemini::gemini_preserve_tool_call_signatures;
+pub use gemini::gemini_preserve_tool_call_signatures;
+pub(crate) use gemini::gemini_response_tool_call_item_with_call_id;
 pub use gemini::gemini_sanitize_function_schema;
 pub(crate) use gemini::gemini_validate_openai_tools;
 pub(crate) use gemini::gemini_validate_openai_tools_with_nested_function_paths;
@@ -103,10 +104,10 @@ pub use gemini::{
     gemini_runtime_responses_value_from_generate_value_with_fallback_ids,
     gemini_text_from_special_part, gemini_web_search_call_from_grounding,
 };
-pub(crate) use gemini::{
+pub use gemini::{
     gemini_chat_assistant_tool_call_item_with_call_id, gemini_finish_reason,
     gemini_finish_reason_failure, gemini_finish_reason_incomplete, gemini_prompt_feedback_failure,
-    gemini_response_tool_call_added_item_with_call_id, gemini_response_tool_call_item_with_call_id,
+    gemini_response_tool_call_added_item_with_call_id,
     gemini_response_tool_call_raw_item_with_call_id,
 };
 pub use kiro::{
