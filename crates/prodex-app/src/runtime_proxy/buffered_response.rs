@@ -5,7 +5,10 @@ use crate::{
     RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES, TinyHeader, TinyResponse, TinyStatusCode,
     runtime_maybe_trim_process_heap,
 };
-use runtime_proxy_crate::runtime_forward_binary_response_headers;
+use runtime_proxy_crate::{
+    RuntimeHttpErrorPhase, RuntimeHttpErrorPolicy, runtime_forward_binary_response_headers,
+    runtime_http_error_policy_with_headers, runtime_retry_after_from_headers,
+};
 
 pub(crate) fn build_runtime_proxy_text_response_parts(
     status: u16,
@@ -109,6 +112,34 @@ impl RuntimeHeapTrimmedBufferedResponseParts {
             body: parts.body.into_vec().into(),
         }
     }
+
+    pub(crate) fn precommit_error_policy(&self) -> RuntimeHttpErrorPolicy {
+        runtime_precommit_http_error_policy(self.status, &self.body, || {
+            self.headers
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_slice()))
+        })
+    }
+}
+
+pub(crate) fn runtime_precommit_http_error_policy<'a, I>(
+    status: u16,
+    body: &[u8],
+    headers: impl Fn() -> I,
+) -> RuntimeHttpErrorPolicy
+where
+    I: Iterator<Item = (&'a str, &'a [u8])>,
+{
+    let mut policy = runtime_http_error_policy_with_headers(
+        status,
+        body,
+        headers(),
+        RuntimeHttpErrorPhase::PreCommit,
+    );
+    if policy.retry_after.is_none() {
+        policy.retry_after = runtime_retry_after_from_headers(headers());
+    }
+    policy
 }
 
 pub(crate) fn read_runtime_buffered_response_body_with_limit(

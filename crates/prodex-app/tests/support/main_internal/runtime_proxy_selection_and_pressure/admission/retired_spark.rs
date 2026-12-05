@@ -129,8 +129,16 @@ fn standard_precommit_blocks_retired_model_before_auto_redeem() {
     };
 
     assert!(matches!(
-        attempt_runtime_noncompact_standard_request(1, &request, shared, "main", false)
-            .expect("standard attempt should succeed"),
+        attempt_runtime_noncompact_standard_request(
+            1,
+            &request,
+            shared,
+            "main",
+            RuntimeNoncompactAttemptMode::Standard {
+                hard_affinity: false,
+            },
+        )
+        .expect("standard attempt should succeed"),
         RuntimeStandardAttempt::LocalSelectionBlocked { .. }
     ));
     assert!(

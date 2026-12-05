@@ -2,54 +2,36 @@
 
 use super::*;
 
+pub(crate) enum RuntimeNoncompactAttemptMode {
+    Standard { hard_affinity: bool },
+    Realtime,
+}
+
 pub(crate) fn attempt_runtime_noncompact_standard_request(
     request_id: u64,
     request: &RuntimeProxyRequest,
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,
-    hard_affinity: bool,
-) -> Result<RuntimeStandardAttempt> {
-    attempt_runtime_noncompact_standard_request_with_policy(
-        request_id,
-        request,
-        shared,
-        profile_name,
-        true,
-        hard_affinity,
-    )
-}
-
-pub(in crate::runtime_proxy::standard) fn attempt_runtime_noncompact_standard_request_with_policy(
-    request_id: u64,
-    request: &RuntimeProxyRequest,
-    shared: &RuntimeRotationProxyShared,
-    profile_name: &str,
-    enforce_local_precommit_quota_guard: bool,
-    hard_affinity: bool,
+    mode: RuntimeNoncompactAttemptMode,
 ) -> Result<RuntimeStandardAttempt> {
     let request_session_id = runtime_request_session_id(request);
-    if enforce_local_precommit_quota_guard {
-        match runtime_standard_precommit_quota_guard(
-            request_id,
-            shared,
-            profile_name,
-            request_session_id.is_none(),
-            runtime_smart_context_model_name_from_body(&request.body).as_deref(),
-        )? {
-            RuntimeStandardPrecommitGuard::Continue => {}
-            RuntimeStandardPrecommitGuard::RetryWithoutGuard => {
-                return attempt_runtime_noncompact_standard_request_with_policy(
-                    request_id,
-                    request,
-                    shared,
-                    profile_name,
-                    false,
-                    hard_affinity,
-                );
+    let hard_affinity = match mode {
+        RuntimeNoncompactAttemptMode::Standard { hard_affinity } => {
+            match runtime_standard_precommit_quota_guard(
+                request_id,
+                shared,
+                profile_name,
+                request_session_id.is_none(),
+                runtime_smart_context_model_name_from_body(&request.body).as_deref(),
+            )? {
+                RuntimeStandardPrecommitGuard::Continue
+                | RuntimeStandardPrecommitGuard::RetryWithoutGuard => {}
+                RuntimeStandardPrecommitGuard::Blocked(attempt) => return Ok(attempt),
             }
-            RuntimeStandardPrecommitGuard::Blocked(attempt) => return Ok(attempt),
+            hard_affinity
         }
-    }
+        RuntimeNoncompactAttemptMode::Realtime => true,
+    };
     let Some(_inflight_guard) = try_acquire_runtime_profile_inflight_guard(
         shared,
         profile_name,
@@ -190,7 +172,6 @@ fn handle_runtime_noncompact_usage_response(
     recovery_steps: &mut std::array::IntoIter<RuntimeProfileUnauthorizedRecoveryStep, 2>,
     response: reqwest::Response,
 ) -> Result<Option<RuntimeStandardAttempt>> {
-    let status = response.status().as_u16();
     let parts = match buffer_runtime_noncompact_response(
         shared,
         "standard_buffer_usage_response",
@@ -212,7 +193,7 @@ fn handle_runtime_noncompact_usage_response(
         request_id,
         shared,
         profile_name,
-        status,
+        parts.status,
         recovery_steps,
     ) {
         return Ok(None);
@@ -222,7 +203,6 @@ fn handle_runtime_noncompact_usage_response(
         shared,
         profile_name,
         request_session_id,
-        status,
         parts,
     )
     .map(Some)
@@ -267,7 +247,6 @@ fn handle_runtime_noncompact_error_response(
     recovery_steps: &mut std::array::IntoIter<RuntimeProfileUnauthorizedRecoveryStep, 2>,
     response: reqwest::Response,
 ) -> Result<Option<RuntimeStandardAttempt>> {
-    let status = response.status().as_u16();
     let parts =
         match buffer_runtime_noncompact_response(shared, "standard_buffer_response", response) {
             Ok(parts) => parts,
@@ -286,7 +265,7 @@ fn handle_runtime_noncompact_error_response(
         request_id,
         shared,
         profile_name,
-        status,
+        parts.status,
         recovery_steps,
     ) {
         return Ok(None);
@@ -296,7 +275,6 @@ fn handle_runtime_noncompact_error_response(
         shared,
         profile_name,
         request_session_id,
-        status,
         parts,
     )
     .map(Some)
@@ -336,26 +314,11 @@ fn handle_runtime_noncompact_usage_parts(
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,
     request_session_id: Option<&str>,
-    status: u16,
     parts: RuntimeHeapTrimmedBufferedResponseParts,
 ) -> Result<RuntimeStandardAttempt> {
-    let error_policy = runtime_proxy_crate::runtime_http_error_policy_with_headers(
-        status,
-        &parts.body,
-        parts
-            .headers
-            .iter()
-            .map(|(name, value)| (name.as_str(), value.as_slice())),
-        runtime_proxy_crate::RuntimeHttpErrorPhase::PreCommit,
-    );
-    let retry_after = error_policy.retry_after.or_else(|| {
-        runtime_proxy_crate::runtime_retry_after_from_headers(
-            parts
-                .headers
-                .iter()
-                .map(|(name, value)| (name.as_str(), value.as_slice())),
-        )
-    });
+    let status = parts.status;
+    let error_policy = parts.precommit_error_policy();
+    let retry_after = error_policy.retry_after;
     let token_invalidated = runtime_proxy_body_indicates_token_invalidated(&parts.body);
     let plan = runtime_proxy_crate::runtime_response_forwarding_attempt_plan(
         status,
@@ -458,26 +421,11 @@ fn handle_runtime_noncompact_error_parts(
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,
     request_session_id: Option<&str>,
-    status: u16,
     parts: RuntimeHeapTrimmedBufferedResponseParts,
 ) -> Result<RuntimeStandardAttempt> {
-    let error_policy = runtime_proxy_crate::runtime_http_error_policy_with_headers(
-        status,
-        &parts.body,
-        parts
-            .headers
-            .iter()
-            .map(|(name, value)| (name.as_str(), value.as_slice())),
-        runtime_proxy_crate::RuntimeHttpErrorPhase::PreCommit,
-    );
-    let retry_after = error_policy.retry_after.or_else(|| {
-        runtime_proxy_crate::runtime_retry_after_from_headers(
-            parts
-                .headers
-                .iter()
-                .map(|(name, value)| (name.as_str(), value.as_slice())),
-        )
-    });
+    let status = parts.status;
+    let error_policy = parts.precommit_error_policy();
+    let retry_after = error_policy.retry_after;
     let previous_response_not_found =
         extract_runtime_proxy_previous_response_message(&parts.body).is_some();
     let token_invalidated = runtime_proxy_body_indicates_token_invalidated(&parts.body);

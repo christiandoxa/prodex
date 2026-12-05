@@ -156,7 +156,6 @@ fn handle_runtime_compact_non_success_response(
     recovery_steps: &mut std::array::IntoIter<RuntimeProfileUnauthorizedRecoveryStep, 2>,
     response: reqwest::Response,
 ) -> Result<Option<RuntimeStandardAttempt>> {
-    let status = response.status().as_u16();
     let parts = match await_runtime_proxy_async_task(
         shared,
         "compact_buffer_response",
@@ -174,7 +173,7 @@ fn handle_runtime_compact_non_success_response(
             .map(Some);
         }
     };
-    if status == 401
+    if parts.status == 401
         && runtime_try_recover_profile_auth_from_unauthorized_steps(
             request_id,
             shared,
@@ -185,15 +184,13 @@ fn handle_runtime_compact_non_success_response(
     {
         return Ok(None);
     }
-    handle_runtime_compact_error_parts(
+    Ok(Some(handle_runtime_compact_error_parts(
         request_id,
         shared,
         profile_name,
         compact_request,
-        status,
         parts,
-    )
-    .map(Some)
+    )))
 }
 
 fn handle_runtime_compact_error_parts(
@@ -201,26 +198,11 @@ fn handle_runtime_compact_error_parts(
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,
     compact_request: bool,
-    status: u16,
     parts: RuntimeHeapTrimmedBufferedResponseParts,
-) -> Result<RuntimeStandardAttempt> {
-    let error_policy = runtime_proxy_crate::runtime_http_error_policy_with_headers(
-        status,
-        &parts.body,
-        parts
-            .headers
-            .iter()
-            .map(|(name, value)| (name.as_str(), value.as_slice())),
-        runtime_proxy_crate::RuntimeHttpErrorPhase::PreCommit,
-    );
-    let retry_after = error_policy.retry_after.or_else(|| {
-        runtime_proxy_crate::runtime_retry_after_from_headers(
-            parts
-                .headers
-                .iter()
-                .map(|(name, value)| (name.as_str(), value.as_slice())),
-        )
-    });
+) -> RuntimeStandardAttempt {
+    let status = parts.status;
+    let error_policy = parts.precommit_error_policy();
+    let retry_after = error_policy.retry_after;
     let previous_response_not_found =
         extract_runtime_proxy_previous_response_message(&parts.body).is_some();
     let token_invalidated = runtime_proxy_body_indicates_token_invalidated(&parts.body);
@@ -249,7 +231,7 @@ fn handle_runtime_compact_error_parts(
     let response = build_runtime_proxy_response_from_parts(
         runtime_proxy_translate_previous_response_http_parts(parts),
     );
-    Ok(match plan {
+    match plan {
         runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::PreviousResponseNotFound => {
             runtime_proxy_record_continuity_failure_reason(
                 shared,
@@ -324,5 +306,5 @@ fn handle_runtime_compact_error_parts(
                 response,
             }
         }
-    })
+    }
 }

@@ -45,13 +45,12 @@ fn proxy_runtime_noncompact_realtime_request(
             "request={request_id} transport=http realtime_call_owner_pinned profile={current_profile} reason=sideband_auth_uses_current_profile"
         ),
     );
-    match attempt_runtime_noncompact_standard_request_with_policy(
+    match attempt_runtime_noncompact_standard_request(
         request_id,
         request,
         shared,
         current_profile,
-        false,
-        true,
+        RuntimeNoncompactAttemptMode::Realtime,
     )? {
         RuntimeStandardAttempt::Success {
             profile_name,
@@ -331,7 +330,9 @@ fn run_runtime_noncompact_standard_loop(
             request,
             shared,
             &candidate_name,
-            session_profile.as_deref() == Some(candidate_name.as_str()),
+            RuntimeNoncompactAttemptMode::Standard {
+                hard_affinity: session_profile.as_deref() == Some(candidate_name.as_str()),
+            },
         )?;
         if matches!(
             &attempt,

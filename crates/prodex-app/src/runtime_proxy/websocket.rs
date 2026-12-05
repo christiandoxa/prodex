@@ -318,17 +318,15 @@ fn handle_runtime_proxy_websocket_connect_attempt(
                 upstream_url,
                 response.headers(),
             );
-            let status = response.status().as_u16();
-            let body = response.body().clone().unwrap_or_default();
-            handle_runtime_proxy_websocket_http_response(
+            Ok(handle_runtime_proxy_websocket_http_response(
                 request_id,
                 shared,
                 profile_name,
-                status,
-                body,
+                response.status().as_u16(),
+                response.body().as_deref().unwrap_or_default(),
                 response.headers(),
                 recovery_steps,
-            )
+            ))
         }
         Err(err) => Err(runtime_websocket_connect_transport_error(
             shared,
@@ -344,10 +342,10 @@ fn handle_runtime_proxy_websocket_http_response(
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,
     status: u16,
-    body: Vec<u8>,
+    body: &[u8],
     headers: &tungstenite::http::HeaderMap,
     recovery_steps: &mut RuntimeProfileUnauthorizedRecoverySteps,
-) -> Result<Option<RuntimeWebsocketConnectResult>> {
+) -> Option<RuntimeWebsocketConnectResult> {
     if status == 401
         && runtime_try_recover_profile_auth_from_unauthorized_steps(
             request_id,
@@ -357,24 +355,15 @@ fn handle_runtime_proxy_websocket_http_response(
             recovery_steps,
         )
     {
-        return Ok(None);
+        return None;
     }
-    let error_policy = runtime_proxy_crate::runtime_http_error_policy_with_headers(
-        status,
-        &body,
+    let error_policy = runtime_precommit_http_error_policy(status, body, || {
         headers
             .iter()
-            .map(|(name, value)| (name.as_str(), value.as_bytes())),
-        runtime_proxy_crate::RuntimeHttpErrorPhase::PreCommit,
-    );
-    let retry_after = error_policy.retry_after.or_else(|| {
-        runtime_proxy_crate::runtime_retry_after_from_headers(
-            headers
-                .iter()
-                .map(|(name, value)| (name.as_str(), value.as_bytes())),
-        )
+            .map(|(name, value)| (name.as_str(), value.as_bytes()))
     });
-    if runtime_websocket_should_note_profile_auth_failure(status, &error_policy.action, &body) {
+    let retry_after = error_policy.retry_after;
+    if runtime_websocket_should_note_profile_auth_failure(status, &error_policy.action, body) {
         note_runtime_profile_auth_failure(
             shared,
             profile_name,
@@ -396,32 +385,32 @@ fn handle_runtime_proxy_websocket_http_response(
         ),
     );
     if status == 401 {
-        return Ok(Some(RuntimeWebsocketConnectResult::AuthFailed(
-            runtime_websocket_error_payload_from_http_body(&body),
-        )));
+        return Some(RuntimeWebsocketConnectResult::AuthFailed(
+            runtime_websocket_error_payload_from_http_body(body),
+        ));
     }
     if error_policy.action == runtime_proxy_crate::RuntimeHttpErrorAction::RotateProfile
         && error_policy.class == runtime_proxy_crate::RuntimeHttpErrorClass::Quota
     {
-        return Ok(Some(RuntimeWebsocketConnectResult::QuotaBlocked(
-            runtime_websocket_error_payload_from_http_body(&body),
-        )));
+        return Some(RuntimeWebsocketConnectResult::QuotaBlocked(
+            runtime_websocket_error_payload_from_http_body(body),
+        ));
     }
     if error_policy.action == runtime_proxy_crate::RuntimeHttpErrorAction::RetryProfile
         && error_policy.class == runtime_proxy_crate::RuntimeHttpErrorClass::RateLimited
     {
-        return Ok(Some(RuntimeWebsocketConnectResult::RateLimited(
-            runtime_websocket_error_payload_from_http_body(&body),
+        return Some(RuntimeWebsocketConnectResult::RateLimited(
+            runtime_websocket_error_payload_from_http_body(body),
             retry_after,
-        )));
+        ));
     }
     if error_policy.action == runtime_proxy_crate::RuntimeHttpErrorAction::RetryProfile
         || (error_policy.action == runtime_proxy_crate::RuntimeHttpErrorAction::RotateProfile
             && error_policy.class == runtime_proxy_crate::RuntimeHttpErrorClass::ProfileUnavailable)
     {
-        return Ok(Some(RuntimeWebsocketConnectResult::Overloaded(
-            runtime_websocket_error_payload_from_http_body(&body),
-        )));
+        return Some(RuntimeWebsocketConnectResult::Overloaded(
+            runtime_websocket_error_payload_from_http_body(body),
+        ));
     }
     let payload = if body.is_empty() {
         RuntimeWebsocketErrorPayload::Text(runtime_proxy_websocket_error_payload_text(
@@ -430,9 +419,9 @@ fn handle_runtime_proxy_websocket_http_response(
             &format!("Upstream rejected the WebSocket handshake with HTTP {status}."),
         ))
     } else {
-        runtime_websocket_error_payload_from_http_body(&body)
+        runtime_websocket_error_payload_from_http_body(body)
     };
-    Ok(Some(RuntimeWebsocketConnectResult::Rejected(payload)))
+    Some(RuntimeWebsocketConnectResult::Rejected(payload))
 }
 
 fn runtime_websocket_should_note_profile_auth_failure(

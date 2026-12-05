@@ -491,11 +491,10 @@ pub(crate) fn attempt_runtime_responses_request(
                 request_id,
                 shared,
                 profile_name,
-                status,
                 parts,
                 response_turn_state,
                 &mut recovery_steps,
-            )?;
+            );
             let Some(attempt) = overload_retry.retain_or_retry(attempt, &mut inflight_guard)?
             else {
                 retry_number = retry_number.saturating_add(1);
@@ -612,11 +611,11 @@ fn handle_runtime_responses_non_success(
     request_id: u64,
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,
-    status: u16,
     parts: RuntimeHeapTrimmedBufferedResponseParts,
     response_turn_state: Option<String>,
     recovery_steps: &mut RuntimeProfileUnauthorizedRecoverySteps,
-) -> Result<Option<RuntimeResponsesAttempt>> {
+) -> Option<RuntimeResponsesAttempt> {
+    let status = parts.status;
     if status == 401
         && runtime_try_recover_profile_auth_from_unauthorized_steps(
             request_id,
@@ -626,94 +625,81 @@ fn handle_runtime_responses_non_success(
             recovery_steps,
         )
     {
-        return Ok(None);
+        return None;
     }
-    let error_policy = runtime_proxy_crate::runtime_http_error_policy_with_headers(
-        status,
-        &parts.body,
-        parts
-            .headers
-            .iter()
-            .map(|(name, value)| (name.as_str(), value.as_slice())),
-        runtime_proxy_crate::RuntimeHttpErrorPhase::PreCommit,
-    );
-    let retry_after = error_policy.retry_after.or_else(|| {
-        runtime_proxy_crate::runtime_retry_after_from_headers(
-            parts
-                .headers
-                .iter()
-                .map(|(name, value)| (name.as_str(), value.as_slice())),
-        )
-    });
+    let error_policy = parts.precommit_error_policy();
+    let retry_after = error_policy.retry_after;
     let invalid_previous_response_id =
         runtime_proxy_crate::runtime_proxy_body_is_invalid_previous_response_id(&parts.body);
     let retryable_previous =
         status == 400 && extract_runtime_proxy_previous_response_message(&parts.body).is_some();
     let token_invalidated = runtime_proxy_body_indicates_token_invalidated(&parts.body);
     let response = RuntimeResponsesReply::Buffered(parts);
-    match runtime_proxy_crate::runtime_responses_precommit_attempt_plan(
-        status,
-        error_policy.class,
-        error_policy.action,
-        retryable_previous,
-        token_invalidated,
-        false, // A buffered non-success response has not committed a stream.
-    ) {
-        runtime_proxy_crate::RuntimeResponsesPrecommitAttemptPlan::AuthFailed => {
-            note_runtime_profile_auth_failure(
-                shared,
-                profile_name,
-                RuntimeRouteKind::Responses,
-                status,
-            );
-            Ok(Some(RuntimeResponsesAttempt::AuthFailed {
-                profile_name: profile_name.to_string(),
-                response,
-            }))
-        }
-        runtime_proxy_crate::RuntimeResponsesPrecommitAttemptPlan::QuotaBlocked => {
-            Ok(Some(RuntimeResponsesAttempt::QuotaBlocked {
-                profile_name: profile_name.to_string(),
-                response,
-            }))
-        }
-        runtime_proxy_crate::RuntimeResponsesPrecommitAttemptPlan::RateLimited => {
-            Ok(Some(RuntimeResponsesAttempt::RateLimited {
-                profile_name: profile_name.to_string(),
-                response,
-                retry_after,
-            }))
-        }
-        runtime_proxy_crate::RuntimeResponsesPrecommitAttemptPlan::Overloaded => {
-            Ok(Some(RuntimeResponsesAttempt::Overloaded {
-                profile_name: profile_name.to_string(),
-                response,
-                retry_after,
-            }))
-        }
-        runtime_proxy_crate::RuntimeResponsesPrecommitAttemptPlan::PreviousResponseNotFound => {
-            Ok(Some(RuntimeResponsesAttempt::PreviousResponseNotFound {
-                profile_name: profile_name.to_string(),
-                response,
-                turn_state: response_turn_state,
-                invalid_previous_response_id,
-            }))
-        }
-        runtime_proxy_crate::RuntimeResponsesPrecommitAttemptPlan::Success {
-            note_auth_failure,
-        } => {
-            if note_auth_failure {
+    Some(
+        match runtime_proxy_crate::runtime_responses_precommit_attempt_plan(
+            status,
+            error_policy.class,
+            error_policy.action,
+            retryable_previous,
+            token_invalidated,
+            false, // A buffered non-success response has not committed a stream.
+        ) {
+            runtime_proxy_crate::RuntimeResponsesPrecommitAttemptPlan::AuthFailed => {
                 note_runtime_profile_auth_failure(
                     shared,
                     profile_name,
                     RuntimeRouteKind::Responses,
                     status,
                 );
+                RuntimeResponsesAttempt::AuthFailed {
+                    profile_name: profile_name.to_string(),
+                    response,
+                }
             }
-            Ok(Some(RuntimeResponsesAttempt::Success {
-                profile_name: profile_name.to_string(),
-                response,
-            }))
-        }
-    }
+            runtime_proxy_crate::RuntimeResponsesPrecommitAttemptPlan::QuotaBlocked => {
+                RuntimeResponsesAttempt::QuotaBlocked {
+                    profile_name: profile_name.to_string(),
+                    response,
+                }
+            }
+            runtime_proxy_crate::RuntimeResponsesPrecommitAttemptPlan::RateLimited => {
+                RuntimeResponsesAttempt::RateLimited {
+                    profile_name: profile_name.to_string(),
+                    response,
+                    retry_after,
+                }
+            }
+            runtime_proxy_crate::RuntimeResponsesPrecommitAttemptPlan::Overloaded => {
+                RuntimeResponsesAttempt::Overloaded {
+                    profile_name: profile_name.to_string(),
+                    response,
+                    retry_after,
+                }
+            }
+            runtime_proxy_crate::RuntimeResponsesPrecommitAttemptPlan::PreviousResponseNotFound => {
+                RuntimeResponsesAttempt::PreviousResponseNotFound {
+                    profile_name: profile_name.to_string(),
+                    response,
+                    turn_state: response_turn_state,
+                    invalid_previous_response_id,
+                }
+            }
+            runtime_proxy_crate::RuntimeResponsesPrecommitAttemptPlan::Success {
+                note_auth_failure,
+            } => {
+                if note_auth_failure {
+                    note_runtime_profile_auth_failure(
+                        shared,
+                        profile_name,
+                        RuntimeRouteKind::Responses,
+                        status,
+                    );
+                }
+                RuntimeResponsesAttempt::Success {
+                    profile_name: profile_name.to_string(),
+                    response,
+                }
+            }
+        },
+    )
 }

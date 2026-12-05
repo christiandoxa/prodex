@@ -3,9 +3,9 @@ use super::*;
 mod attempts;
 mod compact;
 mod noncompact;
-use attempts::attempt_runtime_noncompact_standard_request_with_policy;
 pub(crate) use attempts::{
-    attempt_runtime_noncompact_standard_request, attempt_runtime_standard_request,
+    RuntimeNoncompactAttemptMode, attempt_runtime_noncompact_standard_request,
+    attempt_runtime_standard_request,
 };
 #[cfg(test)]
 pub(crate) use compact::test_runtime_compact_quota_fallback_exhausted;
