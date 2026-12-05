@@ -591,7 +591,7 @@ fn runtime_log_is_removable(path: &Path, protected_paths: &BTreeSet<&PathBuf>) -
     !protected_paths
         .iter()
         .any(|protected| protected.as_path() == path)
-        && !runtime_log_path_is_active(path)
+        && !runtime_log_path_is_active_from_lock(&runtime_log_path_lock_path(path))
 }
 
 fn remove_stale_runtime_log_locks(
@@ -617,10 +617,6 @@ fn remove_stale_runtime_log_locks(
             Err(_) => report.delete_failures += 1,
         }
     }
-}
-
-fn runtime_log_path_is_active(path: &Path) -> bool {
-    runtime_log_path_is_active_from_lock(&runtime_log_path_lock_path(path))
 }
 
 fn runtime_log_path_is_active_from_lock(lock_path: &Path) -> bool {

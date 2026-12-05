@@ -7,7 +7,6 @@ use super::{
     observe_runtime_smart_context_rewrite_safety_with_state, runtime_request_previous_response_id,
     runtime_request_session_id, runtime_request_turn_state,
     runtime_smart_context_affinity_pressure_rewrite_allowed,
-    runtime_smart_context_affinity_pressure_rewrite_guard,
     runtime_smart_context_append_inline_reference_protocol,
     runtime_smart_context_body_may_contain_artifact_ref, runtime_smart_context_budget_for_parsed,
     runtime_smart_context_collect_rehydratable_artifact_ref_ids,
@@ -24,7 +23,9 @@ use super::{
     runtime_smart_context_regression_self_check, runtime_smart_context_rehydrate_value_with_budget,
     runtime_smart_context_rewrite_self_check, runtime_smart_context_scope_id,
     runtime_smart_context_static_context_observation, runtime_smart_context_tier_label,
-    runtime_smart_context_unsupported_json_shape_reason,
+};
+use runtime_proxy_crate::{
+    smart_context_affinity_pressure_rewrite_guard, smart_context_unsupported_json_shape_reason,
 };
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
@@ -184,7 +185,7 @@ fn parse_runtime_smart_context_body_input(
             return None;
         }
     };
-    if let Some(shape_reason) = runtime_smart_context_unsupported_json_shape_reason(&value) {
+    if let Some(shape_reason) = smart_context_unsupported_json_shape_reason(&value) {
         let reason = prodex_kernel::runtime_decisions::smart_context_body_shape_reason(
             prodex_kernel::runtime_decisions::SmartContextBodyShapeInput {
                 json_valid: true,
@@ -336,7 +337,7 @@ fn prepare_runtime_smart_context_body_input(
     let affinity_pressure_rewrite =
         runtime_smart_context_affinity_pressure_rewrite_allowed(&exactness, &budget);
     let transform_exactness = if affinity_pressure_rewrite {
-        runtime_smart_context_affinity_pressure_rewrite_guard(&exactness)
+        smart_context_affinity_pressure_rewrite_guard(&exactness)
     } else {
         exactness.clone()
     };

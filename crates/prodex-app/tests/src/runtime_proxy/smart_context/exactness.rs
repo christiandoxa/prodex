@@ -120,7 +120,7 @@ fn smart_context_prepare_passes_too_deep_json_unchanged_without_panic_fallback()
     let shared = smart_context_test_shared("prepare-too-deep-json");
     register_runtime_smart_context_proxy_state(&shared, true, Some(32_000), None);
     let mut nested = serde_json::Value::String("leaf".to_string());
-    for _ in 0..RUNTIME_SMART_CONTEXT_MAX_JSON_DEPTH {
+    for _ in 0..runtime_proxy_crate::SMART_CONTEXT_MAX_JSON_DEPTH {
         nested = serde_json::json!({ "nested": nested });
     }
     let body = serde_json::json!({
@@ -157,11 +157,11 @@ fn smart_context_prepare_passes_too_deep_json_unchanged_without_panic_fallback()
 fn smart_context_json_shape_guard_rejects_excessive_node_count_iteratively() {
     let value = serde_json::Value::Array(vec![
         serde_json::Value::Null;
-        RUNTIME_SMART_CONTEXT_MAX_JSON_NODES + 1
+        runtime_proxy_crate::SMART_CONTEXT_MAX_JSON_NODES + 1
     ]);
 
     assert_eq!(
-        runtime_smart_context_unsupported_json_shape_reason(&value),
+        runtime_proxy_crate::smart_context_unsupported_json_shape_reason(&value),
         Some("json_node_limit")
     );
 }
