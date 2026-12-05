@@ -79,11 +79,11 @@ pub(crate) fn handle_import_profiles(args: ImportProfileArgs) -> Result<()> {
             "profile_count": payload.profiles.len(),
             "imported_profile_count": commit.imported_names.len(),
             "updated_existing_profile_count": commit.updated_existing_names.len(),
-            "updated_existing_profile_names": commit.updated_existing_names.clone(),
+            "updated_existing_profile_names": commit.updated_existing_names,
             "bundle_path": bundle_path.display().to_string(),
             "encrypted": encrypted,
-            "source_active_profile": source_active_profile.clone(),
-            "active_profile": state.active_profile.clone(),
+            "source_active_profile": source_active_profile,
+            "active_profile": state.active_profile,
         }),
     );
 
@@ -94,7 +94,7 @@ pub(crate) fn handle_import_profiles(args: ImportProfileArgs) -> Result<()> {
             path: bundle_path.display().to_string(),
             encrypted,
             source_active_profile,
-            active_profile: state.active_profile.clone(),
+            active_profile: state.active_profile,
         },
     );
     print_profile_panel("Profile Import", &fields)?;
@@ -731,7 +731,7 @@ fn stage_new_profile(
         name: exported.name.clone(),
         email: plan_inputs[source_index].identity.email.clone(),
         staging_home: staging_home.clone(),
-        final_home: final_home.clone(),
+        final_home,
         provider: exported.provider.clone(),
     });
     create_codex_home_if_missing(&staging_home)?;

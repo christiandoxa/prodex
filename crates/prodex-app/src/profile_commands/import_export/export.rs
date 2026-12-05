@@ -42,7 +42,7 @@ pub(crate) fn handle_export_profiles(args: ExportProfileArgs) -> Result<()> {
             "profile_names": profile_names,
             "encrypted": password.is_some(),
             "output_path": output_path.display().to_string(),
-            "active_profile": payload.active_profile.clone(),
+            "active_profile": payload.active_profile,
         }),
     );
 
@@ -51,7 +51,7 @@ pub(crate) fn handle_export_profiles(args: ExportProfileArgs) -> Result<()> {
             profile_count: profile_names.len(),
             path: output_path.display().to_string(),
             encrypted: password.is_some(),
-            active_profile: payload.active_profile.clone(),
+            active_profile: payload.active_profile,
         },
     );
     print_profile_panel("Profile Export", &fields)?;

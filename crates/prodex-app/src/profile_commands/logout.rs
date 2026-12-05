@@ -28,7 +28,7 @@ pub(crate) fn handle_codex_logout(args: LogoutArgs) -> Result<()> {
     let codex_home = codex_home.codex_home.clone();
 
     let status = run_child_plan(
-        &codex_child_plan(codex_home.clone(), vec![OsString::from("logout")]),
+        &codex_child_plan(codex_home, vec![OsString::from("logout")]),
         None,
     )?;
     exit_with_status(status)

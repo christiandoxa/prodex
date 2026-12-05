@@ -152,14 +152,15 @@ pub(crate) fn handle_import_copilot_profile(args: &ImportProfileArgs) -> Result<
                 }),
             );
 
+            let active = state.active_profile.as_deref() == Some(existing_name.as_str());
             let fields = copilot_profile_import_summary_fields(CopilotProfileImportSummary {
-                profile_name: existing_name.clone(),
+                profile_name: existing_name,
                 provider: provider.display_name().to_string(),
-                identity: context.login.clone(),
-                github_host: context.host.clone(),
-                api_url: Some(import_plan.api_url.clone()),
+                identity: context.login,
+                github_host: context.host,
+                api_url: Some(import_plan.api_url),
                 codex_home: None,
-                active: state.active_profile.as_deref() == Some(existing_name.as_str()),
+                active,
                 updated_existing: true,
             });
             print_profile_panel("Profile Updated", &fields)?;
@@ -224,10 +225,10 @@ pub(crate) fn handle_import_copilot_profile(args: &ImportProfileArgs) -> Result<
         "import_copilot",
         "success",
         serde_json::json!({
-            "profile_name": profile_name.clone(),
+            "profile_name": profile_name,
             "provider": provider.label(),
-            "github_host": context.host.clone(),
-            "github_login": context.login.clone(),
+            "github_host": context.host,
+            "github_login": context.login,
             "api_url": import_plan.api_url,
             "activated": state.active_profile.as_deref() == Some(profile_name.as_str()),
             "codex_home": codex_home.display().to_string(),
@@ -235,14 +236,15 @@ pub(crate) fn handle_import_copilot_profile(args: &ImportProfileArgs) -> Result<
         }),
     );
 
+    let active = state.active_profile.as_deref() == Some(profile_name.as_str());
     let fields = copilot_profile_import_summary_fields(CopilotProfileImportSummary {
-        profile_name: profile_name.clone(),
+        profile_name,
         provider: provider.display_name().to_string(),
-        identity: context.login.clone(),
+        identity: context.login,
         github_host: context.host,
-        api_url: Some(import_plan.api_url.clone()),
+        api_url: Some(import_plan.api_url),
         codex_home: Some(codex_home.display().to_string()),
-        active: state.active_profile.as_deref() == Some(profile_name.as_str()),
+        active,
         updated_existing: false,
     });
     print_profile_panel("Profile Added", &fields)?;
@@ -255,7 +257,7 @@ fn find_copilot_profile_by_identity(state: &AppState, host: &str, login: &str) -
         profile
             .provider
             .copilot_matches(host, login)
-            .then_some(name.clone())
+            .then(|| name.clone())
     })
 }
 

@@ -206,7 +206,7 @@ fn update_duplicate_profile_if_needed(
         "add",
         "success",
         serde_json::json!({
-            "profile_name": updated_profile_name.clone(),
+            "profile_name": updated_profile_name,
             "requested_name": requested_name,
             "duplicate_email": true,
             "email": email,

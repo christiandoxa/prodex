@@ -305,7 +305,7 @@ pub(crate) fn handle_import_kiro_profile(args: &ImportProfileArgs) -> Result<()>
             .with_context(|| format!("profile '{}' is missing", existing_name))?;
         let desired_profile = ProfileEntry {
             email: context.email.clone(),
-            provider: provider.clone(),
+            provider,
             ..profile.clone()
         };
         let profile_home = profile.codex_home.clone();
@@ -373,7 +373,7 @@ pub(crate) fn handle_import_kiro_profile(args: &ImportProfileArgs) -> Result<()>
         codex_home: codex_home.clone(),
         managed: true,
         email: context.email.clone(),
-        provider: provider.clone(),
+        provider,
     };
     let lifecycle_path = write_profile_lifecycle_plan(
         &paths,

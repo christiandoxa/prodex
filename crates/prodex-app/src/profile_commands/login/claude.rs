@@ -41,7 +41,7 @@ pub(super) fn finish_named_anthropic_profile_login(
         profile.email = account.clone();
         profile.provider = ProfileProvider::Anthropic {
             account: account.clone(),
-            auth_method: auth_method.clone(),
+            auth_method,
         };
     }
     activate_profile(state, profile_name);
@@ -54,7 +54,7 @@ pub(super) fn finish_named_anthropic_profile_login(
         ),
         (
             "Account".to_string(),
-            account.clone().unwrap_or_else(|| "-".to_string()),
+            account.unwrap_or_else(|| "-".to_string()),
         ),
         ("Profile".to_string(), profile_name.to_string()),
         ("CODEX_HOME".to_string(), codex_home.display().to_string()),
@@ -110,7 +110,7 @@ fn finish_anthropic_login_for_existing_profile(
     desired_profile.email = account.clone();
     desired_profile.provider = ProfileProvider::Anthropic {
         account: account.clone(),
-        auth_method: auth_method.clone(),
+        auth_method,
     };
     let credentials = read_external_claude_credentials_text(login_home)
         .context("Claude login did not produce credentials")?;
@@ -134,11 +134,7 @@ fn finish_anthropic_login_for_existing_profile(
     )?;
     copy_claude_oauth_credentials(login_home, &codex_home)?;
     if let Some(profile) = state.profiles.get_mut(profile_name) {
-        profile.email = account.clone();
-        profile.provider = ProfileProvider::Anthropic {
-            account: account.clone(),
-            auth_method: auth_method.clone(),
-        };
+        *profile = desired_profile;
     }
     activate_profile(state, profile_name);
     state.save(paths)?;
@@ -182,7 +178,7 @@ fn finish_anthropic_login_for_new_profile(
         email: account.clone(),
         provider: ProfileProvider::Anthropic {
             account: account.clone(),
-            auth_method: auth_method.clone(),
+            auth_method,
         },
     };
     let lifecycle_path = write_profile_lifecycle_plan(

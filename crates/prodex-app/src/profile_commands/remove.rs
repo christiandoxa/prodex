@@ -363,7 +363,7 @@ fn print_single_profile_removal_result(
         "remove",
         "success",
         serde_json::json!({
-            "profile_name": removed_profile.name.clone(),
+            "profile_name": removed_profile.name,
             "managed": removed_profile.managed,
             "deleted_home": removed_profile.deleted_home,
             "codex_home": removed_profile.codex_home.display().to_string(),

@@ -94,12 +94,8 @@ impl LiveRuntimeLogSource {
             ));
             let dropped = snapshot.dropped.saturating_sub(dropped_before);
             self.cursors.insert(
-                broker_key.clone(),
-                (
-                    registry.instance_id.clone(),
-                    snapshot.cursor,
-                    snapshot.dropped,
-                ),
+                broker_key,
+                (registry.instance_id, snapshot.cursor, snapshot.dropped),
             );
             if dropped > 0 {
                 lines.push((
