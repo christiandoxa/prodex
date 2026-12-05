@@ -300,10 +300,10 @@ fn draw_all_quota_watch_tui(context: AllQuotaWatchDrawContext<'_>) -> Result<()>
         .size()
         .context("failed to read quota TUI terminal size")?;
     let render_snapshot = quota_watch_snapshot_with_auth_backoff(snapshot, auth_backoff_profiles);
-    let max_lines = quota_watch_tui_table_lines(
+    let max_lines = Some(quota_watch_tui_table_lines(
         size.height,
         quota_watch_snapshot_overview_field_count(&render_snapshot, provider_filter),
-    );
+    ));
     let total_width = usize::from(size.width).saturating_sub(4);
     *scroll_offset =
         (*scroll_offset).min(quota_watch_tui_max_scroll_offset_for_snapshot_with_width(
@@ -376,7 +376,7 @@ fn handle_all_quota_watch_tui_input(context: AllQuotaWatchInputContext<'_>) -> R
             let Some(command) = quota_watch_command(key) else {
                 return Ok(false);
             };
-            apply_all_quota_watch_command(
+            Ok(apply_all_quota_watch_command(
                 command,
                 AllQuotaWatchInputContext {
                     tui,
@@ -394,7 +394,7 @@ fn handle_all_quota_watch_tui_input(context: AllQuotaWatchInputContext<'_>) -> R
                     detail,
                     provider_filter_locked,
                 },
-            )
+            ))
         }
         Event::Resize(_, _) => {
             *redraw_needed = true;
@@ -407,7 +407,7 @@ fn handle_all_quota_watch_tui_input(context: AllQuotaWatchInputContext<'_>) -> R
 fn apply_all_quota_watch_command(
     command: QuotaWatchCommand,
     context: AllQuotaWatchInputContext<'_>,
-) -> Result<bool> {
+) -> bool {
     let AllQuotaWatchInputContext {
         tui,
         snapshot,
@@ -430,10 +430,10 @@ fn apply_all_quota_watch_command(
         detail,
         *provider_filter,
         *sort,
-        quota_watch_tui_table_lines(
+        Some(quota_watch_tui_table_lines(
             terminal_size.map(|size| size.height).unwrap_or(24),
             quota_watch_snapshot_overview_field_count(snapshot, *provider_filter),
-        ),
+        )),
         terminal_size
             .map(|size| usize::from(size.width).saturating_sub(4))
             .unwrap_or(80),
@@ -476,10 +476,10 @@ fn apply_all_quota_watch_command(
                 *next_refresh_at = None;
             }
         }
-        QuotaWatchCommandOutcome::Quit => return Ok(true),
+        QuotaWatchCommandOutcome::Quit => return true,
         QuotaWatchCommandOutcome::Filter => {}
     }
-    Ok(false)
+    false
 }
 
 pub(crate) fn render_all_quota_reports_once_tui(
@@ -502,10 +502,10 @@ pub(crate) fn render_all_quota_reports_once_tui(
             provider_filter: QuotaProviderFilter::All,
             provider_filter_locked: false,
             total_width: usize::from(area.width).saturating_sub(4),
-            max_lines: quota_watch_tui_table_lines(
+            max_lines: Some(quota_watch_tui_table_lines(
                 area.height,
                 quota_watch_snapshot_overview_field_count(&snapshot, QuotaProviderFilter::All),
-            ),
+            )),
         },
     );
     data.footer.clear();

@@ -142,7 +142,7 @@
                 provider_filter: QuotaProviderFilter::All,
                 provider_filter_locked: false,
                 total_width: 100,
-                max_lines: quota_watch_tui_table_lines(30, 5),
+                max_lines: Some(quota_watch_tui_table_lines(30, 5)),
             },
         );
 
@@ -168,7 +168,7 @@
             reports,
         };
 
-        assert_eq!(quota_watch_tui_table_lines(0, 0), Some(1));
+        assert_eq!(quota_watch_tui_table_lines(0, 0), 1);
         let zero = build_all_quota_watch_tui_frame(
             &snapshot,
             AllQuotaWatchLayout {
@@ -231,7 +231,7 @@
                 provider_filter: QuotaProviderFilter::All,
                 provider_filter_locked: false,
                 total_width: 100,
-                max_lines: quota_watch_tui_table_lines(22, 5),
+                max_lines: Some(quota_watch_tui_table_lines(22, 5)),
             },
         );
 

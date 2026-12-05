@@ -108,6 +108,58 @@ pub(super) struct UsageFetchFlow<'a> {
     upstream_no_proxy: bool,
 }
 
+fn retry_usage_request_after_unauthorized(
+    auth: &mut UsageAuth,
+    codex_home: &Path,
+    upstream_no_proxy: bool,
+    mut send: impl FnMut(&UsageAuth) -> Result<(reqwest::StatusCode, Vec<u8>)>,
+) -> Result<(reqwest::StatusCode, Vec<u8>)> {
+    let mut response = send(auth)?;
+    if response.0.as_u16() != 401 {
+        return Ok(response);
+    }
+
+    if reload_usage_auth_after_unauthorized(auth, codex_home) {
+        response = send(auth)?;
+        if response.0.as_u16() != 401 {
+            return Ok(response);
+        }
+    }
+
+    if refresh_usage_auth_after_unauthorized(auth, codex_home, upstream_no_proxy) {
+        response = send(auth)?;
+    }
+
+    Ok(response)
+}
+
+fn reload_usage_auth_after_unauthorized(auth: &mut UsageAuth, codex_home: &Path) -> bool {
+    let Ok(latest) = read_usage_auth(codex_home) else {
+        return false;
+    };
+    if !usage_auth_changed(Some(auth), &latest) {
+        return false;
+    }
+
+    *auth = latest;
+    true
+}
+
+fn refresh_usage_auth_after_unauthorized(
+    auth: &mut UsageAuth,
+    codex_home: &Path,
+    upstream_no_proxy: bool,
+) -> bool {
+    let Ok(outcome) =
+        refresh_usage_auth_from_disk_with_proxy_policy(codex_home, Some(auth), upstream_no_proxy)
+    else {
+        return false;
+    };
+
+    *auth = outcome.auth;
+    true
+}
+
 impl<'a> RateLimitResetCreditConsumeFlow<'a> {
     pub(crate) fn new_with_proxy_policy(
         codex_home: &'a Path,
@@ -156,58 +208,24 @@ impl<'a> RateLimitResetCreditConsumeFlow<'a> {
         &mut self,
         redeem_request_id: &str,
     ) -> Result<(reqwest::StatusCode, Vec<u8>)> {
-        let mut response = self.send(redeem_request_id)?;
-        if response.0.as_u16() != 401 {
-            return Ok(response);
-        }
-
-        if self.reload_auth_after_unauthorized() {
-            response = self.send(redeem_request_id)?;
-            if response.0.as_u16() != 401 {
-                return Ok(response);
-            }
-        }
-
-        if self.refresh_auth_after_unauthorized() {
-            response = self.send(redeem_request_id)?;
-        }
-
-        Ok(response)
-    }
-
-    fn send(&self, redeem_request_id: &str) -> Result<(reqwest::StatusCode, Vec<u8>)> {
-        send_rate_limit_reset_credit_consume_request(
-            &self.client,
-            self.codex_home,
-            &self.consume_url,
-            &self.auth,
-            redeem_request_id,
+        let client = &self.client;
+        let codex_home = self.codex_home;
+        let consume_url = &self.consume_url;
+        let upstream_no_proxy = self.upstream_no_proxy;
+        retry_usage_request_after_unauthorized(
+            &mut self.auth,
+            codex_home,
+            upstream_no_proxy,
+            |auth| {
+                send_rate_limit_reset_credit_consume_request(
+                    client,
+                    codex_home,
+                    consume_url,
+                    auth,
+                    redeem_request_id,
+                )
+            },
         )
-    }
-
-    fn reload_auth_after_unauthorized(&mut self) -> bool {
-        let Ok(latest) = read_usage_auth(self.codex_home) else {
-            return false;
-        };
-        if !usage_auth_changed(Some(&self.auth), &latest) {
-            return false;
-        }
-
-        self.auth = latest;
-        true
-    }
-
-    fn refresh_auth_after_unauthorized(&mut self) -> bool {
-        let Ok(outcome) = refresh_usage_auth_from_disk_with_proxy_policy(
-            self.codex_home,
-            Some(&self.auth),
-            self.upstream_no_proxy,
-        ) else {
-            return false;
-        };
-
-        self.auth = outcome.auth;
-        true
     }
 
     fn ensure_success(&self, status: reqwest::StatusCode, body: &[u8]) -> Result<()> {
@@ -272,52 +290,16 @@ impl<'a> UsageFetchFlow<'a> {
     }
 
     fn send_with_unauthorized_retry(&mut self) -> Result<(reqwest::StatusCode, Vec<u8>)> {
-        let mut response = self.send()?;
-        if response.0.as_u16() != 401 {
-            return Ok(response);
-        }
-
-        if self.reload_auth_after_unauthorized() {
-            response = self.send()?;
-            if response.0.as_u16() != 401 {
-                return Ok(response);
-            }
-        }
-
-        if self.refresh_auth_after_unauthorized() {
-            response = self.send()?;
-        }
-
-        Ok(response)
-    }
-
-    fn send(&self) -> Result<(reqwest::StatusCode, Vec<u8>)> {
-        send_usage_request(&self.client, self.codex_home, &self.usage_url, &self.auth)
-    }
-
-    fn reload_auth_after_unauthorized(&mut self) -> bool {
-        let Ok(latest) = read_usage_auth(self.codex_home) else {
-            return false;
-        };
-        if !usage_auth_changed(Some(&self.auth), &latest) {
-            return false;
-        }
-
-        self.auth = latest;
-        true
-    }
-
-    fn refresh_auth_after_unauthorized(&mut self) -> bool {
-        let Ok(outcome) = refresh_usage_auth_from_disk_with_proxy_policy(
-            self.codex_home,
-            Some(&self.auth),
-            self.upstream_no_proxy,
-        ) else {
-            return false;
-        };
-
-        self.auth = outcome.auth;
-        true
+        let client = &self.client;
+        let codex_home = self.codex_home;
+        let usage_url = &self.usage_url;
+        let upstream_no_proxy = self.upstream_no_proxy;
+        retry_usage_request_after_unauthorized(
+            &mut self.auth,
+            codex_home,
+            upstream_no_proxy,
+            |auth| send_usage_request(client, codex_home, usage_url, auth),
+        )
     }
 
     fn ensure_success(&self, status: reqwest::StatusCode, body: &[u8]) -> Result<()> {

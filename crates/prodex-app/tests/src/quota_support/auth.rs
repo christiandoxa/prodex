@@ -67,6 +67,49 @@ fn reset_credit_consume_response_preserves_explicit_outcome() {
 }
 
 #[test]
+fn unauthorized_quota_request_reloads_new_auth_and_retries_once() {
+    let temp = crate::test_support::TestTempDir::new("quota-auth-reload-retry");
+    let root = temp.path();
+    write_auth_json_value(
+        root,
+        &serde_json::json!({
+            "tokens": {"access_token": "new-token", "account_id": "new-account"}
+        }),
+    )
+    .unwrap();
+    assert_eq!(read_usage_auth(root).unwrap().access_token, "new-token");
+    let mut auth = UsageAuth {
+        access_token: "stale-token".to_string(),
+        account_id: Some("stale-account".to_string()),
+        refresh_token: None,
+        expires_at: None,
+        last_refresh: None,
+    };
+    let mut attempts = Vec::new();
+
+    let (status, body) = retry_usage_request_after_unauthorized(&mut auth, root, true, |auth| {
+        attempts.push((auth.access_token.clone(), auth.account_id.clone()));
+        Ok(if attempts.len() == 1 {
+            (reqwest::StatusCode::UNAUTHORIZED, b"{}".to_vec())
+        } else {
+            (reqwest::StatusCode::OK, b"{}".to_vec())
+        })
+    })
+    .unwrap();
+
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(body, b"{}");
+    assert_eq!(
+        attempts,
+        [
+            ("stale-token".to_string(), Some("stale-account".to_string())),
+            ("new-token".to_string(), Some("new-account".to_string())),
+        ]
+    );
+    assert_eq!(auth.access_token, "new-token");
+}
+
+#[test]
 fn reset_credit_consume_request_matches_preserved_backend_contract() {
     let root = temp_dir("reset-credit-consume");
     fs::create_dir_all(&root).unwrap();

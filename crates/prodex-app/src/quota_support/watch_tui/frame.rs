@@ -491,10 +491,10 @@ fn quota_field_spans<'a>(line: &'a str, trimmed: &'a str) -> Option<(&'a str, &'
 pub(crate) fn quota_watch_tui_table_lines(
     terminal_height: u16,
     overview_field_count: usize,
-) -> Option<usize> {
+) -> usize {
     let body_lines = usize::from(terminal_height).saturating_sub(4);
     let overview_lines = overview_field_count.min(body_lines);
-    Some(body_lines.saturating_sub(overview_lines + 1).max(1))
+    body_lines.saturating_sub(overview_lines + 1).max(1)
 }
 
 pub(crate) fn quota_watch_snapshot_overview_field_count(
