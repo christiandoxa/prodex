@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ResponseProfileBinding;
 
-use super::{RuntimeRotationProxyShared, RuntimeRotationState};
+use super::RuntimeRotationProxyShared;
 pub(crate) use crate::schedule_runtime_state_save_from_runtime as schedule_runtime_binding_touch_save;
 pub(crate) fn runtime_previous_response_turn_state(
     shared: &RuntimeRotationProxyShared,

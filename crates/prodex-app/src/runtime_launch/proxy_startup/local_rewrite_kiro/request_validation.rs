@@ -27,16 +27,7 @@ fn runtime_kiro_sub_agent_marker_present() -> bool {
     false
 }
 
-#[cfg(test)]
-pub(super) fn runtime_kiro_request_body_for_endpoint_with_sub_agent(
-    endpoint: ProviderEndpoint,
-    body: Vec<u8>,
-    sub_agent: bool,
-) -> std::result::Result<Vec<u8>, RuntimeHeapTrimmedBufferedResponseParts> {
-    runtime_kiro_request_body_for_endpoint_with_tool_ownership(endpoint, body, sub_agent)
-}
-
-fn runtime_kiro_request_body_for_endpoint_with_tool_ownership(
+pub(super) fn runtime_kiro_request_body_for_endpoint_with_tool_ownership(
     endpoint: ProviderEndpoint,
     body: Vec<u8>,
     sub_agent: bool,

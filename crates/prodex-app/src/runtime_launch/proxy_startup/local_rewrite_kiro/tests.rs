@@ -564,21 +564,22 @@ fn kiro_parent_request_removes_external_tool_declarations() {
 
 #[test]
 fn kiro_sub_agent_request_removes_external_tool_controls() {
-    let result = super::request_validation::runtime_kiro_request_body_for_endpoint_with_sub_agent(
-        ProviderEndpoint::Responses,
-        serde_json::to_vec(&json!({
-            "model": "claude-sonnet-4.5",
-            "input": "inspect the repository",
-            "parallel_tool_calls": true,
-            "tool_choice": "auto",
-            "tools": [{"type": "function", "name": "shell"}],
-            "functions": [{"name": "shell"}],
-            "function_call": "auto",
-            "web_search_options": {}
-        }))
-        .unwrap(),
-        true,
-    );
+    let result =
+        super::request_validation::runtime_kiro_request_body_for_endpoint_with_tool_ownership(
+            ProviderEndpoint::Responses,
+            serde_json::to_vec(&json!({
+                "model": "claude-sonnet-4.5",
+                "input": "inspect the repository",
+                "parallel_tool_calls": true,
+                "tool_choice": "auto",
+                "tools": [{"type": "function", "name": "shell"}],
+                "functions": [{"name": "shell"}],
+                "function_call": "auto",
+                "web_search_options": {}
+            }))
+            .unwrap(),
+            true,
+        );
     let Ok(body) = result else {
         panic!("sub-agent Kiro request should let ACP own tools");
     };

@@ -320,7 +320,7 @@ fn runtime_touch_compact_profile_binding(
     persist_touch
 }
 
-fn runtime_compact_followup_bound_profile_raw(
+pub(crate) fn runtime_compact_route_followup_bound_profile(
     shared: &RuntimeRotationProxyShared,
     turn_state: Option<&str>,
     session_id: Option<&str>,
@@ -417,20 +417,12 @@ fn runtime_compact_followup_bound_profile_raw(
     Ok(None)
 }
 
-pub(crate) fn runtime_compact_route_followup_bound_profile(
-    shared: &RuntimeRotationProxyShared,
-    turn_state: Option<&str>,
-    session_id: Option<&str>,
-) -> Result<Option<(String, &'static str)>> {
-    runtime_compact_followup_bound_profile_raw(shared, turn_state, session_id)
-}
-
 pub(crate) fn runtime_compact_turn_state_followup_bound_profile(
     shared: &RuntimeRotationProxyShared,
     turn_state: Option<&str>,
 ) -> Result<Option<String>> {
     Ok(
-        runtime_compact_followup_bound_profile_raw(shared, turn_state, None)?
+        runtime_compact_route_followup_bound_profile(shared, turn_state, None)?
             .map(|(profile_name, _)| profile_name),
     )
 }
@@ -439,7 +431,7 @@ pub(crate) fn runtime_compact_session_followup_bound_profile(
     shared: &RuntimeRotationProxyShared,
     session_id: Option<&RuntimeExplicitSessionId>,
 ) -> Result<Option<String>> {
-    Ok(runtime_compact_followup_bound_profile_raw(
+    Ok(runtime_compact_route_followup_bound_profile(
         shared,
         None,
         session_id.map(|value| value.as_str()),
