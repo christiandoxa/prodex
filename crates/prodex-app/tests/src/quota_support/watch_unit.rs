@@ -20,6 +20,7 @@
                     ProfileProvider::Gemini { .. } => "gemini".to_string(),
                     ProfileProvider::Anthropic { .. } => "anthropic".to_string(),
                     ProfileProvider::Kiro { .. } => "kiro".to_string(),
+                    ProfileProvider::Agy { .. } => "agy".to_string(),
                     _ => "chatgpt".to_string(),
                 },
                 quota_compatible: true,
@@ -656,4 +657,45 @@
         assert!(output.contains("provider fixed"));
         assert!(output.contains("copilot-main"));
         assert!(!output.contains("openai-main"));
+    }
+
+    #[test]
+    fn all_quota_watch_output_keeps_agy_success_and_error_reports_visible() {
+        let reports = vec![
+            test_quota_report_with_provider(
+                "agy:success@example.com",
+                ProfileProvider::Agy {
+                    account: Some("success@example.com".to_string()),
+                },
+                Ok(ProviderQuotaSnapshot::External(ExternalQuotaInfo {
+                    provider: "Anti-Gravity".to_string(),
+                    account: Some("success@example.com".to_string()),
+                    plan: None,
+                    status: "Ready".to_string(),
+                    main: "quota information available".to_string(),
+                    reset: None,
+                    available: Some(true),
+                    details: Vec::new(),
+                })),
+            ),
+            test_quota_report_with_provider(
+                "agy",
+                ProfileProvider::Agy { account: None },
+                Err("agy unavailable in test".to_string()),
+            ),
+        ];
+
+        let output = render_all_quota_watch_report_output(
+            &reports,
+            true,
+            0,
+            QuotaReportSort::Remaining,
+            QuotaProviderFilter::Agy,
+            true,
+        );
+
+        assert!(output.contains("filter: agy"));
+        assert!(output.contains("agy:success@example.com"));
+        assert!(output.contains("Error unavailable"));
+        assert!(!output.contains("No quota profiles."));
     }

@@ -145,7 +145,7 @@ impl QuotaProviderFilter {
                     || matches!(snapshot, Ok(ProviderQuotaSnapshot::External(info))
                         if info.provider.eq_ignore_ascii_case("local openai-compatible"))
             }
-            Self::Agy => false,
+            Self::Agy => auth.eq_ignore_ascii_case("agy"),
         }
     }
 
