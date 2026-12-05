@@ -370,13 +370,14 @@ fn candidate_overloaded_releasable_affinity_rotates() {
     let mut flow = test_runtime_websocket_flow(&mut local_socket, &shared, &mut websocket_session);
 
     let action = flow
-        .handle_candidate_overloaded(
+        .handle_overloaded(
             "alpha".to_string(),
             RuntimeWebsocketErrorPayload::Text(runtime_proxy_websocket_error_payload_text(
                 503,
                 "server_is_overloaded",
                 "Upstream Codex backend is currently overloaded.",
             )),
+            None,
         )
         .expect("overload handling should succeed");
 
@@ -389,6 +390,42 @@ fn candidate_overloaded_releasable_affinity_rotates() {
         flow.last_failure,
         Some((RuntimeUpstreamFailureResponse::Websocket(_), false))
     ));
+    assert!(
+        read_runtime_proxy_test_log(&shared.log_path)
+            .contains("upstream_overloaded route=websocket profile=alpha message=")
+    );
+}
+
+#[test]
+fn direct_current_overload_keeps_fallback_log_and_does_not_mark_candidate_pressure() {
+    let _guard = acquire_test_runtime_lock();
+    let shared = test_runtime_shared("failure-direct-current-overloaded");
+    let (mut local_socket, _client_socket) = test_runtime_local_websocket_pair();
+    let mut websocket_session = RuntimeWebsocketSessionState::default();
+    let mut flow = test_runtime_websocket_flow(&mut local_socket, &shared, &mut websocket_session);
+
+    let action = flow
+        .handle_overloaded(
+            "alpha".to_string(),
+            RuntimeWebsocketErrorPayload::Text(runtime_proxy_websocket_error_payload_text(
+                503,
+                "server_is_overloaded",
+                "busy",
+            )),
+            Some(RuntimeWebsocketDirectCurrentFallbackReason::CandidateExhausted),
+        )
+        .expect("direct-current overload should remain handled");
+
+    assert!(matches!(
+        action,
+        RuntimeWebsocketMessageLoopAction::Continue
+    ));
+    assert!(!flow.saw_overload_failure);
+    assert!(
+        read_runtime_proxy_test_log(&shared.log_path).contains(
+            "upstream_overloaded route=websocket profile=alpha via=direct_current_profile_fallback message=busy"
+        )
+    );
 }
 
 #[test]
@@ -400,9 +437,10 @@ fn candidate_local_selection_blocked_releasable_affinity_rotates() {
     let mut flow = test_runtime_websocket_flow(&mut local_socket, &shared, &mut websocket_session);
 
     let action = flow
-        .handle_candidate_local_selection_blocked(
+        .handle_local_selection_blocked(
             "alpha".to_string(),
             "quota_windows_unavailable_after_reprobe",
+            None,
         )
         .expect("local selection block handling should succeed");
 
@@ -432,10 +470,7 @@ fn candidate_pre_send_quota_blocked_hard_affinity_signals_full_context_retry() {
     flow.bound_profile = Some("alpha".to_string());
 
     let action = flow
-        .handle_candidate_local_selection_blocked(
-            "alpha".to_string(),
-            "quota_exhausted_before_send",
-        )
+        .handle_local_selection_blocked("alpha".to_string(), "quota_exhausted_before_send", None)
         .expect("pre-send quota block should signal full-context retry");
 
     assert!(matches!(
@@ -492,10 +527,10 @@ fn direct_current_pre_send_quota_blocked_hard_affinity_signals_full_context_retr
     flow.bound_profile = Some("alpha".to_string());
 
     let action = flow
-        .handle_direct_current_local_selection_blocked(
+        .handle_local_selection_blocked(
             "alpha".to_string(),
             "quota_exhausted_before_send",
-            true,
+            Some(RuntimeWebsocketDirectCurrentFallbackReason::PrecommitBudgetExhausted),
         )
         .expect("direct-current pre-send quota block should signal full-context retry");
 
@@ -561,13 +596,14 @@ fn candidate_overloaded_hard_affinity_signals_full_context_retry() {
     configure_hard_affinity_full_context_replay(&mut flow);
 
     let action = flow
-        .handle_candidate_overloaded(
+        .handle_overloaded(
             "alpha".to_string(),
             RuntimeWebsocketErrorPayload::Text(runtime_proxy_websocket_error_payload_text(
                 503,
                 "server_is_overloaded",
                 "Upstream Codex backend is currently overloaded.",
             )),
+            None,
         )
         .expect("hard-affinity overload should request full-context replay");
 
@@ -670,13 +706,14 @@ fn candidate_overloaded_hard_affinity_without_fallback_remains_terminal() {
     configure_hard_affinity_full_context_replay(&mut flow);
 
     let action = flow
-        .handle_candidate_overloaded(
+        .handle_overloaded(
             "alpha".to_string(),
             RuntimeWebsocketErrorPayload::Text(runtime_proxy_websocket_error_payload_text(
                 503,
                 "server_is_overloaded",
                 "Upstream Codex backend is currently overloaded.",
             )),
+            None,
         )
         .expect("no-fallback overload should remain terminal");
 

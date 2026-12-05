@@ -34,17 +34,19 @@ fn failure_state_plan_reaches_the_live_websocket_consumer_for_each_class() {
                     )),
                 )
             }
-            "overload" => flow.handle_candidate_overloaded(
+            "overload" => flow.handle_overloaded(
                 "alpha".to_string(),
                 RuntimeWebsocketErrorPayload::Text(runtime_proxy_websocket_error_payload_text(
                     503,
                     "server_is_overloaded",
                     "try another profile",
                 )),
+                None,
             ),
-            "local" => flow.handle_candidate_local_selection_blocked(
+            "local" => flow.handle_local_selection_blocked(
                 "alpha".to_string(),
                 "quota_windows_unavailable_after_reprobe",
+                None,
             ),
             _ => unreachable!(),
         }
@@ -109,13 +111,14 @@ fn production_websocket_failure_loop_preserves_hard_affinity_and_commits_no_rota
     flow.bound_profile = Some("alpha".to_string());
 
     let action = flow
-        .handle_candidate_overloaded(
+        .handle_overloaded(
             "alpha".to_string(),
             RuntimeWebsocketErrorPayload::Text(runtime_proxy_websocket_error_payload_text(
                 503,
                 "server_is_overloaded",
                 "busy",
             )),
+            None,
         )
         .expect("hard-affinity overload should be handled by the production loop");
     assert!(matches!(
@@ -152,13 +155,14 @@ fn production_websocket_failure_loop_records_repeated_soft_failures_and_pressure
     assert!(flow.excluded_profiles.contains("alpha"));
 
     let overload_action = flow
-        .handle_candidate_overloaded(
+        .handle_overloaded(
             "beta".to_string(),
             RuntimeWebsocketErrorPayload::Text(runtime_proxy_websocket_error_payload_text(
                 503,
                 "server_is_overloaded",
                 "busy",
             )),
+            None,
         )
         .expect("overload failure should remain retryable");
     assert!(matches!(
@@ -169,7 +173,7 @@ fn production_websocket_failure_loop_records_repeated_soft_failures_and_pressure
     assert!(flow.excluded_profiles.contains("beta"));
 
     let pressure_action = flow
-        .handle_candidate_local_selection_blocked("gamma".to_string(), "profile_inflight_saturated")
+        .handle_local_selection_blocked("gamma".to_string(), "profile_inflight_saturated", None)
         .expect("local pressure should use the pressure branch");
     assert!(matches!(
         pressure_action,

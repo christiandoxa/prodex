@@ -59,7 +59,7 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
             RuntimeWebsocketAttempt::Overloaded {
                 profile_name,
                 payload,
-            } => self.handle_direct_current_overloaded(profile_name, payload),
+            } => self.handle_overloaded(profile_name, payload, Some(reason)),
             RuntimeWebsocketAttempt::Rejected {
                 profile_name,
                 payload,
@@ -93,11 +93,7 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
             RuntimeWebsocketAttempt::LocalSelectionBlocked {
                 profile_name,
                 reason: block_reason,
-            } => self.handle_direct_current_local_selection_blocked(
-                profile_name,
-                block_reason,
-                reason.reset_previous_response_retry_index_on_local_block(),
-            ),
+            } => self.handle_local_selection_blocked(profile_name, block_reason, Some(reason)),
         }
     }
 
@@ -127,7 +123,7 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
             RuntimeWebsocketAttempt::Overloaded {
                 profile_name,
                 payload,
-            } => self.handle_candidate_overloaded(profile_name, payload),
+            } => self.handle_overloaded(profile_name, payload, None),
             RuntimeWebsocketAttempt::Rejected {
                 profile_name,
                 payload,
@@ -135,7 +131,7 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
             RuntimeWebsocketAttempt::LocalSelectionBlocked {
                 profile_name,
                 reason,
-            } => self.handle_candidate_local_selection_blocked(profile_name, reason),
+            } => self.handle_local_selection_blocked(profile_name, reason, None),
             RuntimeWebsocketAttempt::ReuseWatchdogTripped {
                 profile_name,
                 event,
@@ -469,20 +465,27 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
         Err(anyhow::anyhow!("quota WebSocket failure plan fell through"))
     }
 
-    pub(super) fn handle_candidate_overloaded(
+    pub(super) fn handle_overloaded(
         &mut self,
         profile_name: String,
         payload: RuntimeWebsocketErrorPayload,
+        direct_current_reason: Option<RuntimeWebsocketDirectCurrentFallbackReason>,
     ) -> Result<RuntimeWebsocketMessageLoopAction> {
+        let via_suffix = if direct_current_reason.is_some() {
+            " via=direct_current_profile_fallback"
+        } else {
+            ""
+        };
         let overload_message =
             extract_runtime_proxy_overload_message_from_websocket_payload(&payload);
         runtime_proxy_log(
             self.shared,
             format!(
-                "request={} websocket_session={} upstream_overloaded route=websocket profile={} message={}",
+                "request={} websocket_session={} upstream_overloaded route=websocket profile={}{} message={}",
                 self.request_id,
                 self.session_id,
                 profile_name,
+                via_suffix,
                 overload_message.as_deref().unwrap_or("-"),
             ),
         );
@@ -498,12 +501,14 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
             false,
             full_context_retry_available,
             true,
-            false,
+            direct_current_reason.is_some(),
         )?;
         if plan.mark_backoff {
             self.mark_overload_backoff(&profile_name)?;
         }
-        self.saw_overload_failure |= plan.record_overload_failure;
+        if direct_current_reason.is_none() {
+            self.saw_overload_failure |= plan.record_overload_failure;
+        }
         match plan.action {
             runtime_proxy_crate::RuntimeWebsocketFailureAction::FullContextRetry => {
                 let released_affinity = release_runtime_retryable_failure_affinity(
@@ -525,8 +530,8 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
                 runtime_proxy_log(
                     self.shared,
                     format!(
-                        "request={} websocket_session={} upstream_overload_passthrough route=websocket profile={} reason=hard_affinity",
-                        self.request_id, self.session_id, profile_name
+                        "request={} websocket_session={} upstream_overload_passthrough route=websocket profile={} reason=hard_affinity{}",
+                        self.request_id, self.session_id, profile_name, via_suffix
                     ),
                 );
                 forward_runtime_proxy_websocket_error(&mut *self.local_socket, &payload)?;
@@ -552,18 +557,29 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
         Ok(RuntimeWebsocketMessageLoopAction::Continue)
     }
 
-    pub(super) fn handle_candidate_local_selection_blocked(
+    pub(super) fn handle_local_selection_blocked(
         &mut self,
         profile_name: String,
         reason: &'static str,
+        direct_current_reason: Option<RuntimeWebsocketDirectCurrentFallbackReason>,
     ) -> Result<RuntimeWebsocketMessageLoopAction> {
-        runtime_proxy_log(
-            self.shared,
-            format!(
-                "request={} websocket_session={} local_selection_blocked profile={} reason={}",
-                self.request_id, self.session_id, profile_name, reason
-            ),
-        );
+        if direct_current_reason.is_none() {
+            runtime_proxy_log(
+                self.shared,
+                format!(
+                    "request={} websocket_session={} local_selection_blocked profile={} reason={}",
+                    self.request_id, self.session_id, profile_name, reason
+                ),
+            );
+        }
+        let via_suffix = if direct_current_reason.is_some() {
+            " via=direct_current_profile_fallback"
+        } else {
+            ""
+        };
+        let reset_previous_response_retry_index = direct_current_reason.map_or(true, |reason| {
+            reason.reset_previous_response_retry_index_on_local_block()
+        });
         let affinity_releasable = !self.candidate_has_hard_affinity(&profile_name);
         let inflight_saturated = reason == "profile_inflight_saturated";
         let full_context_retry_available = if affinity_releasable || inflight_saturated {
@@ -577,7 +593,7 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
             inflight_saturated,
             full_context_retry_available,
             true,
-            false,
+            direct_current_reason.is_some(),
         )?;
         if plan.mark_backoff {
             mark_runtime_profile_retry_backoff(self.shared, &profile_name)?;
@@ -618,7 +634,7 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
         }
         let released_affinity = if plan.clear_affinity {
             let released_affinity = self.release_quota_blocked_affinity(&profile_name)?;
-            self.clear_profile_affinity(&profile_name, true);
+            self.clear_profile_affinity(&profile_name, reset_previous_response_retry_index);
             released_affinity
         } else {
             false
@@ -627,8 +643,8 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
             runtime_proxy_log(
                 self.shared,
                 format!(
-                    "request={} websocket_session={} quota_blocked_affinity_released profile={} reason={}",
-                    self.request_id, self.session_id, profile_name, reason
+                    "request={} websocket_session={} quota_blocked_affinity_released profile={} reason={}{}",
+                    self.request_id, self.session_id, profile_name, reason, via_suffix
                 ),
             );
         }
