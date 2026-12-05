@@ -584,7 +584,7 @@ pub(crate) fn fetch_usage_json_with_proxy_policy(
     UsageFetchFlow::new_with_proxy_policy(codex_home, base_url, upstream_no_proxy)?.execute()
 }
 
-pub(crate) fn validate_credential_free_http_url(value: &str, field: &str) -> Result<()> {
+pub(crate) fn validate_credential_free_http_url(value: &str, field: &str) -> Result<reqwest::Url> {
     let parsed = reqwest::Url::parse(value).with_context(|| {
         format!("{field} must be an http(s) URL with host and no credentials, query, or fragment")
     })?;
@@ -597,7 +597,7 @@ pub(crate) fn validate_credential_free_http_url(value: &str, field: &str) -> Res
     {
         bail!("{field} must be an http(s) URL with host and no credentials, query, or fragment");
     }
-    Ok(())
+    Ok(parsed)
 }
 
 pub(crate) fn quota_base_url(explicit: Option<&str>) -> Result<String> {

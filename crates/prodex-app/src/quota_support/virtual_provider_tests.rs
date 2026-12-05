@@ -1,4 +1,7 @@
-use super::{deepseek_quota_from_balance, local_models_quota};
+use super::{
+    deepseek_base_url, deepseek_quota_from_balance, local_models_quota,
+    openai_compatible_models_url,
+};
 use crate::quota_support::{ExternalQuotaDetail, ExternalQuotaInfo};
 
 #[test]
@@ -102,4 +105,22 @@ fn deepseek_quota_rejects_responses_over_the_json_value_limit() {
         deepseek_quota_from_balance(&value).unwrap_err().to_string(),
         "external quota JSON contains too many values"
     );
+}
+
+#[test]
+fn virtual_provider_base_urls_reject_credentials_and_query_data_without_echoing_them() {
+    for base_url in [
+        "https://user:quota-secret@example.com/v1",
+        "https://example.com/v1?token=quota-secret",
+        "https://example.com/v1#quota-secret",
+    ] {
+        for error in [
+            deepseek_base_url(Some(base_url)).unwrap_err().to_string(),
+            openai_compatible_models_url(base_url)
+                .unwrap_err()
+                .to_string(),
+        ] {
+            assert!(!error.contains("quota-secret"), "{error}");
+        }
+    }
 }

@@ -2,7 +2,7 @@ use super::external_provider::{fetch_agy_quota_info, validate_quota_json_size};
 use super::{
     AuthSummary, ExternalQuotaDetail, ExternalQuotaInfo, ProviderQuotaSnapshot,
     QuotaProviderFilter, QuotaReport, build_upstream_blocking_http_client, format_response_body,
-    quota_error_message,
+    quota_error_message, validate_credential_free_http_url,
 };
 use crate::{RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES, read_blocking_response_body_with_limit};
 use anyhow::{Context, Result, bail};
@@ -176,7 +176,7 @@ fn deepseek_quota_from_balance(value: &Value) -> Result<ExternalQuotaInfo> {
 
 fn fetch_deepseek_balance_json(api_key: &str, base_url: Option<&str>) -> Result<serde_json::Value> {
     let client = build_upstream_blocking_http_client("DeepSeek quota HTTP", false)?;
-    let url = format!("{}/user/balance", deepseek_base_url(base_url));
+    let url = format!("{}/user/balance", deepseek_base_url(base_url)?);
     let response = client
         .get(&url)
         .header("accept", "application/json")
@@ -199,16 +199,18 @@ fn fetch_deepseek_balance_json(api_key: &str, base_url: Option<&str>) -> Result<
     serde_json::from_slice(&body).context("failed to parse DeepSeek balance response")
 }
 
-fn deepseek_base_url(explicit: Option<&str>) -> String {
+fn deepseek_base_url(explicit: Option<&str>) -> Result<String> {
     let base = explicit
         .map(str::to_string)
         .or_else(|| env::var("PRODEX_DEEPSEEK_BASE_URL").ok())
         .or_else(|| env::var("DEEPSEEK_BASE_URL").ok())
         .unwrap_or_else(|| "https://api.deepseek.com".to_string());
-    base.trim()
+    validate_credential_free_http_url(base.trim(), "DeepSeek base URL")?;
+    Ok(base
+        .trim()
         .trim_end_matches('/')
         .trim_end_matches("/v1")
-        .to_string()
+        .to_string())
 }
 
 fn fetch_local_openai_compatible_quota_info(base_url: &str) -> Result<ExternalQuotaInfo> {
@@ -264,8 +266,7 @@ fn local_models_quota(
 }
 
 fn openai_compatible_models_url(base_url: &str) -> Result<String> {
-    let mut url = reqwest::Url::parse(base_url.trim())
-        .with_context(|| format!("invalid local base URL '{}'", base_url.trim()))?;
+    let mut url = validate_credential_free_http_url(base_url.trim(), "local base URL")?;
     let path = url.path().trim_end_matches('/');
     if path.is_empty() {
         url.set_path("/v1/models");
