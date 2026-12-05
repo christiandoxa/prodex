@@ -57,8 +57,8 @@ fn load_runtime_broker_registry_unlocked(
         return Ok(None);
     }
     let primary_exists = runtime_broker_file_exists(&path)?;
-    let primary_status = legacy::registry_legacy_status(&path)?;
-    let backup_status = legacy::registry_legacy_status(&backup_path)?;
+    let primary_status = legacy::registry_legacy_status(&path);
+    let backup_status = legacy::registry_legacy_status(&backup_path);
     let plan = prodex_kernel::runtime_broker_continuity::registry_store_plan(
         primary_exists,
         primary_status.status.into(),

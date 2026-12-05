@@ -65,14 +65,21 @@ pub(crate) fn build_runtime_proxy_json_response(
 fn runtime_broker_log_event_response(
     request: &mut tiny_http::Request,
     shared: &RuntimeRotationProxyShared,
-) -> Option<tiny_http::ResponseBox> {
+) -> tiny_http::ResponseBox {
     if request.method().as_str() != "POST" {
-        return Some(build_runtime_proxy_json_error_response(
+        return build_runtime_proxy_json_error_response(
             405,
             "method_not_allowed",
             "runtime broker log event requires POST",
-        ));
+        );
     }
+    let invalid_event = || {
+        build_runtime_proxy_json_error_response(
+            400,
+            "invalid_request",
+            "runtime broker log event is invalid",
+        )
+    };
     let mut body = String::new();
     if request
         .as_reader()
@@ -81,47 +88,25 @@ fn runtime_broker_log_event_response(
         .is_err()
         || body.len() > RUNTIME_BROKER_LOG_EVENT_MAX_BODY_BYTES
     {
-        return Some(build_runtime_proxy_json_error_response(
-            400,
-            "invalid_request",
-            "runtime broker log event is invalid",
-        ));
+        return invalid_event();
     }
-    let value: serde_json::Value = match serde_json::from_str(&body) {
-        Ok(value) => value,
-        Err(_) => {
-            return Some(build_runtime_proxy_json_error_response(
-                400,
-                "invalid_request",
-                "runtime broker log event is invalid",
-            ));
-        }
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&body) else {
+        return invalid_event();
     };
     let Some(message) = value
         .get("message")
         .and_then(serde_json::Value::as_str)
         .filter(|message| message.len() <= 4 * 1024)
     else {
-        return Some(build_runtime_proxy_json_error_response(
-            400,
-            "invalid_request",
-            "runtime broker log event is invalid",
-        ));
+        return invalid_event();
     };
     let Some(event) = runtime_proxy_crate::runtime_proxy_parse_log_event(message)
         .filter(|event| event.event() == "runtime_recovery")
     else {
-        return Some(build_runtime_proxy_json_error_response(
-            400,
-            "invalid_request",
-            "runtime broker log event is invalid",
-        ));
+        return invalid_event();
     };
     runtime_proxy_log(shared, event.render_message());
-    Some(build_runtime_proxy_json_response(
-        200,
-        "{\"ok\":true}".to_string(),
-    ))
+    build_runtime_proxy_json_response(200, "{\"ok\":true}".to_string())
 }
 
 pub(crate) fn update_runtime_broker_current_profile(log_path: &Path, current_profile: &str) {
@@ -178,19 +163,19 @@ fn runtime_broker_log_snapshot_query_url(
 fn runtime_broker_log_snapshot_response(
     request: &tiny_http::Request,
     shared: &RuntimeRotationProxyShared,
-) -> Option<tiny_http::ResponseBox> {
+) -> tiny_http::ResponseBox {
     let (after, limit) = match runtime_broker_log_snapshot_query_url(request.url()) {
         Ok(query) => query,
-        Err(response) => return Some(response),
+        Err(response) => return response,
     };
     let snapshot = match runtime_proxy_live_log_snapshot(&shared.log_path, after, limit) {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            return Some(build_runtime_proxy_json_error_response(
+            return build_runtime_proxy_json_error_response(
                 503,
                 "live_log_unavailable",
                 &error.to_string(),
-            ));
+            );
         }
     };
     let body = serde_json::json!({
@@ -203,7 +188,7 @@ fn runtime_broker_log_snapshot_response(
             })
         }).collect::<Vec<_>>(),
     });
-    Some(build_runtime_proxy_json_response(200, body.to_string()))
+    build_runtime_proxy_json_response(200, body.to_string())
 }
 
 fn runtime_broker_activation_profile(
@@ -262,30 +247,26 @@ fn apply_runtime_broker_activation(
 fn runtime_broker_activation_response(
     request: &mut tiny_http::Request,
     shared: &RuntimeRotationProxyShared,
-) -> Option<tiny_http::ResponseBox> {
+) -> tiny_http::ResponseBox {
     let current_profile = match runtime_broker_activation_profile(request) {
         Ok(current_profile) => current_profile,
-        Err(response) => return Some(response),
+        Err(response) => return response,
     };
     if let Err(err) = apply_runtime_broker_activation(shared, &current_profile) {
-        return Some(build_runtime_proxy_json_error_response(
-            500,
-            "internal_error",
-            &err.to_string(),
-        ));
+        return build_runtime_proxy_json_error_response(500, "internal_error", &err.to_string());
     }
     update_runtime_broker_current_profile(&shared.log_path, &current_profile);
     runtime_proxy_log(
         shared,
         format!("runtime_broker_activate current_profile={current_profile}"),
     );
-    Some(build_runtime_proxy_json_response(
+    build_runtime_proxy_json_response(
         200,
         serde_json::to_string(&prodex_runtime_broker::runtime_broker_activation_success(
             current_profile,
         ))
         .unwrap_or_else(|_| "{\"ok\":true}".to_string()),
-    ))
+    )
 }
 
 fn runtime_broker_session_affinity_release_id(
@@ -310,25 +291,21 @@ fn runtime_broker_session_affinity_release_id(
 fn runtime_broker_session_affinity_release_response(
     request: &mut tiny_http::Request,
     shared: &RuntimeRotationProxyShared,
-) -> Option<tiny_http::ResponseBox> {
+) -> tiny_http::ResponseBox {
     let session_id = match runtime_broker_session_affinity_release_id(request) {
         Ok(session_id) => session_id,
-        Err(response) => return Some(response),
+        Err(response) => return response,
     };
     if let Err(err) = release_runtime_session_affinity(shared, &session_id, "goal_resume") {
-        return Some(build_runtime_proxy_json_error_response(
-            500,
-            "internal_error",
-            &err.to_string(),
-        ));
+        return build_runtime_proxy_json_error_response(500, "internal_error", &err.to_string());
     }
-    Some(build_runtime_proxy_json_response(
+    build_runtime_proxy_json_response(
         200,
         serde_json::to_string(
             &prodex_runtime_broker::runtime_broker_session_affinity_release_success(),
         )
         .unwrap_or_else(|_| "{\"ok\":true}".to_string()),
-    ))
+    )
 }
 
 pub(crate) fn handle_runtime_proxy_admin_request(
@@ -358,16 +335,16 @@ pub(crate) fn handle_runtime_proxy_admin_request(
             runtime_broker_metrics_json_response(shared, &metadata)
         }
         prodex_runtime_broker::RuntimeBrokerAdminRoute::Activate => {
-            runtime_broker_activation_response(request, shared)
+            Some(runtime_broker_activation_response(request, shared))
         }
-        prodex_runtime_broker::RuntimeBrokerAdminRoute::ReleaseSessionAffinity => {
-            runtime_broker_session_affinity_release_response(request, shared)
-        }
+        prodex_runtime_broker::RuntimeBrokerAdminRoute::ReleaseSessionAffinity => Some(
+            runtime_broker_session_affinity_release_response(request, shared),
+        ),
         prodex_runtime_broker::RuntimeBrokerAdminRoute::LogSnapshot => {
-            runtime_broker_log_snapshot_response(request, shared)
+            Some(runtime_broker_log_snapshot_response(request, shared))
         }
         prodex_runtime_broker::RuntimeBrokerAdminRoute::LogEvent => {
-            runtime_broker_log_event_response(request, shared)
+            Some(runtime_broker_log_event_response(request, shared))
         }
     }
 }

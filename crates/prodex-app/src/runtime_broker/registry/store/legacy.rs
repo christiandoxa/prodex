@@ -143,7 +143,7 @@ fn load_legacy_registry_with_backup_unlocked(
 }
 
 fn read_legacy_registry(path: &Path) -> Result<LegacyRuntimeBrokerRegistry> {
-    let bytes = match read_registry_bytes(path)? {
+    let bytes = match read_registry_bytes(path) {
         RegistryBytes::Unavailable => bail!("failed to read {}", path.display()),
         RegistryBytes::TooLarge => bail!(
             "runtime broker registry {} exceeds safe size limit ({})",
@@ -155,19 +155,19 @@ fn read_legacy_registry(path: &Path) -> Result<LegacyRuntimeBrokerRegistry> {
     serde_json::from_slice(&bytes).with_context(|| format!("failed to parse {}", path.display()))
 }
 
-pub(super) fn registry_legacy_status(path: &Path) -> Result<RegistryLegacyInfo> {
-    let bytes = match read_registry_bytes(path)? {
+pub(super) fn registry_legacy_status(path: &Path) -> RegistryLegacyInfo {
+    let bytes = match read_registry_bytes(path) {
         RegistryBytes::Unavailable => {
-            return Ok(RegistryLegacyInfo {
+            return RegistryLegacyInfo {
                 status: RegistryLegacyStatus::NotLegacy,
                 current: false,
-            });
+            };
         }
         RegistryBytes::TooLarge => {
-            return Ok(RegistryLegacyInfo {
+            return RegistryLegacyInfo {
                 status: RegistryLegacyStatus::TooLarge,
                 current: false,
-            });
+            };
         }
         RegistryBytes::Present(bytes) => bytes,
     };
@@ -175,17 +175,17 @@ pub(super) fn registry_legacy_status(path: &Path) -> Result<RegistryLegacyInfo> 
         match prodex_runtime_broker::runtime_broker_registry_contains_legacy_secrets(&bytes) {
             Ok(contains) => contains,
             Err(_) => {
-                return Ok(RegistryLegacyInfo {
+                return RegistryLegacyInfo {
                     status: RegistryLegacyStatus::Malformed,
                     current: false,
-                });
+                };
             }
         };
     if !contains_legacy_keys {
-        return Ok(RegistryLegacyInfo {
+        return RegistryLegacyInfo {
             status: RegistryLegacyStatus::NotLegacy,
             current: serde_json::from_slice::<RuntimeBrokerRegistry>(&bytes).is_ok(),
-        });
+        };
     }
     let status = match serde_json::from_slice::<LegacyRuntimeBrokerRegistry>(&bytes) {
         Ok(LegacyRuntimeBrokerRegistry {
@@ -198,10 +198,10 @@ pub(super) fn registry_legacy_status(path: &Path) -> Result<RegistryLegacyInfo> 
         }
         Err(_) => RegistryLegacyStatus::Malformed,
     };
-    Ok(RegistryLegacyInfo {
+    RegistryLegacyInfo {
         status,
         current: false,
-    })
+    }
 }
 
 pub(super) fn parse_current_registry(content: &str) -> Result<RuntimeBrokerRegistry> {
@@ -218,26 +218,21 @@ fn parse_current_registry_bytes(bytes: &[u8]) -> Result<RuntimeBrokerRegistry> {
     Ok(serde_json::from_slice(bytes)?)
 }
 
-fn read_registry_bytes(path: &Path) -> Result<RegistryBytes> {
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(RegistryBytes::Unavailable);
-        }
-        Err(_) => return Ok(RegistryBytes::Unavailable),
+fn read_registry_bytes(path: &Path) -> RegistryBytes {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return RegistryBytes::Unavailable;
     };
     if !metadata.file_type().is_file() {
-        return Ok(RegistryBytes::Unavailable);
+        return RegistryBytes::Unavailable;
     }
     if metadata.len() > RUNTIME_BROKER_REGISTRY_MAX_BYTES {
-        return Ok(RegistryBytes::TooLarge);
+        return RegistryBytes::TooLarge;
     }
-    let file = match prodex_core::open_regular_file_no_follow(path) {
-        Ok(file) => file,
-        Err(_) => return Ok(RegistryBytes::Unavailable),
+    let Ok(file) = prodex_core::open_regular_file_no_follow(path) else {
+        return RegistryBytes::Unavailable;
     };
     if !prodex_core::opened_file_matches_path(&metadata, path, &file).unwrap_or(false) {
-        return Ok(RegistryBytes::Unavailable);
+        return RegistryBytes::Unavailable;
     }
     let mut bytes = Zeroizing::new(Vec::new());
     if file
@@ -245,10 +240,10 @@ fn read_registry_bytes(path: &Path) -> Result<RegistryBytes> {
         .read_to_end(&mut bytes)
         .is_err()
     {
-        return Ok(RegistryBytes::Unavailable);
+        return RegistryBytes::Unavailable;
     }
     if bytes.len() as u64 > RUNTIME_BROKER_REGISTRY_MAX_BYTES {
-        return Ok(RegistryBytes::TooLarge);
+        return RegistryBytes::TooLarge;
     }
-    Ok(RegistryBytes::Present(bytes))
+    RegistryBytes::Present(bytes)
 }

@@ -8,7 +8,7 @@ use ratatui::widgets::Wrap;
 use ratatui::widgets::{Block, Borders, List, Paragraph};
 use std::env;
 use std::ffi::OsString;
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use terminal_ui::{
     tui_border_style, tui_connected_footer_block, tui_connected_header_block, tui_detail_style,
@@ -119,8 +119,7 @@ fn print_session_reports(
 ) -> Result<()> {
     match output_mode {
         SessionOutputPlan::IdOnly => {
-            print_session_lines(reports.iter().map(|report| report.id.clone()))?;
-            Ok(())
+            print_session_lines(reports.iter().map(|report| report.id.as_str()))?;
         }
         SessionOutputPlan::ResumeCommand => {
             print_session_lines(
@@ -128,7 +127,9 @@ fn print_session_reports(
                     .iter()
                     .map(|report| format!("prodex run {}", report.id)),
             )?;
-            Ok(())
+        }
+        SessionOutputPlan::Text if io::stdout().is_terminal() => {
+            render_session_reports_tui(reports, empty_message)?;
         }
         SessionOutputPlan::Json | SessionOutputPlan::Text => {
             let json = output_mode == SessionOutputPlan::Json;
@@ -136,14 +137,12 @@ fn print_session_reports(
                 .context("failed to render session JSON")?;
             if json {
                 print_stdout_line(&output)?;
-            } else if io::stdout().is_terminal() {
-                render_session_reports_tui(reports, empty_message)?;
             } else {
                 print_stdout_text(&output)?;
             }
-            Ok(())
         }
     }
+    Ok(())
 }
 
 fn render_session_reports_tui(reports: &[SessionReport], empty_message: &str) -> Result<()> {
@@ -395,14 +394,10 @@ fn session_scroll_update(
     Ok((next_offset, false))
 }
 
-fn print_session_lines(lines: impl IntoIterator<Item = String>) -> io::Result<()> {
-    let mut output = String::new();
+fn print_session_lines(lines: impl IntoIterator<Item = impl AsRef<str>>) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
     for line in lines {
-        output.push_str(&line);
-        output.push('\n');
-    }
-    if !output.is_empty() {
-        print_stdout_text(&output)?;
+        writeln!(stdout, "{}", line.as_ref())?;
     }
     Ok(())
 }
@@ -461,7 +456,7 @@ fn handle_session_resume(args: SessionResumeArgs) -> Result<()> {
         no_proxy: false,
         dry_run: false,
         codex_features: CodexRuntimeFeatureArgs::default(),
-        codex_args: vec![OsString::from("resume"), OsString::from(report.id.clone())],
+        codex_args: vec![OsString::from("resume"), OsString::from(report.id)],
     })
 }
 

@@ -1,8 +1,6 @@
 use std::env;
 use std::path::Path;
 
-use anyhow::Result;
-
 use super::runtime_broker_observed_binary_identity;
 use crate::{
     AppPaths, RuntimeBrokerHealth, RuntimeBrokerRegistry, RuntimeBrokerVersionGuardOutcome,
@@ -17,7 +15,7 @@ pub(crate) fn replace_runtime_broker_if_version_mismatch_with_health(
     broker_key: &str,
     registry: &RuntimeBrokerRegistry,
     health: Option<&RuntimeBrokerHealth>,
-) -> Result<RuntimeBrokerVersionGuardOutcome> {
+) -> RuntimeBrokerVersionGuardOutcome {
     let process_alive = !runtime_process_absence_proven(registry.pid);
     let observed_identity = if process_alive {
         runtime_broker_observed_binary_identity(registry, health)
@@ -50,7 +48,7 @@ pub(crate) fn replace_runtime_broker_if_version_mismatch_with_health(
         live_leases,
     );
     if decision.outcome != RuntimeBrokerVersionGuardOutcome::Replaced {
-        return Ok(decision.outcome);
+        return decision.outcome;
     }
     let current_identity = decision.current_identity;
     let replacement_reason = decision.replacement_reason.unwrap_or_else(|| {
@@ -75,7 +73,7 @@ pub(crate) fn replace_runtime_broker_if_version_mismatch_with_health(
         prodex_runtime_broker::runtime_broker_termination_outcome_plan(termination_code)
             .expect("kernel runtime broker termination outcome policy returned invalid output");
     if termination_plan == prodex_runtime_broker::BrokerTerminationOutcomePlan::Failure {
-        return Ok(RuntimeBrokerVersionGuardOutcome::TerminationFailed);
+        return RuntimeBrokerVersionGuardOutcome::TerminationFailed;
     }
     let discard_stale =
         termination_plan == prodex_runtime_broker::BrokerTerminationOutcomePlan::DiscardStale;
@@ -112,5 +110,5 @@ pub(crate) fn replace_runtime_broker_if_version_mismatch_with_health(
         }),
     );
     remove_runtime_broker_registry_if_instance_matches(paths, broker_key, &registry.instance_id);
-    Ok(RuntimeBrokerVersionGuardOutcome::Replaced)
+    RuntimeBrokerVersionGuardOutcome::Replaced
 }

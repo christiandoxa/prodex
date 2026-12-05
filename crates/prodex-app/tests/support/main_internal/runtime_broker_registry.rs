@@ -564,7 +564,7 @@ fn wait_for_existing_runtime_broker_recovery_or_exit_yields_mismatched_live_brok
         .join()
         .expect("busy mismatched health thread should join");
     assert_eq!(
-        lease_only_outcome.expect("version guard should evaluate the live client lease"),
+        lease_only_outcome,
         RuntimeBrokerVersionGuardOutcome::DeferredActiveRequests
     );
     assert!(child_lease.path.is_file());
