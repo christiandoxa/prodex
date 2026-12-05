@@ -577,9 +577,9 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
         } else {
             ""
         };
-        let reset_previous_response_retry_index = direct_current_reason.map_or(true, |reason| {
-            reason.reset_previous_response_retry_index_on_local_block()
-        });
+        let reset_previous_response_retry_index = direct_current_reason.is_none_or(
+            RuntimeWebsocketDirectCurrentFallbackReason::reset_previous_response_retry_index_on_local_block,
+        );
         let affinity_releasable = !self.candidate_has_hard_affinity(&profile_name);
         let inflight_saturated = reason == "profile_inflight_saturated";
         let full_context_retry_available = if affinity_releasable || inflight_saturated {
