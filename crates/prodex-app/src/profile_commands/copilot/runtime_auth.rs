@@ -197,8 +197,4 @@ fn fetch_copilot_runtime_legacy_token(
     )
 }
 
-pub(super) fn copilot_runtime_model_catalog_from_token(
-    value: &serde_json::Value,
-) -> Result<Vec<serde_json::Value>> {
-    prodex_provider_core::normalize_copilot_model_catalog(value).map_err(anyhow::Error::new)
-}
+pub(super) use prodex_provider_core::normalize_copilot_model_catalog as copilot_runtime_model_catalog_from_token;

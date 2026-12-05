@@ -30,7 +30,9 @@ pub(crate) fn runtime_kiro_acp_model_catalog(
             })
         })
         .collect::<Vec<_>>();
-    crate::profile_commands::normalize_kiro_model_catalog_models(&models)
+    Ok(prodex_provider_core::normalize_kiro_model_catalog_models(
+        &models,
+    )?)
 }
 
 pub(crate) fn runtime_kiro_acp_responses_value_from_prompt_turn(

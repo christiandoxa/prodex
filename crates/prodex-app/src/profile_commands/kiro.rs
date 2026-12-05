@@ -24,7 +24,7 @@ mod catalog;
 #[cfg(test)]
 #[path = "kiro/catalog_snapshot_tests.rs"]
 mod catalog_snapshot_tests;
-pub(crate) use catalog::{normalize_kiro_model_catalog_models, parse_kiro_model_catalog_text};
+pub(crate) use catalog::parse_kiro_model_catalog_text;
 
 use super::manage::print_profile_panel;
 use super::write_secret_text_file;
@@ -288,7 +288,7 @@ fn native_kiro_model_catalog(
     }
     let value: Value =
         serde_json::from_slice(&output.stdout).context("failed to parse the Kiro model catalog")?;
-    catalog::normalize_kiro_model_catalog_value(&value)
+    Ok(prodex_provider_core::normalize_kiro_model_catalog(&value)?)
 }
 
 fn read_kiro_whoami_json() -> Result<Value> {
