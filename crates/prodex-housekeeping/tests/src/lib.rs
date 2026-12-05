@@ -182,6 +182,32 @@ fn runtime_log_discovery_skips_symlink_log_files() {
 }
 
 #[test]
+fn cleanup_reports_an_oversized_runtime_log_pointer_as_a_scan_failure() {
+    let paths = test_paths("oversized-runtime-log-pointer");
+    fs::create_dir_all(&paths.root).unwrap();
+    let pointer = paths.root.join("prodex-runtime-latest.path");
+    let missing_log = paths.root.join("prodex-runtime-missing.log");
+    fs::write(
+        &pointer,
+        format!("{}\n{}", missing_log.display(), " ".repeat(128 * 1024)),
+    )
+    .unwrap();
+
+    let counts = cleanup_runtime_proxy_latest_pointer_with_counts(&pointer);
+    let pointer_preserved = pointer.is_file();
+    fs::remove_dir_all(&paths.root).unwrap();
+
+    assert_eq!(
+        counts,
+        ProdexCleanupCounts {
+            scan_failures: 1,
+            ..ProdexCleanupCounts::default()
+        }
+    );
+    assert!(pointer_preserved);
+}
+
+#[test]
 fn zero_orphan_retention_selects_fresh_orphan_managed_home() {
     let paths = test_paths("zero-retention");
     fs::create_dir_all(&paths.managed_profiles_root).expect("profiles root should exist");

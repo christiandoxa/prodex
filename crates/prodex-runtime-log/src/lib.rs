@@ -15,9 +15,11 @@ pub use load::{
 use retention::RUNTIME_LOG_FILE_PREFIX;
 pub use retention::{
     DEFAULT_RUNTIME_LOG_MAX_AGE_SECONDS, DEFAULT_RUNTIME_LOG_MAX_FILE_BYTES,
-    DEFAULT_RUNTIME_LOG_MAX_FILES, DEFAULT_RUNTIME_LOG_TOTAL_BYTES, RuntimeLogCleanupReport,
-    RuntimeLogPolicy, cleanup_runtime_log_directory, cleanup_runtime_log_directory_with_prefix,
-    runtime_log_recording_enabled,
+    DEFAULT_RUNTIME_LOG_MAX_FILES, DEFAULT_RUNTIME_LOG_TOTAL_BYTES,
+    RUNTIME_LOG_LATEST_POINTER_FILE, RuntimeLogCleanupReport, RuntimeLogPolicy,
+    cleanup_runtime_log_directory, cleanup_runtime_log_directory_with_prefix,
+    create_runtime_log_file, read_runtime_latest_log_pointer, runtime_log_recording_enabled,
+    write_runtime_latest_log_pointer,
 };
 use retention::{RuntimeLogWriterState, write_log_line};
 use runtime_proxy_crate as runtime_proxy;

@@ -113,7 +113,7 @@ pub fn cleanup_runtime_proxy_latest_pointer(pointer_path: &Path) -> bool {
 pub fn cleanup_runtime_proxy_latest_pointer_with_counts(
     pointer_path: &Path,
 ) -> ProdexCleanupCounts {
-    let content = match fs::read_to_string(pointer_path) {
+    let content = match runtime_log::read_runtime_latest_log_pointer(pointer_path) {
         Ok(content) => content,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return ProdexCleanupCounts::default();

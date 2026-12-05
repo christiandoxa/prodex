@@ -135,7 +135,7 @@ pub(crate) const RUNTIME_PROXY_HEAP_TRIM_MIN_RELEASE_BYTES: usize =
     if cfg!(test) { 1024 } else { 1024 * 1024 };
 pub(crate) const RUNTIME_PROXY_HEAP_TRIM_MIN_INTERVAL_MS: u64 = if cfg!(test) { 0 } else { 2_000 };
 pub(crate) const RUNTIME_PROXY_LOG_FILE_PREFIX: &str = "prodex-runtime";
-pub(crate) const RUNTIME_PROXY_LATEST_LOG_POINTER: &str = "prodex-runtime-latest.path";
+pub(crate) use runtime_log::RUNTIME_LOG_LATEST_POINTER_FILE as RUNTIME_PROXY_LATEST_LOG_POINTER;
 pub(crate) const CODEX_REFRESH_TOKEN_URL_OVERRIDE_ENV: &str = "CODEX_REFRESH_TOKEN_URL_OVERRIDE";
 pub(crate) const PRODEX_SECRET_BACKEND_ENV: &str = "PRODEX_SECRET_BACKEND";
 pub(crate) const PRODEX_SECRET_KEYRING_SERVICE_ENV: &str = "PRODEX_SECRET_KEYRING_SERVICE";

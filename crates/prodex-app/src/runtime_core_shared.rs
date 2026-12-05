@@ -120,9 +120,13 @@ pub(super) fn runtime_proxy_latest_log_pointer_path() -> PathBuf {
 }
 
 pub(crate) fn runtime_proxy_latest_log_path_from_pointer() -> Option<PathBuf> {
+    let log_dir = runtime_proxy_log_dir();
     runtime_proxy_latest_log_path_from_pointer_text(
-        &runtime_proxy_log_dir(),
-        &fs::read_to_string(runtime_proxy_latest_log_pointer_path()).ok()?,
+        &log_dir,
+        &runtime_log::read_runtime_latest_log_pointer(
+            &log_dir.join(RUNTIME_PROXY_LATEST_LOG_POINTER),
+        )
+        .ok()?,
     )
 }
 
@@ -159,7 +163,7 @@ pub(super) fn initialize_runtime_proxy_log_path() -> Result<PathBuf> {
     set_runtime_proxy_log_format(format);
     let log_path = create_runtime_proxy_log_path()?;
     if runtime_proxy_log_recording_enabled() {
-        write_runtime_proxy_latest_log_pointer_in_dir(&log_path, &runtime_proxy_log_dir())
+        runtime_log::write_runtime_latest_log_pointer(&log_path)
             .context("failed to update latest runtime log pointer")?;
     }
     initialize_runtime_proxy_log_contents(&log_path)?;
@@ -172,7 +176,7 @@ pub(super) fn initialize_runtime_proxy_log_path_from_config(
     set_runtime_proxy_log_format(config.log_format);
     let log_path = create_runtime_proxy_log_path_in_dir(&config.log_dir)?;
     if runtime_proxy_log_recording_enabled() {
-        write_runtime_proxy_latest_log_pointer_in_dir(&log_path, &config.log_dir)
+        runtime_log::write_runtime_latest_log_pointer(&log_path)
             .context("failed to update latest runtime log pointer")?;
     }
     initialize_runtime_proxy_log_contents(&log_path)?;
@@ -202,71 +206,11 @@ fn initialize_runtime_proxy_log_contents(log_path: &Path) -> Result<()> {
         .context("failed to initialize runtime log")
 }
 
-fn write_runtime_proxy_latest_log_pointer_in_dir(
-    log_path: &Path,
-    log_dir: &Path,
-) -> io::Result<()> {
-    if !runtime_proxy_log_recording_enabled() {
-        return Ok(());
-    }
-    let pointer_path = log_dir.join(RUNTIME_PROXY_LATEST_LOG_POINTER);
-    if let Some(parent) = pointer_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let temp_path = runtime_proxy_latest_log_pointer_temp_path(&pointer_path);
-    write_runtime_proxy_private_file(&temp_path, format!("{}\n", log_path.display()).as_bytes())?;
-    if let Err(err) = fs::rename(&temp_path, &pointer_path) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(err);
-    }
-    Ok(())
-}
-
 fn runtime_proxy_log_recording_enabled() -> bool {
     cfg!(test) || runtime_log::runtime_log_recording_enabled()
 }
 
-fn runtime_proxy_latest_log_pointer_temp_path(pointer_path: &Path) -> PathBuf {
-    let file_name = pointer_path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(RUNTIME_PROXY_LATEST_LOG_POINTER);
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    let sequence = RUNTIME_PROXY_LOG_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    pointer_path.with_file_name(format!(
-        "{file_name}.{}.{}.{}.tmp",
-        std::process::id(),
-        millis,
-        sequence
-    ))
-}
-
-fn write_runtime_proxy_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = open_runtime_proxy_private_file(path)?;
-    file.write_all(bytes)
-}
-
-#[cfg(unix)]
-pub(crate) fn open_runtime_proxy_private_file(path: &Path) -> io::Result<fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-
-    fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-}
-
-#[cfg(not(unix))]
-pub(crate) fn open_runtime_proxy_private_file(path: &Path) -> io::Result<fs::File> {
-    fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-}
+pub(crate) use runtime_log::create_runtime_log_file as open_runtime_proxy_private_file;
 
 #[cfg(test)]
 pub(crate) fn prepare_runtime_proxy_test_log_path(path: &Path) {

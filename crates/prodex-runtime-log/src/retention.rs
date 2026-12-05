@@ -2,7 +2,7 @@ use super::RuntimeAsyncLoggerInner;
 use fs2::FileExt;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -13,7 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod selection;
 
 pub(super) const RUNTIME_LOG_FILE_PREFIX: &str = "prodex-runtime";
-const RUNTIME_LOG_LATEST_POINTER_FILE: &str = "prodex-runtime-latest.path";
+pub const RUNTIME_LOG_LATEST_POINTER_FILE: &str = "prodex-runtime-latest.path";
+const RUNTIME_LOG_POINTER_MAX_BYTES: u64 = 128 * 1024;
 const RUNTIME_LOG_DIRECTORY_LOCK_FILE: &str = "prodex-runtime.lock";
 const RUNTIME_LOG_ACTIVE_LOCK_SUFFIX: &str = ".lock";
 const RUNTIME_LOG_MAX_FILE_BYTES_ENV: &str = "PRODEX_RUNTIME_LOG_MAX_BYTES";
@@ -429,7 +430,8 @@ fn create_rotated_runtime_log_path(dir: &Path) -> io::Result<PathBuf> {
     ))
 }
 
-fn create_runtime_log_file(path: &Path) -> io::Result<fs::File> {
+/// Creates a new log file with owner-only permissions on Unix.
+pub fn create_runtime_log_file(path: &Path) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -440,7 +442,23 @@ fn create_runtime_log_file(path: &Path) -> io::Result<fs::File> {
     options.open(path)
 }
 
-fn write_runtime_latest_log_pointer(log_path: &Path) -> io::Result<()> {
+/// Reads the small UTF-8 pointer file without reading arbitrary-sized content.
+pub fn read_runtime_latest_log_pointer(pointer_path: &Path) -> io::Result<String> {
+    let mut content = String::new();
+    fs::File::open(pointer_path)?
+        .take(RUNTIME_LOG_POINTER_MAX_BYTES + 1)
+        .read_to_string(&mut content)?;
+    if content.len() as u64 > RUNTIME_LOG_POINTER_MAX_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "runtime log pointer exceeds the size limit",
+        ));
+    }
+    Ok(content)
+}
+
+/// Atomically records the log path in its directory's latest-log pointer.
+pub fn write_runtime_latest_log_pointer(log_path: &Path) -> io::Result<()> {
     let Some(dir) = log_path.parent() else {
         return Ok(());
     };
@@ -456,9 +474,9 @@ fn write_runtime_latest_log_pointer(log_path: &Path) -> io::Result<()> {
         sequence
     ));
     let mut file = create_runtime_log_file(&temp)?;
-    file.write_all(format!("{}\n", log_path.display()).as_bytes())?;
+    let written = writeln!(file, "{}", log_path.display());
     drop(file);
-    if let Err(error) = fs::rename(&temp, &pointer) {
+    if let Err(error) = written.and_then(|()| fs::rename(&temp, &pointer)) {
         let _ = fs::remove_file(&temp);
         return Err(error);
     }
