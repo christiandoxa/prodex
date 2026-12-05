@@ -1,8 +1,8 @@
 use super::{
     RUNTIME_PROXY_REQUEST_CAPTURE_FAILED_MESSAGE, RUNTIME_PROXY_REQUEST_REWRITE_FAILED_MESSAGE,
     capture_runtime_proxy_request_with_memory, runtime_proxy_capture_memory_response,
-    runtime_proxy_content_length_value, runtime_proxy_dispatch_error_log_value,
-    runtime_proxy_error_is_body_too_large, runtime_proxy_max_request_body_bytes,
+    runtime_proxy_content_length_value, runtime_proxy_error_is_body_too_large,
+    runtime_proxy_max_request_body_bytes,
 };
 use std::io::{Read, Write};
 
@@ -181,7 +181,7 @@ fn dispatch_local_error_messages_are_stable_and_redacted() {
 
 #[test]
 fn dispatch_error_log_value_redacts_secret_like_material() {
-    let message = runtime_proxy_dispatch_error_log_value(
+    let message = redaction::redaction_redact_secret_like_text(
         "proxy failed: Authorization: Bearer dispatch-token and api_key=dispatch-key",
     );
 

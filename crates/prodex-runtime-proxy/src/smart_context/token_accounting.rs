@@ -12,6 +12,11 @@ pub use estimation::{
 use observed::smart_context_observed_usage_totals;
 use std::collections::BTreeSet;
 
+pub use super::normalization::token_budget::{
+    smart_context_memory_capsule_token_budget_impl as smart_context_memory_capsule_token_budget,
+    smart_context_select_memory_capsules_impl as smart_context_select_memory_capsules,
+};
+
 pub fn smart_context_token_budget_tier(available_tokens: usize) -> SmartContextTokenBudgetTier {
     smart_context_u64_budget_tier(u64::try_from(available_tokens).unwrap_or(u64::MAX))
 }
@@ -45,20 +50,6 @@ pub(crate) fn smart_context_select_memory_capsules_for_policy(
         capsules,
         smart_context_memory_capsule_token_budget(accounting, policy),
     )
-}
-
-pub fn smart_context_memory_capsule_token_budget(
-    accounting: &SmartContextObservedTokenAccounting,
-    policy: &SmartContextAdaptiveBudgetPolicy,
-) -> usize {
-    super::normalization::smart_context_memory_capsule_token_budget_impl(accounting, policy)
-}
-
-pub fn smart_context_select_memory_capsules(
-    capsules: impl IntoIterator<Item = SmartContextMemoryCapsule>,
-    token_budget: usize,
-) -> SmartContextMemoryCapsuleSelection {
-    super::normalization::smart_context_select_memory_capsules_impl(capsules, token_budget)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

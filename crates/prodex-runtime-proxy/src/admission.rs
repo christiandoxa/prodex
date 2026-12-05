@@ -100,17 +100,7 @@ pub fn runtime_proxy_pressure_mode_for_route(
     .pressure_mode
 }
 
-pub fn runtime_proxy_sync_probe_pressure_mode_for_route(
-    route_kind: RuntimeRouteKind,
-    local_overload_pressure: bool,
-    background_queue_pressure: bool,
-) -> bool {
-    runtime_proxy_pressure_mode_for_route(
-        route_kind,
-        local_overload_pressure,
-        background_queue_pressure,
-    )
-}
+pub use self::runtime_proxy_pressure_mode_for_route as runtime_proxy_sync_probe_pressure_mode_for_route;
 
 pub fn runtime_proxy_lane_limit_marks_global_overload(lane: RuntimeRouteKind) -> bool {
     runtime_proxy_admission_policy(lane, false, false, false).lane_limit_marks_global_overload

@@ -1,18 +1,10 @@
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{ResponseProfileBinding, RuntimeStateMutation};
+use crate::ResponseProfileBinding;
 
-use super::{
-    RuntimeRotationProxyShared, RuntimeRotationState, schedule_runtime_state_save_from_runtime,
-};
-pub(crate) fn schedule_runtime_binding_touch_save(
-    shared: &RuntimeRotationProxyShared,
-    runtime: &RuntimeRotationState,
-    mutation: RuntimeStateMutation,
-) {
-    schedule_runtime_state_save_from_runtime(shared, runtime, mutation);
-}
+use super::{RuntimeRotationProxyShared, RuntimeRotationState};
+pub(crate) use crate::schedule_runtime_state_save_from_runtime as schedule_runtime_binding_touch_save;
 pub(crate) fn runtime_previous_response_turn_state(
     shared: &RuntimeRotationProxyShared,
     previous_response_id: Option<&str>,

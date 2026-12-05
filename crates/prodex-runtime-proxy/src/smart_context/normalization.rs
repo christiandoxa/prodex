@@ -5,7 +5,7 @@ use prodex_kernel::rich::SmartContextNormalizationMode;
 
 mod artifacts;
 mod static_context;
-mod token_budget;
+pub(super) mod token_budget;
 
 pub(super) use artifacts::*;
 pub use artifacts::{

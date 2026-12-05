@@ -19,9 +19,7 @@ pub(crate) use prodex_runtime_store::{
 pub(crate) const RUNTIME_PROFILE_CIRCUIT_REOPEN_DECAY_SECONDS: i64 =
     if cfg!(test) { 12 } else { 1_800 };
 
-pub(crate) fn runtime_profile_circuit_half_open_probe_seconds(score: u32) -> i64 {
-    runtime_proxy_crate::runtime_profile_circuit_half_open_probe_seconds(score)
-}
+pub(crate) use runtime_proxy_crate::runtime_profile_circuit_half_open_probe_seconds;
 
 pub(crate) fn runtime_profile_route_circuit_open_until(
     runtime: &RuntimeRotationState,

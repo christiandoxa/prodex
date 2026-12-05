@@ -57,14 +57,13 @@ fn runtime_proxy_log_dispatch_error(
             [
                 runtime_proxy_log_field("request", request_id.to_string()),
                 runtime_proxy_log_field("transport", "http"),
-                runtime_proxy_log_field("error", runtime_proxy_dispatch_error_log_value(&error)),
+                runtime_proxy_log_field(
+                    "error",
+                    redaction::redaction_redact_secret_like_text(&error),
+                ),
             ],
         ),
     );
-}
-
-fn runtime_proxy_dispatch_error_log_value(error: &str) -> String {
-    redaction_redact_secret_like_text(error)
 }
 
 fn reject_runtime_proxy_capture_error(

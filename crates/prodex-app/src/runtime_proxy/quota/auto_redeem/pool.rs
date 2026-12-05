@@ -23,7 +23,7 @@ use prodex_runtime_store::runtime_profile_transport_backoff_until_from_map;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-pub(super) fn refresh_runtime_auto_redeem_pool_missing_quota(
+pub(crate) fn refresh_runtime_auto_redeem_pool_missing_quota(
     shared: &RuntimeRotationProxyShared,
     route_kind: RuntimeRouteKind,
     excluded_profiles: &BTreeSet<String>,

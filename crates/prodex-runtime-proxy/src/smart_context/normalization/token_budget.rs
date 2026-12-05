@@ -23,7 +23,7 @@ pub(in crate::smart_context) fn smart_context_u64_saturating_usize(value: u64) -
     }
 }
 
-pub(in crate::smart_context) fn smart_context_memory_capsule_token_budget_impl(
+pub fn smart_context_memory_capsule_token_budget_impl(
     accounting: &SmartContextObservedTokenAccounting,
     policy: &SmartContextAdaptiveBudgetPolicy,
 ) -> usize {
@@ -74,7 +74,7 @@ pub(in crate::smart_context) fn smart_context_memory_capsule_token_budget_impl(
     )
 }
 
-pub(in crate::smart_context) fn smart_context_select_memory_capsules_impl(
+pub fn smart_context_select_memory_capsules_impl(
     capsules: impl IntoIterator<Item = SmartContextMemoryCapsule>,
     token_budget: usize,
 ) -> SmartContextMemoryCapsuleSelection {

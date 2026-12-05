@@ -161,13 +161,10 @@ pub(super) fn runtime_smart_context_token_calibration_bucket_key_with_model(
     }
 }
 
-pub(crate) fn runtime_smart_context_model_name_from_body(body: &[u8]) -> Option<String> {
-    runtime_proxy_crate::smart_context_model_name_from_body(body)
-}
-
-pub(crate) fn runtime_smart_context_normalized_model_name(value: Option<&str>) -> Option<String> {
-    runtime_proxy_crate::smart_context_normalized_model_name(value)
-}
+pub(crate) use runtime_proxy_crate::{
+    smart_context_model_name_from_body as runtime_smart_context_model_name_from_body,
+    smart_context_normalized_model_name as runtime_smart_context_normalized_model_name,
+};
 
 pub(super) fn runtime_smart_context_budget_inputs(
     shared: &RuntimeRotationProxyShared,
