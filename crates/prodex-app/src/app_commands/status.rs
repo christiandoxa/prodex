@@ -3,6 +3,7 @@ use crate::reports::{
     InfoTokenUsageEvent, InfoTokenUsageSummary, collect_info_token_usage_summary_from_texts,
     info_token_usage_event_from_line,
 };
+use crate::runtime_background::DashboardRefresh;
 use anyhow::{Context, Result};
 use chrono::Local;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
@@ -14,7 +15,6 @@ use prodex_shared_types::InfoRuntimeQuotaObservation;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 use terminal_ui::print_panel;
@@ -38,6 +38,8 @@ const STATUS_OVERVIEW_REFRESH: Duration = Duration::from_secs(5);
 const STATUS_INPUT_POLL: Duration = Duration::from_millis(100);
 const STATUS_HISTORY_POINTS: usize = 60;
 const STATUS_TOKEN_HISTORY_POINTS: usize = 64;
+const STATUS_REFRESH_WORKER: &str = "prodex-status-refresh";
+const STATUS_REFRESH_FAILED: &str = "status refresh failed unexpectedly";
 
 struct StatusOverview {
     updated_at: String,
@@ -139,45 +141,7 @@ fn push_history(history: &mut VecDeque<u64>, value: u64) {
     history.push_back(value);
 }
 
-struct StatusRefresh {
-    receiver: Receiver<std::result::Result<StatusOverview, String>>,
-    sender: mpsc::Sender<std::result::Result<StatusOverview, String>>,
-    in_flight: bool,
-}
-
-impl StatusRefresh {
-    fn new() -> Self {
-        let (sender, receiver) = mpsc::channel();
-        Self {
-            receiver,
-            sender,
-            in_flight: false,
-        }
-    }
-
-    fn start(&mut self) {
-        if self.in_flight {
-            return;
-        }
-        self.in_flight = true;
-        let sender = self.sender.clone();
-        thread::spawn(move || {
-            let result = AppPaths::discover()
-                .and_then(|paths| collect_status_overview(&paths))
-                .map_err(|error| error.to_string());
-            let _ = sender.send(result);
-        });
-    }
-
-    fn take(&mut self) -> Option<std::result::Result<StatusOverview, String>> {
-        let mut latest = None;
-        while let Ok(snapshot) = self.receiver.try_recv() {
-            self.in_flight = false;
-            latest = Some(snapshot);
-        }
-        latest
-    }
-}
+type StatusRefresh = DashboardRefresh<Result<StatusOverview, String>>;
 
 pub(crate) fn handle_status(args: StatusArgs) -> Result<()> {
     if args.once || !io::stdin().is_terminal() || !io::stdout().is_terminal() {
@@ -234,7 +198,7 @@ fn watch_status(resource_interval: Duration) -> Result<()> {
                     &resource_snapshot,
                     &history,
                     overview_error.as_deref(),
-                    refresh.in_flight,
+                    refresh.is_in_flight(),
                 );
             })?;
             dirty = false;
@@ -282,7 +246,15 @@ fn update_status_state(context: StatusUpdateContext<'_>) {
         dirty,
     } = context;
     if now >= *next_overview_refresh {
-        refresh.start();
+        refresh.try_start(
+            STATUS_REFRESH_WORKER,
+            || {
+                AppPaths::discover()
+                    .and_then(|paths| collect_status_overview(&paths))
+                    .map_err(|error| error.to_string())
+            },
+            Err(STATUS_REFRESH_FAILED.to_string()),
+        );
         *next_overview_refresh = now + STATUS_OVERVIEW_REFRESH;
     }
     if let Some(result) = refresh.take() {

@@ -87,7 +87,7 @@ fn watch_profile_quota_tui(
     let mut next_refresh_at = None;
 
     loop {
-        if let Some(next_snapshot) = refresh.take_latest() {
+        if let Some(next_snapshot) = refresh.take() {
             snapshot = merge_profile_quota_watch_snapshot(&snapshot, next_snapshot);
             redraw_needed = true;
             next_refresh_at = Some(quota_watch_next_refresh_at());
@@ -155,7 +155,8 @@ fn start_profile_quota_watch_refresh(
     let provider = provider.clone();
     let codex_home = codex_home.to_path_buf();
     let base_url = base_url.map(str::to_string);
-    refresh.try_start_catching_panic(
+    refresh.try_start(
+        QUOTA_REFRESH_WORKER,
         move || ProfileQuotaWatchSnapshot {
             updated: quota_watch_updated_at(),
             quota: fetch_profile_quota(&provider, &codex_home, base_url.as_deref())

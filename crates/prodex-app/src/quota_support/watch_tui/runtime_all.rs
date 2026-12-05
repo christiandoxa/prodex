@@ -80,7 +80,7 @@ fn watch_all_quotas_plain(
                 Instant::now() + Duration::from_secs(ALL_QUOTA_WATCH_AUTH_BACKOFF_POLL_SECONDS);
         }
 
-        if let Some(next_snapshot) = refresh.take_latest() {
+        if let Some(next_snapshot) = refresh.take() {
             snapshot = merge_all_quota_watch_snapshot(&snapshot, next_snapshot);
             redraw_needed = true;
             next_refresh_at = Some(all_quota_watch_next_refresh_at(
@@ -260,7 +260,7 @@ fn poll_all_quota_watch_tui_state(context: AllQuotaWatchPollContext<'_>) {
         *next_auth_backoff_poll_at =
             Instant::now() + Duration::from_secs(ALL_QUOTA_WATCH_AUTH_BACKOFF_POLL_SECONDS);
     }
-    if let Some(next_snapshot) = refresh.take_latest() {
+    if let Some(next_snapshot) = refresh.take() {
         *snapshot = merge_all_quota_watch_snapshot(snapshot, next_snapshot);
         *redraw_needed = true;
         *next_refresh_at = Some(all_quota_watch_next_refresh_at(

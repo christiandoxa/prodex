@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime_background::DashboardRefresh;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[path = "watch_tui.rs"]
@@ -50,6 +51,7 @@ struct AllQuotaWatchLayout {
 
 const QUOTA_WATCH_INPUT_POLL_MS: u64 = 100;
 const ALL_QUOTA_WATCH_AUTH_BACKOFF_POLL_SECONDS: u64 = 1;
+const QUOTA_REFRESH_WORKER: &str = "prodex-quota-refresh";
 enum QuotaWatchCommand {
     Up,
     Down,
@@ -87,93 +89,8 @@ struct ProfileQuotaWatchSnapshot {
     quota: std::result::Result<ProviderQuotaSnapshot, String>,
 }
 
-struct QuotaWatchRefresh<T> {
-    receiver: Receiver<T>,
-    sender: mpsc::Sender<T>,
-    in_flight: bool,
-}
-
-type AllQuotaWatchRefresh = QuotaWatchRefresh<AllQuotaWatchSnapshot>;
-type ProfileQuotaWatchRefresh = QuotaWatchRefresh<ProfileQuotaWatchSnapshot>;
-
-impl<T: Send + 'static> QuotaWatchRefresh<T> {
-    fn new() -> Self {
-        let (sender, receiver) = mpsc::channel();
-        Self {
-            receiver,
-            sender,
-            in_flight: false,
-        }
-    }
-
-    #[cfg(test)]
-    fn try_start<F>(&mut self, load: F) -> bool
-    where
-        F: FnOnce() -> T + Send + 'static,
-    {
-        if self.in_flight {
-            return false;
-        }
-
-        let sender = self.sender.clone();
-        if thread::Builder::new()
-            .name("prodex-quota-refresh".to_string())
-            .spawn(move || {
-                let _ = sender.send(load());
-            })
-            .is_err()
-        {
-            return false;
-        }
-        self.in_flight = true;
-        true
-    }
-
-    fn try_start_catching_panic<F>(&mut self, load: F, fallback: T) -> bool
-    where
-        F: FnOnce() -> T + Send + 'static,
-        T: Clone,
-    {
-        if self.in_flight {
-            return false;
-        }
-
-        let sender = self.sender.clone();
-        let panic_fallback = fallback.clone();
-        if thread::Builder::new()
-            .name("prodex-quota-refresh".to_string())
-            .spawn(move || {
-                let snapshot = crate::runtime_panic::catch_runtime_unwind_silently(load)
-                    .unwrap_or(panic_fallback);
-                let _ = sender.send(snapshot);
-            })
-            .is_err()
-        {
-            let _ = self.sender.send(fallback);
-            return false;
-        }
-        self.in_flight = true;
-        true
-    }
-
-    fn take_latest(&mut self) -> Option<T> {
-        let mut latest = None;
-        loop {
-            match self.receiver.try_recv() {
-                Ok(snapshot) => {
-                    self.in_flight = false;
-                    latest = Some(snapshot);
-                }
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.in_flight = false;
-                    break;
-                }
-            }
-        }
-        latest
-    }
-}
+type AllQuotaWatchRefresh = DashboardRefresh<AllQuotaWatchSnapshot>;
+type ProfileQuotaWatchRefresh = DashboardRefresh<ProfileQuotaWatchSnapshot>;
 
 fn render_quota_watch_error_panel(title: &str, message: &str) -> String {
     prodex_quota::render_quota_error_panel_with_width(
@@ -381,7 +298,8 @@ fn start_all_quota_watch_refresh(
     let paths = paths.clone();
     let base_url = base_url.map(str::to_string);
     let auth_filter = auth_filter.clone();
-    refresh.try_start_catching_panic(
+    refresh.try_start(
+        QUOTA_REFRESH_WORKER,
         move || {
             load_all_quota_watch_snapshot(
                 &paths,

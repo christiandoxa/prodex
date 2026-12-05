@@ -7,11 +7,60 @@ use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
+    mpsc::{self, Receiver, TryRecvError},
 };
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use super::{runtime_proxy_latest_log_path_from_pointer, runtime_proxy_log_to_path};
+
+pub(crate) struct DashboardRefresh<T> {
+    pending: Option<(Receiver<T>, T)>,
+}
+
+impl<T: Send + 'static> DashboardRefresh<T> {
+    pub(crate) fn new() -> Self {
+        Self { pending: None }
+    }
+
+    pub(crate) fn is_in_flight(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(crate) fn try_start(
+        &mut self,
+        name: &str,
+        load: impl FnOnce() -> T + Send + 'static,
+        fallback: T,
+    ) -> bool {
+        if self.is_in_flight() {
+            return false;
+        }
+
+        let (sender, receiver) = mpsc::channel();
+        let worker = thread::Builder::new()
+            .name(name.to_string())
+            .spawn(move || {
+                if let Ok(snapshot) = catch_runtime_unwind_silently(load) {
+                    let _ = sender.send(snapshot);
+                }
+            });
+        // Only the worker owns the sender, so a panic or spawn failure releases the refresh.
+        self.pending = Some((receiver, fallback));
+        worker.is_ok()
+    }
+
+    pub(crate) fn take(&mut self) -> Option<T> {
+        match self.pending.as_ref()?.0.try_recv() {
+            Ok(snapshot) => {
+                self.pending = None;
+                Some(snapshot)
+            }
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => self.pending.take().map(|(_, fallback)| fallback),
+        }
+    }
+}
 
 pub(crate) fn spawn_runtime_background_worker_or_log(
     name: impl Into<String>,

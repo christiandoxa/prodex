@@ -1,5 +1,35 @@
 use super::*;
 
+#[test]
+fn status_refresh_reports_loader_panic_and_accepts_the_next_refresh() {
+    let mut refresh = StatusRefresh::new();
+    assert!(refresh.try_start(
+        STATUS_REFRESH_WORKER,
+        || panic!("test status loader panic"),
+        Err(STATUS_REFRESH_FAILED.to_string()),
+    ));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let result = loop {
+        if let Some(result) = refresh.take() {
+            break Some(result);
+        }
+        if Instant::now() >= deadline {
+            break None;
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert!(matches!(
+        result,
+        Some(Err(message)) if message == STATUS_REFRESH_FAILED
+    ));
+    assert!(!refresh.is_in_flight());
+    assert!(refresh.try_start(
+        STATUS_REFRESH_WORKER,
+        || Err("next status refresh".to_string()),
+        Err(STATUS_REFRESH_FAILED.to_string()),
+    ));
+}
+
 fn status_usage_window(
     used_percent: Option<i64>,
     reset_at: Option<i64>,
