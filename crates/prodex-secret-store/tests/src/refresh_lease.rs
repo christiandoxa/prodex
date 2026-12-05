@@ -185,6 +185,46 @@ fn refresh_lease_ignores_oversized_result_file() {
 }
 
 #[test]
+fn refresh_lease_contender_does_not_remove_stale_result_while_owner_is_live() {
+    let root = temp_dir("refresh-lease-live-owner-stale-result");
+    let sensitive_key = "live-owner-stale-result-token";
+    let coordinator = RefreshLeaseCoordinator::new(&root)
+        .with_result_ttl(Duration::ZERO)
+        .with_wait_timeout(Duration::ZERO);
+    let paths = coordinator.paths_for_key(sensitive_key);
+    let mut owner = match coordinator.acquire(sensitive_key).unwrap() {
+        RefreshLeaseDecision::Owner(owner) => owner,
+        other => panic!("expected owner, got {other:?}"),
+    };
+    write_private_file_atomic(paths.result_path(), b"{\"access_token\":\"stale\"}").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(paths.result_path())
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(std::time::UNIX_EPOCH))
+        .unwrap();
+
+    assert!(matches!(
+        coordinator.acquire(sensitive_key).unwrap(),
+        RefreshLeaseDecision::Bypass {
+            reason: RefreshLeaseBypassReason::WaitTimeout
+        }
+    ));
+    assert!(paths.result_path().exists());
+
+    owner.release().unwrap();
+    match coordinator.acquire(sensitive_key).unwrap() {
+        RefreshLeaseDecision::Owner(next_owner) => {
+            assert!(!paths.result_path().exists());
+            drop(next_owner);
+        }
+        other => panic!("expected next owner after release, got {other:?}"),
+    }
+
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn refresh_lease_rejects_oversized_committed_result() {
     let root = temp_dir("refresh-lease-oversized-commit");
     let coordinator = RefreshLeaseCoordinator::new(&root);

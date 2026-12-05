@@ -94,7 +94,6 @@ impl RefreshLeaseCoordinator {
         let paths = self.paths_for_key(sensitive_key);
         SecureDirectory::open(&self.root, true)
             .map_err(|error| RefreshLeaseError::io(&self.root, error))?;
-        remove_stale_result(&paths.result_path, self.result_ttl)?;
 
         if let Some(result_json) = read_fresh_result(&paths.result_path, self.result_ttl)? {
             return Ok(RefreshLeaseDecision::Follower { result_json });
@@ -119,6 +118,9 @@ impl RefreshLeaseCoordinator {
                         owner.release()?;
                         return Ok(RefreshLeaseDecision::Follower { result_json });
                     }
+                    // A contender can observe an old result just before its owner replaces it.
+                    secure_file::remove_untrusted_entry(&owner.result_path)
+                        .map_err(|error| RefreshLeaseError::io(&owner.result_path, error))?;
                     return Ok(RefreshLeaseDecision::Owner(owner));
                 }
                 Err(err) if refresh_lease_contention_error(&err) => {}
@@ -422,13 +424,6 @@ pub fn plan_refresh_lease_error_response(
     }
 }
 
-fn remove_stale_result(path: &Path, ttl: Duration) -> Result<(), RefreshLeaseError> {
-    if is_path_stale(path, ttl)? {
-        remove_entry(path)?;
-    }
-    Ok(())
-}
-
 fn cleanup_stale_lock(path: &Path, ttl: Duration) -> Result<(), RefreshLeaseError> {
     let opened = match secure_file::open_file(path, FileSecurity::Private) {
         Ok(Some(opened)) => opened,
@@ -527,16 +522,6 @@ fn refresh_lease_contention_error(error: &io::Error) -> bool {
     contention
 }
 
-fn is_path_stale(path: &Path, ttl: Duration) -> Result<bool, RefreshLeaseError> {
-    let opened = match secure_file::open_file(path, FileSecurity::Private) {
-        Ok(Some(opened)) => opened,
-        Ok(None) => return Ok(false),
-        Err(error) if unsafe_entry_error(&error) => return Ok(true),
-        Err(error) => return Err(RefreshLeaseError::io(path, error)),
-    };
-    Ok(metadata_is_stale(opened.metadata(), ttl))
-}
-
 fn metadata_is_stale(metadata: &fs::Metadata, ttl: Duration) -> bool {
     let modified = match metadata.modified() {
         Ok(modified) => modified,
@@ -557,10 +542,6 @@ fn unsafe_entry_error(error: &io::Error) -> bool {
             | io::ErrorKind::NotADirectory
             | io::ErrorKind::PermissionDenied
     )
-}
-
-fn remove_entry(path: &Path) -> Result<(), RefreshLeaseError> {
-    secure_file::remove_untrusted_entry(path).map_err(|error| RefreshLeaseError::io(path, error))
 }
 
 fn refresh_result_size_error(path: &Path) -> RefreshLeaseError {

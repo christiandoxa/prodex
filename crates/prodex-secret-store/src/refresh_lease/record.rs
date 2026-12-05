@@ -133,16 +133,12 @@ pub(super) fn read_fresh_result(
     let opened = match secure_file::open_file(path, FileSecurity::Private) {
         Ok(Some(opened)) => opened,
         Ok(None) => return Ok(None),
-        Err(error) if unsafe_entry_error(&error) => {
-            remove_entry(path)?;
-            return Ok(None);
-        }
+        Err(error) if unsafe_entry_error(&error) => return Ok(None),
         Err(error) => return Err(RefreshLeaseError::io(path, error)),
     };
     if metadata_is_stale(opened.metadata(), ttl)
         || opened.metadata().len() > REFRESH_LEASE_RECORD_MAX_BYTES
     {
-        remove_entry(path)?;
         return Ok(None);
     }
     let mut bytes = Zeroizing::new(
@@ -151,16 +147,9 @@ pub(super) fn read_fresh_result(
             .map_err(|error| RefreshLeaseError::io(path, error))?,
     );
     match String::from_utf8(std::mem::take(&mut *bytes)) {
-        Ok(value) => match decode_result_record(Zeroizing::new(value)) {
-            Some(value) => Ok(Some(value)),
-            None => {
-                remove_entry(path)?;
-                Ok(None)
-            }
-        },
+        Ok(value) => Ok(decode_result_record(Zeroizing::new(value))),
         Err(error) => {
             drop(Zeroizing::new(error.into_bytes()));
-            remove_entry(path)?;
             Ok(None)
         }
     }
