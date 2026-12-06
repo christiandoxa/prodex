@@ -319,7 +319,7 @@ fn command_tool_status(id: OptionalToolId, command: &str) -> ToolHealth {
     for root in &roots {
         for candidate in managed_optimizer_command_candidates(root, command) {
             if candidate.is_file() {
-                return resolved_managed_command(id, root, candidate, command_probe_args(id))
+                return resolved_managed_command(id, root, candidate, &["--version"])
                     .map(ToolHealth::installed)
                     .unwrap_or_else(|error| invalid_tool(id, error));
             }
@@ -328,14 +328,9 @@ fn command_tool_status(id: OptionalToolId, command: &str) -> ToolHealth {
     for root in path_dirs_from_env() {
         let candidate = root.join(command);
         if candidate.is_file() {
-            return resolved_command_tool(
-                id,
-                candidate,
-                ToolDiscoverySource::Path,
-                command_probe_args(id),
-            )
-            .map(ToolHealth::installed)
-            .unwrap_or_else(|error| invalid_tool(id, error));
+            return resolved_command_tool(id, candidate, ToolDiscoverySource::Path, &["--version"])
+                .map(ToolHealth::installed)
+                .unwrap_or_else(|error| invalid_tool(id, error));
         }
         #[cfg(windows)]
         for suffix in ["exe", "cmd", "bat"] {
@@ -345,7 +340,7 @@ fn command_tool_status(id: OptionalToolId, command: &str) -> ToolHealth {
                     id,
                     candidate,
                     ToolDiscoverySource::Path,
-                    command_probe_args(id),
+                    &["--version"],
                 )
                 .map(ToolHealth::installed)
                 .unwrap_or_else(|error| invalid_tool(id, error));
@@ -356,10 +351,6 @@ fn command_tool_status(id: OptionalToolId, command: &str) -> ToolHealth {
         id,
         format!("{command} was not found in managed roots or PATH"),
     )
-}
-
-fn command_probe_args(_id: OptionalToolId) -> &'static [&'static str] {
-    &["--version"]
 }
 
 fn playwright_tool_status() -> ToolHealth {

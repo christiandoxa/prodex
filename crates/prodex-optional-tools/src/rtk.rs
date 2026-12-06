@@ -3,6 +3,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::discovery::home_dir_from_env;
 use crate::fs_ops::{write_executable_file, write_text_file};
 use crate::localization::ensure_agents_reference;
 use crate::{PRODEX_RTK_CODEX_AWARENESS, RTK_MD};
@@ -180,12 +181,6 @@ fn absolutize_path_lossy(path: PathBuf) -> PathBuf {
     env::current_dir()
         .map(|current_dir| current_dir.join(&path))
         .unwrap_or(path)
-}
-
-fn home_dir_from_env() -> Option<PathBuf> {
-    env::var_os("HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("USERPROFILE").map(PathBuf::from))
 }
 
 #[cfg(test)]
