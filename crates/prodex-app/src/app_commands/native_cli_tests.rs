@@ -1,19 +1,7 @@
 use super::resolve_super_launch_decisions_with_prompts;
-use prodex_cli::{SuperArgs, SuperExternalProvider};
+use crate::super_args;
+use prodex_cli::SuperExternalProvider;
 use prodex_provider_core::ProviderId;
-
-fn super_args(values: &[&str]) -> SuperArgs {
-    let mut argv = vec!["prodex", "s"];
-    argv.extend(values.iter().copied());
-    let crate::Commands::Super(mut args) =
-        crate::parse_cli_command_from(argv).expect("Super command should parse")
-    else {
-        panic!("expected Super command");
-    };
-    args.extract_super_overrides_from_codex_args()
-        .expect("Super overrides should parse");
-    *args
-}
 
 #[test]
 fn native_kiro_resolution_preserves_explicit_provider_without_prompt() {

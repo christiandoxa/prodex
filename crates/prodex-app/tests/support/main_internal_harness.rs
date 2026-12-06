@@ -13,11 +13,6 @@ fn runtime_proxy_lane_admission_for_global_limit(global_limit: usize) -> Runtime
     })
 }
 
-fn runtime_proxy_in_local_overload_backoff(shared: &RuntimeRotationProxyShared) -> bool {
-    let now = Local::now().timestamp().max(0) as u64;
-    shared.local_overload_backoff_until.load(Ordering::SeqCst) > now
-}
-
 fn save_runtime_continuations(
     paths: &AppPaths,
     continuations: &RuntimeContinuationStore,

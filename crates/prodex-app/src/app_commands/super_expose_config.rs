@@ -104,22 +104,10 @@ fn materialize_super_expose_launch_decisions(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::super_args;
     use prodex_cli::SubAgentReasoningEffort;
     use prodex_provider_core::ProviderId;
     use std::cell::RefCell;
-
-    fn super_args(values: &[&str]) -> SuperArgs {
-        let mut argv = vec!["prodex", "s"];
-        argv.extend(values.iter().copied());
-        let crate::Commands::Super(mut args) =
-            crate::parse_cli_command_from(argv).expect("Super command should parse")
-        else {
-            panic!("expected Super command");
-        };
-        args.extract_super_overrides_from_codex_args()
-            .expect("Super tail should extract");
-        *args
-    }
 
     #[test]
     fn expose_freezes_prompted_main_and_sub_agent_choices() {

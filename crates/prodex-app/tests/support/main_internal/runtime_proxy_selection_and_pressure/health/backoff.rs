@@ -54,14 +54,14 @@ fn local_proxy_overload_backoff_activates_and_expires() {
         runtime: Arc::new(Mutex::new(runtime)),
     };
 
-    assert!(!runtime_proxy_in_local_overload_backoff(&shared));
+    assert!(!runtime_proxy_local_overload_pressure_active(&shared));
     mark_runtime_proxy_local_overload(&shared, "test");
-    assert!(runtime_proxy_in_local_overload_backoff(&shared));
+    assert!(runtime_proxy_local_overload_pressure_active(&shared));
 
     shared
         .local_overload_backoff_until
         .store(0, Ordering::SeqCst);
-    assert!(!runtime_proxy_in_local_overload_backoff(&shared));
+    assert!(!runtime_proxy_local_overload_pressure_active(&shared));
 }
 
 #[test]

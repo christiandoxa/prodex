@@ -248,24 +248,12 @@ mod sub_agent_prompt_tests {
         ResolvedMainAgentConfig, codex_cli_config_override_value,
         resolve_super_launch_decisions_with_prompts, resolve_super_sub_agent,
     };
+    use crate::super_args;
     use prodex_cli::{SubAgentConfig, SubAgentReasoningEffort, SuperLaunchTarget};
     use prodex_provider_core::ProviderId;
     use std::cell::RefCell;
 
     const SESSION_ID: &str = "00000000-0000-7000-8000-000000000042";
-
-    fn super_args(values: &[&str]) -> prodex_cli::SuperArgs {
-        let mut argv = vec!["prodex", "s"];
-        argv.extend(values.iter().copied());
-        let crate::Commands::Super(mut args) =
-            crate::parse_cli_command_from(argv).expect("Super command should parse")
-        else {
-            panic!("expected Super command");
-        };
-        args.extract_super_overrides_from_codex_args()
-            .expect("Super tail should extract");
-        *args
-    }
 
     #[test]
     fn concurrency_menu_uses_exact_bounded_presets_with_default_first() {

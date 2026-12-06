@@ -3,6 +3,19 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+pub(crate) fn super_args(values: &[&str]) -> prodex_cli::SuperArgs {
+    let mut argv = vec!["prodex", "s"];
+    argv.extend(values.iter().copied());
+    let crate::Commands::Super(mut args) =
+        crate::parse_cli_command_from(argv).expect("Super command should parse")
+    else {
+        panic!("expected Super command");
+    };
+    args.extract_super_overrides_from_codex_args()
+        .expect("Super tail should extract");
+    *args
+}
+
 // ponytail: Migrate remaining cases to injected readers if this blocks parallel tests.
 static TEST_ENV_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
