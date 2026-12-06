@@ -548,12 +548,11 @@ fn repair_session_file_metadata_prefix(
     let transaction =
         SessionRepairTransaction::begin(repository_root, path, SESSION_STORE_FILE_MAX_BYTES)?;
     let raw = transaction.contents();
-    let lines = raw.lines().map(ToOwned::to_owned).collect::<Vec<_>>();
-    if !lines.iter().any(|line| !line.trim().is_empty()) {
+    if raw.trim().is_empty() {
         return Ok(false);
     }
-    let line_facts = lines
-        .iter()
+    let line_facts = raw
+        .lines()
         .map(|line| {
             let starts_resume_metadata = session_line_starts_resume_metadata(line);
             let matches_selector = session_line_resume_id_matches(line, selector);
@@ -573,24 +572,23 @@ fn repair_session_file_metadata_prefix(
     if !plan.should_repair {
         return Ok(false);
     }
-    let metadata_line = if plan.synthesize_metadata {
+    let mut repaired = String::new();
+    if plan.synthesize_metadata {
         let Some(line) = session_meta::synthetic_session_metadata_line(path, selector, &line_facts)
         else {
             return Ok(false);
         };
-        line
+        repaired.push_str(&line);
     } else {
-        let Some(selected_line) = plan.selected_line.and_then(|index| lines.get(index)) else {
+        let Some(selected_line) = plan.selected_line.and_then(|index| line_facts.get(index)) else {
             return Ok(false);
         };
-        selected_line.clone()
-    };
-    let mut repaired = String::new();
-    repaired.push_str(&metadata_line);
+        repaired.push_str(selected_line.text);
+    }
     repaired.push('\n');
-    for (line, keep) in lines.iter().zip(plan.keep_lines) {
+    for (line, keep) in line_facts.iter().zip(plan.keep_lines) {
         if keep {
-            repaired.push_str(line);
+            repaired.push_str(line.text);
             repaired.push('\n');
         }
     }

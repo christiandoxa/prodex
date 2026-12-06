@@ -1,6 +1,64 @@
 use super::*;
 
 #[test]
+fn session_repair_leaves_oversized_output_unwritten() {
+    let root = test_temp_dir("session-repair-output-limit");
+    let path = root.join("rollout-2026-07-11T11-17-19-01900000-0000-7000-8000-000000000901.jsonl");
+    let prefix = r#"{"type":"event","payload":{"message":""#;
+    let suffix = "\"}}\n";
+    let message = "x".repeat(SESSION_STORE_FILE_MAX_BYTES as usize - prefix.len() - suffix.len());
+    let raw = format!("{prefix}{message}{suffix}");
+    fs::write(&path, &raw).unwrap();
+
+    let repaired = repair_codex_session_metadata_prefix(&path, &raw);
+    let persisted = fs::read_to_string(&path).unwrap();
+    let has_backup = path.with_extension("jsonl.prodex-repair-bak").exists();
+    fs::remove_dir_all(root).unwrap();
+
+    assert!(
+        repaired
+            .expect_err("a repair must respect the session size limit")
+            .to_string()
+            .contains("exceeds safe size limit")
+    );
+    assert_eq!(persisted, raw);
+    assert!(!has_backup);
+}
+
+#[test]
+fn repair_transaction_rejects_oversized_compressed_output() {
+    let root = test_temp_dir("session-repair-compressed-output-limit");
+    let path = root.join("rollout.jsonl.zst");
+    let original = zstd::stream::encode_all(b"{}\n".as_slice(), 3).unwrap();
+    let replacement = b"{\"id\":\"0123456789abcdef\"}\n";
+    assert!(
+        zstd::stream::encode_all(replacement.as_slice(), 3)
+            .unwrap()
+            .len()
+            > replacement.len()
+    );
+    fs::write(&path, &original).unwrap();
+
+    let transaction =
+        repair_transaction::SessionRepairTransaction::begin(&root, &path, replacement.len() as u64)
+            .unwrap();
+    let result = transaction.commit(replacement);
+    let persisted = fs::read(&path).unwrap();
+    let has_backup = path.with_extension("zst.prodex-repair-bak").exists();
+    assert_no_repair_temporary_files(&root);
+    fs::remove_dir_all(root).unwrap();
+
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("exceeds safe size limit")
+    );
+    assert_eq!(persisted, original);
+    assert!(!has_backup);
+}
+
+#[test]
 fn repair_codex_session_metadata_prefix_preserves_subagent_metadata() {
     let root = test_temp_dir("session-preserve-subagent-metadata");
     let session_id = "01900000-0000-7000-8000-000000000001";

@@ -1,4 +1,5 @@
-use anyhow::{Context, Result, bail};
+use super::session_file::is_compressed_session_file;
+use anyhow::{Context, Result, bail, ensure};
 use same_file::Handle;
 use std::ffi::OsString;
 use std::fs::{self, File, Metadata, OpenOptions};
@@ -20,18 +21,15 @@ pub(super) struct SessionRepairTransaction {
     parent: PathBuf,
     source: File,
     source_revision: SourceRevision,
-    source_bytes: Vec<u8>,
+    compressed_source_bytes: Option<Vec<u8>>,
     contents: String,
+    max_bytes: u64,
     _maintenance_lock: File,
 }
 
 impl SessionRepairTransaction {
     pub(super) fn begin(repository_root: &Path, path: &Path, max_bytes: u64) -> Result<Self> {
         let maintenance_lock = acquire_repository_lock(repository_root)?;
-        Self::begin_with_lock(path, max_bytes, maintenance_lock)
-    }
-
-    fn begin_with_lock(path: &Path, max_bytes: u64, maintenance_lock: File) -> Result<Self> {
         let parent = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
@@ -39,13 +37,7 @@ impl SessionRepairTransaction {
             .to_path_buf();
         require_directory(&parent)?;
         let (source, metadata) = open_regular_file(path, false)?;
-        if metadata.len() > max_bytes {
-            bail!(
-                "session {} exceeds safe size limit ({} bytes)",
-                path.display(),
-                max_bytes
-            );
-        }
+        check_session_size(path, metadata.len(), max_bytes)?;
 
         let source_revision = SourceRevision::from_metadata(&metadata);
         let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
@@ -53,22 +45,19 @@ impl SessionRepairTransaction {
             .take(max_bytes.saturating_add(1))
             .read_to_end(&mut bytes)
             .with_context(|| format!("failed to read session {}", path.display()))?;
-        if bytes.len() as u64 > max_bytes {
-            bail!(
-                "session {} exceeds safe size limit ({} bytes)",
-                path.display(),
-                max_bytes
-            );
-        }
+        check_session_size(path, bytes.len() as u64, max_bytes)?;
         verify_source(path, &source, &source_revision)?;
-        let decoded = decode_session_bytes(path, &bytes, max_bytes)?;
-        if decoded.len() as u64 > max_bytes {
-            bail!(
-                "session {} exceeds safe size limit ({} bytes)",
-                path.display(),
-                max_bytes
-            );
-        }
+        let (decoded, compressed_source_bytes) = if is_compressed_session_file(path) {
+            let mut decoded = Vec::new();
+            zstd::stream::read::Decoder::new(bytes.as_slice())?
+                .take(max_bytes.saturating_add(1))
+                .read_to_end(&mut decoded)
+                .context("failed to decompress session")?;
+            check_session_size(path, decoded.len() as u64, max_bytes)?;
+            (decoded, Some(bytes))
+        } else {
+            (bytes, None)
+        };
         let contents = String::from_utf8(decoded)
             .with_context(|| format!("failed to decode session {}", path.display()))?;
 
@@ -77,8 +66,9 @@ impl SessionRepairTransaction {
             parent,
             source,
             source_revision,
-            source_bytes: bytes,
+            compressed_source_bytes,
             contents,
+            max_bytes,
             _maintenance_lock: maintenance_lock,
         })
     }
@@ -110,22 +100,37 @@ impl SessionRepairTransaction {
             parent,
             source,
             source_revision,
-            source_bytes,
-            contents: _contents,
+            compressed_source_bytes,
+            contents,
+            max_bytes,
             _maintenance_lock,
         } = self;
+        check_session_size(&path, repaired.len() as u64, max_bytes)?;
         verify_source(&path, &source, &source_revision)?;
-        let mut backup = ensure_backup(&path, &source_bytes)?;
+        let mut backup = ensure_backup(
+            &path,
+            compressed_source_bytes
+                .as_deref()
+                .unwrap_or(contents.as_bytes()),
+        )?;
 
         let result = (|| {
             let mut temporary = create_temporary_file(&path)?;
-            let encoded = encode_session_bytes(&path, repaired)?;
-            temporary.file_mut().write_all(&encoded).with_context(|| {
+            let compressed = compressed_source_bytes.is_some();
+            if compressed {
+                zstd::stream::copy_encode(repaired, temporary.file_mut(), 3)
+            } else {
+                temporary.file_mut().write_all(repaired)
+            }
+            .with_context(|| {
                 format!(
                     "failed to write repaired session {}",
                     temporary.path().display()
                 )
             })?;
+            if compressed {
+                check_session_size(&path, temporary.file().metadata()?.len(), max_bytes)?;
+            }
             temporary.file_mut().sync_all().with_context(|| {
                 format!(
                     "failed to sync repaired session {}",
@@ -157,34 +162,13 @@ impl SessionRepairTransaction {
     }
 }
 
-fn decode_session_bytes(path: &Path, bytes: &[u8], max_bytes: u64) -> Result<Vec<u8>> {
-    if path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with(".jsonl.zst"))
-    {
-        let decoder = zstd::stream::read::Decoder::new(bytes)?;
-        let mut decoded = Vec::new();
-        decoder
-            .take(max_bytes.saturating_add(1))
-            .read_to_end(&mut decoded)
-            .context("failed to decompress session")?;
-        Ok(decoded)
-    } else {
-        Ok(bytes.to_vec())
-    }
-}
-
-fn encode_session_bytes(path: &Path, bytes: &[u8]) -> Result<Vec<u8>> {
-    if path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with(".jsonl.zst"))
-    {
-        zstd::stream::encode_all(bytes, 3).context("failed to compress repaired session")
-    } else {
-        Ok(bytes.to_vec())
-    }
+fn check_session_size(path: &Path, bytes: u64, max_bytes: u64) -> Result<()> {
+    ensure!(
+        bytes <= max_bytes,
+        "session {} exceeds safe size limit ({max_bytes} bytes)",
+        path.display()
+    );
+    Ok(())
 }
 
 pub(super) fn repository_root(path: &Path) -> &Path {
