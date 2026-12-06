@@ -197,20 +197,20 @@ fn visit_session_lines_from_reader(
     let mut line = String::new();
     loop {
         line.clear();
-        let read = reader
-            .read_line(&mut line)
-            .with_context(|| format!("failed to read session {}", path.display()))?;
-        if read == 0 {
-            return Ok(SessionFileScan {
-                matched: false,
-                complete_offset: decoded_bytes,
-            });
-        }
+        let read = reader.read_line(&mut line);
+        // A limit-truncated UTF-8 sequence still reports the size limit.
         if reader.limit() == 0 {
             bail!(
                 "session exceeds safe size limit ({} bytes)",
                 SESSION_STORE_FILE_MAX_BYTES
             );
+        }
+        let read = read.with_context(|| format!("failed to read session {}", path.display()))?;
+        if read == 0 {
+            return Ok(SessionFileScan {
+                matched: false,
+                complete_offset: decoded_bytes,
+            });
         }
         decoded_bytes = decoded_bytes.saturating_add(read as u64);
         if !line.ends_with('\n') {
@@ -318,7 +318,9 @@ mod tests {
     #[test]
     fn decoded_scan_checks_oversized_partial_frames_and_saturates_offsets() {
         let path = Path::new("/home/test-user/session.jsonl");
-        let oversized_line = vec![b'a'; 2 * SESSION_STORE_FILE_MAX_BYTES as usize];
+        let limit = SESSION_STORE_FILE_MAX_BYTES as usize;
+        let mut oversized_line = vec![b'a'; 2 * limit];
+        oversized_line[limit..limit + 2].copy_from_slice("é".as_bytes());
         let mut reader = BufReader::new(std::io::Cursor::new(oversized_line));
         let error = visit_session_lines_from_reader(path, &mut reader, 0, |_| {
             panic!("an oversized record must not reach the visitor")
