@@ -22,6 +22,48 @@ fn gemini_supported_parameter_report_comes_from_kernel() {
 }
 
 #[test]
+fn gemini_response_and_stream_transforms_share_endpoint_gates() {
+    let translator = GeminiTranslator;
+    let body = b"native payload";
+
+    for endpoint in [
+        ProviderEndpoint::ChatCompletions,
+        ProviderEndpoint::Messages,
+        ProviderEndpoint::Embeddings,
+    ] {
+        for result in [
+            translator.transform_response(ProviderTransformInput::new(endpoint, body)),
+            translator.transform_stream_event(ProviderTransformInput::new(endpoint, body)),
+        ] {
+            assert_eq!(
+                result.loss,
+                crate::translator::ProviderTransformLoss::Lossless
+            );
+            assert_eq!(result.body.as_deref(), Some(body.as_slice()));
+        }
+    }
+
+    for result in [
+        translator.transform_response(ProviderTransformInput::new(
+            ProviderEndpoint::ResponsesCompact,
+            body,
+        )),
+        translator.transform_stream_event(ProviderTransformInput::new(
+            ProviderEndpoint::ResponsesCompact,
+            body,
+        )),
+    ] {
+        assert_eq!(
+            result.loss,
+            crate::translator::ProviderTransformLoss::UnsupportedUpstream {
+                reason: "Gemini translator does not support responses/compact".into(),
+            }
+        );
+        assert!(result.body.is_none());
+    }
+}
+
+#[test]
 fn gemini_provider_core_kernel_kernel_preserves_escaped_values() {
     let response_id = "resp_\"🔥\n";
     assert_eq!(

@@ -1,7 +1,8 @@
 //! Gemini SSE stream-event normalization.
 
+use super::gemini_response_transform_gate;
 use crate::translator::{ProviderTransformInput, ProviderTransformResult};
-use crate::{ProviderEndpoint, ProviderId, ProviderWireFormat};
+use crate::{ProviderId, ProviderWireFormat};
 use serde_json::Value;
 
 use prodex_kernel::rich::{
@@ -294,28 +295,10 @@ pub fn gemini_provider_core_reasoning_summary_text_delta_event(
 }
 
 pub(super) fn gemini_transform_stream_event(
-    input: ProviderTransformInput,
+    mut input: ProviderTransformInput,
 ) -> ProviderTransformResult {
-    if super::gemini_passthrough_endpoint(input.endpoint) {
-        return ProviderTransformResult::lossless(
-            ProviderId::Gemini,
-            input.endpoint,
-            ProviderWireFormat::GeminiGenerateContent,
-            ProviderWireFormat::OpenAiResponses,
-            input.body,
-        );
-    }
-    if input.endpoint != ProviderEndpoint::Responses {
-        return ProviderTransformResult::unsupported(
-            ProviderId::Gemini,
-            input.endpoint,
-            ProviderWireFormat::GeminiGenerateContent,
-            ProviderWireFormat::OpenAiResponses,
-            format!(
-                "Gemini translator does not support {}",
-                input.endpoint.label()
-            ),
-        );
+    if let Some(result) = gemini_response_transform_gate(&mut input) {
+        return result;
     }
     let event = String::from_utf8_lossy(&input.body);
     let Some(data) = event

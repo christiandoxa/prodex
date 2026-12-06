@@ -163,6 +163,30 @@ fn gemini_passthrough_endpoint(endpoint: ProviderEndpoint) -> bool {
     )
 }
 
+pub(super) fn gemini_response_transform_gate(
+    input: &mut ProviderTransformInput,
+) -> Option<ProviderTransformResult> {
+    let endpoint = input.endpoint;
+    if gemini_passthrough_endpoint(endpoint) {
+        return Some(ProviderTransformResult::lossless(
+            ProviderId::Gemini,
+            endpoint,
+            ProviderWireFormat::GeminiGenerateContent,
+            ProviderWireFormat::OpenAiResponses,
+            std::mem::take(&mut input.body),
+        ));
+    }
+    (endpoint != ProviderEndpoint::Responses).then(|| {
+        ProviderTransformResult::unsupported(
+            ProviderId::Gemini,
+            endpoint,
+            ProviderWireFormat::GeminiGenerateContent,
+            ProviderWireFormat::OpenAiResponses,
+            format!("Gemini translator does not support {}", endpoint.label()),
+        )
+    })
+}
+
 #[cfg(test)]
 #[path = "gemini_tests.rs"]
 mod tests;
