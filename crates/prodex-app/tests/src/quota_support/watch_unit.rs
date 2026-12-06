@@ -169,6 +169,7 @@
             100,
         );
         let filtered_reports = filter_quota_reports_by_provider(&reports, QuotaProviderFilter::All);
+        assert!(std::ptr::eq(filtered_reports.as_ref(), reports.as_slice()));
         let window = render_quota_reports_window_with_sort(
             &filtered_reports,
             false,
@@ -290,10 +291,7 @@
             &std::collections::BTreeSet::from(["main".to_string()]),
         );
 
-        let AllQuotaWatchSnapshot::Reports { reports, .. } = overlay else {
-            panic!("expected reports snapshot");
-        };
-        assert!(reports[0].result.is_ok());
+        assert!(std::ptr::eq(overlay.as_ref(), &snapshot));
     }
 
     #[test]
@@ -311,7 +309,7 @@
             &std::collections::BTreeSet::from(["main".to_string()]),
         );
 
-        let AllQuotaWatchSnapshot::Reports { reports, .. } = overlay else {
+        let AllQuotaWatchSnapshot::Reports { reports, .. } = overlay.as_ref() else {
             panic!("expected reports snapshot");
         };
         assert!(

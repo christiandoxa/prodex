@@ -1,6 +1,7 @@
 use super::*;
 use crate::runtime_background::DashboardRefresh;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::borrow::Cow;
 
 #[path = "watch_tui.rs"]
 mod watch_tui;
@@ -264,12 +265,17 @@ fn quota_watch_scroll_range(window: &RenderedQuotaReportWindow) -> Option<String
 fn filter_quota_reports_by_provider(
     reports: &[QuotaReport],
     provider_filter: QuotaProviderFilter,
-) -> Vec<QuotaReport> {
-    reports
-        .iter()
-        .filter(|report| provider_filter.matches_report(report))
-        .cloned()
-        .collect()
+) -> Cow<'_, [QuotaReport]> {
+    if provider_filter == QuotaProviderFilter::All {
+        return Cow::Borrowed(reports);
+    }
+    Cow::Owned(
+        reports
+            .iter()
+            .filter(|report| provider_filter.matches_report(report))
+            .cloned()
+            .collect(),
+    )
 }
 
 fn quota_watch_available_report_lines(header: &str) -> Option<usize> {
@@ -471,28 +477,32 @@ fn merge_all_quota_watch_snapshot(
     }
 }
 
-fn quota_watch_snapshot_with_auth_backoff(
-    snapshot: &AllQuotaWatchSnapshot,
+fn quota_watch_snapshot_with_auth_backoff<'a>(
+    snapshot: &'a AllQuotaWatchSnapshot,
     auth_backoff_profiles: &std::collections::BTreeSet<String>,
-) -> AllQuotaWatchSnapshot {
+) -> Cow<'a, AllQuotaWatchSnapshot> {
     if auth_backoff_profiles.is_empty() {
-        return snapshot.clone();
+        return Cow::Borrowed(snapshot);
     }
     let AllQuotaWatchSnapshot::Reports { updated, reports } = snapshot else {
-        return snapshot.clone();
+        return Cow::Borrowed(snapshot);
     };
-    let mut reports = reports.clone();
-    for report in &mut reports {
+    let mut overlaid_reports = None;
+    for (index, report) in reports.iter().enumerate() {
         if report.result.is_err() && auth_backoff_profiles.contains(&report.name) {
-            report.result = Err(format!(
+            let reports = overlaid_reports.get_or_insert_with(|| reports.clone());
+            reports[index].result = Err(format!(
                 "unauthorized: runtime saw token invalidated for {}; run `prodex login {}` again",
                 report.name, report.name
             ));
         }
     }
-    AllQuotaWatchSnapshot::Reports {
-        updated: updated.clone(),
-        reports,
+    match overlaid_reports {
+        Some(reports) => Cow::Owned(AllQuotaWatchSnapshot::Reports {
+            updated: updated.clone(),
+            reports,
+        }),
+        None => Cow::Borrowed(snapshot),
     }
 }
 
