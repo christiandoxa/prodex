@@ -373,7 +373,6 @@ fn disabled_personal_inspection_preserves_compatibility() {
             prodex_config::GovernanceRolloutMode::Off,
             prodex_config::GovernanceMode::Personal,
             false,
-            false,
             Some(false),
         )
         .is_closed()
@@ -382,7 +381,6 @@ fn disabled_personal_inspection_preserves_compatibility() {
         RuntimePresidioFailClosedPolicy::derive(
             prodex_config::GovernanceRolloutMode::Enforce,
             prodex_config::GovernanceMode::Personal,
-            false,
             false,
             Some(false),
         )
@@ -544,15 +542,13 @@ fn effective_fail_closed_policy_combines_all_enforcement_sources() {
         GovernanceRolloutMode::Observe,
         GovernanceMode::Personal,
         false,
-        false,
         Some(false),
     );
     assert_eq!(open, RuntimePresidioFailClosedPolicy::Open);
-    for (rollout, mode, legacy, tenant, explicit) in [
+    for (rollout, mode, legacy, explicit) in [
         (
             GovernanceRolloutMode::Enforce,
             GovernanceMode::Personal,
-            false,
             false,
             Some(false),
         ),
@@ -560,40 +556,29 @@ fn effective_fail_closed_policy_combines_all_enforcement_sources() {
             GovernanceRolloutMode::Off,
             GovernanceMode::EnterpriseEnforce,
             false,
-            false,
             Some(false),
         ),
         (
             GovernanceRolloutMode::Off,
             GovernanceMode::BankEnforce,
             false,
-            false,
             Some(false),
         ),
         (
             GovernanceRolloutMode::Off,
             GovernanceMode::Personal,
             true,
-            false,
             Some(false),
         ),
         (
             GovernanceRolloutMode::Off,
             GovernanceMode::Personal,
-            false,
-            true,
-            Some(false),
-        ),
-        (
-            GovernanceRolloutMode::Off,
-            GovernanceMode::Personal,
-            false,
             false,
             Some(true),
         ),
     ] {
         assert_eq!(
-            RuntimePresidioFailClosedPolicy::derive(rollout, mode, legacy, tenant, explicit),
+            RuntimePresidioFailClosedPolicy::derive(rollout, mode, legacy, explicit),
             RuntimePresidioFailClosedPolicy::Closed
         );
     }
@@ -641,9 +626,7 @@ fn http_external_inspection_fails_closed_for_governance_and_detector_failures() 
             &mut request,
             &shared,
             false,
-            None,
             &governance,
-            &Default::default(),
             &test_detector_revision(),
         );
         assert!(result.is_err(), "{name} should not reach upstream");
@@ -671,9 +654,7 @@ fn local_enforcement_does_not_require_an_unconfigured_external_service() {
         &mut request,
         &shared,
         true,
-        None,
         &governance,
-        &Default::default(),
         &test_detector_revision(),
     );
     assert!(result.is_ok());
@@ -705,9 +686,7 @@ fn http_external_timeout_malformed_and_concurrency_fail_closed() {
             &mut request,
             &shared,
             false,
-            None,
             &governance,
-            &Default::default(),
             &test_detector_revision(),
         );
         assert!(result.is_err(), "{name} should fail closed");
@@ -748,9 +727,7 @@ fn http_external_timeout_malformed_and_concurrency_fail_closed() {
         &mut request,
         &shared,
         false,
-        None,
         &governance,
-        &Default::default(),
         &test_detector_revision(),
     );
     assert!(result.is_err());
@@ -786,9 +763,7 @@ fn http_external_partial_coverage_fails_closed_without_upstream() {
         &mut request,
         &shared,
         false,
-        None,
         &governance,
-        &Default::default(),
         &test_detector_revision(),
     );
     assert!(result.is_err());
@@ -820,9 +795,7 @@ fn http_and_websocket_observe_fail_open_with_explicit_false() {
         &mut request,
         &shared,
         false,
-        None,
         &governance,
-        &Default::default(),
         &test_detector_revision(),
     )
     .unwrap();
@@ -848,9 +821,7 @@ fn http_and_websocket_observe_fail_open_with_explicit_false() {
             std::str::from_utf8(&text.body).unwrap(),
             &shared,
             false,
-            None,
             &governance,
-            &Default::default(),
             &test_detector_revision(),
         )
         .unwrap();
@@ -906,9 +877,7 @@ fn websocket_external_failures_and_partial_coverage_fail_closed() {
                 body,
                 &shared,
                 false,
-                None,
                 &governance,
-                &Default::default(),
                 &test_detector_revision(),
             );
         assert!(result.is_err(), "{name} should not reach upstream");
@@ -936,9 +905,7 @@ fn websocket_external_failures_and_partial_coverage_fail_closed() {
         std::str::from_utf8(&text.body).unwrap(),
         &shared,
         false,
-        None,
         &governance,
-        &Default::default(),
         &test_detector_revision(),
     );
     assert!(result.is_err());
@@ -959,9 +926,7 @@ fn websocket_external_failures_and_partial_coverage_fail_closed() {
         std::str::from_utf8(&text.body).unwrap(),
         &shared,
         false,
-        None,
         &governance,
-        &Default::default(),
         &test_detector_revision(),
     );
     assert!(result.is_err());
@@ -986,9 +951,7 @@ fn websocket_external_failures_and_partial_coverage_fail_closed() {
         &text,
         &shared,
         false,
-        None,
         &governance,
-        &Default::default(),
         &test_detector_revision(),
     );
     assert!(result.is_err());

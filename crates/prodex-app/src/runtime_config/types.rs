@@ -31,8 +31,6 @@ pub(crate) struct RuntimeConfig {
     pub(crate) upstream_transport_identity: String,
     pub(crate) upstream_tls: crate::proxy_config::UpstreamTlsConfig,
     pub(crate) governance: prodex_config::GovernanceConfig,
-    pub(crate) tenant_detector_patterns:
-        crate::runtime_proxy::presidio::local::RuntimeTenantDetectorPatterns,
     pub(crate) gemini: RuntimeGeminiConfig,
     pub(super) compatibility_defaults: Vec<&'static str>,
 }

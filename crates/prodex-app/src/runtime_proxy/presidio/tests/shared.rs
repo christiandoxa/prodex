@@ -29,7 +29,6 @@ pub(super) fn presidio_test_shared(
     crate::runtime_core_shared::prepare_runtime_proxy_test_log_path(&log_path);
     let mut runtime_config = RuntimeConfig::compatibility_current();
     runtime_config.governance = governance;
-    runtime_config.tenant_detector_patterns = Default::default();
 
     RuntimeRotationProxyShared {
         precommit_deadline: None,

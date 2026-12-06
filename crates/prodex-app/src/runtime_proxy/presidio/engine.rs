@@ -54,13 +54,11 @@ impl RuntimePresidioFailClosedPolicy {
         rollout: prodex_config::GovernanceRolloutMode,
         governance_mode: prodex_config::GovernanceMode,
         legacy_local_enabled: bool,
-        tenant_detector_enabled: bool,
         explicit_fail_closed: Option<bool>,
     ) -> Self {
         if matches!(rollout, prodex_config::GovernanceRolloutMode::Enforce)
             || governance_mode.is_enforcing()
             || legacy_local_enabled
-            || tenant_detector_enabled
             || explicit_fail_closed == Some(true)
         {
             Self::Closed

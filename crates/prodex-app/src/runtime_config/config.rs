@@ -592,8 +592,6 @@ impl runtime_config::RuntimeConfig {
             upstream_tls,
             upstream_transport_identity,
             governance: prodex_config::GovernanceConfig::personal_compatible(),
-            tenant_detector_patterns:
-                crate::runtime_proxy::presidio::local::RuntimeTenantDetectorPatterns,
             gemini,
             compatibility_defaults: Vec::new(),
         }

@@ -45,7 +45,6 @@ pub(super) fn send_runtime_websocket_upstream_request(
         request_text,
         shared,
         false,
-        None,
     )?;
     let mut upstream_request_text = prepare_runtime_smart_context_websocket_text(
         request_id,

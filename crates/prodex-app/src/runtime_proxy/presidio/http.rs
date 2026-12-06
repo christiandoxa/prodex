@@ -9,7 +9,7 @@ use super::findings::{
     ApplicationInspectionPlan, ApplicationInspectionSource, runtime_local_inspection_source,
     runtime_presidio_inspection_plan, runtime_presidio_unavailable_source,
 };
-use super::local::{RuntimeTenantDetectorPatterns, runtime_local_inspect_and_mask_for_tenant};
+use super::local::runtime_local_inspect_and_mask;
 use super::registry::{RuntimePresidioRedactionState, runtime_presidio_redaction_for_log_path};
 use super::telemetry::{
     runtime_emit_inspection_denied_metric, runtime_emit_inspection_metric,
@@ -20,7 +20,7 @@ use super::telemetry::{
 use crate::runtime_state_shared::RuntimeRotationProxyShared;
 use crate::shared_types::RuntimeProxyRequest;
 use anyhow::{Context, Result, anyhow};
-use prodex_domain::{DetectorRevisionId, InspectionCoverage, TenantId};
+use prodex_domain::{DetectorRevisionId, InspectionCoverage};
 use prodex_observability::{InspectionMaskingAction, InspectionOutcome, InspectionStage};
 use std::time::Instant;
 
@@ -31,7 +31,6 @@ pub(crate) fn apply_runtime_presidio_redaction_to_request(
     request: &mut RuntimeProxyRequest,
     shared: &RuntimeRotationProxyShared,
     legacy_local_enabled: bool,
-    tenant_id: Option<TenantId>,
 ) -> Result<ApplicationInspectionPlan> {
     let detector_revision = DetectorRevisionId::new(RUNTIME_DEFAULT_DETECTOR_REVISION)
         .context("invalid detector revision")?;
@@ -40,38 +39,31 @@ pub(crate) fn apply_runtime_presidio_redaction_to_request(
         request,
         shared,
         legacy_local_enabled,
-        tenant_id,
         &shared.runtime_config.governance,
-        &shared.runtime_config.tenant_detector_patterns,
         &detector_revision,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn apply_runtime_presidio_redaction_to_request_with_rules(
     request_id: u64,
     request: &mut RuntimeProxyRequest,
     shared: &RuntimeRotationProxyShared,
     legacy_local_enabled: bool,
-    tenant_id: Option<TenantId>,
     governance: &prodex_config::GovernanceConfig,
-    tenant_detector_patterns: &RuntimeTenantDetectorPatterns,
     detector_revision: &DetectorRevisionId,
 ) -> Result<ApplicationInspectionPlan> {
     let state = runtime_presidio_redaction_for_log_path(&shared.log_path);
-    let tenant_detector_enabled = tenant_detector_patterns.has_for_tenant(tenant_id);
     let fail_closed_policy = RuntimePresidioFailClosedPolicy::derive(
         governance.inspection,
         governance.mode,
         legacy_local_enabled,
-        tenant_detector_enabled,
         state.as_ref().map(|state| state.config.fail_closed),
     );
     if !runtime_local_inspection_required(
         governance.inspection,
         governance.mode,
         legacy_local_enabled,
-        state.is_some() || tenant_detector_enabled,
+        state.is_some(),
     ) {
         return runtime_presidio_inspection_plan(
             Vec::new(),
@@ -80,14 +72,8 @@ pub(crate) fn apply_runtime_presidio_redaction_to_request_with_rules(
         );
     }
 
-    let mut sources = runtime_apply_local_http_inspection(
-        request_id,
-        request,
-        shared,
-        tenant_detector_patterns,
-        tenant_id,
-        fail_closed_policy,
-    )?;
+    let mut sources =
+        runtime_apply_local_http_inspection(request_id, request, shared, fail_closed_policy)?;
     let Some(state) = state else {
         return runtime_presidio_inspection_plan(
             sources,
@@ -119,17 +105,11 @@ fn runtime_apply_local_http_inspection(
     request_id: u64,
     request: &mut RuntimeProxyRequest,
     shared: &RuntimeRotationProxyShared,
-    tenant_detector_patterns: &RuntimeTenantDetectorPatterns,
-    tenant_id: Option<TenantId>,
     fail_closed_policy: RuntimePresidioFailClosedPolicy,
 ) -> Result<Vec<ApplicationInspectionSource>> {
     let original_bytes = request.body.len();
     let local_started = Instant::now();
-    match runtime_local_inspect_and_mask_for_tenant(
-        std::mem::take(&mut request.body),
-        tenant_detector_patterns,
-        tenant_id,
-    ) {
+    match runtime_local_inspect_and_mask(std::mem::take(&mut request.body)) {
         Ok(local) => {
             runtime_emit_inspection_metric(
                 shared,

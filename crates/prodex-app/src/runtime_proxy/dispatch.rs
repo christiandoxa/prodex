@@ -252,7 +252,7 @@ fn dispatch_runtime_http_proxy_request(
         },
     };
     if let Err(_err) =
-        apply_runtime_presidio_redaction_to_request(request_id, &mut captured, shared, false, None)
+        apply_runtime_presidio_redaction_to_request(request_id, &mut captured, shared, false)
     {
         runtime_proxy_log_dispatch_error(
             shared,

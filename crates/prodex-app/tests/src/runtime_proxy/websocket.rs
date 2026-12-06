@@ -520,7 +520,7 @@ fn websocket_presidio_fail_open_preserves_text_when_local_inspection_hits_limits
     .to_string();
 
     let inspected = crate::runtime_proxy::apply_runtime_presidio_redaction_to_websocket_text(
-        1, &text, &shared, false, None,
+        1, &text, &shared, false,
     )
     .expect("fail-open WebSocket inspection should preserve the request");
 

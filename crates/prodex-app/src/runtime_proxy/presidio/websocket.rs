@@ -9,7 +9,7 @@ use super::findings::{
     ApplicationInspectionPlan, ApplicationInspectionSource, runtime_local_inspection_source,
     runtime_presidio_inspection_plan, runtime_presidio_unavailable_source,
 };
-use super::local::{RuntimeTenantDetectorPatterns, runtime_local_inspect_and_mask_for_tenant};
+use super::local::runtime_local_inspect_and_mask;
 use super::registry::{RuntimePresidioRedactionState, runtime_presidio_redaction_for_log_path};
 use super::telemetry::{
     runtime_emit_inspection_denied_metric, runtime_emit_inspection_metric,
@@ -19,7 +19,7 @@ use super::telemetry::{
 };
 use crate::runtime_state_shared::RuntimeRotationProxyShared;
 use anyhow::{Context, Result, anyhow};
-use prodex_domain::{DataClassification, DetectorRevisionId, InspectionCoverage, TenantId};
+use prodex_domain::{DataClassification, DetectorRevisionId, InspectionCoverage};
 use prodex_observability::{InspectionMaskingAction, InspectionOutcome, InspectionStage};
 use std::borrow::Cow;
 use std::time::Instant;
@@ -36,7 +36,6 @@ pub(crate) fn apply_runtime_presidio_redaction_to_websocket_text<'a>(
     text: &'a str,
     shared: &RuntimeRotationProxyShared,
     legacy_local_enabled: bool,
-    tenant_id: Option<TenantId>,
 ) -> Result<RuntimePresidioWebSocketInspection<'a>> {
     let detector_revision = DetectorRevisionId::new(RUNTIME_DEFAULT_DETECTOR_REVISION)
         .context("invalid detector revision")?;
@@ -45,38 +44,31 @@ pub(crate) fn apply_runtime_presidio_redaction_to_websocket_text<'a>(
         text,
         shared,
         legacy_local_enabled,
-        tenant_id,
         &shared.runtime_config.governance,
-        &shared.runtime_config.tenant_detector_patterns,
         &detector_revision,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn apply_runtime_presidio_redaction_to_websocket_text_with_rules<'a>(
     request_id: u64,
     text: &'a str,
     shared: &RuntimeRotationProxyShared,
     legacy_local_enabled: bool,
-    tenant_id: Option<TenantId>,
     governance: &prodex_config::GovernanceConfig,
-    tenant_detector_patterns: &RuntimeTenantDetectorPatterns,
     detector_revision: &DetectorRevisionId,
 ) -> Result<RuntimePresidioWebSocketInspection<'a>> {
     let state = runtime_presidio_redaction_for_log_path(&shared.log_path);
-    let tenant_detector_enabled = tenant_detector_patterns.has_for_tenant(tenant_id);
     let fail_closed_policy = RuntimePresidioFailClosedPolicy::derive(
         governance.inspection,
         governance.mode,
         legacy_local_enabled,
-        tenant_detector_enabled,
         state.as_ref().map(|state| state.config.fail_closed),
     );
     if !runtime_local_inspection_required(
         governance.inspection,
         governance.mode,
         legacy_local_enabled,
-        state.is_some() || tenant_detector_enabled,
+        state.is_some(),
     ) {
         let result = RuntimePresidioWebSocketInspection {
             text: Cow::Borrowed(text),
@@ -90,14 +82,8 @@ pub(crate) fn apply_runtime_presidio_redaction_to_websocket_text_with_rules<'a>(
         return Ok(result);
     }
 
-    let (body, sources) = runtime_apply_local_websocket_inspection(
-        request_id,
-        text,
-        shared,
-        tenant_detector_patterns,
-        tenant_id,
-        fail_closed_policy,
-    )?;
+    let (body, sources) =
+        runtime_apply_local_websocket_inspection(request_id, text, shared, fail_closed_policy)?;
     let Some(state) = state else {
         return runtime_local_websocket_inspection(
             request_id,
@@ -128,16 +114,10 @@ fn runtime_apply_local_websocket_inspection(
     request_id: u64,
     text: &str,
     shared: &RuntimeRotationProxyShared,
-    tenant_detector_patterns: &RuntimeTenantDetectorPatterns,
-    tenant_id: Option<TenantId>,
     fail_closed_policy: RuntimePresidioFailClosedPolicy,
 ) -> Result<(Vec<u8>, Vec<ApplicationInspectionSource>)> {
     let local_started = Instant::now();
-    match runtime_local_inspect_and_mask_for_tenant(
-        text.as_bytes().to_vec(),
-        tenant_detector_patterns,
-        tenant_id,
-    ) {
+    match runtime_local_inspect_and_mask(text.as_bytes().to_vec()) {
         Ok(local) => {
             runtime_emit_inspection_metric(
                 shared,

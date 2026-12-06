@@ -5,19 +5,9 @@ use super::json_body::{
 use anyhow::{Context, Result, anyhow};
 use prodex_domain::{
     ContentLocation, DetectorId, InspectionCoverage, InspectionFinding, MAX_INSPECTION_FINDINGS,
-    TenantId,
 };
 
 const LOCAL_DETECTOR_ID: &str = "local-bounded-v1";
-
-#[derive(Clone, Default)]
-pub(crate) struct RuntimeTenantDetectorPatterns;
-
-impl RuntimeTenantDetectorPatterns {
-    pub(crate) fn has_for_tenant(&self, _tenant_id: Option<TenantId>) -> bool {
-        false
-    }
-}
 
 pub(crate) struct RuntimeLocalInspection {
     pub(crate) body: Vec<u8>,
@@ -39,16 +29,8 @@ struct RuntimeLocalInspectionResult {
     changed: bool,
 }
 
-#[cfg(test)]
-pub(crate) fn runtime_local_inspect_and_mask(body: Vec<u8>) -> Result<RuntimeLocalInspection> {
-    runtime_local_inspect_and_mask_for_tenant(body, &RuntimeTenantDetectorPatterns, None)
-        .map_err(|failure| failure.error)
-}
-
-pub(crate) fn runtime_local_inspect_and_mask_for_tenant(
+pub(crate) fn runtime_local_inspect_and_mask(
     body: Vec<u8>,
-    _patterns: &RuntimeTenantDetectorPatterns,
-    _tenant_id: Option<TenantId>,
 ) -> std::result::Result<RuntimeLocalInspection, RuntimeLocalInspectionFailure> {
     let text = match String::from_utf8(body) {
         Ok(text) => text,
