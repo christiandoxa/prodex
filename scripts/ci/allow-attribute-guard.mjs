@@ -11,7 +11,7 @@ export const ALLOW_ATTRIBUTE_CAPS = Object.freeze({
   "unused_imports": 0,
   "clippy::large_enum_variant": 9,
   "clippy::result_large_err": 2,
-  "clippy::too_many_arguments": 20,
+  "clippy::too_many_arguments": 18,
   "clippy::type_complexity": 1,
 });
 
@@ -45,8 +45,6 @@ export const ALLOW_ATTRIBUTE_LOCATION_KEYS = Object.freeze([
   "clippy::too_many_arguments|crates/prodex-app/src/runtime_launch/proxy_startup/local_rewrite_deepseek_send.rs|fn send_runtime_deepseek_responses_request(",
   "clippy::too_many_arguments|crates/prodex-app/src/runtime_proxy/lineage/remember/compact.rs|fn remember_runtime_compact_binding(",
   "clippy::too_many_arguments|crates/prodex-app/src/runtime_proxy/presidio/http.rs|fn runtime_apply_external_http_redaction(",
-  "clippy::too_many_arguments|crates/prodex-app/src/runtime_proxy/presidio/http.rs|pub(crate) fn apply_runtime_presidio_redaction_to_request_with_rules(",
-  "clippy::too_many_arguments|crates/prodex-app/src/runtime_proxy/presidio/websocket.rs|pub(crate) fn apply_runtime_presidio_redaction_to_websocket_text_with_rules<'a>(",
   // ponytail: keep the completion decision inputs visible at the state-machine boundary; group them if the caller shape grows.
   "clippy::too_many_arguments|crates/prodex-kernel/src/rich/gemini_sse_state.rs|pub fn plan_gemini_completion_guardrail(",
   // ponytail: keep profile-health scoring inputs explicit; introduce a shared input type if another caller shape appears.
