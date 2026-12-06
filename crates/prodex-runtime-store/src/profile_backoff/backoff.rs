@@ -1,11 +1,15 @@
 use super::route::{
     runtime_profile_route_circuit_key, runtime_profile_route_circuit_profile_name,
     runtime_profile_route_health_key, runtime_profile_route_key_parts,
-    runtime_profile_transport_backoff_key, runtime_profile_transport_backoff_key_parts,
-    runtime_profile_transport_backoff_profile_name, runtime_route_kind_from_label,
+    runtime_profile_transport_backoff_key_parts, runtime_profile_transport_backoff_profile_name,
+    runtime_route_kind_from_label,
 };
 use super::score::runtime_profile_effective_health_score_from_map;
 use prodex_runtime_state::{RuntimeProfileBackoffs, RuntimeProfileHealth, RuntimeRouteKind};
+pub use prodex_runtime_state::{
+    runtime_profile_transport_backoff_until_from_map,
+    runtime_soften_persisted_backoff_map_for_startup,
+};
 use prodex_state::ProfileEntry;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -160,20 +164,6 @@ pub fn runtime_profile_route_circuit_update_key(key: &str) -> String {
     format!("{ROUTE_CIRCUIT_UPDATE_PREFIX}{key}")
 }
 
-pub fn runtime_profile_transport_backoff_until_from_map(
-    transport_backoff_until: &BTreeMap<String, i64>,
-    profile_name: &str,
-    route_kind: RuntimeRouteKind,
-    now: i64,
-) -> Option<i64> {
-    let route_key = runtime_profile_transport_backoff_key(profile_name, route_kind);
-    prodex_kernel::runtime::profile_transport_backoff_until(
-        transport_backoff_until.get(&route_key).copied(),
-        transport_backoff_until.get(profile_name).copied(),
-        now,
-    )
-}
-
 pub fn runtime_profile_transport_backoff_max_until(
     transport_backoff_until: &BTreeMap<String, i64>,
     profile_name: &str,
@@ -242,25 +232,6 @@ pub fn runtime_profile_backoff_sort_key(
         now,
     )
     .unwrap_or_else(|error| panic!("kernel profile backoff sort key failed: {error:?}"))
-}
-
-pub fn runtime_soften_persisted_backoff_map_for_startup(
-    backoffs: &mut BTreeMap<String, i64>,
-    now: i64,
-    max_future_seconds: i64,
-) -> bool {
-    let mut changed = false;
-    backoffs.retain(|_, until| {
-        let softened =
-            prodex_kernel::runtime::profile_soften_backoff_until(*until, now, max_future_seconds)
-                .unwrap_or_else(|error| {
-                    panic!("kernel profile backoff softening failed: {error:?}")
-                });
-        changed |= softened.changed;
-        *until = softened.until;
-        softened.keep
-    });
-    changed
 }
 
 pub fn runtime_profile_circuit_open_seconds(score: u32, reopen_stage: u32) -> i64 {

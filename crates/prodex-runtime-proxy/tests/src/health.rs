@@ -1,5 +1,5 @@
 use super::*;
-use crate::RuntimeRouteKind;
+use crate::{RuntimeRouteKind, runtime_profile_transport_backoff_key};
 
 #[test]
 fn route_health_keys_match_runtime_labels() {

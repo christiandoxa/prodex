@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::RuntimeRouteKind;
 
@@ -149,6 +149,39 @@ pub fn runtime_profile_transport_backoff_key(
         profile_name,
         route_kind,
     )
+}
+
+pub fn runtime_profile_transport_backoff_until_from_map(
+    transport_backoff_until: &BTreeMap<String, i64>,
+    profile_name: &str,
+    route_kind: RuntimeRouteKind,
+    now: i64,
+) -> Option<i64> {
+    let route_key = runtime_profile_transport_backoff_key(profile_name, route_kind);
+    prodex_kernel::runtime::profile_transport_backoff_until(
+        transport_backoff_until.get(&route_key).copied(),
+        transport_backoff_until.get(profile_name).copied(),
+        now,
+    )
+}
+
+pub fn runtime_soften_persisted_backoff_map_for_startup(
+    backoffs: &mut BTreeMap<String, i64>,
+    now: i64,
+    max_future_seconds: i64,
+) -> bool {
+    let mut changed = false;
+    backoffs.retain(|_, until| {
+        let softened =
+            prodex_kernel::runtime::profile_soften_backoff_until(*until, now, max_future_seconds)
+                .unwrap_or_else(|error| {
+                    panic!("kernel profile backoff softening failed: {error:?}")
+                });
+        changed |= softened.changed;
+        *until = softened.until;
+        softened.keep
+    });
+    changed
 }
 
 pub fn runtime_profile_transport_backoff_key_parts(key: &str) -> Option<(&str, &str)> {
