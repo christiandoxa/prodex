@@ -1,6 +1,6 @@
 use std::fmt::{self, Write};
 
-use super::tree::{JsonOutput, JsonTree, unsigned};
+use super::tree::{JsonOutput, JsonTree, render, unsigned};
 use super::{JsonKind, JsonNode};
 use crate::KernelError;
 
@@ -41,7 +41,9 @@ pub fn transform_chat_bridge_usage(
     }
     let mut entries = tree.children(0);
     let usage = entries.next().ok_or(KernelError::InvalidInput)?;
-    let key = string(&tree, entries.next()).ok_or(KernelError::InvalidInput)?;
+    let key = tree
+        .string_at(entries.next())
+        .ok_or(KernelError::InvalidInput)?;
     render(|output| bridge::write_usage(output, &tree, usage, key))
 }
 
@@ -81,13 +83,6 @@ pub fn transform_deepseek_chat_stream_event(
         .transpose()
 }
 
-fn render(write: impl FnOnce(&mut JsonOutput) -> fmt::Result) -> Result<Vec<u8>, KernelError> {
-    let mut output = JsonOutput::default();
-    // The measured bridge reported an unrenderable plan as Capacity.
-    write(&mut output).map_err(|_| KernelError::Capacity)?;
-    Ok(output.into_bytes())
-}
-
 fn response_node(tree: &JsonTree<'_>) -> Result<usize, KernelError> {
     tree.field(0, &["response"])
         .ok_or(KernelError::InvalidInput)
@@ -95,15 +90,6 @@ fn response_node(tree: &JsonTree<'_>) -> Result<usize, KernelError> {
 
 fn field(tree: &JsonTree<'_>, parent: Option<usize>, keys: &[&str]) -> Option<usize> {
     tree.field(parent?, keys)
-}
-
-fn string<'a>(tree: &JsonTree<'a>, index: Option<usize>) -> Option<&'a str> {
-    let node = &tree.nodes[index?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
-fn string_field<'a>(tree: &JsonTree<'a>, index: Option<usize>, key: &str) -> Option<&'a str> {
-    string(tree, field(tree, index, &[key]))
 }
 
 fn array_children<'a>(

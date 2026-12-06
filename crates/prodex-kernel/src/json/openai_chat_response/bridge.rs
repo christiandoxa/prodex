@@ -1,28 +1,33 @@
 use std::fmt::{self, Write};
 
 use super::{
-    JsonKind, JsonOutput, JsonTree, array_children, comma_if_needed, field, first_choice,
-    string_field, unsigned, write_output_text, write_response_prefix, write_usage_fields,
+    JsonKind, JsonOutput, JsonTree, array_children, comma_if_needed, field, first_choice, unsigned,
+    write_output_text, write_response_prefix, write_usage_fields,
 };
 use crate::json::chat_tool_names::split_flat_namespace;
 
 pub(super) fn write_response(output: &mut JsonOutput, tree: &JsonTree<'_>) -> fmt::Result {
     let context = Some(0);
     let response = tree.field(0, &["response"]);
-    let response_id = string_field(tree, response, "id")
-        .or_else(|| string_field(tree, context, "fallback_response_id"))
+    let response_id = tree
+        .string_at(field(tree, response, &["id"]))
+        .or_else(|| tree.string_at(field(tree, context, &["fallback_response_id"])))
         .ok_or(fmt::Error)?;
     let fallback_created =
         unsigned(tree, tree.field(0, &["fallback_created_at"])).ok_or(fmt::Error)?;
     let created = unsigned(tree, field(tree, response, &["created"])).unwrap_or(fallback_created);
-    let model = string_field(tree, response, "model")
-        .or_else(|| string_field(tree, context, "default_model"))
+    let model = tree
+        .string_at(field(tree, response, &["model"]))
+        .or_else(|| tree.string_at(field(tree, context, &["default_model"])))
         .ok_or(fmt::Error)?;
     write_response_prefix(output, response_id, created, model)?;
 
     let message = field(tree, first_choice(tree, response), &["message"]);
     let mut wrote = false;
-    if let Some(content) = string_field(tree, message, "content").filter(|text| !text.is_empty()) {
+    if let Some(content) = tree
+        .string_at(field(tree, message, &["content"]))
+        .filter(|text| !text.is_empty())
+    {
         output.write_str(r#"{"type":"message","role":"assistant","content":["#)?;
         write_output_text(output, content)?;
         output.write_str("]}")?;
@@ -34,7 +39,7 @@ pub(super) fn write_response(output: &mut JsonOutput, tree: &JsonTree<'_>) -> fm
     }
     output.write_char(']')?;
 
-    if let Some(error) = string_field(tree, context, "tool_call_error") {
+    if let Some(error) = tree.string_at(field(tree, context, &["tool_call_error"])) {
         output.write_str(
             r#","status":"failed","error":{"code":"invalid_tool_call_arguments","message":"#,
         )?;
@@ -45,7 +50,9 @@ pub(super) fn write_response(output: &mut JsonOutput, tree: &JsonTree<'_>) -> fm
         write!(output, ",\"usage\":{}", tree.raw_value(usage))?;
     }
     if let Some(metadata) = tree.field(0, &["metadata"]) {
-        let key = string_field(tree, context, "provider_metadata_key").ok_or(fmt::Error)?;
+        let key = tree
+            .string_at(field(tree, context, &["provider_metadata_key"]))
+            .ok_or(fmt::Error)?;
         output.write_str(",\"metadata\":{")?;
         output.quoted(key)?;
         write!(output, ":{}}}", tree.raw_value(metadata))?;
@@ -54,7 +61,10 @@ pub(super) fn write_response(output: &mut JsonOutput, tree: &JsonTree<'_>) -> fm
 }
 
 fn write_tool_plan(output: &mut JsonOutput, tree: &JsonTree<'_>, plan: usize) -> fmt::Result {
-    let get = |key| string_field(tree, Some(plan), key).ok_or(fmt::Error);
+    let get = |key| {
+        tree.string_at(field(tree, Some(plan), &[key]))
+            .ok_or(fmt::Error)
+    };
     let kind = get("kind")?;
     let call_id = get("call_id")?;
     match kind {
@@ -96,7 +106,8 @@ fn write_tool_plan(output: &mut JsonOutput, tree: &JsonTree<'_>, plan: usize) ->
                 output.write_str(r#","namespace":"#)?;
                 output.quoted(namespace)?;
             }
-            if let Some(signature) = string_field(tree, Some(plan), "thought_signature") {
+            if let Some(signature) = tree.string_at(field(tree, Some(plan), &["thought_signature"]))
+            {
                 output.write_str(r#","gemini_thought_signature":"#)?;
                 output.quoted(signature)?;
             }

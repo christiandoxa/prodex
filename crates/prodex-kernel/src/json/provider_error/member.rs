@@ -88,10 +88,8 @@ fn rejection_marker(text: &str) -> bool {
 }
 
 fn array_strings<'a>(tree: &JsonTree<'a>, root: usize) -> impl Iterator<Item = &'a str> {
-    depth_first(tree, root, |kind| matches!(kind, JsonKind::Array)).filter_map(|index| {
-        let node = &tree.nodes[index];
-        matches!(node.kind, JsonKind::String).then_some(node.text)
-    })
+    depth_first(tree, root, |kind| matches!(kind, JsonKind::Array))
+        .filter_map(|index| tree.string_at(Some(index)))
 }
 
 fn object_rejects_member(tree: &JsonTree<'_>, index: usize, member: &MemberPattern) -> bool {

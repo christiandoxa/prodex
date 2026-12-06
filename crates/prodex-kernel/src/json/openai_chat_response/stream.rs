@@ -1,6 +1,6 @@
 use std::fmt::{self, Write};
 
-use super::{JsonKind, JsonOutput, JsonTree, array_children, field, first_choice, string_field};
+use super::{JsonKind, JsonOutput, JsonTree, array_children, field, first_choice};
 use crate::json::openai_compat_rtk::write_arguments;
 
 pub(super) enum Event<'a> {
@@ -19,14 +19,14 @@ impl<'a> Event<'a> {
         let delta = tree.field(choice, &["delta"]);
         let tool = array_children(tree, field(tree, delta, &["tool_calls"])).next();
         let function = field(tree, tool, &["function"]);
-        if let Some(arguments) = string_field(tree, function, "arguments") {
+        if let Some(arguments) = tree.string_at(field(tree, function, &["arguments"])) {
             return Some(Self::Arguments {
-                call_id: string_field(tree, tool, "id"),
+                call_id: tree.string_at(field(tree, tool, &["id"])),
                 arguments,
-                rtk_name: string_field(tree, function, "name"),
+                rtk_name: tree.string_at(field(tree, function, &["name"])),
             });
         }
-        if let Some(text) = string_field(tree, delta, "content") {
+        if let Some(text) = tree.string_at(field(tree, delta, &["content"])) {
             return Some(Self::Text(text));
         }
         tree.field(choice, &["finish_reason"])
@@ -40,13 +40,14 @@ impl<'a> Event<'a> {
         if let Some(tool) = array_children(tree, tree.field(delta, &["tool_calls"])).next() {
             let function = tree.field(tool, &["function"]);
             return Some(Self::Arguments {
-                call_id: string_field(tree, Some(tool), "id"),
-                arguments: string_field(tree, function, "arguments")?,
+                call_id: tree.string_at(field(tree, Some(tool), &["id"])),
+                arguments: tree.string_at(field(tree, function, &["arguments"]))?,
                 rtk_name: None,
             });
         }
         Some(Self::Text(
-            string_field(tree, Some(delta), "content").unwrap_or_default(),
+            tree.string_at(field(tree, Some(delta), &["content"]))
+                .unwrap_or_default(),
         ))
     }
 

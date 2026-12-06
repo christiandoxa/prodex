@@ -24,11 +24,6 @@ pub enum GeminiValueOperation {
     SystemCorpus = 7,
 }
 
-fn string_at<'a>(tree: &JsonTree<'a>, index: Option<usize>) -> Option<&'a str> {
-    let node = &tree.nodes[index?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
 fn signed_integer(raw: &str) -> Option<i64> {
     let digits = raw.strip_prefix('-').unwrap_or(raw);
     if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -52,7 +47,8 @@ fn stream_error(tree: &JsonTree<'_>, output: &mut JsonOutput) -> fmt::Result {
             _ => None,
         })
         .unwrap_or("provider_stream_error");
-    let message = string_at(tree, tree.field(error, &["message"]))
+    let message = tree
+        .string_at(tree.field(error, &["message"]))
         .unwrap_or("Gemini stream returned an embedded provider error");
     output.write_char('[')?;
     output.quoted(code)?;
@@ -103,7 +99,10 @@ pub fn gemini_value_projection(
         Operation::SystemCorpus => traversal::system_corpus(&tree, &mut output),
         Operation::ThoughtSignature => {
             let signature = tree.field(0, &["thoughtSignature", "thought_signature"]);
-            match string_at(&tree, signature).filter(|text| !text.trim().is_empty()) {
+            match tree
+                .string_at(signature)
+                .filter(|text| !text.trim().is_empty())
+            {
                 Some(text) => output.quoted(text),
                 None => output.write_str("null"),
             }

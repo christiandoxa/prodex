@@ -73,7 +73,8 @@ pub fn gemini_precommit_plan<'a>(
     };
     let feedback = tree.field(0, &["promptFeedback"]);
     if tree.field(0, &["error"]).is_some()
-        || field_text(&tree, feedback, "blockReason")
+        || feedback
+            .and_then(|feedback| tree.string_field(feedback, &["blockReason"]))
             .is_some_and(|reason| !reason.trim().is_empty())
     {
         return commit(state);
@@ -109,7 +110,9 @@ pub fn gemini_precommit_plan<'a>(
             state.visible_output = true;
             break;
         }
-        let Some(text) = field_text(&tree, Some(part), "text").filter(|text| !text.is_empty())
+        let Some(text) = tree
+            .string_field(part, &["text"])
+            .filter(|text| !text.is_empty())
         else {
             continue;
         };
@@ -151,11 +154,6 @@ pub fn gemini_precommit_plan<'a>(
         None => GeminiPrecommitDecision::Continue,
     };
     Ok(GeminiPrecommitPlan { decision, state })
-}
-
-fn field_text<'a>(tree: &JsonTree<'a>, parent: Option<usize>, key: &str) -> Option<&'a str> {
-    let node = &tree.nodes[tree.field(parent?, &[key])?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
 }
 
 #[cfg(test)]

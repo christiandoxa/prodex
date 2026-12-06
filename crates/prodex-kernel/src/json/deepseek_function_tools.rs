@@ -50,7 +50,8 @@ impl<'a> Context<'a> {
         }
         let tree = JsonTree::new(nodes, raw)?;
         let input = tree.field(0, &["input"]).ok_or(KernelError::InvalidInput)?;
-        let label = string_at(&tree, tree.field(0, &["provider_label"]))
+        let label = tree
+            .string_at(tree.field(0, &["provider_label"]))
             .ok_or(KernelError::InvalidInput)?;
         let limit = tree
             .field(0, &["max_name_bytes"])
@@ -113,11 +114,6 @@ fn valid_name(name: &str, limit: u64) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
-fn string_at<'a>(tree: &JsonTree<'a>, index: Option<usize>) -> Option<&'a str> {
-    let node = &tree.nodes[index?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
 fn function_name(tree: &JsonTree<'_>, tool: usize) -> Option<usize> {
     tree.field(tree.field(tool, &["function"])?, &["name"])
         .filter(|&name| matches!(tree.nodes[name].kind, JsonKind::String))
@@ -145,7 +141,7 @@ fn deduplicate(context: &Context<'_>, strict: bool) -> Result<Vec<u8>, KernelErr
     kept.try_reserve(count).map_err(|_| KernelError::Capacity)?;
 
     for tool in tree.children(context.input) {
-        let name = string_at(tree, function_name(tree, tool));
+        let name = tree.string_at(function_name(tree, tool));
         if let Some(name) = name {
             if !valid_name(name, context.limit) {
                 return context.error(Issue::Name, name);
@@ -216,7 +212,7 @@ pub fn deepseek_function_tool_policy(
             return match tool_value(tree, input, true) {
                 Ok(value) => value_output(&value),
                 Err(KernelError::InvalidInput) => {
-                    context.error(Issue::Schema, string_at(tree, name).unwrap_or("function"))
+                    context.error(Issue::Schema, tree.string_at(name).unwrap_or("function"))
                 }
                 Err(error) => Err(error),
             };
@@ -235,19 +231,21 @@ pub fn deepseek_function_tool_policy(
             return value_output(selected.map_or("null", |index| tree.raw_value(index)));
         }
         Operation::ValidateName => {
-            let name = string_at(tree, Some(input)).ok_or(KernelError::InvalidInput)?;
+            let name = tree
+                .string_at(Some(input))
+                .ok_or(KernelError::InvalidInput)?;
             if !valid_name(name, context.limit) {
                 return context.error(Issue::Name, name);
             }
         }
         Operation::ValidateParameters => {
             if wrong_parameters(tree, input) {
-                let name = string_at(tree, tree.field(0, &["name"])).unwrap_or_default();
+                let name = tree.string_at(tree.field(0, &["name"])).unwrap_or_default();
                 return context.error(Issue::Parameters, name);
             }
         }
         Operation::ValidateChoiceName => {
-            if let Some(name) = string_at(tree, name)
+            if let Some(name) = tree.string_at(name)
                 && !valid_name(name, context.limit)
             {
                 return context.error(Issue::Name, name);
@@ -257,10 +255,10 @@ pub fn deepseek_function_tool_policy(
             let name = tree
                 .field(input, &["tool_choice"])
                 .and_then(|choice| function_name(tree, choice));
-            if let Some(name) = string_at(tree, name) {
+            if let Some(name) = tree.string_at(name) {
                 let found = tree.field(input, &["names"]).is_some_and(|names| {
                     tree.children(names)
-                        .any(|candidate| string_at(tree, Some(candidate)) == Some(name))
+                        .any(|candidate| tree.string_at(Some(candidate)) == Some(name))
                 });
                 if !found {
                     return context.error(Issue::ChoiceTarget, name);

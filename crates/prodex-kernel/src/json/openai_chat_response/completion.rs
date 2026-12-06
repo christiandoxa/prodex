@@ -1,8 +1,8 @@
 use std::fmt::{self, Write};
 
 use super::{
-    JsonKind, JsonOutput, JsonTree, array_children, comma_if_needed, field, first_choice, string,
-    string_field, unsigned, write_output_text, write_response_prefix, write_usage_fields,
+    JsonKind, JsonOutput, JsonTree, array_children, comma_if_needed, field, first_choice, unsigned,
+    write_output_text, write_response_prefix, write_usage_fields,
 };
 use crate::json::openai_compat_rtk::write_arguments;
 
@@ -13,15 +13,21 @@ pub(super) fn write(
     fallback_created: u64,
 ) -> fmt::Result {
     let response = Some(response);
-    let response_id = string_field(tree, response, "id").unwrap_or("resp_prodex");
-    let model = string_field(tree, response, "model").unwrap_or("unknown");
+    let response_id = tree
+        .string_at(field(tree, response, &["id"]))
+        .unwrap_or("resp_prodex");
+    let model = tree
+        .string_at(field(tree, response, &["model"]))
+        .unwrap_or("unknown");
     let created = unsigned(tree, field(tree, response, &["created"])).unwrap_or(fallback_created);
     write_response_prefix(output, response_id, created, model)?;
 
     let message = field(tree, first_choice(tree, response), &["message"]);
     let mut wrote = false;
     if let Some(content) = content_plan(tree, field(tree, message, &["content"])) {
-        let role = string_field(tree, message, "role").unwrap_or("assistant");
+        let role = tree
+            .string_at(field(tree, message, &["role"]))
+            .unwrap_or("assistant");
         output.write_str(r#"{"type":"message","role":"#)?;
         output.quoted(role)?;
         output.write_str(r#","content":["#)?;
@@ -31,7 +37,7 @@ pub(super) fn write(
     }
     for tool in array_children(tree, field(tree, message, &["tool_calls"])) {
         let function = tree.field(tool, &["function"]);
-        if let Some(name) = string_field(tree, function, "name") {
+        if let Some(name) = tree.string_at(field(tree, function, &["name"])) {
             comma_if_needed(output, &mut wrote)?;
             write_tool_call(output, tree, tool, function, name)?;
         }
@@ -93,8 +99,8 @@ fn array_texts<'a, 'tree>(
 ) -> impl Iterator<Item = &'a str> + 'tree {
     tree.children(array)
         .filter_map(|index| {
-            string_field(tree, Some(index), "text")
-                .or_else(|| string_field(tree, Some(index), "content"))
+            tree.string_at(field(tree, Some(index), &["text"]))
+                .or_else(|| tree.string_at(field(tree, Some(index), &["content"])))
         })
         .filter(|text| !text.is_empty())
 }
@@ -123,10 +129,12 @@ fn content_plan<'a>(tree: &JsonTree<'a>, index: Option<usize>) -> Option<Content
                 break;
             }
             JsonKind::Object => {
-                if let Some(text) = string_field(tree, Some(index), "text") {
+                if let Some(text) = tree.string_at(field(tree, Some(index), &["text"])) {
                     return (!text.is_empty()).then_some(Content::Text(text));
                 }
-                fallback = string_field(tree, Some(index), "output_text").or(fallback);
+                fallback = tree
+                    .string_at(field(tree, Some(index), &["output_text"]))
+                    .or(fallback);
                 cursor = tree.field(index, &["content"]);
             }
             _ => break,
@@ -142,7 +150,9 @@ fn write_tool_call(
     function: Option<usize>,
     flat_name: &str,
 ) -> fmt::Result {
-    let id = string_field(tree, Some(tool), "id").unwrap_or("call_prodex");
+    let id = tree
+        .string_at(field(tree, Some(tool), &["id"]))
+        .unwrap_or("call_prodex");
     let (namespace, name) = flat_name
         .split_once('.')
         .map(|(namespace, name)| (namespace.trim(), name))
@@ -151,7 +161,10 @@ fn write_tool_call(
             (Some(namespace), name)
         });
     let arguments = field(tree, function, &["arguments"])
-        .map(|index| string(tree, Some(index)).unwrap_or_else(|| tree.raw_value(index)))
+        .map(|index| {
+            tree.string_at(Some(index))
+                .unwrap_or_else(|| tree.raw_value(index))
+        })
         .unwrap_or("{}");
 
     output.write_str(r#"{"type":"function_call","call_id":"#)?;

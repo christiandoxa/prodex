@@ -8,6 +8,14 @@ pub(crate) struct JsonTree<'a> {
     raw: &'a str,
 }
 
+pub(crate) fn render<E: From<KernelError>>(
+    write: impl FnOnce(&mut JsonOutput) -> fmt::Result,
+) -> Result<Vec<u8>, E> {
+    let mut output = JsonOutput::default();
+    write(&mut output).map_err(|_| KernelError::Capacity)?;
+    Ok(output.into_bytes())
+}
+
 impl<'a> JsonTree<'a> {
     pub(crate) fn new(nodes: &'a [JsonNode<'a>], raw: &'a str) -> Result<Self, KernelError> {
         if nodes.is_empty() || nodes.len() > i64::MAX as usize / 80 {

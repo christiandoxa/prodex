@@ -1,11 +1,11 @@
-use std::fmt::{self, Write};
+use std::fmt::Write;
 
 use super::{
     KernelError, OpenAiCompatError, OpenAiCompatKernelOperation, OpenAiCompatStreamInput,
     OpenAiCompatStreamKind, bounded_input_size,
 };
 use crate::json::openai_compat_rtk::{insertion_offset, write_arguments};
-use crate::json::tree::JsonOutput;
+use crate::json::tree::render;
 
 impl OpenAiCompatKernelOperation {
     /// Build a normalized response from caller-adapted JSON fragments.
@@ -61,14 +61,6 @@ impl OpenAiCompatKernelOperation {
             delta,
         })
     }
-}
-
-pub(super) fn render(
-    write: impl FnOnce(&mut JsonOutput) -> fmt::Result,
-) -> Result<Vec<u8>, OpenAiCompatError> {
-    let mut output = JsonOutput::default();
-    write(&mut output).map_err(|_| KernelError::Capacity)?;
-    Ok(output.into_bytes())
 }
 
 fn stream_event(input: OpenAiCompatStreamInput<'_>) -> Result<Vec<u8>, OpenAiCompatError> {

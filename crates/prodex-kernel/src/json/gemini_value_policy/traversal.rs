@@ -1,6 +1,6 @@
 use std::fmt::{self, Write};
 
-use super::{JsonKind, JsonOutput, JsonTree, string_at};
+use super::{JsonKind, JsonOutput, JsonTree};
 
 #[derive(Clone, Copy)]
 pub(super) enum Collection {
@@ -89,7 +89,7 @@ pub(super) fn collect(
                 }
                 (_, JsonKind::String) => Some(node.text),
                 (Collection::InputTexts, JsonKind::Object) => {
-                    string_at(tree, tree.field(index, &["text", "content"]))
+                    tree.string_at(tree.field(index, &["text", "content"]))
                 }
                 _ => None,
             };
@@ -119,7 +119,7 @@ pub(super) fn media_indices(tree: &JsonTree<'_>, output: &mut JsonOutput) -> fmt
 pub(super) fn system_corpus(tree: &JsonTree<'_>, output: &mut JsonOutput) -> fmt::Result {
     output.write_char('"')?;
     for message in tree.children(0) {
-        if string_at(tree, tree.field(message, &["role"])) != Some("system") {
+        if tree.string_at(tree.field(message, &["role"])) != Some("system") {
             continue;
         }
         if let Some(content) = tree.field(message, &["content"]) {
@@ -128,7 +128,7 @@ pub(super) fn system_corpus(tree: &JsonTree<'_>, output: &mut JsonOutput) -> fmt
                 content,
                 &["text", "content", "input", "output"],
                 |index| {
-                    if let Some(text) = string_at(tree, Some(index)) {
+                    if let Some(text) = tree.string_at(Some(index)) {
                         output.escaped(text)?;
                         output.write_str("\\n")?;
                     }

@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
-use super::response::render;
 use super::{OpenAiCompatError, bounded_input_size};
+use crate::json::tree::render;
 
 /// Build one Responses output-text content object.
 pub fn openai_compat_output_text(text: &str) -> Result<Vec<u8>, OpenAiCompatError> {

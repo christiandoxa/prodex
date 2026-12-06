@@ -36,19 +36,9 @@ fn response_format(request: &str) -> ResponseFormat<'_> {
     }
 }
 
-fn string_node<'a>(tree: &JsonTree<'a>, index: usize) -> Option<&'a str> {
-    let node = tree.nodes[index];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
 fn input_model<'a>(tree: &JsonTree<'a>, request: usize) -> Option<&'a str> {
-    let model = tree
-        .field(request, &["model"])
-        .and_then(|index| string_node(tree, index));
-    let selected = model.or_else(|| {
-        tree.field(0, &["adapter_model"])
-            .and_then(|index| string_node(tree, index))
-    });
+    let model = tree.string_at(tree.field(request, &["model"]));
+    let selected = model.or_else(|| tree.string_at(tree.field(0, &["adapter_model"])));
     selected.filter(|model| !model.trim().is_empty())
 }
 
@@ -57,12 +47,8 @@ fn write_continuation(
     tree: &JsonTree<'_>,
     request: &str,
 ) -> Result<(), KernelError> {
-    let turn_state = tree
-        .field(0, &["turn_state"])
-        .and_then(|index| string_node(tree, index));
-    let session_id = tree
-        .field(0, &["session_id"])
-        .and_then(|index| string_node(tree, index));
+    let turn_state = tree.string_at(tree.field(0, &["turn_state"]));
+    let session_id = tree.string_at(tree.field(0, &["session_id"]));
     let previous = last_member(request, "previous_response_id")
         .filter(|previous| string_body(previous).is_some());
     if turn_state.is_none() && session_id.is_none() && previous.is_none() {
@@ -127,7 +113,7 @@ pub fn deepseek_responses_request_transform(
 
     let mut user_id = None;
     if let Some(index) = tree.field(request, &["user_id", "user", "safety_identifier"]) {
-        let Some(id) = string_node(&tree, index) else {
+        let Some(id) = tree.string_at(Some(index)) else {
             return issue(3, None);
         };
         let Some(id) = validated_user_id(id) else {
@@ -155,15 +141,15 @@ pub fn deepseek_responses_request_transform(
             .and_then(|reasoning| tree.field(reasoning, &["effort"]))
             .or_else(|| tree.field(request, &["reasoning_effort"]));
         if let Some(index) = effort {
-            let Some(parameters) = string_node(&tree, index).and_then(reasoning_parameters) else {
+            let Some(parameters) = tree.string_at(Some(index)).and_then(reasoning_parameters)
+            else {
                 return issue(9, None);
             };
             reasoning = Some(parameters.provider);
         }
     }
     let instructions = tree
-        .field(request, &["instructions"])
-        .and_then(|index| string_node(&tree, index))
+        .string_at(tree.field(request, &["instructions"]))
         .filter(|text| !text.trim().is_empty());
     let mut output = JsonOutput::new(usize::MAX);
     output.append(br#"{"issue":0,"degraded":"#)?;

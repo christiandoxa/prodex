@@ -10,14 +10,9 @@ use std::fmt::{self, Write};
 
 const FUNCTION_START: &str = r#"{"type":"function","function":{"name":"#;
 
-fn text_at<'a>(tree: &JsonTree<'a>, index: usize) -> Option<&'a str> {
-    let node = &tree.nodes[index];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
 fn text_field<'a>(tree: &JsonTree<'a>, index: usize, keys: &[&str]) -> Option<&'a str> {
     keys.iter()
-        .find_map(|&key| text_at(tree, tree.field(index, &[key])?))
+        .find_map(|&key| tree.string_field(index, &[key]))
 }
 
 fn array_field(tree: &JsonTree<'_>, index: usize, key: &str) -> Option<usize> {
@@ -37,7 +32,7 @@ fn tool_choice(tree: &JsonTree<'_>, output: &mut JsonOutput) -> Result<bool, fmt
     let Some(index) = tree.field(0, &["tool_choice"]) else {
         return Ok(false);
     };
-    if let Some(choice) = text_at(tree, index) {
+    if let Some(choice) = tree.string_at(Some(index)) {
         if matches!(choice, "auto" | "none" | "required") {
             output.quoted(choice)?;
             return Ok(true);
@@ -143,8 +138,8 @@ fn flatten_name(tree: &JsonTree<'_>, output: &mut JsonOutput) -> Result<bool, fm
         return Ok(false);
     }
     let mut children = tree.children(0);
-    let namespace = children.next().and_then(|index| text_at(tree, index));
-    let name = children.next().and_then(|index| text_at(tree, index));
+    let namespace = tree.string_at(children.next());
+    let name = tree.string_at(children.next());
     if let (Some(namespace), Some(name)) = (namespace, name) {
         write_qualified_name(output, namespace, name, NamespaceFormat::AsProvided)?;
         return Ok(true);

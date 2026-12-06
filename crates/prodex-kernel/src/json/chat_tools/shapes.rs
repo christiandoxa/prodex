@@ -2,7 +2,7 @@ use std::fmt::{self, Write};
 
 use super::{
     FUNCTION_START, JsonKind, JsonOutput, JsonTree, NamespaceFormat, array_field, is_web_search,
-    nonblank, text_at, text_field, write_qualified_name,
+    nonblank, text_field, write_qualified_name,
 };
 
 const PARAMETER_KEYS: [&str; 4] = [
@@ -216,7 +216,7 @@ fn mcp_names<'a>(tree: &JsonTree<'a>, index: usize) -> Result<Vec<&'a str>, fmt:
     let allowed = array_field(tree, index, "allowed_tools")
         .into_iter()
         .flat_map(|array| tree.children(array))
-        .filter_map(|name| text_at(tree, name).map(str::trim).filter(nonblank));
+        .filter_map(|name| tree.string_at(Some(name)).map(str::trim).filter(nonblank));
     let default_enabled = tree
         .field(index, &["default_config"])
         .and_then(|config| tree.field(config, &["enabled"]))

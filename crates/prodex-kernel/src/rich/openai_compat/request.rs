@@ -1,12 +1,11 @@
 use std::fmt::{self, Write};
 
-use super::response::render;
 use super::{
     KernelError, OpenAiCompatError, OpenAiCompatMessageInput, OpenAiCompatMessageKind,
     OpenAiCompatParameter, OpenAiCompatValidationInput, bounded_input_size,
 };
 use crate::json::openai_mapping_issue::{GENERIC_PARAMETERS, MappingIssue, diagnostic};
-use crate::json::tree::JsonOutput;
+use crate::json::tree::{JsonOutput, render};
 
 const DEEPSEEK_PARAMETERS: [(&str, &str); 5] = [
     (
