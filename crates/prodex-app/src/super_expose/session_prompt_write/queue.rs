@@ -489,7 +489,7 @@ pub(super) fn app_server_thread_activity(
     include_turns: bool,
     request_id: &mut u64,
 ) -> std::result::Result<Option<AppServerThreadActivity>, SessionPromptWriteError> {
-    let Some(initialize) = app_server_request_result(
+    let AppServerRequestOutcome::Accepted(initialize) = request_result(
         socket,
         super::preempt::next_request_id(request_id),
         "initialize",
@@ -500,8 +500,7 @@ pub(super) fn app_server_thread_activity(
             },
             "capabilities": {"experimentalApi": true},
         }),
-    )?
-    else {
+    ) else {
         return Ok(None);
     };
     let Some(server_home) = initialize
@@ -520,7 +519,7 @@ pub(super) fn app_server_thread_activity(
                 .into(),
         ))
         .map_err(|_| SessionPromptWriteError::SessionNotQueueAddressable)?;
-    let Some(result) = app_server_request_result(
+    let AppServerRequestOutcome::Accepted(result) = request_result(
         socket,
         super::preempt::next_request_id(request_id),
         "thread/read",
@@ -528,8 +527,7 @@ pub(super) fn app_server_thread_activity(
             "threadId": target.thread_id,
             "includeTurns": include_turns,
         }),
-    )?
-    else {
+    ) else {
         return Ok(None);
     };
     let Some(thread) = result.get("thread") else {
@@ -583,14 +581,17 @@ fn thread_active_turn_id(
     let Some(turns) = thread.get("turns").and_then(serde_json::Value::as_array) else {
         return Err(SessionPromptWriteError::VerificationInconclusive);
     };
-    let active_turns = turns
-        .iter()
-        .filter(|turn| {
-            turn.get("status")
-                .and_then(|status| status.get("type"))
-                .and_then(serde_json::Value::as_str)
-                == Some("inProgress")
-        })
+    let mut active_turns = turns.iter().filter(|turn| {
+        turn.get("status")
+            .and_then(|status| status.get("type"))
+            .and_then(serde_json::Value::as_str)
+            == Some("inProgress")
+    });
+    let active_turn = active_turns.next();
+    if active_turns.next().is_some() {
+        return Err(SessionPromptWriteError::VerificationInconclusive);
+    }
+    active_turn
         .map(|turn| {
             turn.get("id")
                 .and_then(serde_json::Value::as_str)
@@ -598,24 +599,7 @@ fn thread_active_turn_id(
                 .map(str::to_string)
                 .ok_or(SessionPromptWriteError::VerificationInconclusive)
         })
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    if active_turns.len() > 1 {
-        return Err(SessionPromptWriteError::VerificationInconclusive);
-    }
-    Ok(active_turns.into_iter().next())
-}
-
-#[cfg(unix)]
-fn app_server_request_result(
-    socket: &mut UnixAppServerSocket,
-    request_id: u64,
-    method: &str,
-    params: serde_json::Value,
-) -> std::result::Result<Option<serde_json::Value>, SessionPromptWriteError> {
-    match request_result(socket, request_id, method, params) {
-        AppServerRequestOutcome::Accepted(value) => Ok(Some(value)),
-        AppServerRequestOutcome::Rejected | AppServerRequestOutcome::Ambiguous => Ok(None),
-    }
+        .transpose()
 }
 
 fn open_read_only_database(

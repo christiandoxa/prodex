@@ -169,11 +169,7 @@ where
                     has_more: read.has_more,
                 };
                 if cursor.is_none() {
-                    self.remember_binding(
-                        &request.binding_key,
-                        target.clone(),
-                        Some(source_id.clone()),
-                    )?;
+                    self.remember_binding(&request.binding_key, target, Some(source_id))?;
                 }
                 return Ok(result);
             }
