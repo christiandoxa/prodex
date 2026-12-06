@@ -105,7 +105,6 @@ fn run_runtime_compact_request_loop(
             };
         if let Some(attempt) = handle_runtime_compact_response(
             request_id,
-            request,
             shared,
             profile_name,
             request_session_id,
@@ -119,22 +118,19 @@ fn run_runtime_compact_request_loop(
 
 fn handle_runtime_compact_response(
     request_id: u64,
-    request: &RuntimeProxyRequest,
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,
     request_session_id: Option<&str>,
     recovery_steps: &mut std::array::IntoIter<RuntimeProfileUnauthorizedRecoveryStep, 2>,
     response: reqwest::Response,
 ) -> Result<Option<RuntimeStandardAttempt>> {
-    let compact_request = is_runtime_compact_path(&request.path_and_query);
-    if !compact_request || response.status().is_success() {
+    if response.status().is_success() {
         return forward_runtime_compact_success_attempt(
             request_id,
             shared,
             profile_name,
             request_session_id,
             response,
-            compact_request,
         )
         .map(Some);
     }
@@ -142,7 +138,6 @@ fn handle_runtime_compact_response(
         request_id,
         shared,
         profile_name,
-        compact_request,
         recovery_steps,
         response,
     )
@@ -152,7 +147,6 @@ fn handle_runtime_compact_non_success_response(
     request_id: u64,
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,
-    compact_request: bool,
     recovery_steps: &mut std::array::IntoIter<RuntimeProfileUnauthorizedRecoveryStep, 2>,
     response: reqwest::Response,
 ) -> Result<Option<RuntimeStandardAttempt>> {
@@ -184,127 +178,13 @@ fn handle_runtime_compact_non_success_response(
     {
         return Ok(None);
     }
-    Ok(Some(handle_runtime_compact_error_parts(
+    handle_runtime_standard_error_parts(
         request_id,
         shared,
         profile_name,
-        compact_request,
+        RuntimeRouteKind::Compact,
+        None,
         parts,
-    )))
-}
-
-fn handle_runtime_compact_error_parts(
-    request_id: u64,
-    shared: &RuntimeRotationProxyShared,
-    profile_name: &str,
-    compact_request: bool,
-    parts: RuntimeHeapTrimmedBufferedResponseParts,
-) -> RuntimeStandardAttempt {
-    let status = parts.status;
-    let error_policy = parts.precommit_error_policy();
-    let retry_after = error_policy.retry_after;
-    let previous_response_not_found =
-        extract_runtime_proxy_previous_response_message(&parts.body).is_some();
-    let token_invalidated = runtime_proxy_body_indicates_token_invalidated(&parts.body);
-    let plan = runtime_proxy_crate::runtime_response_forwarding_attempt_plan(
-        status,
-        error_policy.class,
-        error_policy.action,
-        previous_response_not_found,
-        token_invalidated,
-        false,
-    );
-    if matches!(status, 402 | 403 | 429)
-        && !matches!(
-            plan,
-            runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::QuotaRetry
-        )
-    {
-        runtime_proxy_log(
-            shared,
-            format!(
-                "request={request_id} transport=http compact_quota_unclassified profile={profile_name} status={status} body_snippet={}",
-                runtime_proxy_body_snippet(&parts.body, 240),
-            ),
-        );
-    }
-    let response = build_runtime_proxy_response_from_parts(
-        runtime_proxy_translate_previous_response_http_parts(parts),
-    );
-    match plan {
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::PreviousResponseNotFound => {
-            runtime_proxy_record_continuity_failure_reason(
-                shared,
-                "stale_continuation",
-                "previous_response_not_found",
-            );
-            runtime_proxy_log(
-                shared,
-                format!(
-                    "request={request_id} transport=http stale_continuation reason=previous_response_not_found route={} profile={profile_name}",
-                    if compact_request {
-                        "compact"
-                    } else {
-                        "standard"
-                    }
-                ),
-            );
-            RuntimeStandardAttempt::StaleContinuation { response }
-        }
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::AuthFailed => {
-            note_runtime_profile_auth_failure(
-                shared,
-                profile_name,
-                RuntimeRouteKind::Compact,
-                status,
-            );
-            RuntimeStandardAttempt::AuthFailed {
-                profile_name: profile_name.to_string(),
-                response,
-            }
-        }
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::ProfileUnavailable => {
-            RuntimeStandardAttempt::ProfileUnavailable {
-                profile_name: profile_name.to_string(),
-                response,
-            }
-        }
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::QuotaRetry => {
-            RuntimeStandardAttempt::RetryableFailure {
-                profile_name: profile_name.to_string(),
-                response,
-                overload: false,
-            }
-        }
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::Overloaded => {
-            RuntimeStandardAttempt::RetryableFailure {
-                profile_name: profile_name.to_string(),
-                response,
-                overload: true,
-            }
-        }
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::RateLimited => {
-            RuntimeStandardAttempt::RateLimited {
-                profile_name: profile_name.to_string(),
-                response,
-                retry_after,
-            }
-        }
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::Success {
-            note_auth_failure,
-        } => {
-            if note_auth_failure {
-                note_runtime_profile_auth_failure(
-                    shared,
-                    profile_name,
-                    RuntimeRouteKind::Compact,
-                    status,
-                );
-            }
-            RuntimeStandardAttempt::Success {
-                profile_name: profile_name.to_string(),
-                response,
-            }
-        }
-    }
+    )
+    .map(Some)
 }

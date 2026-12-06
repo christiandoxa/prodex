@@ -270,10 +270,11 @@ fn handle_runtime_noncompact_error_response(
     ) {
         return Ok(None);
     }
-    handle_runtime_noncompact_error_parts(
+    handle_runtime_standard_error_parts(
         request_id,
         shared,
         profile_name,
+        RuntimeRouteKind::Standard,
         request_session_id,
         parts,
     )
@@ -414,137 +415,6 @@ fn handle_runtime_noncompact_usage_parts(
             unreachable!("standard usage responses cannot contain previous_response_not_found")
         }
     })
-}
-
-fn handle_runtime_noncompact_error_parts(
-    request_id: u64,
-    shared: &RuntimeRotationProxyShared,
-    profile_name: &str,
-    request_session_id: Option<&str>,
-    parts: RuntimeHeapTrimmedBufferedResponseParts,
-) -> Result<RuntimeStandardAttempt> {
-    let status = parts.status;
-    let error_policy = parts.precommit_error_policy();
-    let retry_after = error_policy.retry_after;
-    let previous_response_not_found =
-        extract_runtime_proxy_previous_response_message(&parts.body).is_some();
-    let token_invalidated = runtime_proxy_body_indicates_token_invalidated(&parts.body);
-    let plan = runtime_proxy_crate::runtime_response_forwarding_attempt_plan(
-        status,
-        error_policy.class,
-        error_policy.action,
-        previous_response_not_found,
-        token_invalidated,
-        false,
-    );
-    if matches!(status, 402 | 403 | 429)
-        && !matches!(
-            plan,
-            runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::QuotaRetry
-        )
-    {
-        runtime_proxy_log(
-            shared,
-            format!(
-                "request={request_id} transport=http standard_quota_unclassified profile={profile_name} status={status} body_snippet={}",
-                runtime_proxy_body_snippet(&parts.body, 240),
-            ),
-        );
-    }
-    let response = build_runtime_proxy_response_from_parts(
-        runtime_proxy_translate_previous_response_http_parts(parts),
-    );
-    Ok(match plan {
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::PreviousResponseNotFound => {
-            runtime_noncompact_stale_continuation_response(
-                request_id,
-                shared,
-                profile_name,
-                response,
-            )
-        }
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::AuthFailed => {
-            note_runtime_profile_auth_failure(
-                shared,
-                profile_name,
-                RuntimeRouteKind::Standard,
-                status,
-            );
-            RuntimeStandardAttempt::AuthFailed {
-                profile_name: profile_name.to_string(),
-                response,
-            }
-        }
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::ProfileUnavailable => {
-            RuntimeStandardAttempt::ProfileUnavailable {
-                profile_name: profile_name.to_string(),
-                response,
-            }
-        }
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::QuotaRetry => {
-            RuntimeStandardAttempt::RetryableFailure {
-                profile_name: profile_name.to_string(),
-                response,
-                overload: false,
-            }
-        }
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::Overloaded => {
-            RuntimeStandardAttempt::RetryableFailure {
-                profile_name: profile_name.to_string(),
-                response,
-                overload: true,
-            }
-        }
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::RateLimited => {
-            RuntimeStandardAttempt::RateLimited {
-                profile_name: profile_name.to_string(),
-                response,
-                retry_after,
-            }
-        }
-        runtime_proxy_crate::RuntimeResponseForwardingAttemptPlan::Success {
-            note_auth_failure,
-        } => {
-            if note_auth_failure {
-                note_runtime_profile_auth_failure(
-                    shared,
-                    profile_name,
-                    RuntimeRouteKind::Standard,
-                    status,
-                );
-            }
-            remember_runtime_session_id(
-                shared,
-                profile_name,
-                request_session_id,
-                RuntimeRouteKind::Standard,
-            )?;
-            RuntimeStandardAttempt::Success {
-                profile_name: profile_name.to_string(),
-                response,
-            }
-        }
-    })
-}
-
-fn runtime_noncompact_stale_continuation_response(
-    request_id: u64,
-    shared: &RuntimeRotationProxyShared,
-    profile_name: &str,
-    response: tiny_http::ResponseBox,
-) -> RuntimeStandardAttempt {
-    runtime_proxy_record_continuity_failure_reason(
-        shared,
-        "stale_continuation",
-        "previous_response_not_found",
-    );
-    runtime_proxy_log(
-        shared,
-        format!(
-            "request={request_id} transport=http stale_continuation reason=previous_response_not_found route=standard profile={profile_name}"
-        ),
-    );
-    RuntimeStandardAttempt::StaleContinuation { response }
 }
 
 fn runtime_wham_usage_path(path_and_query: &str) -> bool {
