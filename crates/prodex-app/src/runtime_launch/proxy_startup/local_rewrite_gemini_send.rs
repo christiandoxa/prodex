@@ -442,7 +442,7 @@ fn runtime_gemini_send_model_attempt(
                 status,
                 &mut rate_limit_retry_index,
                 &mut auth_refresh_attempted,
-            )? {
+            ) {
                 RuntimeGeminiErrorAction::RetryRequest => continue,
                 RuntimeGeminiErrorAction::RetryAuth => {
                     return Ok(RuntimeGeminiModelAttempt::RetryAuth);

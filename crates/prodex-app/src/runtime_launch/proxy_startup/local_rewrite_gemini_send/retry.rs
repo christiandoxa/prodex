@@ -48,7 +48,7 @@ pub(super) fn runtime_gemini_handle_error(
     status: u16,
     rate_limit_retry_index: &mut usize,
     auth_refresh_attempted: &mut bool,
-) -> Result<RuntimeGeminiErrorAction> {
+) -> RuntimeGeminiErrorAction {
     let retry_after = response
         .headers()
         .get(reqwest::header::RETRY_AFTER)
@@ -68,11 +68,11 @@ pub(super) fn runtime_gemini_handle_error(
                 "provider response could not be processed",
             );
             parts.headers = response_headers;
-            return Ok(RuntimeGeminiErrorAction::Buffered(parts));
+            return RuntimeGeminiErrorAction::Buffered(parts);
         }
     };
     if status == 429 && !runtime_gemini_429_is_structured(&parts.body) {
-        return Ok(RuntimeGeminiErrorAction::Buffered(parts));
+        return RuntimeGeminiErrorAction::Buffered(parts);
     }
     let class =
         runtime_provider_error_class(RuntimeProviderBridgeKind::Gemini, status, &parts.body);
@@ -84,17 +84,17 @@ pub(super) fn runtime_gemini_handle_error(
     });
     runtime_gemini_record_error_state(context, status, class, cooldown_ms);
     if runtime_gemini_apply_tool_fallback(context, status, &parts) {
-        return Ok(RuntimeGeminiErrorAction::RetryRequest);
+        return RuntimeGeminiErrorAction::RetryRequest;
     }
     if let Some(action) = runtime_gemini_quota_retry(context, status, class, quota_blocked) {
-        return Ok(action);
+        return action;
     }
     if let Some(action) = runtime_gemini_model_retry(context, status, class) {
-        return Ok(action);
+        return action;
     }
     if let Some(action) = runtime_gemini_auth_retry(context, status, class, auth_refresh_attempted)
     {
-        return Ok(action);
+        return action;
     }
     if runtime_gemini_rate_limit_retry(
         context,
@@ -103,11 +103,9 @@ pub(super) fn runtime_gemini_handle_error(
         retry_delay_ms,
         rate_limit_retry_index,
     ) {
-        return Ok(RuntimeGeminiErrorAction::RetryRequest);
+        return RuntimeGeminiErrorAction::RetryRequest;
     }
-    Ok(RuntimeGeminiErrorAction::Buffered(
-        runtime_gemini_normalized_error_parts(status, parts),
-    ))
+    RuntimeGeminiErrorAction::Buffered(runtime_gemini_normalized_error_parts(status, parts))
 }
 
 fn runtime_gemini_quota_retry(

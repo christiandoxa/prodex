@@ -268,13 +268,13 @@ fn runtime_local_rewrite_process_prefetch_chunk(
 ) -> anyhow::Result<RuntimeProviderPrefetchControl> {
     match result {
         Ok(RuntimeLocalRewritePrefetchChunk::Data(chunk)) => {
-            runtime_local_rewrite_process_prefetch_data(
+            Ok(runtime_local_rewrite_process_prefetch_data(
                 prefetch,
                 prefix,
                 event_stream,
                 remaining_bytes,
                 chunk,
-            )
+            ))
         }
         Ok(RuntimeLocalRewritePrefetchChunk::End) => {
             prefetch.push_backlog(RuntimeLocalRewritePrefetchChunk::End);
@@ -305,7 +305,7 @@ fn runtime_local_rewrite_process_prefetch_data(
     event_stream: &mut RuntimeSseEventStream,
     remaining_bytes: usize,
     chunk: Vec<u8>,
-) -> anyhow::Result<RuntimeProviderPrefetchControl> {
+) -> RuntimeProviderPrefetchControl {
     let inspect_len = chunk.len().min(remaining_bytes);
     let progress = runtime_local_rewrite_sse_chunk_progress(event_stream, &chunk[..inspect_len]);
     let consumed = progress
@@ -317,13 +317,13 @@ fn runtime_local_rewrite_process_prefetch_data(
             chunk[consumed..].to_vec(),
         ));
     }
-    Ok(if progress.is_some() || consumed == remaining_bytes {
+    if progress.is_some() || consumed == remaining_bytes {
         RuntimeProviderPrefetchControl::Break {
             upstream_end: false,
         }
     } else {
         RuntimeProviderPrefetchControl::Continue
-    })
+    }
 }
 
 fn runtime_local_rewrite_sse_prefix_has_complete_event(prefix: &[u8]) -> bool {
