@@ -28,20 +28,6 @@ mod catalog_tests;
 #[path = "runtime_gemini_config/override_tests.rs"]
 mod override_tests;
 
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct RuntimeGeminiModelResolution;
-
-impl RuntimeGeminiModelResolution {
-    pub(crate) fn from_current_settings() -> Result<Self> {
-        Ok(Self)
-    }
-
-    pub(crate) fn fallback_chain(&self, model: &str) -> Option<Vec<String>> {
-        let chain = prodex_provider_core::provider_model_fallback_chain(ProviderId::Gemini, model);
-        (!chain.is_empty()).then_some(chain)
-    }
-}
-
 pub(crate) fn prepare_gemini_provider_codex_args(
     codex_home: &Path,
     user_args: &[OsString],
@@ -69,7 +55,6 @@ fn gemini_provider_codex_args(
     }
 
     let model = gemini_model_for_launch(codex_home, user_args)?;
-    let model_resolution = RuntimeGeminiModelResolution::from_current_settings()?;
     let context_window = gemini_u64_config_for_launch(
         codex_home,
         user_args,
@@ -86,13 +71,7 @@ fn gemini_provider_codex_args(
 
     let catalog_path = codex_home.join(GEMINI_MODEL_CATALOG_FILE);
     if write_catalog {
-        write_gemini_model_catalog(
-            codex_home,
-            &model,
-            &model_resolution,
-            context_window,
-            auto_compact_token_limit,
-        )?;
+        write_gemini_model_catalog(codex_home, &model, context_window, auto_compact_token_limit)?;
     }
 
     let user_args = gemini_codex_args_without_consumed_overrides(user_args);
@@ -142,7 +121,6 @@ fn gemini_u64_config_for_launch(
 fn write_gemini_model_catalog(
     codex_home: &Path,
     model: &str,
-    model_resolution: &RuntimeGeminiModelResolution,
     context_window: u64,
     auto_compact_token_limit: u64,
 ) -> Result<PathBuf> {
@@ -151,7 +129,6 @@ fn write_gemini_model_catalog(
     let catalog = json!({
         "models": gemini_catalog_models(
             model,
-            model_resolution,
             context_window,
             auto_compact_token_limit,
         )?
@@ -167,7 +144,6 @@ fn write_gemini_model_catalog(
 
 fn gemini_catalog_models(
     launch_model: &str,
-    _model_resolution: &RuntimeGeminiModelResolution,
     context_window: u64,
     auto_compact_token_limit: u64,
 ) -> Result<Vec<serde_json::Value>> {
@@ -376,9 +352,7 @@ mod tests {
         let catalog_path = codex_home.join(GEMINI_MODEL_CATALOG_FILE);
         fs::write(&target, "do not touch").unwrap();
         std::os::unix::fs::symlink(&target, &catalog_path).unwrap();
-        let resolution = RuntimeGeminiModelResolution;
-
-        write_gemini_model_catalog(&codex_home, "auto", &resolution, 100_000, 90_000).unwrap();
+        write_gemini_model_catalog(&codex_home, "auto", 100_000, 90_000).unwrap();
 
         assert_eq!(fs::read_to_string(&target).unwrap(), "do not touch");
         assert!(

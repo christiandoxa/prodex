@@ -1,13 +1,14 @@
 use super::super::super::gemini_rewrite::RuntimeGeminiAuth;
 use super::super::super::local_rewrite::RuntimeLocalRewriteProxyShared;
-use super::super::super::local_rewrite_gemini_models::runtime_gemini_model_fallback_chain;
 use super::super::local_rewrite_gemini_oauth_pool::{
     RUNTIME_GEMINI_MODEL_PREFERENCE_TTL_MS, RuntimeGeminiSelectedAuth,
     runtime_gemini_model_cache_endpoint,
 };
 use crate::runtime_proxy_log;
-use prodex_provider_core::PRODEX_GEMINI_DEFAULT_MODEL as GEMINI_DEFAULT_MODEL;
-use prodex_provider_core::provider_gemini_retain_code_assist_models;
+use prodex_provider_core::{
+    PRODEX_GEMINI_DEFAULT_MODEL as GEMINI_DEFAULT_MODEL, ProviderId,
+    provider_gemini_retain_code_assist_models, provider_model_fallback_chain,
+};
 use runtime_proxy_crate::{runtime_proxy_log_field, runtime_proxy_structured_log_message};
 
 pub(super) fn runtime_gemini_model_chain_for_selected_auth(
@@ -19,7 +20,7 @@ pub(super) fn runtime_gemini_model_chain_for_selected_auth(
     responses_route: bool,
 ) -> (Vec<String>, String) {
     let mut model_chain = if responses_route {
-        runtime_gemini_model_fallback_chain(&shared.provider, requested_model)
+        provider_model_fallback_chain(ProviderId::Gemini, requested_model)
     } else {
         vec![GEMINI_DEFAULT_MODEL.to_string()]
     };

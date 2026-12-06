@@ -1,6 +1,6 @@
 use super::{
     GEMINI_DEFAULT_AUTO_COMPACT_LIMIT, GEMINI_DEFAULT_CONTEXT_WINDOW, GEMINI_DEFAULT_MODEL,
-    RuntimeGeminiModelResolution, gemini_catalog_models,
+    gemini_catalog_models,
 };
 use prodex_provider_core::{ProviderId, provider_model_catalog};
 use serde_json::{Value, json};
@@ -31,8 +31,7 @@ fn gemini_catalog_preserves_original_complete_catalogs() {
     ];
     let mut summary = Vec::new();
     for (name, launch, context, compact) in cases {
-        let models =
-            gemini_catalog_models(launch, &RuntimeGeminiModelResolution, context, compact).unwrap();
+        let models = gemini_catalog_models(launch, context, compact).unwrap();
         let argon = models
             .iter()
             .find(|model| model["slug"] == "gemini-4-argon")

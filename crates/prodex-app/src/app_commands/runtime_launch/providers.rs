@@ -29,8 +29,8 @@ pub(super) use self::providers_profiles::{
 };
 use crate::{
     AppState, ChildProcessPlan, ProfileProvider, RuntimeAnthropicProviderAuth,
-    RuntimeCopilotProviderAuth, RuntimeGeminiModelResolution, RuntimeGeminiProviderAuth,
-    RuntimeLocalRewriteProviderOptions, SuperExternalProvider, remove_provider_secret_env,
+    RuntimeCopilotProviderAuth, RuntimeGeminiProviderAuth, RuntimeLocalRewriteProviderOptions,
+    SuperExternalProvider, remove_provider_secret_env,
 };
 use anyhow::{Context, Result, bail};
 use prodex_kernel::super_provider_config::RuntimeExternalProviderClass;
@@ -244,7 +244,6 @@ fn runtime_local_rewrite_gemini_options(
 ) -> Result<RuntimeLocalRewriteProviderOptions> {
     let thinking_budget_tokens =
         runtime_launch_effective_gemini_thinking_budget_tokens(request, selection);
-    let model_resolution = RuntimeGeminiModelResolution::from_current_settings()?;
     if runtime_external_provider_class(provider) != Some(RuntimeExternalProviderClass::GeminiOauth)
         && let Some(api_keys) =
             runtime_gemini_api_keys_from_request_or_env(request.external_provider_api_key)?
@@ -252,7 +251,6 @@ fn runtime_local_rewrite_gemini_options(
         return Ok(RuntimeLocalRewriteProviderOptions::Gemini {
             auth: RuntimeGeminiProviderAuth::ApiKeys { api_keys },
             thinking_budget_tokens,
-            model_resolution,
         });
     }
     if selection.profileless_local_home {
@@ -264,6 +262,5 @@ fn runtime_local_rewrite_gemini_options(
     Ok(RuntimeLocalRewriteProviderOptions::Gemini {
         auth: RuntimeGeminiProviderAuth::OAuthProfiles { profiles },
         thinking_budget_tokens,
-        model_resolution,
     })
 }

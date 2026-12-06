@@ -5,8 +5,8 @@ use super::{
     TestUpstream, app_paths_for_root, temp_root,
 };
 use crate::{
-    AppPaths, RuntimeConfig, RuntimeDeepSeekWebSearchMode, RuntimeGeminiModelResolution,
-    RuntimeGeminiProviderAuth, RuntimeRotationProxy,
+    AppPaths, RuntimeConfig, RuntimeDeepSeekWebSearchMode, RuntimeGeminiProviderAuth,
+    RuntimeRotationProxy,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -52,7 +52,6 @@ fn gemini_chat_stream_uses_only_chat_conformance() {
                 api_keys: vec!["fixture-gemini-key".to_string()],
             },
             thinking_budget_tokens: None,
-            model_resolution: RuntimeGeminiModelResolution,
         },
     );
     let response = read_responses_stream(
