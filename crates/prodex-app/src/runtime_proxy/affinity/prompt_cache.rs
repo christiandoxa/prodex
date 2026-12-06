@@ -60,25 +60,13 @@ fn prune_runtime_prompt_cache_profile_bindings(
             now,
             RUNTIME_PROMPT_CACHE_AFFINITY_RETENTION_SECONDS,
         )
-        .expect("kernel prompt-cache retention failed")
     });
-    let ranks = bindings.values().map(|binding| [0, binding.bound_at]);
-    let indices = prodex_kernel::state_policy::binding_prune_indices(
-        ranks,
+    prodex_state::prune_ranked_bindings(
+        bindings,
         RUNTIME_PROMPT_CACHE_AFFINITY_LIMIT,
+        |_, binding| [0, binding.bound_at],
     )
     .expect("kernel prompt-cache pruning failed");
-    if indices.is_empty() {
-        return;
-    }
-    let keys = bindings.keys().collect::<Vec<_>>();
-    let removed = indices
-        .into_iter()
-        .map(|index| keys[index].clone())
-        .collect::<Vec<_>>();
-    for key in removed {
-        bindings.remove(&key);
-    }
 }
 
 pub(super) fn remember_runtime_prompt_cache_profile_at(

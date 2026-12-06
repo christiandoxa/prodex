@@ -6,7 +6,7 @@ pub fn prune_runtime_continuation_status_map(
     max_entries: usize,
     policy: RuntimeContinuationCompactionPolicy,
 ) {
-    let ranks = statuses.iter().map(|(key, status)| {
+    prodex_state::prune_ranked_bindings(statuses, max_entries, |key, status| {
         let (
             bound,
             lifecycle,
@@ -31,20 +31,8 @@ pub fn prune_runtime_continuation_status_map(
             failed,
             bound_at,
         ]
-    });
-    let indices = prodex_kernel::state_policy::binding_prune_indices(ranks, max_entries)
-        .expect("kernel continuation-status pruning failed");
-    if indices.is_empty() {
-        return;
-    }
-    let keys = statuses.keys().collect::<Vec<_>>();
-    let removed = indices
-        .into_iter()
-        .map(|index| keys[index].clone())
-        .collect::<Vec<_>>();
-    for key in removed {
-        statuses.remove(&key);
-    }
+    })
+    .expect("kernel continuation-status pruning failed");
 }
 
 pub fn prune_runtime_continuation_response_bindings(
@@ -53,7 +41,7 @@ pub fn prune_runtime_continuation_response_bindings(
     max_entries: usize,
     policy: RuntimeContinuationCompactionPolicy,
 ) {
-    let ranks = bindings.iter().map(|(response_id, binding)| {
+    prodex_state::prune_ranked_bindings(bindings, max_entries, |response_id, binding| {
         let (lifecycle, confidence, successes, streak, route, touched, verified, failed, bound_at) =
             runtime_continuation_binding_retention_sort_key(
                 binding,
@@ -71,20 +59,8 @@ pub fn prune_runtime_continuation_response_bindings(
             failed,
             bound_at,
         ]
-    });
-    let indices = prodex_kernel::state_policy::binding_prune_indices(ranks, max_entries)
-        .expect("kernel continuation-binding pruning failed");
-    if indices.is_empty() {
-        return;
-    }
-    let keys = bindings.keys().collect::<Vec<_>>();
-    let removed = indices
-        .into_iter()
-        .map(|index| keys[index].clone())
-        .collect::<Vec<_>>();
-    for key in removed {
-        bindings.remove(&key);
-    }
+    })
+    .expect("kernel continuation-binding pruning failed");
 }
 
 pub fn compact_runtime_continuation_store(

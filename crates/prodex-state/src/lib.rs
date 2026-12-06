@@ -267,7 +267,6 @@ pub fn prune_last_run_selection_with_retention(
             now,
             retention_seconds,
         )
-        .expect("kernel last-run selection retention policy returned invalid output")
     });
 }
 
@@ -294,8 +293,7 @@ pub fn merge_response_profile_binding(
         identities_conflict,
         left.bound_at,
         right.bound_at,
-    )
-    .expect("kernel response-profile binding merge policy returned invalid output");
+    );
 
     match plan.choice {
         BindingMergeChoice::Conflict => ResponseProfileBinding {
@@ -314,23 +312,20 @@ pub fn merge_response_profile_binding(
     }
 }
 
-fn state_policy_binding_keep(
-    binding: &ResponseProfileBinding,
+fn retain_profile_bindings(
+    bindings: &mut BTreeMap<String, ResponseProfileBinding>,
     profiles: &BTreeMap<String, ProfileEntry>,
-    now: i64,
-    retention_seconds: i64,
-    apply_retention: bool,
-) -> bool {
-    prodex_kernel::state_policy::binding_keep(
-        is_hard_binding_conflict_profile(&binding.profile_name),
-        binding.binding_identity.is_some(),
-        profiles.contains_key(&binding.profile_name),
-        binding.bound_at,
-        now,
-        retention_seconds,
-        apply_retention,
-    )
-    .expect("kernel profile-binding retention policy returned invalid output")
+    oldest_bound_at: Option<i64>,
+) {
+    bindings.retain(|_, binding| {
+        prodex_kernel::state_policy::binding_keep(
+            is_hard_binding_conflict_profile(&binding.profile_name),
+            binding.binding_identity.is_some(),
+            profiles.contains_key(&binding.profile_name),
+            binding.bound_at,
+            oldest_bound_at,
+        )
+    });
 }
 
 /// Merge hard-owner bindings without selecting one side of a conflicting write.
@@ -346,35 +341,46 @@ pub fn merge_hard_profile_bindings(
             .and_modify(|current| *current = merge_response_profile_binding(current, binding))
             .or_insert_with(|| binding.clone());
     }
-    merged.retain(|_, binding| state_policy_binding_keep(binding, profiles, 0, 0, false));
+    retain_profile_bindings(&mut merged, profiles, None);
     merged
 }
 
 pub use merge_hard_profile_bindings as merge_profile_bindings;
 
+/// Drop the lowest-ranked bindings, removing earlier keys first when ranks tie.
+pub fn prune_ranked_bindings<K: Ord, V, const WIDTH: usize>(
+    bindings: &mut BTreeMap<K, V>,
+    max_entries: usize,
+    mut rank: impl FnMut(&K, &V) -> [i64; WIDTH],
+) -> Result<(), prodex_kernel::KernelError> {
+    let ranks = bindings.iter().map(|(key, binding)| rank(key, binding));
+    let mut removed = prodex_kernel::state_policy::binding_prune_indices(ranks, max_entries)?;
+    if removed.is_empty() {
+        return Ok(());
+    }
+    // BTreeMap::retain visits entries in the same ascending key order as iter.
+    removed.sort_unstable();
+    let mut removed = removed.into_iter().peekable();
+    let mut index = 0;
+    bindings.retain(|_, _| {
+        let keep = removed.next_if_eq(&index).is_none();
+        index += 1;
+        keep
+    });
+    Ok(())
+}
+
 pub fn prune_profile_bindings(
     bindings: &mut BTreeMap<String, ResponseProfileBinding>,
     max_entries: usize,
 ) {
-    let ranks = bindings.values().map(|binding| {
+    prune_ranked_bindings(bindings, max_entries, |_, binding| {
         [
             i64::from(is_hard_binding_conflict_profile(&binding.profile_name)),
             binding.bound_at,
         ]
-    });
-    let indices = prodex_kernel::state_policy::binding_prune_indices(ranks, max_entries)
-        .expect("kernel profile-binding pruning failed");
-    if indices.is_empty() {
-        return;
-    }
-    let keys = bindings.keys().collect::<Vec<_>>();
-    let removed = indices
-        .into_iter()
-        .map(|index| keys[index].clone())
-        .collect::<Vec<_>>();
-    for key in removed {
-        bindings.remove(&key);
-    }
+    })
+    .expect("kernel profile-binding pruning failed");
 }
 
 pub fn prune_profile_bindings_for_housekeeping(
@@ -384,9 +390,11 @@ pub fn prune_profile_bindings_for_housekeeping(
     retention_seconds: i64,
     max_entries: usize,
 ) {
-    bindings.retain(|_, binding| {
-        state_policy_binding_keep(binding, profiles, now, retention_seconds, true)
-    });
+    retain_profile_bindings(
+        bindings,
+        profiles,
+        Some(now.saturating_sub(retention_seconds)),
+    );
     prune_profile_bindings(bindings, max_entries);
 }
 
@@ -394,7 +402,7 @@ pub fn prune_profile_bindings_for_housekeeping_without_retention(
     bindings: &mut BTreeMap<String, ResponseProfileBinding>,
     profiles: &BTreeMap<String, ProfileEntry>,
 ) {
-    bindings.retain(|_, binding| state_policy_binding_keep(binding, profiles, 0, 0, false));
+    retain_profile_bindings(bindings, profiles, None);
 }
 
 pub fn compact_app_state(state: AppState, now: i64) -> AppState {
@@ -530,8 +538,7 @@ fn merge_active_profile(
         ),
         existing_selected_at,
         incoming_selected_at,
-    )
-    .expect("kernel active-profile merge policy returned invalid output");
+    );
     match choice {
         ActiveProfileChoice::None => None,
         ActiveProfileChoice::Existing => existing_active.cloned(),

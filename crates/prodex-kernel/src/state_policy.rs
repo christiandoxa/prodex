@@ -67,7 +67,7 @@ pub fn binding_merge_plan(
     identities_conflict: bool,
     left_bound_at: i64,
     right_bound_at: i64,
-) -> Result<BindingMergePlan, KernelError> {
+) -> BindingMergePlan {
     let choice = if left_conflict || right_conflict || !profile_names_equal || identities_conflict {
         BindingMergeChoice::Conflict
     } else if (right_identity_present, right_bound_at) > (left_identity_present, left_bound_at) {
@@ -76,10 +76,10 @@ pub fn binding_merge_plan(
     } else {
         BindingMergeChoice::Left
     };
-    Ok(BindingMergePlan {
+    BindingMergePlan {
         choice,
         bound_at: left_bound_at.max(right_bound_at),
-    })
+    }
 }
 
 pub fn active_profile_choice(
@@ -88,15 +88,15 @@ pub fn active_profile_choice(
     names_equal: bool,
     existing_selected_at: Option<i64>,
     incoming_selected_at: Option<i64>,
-) -> Result<ActiveProfileChoice, KernelError> {
-    Ok(match (existing_present, incoming_present) {
+) -> ActiveProfileChoice {
+    match (existing_present, incoming_present) {
         (false, false) => ActiveProfileChoice::None,
         (true, false) => ActiveProfileChoice::Existing,
         (true, true) if !names_equal && existing_selected_at > incoming_selected_at => {
             ActiveProfileChoice::Existing
         }
         (_, true) => ActiveProfileChoice::Incoming,
-    })
+    }
 }
 
 pub fn last_run_selection_keep(
@@ -104,8 +104,8 @@ pub fn last_run_selection_keep(
     timestamp: i64,
     now: i64,
     retention_seconds: i64,
-) -> Result<bool, KernelError> {
-    Ok(profile_exists && timestamp >= now.saturating_sub(retention_seconds))
+) -> bool {
+    profile_exists && timestamp >= now.saturating_sub(retention_seconds)
 }
 
 pub fn binding_keep(
@@ -113,19 +113,11 @@ pub fn binding_keep(
     identity_present: bool,
     profile_exists: bool,
     bound_at: i64,
-    now: i64,
-    retention_seconds: i64,
-    apply_retention: bool,
-) -> Result<bool, KernelError> {
-    if conflict {
-        return Ok(true);
-    }
-    let recognized = identity_present || profile_exists;
-    if apply_retention {
-        last_run_selection_keep(recognized, bound_at, now, retention_seconds)
-    } else {
-        Ok(recognized)
-    }
+    oldest_bound_at: Option<i64>,
+) -> bool {
+    conflict
+        || ((identity_present || profile_exists)
+            && oldest_bound_at.is_none_or(|oldest| bound_at >= oldest))
 }
 
 #[cfg(test)]
@@ -147,22 +139,22 @@ mod tests {
         assert_eq!(provider_capabilities(6), Err(KernelError::InvalidInput));
 
         assert_eq!(
-            binding_merge_plan(false, false, true, false, true, false, 10, 20).unwrap(),
+            binding_merge_plan(false, false, true, false, true, false, 10, 20),
             BindingMergePlan {
                 choice: BindingMergeChoice::Right,
                 bound_at: 20,
             }
         );
         assert_eq!(
-            active_profile_choice(true, true, false, Some(20), Some(10)).unwrap(),
+            active_profile_choice(true, true, false, Some(20), Some(10)),
             ActiveProfileChoice::Existing
         );
         assert_eq!(
             active_profile_choice(true, true, false, Some(i64::MIN), None),
-            Ok(ActiveProfileChoice::Existing)
+            ActiveProfileChoice::Existing
         );
-        assert!(last_run_selection_keep(true, 10, 20, 10).unwrap());
-        assert!(!last_run_selection_keep(true, 9, 20, 10).unwrap());
-        assert!(binding_keep(true, false, false, i64::MIN, i64::MAX, 0, true).unwrap());
+        assert!(last_run_selection_keep(true, 10, 20, 10));
+        assert!(!last_run_selection_keep(true, 9, 20, 10));
+        assert!(binding_keep(true, false, false, i64::MIN, Some(i64::MAX)));
     }
 }

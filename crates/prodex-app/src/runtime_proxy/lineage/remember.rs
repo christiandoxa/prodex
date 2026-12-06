@@ -525,8 +525,7 @@ fn remember_hard_binding(
         identities_conflict,
         binding.bound_at,
         bound_at,
-    )
-    .expect("kernel hard-binding remember policy returned invalid output");
+    );
 
     match plan.choice {
         prodex_kernel::state_policy::BindingMergeChoice::Conflict => {
