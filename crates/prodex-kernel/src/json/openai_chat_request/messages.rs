@@ -1,6 +1,6 @@
 use std::fmt::{self, Write};
 
-use super::{JsonKind, JsonOutput, JsonTree, field_text, text};
+use super::{JsonKind, JsonOutput, JsonTree};
 
 pub(super) fn read<'a, 'tree>(
     tree: &'tree JsonTree<'a>,
@@ -64,19 +64,22 @@ impl<'a> Message<'a> {
         }
 
         let kind = tree.field(item, &["type"]);
-        match text(tree, kind) {
+        match tree.string_at(kind) {
             Some("function_call") => {
                 let function = tree.field(item, &["function"]);
                 let name = tree
                     .field(item, &["name", "tool_name"])
                     .or_else(|| tree.field(function?, &["name"]));
-                let name = text(tree, name).filter(|name| !name.trim().is_empty())?;
+                let name = tree
+                    .string_at(name)
+                    .filter(|name| !name.trim().is_empty())?;
                 let arguments = tree
                     .field(item, &["arguments", "input"])
                     .or_else(|| tree.field(function?, &["arguments"]))
                     .map_or("{}", |index| stringified(tree, index));
-                let namespace =
-                    field_text(tree, item, &["namespace"]).filter(|name| !name.trim().is_empty());
+                let namespace = tree
+                    .string_field(item, &["namespace"])
+                    .filter(|name| !name.trim().is_empty());
                 Some(Self::Call {
                     id: call_id(tree, item).unwrap_or("call_1"),
                     namespace,
@@ -92,17 +95,17 @@ impl<'a> Message<'a> {
                 Some(Self::Output { id, content })
             }
             Some("input_text") => {
-                let text = field_text(tree, item, &["text"])?;
+                let text = tree.string_field(item, &["text"])?;
                 Self::nonempty_text("user", TextContent::Literal(text))
             }
             Some("output_text") => {
-                let text = field_text(tree, item, &["text"])?;
+                let text = tree.string_field(item, &["text"])?;
                 Self::nonempty_text("assistant", TextContent::Literal(text))
             }
             content if kind.is_none() || content == Some("message") => {
                 let content = TextContent::read(tree, tree.field(item, &["content"]))
-                    .or_else(|| field_text(tree, item, &["text"]).map(TextContent::Literal))?;
-                let role = field_text(tree, item, &["role"]).unwrap_or("user");
+                    .or_else(|| tree.string_field(item, &["text"]).map(TextContent::Literal))?;
+                let role = tree.string_field(item, &["role"]).unwrap_or("user");
                 Self::nonempty_text(role, content)
             }
             _ => None,
@@ -154,11 +157,12 @@ impl<'a> Message<'a> {
 }
 
 fn call_id<'a>(tree: &JsonTree<'a>, item: usize) -> Option<&'a str> {
-    field_text(tree, item, &["call_id", "tool_call_id", "id"])
+    tree.string_field(item, &["call_id", "tool_call_id", "id"])
 }
 
 fn stringified<'a>(tree: &JsonTree<'a>, index: usize) -> &'a str {
-    text(tree, Some(index)).unwrap_or_else(|| tree.raw_value(index))
+    tree.string_at(Some(index))
+        .unwrap_or_else(|| tree.raw_value(index))
 }
 
 pub(super) enum TextContent<'a> {
@@ -178,7 +182,8 @@ impl<'a> TextContent<'a> {
                     // Either field can make an array present. Rendering gives text precedence.
                     if tree.children(index).any(|part| {
                         ["text", "content"].into_iter().any(|key| {
-                            field_text(tree, part, &[key]).is_some_and(|text| !text.is_empty())
+                            tree.string_field(part, &[key])
+                                .is_some_and(|text| !text.is_empty())
                         })
                     }) {
                         return Some(Self::Parts(index));
@@ -186,10 +191,10 @@ impl<'a> TextContent<'a> {
                     break;
                 }
                 JsonKind::Object => {
-                    if let Some(text) = field_text(tree, index, &["text"]) {
+                    if let Some(text) = tree.string_field(index, &["text"]) {
                         return Some(Self::Literal(text));
                     }
-                    fallback = field_text(tree, index, &["output_text"]).or(fallback);
+                    fallback = tree.string_field(index, &["output_text"]).or(fallback);
                     cursor = tree.field(index, &["content"]);
                 }
                 _ => break,
@@ -212,8 +217,8 @@ impl<'a> TextContent<'a> {
                 let text = tree
                     .children(parts)
                     .filter_map(|part| {
-                        field_text(tree, part, &["text"])
-                            .or_else(|| field_text(tree, part, &["content"]))
+                        tree.string_field(part, &["text"])
+                            .or_else(|| tree.string_field(part, &["content"]))
                     })
                     .filter(|text| !text.is_empty());
                 for (index, text) in text.enumerate() {

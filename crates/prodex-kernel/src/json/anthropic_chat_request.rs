@@ -137,15 +137,6 @@ impl<'a> Request<'a> {
     }
 }
 
-fn text<'a>(tree: &JsonTree<'a>, index: Option<usize>) -> Option<&'a str> {
-    let node = &tree.nodes[index?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
-fn field_text<'a>(tree: &JsonTree<'a>, parent: usize, key: &str) -> Option<&'a str> {
-    text(tree, tree.field(parent, &[key]))
-}
-
 fn write_tool_name(output: &mut JsonOutput, namespace: &str, name: &str) -> fmt::Result {
     let split = if namespace.is_empty() {
         name.rsplit_once('.')

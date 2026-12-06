@@ -59,7 +59,9 @@ pub fn gemini_chat_assistant_response_kernel(
             let Some(parts) = parts(&tree, response) else {
                 return Ok(None);
             };
-            let request_id = text(&tree, Some(request_id)).ok_or(KernelError::InvalidInput)?;
+            let request_id = tree
+                .string_at(Some(request_id))
+                .ok_or(KernelError::InvalidInput)?;
             let assembly = Assembly::read(
                 &tree,
                 parts,
@@ -95,15 +97,6 @@ pub(crate) fn parts(tree: &JsonTree<'_>, response: usize) -> Option<usize> {
         .filter(|&parts| matches!(tree.nodes[parts].kind, JsonKind::Array))
 }
 
-fn text<'a>(tree: &JsonTree<'a>, index: Option<usize>) -> Option<&'a str> {
-    let node = &tree.nodes[index?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
-fn field_text<'a>(tree: &JsonTree<'a>, parent: usize, key: &str) -> Option<&'a str> {
-    text(tree, tree.field(parent, &[key]))
-}
-
 fn is_thought(tree: &JsonTree<'_>, part: usize) -> bool {
     tree.field(part, &["thought"])
         .is_some_and(|index| matches!(tree.nodes[index].kind, JsonKind::True))
@@ -123,7 +116,7 @@ fn write_callback_plan(
         if index != 0 {
             output.write_char(',')?;
         }
-        let name = field_text(tree, call, "name").unwrap_or("tool_call");
+        let name = tree.string_field(call, &["name"]).unwrap_or("tool_call");
         let arguments = tree
             .field(call, &["args"])
             .map_or("{}", |index| tree.raw_value(index));
@@ -205,7 +198,9 @@ impl<'a> Assembly<'a> {
             };
             let call = if let Some(call) = tree.field(index, &["functionCall"]) {
                 let blocked = blocked.next().ok_or(KernelError::InvalidInput)?;
-                let arguments = text(tree, wrapped.next()).ok_or(KernelError::InvalidInput)?;
+                let arguments = tree
+                    .string_at(wrapped.next())
+                    .ok_or(KernelError::InvalidInput)?;
                 assembly.suppress_visible = true;
                 Some(match tree.nodes[blocked].kind {
                     JsonKind::String => Call::Blocked(tree.nodes[blocked].text),
@@ -219,7 +214,9 @@ impl<'a> Assembly<'a> {
                 None
             };
             let thought = is_thought(tree, index);
-            let reasoning = thought.then(|| field_text(tree, index, "text")).flatten();
+            let reasoning = thought
+                .then(|| tree.string_field(index, &["text"]))
+                .flatten();
             assembly
                 .parts
                 .try_reserve(1)
@@ -355,19 +352,23 @@ impl<'a> Assembly<'a> {
                 output.write_char(',')?;
             }
             output.write_str(r#"{"id":"#)?;
-            if let Some(id) = field_text(tree, index, "id").filter(|id| !id.trim().is_empty()) {
+            if let Some(id) = tree
+                .string_field(index, &["id"])
+                .filter(|id| !id.trim().is_empty())
+            {
                 output.quoted(id)?;
             } else {
                 // The host supplies the request ID as decimal text.
                 write!(output, "\"call_gemini_{request_id}_{part_index}\"")?;
             }
             output.write_str(r#","type":"function","function":{"name":"#)?;
-            output.quoted(field_text(tree, index, "name").unwrap_or("tool_call"))?;
+            output.quoted(tree.string_field(index, &["name"]).unwrap_or("tool_call"))?;
             output.write_str(r#","arguments":"#)?;
             output.quoted(arguments)?;
             output.write_char('}')?;
-            let signature = field_text(tree, part.index, "thoughtSignature")
-                .or_else(|| field_text(tree, index, "thoughtSignature"));
+            let signature = tree
+                .string_field(part.index, &["thoughtSignature"])
+                .or_else(|| tree.string_field(index, &["thoughtSignature"]));
             if let Some(signature) = signature {
                 output.write_str(r#","gemini_thought_signature":"#)?;
                 output.quoted(signature)?;

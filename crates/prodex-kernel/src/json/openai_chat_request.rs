@@ -21,9 +21,12 @@ pub fn transform_openai_chat_request(
     raw: &str,
 ) -> Result<OpenAiChatRequestTransform, KernelError> {
     let tree = JsonTree::new(nodes, raw)?;
-    let provider = field_text(&tree, 0, &["provider"]).ok_or(KernelError::InvalidInput)?;
-    let default_model =
-        field_text(&tree, 0, &["default_model"]).ok_or(KernelError::InvalidInput)?;
+    let provider = tree
+        .string_field(0, &["provider"])
+        .ok_or(KernelError::InvalidInput)?;
+    let default_model = tree
+        .string_field(0, &["default_model"])
+        .ok_or(KernelError::InvalidInput)?;
     let request = tree
         .field(0, &["request"])
         .ok_or(KernelError::InvalidInput)?;
@@ -41,8 +44,9 @@ pub fn transform_openai_chat_request(
             "Responses request must include a textual input or messages array".to_owned(),
         ));
     }
-    let model = field_text(&tree, request, &["model"])
-        .or_else(|| field_text(&tree, 0, &["input_model"]))
+    let model = tree
+        .string_field(request, &["model"])
+        .or_else(|| tree.string_field(0, &["input_model"]))
         .unwrap_or(default_model);
 
     let mut output = JsonOutput::default();
@@ -122,15 +126,6 @@ fn write_options(
         }
     }
     Ok(())
-}
-
-fn text<'a>(tree: &JsonTree<'a>, index: Option<usize>) -> Option<&'a str> {
-    let node = &tree.nodes[index?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
-fn field_text<'a>(tree: &JsonTree<'a>, parent: usize, keys: &[&str]) -> Option<&'a str> {
-    text(tree, tree.field(parent, keys))
 }
 
 #[cfg(test)]

@@ -1,8 +1,8 @@
 use std::fmt::{self, Write};
 
 use super::{
-    JsonKind, JsonOutput, JsonTree, Rejection, comma_if_needed, field_text, text,
-    write_optional_field, write_tool_name,
+    JsonKind, JsonOutput, JsonTree, Rejection, comma_if_needed, write_optional_field,
+    write_tool_name,
 };
 
 pub(super) fn validate(tree: &JsonTree<'_>, tools: Option<usize>) -> Result<(), Rejection> {
@@ -16,7 +16,10 @@ pub(super) fn validate(tree: &JsonTree<'_>, tools: Option<usize>) -> Result<(), 
         if !matches!(tree.nodes[tool].kind, JsonKind::Object) {
             return Err("Responses function tool must be an object".into());
         }
-        if field_text(tree, tool_function(tree, tool), "name").is_none() {
+        if tree
+            .string_field(tool_function(tree, tool), &["name"])
+            .is_none()
+        {
             return Err("Responses function tool must contain name".into());
         }
     }
@@ -57,8 +60,10 @@ pub(super) fn write_tools(
 
 fn write_tool(output: &mut JsonOutput, tree: &JsonTree<'_>, tool: usize) -> fmt::Result {
     let function = tool_function(tree, tool);
-    let name = field_text(tree, function, "name").ok_or(fmt::Error)?;
-    let namespace = field_text(tree, function, "namespace").unwrap_or_default();
+    let name = tree.string_field(function, &["name"]).ok_or(fmt::Error)?;
+    let namespace = tree
+        .string_field(function, &["namespace"])
+        .unwrap_or_default();
     let parameters = tree
         .field(function, &["parameters"])
         .map(|index| tree.raw_value(index))
@@ -129,7 +134,7 @@ impl WebSearch {
             }
             if tree
                 .children(index)
-                .any(|domain| text(tree, Some(domain)).is_none_or(str::is_empty))
+                .any(|domain| tree.string_at(Some(domain)).is_none_or(str::is_empty))
             {
                 return Err(format!(
                     "Anthropic web search {key} entries must be non-empty strings"
@@ -152,7 +157,7 @@ impl WebSearch {
         }
         let context_size = match field("search_context_size") {
             None => None,
-            Some(index) => Some(match text(tree, Some(index)) {
+            Some(index) => Some(match tree.string_at(Some(index)) {
                 Some("low") => "low",
                 Some("medium") => "medium",
                 Some("high") => "high",
@@ -201,7 +206,7 @@ impl<'a> ToolChoice<'a> {
         let Some(index) = index else {
             return Ok(Self::Unspecified);
         };
-        if let Some(value) = text(tree, Some(index)) {
+        if let Some(value) = tree.string_at(Some(index)) {
             return match value {
                 "auto" => Ok(Self::Auto),
                 "required" => Ok(Self::Required),
@@ -209,15 +214,17 @@ impl<'a> ToolChoice<'a> {
                 _ => Err(format!("unsupported Responses tool_choice `{value}`").into()),
             };
         }
-        if field_text(tree, index, "type") != Some("function") {
+        if tree.string_field(index, &["type"]) != Some("function") {
             return Err("unsupported Responses tool_choice shape".into());
         }
         let name = tree.field(index, &["name"]).or_else(|| {
             let function = tree.field(index, &["function"])?;
             tree.field(function, &["name"])
         });
-        let name = text(tree, name).ok_or("function tool_choice must contain name")?;
-        let namespace = field_text(tree, index, "namespace").unwrap_or_default();
+        let name = tree
+            .string_at(name)
+            .ok_or("function tool_choice must contain name")?;
+        let namespace = tree.string_field(index, &["namespace"]).unwrap_or_default();
         Ok(Self::Named { namespace, name })
     }
 

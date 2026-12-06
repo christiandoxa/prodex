@@ -9,11 +9,6 @@ const PROVIDER_INSTRUCTIONS: &str = concat!(
     "Use tools deliberately. For shell work, prefer fast focused commands. For file edits, keep changes minimal and explain non-obvious logic in short comments only when useful.",
 );
 
-fn string_at<'a>(tree: &JsonTree<'a>, index: Option<usize>) -> Option<&'a str> {
-    let node = &tree.nodes[index?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
 fn raw_string_at<'a>(tree: &JsonTree<'a>, index: Option<usize>) -> Option<&'a str> {
     let index = index?;
     matches!(tree.nodes[index].kind, JsonKind::String).then(|| tree.raw_value(index))
@@ -81,7 +76,7 @@ fn reasoning_levels<'a>(
         JsonKind::Null => Ok((default, None)),
         JsonKind::Array
             if tree.children(efforts).all(|index| {
-                string_at(tree, Some(index)).is_some_and(|value| {
+                tree.string_at(Some(index)).is_some_and(|value| {
                     value == "unknown" || reasoning_description(value).is_some()
                 })
             }) =>
@@ -161,7 +156,7 @@ fn write_reasoning(
         (_, _, _, Some(efforts)) => write_levels(
             output,
             tree.children(efforts).filter_map(|index| {
-                let effort = string_at(tree, Some(index))?;
+                let effort = tree.string_at(Some(index))?;
                 Some((effort, reasoning_description(effort)?))
             }),
         ),
@@ -193,8 +188,9 @@ pub fn runtime_model_catalog_json(
         return Err(KernelError::InvalidInput);
     }
     let tree = JsonTree::new(nodes, raw)?;
-    let provider =
-        string_at(&tree, tree.field(0, &["provider"])).ok_or(KernelError::InvalidInput)?;
+    let provider = tree
+        .string_field(0, &["provider"])
+        .ok_or(KernelError::InvalidInput)?;
     let capable = matches!(provider, "gemini" | "anthropic" | "copilot");
     if !capable && !matches!(provider, "deepseek" | "kiro" | "local") {
         return Err(KernelError::InvalidInput);
@@ -202,7 +198,7 @@ pub fn runtime_model_catalog_json(
     let local = provider == "local";
     let slug_node = tree.field(0, &["slug"]);
     let slug = raw_string_at(&tree, slug_node).ok_or(KernelError::InvalidInput)?;
-    let is_local_chat = local && string_at(&tree, slug_node).is_some_and(local_chat);
+    let is_local_chat = local && tree.string_at(slug_node).is_some_and(local_chat);
     let raw_string =
         |key| raw_string_at(&tree, tree.field(0, &[key])).ok_or(KernelError::InvalidInput);
     let raw_number = |key| {
@@ -323,7 +319,7 @@ pub fn runtime_dynamic_catalog_json(
     let render = |output: &mut JsonOutput| -> fmt::Result {
         output.write_str(r#"{"Ok":["#)?;
         let entries = models.filter_map(|model| {
-            let id = string_at(&tree, tree.field(model, &["id", "slug", "model"]))?.trim();
+            let id = tree.string_field(model, &["id", "slug", "model"])?.trim();
             (!id.is_empty()).then_some((model, id))
         });
         for (index, (model, id)) in entries.enumerate() {

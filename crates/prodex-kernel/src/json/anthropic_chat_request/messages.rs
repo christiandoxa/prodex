@@ -1,8 +1,6 @@
 use std::fmt::{self, Write};
 
-use super::{
-    JsonKind, JsonOutput, JsonTree, Rejection, comma_if_needed, field_text, write_tool_name,
-};
+use super::{JsonKind, JsonOutput, JsonTree, Rejection, comma_if_needed, write_tool_name};
 use crate::json_scan::{scan_value, skip_whitespace};
 
 #[derive(Clone, Copy)]
@@ -14,7 +12,7 @@ enum Role {
 }
 
 fn role(tree: &JsonTree<'_>, message: usize) -> Role {
-    match field_text(tree, message, "role") {
+    match tree.string_field(message, &["role"]) {
         Some("system" | "developer") => Role::System,
         Some("assistant") => Role::Assistant,
         Some("tool") => Role::ToolResult,
@@ -32,7 +30,8 @@ fn has_blocks(tree: &JsonTree<'_>, message: usize, source_role: Role) -> bool {
         Role::System => false,
         Role::ToolResult => true,
         Role::User | Role::Assistant => {
-            field_text(tree, message, "content").is_some_and(|text| !text.is_empty())
+            tree.string_field(message, &["content"])
+                .is_some_and(|text| !text.is_empty())
                 || calls(tree, message).is_some_and(|index| tree.nodes[index].first_child.is_some())
         }
     }
@@ -65,10 +64,10 @@ fn validate_call(tree: &JsonTree<'_>, call: usize) -> Result<(), Rejection> {
         .field(call, &["function"])
         .filter(|&index| matches!(tree.nodes[index].kind, JsonKind::Object))
         .ok_or("function call must contain function")?;
-    if field_text(tree, function, "name").is_none() {
+    if tree.string_field(function, &["name"]).is_none() {
         return Err("function call must contain name".into());
     }
-    if let Some(arguments) = field_text(tree, function, "arguments") {
+    if let Some(arguments) = tree.string_field(function, &["arguments"]) {
         let value = skip_whitespace(arguments.as_bytes());
         if !scan_value(value, 0).is_some_and(|rest| skip_whitespace(rest).is_empty()) {
             return Err("function call arguments must be valid JSON".into());
@@ -130,7 +129,7 @@ pub(super) fn write_system(
     let mut system = tree
         .children(messages)
         .filter(|&index| matches!(role(tree, index), Role::System))
-        .filter_map(|index| field_text(tree, index, "content"))
+        .filter_map(|index| tree.string_field(index, &["content"]))
         .peekable();
     let Some(first) = system.next() else {
         return Ok(());
@@ -149,8 +148,10 @@ pub(super) fn write_system(
 }
 
 fn write_tool_result(output: &mut JsonOutput, tree: &JsonTree<'_>, message: usize) -> fmt::Result {
-    let content = field_text(tree, message, "content").unwrap_or_default();
-    let id = field_text(tree, message, "tool_call_id").unwrap_or("call_prodex");
+    let content = tree.string_field(message, &["content"]).unwrap_or_default();
+    let id = tree
+        .string_field(message, &["tool_call_id"])
+        .unwrap_or("call_prodex");
     output.write_str(r#"{"content":"#)?;
     output.quoted(content)?;
     output.write_str(r#","tool_use_id":"#)?;
@@ -165,10 +166,12 @@ fn write_tool_use(
     call: usize,
 ) -> fmt::Result {
     let function = tree.field(call, &["function"]).ok_or(fmt::Error)?;
-    let name = field_text(tree, function, "name").ok_or(fmt::Error)?;
-    let namespace = field_text(tree, message, "namespace").unwrap_or_default();
-    let id = field_text(tree, call, "id").unwrap_or("call_prodex");
-    let arguments = field_text(tree, function, "arguments").unwrap_or("{}");
+    let name = tree.string_field(function, &["name"]).ok_or(fmt::Error)?;
+    let namespace = tree
+        .string_field(message, &["namespace"])
+        .unwrap_or_default();
+    let id = tree.string_field(call, &["id"]).unwrap_or("call_prodex");
+    let arguments = tree.string_field(function, &["arguments"]).unwrap_or("{}");
     output.write_str(r#"{"id":"#)?;
     output.quoted(id)?;
     write!(output, ",\"input\":{arguments},\"name\":")?;
@@ -182,7 +185,10 @@ fn write_non_tool_blocks(
     message: usize,
     wrote: &mut bool,
 ) -> fmt::Result {
-    if let Some(content) = field_text(tree, message, "content").filter(|text| !text.is_empty()) {
+    if let Some(content) = tree
+        .string_field(message, &["content"])
+        .filter(|text| !text.is_empty())
+    {
         comma_if_needed(output, wrote)?;
         output.write_str(r#"{"text":"#)?;
         output.quoted(content)?;

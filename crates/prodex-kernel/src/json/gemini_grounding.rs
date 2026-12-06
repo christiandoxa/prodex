@@ -48,17 +48,12 @@ fn array_children<'a>(
         .flat_map(move |index| tree.children(index))
 }
 
-fn string_at<'a>(tree: &JsonTree<'a>, index: usize) -> Option<&'a str> {
-    let node = &tree.nodes[index];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
 fn nonblank(value: &str) -> Option<&str> {
     (!value.trim().is_empty()).then_some(value)
 }
 
 fn nonblank_field<'a>(tree: &JsonTree<'a>, index: usize, key: &str) -> Option<&'a str> {
-    nonblank(string_at(tree, tree.field(index, &[key])?)?)
+    nonblank(tree.string_field(index, &[key])?)
 }
 
 struct CitationLine<'a> {
@@ -149,7 +144,7 @@ fn source_url<'a>(tree: &JsonTree<'a>, source: usize) -> Option<&'a str> {
     // The first string alias wins, including when it is blank.
     ["uri", "url", "retrievedUrl", "retrieved_url"]
         .into_iter()
-        .find_map(|key| string_at(tree, tree.field(source, &[key])?))
+        .find_map(|key| tree.string_field(source, &[key]))
         .and_then(nonblank)
 }
 
@@ -196,7 +191,7 @@ fn write_web_search(
     let grounding = tree.field(candidate, &["groundingMetadata"]);
     let query_array = grounding.and_then(|metadata| tree.field(metadata, &["webSearchQueries"]));
     let mut queries = array_children(tree, query_array)
-        .filter_map(|index| string_at(tree, index))
+        .filter_map(|index| tree.string_at(Some(index)))
         .peekable();
     let mut sources = source_rows(tree, candidate, grounding)
         .filter_map(|source| Some((source, source_url(tree, source)?)))

@@ -1,4 +1,4 @@
-use super::{JsonKind, JsonTree, field_text, text};
+use super::{JsonKind, JsonTree};
 use crate::json::openai_mapping_issue::MappingIssue;
 use crate::json::tree::unsigned;
 
@@ -7,7 +7,7 @@ pub(super) fn shape_issue(tree: &JsonTree<'_>) -> Option<&'static str> {
         return Some(" request body must be a JSON object");
     }
     if let Some(index) = tree.field(0, &["model"]) {
-        match text(tree, Some(index)) {
+        match tree.string_at(Some(index)) {
             None => return Some(" model must be a string"),
             Some(model) if model.trim().is_empty() => return Some(" model must not be empty"),
             Some(_) => {}
@@ -76,13 +76,16 @@ pub(super) fn mapping_issue(tree: &JsonTree<'_>, request: usize) -> Option<&'sta
         && matches!(tree.nodes[tools].kind, JsonKind::Array)
         && tree
             .children(tools)
-            .any(|tool| field_text(tree, tool, &["type"]) != Some("function"))
+            .any(|tool| tree.string_field(tool, &["type"]) != Some("function"))
     {
         return Some(MappingIssue::NonFunctionTools.reason());
     }
     if let Some(choice) = field(&["tool_choice"])
-        && !matches!(text(tree, Some(choice)), Some("auto" | "none" | "required"))
-        && field_text(tree, choice, &["type"]) != Some("function")
+        && !matches!(
+            tree.string_at(Some(choice)),
+            Some("auto" | "none" | "required")
+        )
+        && tree.string_field(choice, &["type"]) != Some("function")
     {
         return Some(MappingIssue::ToolChoice.reason());
     }
@@ -121,7 +124,7 @@ fn input_has_issue(tree: &JsonTree<'_>, root: usize, issue: InputIssue) -> bool 
         let child = match node.kind {
             JsonKind::Array => node.first_child,
             JsonKind::Object => {
-                let kind = field_text(tree, cursor, &["type"]);
+                let kind = tree.string_field(cursor, &["type"]);
                 let content = tree.field(cursor, &["content"]);
                 match issue {
                     InputIssue::CustomTool => {
@@ -180,7 +183,7 @@ fn content_has_non_text(tree: &JsonTree<'_>, content: usize) -> bool {
     let non_text = |index: usize| {
         matches!(tree.nodes[index].kind, JsonKind::Object)
             && !matches!(
-                field_text(tree, index, &["type"]),
+                tree.string_field(index, &["type"]),
                 Some("input_text" | "output_text" | "text")
             )
     };

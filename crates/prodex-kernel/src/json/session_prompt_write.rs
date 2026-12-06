@@ -50,10 +50,8 @@ fn record_shape(tree: &JsonTree<'_>) -> bool {
     let Some(payload) = tree.field(0, &["payload"]) else {
         return false;
     };
-    match string(tree, tree.field(0, &["type"])) {
-        Some("event_msg" | "response_item") => {
-            string(tree, tree.field(payload, &["type"])).is_some()
-        }
+    match tree.string_field(0, &["type"]) {
+        Some("event_msg" | "response_item") => tree.string_field(payload, &["type"]).is_some(),
         Some("session_meta" | "turn_context") => {
             matches!(tree.nodes[payload].kind, JsonKind::Object)
         }
@@ -65,10 +63,11 @@ fn user_message_matches(tree: &JsonTree<'_>, expected: Option<&str>) -> bool {
     let Some(payload) = tree.field(0, &["payload"]) else {
         return false;
     };
-    match string(tree, tree.field(0, &["type"])) {
+    match tree.string_field(0, &["type"]) {
         Some("event_msg") => {
-            string(tree, tree.field(payload, &["type"])) == Some("user_message")
-                && string(tree, tree.field(payload, &["message"]))
+            tree.string_field(payload, &["type"]) == Some("user_message")
+                && tree
+                    .string_field(payload, &["message"])
                     .is_some_and(|message| expected.is_none_or(|expected| message == expected))
         }
         Some("response_item") => {
@@ -79,11 +78,6 @@ fn user_message_matches(tree: &JsonTree<'_>, expected: Option<&str>) -> bool {
     }
 }
 
-fn string<'a>(tree: &JsonTree<'a>, index: Option<usize>) -> Option<&'a str> {
-    let node = &tree.nodes[index?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
 fn metadata_kinds(tree: &JsonTree<'_>, payload: usize) -> Option<usize> {
     let metadata = tree.field(payload, &["internal_chat_message_metadata_passthrough"])?;
     tree.field(metadata, &["content_item_kinds"])
@@ -91,13 +85,13 @@ fn metadata_kinds(tree: &JsonTree<'_>, payload: usize) -> Option<usize> {
 }
 
 fn response_user_visible(tree: &JsonTree<'_>, payload: usize, kinds: Option<usize>) -> bool {
-    string(tree, tree.field(payload, &["type"])) == Some("message")
-        && string(tree, tree.field(payload, &["role"])) == Some("user")
+    tree.string_field(payload, &["type"]) == Some("message")
+        && tree.string_field(payload, &["role"]) == Some("user")
         && kinds.is_none_or(|kinds| {
             tree.nodes[kinds].first_child.is_some()
                 && tree
                     .children(kinds)
-                    .all(|item| string(tree, Some(item)) == Some("user.text"))
+                    .all(|item| tree.string_at(Some(item)) == Some("user.text"))
         })
 }
 
@@ -119,7 +113,7 @@ fn response_content_matches(tree: &JsonTree<'_>, payload: usize, mut expected: &
             expected = rest;
         }
         // A present non-string `text` blocks the `content` fallback.
-        let Some(part) = string(tree, tree.field(item, &["text", "content"])) else {
+        let Some(part) = tree.string_field(item, &["text", "content"]) else {
             return false;
         };
         let Some(rest) = expected.strip_prefix(part) else {
