@@ -37,7 +37,7 @@ where
             ContinuityRouteKind::Websocket => 2,
             ContinuityRouteKind::Standard => 3,
         };
-        let effective = effective_score(score, updated_at, now, decay_seconds)?;
+        let effective = effective_score(score, updated_at, now, decay_seconds);
         if effective > 0 {
             entries[index] += 1;
             failures[index] += u64::from(effective);

@@ -57,51 +57,54 @@ pub fn profile_health_sort_key_batch(
         return Err(crate::KernelError::InvalidInput);
     }
 
-    let health_score = |score, at| decayed_score(score, at, now, health_decay_seconds);
-    let bad_pairing_score = |score, at| decayed_score(score, at, now, bad_pairing_decay_seconds);
-    let performance_score = |score, at| decayed_score(score, at, now, performance_decay_seconds);
     Ok(inputs
         .iter()
         .map(|input| {
-            let coupling = weighted_coupling(
-                health_score(input.coupled_health_score, input.coupled_health_updated_at),
-                bad_pairing_score(
-                    input.coupled_bad_pairing_score,
-                    input.coupled_bad_pairing_updated_at,
-                ),
-            );
-            health_score(input.global_score, input.global_updated_at)
-                .saturating_add(health_score(
-                    input.route_health_score,
-                    input.route_health_updated_at,
-                ))
-                .saturating_add(bad_pairing_score(
-                    input.route_bad_pairing_score,
-                    input.route_bad_pairing_updated_at,
-                ))
-                .saturating_add(coupling)
-                .saturating_add(performance_score(
-                    input.route_performance_score,
-                    input.route_performance_updated_at,
-                ))
-                .saturating_add(
-                    performance_score(
-                        input.coupled_performance_score,
-                        input.coupled_performance_updated_at,
-                    ) / 2,
-                )
+            profile_health_sort_key(
+                input,
+                now,
+                health_decay_seconds,
+                bad_pairing_decay_seconds,
+                performance_decay_seconds,
+            )
         })
         .collect())
 }
 
-fn decayed_score(score: u32, updated_at: i64, now: i64, decay_seconds: i64) -> u32 {
-    let decay = now.saturating_sub(updated_at).max(0) / decay_seconds.max(1);
-    score.saturating_sub(u32::try_from(decay).unwrap_or(u32::MAX))
-}
-
-fn weighted_coupling(health: u32, bad_pairing: u32) -> u32 {
-    // The coupled sum saturates before its weight is applied.
-    health.saturating_add(bad_pairing) / 2
+pub fn profile_health_sort_key(
+    input: &ProfileHealthScoreInput,
+    now: i64,
+    health_decay_seconds: i64,
+    bad_pairing_decay_seconds: i64,
+    performance_decay_seconds: i64,
+) -> u32 {
+    profile_health_score(
+        input.global_score,
+        input.global_updated_at,
+        input.route_health_score,
+        input.route_health_updated_at,
+        input.coupled_health_score,
+        input.coupled_health_updated_at,
+        input.coupled_bad_pairing_score,
+        input.coupled_bad_pairing_updated_at,
+        now,
+        health_decay_seconds,
+        bad_pairing_decay_seconds,
+    )
+    .saturating_add(profile_health_effective_score(
+        input.route_bad_pairing_score,
+        input.route_bad_pairing_updated_at,
+        now,
+        bad_pairing_decay_seconds,
+    ))
+    .saturating_add(profile_health_performance_score(
+        input.route_performance_score,
+        input.route_performance_updated_at,
+        input.coupled_performance_score,
+        input.coupled_performance_updated_at,
+        now,
+        performance_decay_seconds,
+    ))
 }
 
 pub fn profile_health_effective_score(
@@ -109,8 +112,9 @@ pub fn profile_health_effective_score(
     updated_at: i64,
     now: i64,
     decay_seconds: i64,
-) -> Result<u32, crate::KernelError> {
-    Ok(decayed_score(score, updated_at, now, decay_seconds))
+) -> u32 {
+    let decay = now.saturating_sub(updated_at).max(0) / decay_seconds.max(1);
+    score.saturating_sub(u32::try_from(decay).unwrap_or(u32::MAX))
 }
 
 pub fn profile_health_coupling_score(
@@ -121,16 +125,17 @@ pub fn profile_health_coupling_score(
     now: i64,
     health_decay_seconds: i64,
     bad_pairing_decay_seconds: i64,
-) -> Result<u32, crate::KernelError> {
-    Ok(weighted_coupling(
-        decayed_score(route_score, route_updated_at, now, health_decay_seconds),
-        decayed_score(
-            bad_pairing_score,
-            bad_pairing_updated_at,
-            now,
-            bad_pairing_decay_seconds,
-        ),
-    ))
+) -> u32 {
+    let route_score =
+        profile_health_effective_score(route_score, route_updated_at, now, health_decay_seconds);
+    let bad_pairing_score = profile_health_effective_score(
+        bad_pairing_score,
+        bad_pairing_updated_at,
+        now,
+        bad_pairing_decay_seconds,
+    );
+    // The coupled sum saturates before its weight is applied.
+    route_score.saturating_add(bad_pairing_score) / 2
 }
 
 pub fn profile_health_performance_score(
@@ -140,12 +145,12 @@ pub fn profile_health_performance_score(
     coupled_updated_at: i64,
     now: i64,
     decay_seconds: i64,
-) -> Result<u32, crate::KernelError> {
-    Ok(
-        decayed_score(route_score, route_updated_at, now, decay_seconds).saturating_add(
-            decayed_score(coupled_score, coupled_updated_at, now, decay_seconds) / 2,
-        ),
-    )
+) -> u32 {
+    profile_health_effective_score(route_score, route_updated_at, now, decay_seconds)
+        .saturating_add(
+            profile_health_effective_score(coupled_score, coupled_updated_at, now, decay_seconds)
+                / 2,
+        )
 }
 
 pub fn profile_score_should_retain(
@@ -153,27 +158,20 @@ pub fn profile_score_should_retain(
     updated_at: i64,
     now: i64,
     retention_seconds: i64,
-) -> Result<bool, crate::KernelError> {
+) -> bool {
     let oldest_allowed = now.saturating_sub(retention_seconds.max(0));
-    Ok(profile_present && updated_at >= oldest_allowed)
+    profile_present && updated_at >= oldest_allowed
 }
 
-pub fn profile_score_should_replace(
-    current: Option<(u32, i64)>,
-    incoming: (u32, i64),
-) -> Result<bool, crate::KernelError> {
+pub fn profile_score_should_replace(current: Option<(u32, i64)>, incoming: (u32, i64)) -> bool {
     let (incoming_score, incoming_at) = incoming;
-    Ok(current.is_none_or(|(current_score, current_at)| {
+    current.is_none_or(|(current_score, current_at)| {
         // A score cleared at this timestamp stays cleared through a same-time merge.
         incoming_at > current_at
             || incoming_at == current_at
                 && current_score != 0
                 && (incoming_score == 0 || incoming_score > current_score)
-    }))
-}
-
-pub fn profile_score_should_clear(current: Option<u32>) -> Result<bool, crate::KernelError> {
-    Ok(current.is_some_and(|score| score != 0))
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -189,20 +187,21 @@ pub fn profile_health_score(
     now: i64,
     health_decay_seconds: i64,
     bad_pairing_decay_seconds: i64,
-) -> Result<u32, crate::KernelError> {
-    let health_score = |score, at| decayed_score(score, at, now, health_decay_seconds);
-    let coupling = weighted_coupling(
-        health_score(coupled_score, coupled_updated_at),
-        decayed_score(
-            coupled_bad_pairing_score,
-            coupled_bad_pairing_updated_at,
-            now,
-            bad_pairing_decay_seconds,
-        ),
+) -> u32 {
+    let health_score =
+        |score, at| profile_health_effective_score(score, at, now, health_decay_seconds);
+    let coupling = profile_health_coupling_score(
+        coupled_score,
+        coupled_updated_at,
+        coupled_bad_pairing_score,
+        coupled_bad_pairing_updated_at,
+        now,
+        health_decay_seconds,
+        bad_pairing_decay_seconds,
     );
-    Ok(health_score(global_score, global_updated_at)
+    health_score(global_score, global_updated_at)
         .saturating_add(health_score(route_score, route_updated_at))
-        .saturating_add(coupling))
+        .saturating_add(coupling)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

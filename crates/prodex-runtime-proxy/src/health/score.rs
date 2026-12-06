@@ -28,7 +28,6 @@ pub fn runtime_profile_effective_score<T: RuntimeProfileHealthEntry>(
         now,
         decay_seconds,
     )
-    .unwrap_or_else(|error| panic!("kernel profile effective health score failed: {error:?}"))
 }
 
 pub fn runtime_profile_effective_health_score_from_map<T: RuntimeProfileHealthEntry>(
@@ -184,13 +183,17 @@ pub fn runtime_profile_health_sort_key_by_key<F>(
 where
     F: Fn(&str) -> Option<RuntimeProfileHealthSnapshot> + Copy,
 {
-    runtime_profile_health_sort_key_kernel(
-        profile_health_score_input(
-            |key| health_entry(key).map(|entry| (entry.score, entry.updated_at)),
-            profile_name,
-            route_kind,
-        ),
+    let input = profile_health_score_input(
+        |key| health_entry(key).map(|entry| (entry.score, entry.updated_at)),
+        profile_name,
+        route_kind,
+    );
+    prodex_kernel::runtime::profile_health_sort_key(
+        &input,
         now,
+        RUNTIME_PROFILE_HEALTH_DECAY_SECONDS,
+        RUNTIME_PROFILE_BAD_PAIRING_DECAY_SECONDS,
+        RUNTIME_PROFILE_PERFORMANCE_DECAY_SECONDS,
     )
 }
 
@@ -263,7 +266,6 @@ fn profile_health_coupling_score_kernel(
         RUNTIME_PROFILE_HEALTH_DECAY_SECONDS,
         RUNTIME_PROFILE_BAD_PAIRING_DECAY_SECONDS,
     )
-    .unwrap_or_else(|error| panic!("kernel profile coupling score failed: {error:?}"))
 }
 
 fn profile_health_performance_score_kernel(
@@ -278,24 +280,6 @@ fn profile_health_performance_score_kernel(
         now,
         RUNTIME_PROFILE_PERFORMANCE_DECAY_SECONDS,
     )
-    .unwrap_or_else(|error| panic!("kernel profile performance score failed: {error:?}"))
-}
-
-fn runtime_profile_health_sort_key_kernel(
-    input: prodex_kernel::runtime::ProfileHealthScoreInput,
-    now: i64,
-) -> u32 {
-    prodex_kernel::runtime::profile_health_sort_key_batch(
-        &[input],
-        now,
-        RUNTIME_PROFILE_HEALTH_DECAY_SECONDS,
-        RUNTIME_PROFILE_BAD_PAIRING_DECAY_SECONDS,
-        RUNTIME_PROFILE_PERFORMANCE_DECAY_SECONDS,
-    )
-    .unwrap_or_else(|error| panic!("kernel profile health score failed: {error:?}"))
-    .into_iter()
-    .next()
-    .expect("single profile health score must be returned")
 }
 
 #[cfg(test)]

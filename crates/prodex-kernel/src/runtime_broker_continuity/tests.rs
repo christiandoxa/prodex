@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn broker_continuity_preserves_identity_and_score_contracts() {
-    assert_eq!(effective_score(4, 90, 100, 5).unwrap(), 2);
+    assert_eq!(effective_score(4, 90, 100, 5), 2);
     assert!(stale_verified(true, None, Some(80), None, 100, 10).unwrap());
     assert_eq!(
         route_kind("websocket").unwrap(),

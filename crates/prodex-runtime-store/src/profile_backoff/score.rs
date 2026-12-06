@@ -20,7 +20,6 @@ pub fn compact_runtime_profile_scores(
             now,
             crate::RUNTIME_SCORE_RETENTION_SECONDS,
         )
-        .expect("kernel profile score retention policy returned invalid output")
     });
     scores
 }
@@ -38,8 +37,7 @@ pub fn merge_runtime_profile_scores(
                 .get(key)
                 .map(|current| (current.score, current.updated_at)),
             (value.score, value.updated_at),
-        )
-        .expect("kernel profile score merge policy returned invalid output");
+        );
         if should_replace {
             merged.insert(key.clone(), value.clone());
         }
@@ -52,20 +50,12 @@ pub fn clear_runtime_profile_score(
     key: &str,
     now: i64,
 ) -> bool {
-    let changed = prodex_kernel::runtime::profile_score_should_clear(
-        profile_health.get(key).map(|entry| entry.score),
-    )
-    .expect("kernel profile score clear policy returned invalid output");
-    if changed {
-        profile_health.insert(
-            key.to_string(),
-            RuntimeProfileHealth {
-                score: 0,
-                updated_at: now,
-            },
-        );
-    }
-    changed
+    let Some(entry) = profile_health.get_mut(key).filter(|entry| entry.score != 0) else {
+        return false;
+    };
+    entry.score = 0;
+    entry.updated_at = now;
+    true
 }
 
 pub fn runtime_profile_effective_health_score(entry: &RuntimeProfileHealth, now: i64) -> u32 {
@@ -83,7 +73,6 @@ pub fn runtime_profile_effective_score(
         now,
         decay_seconds,
     )
-    .expect("kernel profile health decay returned invalid output")
 }
 
 pub fn runtime_profile_effective_health_score_from_map(
@@ -161,7 +150,6 @@ pub fn runtime_profile_route_coupling_score(
         crate::RUNTIME_PROFILE_HEALTH_DECAY_SECONDS,
         crate::RUNTIME_PROFILE_BAD_PAIRING_DECAY_SECONDS,
     )
-    .expect("kernel profile coupling score returned invalid output")
 }
 
 pub fn runtime_profile_route_performance_score(
@@ -190,7 +178,6 @@ pub fn runtime_profile_route_performance_score(
         now,
         crate::RUNTIME_PROFILE_PERFORMANCE_DECAY_SECONDS,
     )
-    .expect("kernel profile performance score returned invalid output")
 }
 
 pub fn runtime_profile_health_score(
@@ -230,7 +217,6 @@ pub fn runtime_profile_health_score(
         crate::RUNTIME_PROFILE_HEALTH_DECAY_SECONDS,
         crate::RUNTIME_PROFILE_BAD_PAIRING_DECAY_SECONDS,
     )
-    .expect("kernel profile health score returned invalid output")
 }
 
 pub fn runtime_profile_health_sort_key(
@@ -239,10 +225,13 @@ pub fn runtime_profile_health_sort_key(
     now: i64,
     route_kind: RuntimeRouteKind,
 ) -> u32 {
-    runtime_profile_health_sort_keys(&[profile_name], profile_health, now, route_kind)
-        .into_iter()
-        .next()
-        .expect("single profile health score must be returned")
+    prodex_kernel::runtime::profile_health_sort_key(
+        &profile_health_score_input(profile_health, profile_name, route_kind),
+        now,
+        crate::RUNTIME_PROFILE_HEALTH_DECAY_SECONDS,
+        crate::RUNTIME_PROFILE_BAD_PAIRING_DECAY_SECONDS,
+        crate::RUNTIME_PROFILE_PERFORMANCE_DECAY_SECONDS,
+    )
 }
 
 fn profile_health_score_input(
@@ -304,24 +293,10 @@ pub fn runtime_profile_health_sort_keys(
     now: i64,
     route_kind: RuntimeRouteKind,
 ) -> Vec<u32> {
-    // ponytail: 256-row ABI batches; raise only with a versioned ABI/capacity review.
     profile_names
-        .chunks(prodex_kernel::runtime::RUNTIME_PROFILE_HEALTH_SCORE_MAX_COUNT)
-        .flat_map(|batch| {
-            let inputs = batch
-                .iter()
-                .map(|profile_name| {
-                    profile_health_score_input(profile_health, profile_name, route_kind)
-                })
-                .collect::<Vec<_>>();
-            prodex_kernel::runtime::profile_health_sort_key_batch(
-                &inputs,
-                now,
-                crate::RUNTIME_PROFILE_HEALTH_DECAY_SECONDS,
-                crate::RUNTIME_PROFILE_BAD_PAIRING_DECAY_SECONDS,
-                crate::RUNTIME_PROFILE_PERFORMANCE_DECAY_SECONDS,
-            )
-            .unwrap_or_else(|error| panic!("kernel profile health score failed: {error:?}"))
+        .iter()
+        .map(|profile_name| {
+            runtime_profile_health_sort_key(profile_name, profile_health, now, route_kind)
         })
         .collect()
 }

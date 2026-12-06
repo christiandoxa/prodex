@@ -33,7 +33,12 @@ fn reopen_circuit_saturates_at_the_legacy_exponent_boundary() {
 
 #[test]
 fn health_retention_and_half_open_timing_saturate_signed_extremes() {
-    assert!(profile_score_should_retain(true, i64::MIN, i64::MIN, i64::MAX).unwrap());
+    assert!(profile_score_should_retain(
+        true,
+        i64::MIN,
+        i64::MIN,
+        i64::MAX
+    ));
     assert!(profile_backoff_update_should_retain(true, i64::MIN, i64::MIN, i64::MAX).unwrap());
     assert_eq!(
         profile_circuit_half_open_seconds(3, 0, i64::MAX, i64::MAX).unwrap(),
@@ -108,24 +113,15 @@ fn profile_health_batch_rejects_more_than_its_capacity() {
 fn profile_health_coupling_saturates_before_halving() {
     assert_eq!(
         profile_health_coupling_score(u32::MAX, 100, u32::MAX, 100, 100, 2, 4),
-        Ok(u32::MAX / 2),
+        u32::MAX / 2,
     );
 }
 
 #[test]
 fn profile_score_merge_keeps_a_clear_at_the_same_timestamp() {
-    assert_eq!(
-        profile_score_should_replace(Some((4, 10)), (0, 10)),
-        Ok(true)
-    );
-    assert_eq!(
-        profile_score_should_replace(Some((0, 10)), (4, 10)),
-        Ok(false)
-    );
-    assert_eq!(
-        profile_score_should_replace(Some((0, 10)), (4, 11)),
-        Ok(true)
-    );
+    assert!(profile_score_should_replace(Some((4, 10)), (0, 10)));
+    assert!(!profile_score_should_replace(Some((0, 10)), (4, 10)));
+    assert!(profile_score_should_replace(Some((0, 10)), (4, 11)));
 }
 
 #[test]
