@@ -1,11 +1,10 @@
 use anyhow::{Context, Result, bail};
 use dirs::home_dir;
-use prodex_kernel::super_provider_config::{ProfileImportSourceClass, profile_import_source_class};
 use reqwest::blocking::Client;
 use std::env;
 use std::fmt;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -54,16 +53,6 @@ impl fmt::Debug for CopilotImportContext {
             .field("token", &"<redacted>")
             .finish()
     }
-}
-
-pub(super) fn is_copilot_import_source(path: &Path) -> bool {
-    path.components().count() == 1
-        && path.to_str().is_some_and(|value| {
-            profile_import_source_class(value)
-                .expect("profile import source classifier should accept Rust strings")
-                == Some(ProfileImportSourceClass::Copilot)
-        })
-        && !path.exists()
 }
 
 pub(crate) fn handle_import_copilot_profile(args: &ImportProfileArgs) -> Result<()> {

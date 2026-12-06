@@ -1,5 +1,4 @@
 use anyhow::{Context, Result, bail};
-use prodex_kernel::super_provider_config::{ProfileImportSourceClass, profile_import_source_class};
 use serde_json::Value;
 use std::env;
 use std::ffi::OsString;
@@ -118,15 +117,6 @@ impl fmt::Debug for KiroAuthSecret {
             .field("region", &self.region.as_ref().map(|_| "<redacted>"))
             .finish()
     }
-}
-
-pub(super) fn is_kiro_import_source(path: &Path) -> bool {
-    path.components().count() == 1
-        && path.to_str().is_some_and(|value| {
-            profile_import_source_class(value)
-                .is_ok_and(|source| source == Some(ProfileImportSourceClass::Kiro))
-        })
-        && !path.exists()
 }
 
 fn render_kiro_import_result(

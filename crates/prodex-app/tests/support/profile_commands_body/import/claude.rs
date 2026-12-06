@@ -59,7 +59,7 @@ fn profile_import_claude_supports_isolated_source_and_private_destination() {
     #[cfg(not(windows))]
     let _source_override = TestEnvVarGuard::unset("CLAUDE_CONFIG_DIR");
 
-    handle_import_claude_profile(&claude_import_args(Some("claude-default"), true))
+    handle_import_profiles(claude_import_args(Some("claude-default"), true))
         .expect("isolated Claude credentials should import");
 
     let paths = AppPaths::discover().expect("Prodex paths should resolve");

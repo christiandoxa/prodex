@@ -1,5 +1,4 @@
 use anyhow::{Context, Result, bail};
-use prodex_kernel::super_provider_config::{ProfileImportSourceClass, profile_import_source_class};
 use std::path::Path;
 
 use super::import_export::{
@@ -16,16 +15,6 @@ use crate::{
     managed_profile_home_path, prepare_claude_profile_codex_home,
     read_external_claude_credentials_text,
 };
-
-pub(super) fn is_claude_import_source(path: &Path) -> bool {
-    path.components().count() == 1
-        && path.to_str().is_some_and(|value| {
-            profile_import_source_class(value)
-                .expect("profile import source classifier should accept Rust strings")
-                == Some(ProfileImportSourceClass::Claude)
-        })
-        && !path.exists()
-}
 
 pub(crate) fn handle_import_claude_profile(args: &ImportProfileArgs) -> Result<()> {
     let source_config_dir = claude_config_dir_from_env_or_default()?;

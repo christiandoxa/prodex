@@ -1,3 +1,4 @@
+use prodex_kernel::super_provider_config::{ProfileImportSourceClass, profile_import_source_class};
 use prodex_profile_export::{
     ImportedExistingProfileFileRollback, ImportedExistingProfileFileUpdate,
     ProfileImportAuthUpdatePlan, ProfileImportIdentity, ProfileImportPlan, ProfileImportPlanAction,
@@ -32,14 +33,16 @@ impl Drop for StagedImportCleanup<'_> {
 }
 
 pub(crate) fn handle_import_profiles(args: ImportProfileArgs) -> Result<()> {
-    if super::super::anthropic::is_claude_import_source(&args.path) {
-        return handle_import_claude_profile(&args);
-    }
-    if super::super::copilot::is_copilot_import_source(&args.path) {
-        return handle_import_copilot_profile(&args);
-    }
-    if super::super::kiro::is_kiro_import_source(&args.path) {
-        return handle_import_kiro_profile(&args);
+    if args.path.components().count() == 1
+        && let Some(value) = args.path.to_str()
+        && let Ok(Some(source)) = profile_import_source_class(value)
+        && !args.path.exists()
+    {
+        return match source {
+            ProfileImportSourceClass::Claude => handle_import_claude_profile(&args),
+            ProfileImportSourceClass::Copilot => handle_import_copilot_profile(&args),
+            ProfileImportSourceClass::Kiro => handle_import_kiro_profile(&args),
+        };
     }
     if args.name.is_some() || args.activate {
         bail!(
