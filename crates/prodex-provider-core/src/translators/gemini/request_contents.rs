@@ -7,37 +7,13 @@ use serde_json::Value;
 type GeminiRequestContents = (Option<Value>, Vec<Value>);
 
 pub(crate) fn gemini_request_content_kernel_value(
-    operation: prodex_kernel::provider_constraints::GeminiRequestContentOperation,
-    primary: Option<&[u8]>,
-    secondary: Option<&[u8]>,
-    tertiary: Option<&[u8]>,
-    quaternary: Option<&[u8]>,
-    kind: i64,
-) -> Result<Value, String> {
-    let mut input =
-        prodex_kernel::provider_constraints::GeminiRequestContentKernelInput::new(operation);
-    input.primary = primary;
-    input.secondary = secondary;
-    input.tertiary = tertiary;
-    input.quaternary = quaternary;
-    input.kind = kind;
-    let body = prodex_kernel::provider_constraints::gemini_request_content_kernel(input)
-        .map_err(|error| format!("kernel Gemini request-content kernel failed: {error:?}"))?;
-    serde_json::from_slice(&body).map_err(|error| {
-        format!("kernel Gemini request-content kernel returned invalid JSON: {error}")
-    })
-}
-
-pub(crate) fn gemini_request_content_kernel_value_or_panic(
-    operation: prodex_kernel::provider_constraints::GeminiRequestContentOperation,
-    primary: Option<&[u8]>,
-    secondary: Option<&[u8]>,
-    tertiary: Option<&[u8]>,
-    quaternary: Option<&[u8]>,
-    kind: i64,
+    input: prodex_kernel::provider_constraints::GeminiRequestContentKernelInput<'_>,
 ) -> Value {
-    gemini_request_content_kernel_value(operation, primary, secondary, tertiary, quaternary, kind)
-        .unwrap_or_else(|error| panic!("{error}"))
+    let body = prodex_kernel::provider_constraints::gemini_request_content_kernel(input)
+        .unwrap_or_else(|error| panic!("kernel Gemini request-content kernel failed: {error:?}"));
+    serde_json::from_slice(&body).unwrap_or_else(|error| {
+        panic!("kernel Gemini request-content kernel returned invalid JSON: {error}")
+    })
 }
 
 pub(crate) fn gemini_request_contents_from_request_kernel(

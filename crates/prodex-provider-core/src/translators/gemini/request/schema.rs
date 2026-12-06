@@ -7,14 +7,10 @@ fn sanitize_with_kernel(
     operation: prodex_kernel::provider_constraints::GeminiRequestContentOperation,
 ) -> Value {
     let input = serde_json::to_vec(schema).expect("Gemini schema serializes");
-    super::super::request_contents::gemini_request_content_kernel_value_or_panic(
-        operation,
-        Some(&input),
-        None,
-        None,
-        None,
-        0,
-    )
+    let mut kernel =
+        prodex_kernel::provider_constraints::GeminiRequestContentKernelInput::new(operation);
+    kernel.primary = Some(&input);
+    super::super::request_contents::gemini_request_content_kernel_value(kernel)
 }
 
 pub fn sanitize_function_schema(schema: &Value) -> Value {

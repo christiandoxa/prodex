@@ -111,14 +111,11 @@ pub(crate) fn gemini_function_declaration_from_openai_tool(tool: &Value) -> Opti
         .map(|description| {
             serde_json::to_vec(description).expect("Gemini tool description serializes")
         });
-    Some(
-        crate::translators::gemini::request_contents::gemini_request_content_kernel_value_or_panic(
-            prodex_kernel::provider_constraints::GeminiRequestContentOperation::ToolDeclaration,
-            Some(&name),
-            description.as_deref(),
-            Some(&parameters),
-            None,
-            0,
-        ),
-    )
+    let mut input = prodex_kernel::provider_constraints::GeminiRequestContentKernelInput::new(
+        prodex_kernel::provider_constraints::GeminiRequestContentOperation::ToolDeclaration,
+    );
+    input.primary = Some(&name);
+    input.secondary = description.as_deref();
+    input.tertiary = Some(&parameters);
+    Some(crate::translators::gemini::request_contents::gemini_request_content_kernel_value(input))
 }
