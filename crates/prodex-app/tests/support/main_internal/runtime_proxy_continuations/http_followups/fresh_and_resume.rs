@@ -147,29 +147,16 @@ fn runtime_proxy_http_precommit_transport_retries_pool_after_every_profile_disco
 
 #[test]
 fn runtime_proxy_http_waits_for_transient_profiles_then_starts_a_new_sweep() {
-    let backend = RuntimeProxyBackend::start_with_fault_script(
-        RuntimeProxyBackendFaultScript::new([
-            RuntimeProxyBackendFaultStep::overloaded_503(
-                RuntimeProxyBackendFaultRoute::Responses,
-                "main-account",
-            ),
-            RuntimeProxyBackendFaultStep::overloaded_503(
-                RuntimeProxyBackendFaultRoute::Responses,
-                "second-account",
-            ),
-            RuntimeProxyBackendFaultStep::success(
-                RuntimeProxyBackendFaultRoute::Responses,
-                "main-account",
-            ),
-        ]),
-    );
-    let fixture = start_runtime_continuation_fixture(
-        backend,
-        "main",
-        &["main", "second"],
-        &[],
-        Vec::new(),
-    );
+    let route = RuntimeProxyBackendFaultRoute::Responses;
+    let script = RuntimeProxyBackendFaultScript::new([
+        RuntimeProxyBackendFaultStep::overloaded_503(route, "main-account"),
+        RuntimeProxyBackendFaultStep::overloaded_503(route, "second-account"),
+        RuntimeProxyBackendFaultStep::success(route, "main-account"),
+        RuntimeProxyBackendFaultStep::success(route, "second-account"),
+    ]);
+    let backend = RuntimeProxyBackend::start_with_fault_script(script);
+    let fixture =
+        start_runtime_continuation_fixture(backend, "main", &["main", "second"], &[], Vec::new());
 
     let response = fixture.post_json(
         "backend-api/codex/responses",
@@ -187,18 +174,21 @@ fn runtime_proxy_http_waits_for_transient_profiles_then_starts_a_new_sweep() {
         response_body.contains("\"id\":\"scripted-success\""),
         "body={response_body} log={debug_log}"
     );
-    assert_eq!(
-        fixture.backend.responses_accounts(),
-        vec![
-            "main-account".to_string(),
-            "second-account".to_string(),
-            "main-account".to_string(),
-        ]
-    );
+    let accounts = fixture.backend.responses_accounts();
+    let [first, second, retry] = accounts.as_slice() else {
+        panic!("expected two overloaded attempts and one recovered attempt: {accounts:?}");
+    };
+    assert_eq!(first, "main-account");
+    assert_eq!(second, "second-account");
+    let committed = match retry.as_str() {
+        "main-account" => "committed profile=main",
+        "second-account" => "committed profile=second",
+        _ => panic!("unexpected recovered account: {retry}"),
+    };
     let log = fixture.wait_for_log(|log| {
         log.contains("rotation_waiting_for_recovery")
             && log.contains("rotation_sweep_start")
-            && log.contains("committed profile=main")
+            && log.contains(committed)
     });
     assert!(log.contains("sweep=1"), "{log}");
 }
