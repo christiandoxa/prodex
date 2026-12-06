@@ -20,7 +20,6 @@
     fn all_quota_watch_tui_frame_uses_explicit_layout_and_metadata() {
         let snapshot = AllQuotaWatchSnapshot::Reports {
             updated: "2026-06-26 10:00:00 UTC".to_string(),
-            profile_count: 1,
             reports: vec![test_openai_quota_report(test_openai_usage_with_windows(
                 20,
                 10,
@@ -129,7 +128,6 @@
             .collect::<Vec<_>>();
         let snapshot = AllQuotaWatchSnapshot::Reports {
             updated: "2026-06-26 10:00:00 UTC".to_string(),
-            profile_count: reports.len(),
             reports,
         };
 
@@ -164,7 +162,6 @@
             .collect::<Vec<_>>();
         let snapshot = AllQuotaWatchSnapshot::Reports {
             updated: "2026-06-26 10:00:00 UTC".to_string(),
-            profile_count: reports.len(),
             reports,
         };
 
@@ -218,7 +215,6 @@
             .collect::<Vec<_>>();
         let snapshot = AllQuotaWatchSnapshot::Reports {
             updated: "2026-06-26 10:00:00 UTC".to_string(),
-            profile_count: reports.len(),
             reports,
         };
 
@@ -253,7 +249,6 @@
             .collect::<Vec<_>>();
         let snapshot = AllQuotaWatchSnapshot::Reports {
             updated: "2026-06-26 10:00:00 UTC".to_string(),
-            profile_count: reports.len(),
             reports,
         };
 
@@ -418,7 +413,6 @@
             .collect::<Vec<_>>();
         let snapshot = AllQuotaWatchSnapshot::Reports {
             updated: "2026-06-26 10:00:00 UTC".to_string(),
-            profile_count: reports.len(),
             reports,
         };
 

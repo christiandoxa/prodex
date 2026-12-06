@@ -490,7 +490,6 @@ pub(crate) fn render_all_quota_reports_once_tui(
     let area = frame.area();
     let snapshot = AllQuotaWatchSnapshot::Reports {
         updated: quota_watch_updated_at(),
-        profile_count: reports.len(),
         reports: reports.to_vec(),
     };
     let mut data = build_all_quota_watch_tui_frame(

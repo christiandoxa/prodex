@@ -130,7 +130,6 @@
         let frame = build_all_quota_watch_tui_frame(
             &AllQuotaWatchSnapshot::Reports {
                 updated: "now".to_string(),
-                profile_count: reports.len(),
                 reports,
             },
             AllQuotaWatchLayout {
@@ -220,7 +219,6 @@
     fn all_quota_watch_merge_preserves_previous_successful_report_on_transient_refresh_error() {
         let previous = AllQuotaWatchSnapshot::Reports {
             updated: "before".to_string(),
-            profile_count: 1,
             reports: vec![test_quota_report(
                 "main",
                 Ok(test_usage("main@example.com")),
@@ -228,7 +226,6 @@
         };
         let next = AllQuotaWatchSnapshot::Reports {
             updated: "after".to_string(),
-            profile_count: 1,
             reports: vec![test_quota_report("main", Err("HTTP 503".to_string()))],
         };
 
@@ -248,7 +245,6 @@
     fn all_quota_watch_merge_does_not_preserve_previous_success_on_auth_error() {
         let previous = AllQuotaWatchSnapshot::Reports {
             updated: "before".to_string(),
-            profile_count: 1,
             reports: vec![test_quota_report(
                 "main",
                 Ok(test_usage("main@example.com")),
@@ -256,7 +252,6 @@
         };
         let next = AllQuotaWatchSnapshot::Reports {
             updated: "after".to_string(),
-            profile_count: 1,
             reports: vec![test_quota_report(
                 "main",
                 Err("unauthorized: runtime saw token invalidated".to_string()),
@@ -279,7 +274,6 @@
     fn quota_watch_auth_backoff_does_not_replace_fresh_success() {
         let snapshot = AllQuotaWatchSnapshot::Reports {
             updated: "2026-06-26 10:00:00 UTC".to_string(),
-            profile_count: 1,
             reports: vec![test_quota_report("main", Ok(test_usage("main@example.com")))],
         };
 
@@ -298,7 +292,6 @@
     fn quota_watch_auth_backoff_replaces_failed_refresh() {
         let snapshot = AllQuotaWatchSnapshot::Reports {
             updated: "2026-06-26 10:00:00 UTC".to_string(),
-            profile_count: 1,
             reports: vec![test_quota_report(
                 "main",
                 Err("quota refresh failed".to_string()),
@@ -326,7 +319,6 @@
     fn all_quota_watch_merge_keeps_previous_snapshot_on_full_refresh_error() {
         let previous = AllQuotaWatchSnapshot::Reports {
             updated: "before".to_string(),
-            profile_count: 1,
             reports: vec![test_quota_report(
                 "main",
                 Ok(test_usage("main@example.com")),

@@ -26,7 +26,6 @@ enum AllQuotaWatchSnapshot {
     },
     Reports {
         updated: String,
-        profile_count: usize,
         reports: Vec<QuotaReport>,
     },
     Empty {
@@ -129,7 +128,6 @@ fn collect_all_quota_watch_snapshot(
             } else {
                 AllQuotaWatchSnapshot::Reports {
                     updated: updated.to_string(),
-                    profile_count: state.profiles.len(),
                     reports,
                 }
             }
@@ -155,7 +153,6 @@ fn render_all_quota_watch_snapshot(
         }
         AllQuotaWatchSnapshot::Reports {
             updated: _updated,
-            profile_count: _profile_count,
             reports,
         } => render_all_quota_watch_report_output(
             reports,
@@ -464,16 +461,11 @@ fn merge_all_quota_watch_snapshot(
             },
             AllQuotaWatchSnapshot::Reports {
                 updated,
-                profile_count,
                 mut reports,
             },
         ) => {
             preserve_previous_successful_quota_reports(previous_reports, &mut reports);
-            AllQuotaWatchSnapshot::Reports {
-                updated,
-                profile_count,
-                reports,
-            }
+            AllQuotaWatchSnapshot::Reports { updated, reports }
         }
         (_, next) => next,
     }
@@ -486,12 +478,7 @@ fn quota_watch_snapshot_with_auth_backoff(
     if auth_backoff_profiles.is_empty() {
         return snapshot.clone();
     }
-    let AllQuotaWatchSnapshot::Reports {
-        updated,
-        profile_count,
-        reports,
-    } = snapshot
-    else {
+    let AllQuotaWatchSnapshot::Reports { updated, reports } = snapshot else {
         return snapshot.clone();
     };
     let mut reports = reports.clone();
@@ -505,7 +492,6 @@ fn quota_watch_snapshot_with_auth_backoff(
     }
     AllQuotaWatchSnapshot::Reports {
         updated: updated.clone(),
-        profile_count: *profile_count,
         reports,
     }
 }

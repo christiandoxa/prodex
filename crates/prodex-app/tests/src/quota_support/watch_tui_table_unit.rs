@@ -110,7 +110,6 @@ fn all_quota_watch_tui_detail_keeps_profile_column_clean() {
 
     let snapshot = AllQuotaWatchSnapshot::Reports {
         updated: "2026-06-26 10:00:00 UTC".to_string(),
-        profile_count: reports.len(),
         reports,
     };
 
@@ -187,7 +186,6 @@ fn all_quota_watch_tui_marks_weekly_only_profile_ready() {
         .primary_window = None;
     let snapshot = AllQuotaWatchSnapshot::Reports {
         updated: "2026-07-14 10:00:00 UTC".to_string(),
-        profile_count: 1,
         reports: vec![test_openai_quota_report(usage)],
     };
 
@@ -220,7 +218,6 @@ fn all_quota_watch_tui_marks_weekly_only_profile_ready() {
 fn all_quota_watch_tui_error_detail_replaces_resets() {
     let snapshot = AllQuotaWatchSnapshot::Reports {
         updated: "2026-06-26 10:00:00 UTC".to_string(),
-        profile_count: 1,
         reports: vec![test_quota_report(
             "broken",
             Err("request failed (HTTP 401): unauthorized".to_string()),
