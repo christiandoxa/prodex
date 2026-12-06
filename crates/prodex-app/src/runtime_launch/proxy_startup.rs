@@ -548,6 +548,7 @@ mod url_boundary_tests {
             &[QuotaReport {
                 name: "main".to_string(),
                 active: true,
+                provider: prodex_quota::QuotaReportProvider::OpenAi,
                 auth: AuthSummary {
                     label: "chatgpt".to_string(),
                     quota_compatible: true,

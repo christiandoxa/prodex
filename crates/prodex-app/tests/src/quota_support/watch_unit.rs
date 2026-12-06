@@ -8,14 +8,22 @@
 
     fn test_quota_report_with_provider(
         name: &str,
-        _provider: ProfileProvider,
+        provider: ProfileProvider,
         result: std::result::Result<ProviderQuotaSnapshot, String>,
     ) -> QuotaReport {
         QuotaReport {
             name: name.to_string(),
             active: false,
+            provider: match provider {
+                ProfileProvider::Openai => QuotaReportProvider::OpenAi,
+                ProfileProvider::Gemini { .. } => QuotaReportProvider::Gemini,
+                ProfileProvider::Anthropic { .. } => QuotaReportProvider::Anthropic,
+                ProfileProvider::Copilot { .. } => QuotaReportProvider::Copilot,
+                ProfileProvider::Kiro { .. } => QuotaReportProvider::Kiro,
+                ProfileProvider::Agy { .. } => QuotaReportProvider::Agy,
+            },
             auth: AuthSummary {
-                label: match _provider {
+                label: match provider {
                     ProfileProvider::Copilot { .. } => "copilot".to_string(),
                     ProfileProvider::Gemini { .. } => "gemini".to_string(),
                     ProfileProvider::Anthropic { .. } => "anthropic".to_string(),
@@ -523,9 +531,9 @@
     #[test]
     fn virtual_provider_filter_keeps_failed_quota_reports_visible() {
         let mut deepseek = test_quota_report("deepseek", Err("unavailable".to_string()));
-        deepseek.auth.label = "deepseek-key".to_string();
+        deepseek.provider = QuotaReportProvider::DeepSeek;
         let mut local = test_quota_report("local", Err("unavailable".to_string()));
-        local.auth.label = "local".to_string();
+        local.provider = QuotaReportProvider::Local;
 
         assert!(QuotaProviderFilter::DeepSeek.matches_report(&deepseek));
         assert!(QuotaProviderFilter::Local.matches_report(&local));

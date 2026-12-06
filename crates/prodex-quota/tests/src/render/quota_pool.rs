@@ -72,6 +72,7 @@ fn main_quota_pool_counts_only_reports_with_remaining_capacity() {
     let absent = QuotaReport {
         name: "copilot-empty".to_string(),
         active: false,
+        provider: QuotaReportProvider::Copilot,
         auth: AuthSummary {
             label: "copilot".to_string(),
             quota_compatible: false,
@@ -91,6 +92,7 @@ fn main_quota_pool_counts_only_reports_with_remaining_capacity() {
     let failed = QuotaReport {
         name: "failed".to_string(),
         active: false,
+        provider: QuotaReportProvider::Copilot,
         auth: AuthSummary {
             label: "copilot".to_string(),
             quota_compatible: false,
@@ -103,6 +105,7 @@ fn main_quota_pool_counts_only_reports_with_remaining_capacity() {
     let gemini = QuotaReport {
         name: "gemini-main".to_string(),
         active: false,
+        provider: QuotaReportProvider::Gemini,
         auth: AuthSummary {
             label: "gemini".to_string(),
             quota_compatible: true,

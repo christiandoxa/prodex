@@ -39,6 +39,7 @@ fn quota_reports_render_gemini_code_assist_buckets() {
     let reports = vec![QuotaReport {
         name: "gemini-main".to_string(),
         active: false,
+        provider: QuotaReportProvider::Gemini,
         auth: AuthSummary {
             label: "gemini-oauth".to_string(),
             quota_compatible: true,
@@ -88,6 +89,7 @@ fn quota_reports_aggregate_gemini_remaining_buckets() {
     let reports = vec![QuotaReport {
         name: "gemini-main".to_string(),
         active: false,
+        provider: QuotaReportProvider::Gemini,
         auth: AuthSummary {
             label: "gemini-oauth".to_string(),
             quota_compatible: true,
@@ -140,6 +142,7 @@ fn quota_reports_render_external_provider_snapshots() {
     let reports = vec![QuotaReport {
         name: "deepseek".to_string(),
         active: false,
+        provider: QuotaReportProvider::DeepSeek,
         auth: AuthSummary {
             label: "deepseek-key".to_string(),
             quota_compatible: false,

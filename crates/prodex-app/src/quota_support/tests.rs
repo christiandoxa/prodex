@@ -38,6 +38,93 @@ fn profile(path: &str) -> ProfileEntry {
 }
 
 #[test]
+fn quota_provider_filter_keeps_failed_openai_profile_visible() {
+    let codex_home = crate::test_support::TestTempDir::new("quota-provider-error-filter");
+    let state = AppState {
+        active_profile: Some("main".to_string()),
+        profiles: BTreeMap::from([(
+            "main".to_string(),
+            ProfileEntry {
+                codex_home: codex_home.path().to_path_buf(),
+                ..profile("/home/test-user")
+            },
+        )]),
+        ..AppState::default()
+    };
+
+    let reports = collect_quota_reports_with_filters(
+        &state,
+        None,
+        &QuotaAuthFilter::All,
+        QuotaProviderFilter::OpenAi,
+    );
+
+    assert_eq!(reports.len(), 1);
+    let report = &reports[0];
+    assert_eq!(report.auth.label, "no-auth");
+    assert_eq!(report.provider, QuotaReportProvider::OpenAi);
+    assert!(report.result.is_err());
+    assert!(QuotaProviderFilter::OpenAi.matches_report(report));
+    assert!(!QuotaProviderFilter::Gemini.matches_report(report));
+
+    let wrong_provider_reports = collect_quota_reports_with_filters(
+        &state,
+        None,
+        &QuotaAuthFilter::All,
+        QuotaProviderFilter::Gemini,
+    );
+    assert!(wrong_provider_reports.is_empty());
+}
+
+#[test]
+fn quota_provider_filter_keeps_configured_provider_alias_and_profile_identity() {
+    let codex_home = crate::test_support::TestTempDir::new("quota-provider-alias-filter");
+    fs::write(
+        codex_home.path().join("config.toml"),
+        "model_provider = 'prodex-deepseek'\n",
+    )
+    .unwrap();
+    let state = AppState {
+        active_profile: Some("main".to_string()),
+        profiles: BTreeMap::from([(
+            "main".to_string(),
+            ProfileEntry {
+                codex_home: codex_home.path().to_path_buf(),
+                ..profile("/home/test-user")
+            },
+        )]),
+        ..AppState::default()
+    };
+
+    let reports = collect_quota_reports_with_filters(
+        &state,
+        None,
+        &QuotaAuthFilter::All,
+        QuotaProviderFilter::OpenAi,
+    );
+    assert_eq!(reports.len(), 1);
+    let report = &reports[0];
+    assert_eq!(report.provider, QuotaReportProvider::OpenAi);
+    assert!(matches!(
+        &report.result,
+        Ok(ProviderQuotaSnapshot::External(info)) if info.provider == "DeepSeek"
+    ));
+    assert!(QuotaProviderFilter::OpenAi.matches_report(report));
+    assert!(QuotaProviderFilter::DeepSeek.matches_report(report));
+    assert!(!QuotaProviderFilter::Gemini.matches_report(report));
+
+    assert!(
+        collect_quota_reports_with_filters(
+            &state,
+            None,
+            &QuotaAuthFilter::All,
+            QuotaProviderFilter::Gemini,
+        )
+        .is_empty()
+    );
+}
+
+#[test]
 fn quota_error_message_redacts_secret_like_material() {
     let err = anyhow::anyhow!(
         "failed: Authorization: Bearer fixture-token-123 url=https://example.test?api_key=sk-fixture-123"
@@ -253,38 +340,26 @@ fn quota_runtime_log_ignores_unknown_profiles() {
 }
 
 #[test]
-fn quota_provider_filter_uses_kernel_casefold_identity() {
-    let auth_only = |label: &str| QuotaReport {
+fn quota_provider_filter_uses_report_provider_metadata() {
+    let report = |provider, result| QuotaReport {
         name: "test".to_string(),
         active: false,
+        provider,
         auth: AuthSummary {
-            label: label.to_string(),
+            label: "unrelated auth label".to_string(),
             quota_compatible: true,
         },
         workspace_id: None,
         workspace_name: None,
-        result: Err("not fetched".to_string()),
+        result,
         fetched_at: 0,
     };
-    assert!(QuotaProviderFilter::OpenAi.matches_report(&auth_only("CHATGPT")));
-    assert!(QuotaProviderFilter::Gemini.matches_report(&auth_only("GeMiNi")));
-    assert!(QuotaProviderFilter::Anthropic.matches_report(&auth_only("ANTHROPIC")));
-    assert!(QuotaProviderFilter::Copilot.matches_report(&auth_only("CoPiLoT")));
-    assert!(QuotaProviderFilter::Kiro.matches_report(&auth_only("KIRO")));
-    assert!(QuotaProviderFilter::DeepSeek.matches_report(&auth_only("DEEPSEEK-KEY")));
-    assert!(QuotaProviderFilter::Local.matches_report(&auth_only("LOCAL")));
-    assert!(!QuotaProviderFilter::OpenAi.matches_report(&auth_only(" chatgpt ")));
+    let openai = report(QuotaReportProvider::OpenAi, Err("not fetched".to_string()));
+    assert!(QuotaProviderFilter::OpenAi.matches_report(&openai));
+    assert!(!QuotaProviderFilter::Gemini.matches_report(&openai));
 
-    let external = |provider: &str| QuotaReport {
-        name: "external".to_string(),
-        active: false,
-        auth: AuthSummary {
-            label: "other".to_string(),
-            quota_compatible: true,
-        },
-        workspace_id: None,
-        workspace_name: None,
-        result: Ok(ProviderQuotaSnapshot::External(ExternalQuotaInfo {
+    let external = |provider: &str| {
+        Ok(ProviderQuotaSnapshot::External(ExternalQuotaInfo {
             provider: provider.to_string(),
             account: None,
             plan: None,
@@ -293,12 +368,20 @@ fn quota_provider_filter_uses_kernel_casefold_identity() {
             reset: None,
             available: Some(true),
             details: Vec::new(),
-        })),
-        fetched_at: 0,
+        }))
     };
-    assert!(QuotaProviderFilter::DeepSeek.matches_report(&external("dEePsEeK")));
-    assert!(QuotaProviderFilter::Local.matches_report(&external("LOCAL OPENAI-COMPATIBLE")));
-    assert!(!QuotaProviderFilter::Local.matches_report(&external(" Local OpenAI-compatible ")));
+    let deepseek = report(QuotaReportProvider::OpenAi, external("DeepSeek"));
+    assert!(QuotaProviderFilter::OpenAi.matches_report(&deepseek));
+    assert!(QuotaProviderFilter::DeepSeek.matches_report(&deepseek));
+    assert!(!QuotaProviderFilter::Local.matches_report(&deepseek));
+
+    let local = report(
+        QuotaReportProvider::OpenAi,
+        external("Local OpenAI-compatible"),
+    );
+    assert!(QuotaProviderFilter::OpenAi.matches_report(&local));
+    assert!(QuotaProviderFilter::Local.matches_report(&local));
+    assert!(!QuotaProviderFilter::DeepSeek.matches_report(&local));
 }
 
 #[test]

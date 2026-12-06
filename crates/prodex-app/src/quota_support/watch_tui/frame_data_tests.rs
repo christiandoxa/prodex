@@ -1,10 +1,12 @@
 use super::*;
+use prodex_quota::QuotaReportProvider;
 use prodex_quota::{AuthSummary, CopilotQuotaInfo, ExternalQuotaInfo, UsageResponse};
 
 fn report(result: std::result::Result<ProviderQuotaSnapshot, String>) -> QuotaReport {
     QuotaReport {
         name: " profile ".to_string(),
         active: true,
+        provider: QuotaReportProvider::OpenAi,
         auth: AuthSummary {
             label: "chatgpt".to_string(),
             quota_compatible: true,

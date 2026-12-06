@@ -1,4 +1,5 @@
 use super::*;
+use codex_config::codex_non_openai_model_provider;
 use prodex_kernel::super_provider_config::{
     RuntimeModelProviderClass, runtime_model_provider_class,
 };
@@ -25,8 +26,8 @@ pub(crate) use prodex_core::format_binary_resolution;
 pub(crate) use prodex_quota::GeminiQuotaInfo;
 pub(crate) use prodex_quota::{
     AuthSummary, ExternalQuotaDetail, ExternalQuotaInfo, ProviderQuotaSnapshot, QuotaAuthFilter,
-    QuotaReport, QuotaReportSort, RenderedQuotaReportWindow, UsageAuth, collect_blocked_limits,
-    first_line_of_error, format_blocked_limits, format_copilot_main_quota,
+    QuotaReport, QuotaReportProvider, QuotaReportSort, RenderedQuotaReportWindow, UsageAuth,
+    collect_blocked_limits, first_line_of_error, format_blocked_limits, format_copilot_main_quota,
     format_copilot_quota_status, format_copilot_reset_summary, format_gemini_main_quota,
     format_gemini_quota_status, format_gemini_reset_summary, format_main_windows,
     format_main_windows_compact, format_openai_quota_status, format_quota_error_status,
@@ -104,35 +105,30 @@ impl QuotaProviderFilter {
     }
 
     pub(crate) fn matches_report(self, report: &QuotaReport) -> bool {
-        let auth = &report.auth.label;
-        let snapshot = report.result.as_ref();
         match self {
             Self::All => true,
-            Self::OpenAi => {
-                matches!(snapshot, Ok(ProviderQuotaSnapshot::OpenAi(_)))
-                    || auth.eq_ignore_ascii_case("chatgpt")
-            }
-            Self::Gemini => {
-                matches!(snapshot, Ok(ProviderQuotaSnapshot::Gemini(_)))
-                    || auth.eq_ignore_ascii_case("gemini")
-            }
-            Self::Anthropic => auth.eq_ignore_ascii_case("anthropic"),
-            Self::Copilot => {
-                matches!(snapshot, Ok(ProviderQuotaSnapshot::Copilot(_)))
-                    || auth.eq_ignore_ascii_case("copilot")
-            }
-            Self::Kiro => auth.eq_ignore_ascii_case("kiro"),
+            Self::OpenAi => report.provider == QuotaReportProvider::OpenAi,
+            Self::Gemini => report.provider == QuotaReportProvider::Gemini,
+            Self::Anthropic => report.provider == QuotaReportProvider::Anthropic,
+            Self::Copilot => report.provider == QuotaReportProvider::Copilot,
+            Self::Kiro => report.provider == QuotaReportProvider::Kiro,
             Self::DeepSeek => {
-                auth.eq_ignore_ascii_case("deepseek-key")
-                    || matches!(snapshot, Ok(ProviderQuotaSnapshot::External(info))
-                        if info.provider.eq_ignore_ascii_case("deepseek"))
+                report.provider == QuotaReportProvider::DeepSeek
+                    || matches!(
+                        &report.result,
+                        Ok(ProviderQuotaSnapshot::External(info))
+                            if info.provider.eq_ignore_ascii_case("deepseek")
+                    )
             }
             Self::Local => {
-                auth.eq_ignore_ascii_case("local")
-                    || matches!(snapshot, Ok(ProviderQuotaSnapshot::External(info))
-                        if info.provider.eq_ignore_ascii_case("local openai-compatible"))
+                report.provider == QuotaReportProvider::Local
+                    || matches!(
+                        &report.result,
+                        Ok(ProviderQuotaSnapshot::External(info))
+                            if info.provider.eq_ignore_ascii_case("local openai-compatible")
+                    )
             }
-            Self::Agy => auth.eq_ignore_ascii_case("agy"),
+            Self::Agy => report.provider == QuotaReportProvider::Agy,
         }
     }
 
@@ -239,6 +235,7 @@ pub(crate) fn collect_quota_reports_with_filters(
         QuotaReport {
             name: job.name,
             active: job.active,
+            provider: quota_report_provider(&job.provider),
             auth: job.auth,
             workspace_id,
             workspace_name,
@@ -251,6 +248,17 @@ pub(crate) fn collect_quota_reports_with_filters(
         provider_filter,
     ));
     reports
+}
+
+fn quota_report_provider(provider: &ProfileProvider) -> QuotaReportProvider {
+    match provider {
+        ProfileProvider::Openai => QuotaReportProvider::OpenAi,
+        ProfileProvider::Gemini { .. } => QuotaReportProvider::Gemini,
+        ProfileProvider::Anthropic { .. } => QuotaReportProvider::Anthropic,
+        ProfileProvider::Copilot { .. } => QuotaReportProvider::Copilot,
+        ProfileProvider::Kiro { .. } => QuotaReportProvider::Kiro,
+        ProfileProvider::Agy { .. } => QuotaReportProvider::Agy,
+    }
 }
 
 const QUOTA_RUNTIME_LOG_TAIL_BYTES: usize = 1024 * 1024;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{AdditionalRateLimit, AuthSummary, RateLimitResetCreditsSummary};
+use crate::{AdditionalRateLimit, AuthSummary, QuotaReportProvider, RateLimitResetCreditsSummary};
 use std::collections::BTreeMap;
 use terminal_ui::text_width;
 
@@ -68,6 +68,7 @@ fn openai_report(name: &str, usage: UsageResponse) -> QuotaReport {
     QuotaReport {
         name: name.to_string(),
         active: false,
+        provider: QuotaReportProvider::OpenAi,
         auth: AuthSummary {
             label: "chatgpt".to_string(),
             quota_compatible: true,
@@ -100,6 +101,7 @@ fn copilot_report(reset_date: Option<&str>) -> QuotaReport {
     QuotaReport {
         name: "copilot-main".to_string(),
         active: false,
+        provider: QuotaReportProvider::Copilot,
         auth: AuthSummary {
             label: "copilot".to_string(),
             quota_compatible: false,
@@ -465,6 +467,7 @@ fn quota_report_sort_projects_provider_status_and_reset_facts() {
     let external = |name: &str, available: Option<bool>| QuotaReport {
         name: name.to_string(),
         active: false,
+        provider: QuotaReportProvider::Local,
         auth: AuthSummary {
             label: "external".to_string(),
             quota_compatible: false,
@@ -489,6 +492,7 @@ fn quota_report_sort_projects_provider_status_and_reset_facts() {
         QuotaReport {
             name: "failed".to_string(),
             active: false,
+            provider: QuotaReportProvider::Local,
             auth: AuthSummary {
                 label: "external".to_string(),
                 quota_compatible: false,
@@ -537,6 +541,7 @@ fn quota_reports_respect_line_budget_while_preserving_sort_order() {
         QuotaReport {
             name: "error".to_string(),
             active: false,
+            provider: QuotaReportProvider::OpenAi,
             auth: AuthSummary {
                 label: "chatgpt".to_string(),
                 quota_compatible: true,
@@ -574,6 +579,7 @@ fn quota_reports_window_supports_scroll_offset_and_hint() {
         QuotaReport {
             name: "error".to_string(),
             active: false,
+            provider: QuotaReportProvider::OpenAi,
             auth: AuthSummary {
                 label: "chatgpt".to_string(),
                 quota_compatible: true,
@@ -710,6 +716,7 @@ fn quota_report_sort_keeps_large_duplicate_sets_stable() {
     let report = |name: String, fetched_at: i64| QuotaReport {
         name,
         active: false,
+        provider: QuotaReportProvider::Local,
         auth: AuthSummary {
             label: "external".to_string(),
             quota_compatible: false,

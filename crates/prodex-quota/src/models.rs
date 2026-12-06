@@ -92,10 +92,24 @@ pub enum ProviderQuotaSnapshot {
     External(ExternalQuotaInfo),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuotaReportProvider {
+    OpenAi,
+    Gemini,
+    Anthropic,
+    Copilot,
+    Kiro,
+    DeepSeek,
+    Local,
+    Agy,
+}
+
 #[derive(Debug, Clone)]
 pub struct QuotaReport {
     pub name: String,
     pub active: bool,
+    /// The registered profile provider or the source of a virtual report.
+    pub provider: QuotaReportProvider,
     pub auth: AuthSummary,
     pub workspace_id: Option<String>,
     pub workspace_name: Option<String>,

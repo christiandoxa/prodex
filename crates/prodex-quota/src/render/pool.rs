@@ -292,12 +292,13 @@ pub fn format_info_pool_remaining(
 #[cfg(test)]
 mod overview_tests {
     use super::*;
-    use crate::AuthSummary;
+    use crate::{AuthSummary, QuotaReportProvider};
 
     fn report(fetched_at: i64, result: Result<ProviderQuotaSnapshot, String>) -> QuotaReport {
         QuotaReport {
             name: format!("quota-overview-{fetched_at}"),
             active: false,
+            provider: QuotaReportProvider::Local,
             auth: AuthSummary {
                 label: "external".to_string(),
                 quota_compatible: true,

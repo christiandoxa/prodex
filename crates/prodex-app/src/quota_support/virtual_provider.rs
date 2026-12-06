@@ -1,8 +1,8 @@
 use super::external_provider::{fetch_agy_quota_info, validate_quota_json_size};
 use super::{
     AuthSummary, ExternalQuotaDetail, ExternalQuotaInfo, ProviderQuotaSnapshot,
-    QuotaProviderFilter, QuotaReport, build_upstream_blocking_http_client, format_response_body,
-    quota_error_message, validate_credential_free_http_url,
+    QuotaProviderFilter, QuotaReport, QuotaReportProvider, build_upstream_blocking_http_client,
+    format_response_body, quota_error_message, validate_credential_free_http_url,
 };
 use crate::{RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES, read_blocking_response_body_with_limit};
 use anyhow::{Context, Result, bail};
@@ -33,6 +33,7 @@ fn collect_deepseek_quota_reports(base_url: Option<&str>) -> Vec<QuotaReport> {
         return vec![virtual_quota_report(
             "deepseek",
             "deepseek-key",
+            QuotaReportProvider::DeepSeek,
             Err("DeepSeek quota requires DEEPSEEK_API_KEY or DEEPSEEK_API_KEYS".to_string()),
         )];
     };
@@ -50,6 +51,7 @@ fn collect_deepseek_quota_reports(base_url: Option<&str>) -> Vec<QuotaReport> {
             virtual_quota_report(
                 &name,
                 "deepseek-key",
+                QuotaReportProvider::DeepSeek,
                 result.map(ProviderQuotaSnapshot::External),
             )
         })
@@ -66,7 +68,7 @@ fn collect_local_quota_report(base_url: Option<&str>) -> QuotaReport {
         })
         .map(ProviderQuotaSnapshot::External)
         .map_err(|err| quota_error_message(&err));
-    virtual_quota_report("local", "local", result)
+    virtual_quota_report("local", "local", QuotaReportProvider::Local, result)
 }
 
 fn collect_agy_quota_reports() -> Vec<QuotaReport> {
@@ -78,11 +80,13 @@ fn collect_agy_quota_reports() -> Vec<QuotaReport> {
                 .map(|a| format!("agy:{a}"))
                 .unwrap_or_else(|| "agy".to_string()),
             "agy",
+            QuotaReportProvider::Agy,
             Ok(ProviderQuotaSnapshot::External(info)),
         )],
         Err(err) => vec![virtual_quota_report(
             "agy",
             "agy",
+            QuotaReportProvider::Agy,
             Err(quota_error_message(&err)),
         )],
     }
@@ -91,11 +95,13 @@ fn collect_agy_quota_reports() -> Vec<QuotaReport> {
 fn virtual_quota_report(
     name: &str,
     auth_label: &str,
+    provider: QuotaReportProvider,
     result: std::result::Result<ProviderQuotaSnapshot, String>,
 ) -> QuotaReport {
     QuotaReport {
         name: name.to_string(),
         active: false,
+        provider,
         auth: AuthSummary {
             label: auth_label.to_string(),
             quota_compatible: false,
