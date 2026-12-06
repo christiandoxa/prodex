@@ -1,4 +1,4 @@
-use std::fmt::Display;
+use std::fmt::{Display, Write};
 
 pub fn format_human_bytes(value: u64) -> String {
     for (divisor, suffix) in [
@@ -226,41 +226,27 @@ pub fn format_info_token_usage_summary_display<'a>(
     total: TokenUsageCounts,
     by_profile: impl IntoIterator<Item = TokenUsageProfileDisplay<'a>>,
 ) -> String {
-    let by_profile = by_profile.into_iter().take(4).collect::<Vec<_>>();
     if event_count == 0 {
         return format!("No token_usage events found in {log_count} recent runtime log(s)");
     }
 
-    let top_profiles = by_profile
-        .into_iter()
-        .map(|entry| {
-            format!(
-                "{}:{} in/{} cached/{} out/{} reasoning",
-                entry.profile,
-                entry.total.input_tokens,
-                entry.total.cached_input_tokens,
-                entry.total.output_tokens,
-                entry.total.reasoning_tokens
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("; ");
-    let suffix = if top_profiles.is_empty() {
-        String::new()
-    } else {
-        format!("; by profile: {top_profiles}")
-    };
-
-    format!(
-        "{} event(s), logs={}: input={}, cached_input={}, output={}, reasoning={}{}",
-        event_count,
-        log_count,
-        total.input_tokens,
-        total.cached_input_tokens,
-        total.output_tokens,
-        total.reasoning_tokens,
-        suffix
-    )
+    let mut summary = format!(
+        "{event_count} event(s), logs={log_count}: input={}, cached_input={}, output={}, reasoning={}",
+        total.input_tokens, total.cached_input_tokens, total.output_tokens, total.reasoning_tokens
+    );
+    for (index, entry) in by_profile.into_iter().take(4).enumerate() {
+        let separator = if index == 0 { "; by profile: " } else { "; " };
+        let _ = write!(
+            summary,
+            "{separator}{}:{} in/{} cached/{} out/{} reasoning",
+            entry.profile,
+            entry.total.input_tokens,
+            entry.total.cached_input_tokens,
+            entry.total.output_tokens,
+            entry.total.reasoning_tokens
+        );
+    }
+    summary
 }
 
 pub fn format_runtime_policy_summary_display(path: Option<&str>, version: Option<u32>) -> String {
