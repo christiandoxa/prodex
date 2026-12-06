@@ -107,7 +107,7 @@ try {
 }
 
 /// Read legacy Copilot OAuth entries from GNOME keyring via `secret-tool`.
-pub(super) fn read_copilot_libsecret_token(account_key: &str) -> Result<Option<String>> {
+pub(super) fn read_copilot_libsecret_token(account_key: &str) -> Option<String> {
     // Copilot CLI ≤1.0.31 stored tokens with the `account` attribute
     // (keytar getPassword(service, account)).  Later versions use
     // `username` (rust-keyring).  Try both so old entries are not missed.
@@ -124,12 +124,12 @@ pub(super) fn read_copilot_libsecret_token(account_key: &str) -> Result<Option<S
         {
             let token = String::from_utf8_lossy(&output.stdout).trim().to_string();
             if !token.is_empty() {
-                return Ok(Some(token));
+                return Some(token);
             }
         }
     }
 
-    Ok(None)
+    None
 }
 
 fn discover_copilot_keytar_path() -> Result<PathBuf> {
@@ -348,5 +348,55 @@ mod tests {
         fs::write(&sdk_path, "export {};").unwrap();
 
         assert_eq!(discover_copilot_sdk_path().unwrap(), sdk_path);
+    }
+
+    #[test]
+    fn copilot_token_resolution_stops_after_keychain_success() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let _lock = crate::TestEnvVarGuard::lock();
+        let root = crate::test_support::TestTempDir::new("copilot-credential-backends");
+        let _env = isolate_copilot_env(root.path());
+        let platform = copilot_platform_label();
+        let version = root
+            .path()
+            .join("copilot-cache/pkg")
+            .join(platform)
+            .join("1.0.0");
+        for file in [
+            version.join("prebuilds").join(platform).join("keytar.node"),
+            version.join("copilot-sdk/index.js"),
+        ] {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "").unwrap();
+        }
+        for (name, script) in [
+            (
+                "node",
+                "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"$PRODEX_TEST_COPILOT_READS\"\nprintf 'fixture-token'\n",
+            ),
+            (
+                "secret-tool",
+                "#!/bin/sh\nprintf 'secret-tool\\n' >> \"$PRODEX_TEST_COPILOT_READS\"\n",
+            ),
+        ] {
+            let file = root.path().join(name);
+            fs::write(&file, script).unwrap();
+            fs::set_permissions(file, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let reads = root.path().join("reads");
+        let _reads =
+            crate::TestEnvVarGuard::set("PRODEX_TEST_COPILOT_READS", reads.to_str().unwrap());
+        let _path = crate::TestEnvVarGuard::set("PATH", root.path().to_str().unwrap());
+        let _bin = crate::TestEnvVarGuard::set("PRODEX_COPILOT_BIN", "node");
+
+        let token = super::super::resolve_copilot_account_token_from_config(
+            &prodex_profile_export::CopilotConfigFile::default(),
+            "example.com",
+            "fixture-user",
+        )
+        .unwrap();
+        assert_eq!(token, "fixture-token");
+        assert_eq!(fs::read_to_string(reads).unwrap(), "-e\n");
     }
 }

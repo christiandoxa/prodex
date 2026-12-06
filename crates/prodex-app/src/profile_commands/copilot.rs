@@ -314,24 +314,27 @@ fn resolve_copilot_account_token_from_config(
     host: &str,
     login: &str,
 ) -> Result<String> {
-    let account_key = copilot_account_key(host, login);
     if let Some(token) = copilot_token_from_config(config, host, login) {
         return Ok(token);
     }
+    let account_key = copilot_account_key(host, login);
     let mut failures = Vec::new();
-    for (backend, result) in [
-        ("keychain", read_copilot_keychain_token(&account_key)),
-        ("libsecret", read_copilot_libsecret_token(&account_key)),
-        ("SDK", read_copilot_sdk_token(host, login)),
-    ] {
-        match result {
-            Ok(Some(token)) => return Ok(token),
-            Ok(None) => {}
-            Err(error) => failures.push(format!(
+    let mut token_or_record_failure = |backend, result: Result<Option<String>>| match result {
+        Ok(token) => token,
+        Err(error) => {
+            failures.push(format!(
                 "{backend}: {}",
                 redaction::redaction_redact_secret_like_text(&format!("{error:#}"))
-            )),
+            ));
+            None
         }
+    };
+    if let Some(token) =
+        token_or_record_failure("keychain", read_copilot_keychain_token(&account_key))
+            .or_else(|| read_copilot_libsecret_token(&account_key))
+            .or_else(|| token_or_record_failure("SDK", read_copilot_sdk_token(host, login)))
+    {
+        return Ok(token);
     }
     let detail = if failures.is_empty() {
         String::new()
