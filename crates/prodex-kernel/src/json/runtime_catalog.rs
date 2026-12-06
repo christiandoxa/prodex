@@ -199,6 +199,12 @@ pub fn runtime_model_catalog_json(
     let slug_node = tree.field(0, &["slug"]);
     let slug = raw_string_at(&tree, slug_node).ok_or(KernelError::InvalidInput)?;
     let is_local_chat = local && tree.string_at(slug_node).is_some_and(local_chat);
+    // NInfer's Responses API accepts function tools for these local Qwen4 models.
+    let local_ninfer_qwen4 = local
+        && matches!(
+            tree.string_at(slug_node),
+            Some("qwen4-35b-a3b" | "qwen4-heretic-ud-iq3-s-v2")
+        );
     let raw_string =
         |key| raw_string_at(&tree, tree.field(0, &[key])).ok_or(KernelError::InvalidInput);
     let raw_number = |key| {
@@ -249,7 +255,7 @@ pub fn runtime_model_catalog_json(
             concat!(
                 r#","supports_reasoning_summaries":{},"supports_reasoning_summary_parameter":{},"#,
                 r#""default_reasoning_summary":"none","support_verbosity":false,"default_verbosity":null,"#,
-                r#""apply_patch_tool_type":"freeform","web_search_tool_type":"text","#,
+                r#""apply_patch_tool_type":{},"web_search_tool_type":"text","#,
                 r#""truncation_policy":{{"mode":"tokens","limit":10000}},"supports_parallel_tool_calls":true,"#,
                 r#""supports_image_detail_original":false,"context_window":{},"max_context_window":{},"#,
                 r#""auto_compact_token_limit":{},"effective_context_window_percent":95,"experimental_supported_tools":[],"#,
@@ -257,6 +263,11 @@ pub fn runtime_model_catalog_json(
             ),
             capable,
             capable,
+            if local_ninfer_qwen4 {
+                "null"
+            } else {
+                r#""freeform""#
+            },
             context,
             context,
             compact,
@@ -265,7 +276,7 @@ pub fn runtime_model_catalog_json(
             } else {
                 r#"["text"]"#
             },
-            !is_local_chat && (local || capable),
+            !is_local_chat && !local_ninfer_qwen4 && (local || capable),
         )
     };
     render(&mut output).map_err(|_| KernelError::Capacity)?;
