@@ -2,7 +2,7 @@ use prodex_kernel::runtime::{
     ProfileBackoffMergeAction, ProfileHealthScoreInput, ProfileRecoveryCandidate,
     RUNTIME_PROFILE_SCHEDULE_MAX_COUNT, profile_backoff_merge_action, profile_backoff_sort_key,
     profile_backoff_update_should_retain, profile_circuit_half_open_seconds,
-    profile_circuit_open_seconds, profile_health_coupling_score, profile_health_sort_key_batch,
+    profile_circuit_open_seconds, profile_health_coupling_score, profile_health_sort_key,
     profile_recovery_plan_batch, profile_score_should_replace, profile_score_should_retain,
 };
 
@@ -47,7 +47,7 @@ fn health_retention_and_half_open_timing_saturate_signed_extremes() {
 }
 
 #[test]
-fn profile_health_batch_matches_boundary_expectations() {
+fn profile_health_sort_key_matches_boundary_expectations() {
     let inputs = [
         ProfileHealthScoreInput {
             global_score: 1,
@@ -82,31 +82,8 @@ fn profile_health_batch_matches_boundary_expectations() {
             coupled_performance_updated_at: 99,
         },
     ];
-    let actual =
-        profile_health_sort_key_batch(&inputs, 102, 2, 4, 8).expect("valid profile health batch");
-    assert_eq!(actual, [16, 18]);
-}
-
-#[test]
-fn profile_health_batch_rejects_more_than_its_capacity() {
-    let input = ProfileHealthScoreInput {
-        global_score: 1,
-        global_updated_at: 0,
-        route_health_score: 0,
-        route_health_updated_at: 0,
-        route_bad_pairing_score: 0,
-        route_bad_pairing_updated_at: 0,
-        coupled_health_score: 0,
-        coupled_health_updated_at: 0,
-        coupled_bad_pairing_score: 0,
-        coupled_bad_pairing_updated_at: 0,
-        route_performance_score: 0,
-        route_performance_updated_at: 0,
-        coupled_performance_score: 0,
-        coupled_performance_updated_at: 0,
-    };
-    let inputs = vec![input; 257];
-    assert!(profile_health_sort_key_batch(&inputs, 0, 2, 4, 8).is_err());
+    assert_eq!(profile_health_sort_key(&inputs[0], 102, 2, 4, 8), 16);
+    assert_eq!(profile_health_sort_key(&inputs[1], 102, 2, 4, 8), 18);
 }
 
 #[test]

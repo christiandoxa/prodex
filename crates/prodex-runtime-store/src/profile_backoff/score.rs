@@ -287,20 +287,6 @@ fn profile_health_score_input(
     }
 }
 
-pub fn runtime_profile_health_sort_keys(
-    profile_names: &[&str],
-    profile_health: &BTreeMap<String, RuntimeProfileHealth>,
-    now: i64,
-    route_kind: RuntimeRouteKind,
-) -> Vec<u32> {
-    profile_names
-        .iter()
-        .map(|profile_name| {
-            runtime_profile_health_sort_key(profile_name, profile_health, now, route_kind)
-        })
-        .collect()
-}
-
 pub fn runtime_previous_response_negative_cache_key(
     previous_response_id: &str,
     profile_name: &str,

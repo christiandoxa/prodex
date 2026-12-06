@@ -5,7 +5,6 @@ pub use active_backoff::profile_active_backoff_max;
 
 #[path = "profile_health_load.rs"]
 mod load;
-use super::RUNTIME_PROFILE_SCHEDULE_MAX_COUNT;
 pub use load::{
     profile_inflight_effective_hard_limit, profile_inflight_soft_limit, profile_latency_next_score,
     profile_latency_penalty,
@@ -40,35 +39,6 @@ pub struct ProfileHealthScoreInput {
     pub route_performance_updated_at: i64,
     pub coupled_performance_score: u32,
     pub coupled_performance_updated_at: i64,
-}
-
-pub const RUNTIME_PROFILE_HEALTH_SCORE_FIELD_COUNT: usize = 14;
-pub const RUNTIME_PROFILE_HEALTH_SCORE_MAX_COUNT: usize = RUNTIME_PROFILE_SCHEDULE_MAX_COUNT;
-
-/// Computes route health sort keys for a bounded batch of normalized profiles.
-pub fn profile_health_sort_key_batch(
-    inputs: &[ProfileHealthScoreInput],
-    now: i64,
-    health_decay_seconds: i64,
-    bad_pairing_decay_seconds: i64,
-    performance_decay_seconds: i64,
-) -> Result<Vec<u32>, crate::KernelError> {
-    if inputs.len() > RUNTIME_PROFILE_HEALTH_SCORE_MAX_COUNT {
-        return Err(crate::KernelError::InvalidInput);
-    }
-
-    Ok(inputs
-        .iter()
-        .map(|input| {
-            profile_health_sort_key(
-                input,
-                now,
-                health_decay_seconds,
-                bad_pairing_decay_seconds,
-                performance_decay_seconds,
-            )
-        })
-        .collect())
 }
 
 pub fn profile_health_sort_key(

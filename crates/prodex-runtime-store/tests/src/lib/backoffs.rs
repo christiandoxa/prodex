@@ -274,43 +274,16 @@ fn profile_health_sort_key_includes_route_coupling_and_performance() {
         runtime_profile_health_sort_key("alpha", &scores, 100, RuntimeRouteKind::Responses),
         19
     );
-}
-
-#[test]
-fn profile_health_sort_key_batch_preserves_store_order() {
-    let scores = BTreeMap::from([
-        (
-            "alpha".to_string(),
-            RuntimeProfileHealth {
-                score: 1,
-                updated_at: 100,
-            },
-        ),
-        (
-            runtime_profile_route_health_key("alpha", RuntimeRouteKind::Responses),
-            RuntimeProfileHealth {
-                score: 2,
-                updated_at: 100,
-            },
-        ),
-        (
-            runtime_profile_route_health_key("alpha", RuntimeRouteKind::Websocket),
-            RuntimeProfileHealth {
-                score: 4,
-                updated_at: 100,
-            },
-        ),
-    ]);
-    let names = ["alpha", "missing"];
-
     assert_eq!(
-        runtime_profile_health_sort_keys(&names, &scores, 100, RuntimeRouteKind::Responses),
-        vec![5, 0]
+        runtime_profile_health_sort_key(
+            "missing",
+            &BTreeMap::new(),
+            100,
+            RuntimeRouteKind::Responses
+        ),
+        0
     );
-}
 
-#[test]
-fn profile_health_sort_key_batch_handles_capacity_and_extreme_timestamps() {
     let maxed = BTreeMap::from([(
         "alpha".to_string(),
         RuntimeProfileHealth {
@@ -318,11 +291,11 @@ fn profile_health_sort_key_batch_handles_capacity_and_extreme_timestamps() {
             updated_at: 100,
         },
     )]);
-    let names = vec!["alpha"; 257];
     assert_eq!(
-        runtime_profile_health_sort_keys(&names, &maxed, 100, RuntimeRouteKind::Responses),
-        vec![u32::MAX; names.len()]
+        runtime_profile_health_sort_key("alpha", &maxed, 100, RuntimeRouteKind::Responses),
+        u32::MAX
     );
+
     let stale = BTreeMap::from([(
         "alpha".to_string(),
         RuntimeProfileHealth {
