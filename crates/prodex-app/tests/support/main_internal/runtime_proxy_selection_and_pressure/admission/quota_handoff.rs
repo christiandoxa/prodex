@@ -161,8 +161,7 @@ fn responses_rate_limited_owner_keeps_busy_quota_positive_fallback_recoverable_0
     assert_retry(proxy_runtime_responses_request(923, &continuation(), harness.shared()).unwrap());
     assert_eq!(backend.responses_accounts(), ["main-account"]);
     assert!(
-        runtime_profile_inflight_hard_limited_for_context(harness.shared(), "second", "responses")
-            .unwrap(),
+        runtime_profile_inflight_hard_limited_for_context(harness.shared(), "second", "responses"),
         "recovery eligibility must not bypass actual admission"
     );
     harness

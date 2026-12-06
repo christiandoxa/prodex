@@ -71,7 +71,7 @@ pub(super) fn next_runtime_response_candidate_for_route_with_prompt_cache_key(
                 prompt_cache_owner_profile: prompt_cache_owner.as_deref(),
                 jitter_for: |name| runtime_profile_selection_jitter(shared, name, route_kind),
             },
-        )?;
+        );
         log_runtime_response_selection_plan(
             shared,
             excluded_profiles,
@@ -185,7 +185,7 @@ pub(crate) fn runtime_quota_last_chance_profile_for_route(
             prompt_cache_owner_profile: prompt_cache_owner.as_deref(),
             jitter_for: |name| runtime_profile_selection_jitter(shared, name, route_kind),
         },
-    )?;
+    );
     log_runtime_response_selection_plan(
         shared,
         excluded_profiles,
@@ -215,7 +215,7 @@ pub(crate) fn runtime_quota_last_chance_profile_for_route(
                 shared,
                 &candidate.name,
                 runtime_route_kind_inflight_context(route_kind),
-            )?
+            )
         {
             continue;
         }
@@ -253,7 +253,7 @@ pub(crate) fn runtime_quota_last_chance_profile_for_route(
                 shared,
                 &name,
                 runtime_route_kind_inflight_context(route_kind),
-            )?
+            )
         {
             continue;
         }

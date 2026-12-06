@@ -30,7 +30,7 @@ pub(super) fn runtime_noncompact_next_action(
             shared,
             preferred_profile,
             runtime_route_kind_inflight_context(RuntimeRouteKind::Standard),
-        )?;
+        );
     if loop_state.excluded_profiles.is_empty() {
         if !preferred_hard_limited {
             runtime_selection_trace_log_direct(
@@ -158,11 +158,8 @@ fn runtime_noncompact_candidate_admission(
         loop_state,
         ..
     } = context;
-    let candidate_hard_limited = runtime_profile_inflight_hard_limited_for_context(
-        shared,
-        &candidate_name,
-        "standard_http",
-    )?;
+    let candidate_hard_limited =
+        runtime_profile_inflight_hard_limited_for_context(shared, &candidate_name, "standard_http");
     if wait_affinity_owner == Some(candidate_name.as_str()) || !candidate_hard_limited {
         return Ok(RuntimePrecommitLoopAction::Attempt(candidate_name));
     }

@@ -10,11 +10,9 @@ fn runtime_profile_inflight_hard_limit_detects_saturation() {
 
     assert!(
         runtime_profile_inflight_hard_limited_for_context(&shared, "main", "standard_http")
-            .expect("hard inflight lookup should succeed")
     );
     assert!(
         !runtime_profile_inflight_hard_limited_for_context(&shared, "other", "standard_http")
-            .expect("hard inflight lookup should succeed")
     );
 }
 
@@ -61,11 +59,9 @@ fn runtime_profile_inflight_hard_limit_uses_weighted_admission_cost() {
 
     assert!(
         runtime_profile_inflight_hard_limited_for_context(&shared, "main", "responses_http")
-            .expect("weighted hard inflight lookup should succeed")
     );
     assert!(
         !runtime_profile_inflight_hard_limited_for_context(&shared, "main", "standard_http")
-            .expect("weighted hard inflight lookup should succeed")
     );
 }
 
@@ -79,7 +75,6 @@ fn weighted_route_can_acquire_once_when_configured_hard_limit_is_one() {
 
     assert!(
         !runtime_profile_inflight_hard_limited_for_context(&shared, "main", "responses_http")
-            .expect("empty weighted route should remain admissible")
     );
     let guard = try_acquire_runtime_profile_inflight_guard(
         &shared,
@@ -87,11 +82,9 @@ fn weighted_route_can_acquire_once_when_configured_hard_limit_is_one() {
         "responses_http",
         false,
     )
-    .expect("weighted admission should not fail")
     .expect("the first weighted request should be admitted");
     assert!(
         runtime_profile_inflight_hard_limited_for_context(&shared, "main", "responses_http")
-            .expect("a second weighted request should be saturated")
     );
 
     drop(guard);
@@ -123,10 +116,8 @@ fn runtime_profile_inflight_limits_use_configured_overrides() {
 
     assert!(
         runtime_profile_inflight_hard_limited_for_context(&shared, "main", "responses_http")
-            .expect("responses inflight lookup should succeed")
     );
     assert!(
         !runtime_profile_inflight_hard_limited_for_context(&shared, "main", "standard_http")
-            .expect("standard inflight lookup should succeed")
     );
 }

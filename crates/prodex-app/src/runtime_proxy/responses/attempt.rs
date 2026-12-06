@@ -347,8 +347,7 @@ pub(crate) fn attempt_runtime_responses_request(
         profile_name,
         "responses_http",
         hard_affinity,
-    )?
-    else {
+    ) else {
         return Ok(RuntimeResponsesAttempt::LocalSelectionBlocked {
             profile_name: profile_name.to_string(),
             reason: "profile_inflight_saturated",

@@ -202,8 +202,7 @@ fn candidate_plan_reuses_supplied_ready_candidates_without_rebuilding() {
             prompt_cache_owner_profile: None,
             jitter_for: |_| 0,
         },
-    )
-    .expect("kernel candidate plan should be valid");
+    );
 
     assert_eq!(
         plan.ready_candidates
@@ -275,8 +274,7 @@ fn candidate_plan_excludes_failed_profiles_from_ready_and_fallback_candidates() 
             prompt_cache_owner_profile: None,
             jitter_for: |_| 0,
         },
-    )
-    .expect("kernel candidate plan should be valid");
+    );
 
     assert_eq!(
         plan.ready_candidates

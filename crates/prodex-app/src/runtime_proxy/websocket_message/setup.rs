@@ -312,7 +312,7 @@ impl<'a> RuntimeWebsocketTextMessageFlow<'a> {
                 self.shared,
                 candidate_name,
                 "websocket_session",
-            )?
+            )
         {
             runtime_proxy_log(
                 self.shared,

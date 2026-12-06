@@ -45,7 +45,7 @@ pub(super) fn select_runtime_response_candidate(
             shared,
             &candidate.name,
             runtime_route_kind_inflight_context(route_kind),
-        )? {
+        ) {
             let reason = "profile_inflight_saturated";
             log_runtime_response_candidate_skip(shared, route_kind, &candidate, pass, reason);
             continue;
@@ -177,7 +177,7 @@ pub(super) fn select_runtime_cold_start_candidate(
                     shared,
                     &name,
                     runtime_route_kind_inflight_context(route_kind),
-                )?,
+                ),
                 snapshot_blocks: entry.cached_usage_snapshot.is_some(),
                 quota_blocked: false,
             },

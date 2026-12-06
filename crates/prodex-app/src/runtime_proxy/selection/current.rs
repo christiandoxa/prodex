@@ -120,7 +120,7 @@ pub(super) fn runtime_proxy_optimistic_current_candidate_for_route_with_selectio
         shared,
         &current_profile,
         runtime_route_kind_inflight_context(route_kind),
-    )? {
+    ) {
         runtime_proxy_log(
             shared,
             runtime_proxy_structured_log_message(

@@ -90,7 +90,7 @@ impl<'a> BoundOverloadRetry<'a> {
             self.profile_name,
             "responses_http",
             true,
-        )?;
+        );
         Ok(inflight_guard.is_some())
     }
 }

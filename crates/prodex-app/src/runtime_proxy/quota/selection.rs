@@ -49,7 +49,7 @@ pub(crate) fn runtime_proxy_direct_current_fallback_profile(
         shared,
         &profile_name,
         runtime_route_kind_inflight_context(route_kind),
-    )? {
+    ) {
         return Ok(None);
     }
     if matches!(

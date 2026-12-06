@@ -37,14 +37,14 @@ pub(crate) fn runtime_profile_inflight_hard_limited_for_context(
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,
     context: &str,
-) -> Result<bool> {
+) -> bool {
     let hard_limit = runtime_profile_inflight_effective_hard_limit(
         context,
         shared.runtime_config.tuning.profile_inflight_hard_limit,
     );
-    Ok(runtime_profile_inflight_count(shared, profile_name)
+    runtime_profile_inflight_count(shared, profile_name)
         .saturating_add(runtime_profile_inflight_weight(context))
-        > hard_limit)
+        > hard_limit
 }
 
 pub(crate) fn runtime_profile_in_selection_backoff(

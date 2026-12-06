@@ -169,7 +169,7 @@ pub(crate) fn build_runtime_response_candidate_execution_plan<F>(
     ready_profile_candidates: Vec<ReadyProfileCandidate>,
     requested_model: Option<&str>,
     options: RuntimeResponseCandidateExecutionOptions<'_, F>,
-) -> anyhow::Result<RuntimeResponseCandidateExecutionPlan>
+) -> RuntimeResponseCandidateExecutionPlan
 where
     F: Fn(&str) -> u64,
 {
@@ -249,7 +249,7 @@ where
         },
     );
 
-    Ok(RuntimeResponseCandidateExecutionPlan {
+    RuntimeResponseCandidateExecutionPlan {
         ready_candidates: proxy_plan
             .ready_candidates
             .into_iter()
@@ -264,7 +264,7 @@ where
                 runtime_response_planned_candidate_from_proxy(candidate, &candidate_quota_summaries)
             })
             .collect(),
-    })
+    }
 }
 
 fn runtime_response_planned_candidate_from_proxy(

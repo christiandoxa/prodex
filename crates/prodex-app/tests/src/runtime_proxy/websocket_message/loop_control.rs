@@ -152,8 +152,7 @@ fn quota_recovery_keeps_busy_positive_quota_account_eligible_for_full_context_re
             &shared,
             "main",
             "websocket_session"
-        )
-        .unwrap(),
+        ),
         "eligibility must not bypass actual admission limits"
     );
     assert!(

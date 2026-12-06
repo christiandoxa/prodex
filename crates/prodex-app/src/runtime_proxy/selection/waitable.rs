@@ -30,7 +30,7 @@ pub(crate) fn runtime_remaining_sync_probe_cold_start_profiles_for_route(
             shared,
             &name,
             runtime_route_kind_inflight_context(route_kind),
-        )?;
+        );
         let snapshot_blocks = entry
             .cached_usage_snapshot
             .as_ref()
@@ -110,7 +110,7 @@ pub(crate) fn runtime_waitable_inflight_candidates_for_route(
             shared,
             &name,
             runtime_route_kind_inflight_context(route_kind),
-        )?;
+        );
         let auth_compatible = !entry
             .cached_auth_summary
             .as_ref()
@@ -167,7 +167,7 @@ pub(crate) fn runtime_any_waited_candidate_relieved(
             shared,
             name,
             runtime_route_kind_inflight_context(route_kind),
-        )?;
+        );
         let auth_compatible = !entry
             .cached_auth_summary
             .as_ref()

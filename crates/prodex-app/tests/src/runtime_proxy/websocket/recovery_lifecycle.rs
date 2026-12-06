@@ -103,7 +103,6 @@ fn websocket_idle_completed_response_releases_and_reuse_reacquires_profile_capac
     );
     let competing =
         try_acquire_runtime_profile_inflight_guard(&shared, "main", "responses_http", false)
-            .unwrap()
             .expect("another request can run while this socket remains idle");
     assert!(matches!(
         attempt(&mut local, &mut session, &shared, 702).unwrap(),

@@ -390,7 +390,7 @@ fn runtime_responses_candidate_saturated(
             context.shared,
             candidate_name,
             "responses_http",
-        )?
+        )
     {
         return Ok(false);
     }

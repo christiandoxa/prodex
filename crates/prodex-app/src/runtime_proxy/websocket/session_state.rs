@@ -147,12 +147,7 @@ impl RuntimeWebsocketSessionState {
         if let Some(mut socket) = self.upstream_socket.take() {
             let _ = socket.close(None);
         }
-        self.profile_name = None;
-        self.routing_pin = None;
-        self.parent_pin = None;
-        self.turn_state = None;
-        self.max_message_bytes = None;
-        self.inflight_guard = None;
+        self.reset();
     }
 }
 
@@ -162,7 +157,7 @@ pub(crate) fn acquire_runtime_profile_inflight_guard(
     profile_name: &str,
     context: &'static str,
 ) -> Result<RuntimeProfileInFlightGuard> {
-    try_acquire_runtime_profile_inflight_guard(shared, profile_name, context, true)?
+    try_acquire_runtime_profile_inflight_guard(shared, profile_name, context, true)
         .ok_or_else(|| anyhow::anyhow!("unbounded profile in-flight admission was rejected"))
 }
 
@@ -171,7 +166,7 @@ pub(crate) fn try_acquire_runtime_profile_inflight_guard(
     profile_name: &str,
     context: &'static str,
     hard_affinity: bool,
-) -> Result<Option<RuntimeProfileInFlightGuard>> {
+) -> Option<RuntimeProfileInFlightGuard> {
     let weight = runtime_profile_inflight_weight(context);
     let hard_limit = (!hard_affinity).then(|| {
         runtime_profile_inflight_effective_hard_limit(
@@ -179,20 +174,16 @@ pub(crate) fn try_acquire_runtime_profile_inflight_guard(
             shared.runtime_config.tuning.profile_inflight_hard_limit,
         )
     });
-    let Some(count) =
-        shared
-            .lane_admission
-            .try_acquire_profile_inflight(profile_name, weight, hard_limit)
-    else {
-        return Ok(None);
-    };
+    let count = shared
+        .lane_admission
+        .try_acquire_profile_inflight(profile_name, weight, hard_limit)?;
     record_runtime_profile_inflight_acquire(shared, profile_name, count, weight, context);
-    Ok(Some(RuntimeProfileInFlightGuard {
+    Some(RuntimeProfileInFlightGuard {
         shared: shared.clone(),
         profile_name: profile_name.to_string(),
         context,
         weight,
-    }))
+    })
 }
 
 #[cfg(test)]

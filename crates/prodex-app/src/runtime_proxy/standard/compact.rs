@@ -403,7 +403,7 @@ impl RuntimeCompactSelectionContext<'_> {
             self.shared,
             &candidate_name,
             candidate_has_hard_affinity,
-        )? {
+        ) {
             self.saw_inflight_saturation = true;
             let continuation = !self.is_fresh_request();
             return match wait_for_compact_inflight_relief(

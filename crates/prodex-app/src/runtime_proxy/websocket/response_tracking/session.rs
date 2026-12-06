@@ -53,7 +53,7 @@ fn prepare_runtime_websocket_session_admission(
     profile_name: &str,
     hard_affinity: bool,
     reuse_existing_session: bool,
-) -> Result<Option<RuntimeProfileInFlightGuard>> {
+) -> Option<RuntimeProfileInFlightGuard> {
     if !reuse_existing_session {
         websocket_session.close();
     }
@@ -154,7 +154,7 @@ pub(super) fn start_runtime_websocket_upstream_session(
         profile_name,
         hard_affinity,
         reuse_existing_session,
-    )?;
+    );
     if inflight_guard.is_none() {
         return Ok(RuntimeWebsocketSessionStartDecision::Attempt(
             RuntimeWebsocketAttempt::LocalSelectionBlocked {

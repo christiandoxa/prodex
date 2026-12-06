@@ -41,8 +41,7 @@ pub(crate) fn attempt_runtime_standard_request(
         profile_name,
         "compact_http",
         hard_affinity,
-    )?
-    else {
+    ) else {
         return Ok(RuntimeStandardAttempt::ProfileInflightSaturated {
             profile_name: profile_name.to_string(),
         });

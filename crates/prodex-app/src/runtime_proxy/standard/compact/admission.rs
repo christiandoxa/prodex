@@ -74,14 +74,14 @@ pub(super) fn runtime_compact_candidate_inflight_saturated(
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,
     hard_affinity: bool,
-) -> anyhow::Result<bool> {
+) -> bool {
     if hard_affinity
-        || !runtime_profile_inflight_hard_limited_for_context(shared, profile_name, "compact_http")?
+        || !runtime_profile_inflight_hard_limited_for_context(shared, profile_name, "compact_http")
     {
-        return Ok(false);
+        return false;
     }
     log_runtime_compact_inflight_saturated(request_id, shared, profile_name);
-    Ok(true)
+    true
 }
 
 pub(super) fn log_runtime_compact_local_selection_blocked(
