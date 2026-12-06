@@ -2,8 +2,7 @@ use super::{
     RUNTIME_PROFILE_RETRY_BACKOFF_SECONDS, RUNTIME_PROFILE_TRANSPORT_BACKOFF_MAX_SECONDS,
     RUNTIME_PROFILE_TRANSPORT_BACKOFF_SECONDS, RuntimeProfileBackoffs, RuntimeProfileHealth,
     RuntimeRotationProxyShared, RuntimeRotationState, runtime_profile_auth_failure_active_from_map,
-    runtime_profile_cached_auth_summary_from_maps_for_selection,
-    runtime_profile_effective_health_score_from_map,
+    runtime_profile_cached_auth_for_selection, runtime_profile_effective_health_score_from_map,
     runtime_profile_quota_summary_for_route_from_state, runtime_profile_route_circuit_health_key,
     runtime_profile_route_circuit_key, runtime_proxy_log, runtime_quota_precommit_guard_reason,
     runtime_route_kind_label, runtime_soften_persisted_route_circuits_for_startup,
@@ -49,7 +48,7 @@ fn runtime_profile_recovery_candidate(
     now: i64,
     include_retry_backoff: bool,
 ) -> prodex_kernel::runtime::ProfileRecoveryCandidate {
-    let auth = runtime_profile_cached_auth_summary_from_maps_for_selection(
+    let auth = runtime_profile_cached_auth_for_selection(
         profile_name,
         &runtime.profile_usage_auth,
         &runtime.profile_probe_cache,
@@ -103,7 +102,7 @@ pub(crate) fn runtime_route_has_retryable_profile(
         .lock()
         .map_err(|_| anyhow::anyhow!("runtime auto-rotate state is poisoned"))?;
     for (profile_name, profile) in &runtime.state.profiles {
-        let auth_compatible = runtime_profile_cached_auth_summary_from_maps_for_selection(
+        let auth_compatible = runtime_profile_cached_auth_for_selection(
             profile_name,
             &runtime.profile_usage_auth,
             &runtime.profile_probe_cache,

@@ -2,7 +2,7 @@ use super::{
     RuntimeProfileSelectionCatalog, RuntimeRotationState, RuntimeRouteKind,
     RuntimeRouteSelectionCatalog, RuntimeRouteSelectionCatalogView, RuntimeRouteSelectionEntry,
     RuntimeSelectionProfileEntry, runtime_profile_auth_failure_active_from_map,
-    runtime_profile_backoff_sort_key, runtime_profile_cached_auth_summary_from_maps_for_selection,
+    runtime_profile_backoff_sort_key, runtime_profile_cached_auth_for_selection,
     runtime_profile_health_sort_keys, runtime_profile_inflight_sort_key,
     runtime_profile_name_in_selection_backoff, runtime_profile_usage_cache_is_fresh,
     runtime_usage_snapshot_is_usable,
@@ -64,11 +64,15 @@ pub(crate) fn runtime_route_selection_catalog(
             .into_iter()
             .zip(health_sort_keys)
             .map(|(profile, health_sort_key)| RuntimeRouteSelectionEntry {
-                cached_auth_summary: runtime_profile_cached_auth_summary_from_maps_for_selection(
+                cached_auth_summary: runtime_profile_cached_auth_for_selection(
                     &profile.name,
                     &runtime.profile_usage_auth,
                     &runtime.profile_probe_cache,
-                ),
+                )
+                .map(|auth| crate::AuthSummary {
+                    label: auth.label.to_owned(),
+                    quota_compatible: auth.quota_compatible,
+                }),
                 cached_probe_entry: runtime
                     .profile_probe_cache
                     .get(&profile.name)

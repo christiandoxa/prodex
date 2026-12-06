@@ -101,8 +101,7 @@ pub(crate) fn runtime_profile_usage_auth(
             entry.checked_at,
             RUNTIME_PROFILE_USAGE_CACHE_FRESH_SECONDS,
             usage_auth_needs_proactive_refresh(&entry.auth, now),
-        )
-        .expect("the shared policy usage-auth cache refresh policy failed");
+        );
         let auth = entry.auth;
         if revalidation_due {
             schedule_runtime_probe_refresh(shared, profile_name, &codex_home);
@@ -238,9 +237,10 @@ pub(crate) fn note_runtime_profile_auth_failure(
         .get(profile_name)
         .map(|profile| profile.codex_home.clone());
     let now = Local::now().timestamp();
+    let auth_key = runtime_profile_auth_failure_key(profile_name);
     let existing_score = runtime_profile_effective_score_from_map(
         &runtime.profile_health,
-        &runtime_profile_auth_failure_key(profile_name),
+        &auth_key,
         now,
         RUNTIME_PROFILE_AUTH_FAILURE_DECAY_SECONDS,
     );
@@ -249,10 +249,9 @@ pub(crate) fn note_runtime_profile_auth_failure(
         existing_score,
         RUNTIME_PROFILE_AUTH_FAILURE_401_SCORE,
         RUNTIME_PROFILE_AUTH_FAILURE_403_SCORE,
-    )
-    .expect("the shared policy auth-failure score policy failed");
+    );
     runtime.profile_health.insert(
-        runtime_profile_auth_failure_key(profile_name),
+        auth_key,
         RuntimeProfileHealth {
             score: next_score,
             updated_at: now,
@@ -296,7 +295,7 @@ mod tests {
                 RUNTIME_PROFILE_AUTH_FAILURE_401_SCORE,
                 RUNTIME_PROFILE_AUTH_FAILURE_403_SCORE,
             ),
-            Ok(RUNTIME_PROFILE_AUTH_FAILURE_401_SCORE)
+            RUNTIME_PROFILE_AUTH_FAILURE_401_SCORE
         );
         assert_eq!(
             prodex_kernel::runtime::profile_auth_failure_next_score(
@@ -305,7 +304,7 @@ mod tests {
                 RUNTIME_PROFILE_AUTH_FAILURE_401_SCORE,
                 RUNTIME_PROFILE_AUTH_FAILURE_403_SCORE,
             ),
-            Ok(RUNTIME_PROFILE_AUTH_FAILURE_403_SCORE)
+            RUNTIME_PROFILE_AUTH_FAILURE_403_SCORE
         );
     }
 }

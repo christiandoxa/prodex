@@ -37,8 +37,7 @@ pub(super) fn runtime_proxy_optimistic_current_candidate_for_route_with_selectio
         health_score,
         performance_score,
         auth_failure_active,
-        cached_usage_auth_entry,
-        probe_cache_entry,
+        current_profile_quota_compatible,
     ) = {
         let mut runtime = shared
             .runtime
@@ -85,14 +84,12 @@ pub(super) fn runtime_proxy_optimistic_current_candidate_for_route_with_selectio
                 &runtime.current_profile,
                 now,
             ),
-            runtime
-                .profile_usage_auth
-                .get(&runtime.current_profile)
-                .cloned(),
-            runtime
-                .profile_probe_cache
-                .get(&runtime.current_profile)
-                .cloned(),
+            runtime_profile_cached_auth_for_selection(
+                &runtime.current_profile,
+                &runtime.profile_usage_auth,
+                &runtime.profile_probe_cache,
+            )
+            .is_some_and(|auth| auth.quota_compatible),
         )
     };
     let has_alternative_quota_compatible_profile =
@@ -103,11 +100,6 @@ pub(super) fn runtime_proxy_optimistic_current_candidate_for_route_with_selectio
             route_kind,
             requested_model,
         )?;
-    let current_profile_quota_compatible = runtime_profile_cached_auth_summary_for_selection(
-        cached_usage_auth_entry,
-        probe_cache_entry,
-    )
-    .is_some_and(|summary| summary.quota_compatible);
     let (quota_summary, quota_source) = runtime_profile_quota_summary_for_route_with_model(
         shared,
         &current_profile,

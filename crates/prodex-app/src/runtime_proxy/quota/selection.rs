@@ -6,21 +6,25 @@ pub(crate) fn runtime_proxy_direct_current_fallback_profile(
     route_kind: RuntimeRouteKind,
     requested_model: Option<&str>,
 ) -> Result<Option<String>> {
-    let (profile_name, auth_failure_active, cached_usage_auth_entry, probe_cache_entry) = {
+    let (profile_name, auth_failure_active, quota_compatible) = {
         let runtime = shared
             .runtime
             .lock()
             .map_err(|_| anyhow::anyhow!("runtime auto-rotate state is poisoned"))?;
-        let profile_name = runtime.current_profile.clone();
-        if !runtime.state.profiles.contains_key(&profile_name) {
+        let profile_name = &runtime.current_profile;
+        if !runtime.state.profiles.contains_key(profile_name) {
             return Ok(None);
         }
         let now = Local::now().timestamp();
         (
             profile_name.clone(),
-            runtime_profile_auth_failure_active(&runtime, &profile_name, now),
-            runtime.profile_usage_auth.get(&profile_name).cloned(),
-            runtime.profile_probe_cache.get(&profile_name).cloned(),
+            runtime_profile_auth_failure_active(&runtime, profile_name, now),
+            runtime_profile_cached_auth_for_selection(
+                profile_name,
+                &runtime.profile_usage_auth,
+                &runtime.profile_probe_cache,
+            )
+            .is_some_and(|auth| auth.quota_compatible),
         )
     };
     if excluded_profiles.contains(&profile_name) {
@@ -37,12 +41,7 @@ pub(crate) fn runtime_proxy_direct_current_fallback_profile(
         );
         return Ok(None);
     }
-    if !runtime_profile_cached_auth_summary_for_selection(
-        cached_usage_auth_entry,
-        probe_cache_entry,
-    )
-    .is_some_and(|summary| summary.quota_compatible)
-    {
+    if !quota_compatible {
         return Ok(None);
     }
     if runtime_profile_inflight_hard_limited_for_context(

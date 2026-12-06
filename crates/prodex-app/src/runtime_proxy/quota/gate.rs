@@ -95,7 +95,7 @@ pub(crate) fn runtime_has_route_recoverable_quota_fallback_for_model(
             .profile_retry_backoff_until
             .get(candidate_name)
             .is_some_and(|until| *until > now);
-        let auth = runtime_profile_cached_auth_summary_from_maps_for_selection(
+        let auth = runtime_profile_cached_auth_for_selection(
             candidate_name,
             &runtime.profile_usage_auth,
             &runtime.profile_probe_cache,
@@ -159,7 +159,7 @@ fn runtime_has_route_quota_fallback(
         {
             continue;
         }
-        if !runtime_profile_cached_auth_summary_from_maps_for_selection(
+        if !runtime_profile_cached_auth_for_selection(
             candidate_name,
             &runtime.profile_usage_auth,
             &runtime.profile_probe_cache,

@@ -69,50 +69,29 @@ pub(crate) fn runtime_profile_codex_home(
         .map(|profile| profile.codex_home.clone()))
 }
 
-fn cached_auth_summary_from_kernel_source(
-    usage_auth_present: bool,
-    probe_auth: Option<&AuthSummary>,
-) -> Option<AuthSummary> {
-    let source = prodex_kernel::runtime::profile_cached_auth_source(
-        usage_auth_present,
-        probe_auth.is_some(),
-    )
-    .expect("the shared policy cached-auth source selection failed");
-    match source {
-        prodex_kernel::runtime::ProfileCachedAuthSource::None => None,
-        prodex_kernel::runtime::ProfileCachedAuthSource::UsageAuth => Some(AuthSummary {
-            label: "chatgpt".to_string(),
-            quota_compatible: true,
-        }),
-        prodex_kernel::runtime::ProfileCachedAuthSource::Probe => Some(
-            probe_auth
-                .expect("kernel selected absent probe-auth summary")
-                .clone(),
-        ),
-    }
+#[derive(Clone, Copy)]
+pub(crate) struct RuntimeCachedSelectionAuth<'a> {
+    pub(crate) label: &'a str,
+    pub(crate) quota_compatible: bool,
 }
 
-pub(crate) fn runtime_profile_cached_auth_summary_for_selection(
-    usage_auth_entry: Option<RuntimeProfileUsageAuthCacheEntry>,
-    probe_entry: Option<RuntimeProfileProbeCacheEntry>,
-) -> Option<AuthSummary> {
-    cached_auth_summary_from_kernel_source(
-        usage_auth_entry.is_some(),
-        probe_entry.as_ref().map(|entry| &entry.auth),
-    )
-}
-
-pub(crate) fn runtime_profile_cached_auth_summary_from_maps_for_selection(
+pub(crate) fn runtime_profile_cached_auth_for_selection<'a>(
     profile_name: &str,
     profile_usage_auth: &BTreeMap<String, RuntimeProfileUsageAuthCacheEntry>,
-    profile_probe_cache: &BTreeMap<String, RuntimeProfileProbeCacheEntry>,
-) -> Option<AuthSummary> {
-    cached_auth_summary_from_kernel_source(
-        profile_usage_auth.contains_key(profile_name),
-        profile_probe_cache
-            .get(profile_name)
-            .map(|entry| &entry.auth),
-    )
+    profile_probe_cache: &'a BTreeMap<String, RuntimeProfileProbeCacheEntry>,
+) -> Option<RuntimeCachedSelectionAuth<'a>> {
+    if profile_usage_auth.contains_key(profile_name) {
+        return Some(RuntimeCachedSelectionAuth {
+            label: "chatgpt",
+            quota_compatible: true,
+        });
+    }
+    profile_probe_cache
+        .get(profile_name)
+        .map(|entry| RuntimeCachedSelectionAuth {
+            label: &entry.auth.label,
+            quota_compatible: entry.auth.quota_compatible,
+        })
 }
 
 pub(crate) fn runtime_snapshot_blocks_same_request_cold_start_probe(
@@ -134,26 +113,48 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compiled_cached_auth_source_precedence_keeps_probe_and_chatgpt_shapes() {
-        let probe = AuthSummary {
-            label: "external-provider".to_string(),
-            quota_compatible: false,
+    fn cached_selection_auth_prefers_usage_auth_and_borrows_probe_labels() {
+        let usage_auth = RuntimeProfileUsageAuthCacheEntry {
+            auth: crate::UsageAuth {
+                access_token: "fixture-token".into(),
+                account_id: None,
+                refresh_token: None,
+                expires_at: None,
+                last_refresh: None,
+            },
+            checked_at: 0,
+            generation: 0,
         };
-        assert!(cached_auth_summary_from_kernel_source(false, None).is_none());
+        let probe = RuntimeProfileProbeCacheEntry {
+            checked_at: 0,
+            auth: AuthSummary {
+                label: "external-provider".to_string(),
+                quota_compatible: false,
+            },
+            result: Err("quota unavailable".to_string()),
+        };
+        let usage_cache = BTreeMap::from([
+            ("usage".to_string(), usage_auth.clone()),
+            ("both".to_string(), usage_auth),
+        ]);
+        let probe_cache = BTreeMap::from([
+            ("probe".to_string(), probe.clone()),
+            ("both".to_string(), probe),
+        ]);
+        let lookup =
+            |name| runtime_profile_cached_auth_for_selection(name, &usage_cache, &probe_cache);
 
-        let source = cached_auth_summary_from_kernel_source(false, Some(&probe))
-            .expect("probe source should be selected");
-        assert_eq!(source.label, "external-provider");
+        assert!(lookup("missing").is_none());
+        let source = lookup("probe").expect("probe auth should be selected");
+        assert!(std::ptr::eq(
+            source.label,
+            probe_cache["probe"].auth.label.as_str()
+        ));
         assert!(!source.quota_compatible);
-
-        let source = cached_auth_summary_from_kernel_source(true, None)
-            .expect("usage auth should supply ChatGPT source");
-        assert_eq!(source.label, "chatgpt");
-        assert!(source.quota_compatible);
-
-        let source = cached_auth_summary_from_kernel_source(true, Some(&probe))
-            .expect("usage auth should take precedence over probe auth");
-        assert_eq!(source.label, "chatgpt");
-        assert!(source.quota_compatible);
+        for name in ["usage", "both"] {
+            let source = lookup(name).expect("usage auth should take precedence");
+            assert_eq!(source.label, "chatgpt");
+            assert!(source.quota_compatible);
+        }
     }
 }

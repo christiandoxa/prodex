@@ -205,7 +205,7 @@ fn discover_cached_previous_response_candidate(
         let quota_exhausted = quota_summary.route_band == RuntimeQuotaPressureBand::Exhausted;
         let quota_guard = runtime_quota_precommit_guard_reason(quota_summary, route_kind).is_some()
             || quota_exhausted;
-        let cached_summary = runtime_profile_cached_auth_summary_from_maps_for_selection(
+        let cached_auth = runtime_profile_cached_auth_for_selection(
             name,
             &runtime.profile_usage_auth,
             &runtime.profile_probe_cache,
@@ -216,8 +216,8 @@ fn discover_cached_previous_response_candidate(
                 auth_failure,
                 quota_exhausted,
                 quota_guard,
-                cached_auth_present: cached_summary.is_some(),
-                cached_auth_compatible: cached_summary
+                cached_auth_present: cached_auth.is_some(),
+                cached_auth_compatible: cached_auth
                     .as_ref()
                     .is_some_and(|summary| summary.quota_compatible),
                 allow_disk_fallback: allow_disk_auth_fallback,
@@ -232,7 +232,7 @@ fn discover_cached_previous_response_candidate(
             | prodex_kernel::runtime::RuntimePreviousResponseCandidateAction::RejectQuota
             | prodex_kernel::runtime::RuntimePreviousResponseCandidateAction::Skip => {}
             prodex_kernel::runtime::RuntimePreviousResponseCandidateAction::SelectCached => {
-                if cached_summary.is_none() {
+                if cached_auth.is_none() {
                     return Err(anyhow::anyhow!(
                         "kernel selected cached previous-response auth without a cache"
                     ));
