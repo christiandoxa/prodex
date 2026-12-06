@@ -121,13 +121,6 @@ impl RuntimeLocalRewriteBindingContext {
             session_id: self.session_id.clone(),
         }
     }
-
-    pub(super) fn candidate_allowed(
-        &self,
-        identity: Option<&RuntimeProviderBindingIdentity>,
-    ) -> bool {
-        binding_candidate::candidate_allowed(self, identity)
-    }
 }
 
 #[allow(clippy::large_enum_variant)]

@@ -6,16 +6,14 @@ use super::super::local_rewrite::{
     RuntimeLocalRewriteProviderOptions, RuntimeLocalRewriteProxyShared,
 };
 use super::super::local_rewrite_transport::runtime_local_rewrite_api_key_attempts;
-use super::super::provider_bridge::{
-    RuntimeProviderBridgeKind, runtime_provider_model_fallback_chain,
-    runtime_provider_model_from_body,
-};
+use super::super::provider_bridge::runtime_provider_model_from_body;
 use super::local_rewrite_gemini_auth::{
     runtime_gemini_oauth_affinity_attempts, runtime_gemini_oauth_attempt_from_profile,
 };
 use crate::{RuntimeProxyRequest, gemini_code_assist_endpoint};
 use anyhow::{Context, Result, bail};
 use prodex_provider_core::PRODEX_GEMINI_DEFAULT_MODEL as GEMINI_DEFAULT_MODEL;
+use prodex_provider_core::{ProviderId, provider_model_fallback_chain};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
@@ -377,10 +375,7 @@ impl RuntimeGeminiOAuthPool {
         }
         let requested_model = runtime_provider_model_from_body(body)
             .unwrap_or_else(|| GEMINI_DEFAULT_MODEL.to_string());
-        let model_chain = runtime_provider_model_fallback_chain(
-            RuntimeProviderBridgeKind::Gemini,
-            &requested_model,
-        );
+        let model_chain = provider_model_fallback_chain(ProviderId::Gemini, &requested_model);
         let endpoint = gemini_code_assist_endpoint();
         let now_ms = runtime_gemini_now_ms();
         let eligible = profiles

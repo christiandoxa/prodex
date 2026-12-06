@@ -5,7 +5,7 @@ use super::{RuntimeProviderBridgeKind, runtime_provider_label};
 use crate::RuntimeHeapTrimmedBufferedResponseParts;
 use prodex_kernel::provider_constraints::provider_bridge_native_passthrough;
 pub(in crate::runtime_launch::proxy_startup) use prodex_provider_core::provider_request_body_with_model as runtime_provider_request_body_with_model;
-use prodex_provider_core::{ProviderEndpoint, provider_adapter, provider_model_fallback_chain};
+use prodex_provider_core::{ProviderEndpoint, provider_adapter};
 use runtime_proxy_crate::{
     path_without_query, runtime_proxy_log_field, runtime_proxy_structured_log_message,
 };
@@ -90,20 +90,6 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_models_buffered
             }
         }),
     ))
-}
-
-pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_model_fallback_chain(
-    kind: RuntimeProviderBridgeKind,
-    model: &str,
-) -> Vec<String> {
-    provider_model_fallback_chain(kind.provider_id(), model)
-}
-
-pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_canonical_model(
-    kind: RuntimeProviderBridgeKind,
-    model: &str,
-) -> String {
-    prodex_provider_core::provider_canonical_model(kind.provider_id(), model)
 }
 
 pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_request_ledger_message(

@@ -24,13 +24,14 @@ use super::super::local_rewrite_upstream::{
 };
 use super::super::provider_bridge::{
     RuntimeProviderBridgeKind, RuntimeProviderErrorClass, runtime_provider_log_request_conformance,
-    runtime_provider_model_fallback_chain, runtime_provider_request_body_with_model,
-    runtime_provider_request_conformance_result,
+    runtime_provider_request_body_with_model, runtime_provider_request_conformance_result,
 };
 use crate::{RuntimeHeapTrimmedBufferedResponseParts, RuntimeProxyRequest, runtime_proxy_log};
 use anyhow::{Result, bail};
 use prodex_provider_core::PRODEX_GEMINI_DEFAULT_MODEL as GEMINI_DEFAULT_MODEL;
-use prodex_provider_core::{ProviderId, RuntimeProviderBindingIdentity};
+use prodex_provider_core::{
+    ProviderId, RuntimeProviderBindingIdentity, provider_model_fallback_chain,
+};
 use prodex_provider_spi::ProviderRetryCause;
 use runtime_proxy_crate::{runtime_proxy_log_field, runtime_proxy_structured_log_message};
 
@@ -66,10 +67,7 @@ pub(super) fn send_runtime_gemini_openai_compatible_request(
         &body,
         GEMINI_DEFAULT_MODEL,
     );
-    let model_chain = runtime_provider_model_fallback_chain(
-        RuntimeProviderBridgeKind::Gemini,
-        &model_selection.model,
-    );
+    let model_chain = provider_model_fallback_chain(ProviderId::Gemini, &model_selection.model);
     let upstream_url = runtime_gemini_openai_compatible_upstream_url(&shared.upstream_base_url);
     runtime_proxy_log(
         &shared.runtime_shared,

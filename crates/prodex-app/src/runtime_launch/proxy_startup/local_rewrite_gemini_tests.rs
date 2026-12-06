@@ -5,9 +5,10 @@ use super::{
 };
 use crate::{GeminiOAuthSecret, RuntimeProxyRequest, gemini_code_assist_endpoint};
 use prodex_provider_core::{
+    ProviderId,
     gemini_provider_core_should_inline_rate_limit_retry as runtime_gemini_should_inline_rate_limit_retry,
     gemini_provider_core_should_rotate_after_quota_response as runtime_gemini_should_rotate_after_quota_response,
-    provider_gemini_retain_code_assist_models,
+    provider_gemini_retain_code_assist_models, provider_model_fallback_chain,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -49,10 +50,7 @@ fn gemini_oauth_compiled_profile_rotation_skips_only_blocked_profiles_and_advanc
     let pool = gemini_pool(&["alpha", "beta", "gamma"]);
     let body =
         serde_json::to_vec(&serde_json::json!({"model":"gemini-2.5-pro","input":"hi"})).unwrap();
-    let models = super::super::provider_bridge::runtime_provider_model_fallback_chain(
-        super::super::provider_bridge::RuntimeProviderBridgeKind::Gemini,
-        "gemini-2.5-pro",
-    );
+    let models = provider_model_fallback_chain(ProviderId::Gemini, "gemini-2.5-pro");
     assert!(!models.is_empty());
     let endpoint = gemini_code_assist_endpoint();
     {
@@ -91,10 +89,7 @@ fn gemini_oauth_compiled_profile_rotation_retains_last_chance_when_all_locally_b
     let pool = gemini_pool(&["alpha", "beta", "gamma"]);
     let body =
         serde_json::to_vec(&serde_json::json!({"model":"gemini-2.5-pro","input":"hi"})).unwrap();
-    let models = super::super::provider_bridge::runtime_provider_model_fallback_chain(
-        super::super::provider_bridge::RuntimeProviderBridgeKind::Gemini,
-        "gemini-2.5-pro",
-    );
+    let models = provider_model_fallback_chain(ProviderId::Gemini, "gemini-2.5-pro");
     assert!(!models.is_empty());
     let endpoint = gemini_code_assist_endpoint();
     {

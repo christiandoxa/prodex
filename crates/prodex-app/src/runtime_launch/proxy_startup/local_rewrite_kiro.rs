@@ -40,7 +40,7 @@ use super::local_rewrite_upstream::{
     runtime_local_rewrite_binding_recorder, runtime_local_rewrite_raw_binding_identity,
     runtime_local_rewrite_remember_accepted_binding,
 };
-use super::provider_bridge::{RuntimeProviderBridgeKind, runtime_provider_canonical_model};
+use super::provider_bridge::RuntimeProviderBridgeKind;
 use super::provider_sse_events::{
     runtime_provider_sse_event, runtime_provider_sse_output_text_item_added_event,
     runtime_provider_sse_output_text_item_done_event,
@@ -64,6 +64,7 @@ use prodex_provider_core::{
     kiro_provider_core_prompt_from_chat_messages as runtime_kiro_prompt_from_messages,
     kiro_provider_core_stream_content_text as runtime_kiro_content_text,
     kiro_provider_core_try_chat_completion_value_from_response as runtime_kiro_chat_completion_value_from_response,
+    provider_canonical_model,
 };
 use prodex_provider_spi::{ProviderStreamMode, ProviderStreamMode::Streaming};
 use runtime_proxy_crate::path_without_query;
@@ -239,7 +240,7 @@ fn runtime_kiro_requested_options(value: &Value) -> (Option<String>, Option<Stri
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|model| !model.is_empty())
-        .map(|model| runtime_provider_canonical_model(RuntimeProviderBridgeKind::Kiro, model));
+        .map(|model| provider_canonical_model(ProviderId::Kiro, model));
     let requested_effort = value
         .pointer("/reasoning/effort")
         .or_else(|| value.get("reasoning_effort"))
@@ -462,7 +463,7 @@ fn runtime_kiro_semantic_compact_summary(
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|model| !model.is_empty())
-            .map(|model| runtime_provider_canonical_model(RuntimeProviderBridgeKind::Kiro, model));
+            .map(|model| provider_canonical_model(ProviderId::Kiro, model));
         let requested_effort = value
             .pointer("/reasoning/effort")
             .or_else(|| value.get("reasoning_effort"))

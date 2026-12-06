@@ -1,10 +1,12 @@
 use super::super::{
     RuntimeProviderBridgeKind, RuntimeProviderErrorClass, RuntimeProviderRouteKind,
     runtime_provider_error_class, runtime_provider_error_cooldown_ms, runtime_provider_label,
-    runtime_provider_model_fallback_chain, runtime_provider_models_buffered_response,
-    runtime_provider_native_passthrough, runtime_provider_route_kind,
+    runtime_provider_models_buffered_response, runtime_provider_native_passthrough,
+    runtime_provider_route_kind,
 };
-use prodex_provider_core::{ProviderId, ProviderWireFormat, provider_adapter};
+use prodex_provider_core::{
+    ProviderId, ProviderWireFormat, provider_adapter, provider_model_fallback_chain,
+};
 
 #[test]
 fn gemini_models_endpoint_exposes_catalog_from_gemini_cli() {
@@ -281,7 +283,7 @@ fn provider_bridge_kind_exposes_stable_rate_limit_header_metadata() {
 #[test]
 fn provider_model_fallback_supports_aliases_and_combo() {
     assert_eq!(
-        runtime_provider_model_fallback_chain(RuntimeProviderBridgeKind::Gemini, "auto"),
+        provider_model_fallback_chain(ProviderId::Gemini, "auto"),
         vec![
             "gemini-3.1-pro-preview",
             "gemini-3.8-flash",
@@ -294,7 +296,7 @@ fn provider_model_fallback_supports_aliases_and_combo() {
         ]
     );
     assert_eq!(
-        runtime_provider_model_fallback_chain(RuntimeProviderBridgeKind::Gemini, "flash"),
+        provider_model_fallback_chain(ProviderId::Gemini, "flash"),
         vec![
             "gemini-3.8-flash",
             "gemini-3.7-flash",
@@ -305,10 +307,7 @@ fn provider_model_fallback_supports_aliases_and_combo() {
         ]
     );
     assert_eq!(
-        runtime_provider_model_fallback_chain(
-            RuntimeProviderBridgeKind::Gemini,
-            "gemini-3.1-pro-preview-customtools"
-        ),
+        provider_model_fallback_chain(ProviderId::Gemini, "gemini-3.1-pro-preview-customtools"),
         vec![
             "gemini-3.1-pro-preview-customtools",
             "gemini-3.1-pro-preview",
@@ -320,10 +319,7 @@ fn provider_model_fallback_supports_aliases_and_combo() {
         ]
     );
     assert_eq!(
-        runtime_provider_model_fallback_chain(
-            RuntimeProviderBridgeKind::Gemini,
-            "gemini-3-flash-preview"
-        ),
+        provider_model_fallback_chain(ProviderId::Gemini, "gemini-3-flash-preview"),
         vec![
             "gemini-3-flash-preview",
             "gemini-3.8-flash",
@@ -332,22 +328,22 @@ fn provider_model_fallback_supports_aliases_and_combo() {
         ]
     );
     assert_eq!(
-        runtime_provider_model_fallback_chain(
-            RuntimeProviderBridgeKind::DeepSeek,
+        provider_model_fallback_chain(
+            ProviderId::DeepSeek,
             "combo:deepseek-v4-pro,deepseek-v4-flash,deepseek-v4-pro"
         ),
         vec!["deepseek-v4-pro", "deepseek-v4-flash"]
     );
     assert_eq!(
-        runtime_provider_model_fallback_chain(RuntimeProviderBridgeKind::Anthropic, "sonnet"),
+        provider_model_fallback_chain(ProviderId::Anthropic, "sonnet"),
         vec!["claude-sonnet-5-5", "claude-opus-5-5"]
     );
     assert_eq!(
-        runtime_provider_model_fallback_chain(RuntimeProviderBridgeKind::Copilot, "codex"),
+        provider_model_fallback_chain(ProviderId::Copilot, "codex"),
         vec!["gpt-6-astra", "gpt-6.1-sol", "gpt-5.3-codex"]
     );
     assert_eq!(
-        runtime_provider_model_fallback_chain(RuntimeProviderBridgeKind::Copilot, "gpt-5.4"),
+        provider_model_fallback_chain(ProviderId::Copilot, "gpt-5.4"),
         vec!["gpt-5.4", "gpt-6.1-sol", "gpt-5.3-codex"]
     );
 }

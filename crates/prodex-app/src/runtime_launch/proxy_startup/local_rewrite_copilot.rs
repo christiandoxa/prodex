@@ -33,11 +33,11 @@ use super::local_rewrite_transport_copilot::{
 use super::local_rewrite_upstream::runtime_local_rewrite_retryable_429_body;
 use super::provider_bridge::{
     RuntimeProviderBridgeKind, RuntimeProviderErrorClass, runtime_provider_label,
-    runtime_provider_model_fallback_chain, runtime_provider_request_body_with_model,
+    runtime_provider_request_body_with_model,
 };
 use crate::{RuntimeProxyRequest, runtime_proxy_log};
 use anyhow::{Result, bail};
-use prodex_provider_core::ProviderEndpoint;
+use prodex_provider_core::{ProviderEndpoint, ProviderId, provider_model_fallback_chain};
 use prodex_provider_spi::ProviderRetryCause;
 use runtime_proxy_crate::{runtime_proxy_log_field, runtime_proxy_structured_log_message};
 
@@ -87,10 +87,7 @@ pub(super) fn send_runtime_copilot_upstream_request(
         &body,
         prodex_cli::SUPER_COPILOT_DEFAULT_MODEL,
     );
-    let model_chain = runtime_provider_model_fallback_chain(
-        RuntimeProviderBridgeKind::Copilot,
-        &model_selection.model,
-    );
+    let model_chain = provider_model_fallback_chain(ProviderId::Copilot, &model_selection.model);
     let attempts = runtime_copilot_auth_attempts_for_request(auth, shared, &body, request)?;
     let attempt_count = attempts.len();
     for (attempt_index, selected) in attempts.into_iter().enumerate() {
@@ -211,10 +208,7 @@ fn send_runtime_copilot_responses_request(
         &body,
         prodex_cli::SUPER_COPILOT_DEFAULT_MODEL,
     );
-    let model_chain = runtime_provider_model_fallback_chain(
-        RuntimeProviderBridgeKind::Copilot,
-        &model_selection.model,
-    );
+    let model_chain = provider_model_fallback_chain(ProviderId::Copilot, &model_selection.model);
 
     for (attempt_index, selected) in attempts.into_iter().enumerate() {
         let upstream_url = runtime_local_rewrite_upstream_url(

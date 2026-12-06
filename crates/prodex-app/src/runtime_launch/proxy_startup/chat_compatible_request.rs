@@ -7,7 +7,7 @@ use super::deepseek_rewrite::{
     runtime_deepseek_tools_from_responses_request,
     runtime_deepseek_web_search_options_from_responses_request,
 };
-use super::provider_bridge::{RuntimeProviderBridgeKind, runtime_provider_canonical_model};
+use super::provider_bridge::RuntimeProviderBridgeKind;
 use anyhow::{Context, Result};
 use prodex_provider_core::{
     deepseek_provider_core_apply_reasoning_from_responses_request,
@@ -29,7 +29,7 @@ use prodex_provider_core::{
     deepseek_provider_core_validate_tool_choice_shape,
     deepseek_provider_core_validate_tool_choice_target,
     deepseek_provider_core_validate_tools_shape,
-    gemini_provider_core_preserve_tool_call_signatures,
+    gemini_provider_core_preserve_tool_call_signatures, provider_canonical_model,
     provider_core_chat_compatible_validate_top_level_request_shape,
 };
 use std::collections::BTreeSet;
@@ -101,7 +101,7 @@ pub(super) fn runtime_provider_chat_compatible_request(
         .get("model")
         .and_then(serde_json::Value::as_str)
         .unwrap_or(default_model);
-    let model = runtime_provider_canonical_model(provider_kind, model);
+    let model = provider_canonical_model(provider_kind.provider_id(), model);
     let stream = value
         .get("stream")
         .and_then(serde_json::Value::as_bool)

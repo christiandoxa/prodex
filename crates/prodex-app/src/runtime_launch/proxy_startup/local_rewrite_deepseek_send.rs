@@ -27,8 +27,7 @@ use super::super::local_rewrite_upstream::{
 use super::super::provider_bridge::{
     RuntimeProviderBridgeKind, RuntimeProviderErrorClass, runtime_provider_error_class,
     runtime_provider_label, runtime_provider_log_request_conformance,
-    runtime_provider_model_fallback_chain, runtime_provider_request_body_with_model,
-    runtime_provider_request_conformance_result,
+    runtime_provider_request_body_with_model, runtime_provider_request_conformance_result,
 };
 use crate::{RuntimeHeapTrimmedBufferedResponseParts, RuntimeProxyRequest};
 use anyhow::Result;
@@ -39,7 +38,7 @@ use prodex_provider_core::{
     deepseek_provider_core_auto_chat_fallback_body,
     deepseek_provider_core_request_body as core_deepseek_provider_core_request_body,
     deepseek_provider_core_simple_request, deepseek_provider_core_use_beta_binding_route,
-    translate_openai_chat_request_to_anthropic_messages,
+    provider_model_fallback_chain, translate_openai_chat_request_to_anthropic_messages,
 };
 use prodex_provider_spi::ProviderRetryCause;
 
@@ -171,10 +170,7 @@ fn send_runtime_deepseek_responses_request(
         &body,
         prodex_cli::SUPER_DEEPSEEK_DEFAULT_MODEL,
     );
-    let model_chain = runtime_provider_model_fallback_chain(
-        RuntimeProviderBridgeKind::DeepSeek,
-        &model_selection.model,
-    );
+    let model_chain = provider_model_fallback_chain(ProviderId::DeepSeek, &model_selection.model);
     let (strict_tools, beta_base_url, web_search_mode) = match shared.provider.as_ref() {
         super::super::local_rewrite_options::RuntimeLocalRewriteProviderOptions::DeepSeek {
             strict_tools,

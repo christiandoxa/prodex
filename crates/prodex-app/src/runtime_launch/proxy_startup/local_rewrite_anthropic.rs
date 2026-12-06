@@ -28,12 +28,13 @@ use super::local_rewrite_upstream::{
 use super::provider_bridge::{
     RuntimeProviderBridgeKind, RuntimeProviderErrorClass, runtime_provider_error_class,
     runtime_provider_label, runtime_provider_log_request_conformance,
-    runtime_provider_model_fallback_chain, runtime_provider_request_body_with_model,
-    runtime_provider_request_conformance_result,
+    runtime_provider_request_body_with_model, runtime_provider_request_conformance_result,
 };
 use crate::{RuntimeHeapTrimmedBufferedResponseParts, RuntimeProxyRequest, runtime_proxy_log};
 use anyhow::Result;
-use prodex_provider_core::{ProviderEndpoint, ProviderId, provider_core_lossless_body};
+use prodex_provider_core::{
+    ProviderEndpoint, ProviderId, provider_core_lossless_body, provider_model_fallback_chain,
+};
 use prodex_provider_spi::{ProviderRetryTransition, plan_provider_retry_transition};
 use runtime_proxy_crate::{runtime_proxy_log_field, runtime_proxy_structured_log_message};
 use serde_json::json;
@@ -200,8 +201,8 @@ impl AnthropicDispatchPlan {
                 prodex_cli::SUPER_ANTHROPIC_DEFAULT_MODEL,
             );
             AnthropicDispatchRoute::Responses(AnthropicResponsesPlan {
-                model_chain: runtime_provider_model_fallback_chain(
-                    RuntimeProviderBridgeKind::Anthropic,
+                model_chain: provider_model_fallback_chain(
+                    ProviderId::Anthropic,
                     &model_selection.model,
                 ),
                 body: model_selection.body,
