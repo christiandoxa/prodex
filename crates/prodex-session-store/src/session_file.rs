@@ -2,7 +2,7 @@ use super::session_selector::{full_codex_session_id, session_id_candidates};
 use super::{SESSION_STORE_FILE_MAX_BYTES, repair_transaction::same_named_file};
 use anyhow::{Context, Result, bail};
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 const COMPRESSED_SESSION_SUFFIX: &str = ".jsonl.zst";
@@ -154,7 +154,7 @@ pub fn session_file_scan_since(
         let mut file = file;
         file.seek(SeekFrom::Start(start))?;
         let mut reader = BufReader::new(file);
-        return visit_session_lines_from_reader(path, &mut reader, start, start, visit);
+        return visit_session_lines_from_reader(path, &mut reader, start, visit);
     }
 
     if offset > SESSION_STORE_FILE_MAX_BYTES {
@@ -165,24 +165,16 @@ pub fn session_file_scan_since(
         );
     }
     let mut decoder = zstd::stream::read::Decoder::new(file)?;
-    {
-        let mut remaining = offset;
-        let mut discarded = [0_u8; 8 * 1024];
-        while remaining > 0 {
-            let chunk_len = remaining.min(discarded.len() as u64) as usize;
-            let read = decoder.read(&mut discarded[..chunk_len])?;
-            if read == 0 {
-                return Ok(SessionFileScan {
-                    matched: false,
-                    complete_offset: offset.saturating_sub(remaining),
-                });
-            }
-            remaining = remaining.saturating_sub(read as u64);
-        }
+    let skipped = io::copy(&mut decoder.by_ref().take(offset), &mut io::sink())?;
+    if skipped < offset {
+        return Ok(SessionFileScan {
+            matched: false,
+            complete_offset: skipped,
+        });
     }
 
     let mut reader = BufReader::new(decoder);
-    visit_session_lines_from_reader(path, &mut reader, offset, offset, visit)
+    visit_session_lines_from_reader(path, &mut reader, offset, visit)
 }
 
 /// Returns whether a predicate matched a decoded complete session line after an offset.
@@ -194,13 +186,14 @@ pub fn session_file_has_line_since(
     Ok(session_file_scan_since(path, offset, visit)?.matched)
 }
 
-fn visit_session_lines_from_reader<R: Read>(
+fn visit_session_lines_from_reader(
     path: &Path,
-    reader: &mut BufReader<R>,
-    mut decoded_bytes: u64,
+    reader: &mut impl BufRead,
     scan_start: u64,
     mut visit: impl FnMut(&str) -> bool,
 ) -> Result<SessionFileScan> {
+    let mut reader = reader.take(SESSION_STORE_FILE_MAX_BYTES + 1);
+    let mut decoded_bytes = scan_start;
     let mut line = String::new();
     loop {
         line.clear();
@@ -213,13 +206,13 @@ fn visit_session_lines_from_reader<R: Read>(
                 complete_offset: decoded_bytes,
             });
         }
-        decoded_bytes = decoded_bytes.saturating_add(read as u64);
-        if decoded_bytes.saturating_sub(scan_start) > SESSION_STORE_FILE_MAX_BYTES {
+        if reader.limit() == 0 {
             bail!(
                 "session exceeds safe size limit ({} bytes)",
                 SESSION_STORE_FILE_MAX_BYTES
             );
         }
+        decoded_bytes = decoded_bytes.saturating_add(read as u64);
         if !line.ends_with('\n') {
             return Ok(SessionFileScan {
                 matched: false,
@@ -325,9 +318,9 @@ mod tests {
     #[test]
     fn decoded_scan_checks_oversized_partial_frames_and_saturates_offsets() {
         let path = Path::new("/home/test-user/session.jsonl");
-        let oversized_line = vec![b'a'; SESSION_STORE_FILE_MAX_BYTES as usize + 1];
-        let mut reader = BufReader::new(oversized_line.as_slice());
-        let error = visit_session_lines_from_reader(path, &mut reader, 0, 0, |_| {
+        let oversized_line = vec![b'a'; 2 * SESSION_STORE_FILE_MAX_BYTES as usize];
+        let mut reader = BufReader::new(std::io::Cursor::new(oversized_line));
+        let error = visit_session_lines_from_reader(path, &mut reader, 0, |_| {
             panic!("an oversized record must not reach the visitor")
         })
         .unwrap_err();
@@ -335,10 +328,14 @@ mod tests {
             error.to_string(),
             format!("session exceeds safe size limit ({SESSION_STORE_FILE_MAX_BYTES} bytes)")
         );
+        assert_eq!(
+            reader.stream_position().unwrap(),
+            SESSION_STORE_FILE_MAX_BYTES + 1
+        );
 
         let partial = b"partial";
         let mut reader = BufReader::new(partial.as_slice());
-        let scan = visit_session_lines_from_reader(path, &mut reader, u64::MAX, u64::MAX, |_| {
+        let scan = visit_session_lines_from_reader(path, &mut reader, u64::MAX, |_| {
             panic!("an incomplete record must not reach the visitor")
         })
         .unwrap();
