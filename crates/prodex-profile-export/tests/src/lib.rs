@@ -442,6 +442,41 @@ fn import_plan_rejects_empty_bundle() {
 }
 
 #[test]
+fn import_plan_rejects_oversized_bundle_before_lookups() {
+    use std::cell::Cell;
+
+    let profiles = (0..=PROFILE_EXPORT_MAX_PROFILES)
+        .map(|index| {
+            plan_profile(
+                &format!("profile-{index}"),
+                true,
+                None,
+                Some(&format!("account-{index}")),
+            )
+        })
+        .collect::<Vec<_>>();
+    let provider_lookups = Cell::new(0);
+    let identity_lookups = Cell::new(0);
+
+    let error = plan_profile_import(
+        &profiles,
+        |_| {
+            provider_lookups.set(provider_lookups.get() + 1);
+            None
+        },
+        |_| {
+            identity_lookups.set(identity_lookups.get() + 1);
+            Ok(None)
+        },
+    )
+    .expect_err("oversized bundles should fail before lookups");
+
+    assert!(error.to_string().contains("supports at most"));
+    assert_eq!(provider_lookups.get(), 0);
+    assert_eq!(identity_lookups.get(), 0);
+}
+
+#[test]
 fn import_plan_prefers_latest_named_match_over_a_staged_identity() {
     let profiles = [
         plan_profile("staged", true, None, Some("test-account")),
@@ -530,6 +565,27 @@ fn import_source_name_validation_rejects_duplicates() {
         err.to_string(),
         "profile export bundle contains duplicate profile 'main'"
     );
+}
+
+#[test]
+fn import_source_name_validation_stops_at_the_profile_limit() {
+    use std::cell::Cell;
+
+    let inspected = Cell::new(0);
+    let names = std::iter::from_fn(|| {
+        let count = inspected.get();
+        if count == PROFILE_EXPORT_MAX_PROFILES + 5 {
+            return None;
+        }
+        inspected.set(count + 1);
+        Some("duplicate")
+    });
+
+    let error = validate_profile_import_source_names(names)
+        .expect_err("oversized profile-name iterators should fail");
+
+    assert!(error.to_string().contains("supports at most"));
+    assert_eq!(inspected.get(), PROFILE_EXPORT_MAX_PROFILES + 1);
 }
 
 #[test]

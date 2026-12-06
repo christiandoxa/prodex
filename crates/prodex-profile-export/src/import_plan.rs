@@ -15,6 +15,13 @@ pub fn plan_profile_import(
     existing_profile_supports_codex_runtime: impl Fn(&str) -> Option<bool>,
     mut find_existing_profile_by_identity: impl FnMut(&ProfileImportIdentity) -> Result<Option<String>>,
 ) -> Result<ProfileImportPlan> {
+    if profiles.is_empty() {
+        bail!("profile export bundle does not contain any profiles");
+    }
+    if profiles.len() > PROFILE_EXPORT_MAX_PROFILES {
+        bail!("profile import planner supports at most {PROFILE_EXPORT_MAX_PROFILES} profiles");
+    }
+
     let identity_keys = profiles
         .iter()
         .map(|profile| profile.identity.target_key())
@@ -23,12 +30,6 @@ pub fn plan_profile_import(
         .iter()
         .map(|profile| existing_profile_supports_codex_runtime(&profile.profile_name))
         .collect::<Vec<_>>();
-    if profiles.is_empty() {
-        bail!("profile export bundle does not contain any profiles");
-    }
-    if profiles.len() > PROFILE_EXPORT_MAX_PROFILES {
-        bail!("profile import planner supports at most {PROFILE_EXPORT_MAX_PROFILES} profiles");
-    }
     if profiles
         .iter()
         .any(|profile| profile.profile_name.is_empty())
@@ -122,20 +123,26 @@ pub fn profile_import_identity_target_key(identity: &ProfileImportIdentity) -> O
 pub fn validate_profile_import_source_names<'a>(
     profile_names: impl IntoIterator<Item = &'a str>,
 ) -> Result<()> {
-    let profile_names = profile_names.into_iter().collect::<Vec<_>>();
-    if profile_names.len() > PROFILE_EXPORT_MAX_PROFILES {
-        bail!(
-            "profile import name validation supports at most {PROFILE_EXPORT_MAX_PROFILES} profiles"
-        );
+    let mut seen_names = BTreeSet::new();
+    let mut has_empty_name = false;
+    let mut duplicate_name = None;
+    for (profile_count, name) in profile_names.into_iter().enumerate() {
+        if profile_count == PROFILE_EXPORT_MAX_PROFILES {
+            bail!(
+                "profile import name validation supports at most {PROFILE_EXPORT_MAX_PROFILES} profiles"
+            );
+        }
+        if name.is_empty() {
+            has_empty_name = true;
+        } else if !seen_names.insert(name) && duplicate_name.is_none() {
+            duplicate_name = Some(name);
+        }
     }
-    if profile_names.iter().any(|name| name.is_empty()) {
+    if has_empty_name {
         bail!("profile import requires nonempty profile names");
     }
-    let mut seen_names = BTreeSet::new();
-    for name in profile_names {
-        if !seen_names.insert(name) {
-            bail!("profile export bundle contains duplicate profile '{name}'");
-        }
+    if let Some(name) = duplicate_name {
+        bail!("profile export bundle contains duplicate profile '{name}'");
     }
     Ok(())
 }
