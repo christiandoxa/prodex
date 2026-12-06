@@ -179,41 +179,40 @@ impl RuntimeCopilotOAuthPool {
             })
             .collect())
     }
+}
 
-    pub(super) fn remember_accepted_identity(
-        &self,
-        shared: &crate::RuntimeRotationProxyShared,
-        selected: &RuntimeCopilotSelectedAuth,
-        endpoint: &str,
-        response_id: Option<&str>,
-        turn_state: Option<&str>,
-        session_id: Option<&str>,
-    ) {
-        let endpoint = runtime_local_rewrite_log_url(endpoint);
-        let Some(binding_identity) = runtime_copilot_binding_identity(
-            &RuntimeCopilotProfileAuth {
-                profile_name: selected.profile_name.clone(),
-                api_key: selected.api_key.clone(),
-                api_url: selected.api_url.clone().unwrap_or_default(),
-                model_catalog: Vec::new(),
-            },
-            &endpoint,
-        ) else {
-            return;
-        };
-        let response_ids = response_id
-            .map(str::to_string)
-            .into_iter()
-            .collect::<Vec<_>>();
-        let _ = crate::runtime_proxy::remember_runtime_external_binding_identity(
-            shared,
-            &selected.profile_name,
-            &binding_identity,
-            &response_ids,
-            turn_state,
-            session_id,
-        );
-    }
+pub(super) fn runtime_copilot_remember_accepted_identity(
+    shared: &crate::RuntimeRotationProxyShared,
+    selected: &RuntimeCopilotSelectedAuth,
+    endpoint: &str,
+    response_id: Option<&str>,
+    turn_state: Option<&str>,
+    session_id: Option<&str>,
+) {
+    let endpoint = runtime_local_rewrite_log_url(endpoint);
+    let Some(binding_identity) = runtime_copilot_binding_identity(
+        &RuntimeCopilotProfileAuth {
+            profile_name: selected.profile_name.clone(),
+            api_key: selected.api_key.clone(),
+            api_url: selected.api_url.clone().unwrap_or_default(),
+            model_catalog: Vec::new(),
+        },
+        &endpoint,
+    ) else {
+        return;
+    };
+    let response_ids = response_id
+        .map(str::to_string)
+        .into_iter()
+        .collect::<Vec<_>>();
+    let _ = crate::runtime_proxy::remember_runtime_external_binding_identity(
+        shared,
+        &selected.profile_name,
+        &binding_identity,
+        &response_ids,
+        turn_state,
+        session_id,
+    );
 }
 
 fn runtime_copilot_profile_public_endpoint(
@@ -290,7 +289,6 @@ pub(super) fn runtime_copilot_previous_response_id(body: &[u8]) -> Option<String
 }
 
 pub(super) fn runtime_copilot_binding_acceptance(
-    pool: &RuntimeCopilotOAuthPool,
     shared: &crate::RuntimeRotationProxyShared,
     selected: RuntimeCopilotSelectedAuth,
     endpoint: String,
@@ -298,10 +296,9 @@ pub(super) fn runtime_copilot_binding_acceptance(
     turn_state: Option<String>,
     session_id: Option<String>,
 ) -> RuntimeCopilotBindingAcceptance {
-    let pool = pool.clone();
     let shared = shared.clone();
     Arc::new(move || {
-        pool.remember_accepted_identity(
+        runtime_copilot_remember_accepted_identity(
             &shared,
             &selected,
             &endpoint,
@@ -313,17 +310,15 @@ pub(super) fn runtime_copilot_binding_acceptance(
 }
 
 pub(super) fn runtime_copilot_binding_recorder(
-    pool: &RuntimeCopilotOAuthPool,
     shared: &crate::RuntimeRotationProxyShared,
     selected: RuntimeCopilotSelectedAuth,
     endpoint: String,
     turn_state: Option<String>,
     session_id: Option<String>,
 ) -> RuntimeCopilotBindingRecorder {
-    let pool = pool.clone();
     let shared = shared.clone();
     Arc::new(move |response_id| {
-        pool.remember_accepted_identity(
+        runtime_copilot_remember_accepted_identity(
             &shared,
             &selected,
             &endpoint,

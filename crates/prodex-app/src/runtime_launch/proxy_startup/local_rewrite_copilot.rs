@@ -58,7 +58,8 @@ mod auth;
 mod state;
 use self::auth::{
     runtime_copilot_auth_attempts_for_request, runtime_copilot_binding_recorder,
-    runtime_copilot_public_endpoint, runtime_copilot_upstream_base_url,
+    runtime_copilot_public_endpoint, runtime_copilot_remember_accepted_identity,
+    runtime_copilot_upstream_base_url,
 };
 use self::state::RuntimeCopilotSelectedAuth;
 pub(super) use self::state::{
@@ -408,27 +409,27 @@ fn runtime_copilot_request_context(
     let response_id =
         super::local_rewrite_copilot::auth::runtime_copilot_previous_response_id(body);
     let endpoint = runtime_copilot_public_endpoint(shared, selected);
-    let binding_recorder = shared.copilot_oauth_pool.as_ref().map(|pool| {
-        runtime_copilot_binding_recorder(
-            pool,
+    let (binding_recorder, binding_acceptance) = if shared.copilot_oauth_pool.is_some() {
+        let binding_recorder = runtime_copilot_binding_recorder(
             &shared.runtime_shared,
             selected.clone(),
             endpoint.clone(),
             turn_state.clone(),
             session_id.clone(),
-        )
-    });
-    let binding_acceptance = shared.copilot_oauth_pool.as_ref().map(|pool| {
-        super::local_rewrite_copilot::auth::runtime_copilot_binding_acceptance(
-            pool,
-            &shared.runtime_shared,
-            selected.clone(),
-            endpoint.clone(),
-            response_id,
-            turn_state.clone(),
-            session_id.clone(),
-        )
-    });
+        );
+        let binding_acceptance =
+            super::local_rewrite_copilot::auth::runtime_copilot_binding_acceptance(
+                &shared.runtime_shared,
+                selected.clone(),
+                endpoint,
+                response_id,
+                turn_state,
+                session_id,
+            );
+        (Some(binding_recorder), Some(binding_acceptance))
+    } else {
+        (None, None)
+    };
     RuntimeCopilotRequestContext {
         profile_name,
         binding_recorder,

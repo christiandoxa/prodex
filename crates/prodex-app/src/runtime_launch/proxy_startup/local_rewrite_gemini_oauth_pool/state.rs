@@ -24,7 +24,7 @@ impl RuntimeGeminiOAuthPoolState {
     }
 
     pub(in super::super) fn affinity_profile_for_body(&self, body: &[u8]) -> Option<String> {
-        self.bound_value_for_body(
+        Self::bound_value_for_body(
             body,
             &self.response_profile_bindings,
             &self.tool_call_profile_bindings,
@@ -32,7 +32,7 @@ impl RuntimeGeminiOAuthPoolState {
     }
 
     pub(in super::super) fn model_scope_for_body(&self, body: &[u8]) -> Option<String> {
-        self.bound_value_for_body(
+        Self::bound_value_for_body(
             body,
             &self.response_model_scope_bindings,
             &self.tool_call_model_scope_bindings,
@@ -40,7 +40,6 @@ impl RuntimeGeminiOAuthPoolState {
     }
 
     fn bound_value_for_body(
-        &self,
         body: &[u8],
         response_bindings: &BTreeMap<String, String>,
         tool_bindings: &BTreeMap<String, String>,

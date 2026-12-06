@@ -525,7 +525,6 @@ fn copilot_accepted_identity_pins_raw_key_and_public_endpoint() {
     let pool =
         runtime_copilot_oauth_pool_from_provider(&provider, Arc::clone(&shared.runtime)).unwrap();
     let recorder = runtime_copilot_binding_recorder(
-        &pool,
         &shared,
         selected_auth("api-key-2", "key-b", None),
         "https://user:secret@api.example.test/v1?token=secret".to_string(),
@@ -572,7 +571,7 @@ fn copilot_accepted_identity_pins_raw_key_and_public_endpoint() {
 #[test]
 fn copilot_conflicting_identity_keys_fail_closed_before_selection() {
     let (shared, pool) = copilot_pool_with_shared(&["alpha", "beta"]);
-    pool.remember_accepted_identity(
+    runtime_copilot_remember_accepted_identity(
         &shared,
         &selected_auth(
             "alpha",
@@ -584,7 +583,7 @@ fn copilot_conflicting_identity_keys_fail_closed_before_selection() {
         Some("turn-conflict"),
         None,
     );
-    pool.remember_accepted_identity(
+    runtime_copilot_remember_accepted_identity(
         &shared,
         &selected_auth(
             "beta",
@@ -627,7 +626,7 @@ fn copilot_conflicting_identity_keys_fail_closed_before_selection() {
 #[test]
 fn copilot_bound_endpoint_mismatch_fails_closed() {
     let (shared, pool) = copilot_pool_with_shared(&["alpha"]);
-    pool.remember_accepted_identity(
+    runtime_copilot_remember_accepted_identity(
         &shared,
         &selected_auth("alpha", "token-alpha", None),
         "https://api.other.example.test/v1?credential=secret",
