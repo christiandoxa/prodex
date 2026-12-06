@@ -25,6 +25,13 @@ fn run_args(codex_args: &[&str]) -> RunArgs {
 }
 
 #[test]
+fn remote_exec_route_skips_legacy_profile_v2_value_before_command() {
+    let args = ["--profile-v2", "work", "exec", "--remote"].map(OsString::from);
+
+    assert!(codex_remote_exec_requested(&args));
+}
+
+#[test]
 fn command_server_route_respects_managed_stdio_and_dry_run() {
     for subcommand in ["app-server", "exec-server", "mcp-server"] {
         assert_eq!(

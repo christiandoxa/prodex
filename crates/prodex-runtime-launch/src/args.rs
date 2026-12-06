@@ -150,6 +150,7 @@ fn codex_option_takes_value(flag: &str) -> bool {
             | "--local-provider"
             | "-p"
             | "--profile"
+            | "--profile-v2"
             | "-P"
             | "-s"
             | "--sandbox"
