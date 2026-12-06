@@ -4,6 +4,8 @@ Load assets for local runtime proxy checks and the lightweight CI smoke.
 
 Use `tests/load/mock-upstream.mjs` as a ChatGPT-like upstream and `tests/load/runtime-proxy-load.mjs` as the load driver. Scenario defaults live in `tests/load/scenarios.json`.
 
+`--start-proxy` removes its temporary home and runtime log directory after the run. Pass `--prodex-home` and/or `--runtime-log-dir` when those directories should remain available.
+
 Common commands:
 
 ```bash

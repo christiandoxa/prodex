@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -539,6 +539,92 @@ function selfTestScenarios(scenarios) {
   });
 }
 
+async function selfTestProxyLifecycle() {
+  // The harness launches a POSIX shebang stub; Windows cannot run this executable form.
+  if (process.platform === "win32") return;
+
+  const root = await mkdtemp(path.join(os.tmpdir(), "prodex-load-lifecycle-test-"));
+  const successfulBroker = `const http = require("node:http");
+let input = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => { input += chunk; });
+process.stdin.on("end", () => {
+  const bootstrap = JSON.parse(input);
+  const address = new URL("http://" + bootstrap.listen_addr);
+  const wait = { wait_total_ns: 0, wait_count: 0, wait_max_ns: 0 };
+  const server = http.createServer((request, response) => {
+    if (request.url === "/__prodex/runtime/health" && request.headers["x-prodex-admin-token"] === bootstrap.admin_token) {
+      response.writeHead(200);
+      response.end("ok");
+    } else if (request.url === "/__prodex/runtime/metrics") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ admission_wait: wait, long_lived_queue_wait: wait, runtime_state_lock_wait: wait }));
+    } else if (request.method === "POST") {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end("data: ok\\n\\n");
+    } else {
+      response.writeHead(404);
+      response.end();
+    }
+  });
+  server.listen(Number(address.port), address.hostname);
+});
+`;
+  const writeStubCli = async (name, source) => {
+    const file = path.join(root, name);
+    await writeFile(file, `#!/usr/bin/env node\n${source}`, { mode: 0o700 });
+    await chmod(file, 0o700);
+    return file;
+  };
+  const successCli = await writeStubCli("success-prodex", successfulBroker);
+  const failureCli = await writeStubCli("failure-prodex", "process.exit(0);\n");
+
+  const baseArgs = [
+    "--scenario", "baseline",
+    "--start-proxy",
+    "--target", "http://127.0.0.1:9",
+    "--requests", "1",
+    "--concurrency", "1",
+    "--max-error-rate", "0",
+  ];
+  const run = (args) => spawnSync(
+    process.execPath,
+    [fileURLToPath(import.meta.url), ...args],
+    {
+      encoding: "utf8",
+      env: { ...process.env, TMPDIR: root },
+      timeout: 30_000,
+    },
+  );
+
+  try {
+    const success = run([...baseArgs, "--prodex", successCli]);
+    assert.ifError(success.error);
+    assert.equal(success.status, 0, `${success.stderr}\n${success.stdout}`);
+    assert.deepEqual((await readdir(root)).sort(), ["failure-prodex", "success-prodex"]);
+
+    const failure = run([...baseArgs, "--prodex", failureCli]);
+    assert.ifError(failure.error);
+    assert.equal(failure.status, 1, `${failure.stderr}\n${failure.stdout}`);
+    assert.deepEqual((await readdir(root)).sort(), ["failure-prodex", "success-prodex"]);
+
+    const callerHome = path.join(root, "caller-home");
+    const callerLogs = path.join(root, "caller-logs");
+    const caller = run([
+      ...baseArgs,
+      "--prodex", successCli,
+      "--prodex-home", callerHome,
+      "--runtime-log-dir", callerLogs,
+    ]);
+    assert.ifError(caller.error);
+    assert.equal(caller.status, 0, `${caller.stderr}\n${caller.stdout}`);
+    assert.ok((await readdir(callerHome)).includes("state.json"));
+    assert.ok((await stat(callerLogs)).isDirectory());
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
 function routeForRequest(scenario, args, id) {
   const route = args.route ?? scenario.route ?? "responses";
   if (route !== "mixed") {
@@ -909,35 +995,40 @@ async function startMock(args) {
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk) => process.stderr.write(chunk));
   const lines = readline.createInterface({ input: child.stdout });
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const fail = (error) => {
-      if (!settled) {
+  try {
+    return await new Promise((resolve, reject) => {
+      let settled = false;
+      const fail = (error) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          reject(error);
+        }
+      };
+      const timeout = setTimeout(() => {
+        fail(new Error("mock upstream did not become ready"));
+      }, 10_000);
+      child.once("error", fail);
+      child.once("exit", (code, signal) => {
+        fail(new Error(`mock upstream exited early code=${code} signal=${signal}`));
+      });
+      lines.on("line", (line) => {
+        if (!line.startsWith("mock-upstream-ready ")) {
+          return;
+        }
+        if (settled) {
+          return;
+        }
         settled = true;
         clearTimeout(timeout);
-        reject(error);
-      }
-    };
-    const timeout = setTimeout(() => {
-      fail(new Error("mock upstream did not become ready"));
-    }, 10_000);
-    child.once("error", fail);
-    child.once("exit", (code, signal) => {
-      fail(new Error(`mock upstream exited early code=${code} signal=${signal}`));
+        const ready = JSON.parse(line.slice("mock-upstream-ready ".length));
+        resolve({ child, ...ready });
+      });
     });
-    lines.on("line", (line) => {
-      if (!line.startsWith("mock-upstream-ready ")) {
-        return;
-      }
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timeout);
-      const ready = JSON.parse(line.slice("mock-upstream-ready ".length));
-      resolve({ child, ...ready });
-    });
-  });
+  } catch (error) {
+    await cleanupService({ child });
+    throw error;
+  }
 }
 
 async function prepareProdexHome(root, profiles) {
@@ -1018,79 +1109,77 @@ function brokerHealthProbeOptions(adminToken) {
 }
 
 async function startProxy(args, upstreamBaseUrl) {
-  const ownsProdexHome = !args.prodexHome;
-  const ownsRuntimeLogDir = !args.runtimeLogDir;
-  const root = args.prodexHome
-    ? path.resolve(args.prodexHome)
-    : await mkdtemp(path.join(os.tmpdir(), "prodex-load-home-"));
-  const runtimeLogDir = args.runtimeLogDir
-    ? path.resolve(args.runtimeLogDir)
-    : await mkdtemp(path.join(os.tmpdir(), "prodex-load-runtime-"));
-  await prepareProdexHome(root, args.profiles);
-  await mkdir(runtimeLogDir, { recursive: true });
-  const listenAddr = args.listenAddr ?? `127.0.0.1:${await freePort()}`;
-  const childArgs = ["__runtime-broker"];
-  const bootstrap = {
-    version: 1,
-    current_profile: "load-1",
-    upstream_base_url: upstreamBaseUrl,
-    include_code_review: false,
-    upstream_no_proxy: args.upstreamNoProxy,
-    smart_context_enabled: false,
-    model_context_window_tokens: null,
-    broker_key: "load-harness",
-    instance_id: `load-instance-${process.pid}`,
-    admin_token: `load-admin-${process.pid}`,
-    listen_addr: listenAddr,
-  };
-  const child = spawn(path.resolve(args.prodex), childArgs, {
-    env: {
-      ...process.env,
-      PRODEX_HOME: root,
-      PRODEX_RUNTIME_LOG_DIR: runtimeLogDir,
-      PRODEX_RUNTIME_LOG_FORMAT: "text",
-      NO_PROXY: ["127.0.0.1", "localhost", "::1", process.env.NO_PROXY ?? ""]
-        .filter(Boolean)
-        .join(","),
-    },
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  child.stdin.end(JSON.stringify(bootstrap));
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  let childSpawnError = null;
-  child.once("error", (error) => {
-    childSpawnError = error;
-  });
-  child.stdout.on("data", (chunk) => process.stdout.write(chunk));
-  child.stderr.on("data", (chunk) => process.stderr.write(chunk));
-  const proxyRoot = `http://${listenAddr}`;
+  let cleanupRoot = null;
+  let child = null;
   try {
+    if (!args.prodexHome || !args.runtimeLogDir) {
+      cleanupRoot = await mkdtemp(path.join(os.tmpdir(), "prodex-load-"));
+    }
+    const root = args.prodexHome ? path.resolve(args.prodexHome) : path.join(cleanupRoot, "home");
+    const runtimeLogDir = args.runtimeLogDir
+      ? path.resolve(args.runtimeLogDir)
+      : path.join(cleanupRoot, "runtime-logs");
+    await prepareProdexHome(root, args.profiles);
+    await mkdir(runtimeLogDir, { recursive: true });
+    const listenAddr = args.listenAddr ?? `127.0.0.1:${await freePort()}`;
+    const adminToken = `load-admin-${process.pid}`;
+    const bootstrap = {
+      version: 1,
+      current_profile: "load-1",
+      upstream_base_url: upstreamBaseUrl,
+      include_code_review: false,
+      upstream_no_proxy: args.upstreamNoProxy,
+      smart_context_enabled: false,
+      model_context_window_tokens: null,
+      broker_key: "load-harness",
+      instance_id: `load-instance-${process.pid}`,
+      admin_token: adminToken,
+      listen_addr: listenAddr,
+    };
+    child = spawn(path.resolve(args.prodex), ["__runtime-broker"], {
+      env: {
+        ...process.env,
+        PRODEX_HOME: root,
+        PRODEX_RUNTIME_LOG_DIR: runtimeLogDir,
+        PRODEX_RUNTIME_LOG_FORMAT: "text",
+        NO_PROXY: ["127.0.0.1", "localhost", "::1", process.env.NO_PROXY ?? ""]
+          .filter(Boolean)
+          .join(","),
+      },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    child.stdin.end(JSON.stringify(bootstrap));
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    let childSpawnError = null;
+    child.once("error", (error) => {
+      childSpawnError = error;
+    });
+    child.stdout.on("data", (chunk) => process.stdout.write(chunk));
+    child.stderr.on("data", (chunk) => process.stderr.write(chunk));
+    const proxyRoot = `http://${listenAddr}`;
     await waitForHealth(
       proxyRoot,
       child,
       () => childSpawnError,
-      brokerHealthProbeOptions(bootstrap.admin_token),
+      brokerHealthProbeOptions(adminToken),
     );
+    args.runtimeLogDir = runtimeLogDir;
+    return {
+      child,
+      root: proxyRoot,
+      adminToken,
+      target: `${proxyRoot}/backend-api`,
+      runtimeLogDir,
+      cleanupRoot,
+    };
   } catch (error) {
-    await stopChild(child);
-    if (ownsRuntimeLogDir) {
-      await rm(runtimeLogDir, { recursive: true, force: true });
-    }
-    if (ownsProdexHome) {
-      await rm(root, { recursive: true, force: true });
-    }
+    await cleanupService({
+      child,
+      cleanupRoot,
+    });
     throw error;
   }
-  args.runtimeLogDir = runtimeLogDir;
-  return {
-    child,
-    root: proxyRoot,
-    adminToken: bootstrap.admin_token,
-    target: `${proxyRoot}/backend-api`,
-    prodexHome: root,
-    runtimeLogDir,
-  };
 }
 
 function gatewayBindRace(error, stderr) {
@@ -1161,14 +1250,22 @@ async function startGateway(args, upstreamBaseUrl) {
 }
 
 async function stopChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) {
+  if (!child || child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
     return;
   }
   const exited = new Promise((resolve) => child.once("exit", () => resolve(true)));
   child.kill("SIGTERM");
   if (!(await Promise.race([exited, sleep(2_000).then(() => false)]))) {
     child.kill("SIGKILL");
-    await Promise.race([exited, sleep(2_000)]);
+    await exited;
+  }
+}
+
+async function cleanupService(service) {
+  if (!service) return;
+  await stopChild(service.child);
+  if (service.cleanupRoot) {
+    await rm(service.cleanupRoot, { recursive: true, force: true });
   }
 }
 
@@ -1220,6 +1317,7 @@ async function main() {
   const scenarios = await loadScenarios();
   if (args.selfTest) {
     selfTestScenarios(scenarios);
+    await selfTestProxyLifecycle();
     process.stdout.write("runtime-proxy-load self-test: ok\n");
     return;
   }
@@ -1308,12 +1406,13 @@ async function main() {
       process.exitCode = 1;
     }
   } finally {
-    await stopChild(gateway?.child);
-    await stopChild(proxy?.child);
-    await stopChild(mock?.child);
-    if (gateway?.cleanupRoot) {
-      await rm(gateway.cleanupRoot, { recursive: true, force: true });
-    }
+    const teardown = await Promise.allSettled([
+      cleanupService(gateway),
+      cleanupService(proxy),
+      cleanupService(mock),
+    ]);
+    const failedTeardown = teardown.find((result) => result.status === "rejected");
+    if (failedTeardown?.status === "rejected") throw failedTeardown.reason;
   }
 }
 
