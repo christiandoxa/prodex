@@ -327,10 +327,7 @@ impl<'a> UsageFetchFlow<'a> {
 pub(crate) fn read_auth_summary(codex_home: &Path) -> AuthSummary {
     match codex_non_openai_model_provider(codex_home, None) {
         Ok(Some(model_provider)) => {
-            return AuthSummary {
-                label: format!("model-provider:{}", model_provider.provider_id),
-                quota_compatible: false,
-            };
+            return configured_provider_auth_summary(&model_provider.provider_id);
         }
         Err(_) => {
             return AuthSummary {
@@ -341,6 +338,13 @@ pub(crate) fn read_auth_summary(codex_home: &Path) -> AuthSummary {
         Ok(None) => {}
     }
     prodex_quota::auth_summary_from_auth_text_result(read_auth_json_text(codex_home))
+}
+
+pub(super) fn configured_provider_auth_summary(provider_id: &str) -> AuthSummary {
+    AuthSummary {
+        label: format!("model-provider:{provider_id}"),
+        quota_compatible: false,
+    }
 }
 
 pub(crate) fn read_usage_auth(codex_home: &Path) -> Result<UsageAuth> {

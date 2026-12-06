@@ -125,6 +125,35 @@ fn quota_provider_filter_keeps_configured_provider_alias_and_profile_identity() 
 }
 
 #[test]
+fn quota_provider_filter_fetches_the_configured_alias_it_selected() {
+    let codex_home = crate::test_support::TestTempDir::new("quota-provider-alias-snapshot");
+    let config = codex_home.path().join("config.toml");
+    let profile = ProfileEntry {
+        codex_home: codex_home.path().to_path_buf(),
+        ..profile("/home/test-user")
+    };
+
+    for (filter, provider_id) in [
+        (QuotaProviderFilter::DeepSeek, "prodex-deepseek"),
+        (QuotaProviderFilter::Local, "prodex-local"),
+    ] {
+        fs::write(&config, format!("model_provider = '{provider_id}'\n")).unwrap();
+        let auth_filter = QuotaAuthFilter::Label(format!("model-provider:{provider_id}"));
+        let job = QuotaFetchJob::prepare("main", &profile, true, &auth_filter, filter)
+            .expect("configured profile matches the alias filter");
+        fs::remove_file(&config).unwrap();
+
+        let report = job.fetch(None);
+        assert!(filter.matches_report(&report), "{report:?}");
+        assert!(auth_filter.matches(&report.auth));
+        assert!(matches!(
+            report.result,
+            Ok(ProviderQuotaSnapshot::External(info)) if info.account.as_deref() == Some(provider_id)
+        ));
+    }
+}
+
+#[test]
 fn quota_error_message_redacts_secret_like_material() {
     let err = anyhow::anyhow!(
         "failed: Authorization: Bearer fixture-token-123 url=https://example.test?api_key=sk-fixture-123"

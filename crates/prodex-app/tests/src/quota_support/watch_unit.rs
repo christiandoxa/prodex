@@ -527,26 +527,19 @@
             (ProfileProvider::Agy { account: None }, QuotaProviderFilter::Agy),
         ];
         for (provider, owning) in profiles {
+            let profile = ProfileEntry {
+                provider,
+                codex_home: codex_home.path().to_path_buf(),
+                managed: false,
+                email: None,
+            };
             for filter in [QuotaProviderFilter::All, QuotaProviderFilter::OpenAi, QuotaProviderFilter::Gemini, QuotaProviderFilter::Anthropic, QuotaProviderFilter::Copilot, QuotaProviderFilter::Kiro, QuotaProviderFilter::DeepSeek, QuotaProviderFilter::Local, QuotaProviderFilter::Agy] {
                 assert_eq!(
-                    filter.matches_profile(&provider, codex_home.path()),
+                    QuotaFetchJob::prepare("main", &profile, false, &QuotaAuthFilter::All, filter)
+                        .is_some(),
                     filter == QuotaProviderFilter::All || filter == owning
                 );
             }
-        }
-        for (provider_id, filter) in [
-            ("prodex-deepseek", QuotaProviderFilter::DeepSeek),
-            ("prodex-local", QuotaProviderFilter::Local),
-        ] {
-            std::fs::write(
-                codex_home.path().join("config.toml"),
-                format!("model_provider = {provider_id:?}\n"),
-            )
-            .unwrap();
-            assert!(
-                filter.matches_profile(&ProfileProvider::Openai, codex_home.path()),
-                "configured model provider {provider_id} should match its quota filter"
-            );
         }
     }
 

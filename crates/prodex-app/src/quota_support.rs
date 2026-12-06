@@ -1,8 +1,4 @@
 use super::*;
-use codex_config::codex_non_openai_model_provider;
-use prodex_kernel::super_provider_config::{
-    RuntimeModelProviderClass, runtime_model_provider_class,
-};
 use runtime_proxy_crate::parse_plain_log_envelope;
 
 mod adaptive_refresh;
@@ -105,61 +101,121 @@ impl QuotaProviderFilter {
     }
 
     pub(crate) fn matches_report(self, report: &QuotaReport) -> bool {
+        self.matches_provider(report.provider)
+            || matches!(
+                &report.result,
+                Ok(ProviderQuotaSnapshot::External(info))
+                    if self.matches_configured_quota(&info.provider)
+            )
+    }
+
+    fn matches_provider(self, provider: QuotaReportProvider) -> bool {
         match self {
             Self::All => true,
-            Self::OpenAi => report.provider == QuotaReportProvider::OpenAi,
-            Self::Gemini => report.provider == QuotaReportProvider::Gemini,
-            Self::Anthropic => report.provider == QuotaReportProvider::Anthropic,
-            Self::Copilot => report.provider == QuotaReportProvider::Copilot,
-            Self::Kiro => report.provider == QuotaReportProvider::Kiro,
-            Self::DeepSeek => {
-                report.provider == QuotaReportProvider::DeepSeek
-                    || matches!(
-                        &report.result,
-                        Ok(ProviderQuotaSnapshot::External(info))
-                            if info.provider.eq_ignore_ascii_case("deepseek")
-                    )
-            }
-            Self::Local => {
-                report.provider == QuotaReportProvider::Local
-                    || matches!(
-                        &report.result,
-                        Ok(ProviderQuotaSnapshot::External(info))
-                            if info.provider.eq_ignore_ascii_case("local openai-compatible")
-                    )
-            }
-            Self::Agy => report.provider == QuotaReportProvider::Agy,
+            Self::OpenAi => provider == QuotaReportProvider::OpenAi,
+            Self::Gemini => provider == QuotaReportProvider::Gemini,
+            Self::Anthropic => provider == QuotaReportProvider::Anthropic,
+            Self::Copilot => provider == QuotaReportProvider::Copilot,
+            Self::Kiro => provider == QuotaReportProvider::Kiro,
+            Self::DeepSeek => provider == QuotaReportProvider::DeepSeek,
+            Self::Local => provider == QuotaReportProvider::Local,
+            Self::Agy => provider == QuotaReportProvider::Agy,
         }
     }
 
-    pub(crate) fn matches_profile(self, provider: &ProfileProvider, codex_home: &Path) -> bool {
-        let expected = match self {
-            Self::All => return true,
-            Self::OpenAi => return matches!(provider, ProfileProvider::Openai),
-            Self::Gemini => return matches!(provider, ProfileProvider::Gemini { .. }),
-            Self::Anthropic => return matches!(provider, ProfileProvider::Anthropic { .. }),
-            Self::Copilot => return matches!(provider, ProfileProvider::Copilot { .. }),
-            Self::Kiro => return matches!(provider, ProfileProvider::Kiro { .. }),
-            Self::Agy => return matches!(provider, ProfileProvider::Agy { .. }),
-            Self::DeepSeek => RuntimeModelProviderClass::DeepSeek,
-            Self::Local => RuntimeModelProviderClass::Local,
-        };
-        let Ok(Some(model_provider)) = codex_non_openai_model_provider(codex_home, None) else {
-            return false;
-        };
-        runtime_model_provider_class(&model_provider.provider_id)
-            .expect("runtime model-provider classification should accept Rust strings")
-            == Some(expected)
+    fn matches_configured_quota(self, provider: &str) -> bool {
+        match self {
+            Self::DeepSeek => provider.eq_ignore_ascii_case("deepseek"),
+            Self::Local => provider.eq_ignore_ascii_case("local openai-compatible"),
+            Self::All
+            | Self::OpenAi
+            | Self::Gemini
+            | Self::Anthropic
+            | Self::Copilot
+            | Self::Kiro
+            | Self::Agy => false,
+        }
     }
 }
 
-#[derive(Debug)]
-struct QuotaFetchJob {
-    name: String,
+struct QuotaFetchJob<'a> {
+    name: &'a str,
     active: bool,
     auth: AuthSummary,
-    provider: ProfileProvider,
-    codex_home: PathBuf,
+    profile: &'a ProfileEntry,
+    configured_quota: Option<ExternalQuotaInfo>,
+}
+
+impl<'a> QuotaFetchJob<'a> {
+    fn prepare(
+        name: &'a str,
+        profile: &'a ProfileEntry,
+        active: bool,
+        auth_filter: &QuotaAuthFilter,
+        provider_filter: QuotaProviderFilter,
+    ) -> Option<Self> {
+        let configured_quota = match provider_filter {
+            QuotaProviderFilter::DeepSeek | QuotaProviderFilter::Local => {
+                let info = custom_model_provider_quota_info(&profile.provider, &profile.codex_home)
+                    .ok()??;
+                if !provider_filter.matches_configured_quota(&info.provider) {
+                    return None;
+                }
+                Some(info)
+            }
+            filter if filter.matches_provider(quota_report_provider(&profile.provider)) => None,
+            _ => return None,
+        };
+        let auth = configured_quota
+            .as_ref()
+            .and_then(|info| info.account.as_deref())
+            .map_or_else(
+                || profile.provider.auth_summary(&profile.codex_home),
+                auth::configured_provider_auth_summary,
+            );
+        auth_filter.matches(&auth).then_some(Self {
+            name,
+            active,
+            auth,
+            profile,
+            configured_quota,
+        })
+    }
+
+    fn fetch(self, base_url: Option<&str>) -> QuotaReport {
+        let ProfileEntry {
+            provider,
+            codex_home,
+            ..
+        } = self.profile;
+        let result = match self.configured_quota {
+            Some(info) => Ok(ProviderQuotaSnapshot::External(info)),
+            None => fetch_profile_quota(provider, codex_home, base_url)
+                .map_err(|err| quota_error_message(&err)),
+        };
+        let (workspace_id, workspace_name) = match provider {
+            ProfileProvider::Openai => read_profile_workspace_from_auth(codex_home, base_url)
+                .ok()
+                .flatten()
+                .map(|workspace| (Some(workspace.account_id), workspace.name))
+                .unwrap_or((None, None)),
+            ProfileProvider::Gemini { .. }
+            | ProfileProvider::Anthropic { .. }
+            | ProfileProvider::Copilot { .. }
+            | ProfileProvider::Kiro { .. }
+            | ProfileProvider::Agy { .. } => (None, None),
+        };
+        QuotaReport {
+            name: self.name.to_owned(),
+            active: self.active,
+            provider: quota_report_provider(provider),
+            auth: self.auth,
+            workspace_id,
+            workspace_name,
+            result,
+            fetched_at: Local::now().timestamp(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -200,53 +256,18 @@ pub(crate) fn collect_quota_reports_with_filters(
         .profiles
         .iter()
         .filter_map(|(name, profile)| {
-            if !provider_filter.matches_profile(&profile.provider, &profile.codex_home) {
-                return None;
-            }
-            let auth = profile.provider.auth_summary(&profile.codex_home);
-            auth_filter.matches(&auth).then(|| QuotaFetchJob {
-                name: name.clone(),
-                active: current_profile.as_deref() == Some(name.as_str()),
-                auth,
-                provider: profile.provider.clone(),
-                codex_home: profile.codex_home.clone(),
-            })
+            QuotaFetchJob::prepare(
+                name,
+                profile,
+                current_profile.as_deref() == Some(name.as_str()),
+                auth_filter,
+                provider_filter,
+            )
         })
         .collect();
-    let base_url = base_url.map(str::to_owned);
 
-    let mut reports = map_parallel(jobs, |job| {
-        let result = fetch_profile_quota(&job.provider, &job.codex_home, base_url.as_deref())
-            .map_err(|err| quota_error_message(&err));
-        let (workspace_id, workspace_name) = match &job.provider {
-            ProfileProvider::Openai => {
-                read_profile_workspace_from_auth(&job.codex_home, base_url.as_deref())
-                    .ok()
-                    .flatten()
-                    .map(|workspace| (Some(workspace.account_id), workspace.name))
-                    .unwrap_or((None, None))
-            }
-            ProfileProvider::Gemini { .. }
-            | ProfileProvider::Anthropic { .. }
-            | ProfileProvider::Copilot { .. }
-            | ProfileProvider::Kiro { .. }
-            | ProfileProvider::Agy { .. } => (None, None),
-        };
-        QuotaReport {
-            name: job.name,
-            active: job.active,
-            provider: quota_report_provider(&job.provider),
-            auth: job.auth,
-            workspace_id,
-            workspace_name,
-            result,
-            fetched_at: Local::now().timestamp(),
-        }
-    });
-    reports.extend(collect_virtual_quota_reports(
-        base_url.as_deref(),
-        provider_filter,
-    ));
+    let mut reports = map_parallel(jobs, |job| job.fetch(base_url));
+    reports.extend(collect_virtual_quota_reports(base_url, provider_filter));
     reports
 }
 
