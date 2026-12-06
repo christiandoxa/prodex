@@ -328,10 +328,6 @@ pub fn sort_quota_reports_for_display_with_sort(
         .collect()
 }
 
-pub fn sorted_quota_report_indexes(reports: &[QuotaReport]) -> Vec<usize> {
-    sorted_quota_report_indexes_by(reports, QuotaReportSort::Remaining)
-}
-
 pub fn sorted_quota_report_indexes_by(
     reports: &[QuotaReport],
     sort: QuotaReportSort,

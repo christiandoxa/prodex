@@ -138,10 +138,6 @@ pub fn audit_log_path(default_log_dir: &Path) -> PathBuf {
     audit_log_dir(default_log_dir).join(AUDIT_LOG_FILE_NAME)
 }
 
-pub fn usage_ledger_path(default_log_dir: &Path) -> PathBuf {
-    audit_log_dir(default_log_dir).join(USAGE_LEDGER_FILE_NAME)
-}
-
 pub fn append_audit_event(
     path: &Path,
     component: &str,

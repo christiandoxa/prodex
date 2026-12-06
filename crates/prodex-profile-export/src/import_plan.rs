@@ -116,10 +116,6 @@ enum ImportIdentityTarget<'a> {
     Staged { name: &'a str, staged_index: usize },
 }
 
-pub fn profile_import_identity_target_key(identity: &ProfileImportIdentity) -> Option<String> {
-    identity.target_key()
-}
-
 pub fn validate_profile_import_source_names<'a>(
     profile_names: impl IntoIterator<Item = &'a str>,
 ) -> Result<()> {

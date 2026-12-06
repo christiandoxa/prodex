@@ -104,10 +104,8 @@ pub fn quota_window_summary(usage: &UsageResponse, label: &str) -> RuntimeQuotaW
         };
     };
 
-    let status = quota_window_status(window.remaining_percent, true);
-
     RuntimeQuotaWindowSummary {
-        status,
+        status: RuntimeQuotaWindowStatus::from_remaining_percent(Some(window.remaining_percent)),
         remaining_percent: window.remaining_percent,
         reset_at: window.reset_at,
     }
@@ -236,15 +234,6 @@ fn quota_reset_number(value: &serde_json::Value) -> Option<i64> {
     value
         .as_i64()
         .or_else(|| value.as_str()?.trim_matches(' ').parse().ok())
-}
-
-pub fn earliest_required_main_reset_epoch(usage: &UsageResponse) -> Option<i64> {
-    ["5h", "weekly"]
-        .into_iter()
-        .filter_map(|label| {
-            find_main_window(usage.rate_limit.as_ref()?, label).and_then(|window| window.reset_at)
-        })
-        .min()
 }
 
 pub fn format_main_windows(usage: &UsageResponse) -> String {

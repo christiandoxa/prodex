@@ -217,22 +217,6 @@ pub fn runtime_broker_admin_url(listen_addr: &str, route: RuntimeBrokerAdminRout
     format!("http://{}{}", listen_addr, route.path())
 }
 
-pub fn runtime_broker_health_url(registry: &RuntimeBrokerRegistry) -> String {
-    registry.health_url()
-}
-
-pub fn runtime_broker_metrics_url(registry: &RuntimeBrokerRegistry) -> String {
-    registry.metrics_url()
-}
-
-pub fn runtime_broker_activate_url(registry: &RuntimeBrokerRegistry) -> String {
-    registry.activate_url()
-}
-
-pub fn runtime_broker_release_session_affinity_url(registry: &RuntimeBrokerRegistry) -> String {
-    registry.release_session_affinity_url()
-}
-
 pub fn runtime_broker_registry_openai_mount_path(
     registry: &RuntimeBrokerRegistry,
 ) -> Option<String> {

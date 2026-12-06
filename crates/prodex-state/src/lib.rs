@@ -242,18 +242,6 @@ pub fn activate_profile(state: &mut AppState, profile_name: impl Into<String>) {
     state.active_profile = Some(profile_name.clone());
     state.last_run_selected_at.insert(profile_name, selected_at);
 }
-pub fn prune_last_run_selection(
-    selections: &mut BTreeMap<String, i64>,
-    profiles: &BTreeMap<String, ProfileEntry>,
-    now: i64,
-) {
-    prune_last_run_selection_with_retention(
-        selections,
-        profiles,
-        now,
-        APP_STATE_LAST_RUN_RETENTION_SECONDS,
-    );
-}
 pub fn prune_last_run_selection_with_retention(
     selections: &mut BTreeMap<String, i64>,
     profiles: &BTreeMap<String, ProfileEntry>,

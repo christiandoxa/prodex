@@ -177,10 +177,6 @@ pub fn parse_identity_from_auth_json(raw_auth_json: &str) -> Result<ProfileIdent
     parse_identity_from_stored_auth(&stored_auth)
 }
 
-pub fn parse_email_from_auth_json(raw_auth_json: &str) -> Result<Option<String>> {
-    Ok(parse_identity_from_auth_json(raw_auth_json)?.email)
-}
-
 fn parse_identity_from_stored_auth(stored_auth: &StoredAuth) -> Result<ProfileIdentity> {
     let Some(tokens) = stored_auth.tokens.as_ref() else {
         return Ok(ProfileIdentity::default());

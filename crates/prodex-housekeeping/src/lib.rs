@@ -112,10 +112,6 @@ impl ProdexCleanupReport {
     }
 }
 
-pub fn remove_file_if_exists(path: &Path) -> bool {
-    fs::remove_file(path).is_ok()
-}
-
 pub fn cleanup_existing_files_under<I>(root: &Path, paths: I) -> ProdexCleanupReport
 where
     I: IntoIterator<Item = PathBuf>,

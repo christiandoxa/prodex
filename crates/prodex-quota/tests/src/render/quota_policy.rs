@@ -12,7 +12,10 @@ fn quota_window_status_matches_expected_boundaries() {
         (16, true, RuntimeQuotaWindowStatus::Ready),
         (100, true, RuntimeQuotaWindowStatus::Ready),
     ] {
-        assert_eq!(quota_window_status(remaining, has_window), expected);
+        assert_eq!(
+            RuntimeQuotaWindowStatus::from_remaining_percent(has_window.then_some(remaining)),
+            expected
+        );
     }
 }
 

@@ -1,12 +1,5 @@
 use super::{RuntimeQuotaPressureBand, RuntimeQuotaWindowStatus, RuntimeQuotaWindowSummary};
 
-pub(super) fn quota_window_status(
-    remaining_percent: i64,
-    has_window: bool,
-) -> RuntimeQuotaWindowStatus {
-    RuntimeQuotaWindowStatus::from_remaining_percent(has_window.then_some(remaining_percent))
-}
-
 pub fn quota_pressure_band_from_windows(
     five_hour: RuntimeQuotaWindowSummary,
     weekly: RuntimeQuotaWindowSummary,
