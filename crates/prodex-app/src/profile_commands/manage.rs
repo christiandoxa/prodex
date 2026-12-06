@@ -158,7 +158,7 @@ fn update_duplicate_profile_if_needed(
     let Some(email) = identity.email.as_deref() else {
         return Ok(false);
     };
-    let Some(profile_name) = find_profile_by_identity(state, identity)? else {
+    let Some(profile_name) = find_profile_by_identity(state, identity) else {
         return Ok(false);
     };
     let Ok(Some(auth_json)) = read_auth_json_text(source) else {

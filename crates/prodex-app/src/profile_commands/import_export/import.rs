@@ -484,13 +484,13 @@ pub(super) fn stage_imported_profiles(
         &plan_inputs,
         |profile_name| existing_profile_runtime_support.get(profile_name).copied(),
         |identity| {
-            find_profile_by_identity(
+            Ok(find_profile_by_identity(
                 state,
                 &ProfileIdentity {
                     email: identity.email.clone(),
                     account_id: identity.account_id.clone(),
                 },
-            )
+            ))
         },
     )?;
 

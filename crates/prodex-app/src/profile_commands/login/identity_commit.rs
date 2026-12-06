@@ -43,7 +43,7 @@ pub(super) fn finish_identity_login(
         };
         // The legacy quota fallback may block. Other commands can still recover
         // and read their profile state while this independent lookup is pending.
-        let profile_name = find_profile_by_identity(&mut snapshot, identity)?;
+        let profile_name = find_profile_by_identity(&mut snapshot, identity);
         let _lock = acquire_profile_lifecycle_lock(paths)?;
         let (mut current, _) = load_profile_state_with_profile_recovery_locked(paths, true)?;
         if current.profiles != original_profiles

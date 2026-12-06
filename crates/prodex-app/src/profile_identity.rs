@@ -126,7 +126,7 @@ fn fetch_profile_email_from_usage(codex_home: &Path) -> Result<String> {
 pub(crate) fn find_profile_by_identity(
     state: &mut AppState,
     target: &ProfileIdentity,
-) -> Result<Option<String>> {
+) -> Option<String> {
     let mut discovered = collect_profile_identities(state);
     if let Some(target_email) = target.email.as_deref() {
         // Auto-created login profiles are named from their email. If a previous
@@ -139,10 +139,7 @@ pub(crate) fn find_profile_by_identity(
             )
         });
     }
-    Ok(prodex_profile_identity::find_matching_profile_identity(
-        &discovered,
-        target,
-    ))
+    prodex_profile_identity::find_matching_profile_identity(&discovered, target)
 }
 
 fn collect_profile_identities(state: &mut AppState) -> Vec<(String, ProfileIdentity)> {

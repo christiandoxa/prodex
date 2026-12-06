@@ -100,8 +100,7 @@ fn find_profile_by_identity_does_not_match_different_workspace_with_same_email()
             email: Some("user@example.com".to_string()),
             account_id: Some("acct-two".to_string()),
         },
-    )
-    .unwrap();
+    );
 
     assert_eq!(matched, None);
 }
@@ -141,8 +140,7 @@ fn find_profile_by_identity_matches_same_workspace_account_id_and_email() {
             email: Some("user@example.com".to_string()),
             account_id: Some("acct-one".to_string()),
         },
-    )
-    .unwrap();
+    );
 
     assert_eq!(matched.as_deref(), Some("first"));
 }
@@ -182,8 +180,7 @@ fn find_profile_by_identity_does_not_match_same_workspace_with_different_email()
             email: Some("team@example.com".to_string()),
             account_id: Some("acct-one".to_string()),
         },
-    )
-    .unwrap();
+    );
 
     assert_eq!(matched, None);
 }
@@ -223,8 +220,7 @@ fn find_profile_by_identity_rejects_email_derived_name_for_other_account_email()
             email: Some("team@example.com".to_string()),
             account_id: Some("acct-one".to_string()),
         },
-    )
-    .unwrap();
+    );
 
     assert_eq!(matched, None);
 }

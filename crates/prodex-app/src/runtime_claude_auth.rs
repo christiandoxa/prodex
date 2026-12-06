@@ -277,33 +277,32 @@ pub(crate) fn claude_auth_status(config_dir: &Path) -> Result<ClaudeAuthStatus> 
 pub(crate) fn claude_oauth_profile_identity(
     config_dir: &Path,
 ) -> Result<(Option<String>, Option<String>)> {
-    let secret = read_claude_oauth_secret(config_dir)?;
-    claude_oauth_profile_identity_from_secret(config_dir, secret)
+    read_claude_oauth_secret(config_dir)
+        .map(|secret| claude_oauth_profile_identity_from_secret(config_dir, secret))
 }
 
 pub(crate) fn claude_external_oauth_profile_identity(
     config_dir: &Path,
 ) -> Result<(Option<String>, Option<String>)> {
-    let secret = read_external_claude_oauth_secret(config_dir)?;
-    claude_oauth_profile_identity_from_secret(config_dir, secret)
+    read_external_claude_oauth_secret(config_dir)
+        .map(|secret| claude_oauth_profile_identity_from_secret(config_dir, secret))
 }
 
 fn claude_oauth_profile_identity_from_secret(
     config_dir: &Path,
     secret: ClaudeOAuthSecret,
-) -> Result<(Option<String>, Option<String>)> {
-    let status = claude_auth_status(config_dir).ok();
-    let account = status
-        .as_ref()
+) -> (Option<String>, Option<String>) {
+    let (account, auth_method) = claude_auth_status(config_dir)
+        .ok()
         .filter(|status| status.logged_in)
-        .and_then(|status| status.account.clone())
-        .or(secret.account);
-    let auth_method = status
-        .filter(|status| status.logged_in)
-        .and_then(|status| status.auth_method)
-        .or(secret.auth_method)
-        .or_else(|| Some("claude-ai-oauth".to_string()));
-    Ok((account, auth_method))
+        .map(|status| (status.account, status.auth_method))
+        .unwrap_or_default();
+    (
+        account.or(secret.account),
+        auth_method
+            .or(secret.auth_method)
+            .or_else(|| Some("claude-ai-oauth".to_string())),
+    )
 }
 
 pub(crate) fn parse_claude_oauth_secret_text(text: &str) -> Result<ClaudeOAuthSecret> {
