@@ -235,6 +235,38 @@ fn candidate_plan_exhausts_five_hour_quota_for_every_route() {
 }
 
 #[test]
+fn candidate_plan_exhausts_weekly_quota_when_five_hour_is_ready() {
+    let mut weekly_exhausted = healthy_quota_summary();
+    weekly_exhausted.weekly.status = RuntimeSelectionQuotaWindowStatus::Exhausted;
+    weekly_exhausted.route_band = RuntimeSelectionQuotaPressureBand::Exhausted;
+
+    let plan = build_runtime_response_candidate_execution_plan(
+        vec![candidate(
+            "weekly_exhausted",
+            CandidateFixture {
+                quota_summary: weekly_exhausted,
+                ..CandidateFixture::default()
+            },
+        )],
+        &BTreeSet::new(),
+        runtime_response_candidate_plan_options(RuntimeRouteKind::Responses, 3, None, None),
+    );
+
+    assert_eq!(
+        plan.ready_candidates[0].ready_skip_reason(),
+        Some("quota_exhausted_before_send")
+    );
+    assert_eq!(
+        plan.fallback_candidates[0].fallback_skip_reason(),
+        Some("quota_exhausted_before_send")
+    );
+    assert_eq!(
+        plan.fallback_candidates[0].availability,
+        RuntimeProfileAvailabilityState::QuotaExhausted
+    );
+}
+
+#[test]
 fn candidate_plan_orders_ready_candidates_by_execution_priority() {
     let healthy_quota = healthy_quota_sort_key();
     let plan = build_runtime_response_candidate_execution_plan(

@@ -282,6 +282,7 @@ fn plan_candidate(
         (Availability::AuthInvalid, None, reason, reason)
     } else if candidate.quota_summary.five_hour.status
         == RuntimeSelectionQuotaWindowStatus::Exhausted
+        || candidate.quota_summary.route_band == RuntimeSelectionQuotaPressureBand::Exhausted
     {
         let reason = Some(Reason::QuotaExhaustedBeforeSend);
         (Availability::QuotaExhausted, reason, reason, reason)
