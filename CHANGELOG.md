@@ -2,6 +2,84 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.174.1 - 2026-12-06
+
+### Runtime
+
+- Skip fresh candidates with exhausted weekly quota (`daa9ead`)
+- Use the shared backoff sort key in selection (`9e6dc80`)
+- Clean up owned proxy test state after shutdown (`c16bceb`)
+- Filter recovery candidates by runtime support (`c4f05a0`)
+- Bound SSE observation buffers (`33be3b8`)
+- Forward provider SSE bytes without waiting for full lines (`894949a`)
+
+### CLI
+
+- Honor forwarded Codex short profile arguments (`7b14d38`)
+- Fetch the configured alias selected for the report (`8c143cf`)
+- Plan watch scrolling without rendering every page (`e8b466f`)
+- Recognize app-server after legacy profile options (`f9f4a62`)
+- Borrow unchanged watch snapshots during redraw (`dfb0fca`)
+- Keep failed profiles in provider-filtered views (`96588ac`)
+- Skip legacy profile values when detecting remote exec (`23cacad`)
+- Enforce import limits before preparing the batch (`7bd999b`)
+- Show Antigravity profiles in live views (`c7204f9`)
+- Preserve exact saved session workspace paths (`3b24186`)
+- Validate local and DeepSeek quota endpoints (`fda1adb`)
+- Bound thread index frames while reading (`962b34d`)
+- Reject destination symlinks during Codex home copies (`30c7f51`)
+- Strip terminal controls from auth labels (`ebf585b`)
+- Respect Codex argument boundaries and clean failed relaunches (`01c8d49`)
+
+### Claude
+
+- Drain final replies and size frame buffers from received data (`43d4218`)
+
+### Misc
+
+- Select compatible tools for NInfer Qwen4 (`8a7dbbf`)
+- Handle non-object records during report and repair (`b51a98a`)
+- Keep repaired rollouts within the read limit (`05f60d6`)
+- Register shutdown signals before spawning a child (`b8fec02`)
+- Skip oversized attachments and keep scan boundaries (`2e2fbe4`)
+- Bound attachment rewrites and reuse unchanged text (`67d696f`)
+- Pass through oversized unverified rewrites (`d19b3ff`)
+- Stop credential lookup after the first success (`263ddb4`)
+- Report incomplete diagnostic indexes at scan limits (`e68b241`)
+- Preserve UTF-8 after stray terminal escapes (`3e8e713`)
+- Preserve size errors at UTF-8 scan boundaries (`50a00ca`)
+- Honor absolute cwd without resolving the process cwd (`3802323`)
+- Enforce decoded scan limit before reading (`88c8804`)
+- Bound pointer reads and reuse atomic pointer writes (`231a485`)
+- Serialize refresh result cleanup with lease ownership (`a4c4f30`)
+- Share refresh worker and recover after loader panic (`4e0368f`)
+- Bound the output drain after child exit (`e1e0211`)
+- Preserve exact rehydration beyond the signal scan limit (`9cb575b`)
+- Redact complete output lines before capture (`40c195a`)
+- Cancel active runs when their owner shuts down (`c0a37a3`)
+- Reject special files before taking audit locks (`5e8a9c0`)
+- Wake workers reliably on last handle drop (`65c4ba7`)
+# Prodex 0.174.1
+
+## New Features
+
+- Select the local tool catalog automatically when `prodex s` targets NInfer
+  with the `qwen4-35b-a3b` or `qwen4-heretic-ud-iq3-s-v2` model ID.
+
+## Bug Fixes
+
+- Use shell function tools with NInfer Qwen4, whose endpoint rejects the
+  freeform patch and tool search declarations.
+- Honor forwarded Codex short profile arguments.
+- Handle non-object rollout records during session reports and repairs.
+
+## Changelog
+
+- Cover NInfer's tool capabilities and the requested context and auto-compaction
+  limits in the local catalog tests.
+
+Full Changelog: [0.174.0...0.174.1](https://github.com/christiandoxa/prodex/compare/0.174.0...0.174.1)
+
 ## 0.174.0 - 2026-12-04
 
 ### Deps
@@ -11,35 +89,6 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 ### Misc
 
 - Launch and resume native Cloud chats (`d6086b2`)
-# Prodex 0.174.0
-
-## New Features
-
-- Start or resume a Codex Cloud chat with `prodex --cloud` or
-  `prodex run --profile main resume --cloud`. The selected profile supplies
-  authentication, and Codex owns Cloud inference, quota, and session state.
-
-## Bug Fixes
-
-- Keep managed tunnel routes and startup behavior isolated from inherited
-  tunnel-client settings.
-
-## Changelog
-
-- Qualify the official [Codex CLI 0.174.0](https://github.com/openai/codex/releases/tag/rust-v0.174.0)
-  for Responses stream exclusions, runtime-authenticated WebSocket reuse, and
-  structured output during remote compaction.
-- Refresh seven stable app-server lifecycle schemas for optional prompt
-  wellbeing results. Verify all 13 selected schemas and 12 required RPC methods
-  against the checksum-verified Codex binary.
-
-- Update Rustls to 0.23.48, Jiff to 1.1.0, and the workspace and fuzz lockfiles.
-  Update the CI dependency checker to cargo-deny 0.22.3.
-- Build with Rust 1.100.1 and use Node.js 26.14.0 LTS and npm 12.2.3 for
-  repository tooling.
-- Qualify tunnel-client 0.0.22 and Kiro CLI 3.8.2.
-
-Full Changelog: [0.173.0...0.174.0](https://github.com/christiandoxa/prodex/compare/0.173.0...0.174.0)
 
 ## 0.173.0 - 2026-12-02
 
@@ -219,32 +268,3 @@ Full Changelog: [0.173.0...0.174.0](https://github.com/christiandoxa/prodex/comp
 - Qualify Codex 0.169.1 provider and model contracts (`e9b9fa2`)
 - Add GPT-6.2 Astra and Sol without overriding native defaults (`f7437e7`)
 - Repair external home rollout indexes before launch (`f60da6b`)
-
-## 0.169.1 - 2026-11-16
-
-### Runtime
-
-- Isolate reusable brokers by outbound transport identity (`690d7eb`)
-- Honor native proxy transports and custom certificate trust (`fcd85ad`)
-
-### Docs
-
-- Scope SOCKS qualification to owned transport (`c31b316`)
-- Distinguish native account discovery from inference transport (`8d2d561`)
-- Describe proxy resume and untrusted goal compatibility (`0a6dccc`)
-
-### Deps
-
-- Integrate reviewed Dependabot update #132 (`39a10cd`)
-- Integrate reviewed Dependabot update #131 (`800b5f0`)
-- Integrate reviewed Dependabot update #130 (`a5ca658`)
-- Integrate reviewed Dependabot update #129 (`c0b1558`)
-- Bump rust from `9181b56` to `e6f2cff` (`cef1cf5`)
-- Bump uuid in /fuzz in the fuzz-cargo group (`45b9943`)
-- Bump the cargo group with 5 updates (`2a10970`)
-
-### Misc
-
-- Qualify 0.0.21 and isolate ambient endpoint settings (`5d8797a`)
-- Keep external overlay goals and session indexes persistent (`4ad5fc2`)
-- Preserve untrusted goal context without replaying stale history (`dc938e4`)
