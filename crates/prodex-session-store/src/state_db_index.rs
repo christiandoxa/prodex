@@ -62,7 +62,7 @@ pub fn repair_state_db_rollout_path(root: &Path, session_path: &Path) -> Result<
         for (thread_id, expected_path) in candidates {
             repaired |= repair_state_db_rollout_path_if_current(
                 &db_path,
-                &session_id,
+                session_id,
                 &thread_id,
                 &expected_path,
                 rollout_path,
@@ -209,8 +209,8 @@ fn repair_state_db_rollout_path_if_current(
 fn state_row_session_id(thread_id: &str, rollout_path: &str) -> Option<String> {
     let candidate = thread_id.strip_prefix("thread_").unwrap_or(thread_id);
     full_codex_session_id(candidate)
-        .map(str::to_owned)
         .or_else(|| codex_session_id_from_path(Path::new(rollout_path)))
+        .map(str::to_owned)
 }
 
 pub(super) fn persistent_overlay_replacement(
@@ -304,7 +304,7 @@ fn persistent_rollout_candidate(root: &Path, path: PathBuf, session_id: &str) ->
     if !is_session_metadata_file(&path) || !path_is_contained_regular_file(root, &path) {
         return None;
     }
-    if codex_session_id_from_path(&path).as_deref() == Some(session_id)
+    if codex_session_id_from_path(&path) == Some(session_id)
         || session_file_has_resume_metadata_for_selector(&path, session_id).unwrap_or(false)
     {
         Some(path)
@@ -417,14 +417,14 @@ fn state_db_rollout_row_match(
                 .filter(|id| session_id_matches_selector(id, selector, false))
         });
     let resolved_id = if let Some(id) = full_thread_id {
-        Some(id.to_owned())
+        Some(id)
     } else if path_matches(false) {
         // Admission uses the stored path stem. The selected ID uses rollout suffix rules.
         session_path_id_matching_selector(path, selector, false)
     } else {
         None
     };
-    Some((kind, resolved_id))
+    Some((kind, resolved_id.map(str::to_owned)))
 }
 
 pub(super) fn resolve_state_db_rollout_path(codex_home: &Path, rollout_path: &str) -> PathBuf {

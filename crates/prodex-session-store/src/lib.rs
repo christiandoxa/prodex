@@ -31,8 +31,7 @@ pub use session_root::{SessionResumeTarget, resolve_native_resume_target, resolv
 pub use session_selector::thread_index_session_id;
 
 use repair_candidates::{
-    collect_exact_repair_candidates, collect_prefix_repair_candidates,
-    oversized_session_already_repaired, repair_session_candidate, unrepairable_candidate_path,
+    collect_repair_candidates, oversized_session_already_repaired, repair_session_candidate,
 };
 use repair_plan::{SessionRepairLine, session_repair_plan};
 use repair_transaction::SessionRepairTransaction;
@@ -46,7 +45,6 @@ use session_selector::{
     session_line_resume_id_matches, session_line_resume_id_matches_mode,
     session_line_starts_resume_metadata, session_lines_start_resume_metadata,
     session_path_id_matches_selector, session_path_id_matching_selector,
-    session_value_starts_resume_metadata,
 };
 use state_db_index::collect_state_db_rollout_paths;
 pub use state_db_index::{
@@ -268,7 +266,8 @@ pub fn repair_resume_session_metadata_prefix(
         );
     }
 
-    let exact_paths = collect_exact_repair_candidates(&session_paths, selector, selector_is_full)?;
+    let exact_paths =
+        collect_repair_candidates(&session_paths, selector, SessionRepairMatchKind::Exact)?;
     for candidate in exact_paths {
         if repair_session_candidate(shared_codex_root, &candidate, selector)? {
             return Ok(Some(candidate.path));
@@ -284,7 +283,8 @@ pub fn repair_resume_session_metadata_prefix(
         return Ok(None);
     }
 
-    let prefix_paths = collect_prefix_repair_candidates(&session_paths, selector)?;
+    let prefix_paths =
+        collect_repair_candidates(&session_paths, selector, SessionRepairMatchKind::Prefix)?;
     if prefix_paths.len() == 1
         && repair_session_candidate(shared_codex_root, &prefix_paths[0], selector)?
     {
@@ -303,7 +303,8 @@ pub fn find_resume_session_path(
         return Ok(None);
     }
     let session_paths = collect_resume_repair_candidate_paths(shared_codex_root, selector)?;
-    let exact_paths = collect_exact_repair_candidates(&session_paths, selector, true)?;
+    let exact_paths =
+        collect_repair_candidates(&session_paths, selector, SessionRepairMatchKind::Exact)?;
     for candidate in exact_paths {
         if session_file_has_resume_metadata_for_selector(&candidate.path, selector)? {
             return Ok(Some(candidate.path));
@@ -319,7 +320,7 @@ pub fn repair_codex_session_metadata_prefix(path: &Path, _contents: &str) -> Res
     repair_session_file_metadata_prefix(
         repair_transaction::repository_root(path),
         path,
-        &selector,
+        selector,
         true,
     )
 }
@@ -345,14 +346,15 @@ pub fn find_unrepairable_resume_session(
     }
 
     for candidate in session_paths {
-        let Some(path) = unrepairable_candidate_path(&candidate, selector, selector_is_full)?
-        else {
-            continue;
-        };
-        if session_file_has_resume_metadata_for_selector(&path, selector)? {
-            continue;
+        let matches = candidate.state_db_match_kind == Some(SessionRepairMatchKind::Exact)
+            || if selector_is_full {
+                session_path_id_matches_selector(&candidate.path, selector, true)
+            } else {
+                session_file_matches_selector(&candidate.path, selector, true)?
+            };
+        if matches && !session_file_has_resume_metadata_for_selector(&candidate.path, selector)? {
+            return Ok(Some(candidate.path));
         }
-        return Ok(Some(path));
     }
 
     Ok(None)
@@ -503,7 +505,7 @@ fn read_session_report(path: &Path, state: &AppState) -> Result<Option<SessionRe
 fn read_json_session_report(path: &Path, report: &mut SessionReport) -> Result<bool> {
     let raw = read_session_file_to_string(path)?;
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
-        if !session_value_starts_resume_metadata(&value) {
+        if !report::session_value_metadata(&value).starts_resume_metadata() {
             return Ok(false);
         }
         apply_session_value(report, &value);
@@ -605,16 +607,16 @@ fn repair_session_file_metadata_prefix(
     Ok(true)
 }
 
-fn session_file_repair_match(path: &Path, selector: &str, exact: bool) -> Result<Option<PathBuf>> {
+fn session_file_matches_selector(path: &Path, selector: &str, exact: bool) -> Result<bool> {
     if session_path_id_matches_selector(path, selector, exact) {
-        return Ok(Some(path.to_path_buf()));
+        return Ok(true);
     }
     let mut matched = false;
     visit_session_lines(path, |line| {
         matched = session_line_resume_id_matches_mode(line, selector, exact);
         !matched
     })?;
-    Ok(matched.then(|| path.to_path_buf()))
+    Ok(matched)
 }
 
 fn session_file_has_resume_metadata_for_selector(path: &Path, selector: &str) -> Result<bool> {

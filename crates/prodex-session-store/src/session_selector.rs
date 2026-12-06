@@ -15,11 +15,7 @@ pub(super) fn session_lines_start_resume_metadata<'a>(
 pub(super) fn session_line_starts_resume_metadata(line: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(line)
         .ok()
-        .is_some_and(|value| session_value_starts_resume_metadata(&value))
-}
-
-pub(super) fn session_value_starts_resume_metadata(value: &serde_json::Value) -> bool {
-    session_value_metadata(value).starts_resume_metadata()
+        .is_some_and(|value| session_value_metadata(&value).starts_resume_metadata())
 }
 
 pub(super) fn session_line_resume_id_matches(line: &str, selector: &str) -> bool {
@@ -49,11 +45,11 @@ pub(super) fn session_path_id_matches_selector(path: &Path, selector: &str, exac
     session_path_id_matching_selector(path, selector, exact).is_some()
 }
 
-pub(super) fn session_path_id_matching_selector(
-    path: &Path,
+pub(super) fn session_path_id_matching_selector<'a>(
+    path: &'a Path,
     selector: &str,
     exact: bool,
-) -> Option<String> {
+) -> Option<&'a str> {
     session_path_id(path, |candidate| {
         session_id_matches_selector(candidate, selector, exact)
     })
@@ -79,7 +75,7 @@ pub(super) fn full_codex_session_id(selector: &str) -> Option<&str> {
     .then_some(selector)
 }
 
-pub(super) fn codex_session_id_from_path(path: &Path) -> Option<String> {
+pub(super) fn codex_session_id_from_path(path: &Path) -> Option<&str> {
     session_path_id(path, |candidate| full_codex_session_id(candidate).is_some())
 }
 
@@ -113,11 +109,11 @@ pub fn thread_index_session_id(path: &Path) -> anyhow::Result<Option<&str>> {
     Ok(session_id_candidates(stem).find_map(full_codex_session_id))
 }
 
-fn session_path_id(path: &Path, matches: impl FnMut(&str) -> bool) -> Option<String> {
+fn session_path_id(path: &Path, matches: impl FnMut(&str) -> bool) -> Option<&str> {
     let name = path.file_name().and_then(|name| name.to_str())?;
     let stem = session_metadata_file_stem(name)
         .or_else(|| path.file_stem().and_then(|stem| stem.to_str()))?;
-    find_session_id_in_stem(stem, matches).map(str::to_owned)
+    find_session_id_in_stem(stem, matches)
 }
 
 pub(super) fn find_session_id_in_stem(

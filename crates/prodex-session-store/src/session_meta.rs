@@ -30,14 +30,14 @@ pub(crate) fn synthetic_session_metadata_line(
     lines: &[SessionRepairLine<'_>],
 ) -> Option<String> {
     let path_id = super::session_path_id_matching_selector(path, selector, false);
-    let selector_id = super::full_codex_session_id(selector).map(ToOwned::to_owned);
+    let selector_id = super::full_codex_session_id(selector);
     let plan =
         session_synthetic_metadata_plan(selector, lines, path_id.is_some(), selector_id.is_some())
             .ok()??;
     let session_id = match plan.session_id {
         SessionSyntheticSessionIdSource::Line(span) => session_meta_span_string(lines, Some(span))?,
-        SessionSyntheticSessionIdSource::Path => path_id?,
-        SessionSyntheticSessionIdSource::Selector => selector_id?,
+        SessionSyntheticSessionIdSource::Path => path_id?.to_owned(),
+        SessionSyntheticSessionIdSource::Selector => selector_id?.to_owned(),
     };
     let timestamp = session_meta_span_string(lines, plan.timestamp)
         .unwrap_or_else(|| Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true));
