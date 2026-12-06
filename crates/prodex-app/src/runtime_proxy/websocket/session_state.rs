@@ -174,9 +174,10 @@ pub(crate) fn try_acquire_runtime_profile_inflight_guard(
             shared.runtime_config.tuning.profile_inflight_hard_limit,
         )
     });
-    let count = shared
-        .lane_admission
-        .try_acquire_profile_inflight(profile_name, weight, hard_limit)?;
+    let count =
+        shared
+            .lane_admission
+            .try_acquire_profile_inflight(profile_name, weight, hard_limit)?;
     record_runtime_profile_inflight_acquire(shared, profile_name, count, weight, context);
     Some(RuntimeProfileInFlightGuard {
         shared: shared.clone(),
