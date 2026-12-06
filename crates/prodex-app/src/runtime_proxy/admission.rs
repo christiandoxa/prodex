@@ -3,8 +3,8 @@ use super::*;
 #[cfg(test)]
 pub(crate) use runtime_proxy_crate::runtime_proxy_lane_limit_marks_global_overload;
 pub(crate) use runtime_proxy_crate::{
-    RuntimeProfileInFlightReleaseSnapshot, RuntimeProxyQueueRejection,
-    runtime_proxy_pressure_mode_for_route, runtime_proxy_should_shed_fresh_compact_request,
+    RuntimeProxyQueueRejection, runtime_proxy_pressure_mode_for_route,
+    runtime_proxy_should_shed_fresh_compact_request,
     runtime_proxy_sync_probe_pressure_mode_for_route,
 };
 
@@ -43,23 +43,13 @@ pub(crate) fn runtime_proxy_overloaded_response(
             ],
         ),
     );
-    let response = if websocket {
-        build_runtime_proxy_text_response(
-            503,
-            "Runtime auto-rotate proxy is temporarily saturated. Retry the request.",
-        )
-    } else if is_runtime_responses_path(path) || is_runtime_compact_path(path) {
-        build_runtime_proxy_json_error_response(
-            503,
-            "service_unavailable",
-            "Runtime auto-rotate proxy is temporarily saturated. Retry the request.",
-        )
-    } else {
-        build_runtime_proxy_text_response(
-            503,
-            "Runtime auto-rotate proxy is temporarily saturated. Retry the request.",
-        )
-    };
+    let message = "Runtime auto-rotate proxy is temporarily saturated. Retry the request.";
+    let response =
+        if !websocket && (is_runtime_responses_path(path) || is_runtime_compact_path(path)) {
+            build_runtime_proxy_json_error_response(503, "service_unavailable", message)
+        } else {
+            build_runtime_proxy_text_response(503, message)
+        };
     runtime_proxy_response_with_retry_after(response)
 }
 
@@ -131,7 +121,7 @@ pub(crate) fn release_runtime_profile_inflight_guard(
     profile_name: &str,
     context: &'static str,
     weight: usize,
-) -> Option<RuntimeProfileInFlightReleaseSnapshot> {
+) {
     let (remaining, count_before, underflow) = shared
         .lane_admission
         .release_profile_inflight(profile_name, weight);
@@ -162,10 +152,6 @@ pub(crate) fn release_runtime_profile_inflight_guard(
             ],
         ),
     );
-    Some(RuntimeProfileInFlightReleaseSnapshot {
-        remaining,
-        underflow,
-    })
 }
 
 pub(crate) fn runtime_proxy_local_overload_pressure_active(

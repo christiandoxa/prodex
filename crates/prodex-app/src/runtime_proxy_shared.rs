@@ -129,7 +129,7 @@ pub(super) type RuntimeProxyActiveRequestGuard = prodex_runtime_state::RuntimePr
 
 impl Drop for RuntimeProfileInFlightGuard {
     fn drop(&mut self) {
-        let _ = release_runtime_profile_inflight_guard(
+        release_runtime_profile_inflight_guard(
             &self.shared,
             &self.profile_name,
             self.context,
