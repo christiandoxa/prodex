@@ -79,7 +79,7 @@ fn tool_arguments_and_session_identifiers_follow_the_public_contract() {
     }
     assert!(required_run_id(&json!({"run_id":"spr_bad:1"})).is_err());
     assert_eq!(
-        optional_string(&json!({"model":"model α"}), "model", 256)
+        optional_bounded_string(&json!({"model":"model α"}), "model", 256)
             .unwrap()
             .as_deref(),
         Some("model α")
@@ -89,6 +89,6 @@ fn tool_arguments_and_session_identifiers_follow_the_public_contract() {
         String::from("bad\u{0085}model"),
         "x".repeat(257),
     ] {
-        assert!(optional_string(&json!({"model":invalid}), "model", 256).is_err());
+        assert!(optional_bounded_string(&json!({"model":invalid}), "model", 256).is_err());
     }
 }

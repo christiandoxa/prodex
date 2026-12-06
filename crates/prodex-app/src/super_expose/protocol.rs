@@ -1,5 +1,6 @@
 use super::exec::execute_direct;
 use super::logging::ExposeAuditLog;
+use super::optional_bounded_string;
 use super::optional_tools::ExposeOptionalTools;
 use super::run::RunManager;
 use super::session_prompt_write::{
@@ -180,7 +181,7 @@ fn tool_call(
                 .write(SessionPromptWriteRequest {
                     workspace_root: workspace.to_path_buf(),
                     message,
-                    cwd: optional_string(arguments, "cwd", 4096)?,
+                    cwd: optional_bounded_string(arguments, "cwd", 4096)?,
                     prodex_pid,
                     thread_id: thread_id.clone(),
                     binding_key: session_binding_key(instance_id, prodex_pid, thread_id.as_deref()),
@@ -207,7 +208,7 @@ fn tool_call(
             let result = session_prompt_write
                 .preempt(SessionPreemptRequest {
                     workspace_root: workspace.to_path_buf(),
-                    cwd: optional_string(arguments, "cwd", 4096)?,
+                    cwd: optional_bounded_string(arguments, "cwd", 4096)?,
                     prodex_pid,
                     thread_id: thread_id.clone(),
                     binding_key: session_binding_key(instance_id, prodex_pid, thread_id.as_deref()),
@@ -261,7 +262,7 @@ fn tool_call(
             let result = session_prompt_write
                 .read_output(PromptOutputReadRequest {
                     workspace_root: workspace.to_path_buf(),
-                    cursor: optional_string(arguments, "cursor", MCP_MAX_CURSOR_BYTES)?,
+                    cursor: optional_bounded_string(arguments, "cursor", MCP_MAX_CURSOR_BYTES)?,
                     limit,
                     wait_ms,
                     prodex_pid,
@@ -492,6 +493,6 @@ mod tests {
     #[test]
     fn optional_strings_reject_control_characters() {
         let arguments = json!({"model":"bad\nmodel"});
-        assert!(optional_string(&arguments, "model", 256).is_err());
+        assert!(optional_bounded_string(&arguments, "model", 256).is_err());
     }
 }

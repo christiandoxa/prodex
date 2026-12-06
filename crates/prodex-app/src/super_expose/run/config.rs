@@ -1,3 +1,4 @@
+use super::super::optional_bounded_string;
 use super::*;
 use prodex_cli::SuperExternalProvider;
 use std::ffi::OsString;
@@ -146,26 +147,6 @@ fn remove_codex_config_override(args: &mut Vec<OsString>, key: &str) {
         key,
         codex_config::ConfigOverrideRemoval::AllForms,
     );
-}
-
-fn optional_bounded_string(
-    values: &Value,
-    name: &str,
-    max_bytes: usize,
-) -> std::result::Result<Option<String>, String> {
-    let Some(value) = values.get(name) else {
-        return Ok(None);
-    };
-    if value.is_null() {
-        return Ok(None);
-    }
-    let Some(value) = value.as_str() else {
-        return Err(format!("{name} must be a string"));
-    };
-    if !super::super::bounded_text_valid(value, max_bytes) {
-        return Err(format!("{name} is empty or too large"));
-    }
-    Ok(Some(value.to_string()))
 }
 
 #[cfg(test)]

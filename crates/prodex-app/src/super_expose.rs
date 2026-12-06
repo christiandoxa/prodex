@@ -577,6 +577,26 @@ fn bounded_text_valid(text: &str, max_bytes: usize) -> bool {
     !text.is_empty() && text.len() <= max_bytes && !text.chars().any(char::is_control)
 }
 
+fn optional_bounded_string(
+    values: &serde_json::Value,
+    name: &str,
+    max_bytes: usize,
+) -> std::result::Result<Option<String>, String> {
+    let Some(value) = values.get(name) else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    let Some(value) = value.as_str() else {
+        return Err(format!("{name} must be a string"));
+    };
+    if !bounded_text_valid(value, max_bytes) {
+        return Err(format!("{name} is empty or too large"));
+    }
+    Ok(Some(value.to_string()))
+}
+
 #[cfg(test)]
 #[path = "super_expose/text_tests.rs"]
 mod text_tests;

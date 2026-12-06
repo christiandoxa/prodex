@@ -122,34 +122,17 @@ pub(super) fn optional_process_id(arguments: &Value) -> std::result::Result<Opti
         .ok_or_else(|| "prodex_pid is invalid".to_string())
 }
 
-pub(super) fn optional_string(
-    arguments: &Value,
-    name: &str,
-    max_bytes: usize,
-) -> std::result::Result<Option<String>, String> {
-    let Some(value) = arguments.get(name) else {
-        return Ok(None);
-    };
-    if value.is_null() {
-        return Ok(None);
-    }
-    let Some(value) = value.as_str() else {
-        return Err(format!("{name} must be a string"));
-    };
-    if !super::super::bounded_text_valid(value, max_bytes) {
-        return Err(format!("{name} is empty or too large"));
-    }
-    Ok(Some(value.to_string()))
-}
-
 pub(super) fn normalized_thread_id(
     arguments: &Value,
 ) -> std::result::Result<Option<String>, String> {
-    optional_string(arguments, "thread_id", 128)?.map_or(Ok(None), |thread_id| {
-        Uuid::parse_str(&thread_id)
-            .map(|thread_id| Some(thread_id.to_string()))
-            .map_err(|_| "thread_id is invalid".to_string())
-    })
+    super::super::optional_bounded_string(arguments, "thread_id", 128)?.map_or(
+        Ok(None),
+        |thread_id| {
+            Uuid::parse_str(&thread_id)
+                .map(|thread_id| Some(thread_id.to_string()))
+                .map_err(|_| "thread_id is invalid".to_string())
+        },
+    )
 }
 
 pub(super) fn session_binding_key(
