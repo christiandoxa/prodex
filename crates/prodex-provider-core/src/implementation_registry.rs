@@ -56,8 +56,6 @@ struct ProviderImplementationRegistration {
 
 pub struct ProviderImplementationDescriptor {
     registration: ProviderImplementationRegistration,
-    adapter: StaticProviderAdapter,
-    translator: &'static dyn ProviderTranslator,
 }
 
 impl ProviderImplementationDescriptor {
@@ -82,11 +80,11 @@ impl ProviderImplementationDescriptor {
     }
 
     pub const fn adapter(&self) -> StaticProviderAdapter {
-        self.adapter
+        self.registration.adapter
     }
 
     pub fn translator(&self) -> &'static dyn ProviderTranslator {
-        self.translator
+        self.registration.translator
     }
 
     pub const fn client_request_format(&self) -> ProviderWireFormat {
@@ -183,11 +181,7 @@ pub fn provider_implementation_registry() -> &'static ProviderImplementationRegi
         let descriptors = kernel::builtin_registrations()
             .iter()
             .copied()
-            .map(|registration| ProviderImplementationDescriptor {
-                adapter: registration.adapter,
-                translator: registration.translator,
-                registration,
-            })
+            .map(|registration| ProviderImplementationDescriptor { registration })
             .collect::<Vec<_>>()
             .into_boxed_slice();
         ProviderImplementationRegistry { descriptors }
