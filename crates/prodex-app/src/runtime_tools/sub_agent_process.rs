@@ -22,6 +22,9 @@ pub(super) async fn run_child(
     task: &str,
     task_path: &Path,
 ) -> Result<SubAgentChildOutcome> {
+    // Register before spawning so a signal sent as the child starts can reach the reaper.
+    let shutdown_signal =
+        sub_agent_shutdown_signal().context("failed to register sub-agent shutdown signals")?;
     let mut command = tokio::process::Command::new(&spec.executable);
     command
         .args(child_argv(spec, task))
@@ -57,7 +60,7 @@ pub(super) async fn run_child(
     let mut cancelled = false;
     let status = tokio::select! {
         status = child.wait() => status.context("failed to wait for sub-agent child")?,
-        signal = sub_agent_shutdown_signal() => {
+        signal = shutdown_signal => {
             signal?;
             cancelled = true;
             #[cfg(windows)]
@@ -187,18 +190,30 @@ where
     }
 }
 
-async fn sub_agent_shutdown_signal() -> io::Result<()> {
+fn sub_agent_shutdown_signal() -> io::Result<impl Future<Output = io::Result<()>>> {
     #[cfg(unix)]
     {
-        let mut terminate =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-        tokio::select! {
-            result = tokio::signal::ctrl_c() => result,
-            _ = terminate.recv() => Ok(()),
-        }
+        use tokio::signal::unix::{SignalKind, signal};
+
+        let mut interrupt = signal(SignalKind::interrupt())?;
+        let mut terminate = signal(SignalKind::terminate())?;
+        Ok(async move {
+            tokio::select! {
+                _ = interrupt.recv() => Ok(()),
+                _ = terminate.recv() => Ok(()),
+            }
+        })
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        tokio::signal::ctrl_c().await
+        let mut interrupt = tokio::signal::windows::ctrl_c()?;
+        Ok(async move {
+            interrupt.recv().await;
+            Ok(())
+        })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Ok(tokio::signal::ctrl_c())
     }
 }
