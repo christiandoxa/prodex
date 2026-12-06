@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use super::TestDir;
+use super::{TestDir, fixture_unix_time, seed_update_check_cache};
 
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
@@ -439,13 +439,7 @@ fn gateway_command(home: &TestDir) -> Command {
 
 fn isolated_prodex_command(home: &TestDir) -> Command {
     let prodex_home = home.path.join("prodex");
-    secret_store::ensure_private_directory(&prodex_home).unwrap();
-    // Keep the release notice offline before gateway and profile commands dispatch.
-    serde_json::to_writer(
-        File::create(prodex_home.join("update-check-codex-aligned-v1.json")).unwrap(),
-        &json!({"latest_version": env!("CARGO_PKG_VERSION"), "checked_at": fixture_unix_time()}),
-    )
-    .unwrap();
+    seed_update_check_cache(&prodex_home);
     let shared = home.path.join("shared-codex");
     let mut command = Command::new(env!("CARGO_BIN_EXE_prodex"));
     command
@@ -560,13 +554,6 @@ fn answer_openai_request(listener: &TcpListener, response_id: &str, before_reply
             _ => panic!("unexpected OpenAI fixture request: {line}"),
         }
     }
-}
-
-fn fixture_unix_time() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
 }
 
 fn accept_upstream_request(

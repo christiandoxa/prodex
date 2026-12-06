@@ -52,10 +52,10 @@ pub(crate) fn handle_session(command: SessionCommands) -> Result<()> {
         }
         SessionCommands::Current(args) => {
             let output_mode = session_output_mode(args.json, args.id_only, args.resume_command)?;
-            let cwd =
-                args.cwd.map(absolutize).transpose()?.unwrap_or(
-                    env::current_dir().context("failed to determine current directory")?,
-                );
+            let cwd = match args.cwd {
+                Some(path) => absolutize(path)?,
+                None => env::current_dir().context("failed to determine current directory")?,
+            };
             let reports = load_session_reports(
                 Some(&cwd),
                 args.limit,

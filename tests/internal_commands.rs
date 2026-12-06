@@ -1,10 +1,12 @@
 #[cfg(unix)]
 use std::io::{Read, Write};
+use std::path::Path;
 use std::process::Command;
 #[cfg(unix)]
 use std::process::Stdio;
 #[cfg(unix)]
 use std::time::{Duration, Instant};
+use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(unix)]
 use std::{fs, os::unix::fs::PermissionsExt};
 
@@ -15,6 +17,71 @@ use temp_dir::TestDir;
 mod gateway;
 #[path = "support/test_wait.rs"]
 mod test_wait;
+
+fn fixture_unix_time() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+fn seed_update_check_cache(prodex_home: &Path) {
+    secret_store::ensure_private_directory(prodex_home).unwrap();
+    // Keep the release notice offline before dispatching commands.
+    serde_json::to_writer(
+        std::fs::File::create(prodex_home.join("update-check-codex-aligned-v1.json")).unwrap(),
+        &serde_json::json!({"latest_version": env!("CARGO_PKG_VERSION"), "checked_at": fixture_unix_time()}),
+    )
+    .unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn session_current_uses_absolute_cwd_after_working_directory_is_removed() {
+    let temp_dir = TestDir::new();
+    let prodex_home = temp_dir.path.join("home");
+    let removed_cwd = temp_dir.path.join("removed");
+    let workspace = temp_dir.path.join("workspace");
+    let shared_dir = temp_dir.path.join("shared");
+    let sessions = shared_dir.join("sessions");
+    fs::create_dir(&removed_cwd).unwrap();
+    fs::create_dir(&workspace).unwrap();
+    fs::create_dir_all(&sessions).unwrap();
+    seed_update_check_cache(&prodex_home);
+    let metadata = serde_json::json!({
+        "type": "session_meta",
+        "payload": { "id": "workspace-session", "cwd": workspace }
+    });
+    fs::write(
+        sessions.join("workspace-session.jsonl"),
+        format!("{metadata}\n"),
+    )
+    .unwrap();
+
+    let output = Command::new("sh")
+        .args([
+            "-c",
+            r#"cd "$1" && rmdir "$1" && exec "$2" session current --cwd "$3" --id-only"#,
+            "prodex-session-current",
+        ])
+        .arg(&removed_cwd)
+        .arg(env!("CARGO_BIN_EXE_prodex"))
+        .arg(&workspace)
+        .env("HOME", &temp_dir.path)
+        .env("PRODEX_HOME", &prodex_home)
+        .env("CODEX_HOME", &shared_dir)
+        .env("PRODEX_SHARED_CODEX_HOME", &shared_dir)
+        .env("PRODEX_RUNTIME_LOG_DIR", temp_dir.path.join("runtime"))
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"workspace-session\n");
+}
 
 #[cfg(unix)]
 #[test]
