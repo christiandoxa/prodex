@@ -6,9 +6,9 @@ use super::{
     RuntimeSmartContextArtifactChunkFingerprint, RuntimeSmartContextArtifactChunkIndex,
     RuntimeSmartContextArtifactChunkOccurrence,
     RuntimeSmartContextArtifactDuplicateChunkFingerprint, RuntimeSmartContextArtifactLineIndex,
-    RuntimeSmartContextArtifactLineRange, RuntimeSmartContextArtifactRepoMap,
-    RuntimeSmartContextArtifactRepoMapEntry, RuntimeSmartContextArtifactRepoMapEntryKind,
-    RuntimeSmartContextArtifactRepoMapKey, RuntimeSmartContextArtifactSemanticLineRange,
+    RuntimeSmartContextArtifactLineRange, RuntimeSmartContextArtifactRepoMapEntry,
+    RuntimeSmartContextArtifactRepoMapEntryKind, RuntimeSmartContextArtifactRepoMapKey,
+    RuntimeSmartContextArtifactSemanticLineRange,
     runtime_smart_context_artifact_semantic_line_index, runtime_smart_context_bounded_string,
     runtime_smart_context_line_excerpt,
 };
@@ -65,18 +65,7 @@ pub(super) fn runtime_smart_context_artifact_line_index(
         test_failure_ranges: semantic_index.test_failure_ranges,
         error_ranges: semantic_index.error_ranges,
         symbol_ranges: semantic_index.symbol_ranges,
-        command_kind: semantic_index.command_kind.clone(),
-    }
-}
-
-pub(super) fn runtime_smart_context_artifact_line_index_needs_refresh(
-    line_index: Option<&RuntimeSmartContextArtifactLineIndex>,
-) -> bool {
-    match line_index {
-        Some(line_index) => {
-            line_index.semantic_schema_version < RUNTIME_SMART_CONTEXT_SEMANTIC_SCHEMA_VERSION
-        }
-        None => true,
+        command_kind: semantic_index.command_kind,
     }
 }
 
@@ -226,17 +215,6 @@ pub(super) fn runtime_smart_context_duplicate_chunk_fingerprints(
         });
     }
     (duplicates, complete)
-}
-
-pub(super) fn runtime_smart_context_limited_repo_map(
-    mut repo_map: RuntimeSmartContextArtifactRepoMap,
-    limit: usize,
-) -> RuntimeSmartContextArtifactRepoMap {
-    if repo_map.entries.len() > limit {
-        repo_map.entries.truncate(limit);
-        repo_map.complete = false;
-    }
-    repo_map
 }
 
 pub(super) fn runtime_smart_context_push_projection_source_ranges(

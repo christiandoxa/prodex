@@ -1,7 +1,7 @@
 use super::super::{
     RUNTIME_SMART_CONTEXT_MAX_REPO_MAP_ENTRIES,
     RUNTIME_SMART_CONTEXT_REPO_MAP_PREWARM_SCHEMA_VERSION, RuntimeSmartContextArtifactRepoMapKey,
-    runtime_smart_context_insert_repo_map_entry, runtime_smart_context_limited_repo_map,
+    runtime_smart_context_insert_repo_map_entry,
     runtime_smart_context_push_projection_source_ranges,
     runtime_smart_context_repo_map_first_path_range,
     runtime_smart_context_repo_map_module_from_path, runtime_smart_context_repo_map_nearest_path,
@@ -60,9 +60,13 @@ impl RuntimeSmartContextArtifactStore {
         }
 
         if let Some(prewarm) = prewarm
-            && self.projection_prewarm_valid(prewarm)
+            && Self::projection_prewarm_valid_for_source(prewarm, &self.projection_source_hash())
         {
-            return runtime_smart_context_limited_repo_map(prewarm.projection.clone(), limit);
+            let projection = &prewarm.projection;
+            return RuntimeSmartContextArtifactRepoMap {
+                complete: projection.complete && projection.entries.len() <= limit,
+                entries: projection.entries.iter().take(limit).cloned().collect(),
+            };
         }
 
         self.build_map_projection(limit, projection_kind)
@@ -207,43 +211,38 @@ impl RuntimeSmartContextArtifactStore {
         &mut self,
     ) {
         let source_hash = self.projection_source_hash();
-        let repo_valid = self
-            .repo_map_prewarm
-            .as_ref()
-            .is_some_and(|prewarm| self.projection_prewarm_valid_for_source(prewarm, &source_hash));
+        let repo_valid = self.repo_map_prewarm.as_ref().is_some_and(|prewarm| {
+            Self::projection_prewarm_valid_for_source(prewarm, &source_hash)
+        });
         if !repo_valid {
             self.repo_map_prewarm = Some(RuntimeSmartContextArtifactProjectionPrewarm {
                 schema_version: RUNTIME_SMART_CONTEXT_REPO_MAP_PREWARM_SCHEMA_VERSION,
                 source_hash: source_hash.clone(),
                 limit: RUNTIME_SMART_CONTEXT_MAX_REPO_MAP_ENTRIES,
-                projection: self.repo_map_projection(RUNTIME_SMART_CONTEXT_MAX_REPO_MAP_ENTRIES),
+                projection: self.build_map_projection(
+                    RUNTIME_SMART_CONTEXT_MAX_REPO_MAP_ENTRIES,
+                    RuntimeSmartContextArtifactProjectionKind::Repo,
+                ),
             });
         }
 
-        let symbol_valid = self
-            .symbol_map_prewarm
-            .as_ref()
-            .is_some_and(|prewarm| self.projection_prewarm_valid_for_source(prewarm, &source_hash));
+        let symbol_valid = self.symbol_map_prewarm.as_ref().is_some_and(|prewarm| {
+            Self::projection_prewarm_valid_for_source(prewarm, &source_hash)
+        });
         if !symbol_valid {
             self.symbol_map_prewarm = Some(RuntimeSmartContextArtifactProjectionPrewarm {
                 schema_version: RUNTIME_SMART_CONTEXT_REPO_MAP_PREWARM_SCHEMA_VERSION,
                 source_hash,
                 limit: RUNTIME_SMART_CONTEXT_MAX_REPO_MAP_ENTRIES,
-                projection: self.symbol_map_projection(RUNTIME_SMART_CONTEXT_MAX_REPO_MAP_ENTRIES),
+                projection: self.build_map_projection(
+                    RUNTIME_SMART_CONTEXT_MAX_REPO_MAP_ENTRIES,
+                    RuntimeSmartContextArtifactProjectionKind::Symbol,
+                ),
             });
         }
     }
 
-    fn projection_prewarm_valid(
-        &self,
-        prewarm: &RuntimeSmartContextArtifactProjectionPrewarm,
-    ) -> bool {
-        let source_hash = self.projection_source_hash();
-        self.projection_prewarm_valid_for_source(prewarm, &source_hash)
-    }
-
     fn projection_prewarm_valid_for_source(
-        &self,
         prewarm: &RuntimeSmartContextArtifactProjectionPrewarm,
         source_hash: &str,
     ) -> bool {

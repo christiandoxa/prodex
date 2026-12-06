@@ -1,7 +1,7 @@
 use super::super::{
     RUNTIME_SMART_CONTEXT_MAX_ARTIFACTS, RUNTIME_SMART_CONTEXT_MAX_TOTAL_BYTES,
-    runtime_smart_context_artifact_chunk_index, runtime_smart_context_artifact_line_index,
-    runtime_smart_context_artifact_line_index_needs_refresh,
+    RUNTIME_SMART_CONTEXT_SEMANTIC_SCHEMA_VERSION, runtime_smart_context_artifact_chunk_index,
+    runtime_smart_context_artifact_line_index,
 };
 use super::RuntimeSmartContextArtifactStore;
 use anyhow::{Context, bail};
@@ -171,26 +171,17 @@ impl RuntimeSmartContextArtifactStore {
 }
 
 fn refresh_loaded_artifact_index(artifact: &mut super::super::RuntimeSmartContextArtifact) {
-    let refresh_line_index =
-        runtime_smart_context_artifact_line_index_needs_refresh(artifact.line_index.as_ref());
-    if !refresh_line_index && artifact.chunk_index.is_some() {
+    if artifact.line_index.as_ref().is_none_or(|index| {
+        index.semantic_schema_version < RUNTIME_SMART_CONTEXT_SEMANTIC_SCHEMA_VERSION
+    }) {
+        artifact.line_index = Some(runtime_smart_context_artifact_line_index(&artifact.text));
+    } else if artifact.chunk_index.is_some() {
         return;
     }
-    let line_index = if refresh_line_index {
-        runtime_smart_context_artifact_line_index(&artifact.text)
-    } else {
-        artifact
-            .line_index
-            .clone()
-            .unwrap_or_else(|| runtime_smart_context_artifact_line_index(&artifact.text))
-    };
-    if refresh_line_index || artifact.line_index.is_none() {
-        artifact.line_index = Some(line_index.clone());
-    }
-    artifact.chunk_index = Some(runtime_smart_context_artifact_chunk_index(
-        &artifact.text,
-        &line_index,
-    ));
+    artifact.chunk_index = artifact
+        .line_index
+        .as_ref()
+        .map(|index| runtime_smart_context_artifact_chunk_index(&artifact.text, index));
 }
 
 fn valid_loaded_artifact(
