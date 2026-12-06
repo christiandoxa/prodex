@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use prodex_cli::ProdexUpdateArgs;
 use prodex_update_notice::{ProdexUpdateDecision, prodex_update_decision};
 use std::fs::File;
 use std::io::Write;
@@ -125,7 +124,7 @@ fn prodex_version_from_binary(path: &Path) -> Result<String> {
 }
 
 #[cfg(unix)]
-pub(crate) fn handle_prodex_update(_args: ProdexUpdateArgs) -> Result<()> {
+pub(crate) fn handle_prodex_update() -> Result<()> {
     let Some(preparation) = prepare_prodex_update()? else {
         return Ok(());
     };
@@ -151,7 +150,7 @@ pub(crate) fn handle_prodex_update(_args: ProdexUpdateArgs) -> Result<()> {
 }
 
 #[cfg(windows)]
-pub(crate) fn handle_prodex_update(_args: ProdexUpdateArgs) -> Result<()> {
+pub(crate) fn handle_prodex_update() -> Result<()> {
     let Some(preparation) = prepare_prodex_update()? else {
         return Ok(());
     };
@@ -223,7 +222,7 @@ fn bounded_update_output(bytes: &[u8]) -> String {
 }
 
 #[cfg(not(any(unix, windows)))]
-pub(crate) fn handle_prodex_update(_args: ProdexUpdateArgs) -> Result<()> {
+pub(crate) fn handle_prodex_update() -> Result<()> {
     anyhow::bail!(
         "prodex update supports macOS, Linux, and Windows; download a binary from https://github.com/christiandoxa/prodex/releases/latest"
     )

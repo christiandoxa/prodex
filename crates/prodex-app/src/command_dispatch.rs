@@ -130,7 +130,7 @@ pub(crate) fn execute_command(command: Commands, policy: &AppCommandStartupPlan)
         Commands::Doctor(args) => handle_doctor(args),
         Commands::Login(args) => handle_codex_login(args),
         Commands::Logout(args) => handle_codex_logout(args),
-        Commands::Update(args) => handle_prodex_update(args),
+        Commands::Update(_) => handle_prodex_update(),
         Commands::Quota(args) => handle_quota(args),
         Commands::Redeem(args) => handle_redeem(args),
         Commands::Ping(command) => handle_ping(command),
