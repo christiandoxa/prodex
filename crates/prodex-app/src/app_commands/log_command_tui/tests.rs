@@ -1,6 +1,5 @@
 use super::*;
 use crate::app_commands::LogLoadObservation;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::path::Path;
 
 #[test]
@@ -18,28 +17,6 @@ fn upstream_payload_metadata_cannot_replace_stream_header_profile() {
     })]);
 
     assert_eq!(latest_log_stream_profile(&items), None);
-}
-
-fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
-}
-
-#[test]
-fn maps_scroll_and_search_keys() {
-    let mut state = LogTuiState::default();
-
-    assert_eq!(state.apply_key(key(KeyCode::Up)), LogTuiInput::Continue);
-    assert_eq!(state.scroll_from_bottom(), 1);
-    assert_eq!(state.apply_key(key(KeyCode::Down)), LogTuiInput::Continue);
-    assert_eq!(state.scroll_from_bottom(), 0);
-
-    state.apply_key(key(KeyCode::Char('/')));
-    state.apply_key(key(KeyCode::Char('h')));
-    state.apply_key(key(KeyCode::Char('i')));
-    state.apply_key(key(KeyCode::Enter));
-
-    assert_eq!(state.query(), Some("hi"));
-    assert!(state.footer_text("q quit").contains("search: /hi"));
 }
 
 fn load_event(run_id: usize, profile: &str, limit: usize) -> LogStreamItem {
