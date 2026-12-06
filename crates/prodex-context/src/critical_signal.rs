@@ -148,28 +148,31 @@ pub fn critical_signal_lost_line_ranges_with_options(
     after: &str,
     options: CriticalSignalLineRangeOptions,
 ) -> Vec<CriticalSignalLineRange> {
+    try_critical_signal_lost_line_ranges_with_options(before, after, options).unwrap_or_default()
+}
+
+/// Returns `None` when the input or options exceed the scanner's limits.
+pub fn try_critical_signal_lost_line_ranges_with_options(
+    before: &str,
+    after: &str,
+    options: CriticalSignalLineRangeOptions,
+) -> Option<Vec<CriticalSignalLineRange>> {
+    if before.len().max(after.len()) > MAX_CRITICAL_SIGNAL_INPUT_BYTES {
+        return None;
+    }
     let check = critical_signal_self_check(before, after);
     if check.passed() || options.max_ranges == 0 {
-        return Vec::new();
+        return Some(Vec::new());
     }
 
-    let mut rows =
-        critical_signal_rows(before, after).expect("critical signal rows could not be prepared");
+    let mut rows = critical_signal_rows(before, after).ok()?;
     select_lost_line_ranges(
         &rows.before,
         &mut rows.after_available,
         check.lost.values(),
         options,
     )
-    .unwrap_or_else(|error| {
-        panic!(
-            "critical signal range selection failed: {error:?}; before_rows={} after_available={} line_count={} lost={:?} options={options:?}",
-            rows.before.len() * 8,
-            rows.after_available.len(),
-            rows.before.len(),
-            check.lost.values(),
-        )
-    })
+    .ok()
 }
 
 const MAX_SIGNAL_LINES: usize = 65_536;
@@ -325,12 +328,10 @@ fn strip_terminal_controls(input: &str) -> Result<Cow<'_, str>, std::string::Fro
 fn critical_signal_rows(before: &str, after: &str) -> Result<SignalRows, SignalError> {
     let before = normalize_command_output(before).map_err(|_| SignalError::InvalidOutput)?;
     let after = normalize_command_output(after).map_err(|_| SignalError::InvalidOutput)?;
-    let before_text = signal_lines(&before).collect::<Vec<_>>();
-    let after_text = signal_lines(&after).collect::<Vec<_>>();
     let with_counts = |text| (text, counts::counts_for_line(text));
     prepare_signal_rows(
-        before_text.into_iter().map(with_counts),
-        after_text.into_iter().map(with_counts),
+        signal_lines(&before).map(with_counts),
+        signal_lines(&after).map(with_counts),
     )
 }
 
@@ -343,23 +344,26 @@ fn signal_lines(input: &str) -> impl Iterator<Item = &str> {
 }
 
 fn prepare_signal_rows<'a>(
-    before: impl ExactSizeIterator<Item = (&'a str, [usize; 7])>,
-    after: impl ExactSizeIterator<Item = (&'a str, [usize; 7])>,
+    before: impl Iterator<Item = (&'a str, [usize; 7])>,
+    after: impl Iterator<Item = (&'a str, [usize; 7])>,
 ) -> Result<SignalRows, SignalError> {
-    if before.len() > MAX_SIGNAL_LINES || after.len() > MAX_SIGNAL_LINES {
-        return Err(SignalError::InvalidInput);
-    }
     let mut indices = HashMap::new();
     let mut after_available = Vec::new();
     // After rows reserve their keys before the before-only rows.
-    for (text, counts) in after {
+    for (index, (text, counts)) in after.enumerate() {
+        if index == MAX_SIGNAL_LINES {
+            return Err(SignalError::InvalidInput);
+        }
         if let Some(key) = signal_key(text, counts, &mut indices, &mut after_available)? {
             after_available[key] += 1;
         }
     }
 
-    let mut before_rows = Vec::with_capacity(before.len());
+    let mut before_rows = Vec::new();
     for (text, counts) in before {
+        if before_rows.len() == MAX_SIGNAL_LINES {
+            return Err(SignalError::InvalidInput);
+        }
         let key = signal_key(text, counts, &mut indices, &mut after_available)?;
         before_rows.push(SignalRow { key, counts });
     }
@@ -538,6 +542,13 @@ mod tests {
             critical_signal_lost_line_ranges("error: context probe\n", ""),
             [CriticalSignalLineRange { start: 1, end: 1 }]
         );
+    }
+
+    #[test]
+    fn lost_line_ranges_are_empty_when_the_line_budget_is_exceeded() {
+        let mut before = "noise\n".repeat(MAX_SIGNAL_LINES);
+        before.push_str("error: last line\n");
+        assert!(critical_signal_lost_line_ranges(&before, "").is_empty());
     }
 
     #[test]

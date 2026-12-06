@@ -95,6 +95,19 @@ tail";
     }
 
     #[test]
+    fn runtime_smart_context_artifact_marks_oversized_line_index_incomplete() {
+        let mut text = "noise\n".repeat(65_536);
+        text.push_str("error: last line\n");
+        let mut store = RuntimeSmartContextArtifactStore::default();
+        let artifact = store.insert_text(&text).expect("artifact inserted");
+
+        let index = store.line_index(&artifact.id).expect("artifact line index");
+        assert!(!index.complete);
+        assert!(index.critical_ranges.is_empty());
+        assert_eq!(store.get_text(&artifact.id).as_deref(), Some(text.as_str()));
+    }
+
+    #[test]
     fn runtime_smart_context_artifact_insert_stores_semantic_line_index() {
         let text = "\
 running 1 test

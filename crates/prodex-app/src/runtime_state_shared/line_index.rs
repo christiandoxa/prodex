@@ -18,28 +18,26 @@ use std::fmt::Write as _;
 pub(super) fn runtime_smart_context_artifact_line_index(
     text: &str,
 ) -> RuntimeSmartContextArtifactLineIndex {
-    let critical_input_fits = text.len() <= prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES;
-    let mut ranges = if critical_input_fits {
-        prodex_context::critical_signal_lost_line_ranges_with_options(
-            text,
-            "",
-            prodex_context::CriticalSignalLineRangeOptions {
-                context_lines: 1,
-                max_ranges: RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_RANGES.saturating_add(1),
-                max_range_lines: 6,
-            },
-        )
-    } else {
-        Vec::new()
-    };
-    let complete =
-        critical_input_fits && ranges.len() <= RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_RANGES;
-    ranges.truncate(RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_RANGES);
+    let ranges = prodex_context::try_critical_signal_lost_line_ranges_with_options(
+        text,
+        "",
+        prodex_context::CriticalSignalLineRangeOptions {
+            context_lines: 1,
+            max_ranges: RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_RANGES + 1,
+            max_range_lines: 6,
+        },
+    );
+    let mut index_complete = ranges
+        .as_ref()
+        .is_some_and(|ranges| ranges.len() <= RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_RANGES);
 
     let lines = text.lines().collect::<Vec<_>>();
     let mut indexed_ranges = Vec::new();
-    let mut index_complete = complete;
-    for range in ranges {
+    for range in ranges
+        .into_iter()
+        .flatten()
+        .take(RUNTIME_SMART_CONTEXT_MAX_LINE_INDEX_RANGES)
+    {
         let Some(excerpt) = runtime_smart_context_line_excerpt(&lines, range.start, range.end)
         else {
             index_complete = false;
