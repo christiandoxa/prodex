@@ -1,5 +1,6 @@
 use super::*;
 use std::borrow::Cow;
+use std::fmt;
 use std::io::{Read, Write};
 use std::ops::Range;
 
@@ -68,12 +69,14 @@ pub(crate) fn persist_codex_session_file_image_attachments(
     let Some(contents) = read_codex_session_attachment_file(session_file)? else {
         return Ok(None);
     };
-    match rewrite_codex_persisted_attachment_paths(codex_home, &contents)? {
-        Cow::Owned(rewritten) if rewritten != contents => {
+    match rewrite_codex_persisted_attachment_paths(codex_home, &contents) {
+        Ok(Cow::Owned(rewritten)) if rewritten != contents => {
             write_codex_session_attachment_file(session_file, &rewritten)?;
             Ok(Some(rewritten))
         }
-        _ => Ok(Some(contents)),
+        Ok(_) => Ok(Some(contents)),
+        Err(error) if error.is::<AttachmentRewriteTooLarge>() => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -300,10 +303,24 @@ fn rewrite_attachment_ranges(
     Ok(output)
 }
 
+#[derive(Debug)]
+struct AttachmentRewriteTooLarge;
+
+impl fmt::Display for AttachmentRewriteTooLarge {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "rewritten codex session exceeds safe size limit ({CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES} bytes)"
+        )
+    }
+}
+
+impl std::error::Error for AttachmentRewriteTooLarge {}
+
 fn check_rewritten_session_size(bytes: usize) -> Result<()> {
     anyhow::ensure!(
         bytes as u64 <= CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES,
-        "rewritten codex session exceeds safe size limit ({CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES} bytes)"
+        AttachmentRewriteTooLarge
     );
     Ok(())
 }

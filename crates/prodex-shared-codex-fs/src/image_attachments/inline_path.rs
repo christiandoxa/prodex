@@ -90,7 +90,13 @@ fn next_scan_cursor(bytes: &[u8], cursor: usize) -> usize {
         return cursor;
     }
     match bytes.get(cursor + 1) {
-        Some(b'u') if cursor + 6 <= bytes.len() => cursor + 6,
+        Some(b'u')
+            if bytes
+                .get(cursor + 2..cursor + 6)
+                .is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit)) =>
+        {
+            cursor + 6
+        }
         Some(b'"' | b'b' | b'f' | b'n' | b'r' | b't') => cursor + 2,
         _ => cursor,
     }
@@ -163,11 +169,19 @@ mod tests {
         assert_eq!(InlinePath::Clipboard.next(contents, 0), None);
         assert_eq!(
             scan_inline_path(
-                r"\u1😀é/tmp/codex-clipboard-fixture.png",
-                0,
+                "é/tmp/codex-clipboard-fixture.png",
+                1,
                 InlinePath::Clipboard
             ),
             Err(PathScanError::InvalidRange)
         );
+    }
+
+    #[test]
+    fn scanner_cursor_stays_on_utf8_boundaries_after_a_malformed_escape() {
+        let contents = r"\u1😀é";
+        let cursor = next_scan_cursor(contents.as_bytes(), 0);
+        assert!(contents.is_char_boundary(cursor));
+        assert_eq!(next_scan_cursor(br"\u0020", 0), 6);
     }
 }

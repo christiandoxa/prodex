@@ -15,8 +15,17 @@ fn attachment_path_expansion_respects_the_session_size_limit() {
         CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES as usize - input.len(),
     ));
 
-    let error = rewrite_codex_persisted_attachment_paths(&codex_home, &input).unwrap_err();
-    assert!(error.to_string().contains("exceeds safe size limit"));
+    let session_file = codex_home.join("rollout.jsonl");
+    fs::write(&session_file, input).unwrap();
+    assert!(
+        persist_codex_session_file_image_attachments(&codex_home, &session_file)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        fs::metadata(&session_file).unwrap().len(),
+        CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES
+    );
 }
 
 #[test]
