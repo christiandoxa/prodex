@@ -75,20 +75,17 @@ fn monitor_mcp_bridge(
     input: JoinHandle<Result<()>>,
     stderr: McpStderrReader,
 ) -> Result<()> {
-    let mut output = Some(output);
-    let mut input = Some(input);
-    let mut stderr = Some(stderr);
     loop {
-        if output.as_ref().is_some_and(JoinHandle::is_finished) {
-            return handle_finished_mcp_output(child, &mut output, &mut input, &mut stderr);
+        if output.is_finished() {
+            return handle_finished_mcp_output(child, output, input, stderr);
         }
 
         if let Some(status) = poll_mcp_child(child)? {
-            return handle_exited_mcp_child(child, status, &mut output, &mut input, &mut stderr);
+            return handle_exited_mcp_child(child, status, output, input, stderr);
         }
 
-        if input.as_ref().is_some_and(JoinHandle::is_finished) {
-            return handle_finished_mcp_input(child, &mut output, &mut input, &mut stderr);
+        if input.is_finished() {
+            return handle_finished_mcp_input(child, output, input, stderr);
         }
 
         std::thread::sleep(MCP_BRIDGE_MONITOR_INTERVAL);
@@ -97,39 +94,32 @@ fn monitor_mcp_bridge(
 
 fn handle_finished_mcp_input(
     child: &mut Child,
-    output: &mut Option<JoinHandle<Result<()>>>,
-    input: &mut Option<JoinHandle<Result<()>>>,
-    stderr: &mut Option<McpStderrReader>,
+    output: JoinHandle<Result<()>>,
+    input: JoinHandle<Result<()>>,
+    stderr: McpStderrReader,
 ) -> Result<()> {
-    let input_result = join_mcp_bridge_pump(
-        input.take().expect("finished input pump should exist"),
-        "input",
-    );
+    let input_result = join_mcp_bridge_pump(input, "input");
     let child_status = if input_result.is_ok() {
         wait_for_mcp_child_after_pipe_close(child)?
     } else {
         poll_mcp_child(child)?
     };
     stop_mcp_child(child);
-    let output_result =
-        join_mcp_bridge_pump(output.take().expect("output pump should exist"), "output");
+    let output_result = join_mcp_bridge_pump(output, "output");
     let stderr = join_mcp_stderr(stderr)?;
     output_result?;
     input_result.and_then(|()| {
-        child_status.map_or(Ok(()), |status| mcp_child_status_result(status, stderr))
+        child_status.map_or(Ok(()), |status| mcp_child_status_result(status, &stderr))
     })
 }
 
 fn handle_finished_mcp_output(
     child: &mut Child,
-    output: &mut Option<JoinHandle<Result<()>>>,
-    input: &mut Option<JoinHandle<Result<()>>>,
-    stderr: &mut Option<McpStderrReader>,
+    output: JoinHandle<Result<()>>,
+    input: JoinHandle<Result<()>>,
+    stderr: McpStderrReader,
 ) -> Result<()> {
-    if let Err(err) = join_mcp_bridge_pump(
-        output.take().expect("finished output pump should exist"),
-        "output",
-    ) {
+    if let Err(err) = join_mcp_bridge_pump(output, "output") {
         stop_mcp_child(child);
         return Err(err);
     }
@@ -139,18 +129,17 @@ fn handle_finished_mcp_output(
         bail!("MCP server closed stdout before exiting");
     };
     join_finished_mcp_input(input)?;
-    mcp_child_status_result(status, join_mcp_stderr(stderr)?)
+    mcp_child_status_result(status, &join_mcp_stderr(stderr)?)
 }
 
 fn handle_exited_mcp_child(
     child: &mut Child,
     status: ExitStatus,
-    output: &mut Option<JoinHandle<Result<()>>>,
-    input: &mut Option<JoinHandle<Result<()>>>,
-    stderr: &mut Option<McpStderrReader>,
+    output: JoinHandle<Result<()>>,
+    input: JoinHandle<Result<()>>,
+    stderr: McpStderrReader,
 ) -> Result<()> {
     stop_mcp_child(child);
-    let output = output.take().expect("output pump should exist");
     let deadline = Instant::now() + MCP_BRIDGE_OUTPUT_DRAIN_TIMEOUT;
     while !output.is_finished() && Instant::now() < deadline {
         std::thread::sleep(MCP_BRIDGE_MONITOR_INTERVAL);
@@ -160,15 +149,12 @@ fn handle_exited_mcp_child(
     }
     join_mcp_bridge_pump(output, "output")?;
     join_finished_mcp_input(input)?;
-    mcp_child_status_result(status, join_mcp_stderr(stderr)?)
+    mcp_child_status_result(status, &join_mcp_stderr(stderr)?)
 }
 
-fn join_finished_mcp_input(input: &mut Option<JoinHandle<Result<()>>>) -> Result<()> {
-    if input.as_ref().is_some_and(JoinHandle::is_finished) {
-        join_mcp_bridge_pump(
-            input.take().expect("finished input pump should exist"),
-            "input",
-        )?;
+fn join_finished_mcp_input(input: JoinHandle<Result<()>>) -> Result<()> {
+    if input.is_finished() {
+        join_mcp_bridge_pump(input, "input")?;
     }
     Ok(())
 }
@@ -218,13 +204,9 @@ fn read_bounded_mcp_stderr(mut reader: impl Read) -> io::Result<(Vec<u8>, bool)>
     }
 }
 
-fn join_mcp_stderr(stderr: &mut Option<McpStderrReader>) -> Result<(Vec<u8>, bool)> {
-    crate::join_thread_with_timeout(
-        stderr.take().expect("MCP stderr reader should exist"),
-        MCP_BRIDGE_OUTPUT_DRAIN_TIMEOUT,
-        "MCP bridge stderr",
-    )?
-    .context("failed to read MCP server stderr")
+fn join_mcp_stderr(stderr: McpStderrReader) -> Result<(Vec<u8>, bool)> {
+    crate::join_thread_with_timeout(stderr, MCP_BRIDGE_OUTPUT_DRAIN_TIMEOUT, "MCP bridge stderr")?
+        .context("failed to read MCP server stderr")
 }
 
 fn stop_mcp_child(child: &mut Child) {
@@ -232,7 +214,7 @@ fn stop_mcp_child(child: &mut Child) {
     let _ = child.wait();
 }
 
-fn mcp_child_status_result(status: ExitStatus, stderr: (Vec<u8>, bool)) -> Result<()> {
+fn mcp_child_status_result(status: ExitStatus, stderr: &(Vec<u8>, bool)) -> Result<()> {
     if !status.success() {
         let diagnostic = String::from_utf8_lossy(&stderr.0);
         let diagnostic = diagnostic.trim();
@@ -261,17 +243,17 @@ mod tests {
         let mut child = command.spawn().unwrap();
         let mut stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
-        let mut output = Some(std::thread::spawn(move || {
+        let output = std::thread::spawn(move || {
             let mut bytes = Vec::new();
             stdout.read_to_end(&mut bytes)?;
             Ok(())
-        }));
-        let mut input = Some(std::thread::spawn(|| Ok(())));
-        let mut stderr = Some(std::thread::spawn(move || read_bounded_mcp_stderr(stderr)));
+        });
+        let input = std::thread::spawn(|| Ok(()));
+        let stderr = std::thread::spawn(move || read_bounded_mcp_stderr(stderr));
         let status = child.wait().unwrap();
         let started = Instant::now();
 
-        handle_exited_mcp_child(&mut child, status, &mut output, &mut input, &mut stderr).unwrap();
+        handle_exited_mcp_child(&mut child, status, output, input, stderr).unwrap();
 
         assert!(started.elapsed() < Duration::from_secs(2));
     }
