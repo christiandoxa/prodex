@@ -498,6 +498,43 @@ fn smart_context_large_exact_inline_round_trip_does_not_panic() {
 }
 
 #[test]
+fn smart_context_oversized_unexpandable_duplicate_passes_through_without_disabling() {
+    let shared = smart_context_test_shared("oversized-unexpandable-duplicate");
+    register_runtime_smart_context_proxy_state(&shared, true, None, None);
+    smart_context_observe_minimal_budget(&shared);
+    let output = format!(
+        "[prodex-context-ref v=1 invalid] psc:z\n{}",
+        "line: duplicate diagnostic\n".repeat(200)
+    );
+    let mut request = smart_context_test_request(serde_json::json!({
+        "input": [
+            {"type": "function_call_output", "call_id": "call_large_1", "output": output},
+            {"type": "function_call_output", "call_id": "call_large_2", "output": output}
+        ]
+    }));
+    let mut padded =
+        vec![b' '; prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES + 1 - request.body.len()];
+    padded.extend_from_slice(&request.body);
+    request.body = padded;
+    assert!(request.body.len() > prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES);
+
+    let prepared = prepare_runtime_smart_context_http_body(
+        1694,
+        &request,
+        &shared,
+        RuntimeRouteKind::Responses,
+    )
+    .expect("oversized candidate should pass through");
+
+    assert!(matches!(prepared, Cow::Borrowed(_)));
+    assert_eq!(prepared.as_ref(), request.body.as_slice());
+    let log = read_runtime_proxy_test_log(&shared.log_path);
+    assert!(!log.contains("smart_context_panic"), "{log}");
+    assert!(!log.contains("smart_context_disabled"), "{log}");
+    assert!(log.contains("self_check=critical_signal_limit"), "{log}");
+}
+
+#[test]
 fn smart_context_large_artifact_reference_still_rehydrates() {
     let shared = smart_context_test_shared("large-artifact-rehydration");
     register_runtime_smart_context_proxy_state(&shared, true, Some(32_000), None);

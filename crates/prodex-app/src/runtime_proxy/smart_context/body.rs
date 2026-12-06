@@ -462,65 +462,81 @@ fn finish_runtime_smart_context_body<'a>(
     let critical_signal_input_exceeds_limit = request.body.len()
         > prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES
         || critical_signal_candidate.len() > prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES;
-    let critical_signal_check = if exact_inline_round_trip {
-        // Exact JSON round-trip proves equality; the text scanner has a 1 MiB input cap.
-        let counts = if request.body.len() <= prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES {
-            prodex_context::count_critical_signals(&String::from_utf8_lossy(&request.body))
-        } else {
-            prodex_context::CriticalSignalCounts::default()
-        };
-        prodex_context::CriticalSignalSelfCheck {
-            before: counts,
-            after: counts,
-            lost: Default::default(),
-            gained: Default::default(),
-        }
-    } else if critical_signal_input_exceeds_limit && runtime_smart_context_is_rehydrate_only(&stats)
-    {
-        // The bounded scanner cannot accept either body; rehydration restores verified stored text.
-        prodex_context::CriticalSignalSelfCheck {
-            before: Default::default(),
-            after: Default::default(),
-            lost: Default::default(),
-            gained: Default::default(),
-        }
+    let rehydrate_only = runtime_smart_context_is_rehydrate_only(&stats);
+    let critical_signal_limit_fallback =
+        critical_signal_input_exceeds_limit && !exact_inline_round_trip && !rehydrate_only;
+    let validation = if critical_signal_limit_fallback {
+        Err("critical_signal_limit")
     } else {
-        runtime_smart_context_critical_signal_self_check(&request.body, critical_signal_candidate)
+        let critical_signal_check = if exact_inline_round_trip {
+            // Exact JSON round-trip proves equality; the text scanner has a 1 MiB input cap.
+            let counts = if request.body.len() <= prodex_context::MAX_CRITICAL_SIGNAL_INPUT_BYTES {
+                prodex_context::count_critical_signals(&String::from_utf8_lossy(&request.body))
+            } else {
+                prodex_context::CriticalSignalCounts::default()
+            };
+            prodex_context::CriticalSignalSelfCheck {
+                before: counts,
+                after: counts,
+                lost: Default::default(),
+                gained: Default::default(),
+            }
+        } else if critical_signal_input_exceeds_limit && rehydrate_only {
+            // The bounded scanner cannot accept either body; rehydration restores verified stored text.
+            prodex_context::CriticalSignalSelfCheck {
+                before: Default::default(),
+                after: Default::default(),
+                lost: Default::default(),
+                gained: Default::default(),
+            }
+        } else {
+            runtime_smart_context_critical_signal_self_check(
+                &request.body,
+                critical_signal_candidate,
+            )
+        };
+        let regression_check = runtime_smart_context_regression_self_check(
+            &request.body,
+            &body,
+            &prepared.request_token_count,
+            &body_token_count,
+            critical_signal_check,
+            prepared.transform_exactness.clone(),
+            unresolved_rehydrate_refs.clone(),
+        );
+        match runtime_smart_context_fallback_exact_reason(
+            &regression_check,
+            critical_signal_check,
+            &stats,
+        ) {
+            Some(reason) => Err(reason),
+            None => Ok(regression_check.saved_tokens),
+        }
     };
-    let regression_check = runtime_smart_context_regression_self_check(
-        &request.body,
-        &body,
-        &prepared.request_token_count,
-        &body_token_count,
-        critical_signal_check,
-        prepared.transform_exactness.clone(),
-        unresolved_rehydrate_refs.clone(),
-    );
-    if let Some(fallback_reason) = runtime_smart_context_fallback_exact_reason(
-        &regression_check,
-        critical_signal_check,
-        &stats,
-    ) {
-        stats.full_request_fallback_count = stats.full_request_fallback_count.saturating_add(1);
-        runtime_smart_context_log(RuntimeSmartContextLogInput {
-            request_id,
-            shared,
-            scope: &prepared.scope,
-            rollout,
-            route_kind,
-            transport,
-            tier: runtime_smart_context_tier_label(prepared.budget.tier),
-            decision: runtime_proxy_crate::SMART_CONTEXT_SELF_CHECK_PASSTHROUGH,
-            reasons: prepared.rewrite_reason_label,
-            body_bytes_before: request.body.len(),
-            body_bytes_after: request.body.len(),
-            stats,
-            budget: &prepared.budget,
-            token_count_after: &prepared.request_token_count,
-            self_check: fallback_reason,
-        });
-        return Ok(Cow::Borrowed(&request.body));
-    }
+    let saved_tokens = match validation {
+        Ok(saved_tokens) => saved_tokens,
+        Err(fallback_reason) => {
+            stats.full_request_fallback_count = stats.full_request_fallback_count.saturating_add(1);
+            runtime_smart_context_log(RuntimeSmartContextLogInput {
+                request_id,
+                shared,
+                scope: &prepared.scope,
+                rollout,
+                route_kind,
+                transport,
+                tier: runtime_smart_context_tier_label(prepared.budget.tier),
+                decision: runtime_proxy_crate::SMART_CONTEXT_SELF_CHECK_PASSTHROUGH,
+                reasons: prepared.rewrite_reason_label,
+                body_bytes_before: request.body.len(),
+                body_bytes_after: request.body.len(),
+                stats,
+                budget: &prepared.budget,
+                token_count_after: &prepared.request_token_count,
+                self_check: fallback_reason,
+            });
+            return Ok(Cow::Borrowed(&request.body));
+        }
+    };
     if started_at.elapsed() > Duration::from_millis(SMART_CONTEXT_REWRITE_DEADLINE_MS) {
         runtime_smart_context_log(RuntimeSmartContextLogInput {
             request_id,
@@ -565,7 +581,7 @@ fn finish_runtime_smart_context_body<'a>(
         &mut prepared.planned_state,
         RuntimeSmartContextRewriteSafetyObservation {
             safe: true,
-            saved_tokens: regression_check.saved_tokens,
+            saved_tokens,
         },
     );
     if !commit_runtime_smart_context_proxy_state_for_scope(
