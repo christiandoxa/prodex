@@ -261,20 +261,36 @@ pub fn resolve_optional_tools(
     selected: &OptionalToolSet,
     required: &OptionalToolSet,
 ) -> ToolActivationPlan {
+    resolve_optional_tool_plan(selected, required, ToolCheck::Full)
+}
+
+#[derive(Clone, Copy)]
+enum ToolCheck {
+    Full,
+    Launch,
+}
+
+fn resolve_optional_tool_plan(
+    selected: &OptionalToolSet,
+    required: &OptionalToolSet,
+    check: ToolCheck,
+) -> ToolActivationPlan {
     let mut plan = ToolActivationPlan::default();
     for id in selected.iter() {
         let started = Instant::now();
-        let health = optional_tool_status(id);
+        let required = required.contains(id);
+        let check = if required { ToolCheck::Full } else { check };
+        let health = tool_status(id, check);
         if health.status == ToolHealthStatus::Installed {
             plan.activations.push(ToolActivation {
                 tool: ResolvedTool {
                     descriptor: optional_tool_descriptor(id),
                     source: health.source.unwrap_or(ToolDiscoverySource::ManagedRoot),
-                    path: health.path.clone(),
-                    version: health.version.clone(),
-                    digest: health.digest.clone(),
+                    path: health.path,
+                    version: health.version,
+                    digest: health.digest,
                 },
-                required: required.contains(id),
+                required,
             });
         } else {
             plan.unavailable.push(health);
@@ -296,9 +312,13 @@ fn emit_optional_tool_timing(id: OptionalToolId, started: Instant) {
 }
 
 pub fn optional_tool_status(id: OptionalToolId) -> ToolHealth {
+    tool_status(id, ToolCheck::Full)
+}
+
+fn tool_status(id: OptionalToolId, check: ToolCheck) -> ToolHealth {
     match id {
-        OptionalToolId::Rtk => command_tool_status(id, "rtk"),
-        OptionalToolId::CodebaseMemoryMcp => command_tool_status(id, "codebase-memory-mcp"),
+        OptionalToolId::Rtk => command_tool_status(id, "rtk", check),
+        OptionalToolId::CodebaseMemoryMcp => command_tool_status(id, "codebase-memory-mcp", check),
         OptionalToolId::PlaywrightMcp => playwright_tool_status(),
         OptionalToolId::Ponytail => ponytail::tool_status(),
         OptionalToolId::Presidio => ToolHealth {
@@ -314,12 +334,12 @@ pub fn optional_tool_status(id: OptionalToolId) -> ToolHealth {
     }
 }
 
-fn command_tool_status(id: OptionalToolId, command: &str) -> ToolHealth {
+fn command_tool_status(id: OptionalToolId, command: &str, check: ToolCheck) -> ToolHealth {
     let roots = managed_optimizer_roots();
     for root in &roots {
         for candidate in managed_optimizer_command_candidates(root, command) {
             if candidate.is_file() {
-                return resolved_managed_command(id, root, candidate, &["--version"])
+                return resolved_managed_command(id, root, candidate, check)
                     .map(ToolHealth::installed)
                     .unwrap_or_else(|error| invalid_tool(id, error));
             }
@@ -328,7 +348,8 @@ fn command_tool_status(id: OptionalToolId, command: &str) -> ToolHealth {
     for root in path_dirs_from_env() {
         let candidate = root.join(command);
         if candidate.is_file() {
-            return resolved_command_tool(id, candidate, ToolDiscoverySource::Path, &["--version"])
+            return check
+                .resolve_command(id, candidate, ToolDiscoverySource::Path)
                 .map(ToolHealth::installed)
                 .unwrap_or_else(|error| invalid_tool(id, error));
         }
@@ -336,14 +357,10 @@ fn command_tool_status(id: OptionalToolId, command: &str) -> ToolHealth {
         for suffix in ["exe", "cmd", "bat"] {
             let candidate = root.join(format!("{command}.{suffix}"));
             if candidate.is_file() {
-                return resolved_command_tool(
-                    id,
-                    candidate,
-                    ToolDiscoverySource::Path,
-                    &["--version"],
-                )
-                .map(ToolHealth::installed)
-                .unwrap_or_else(|error| invalid_tool(id, error));
+                return check
+                    .resolve_command(id, candidate, ToolDiscoverySource::Path)
+                    .map(ToolHealth::installed)
+                    .unwrap_or_else(|error| invalid_tool(id, error));
             }
         }
     }
@@ -351,6 +368,20 @@ fn command_tool_status(id: OptionalToolId, command: &str) -> ToolHealth {
         id,
         format!("{command} was not found in managed roots or PATH"),
     )
+}
+
+impl ToolCheck {
+    fn resolve_command(
+        self,
+        id: OptionalToolId,
+        path: PathBuf,
+        source: ToolDiscoverySource,
+    ) -> Result<ResolvedTool> {
+        match self {
+            Self::Full => resolved_command_tool(id, path, source, &["--version"]),
+            Self::Launch => resolved_command_tool_for_launch(id, path, source),
+        }
+    }
 }
 
 fn playwright_tool_status() -> ToolHealth {
@@ -453,10 +484,10 @@ fn resolved_managed_command(
     id: OptionalToolId,
     root: &Path,
     path: PathBuf,
-    args: &[&str],
+    check: ToolCheck,
 ) -> Result<ResolvedTool> {
     let program = validated_managed_tool_file(root, &path)?;
-    resolved_command_tool(id, program, ToolDiscoverySource::ManagedRoot, args)
+    check.resolve_command(id, program, ToolDiscoverySource::ManagedRoot)
 }
 
 // Confinement is checked before executing version/health probes. A rejected
@@ -512,13 +543,13 @@ fn resolved_command_tool(
     Ok(ResolvedTool {
         descriptor: optional_tool_descriptor(id),
         source,
-        path: Some(program.to_path_buf()),
+        path: Some(program),
         version: Some(version),
         digest: Some(digest),
     })
 }
 
-pub(super) fn resolved_command_tool_for_launch(
+fn resolved_command_tool_for_launch(
     id: OptionalToolId,
     path: PathBuf,
     source: ToolDiscoverySource,

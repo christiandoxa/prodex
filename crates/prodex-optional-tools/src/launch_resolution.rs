@@ -1,91 +1,12 @@
 use super::*;
 
-/// Resolves optional tools for an interactive launch without running optional health probes.
-///
-/// Required tools still use the full health path. Optional command tools are accepted only
-/// after bounded path/root validation; `capability super-doctor` remains the explicit health
-/// check for version, daemon, and package validation.
+/// Resolves tools for an interactive launch using version checks for optional command tools.
+/// Required tools still use the full health check.
 pub fn resolve_optional_tools_for_launch(
     selected: &OptionalToolSet,
     required: &OptionalToolSet,
 ) -> ToolActivationPlan {
-    let mut plan = ToolActivationPlan::default();
-    for id in selected.iter() {
-        let started = Instant::now();
-        let health = if required.contains(id) {
-            optional_tool_status(id)
-        } else {
-            optional_tool_launch_status(id)
-        };
-        if health.status == ToolHealthStatus::Installed {
-            plan.activations.push(ToolActivation {
-                tool: ResolvedTool {
-                    descriptor: optional_tool_descriptor(id),
-                    source: health.source.unwrap_or(ToolDiscoverySource::ManagedRoot),
-                    path: health.path.clone(),
-                    version: health.version.clone(),
-                    digest: health.digest.clone(),
-                },
-                required: required.contains(id),
-            });
-        } else {
-            plan.unavailable.push(health);
-        }
-        emit_optional_tool_timing(id, started);
-    }
-    plan
-}
-
-fn optional_tool_launch_status(id: OptionalToolId) -> ToolHealth {
-    match id {
-        OptionalToolId::Rtk => fast_command_tool_status(id, "rtk"),
-        OptionalToolId::CodebaseMemoryMcp => fast_command_tool_status(id, "codebase-memory-mcp"),
-        OptionalToolId::PlaywrightMcp => playwright_tool_status(),
-        OptionalToolId::Ponytail => ponytail::tool_status(),
-        OptionalToolId::Presidio => optional_tool_status(id),
-    }
-}
-
-fn fast_command_tool_status(id: OptionalToolId, command: &str) -> ToolHealth {
-    for root in managed_optimizer_roots() {
-        for candidate in managed_optimizer_command_candidates(&root, command) {
-            if candidate.is_file() {
-                return fast_resolved_managed_command(id, &root, candidate)
-                    .map(ToolHealth::installed)
-                    .unwrap_or_else(|error| invalid_tool(id, error));
-            }
-        }
-    }
-    for root in path_dirs_from_env() {
-        let candidate = root.join(command);
-        if candidate.is_file() {
-            return resolved_command_tool_for_launch(id, candidate, ToolDiscoverySource::Path)
-                .map(ToolHealth::installed)
-                .unwrap_or_else(|error| invalid_tool(id, error));
-        }
-        #[cfg(windows)]
-        for suffix in ["exe", "cmd", "bat"] {
-            let candidate = root.join(format!("{command}.{suffix}"));
-            if candidate.is_file() {
-                return resolved_command_tool_for_launch(id, candidate, ToolDiscoverySource::Path)
-                    .map(ToolHealth::installed)
-                    .unwrap_or_else(|error| invalid_tool(id, error));
-            }
-        }
-    }
-    ToolHealth::missing(
-        id,
-        format!("{command} was not found in managed roots or PATH"),
-    )
-}
-
-fn fast_resolved_managed_command(
-    id: OptionalToolId,
-    root: &Path,
-    path: PathBuf,
-) -> Result<ResolvedTool> {
-    let program = validated_managed_tool_file(root, &path)?;
-    resolved_command_tool_for_launch(id, program, ToolDiscoverySource::ManagedRoot)
+    resolve_optional_tool_plan(selected, required, ToolCheck::Launch)
 }
 
 #[cfg(all(test, unix))]
@@ -112,9 +33,10 @@ mod managed_probe_tests {
             OptionalToolId::Rtk,
             &managed,
             candidate.clone(),
-            &["--version"],
+            ToolCheck::Full,
         );
-        let optional = fast_resolved_managed_command(OptionalToolId::Rtk, &managed, candidate);
+        let optional =
+            resolved_managed_command(OptionalToolId::Rtk, &managed, candidate, ToolCheck::Launch);
         let executed = marker.exists();
         fs::remove_dir_all(root).unwrap();
         assert!(required.unwrap_err().to_string().contains("escapes"));

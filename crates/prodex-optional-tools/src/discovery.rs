@@ -123,15 +123,14 @@ fn push_unique_path(paths: &mut Vec<PathBuf>, path: PathBuf) {
 }
 
 fn push_command_candidate(candidates: &mut Vec<PathBuf>, path: PathBuf) {
-    candidates.push(path.clone());
     #[cfg(windows)]
-    if path.extension().is_none() {
-        if let Some(file_name) = path.file_name() {
-            let mut exe_name = file_name.to_os_string();
-            exe_name.push(".exe");
-            candidates.push(path.with_file_name(exe_name));
-        }
+    if path.extension().is_none() && path.file_name().is_some() {
+        let executable = path.with_extension("exe");
+        candidates.push(path);
+        candidates.push(executable);
+        return;
     }
+    candidates.push(path);
 }
 
 #[cfg(test)]
