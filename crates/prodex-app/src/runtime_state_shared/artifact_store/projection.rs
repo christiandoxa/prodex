@@ -29,6 +29,7 @@ impl RuntimeSmartContextArtifactProjectionKind {
 }
 
 impl RuntimeSmartContextArtifactStore {
+    #[cfg(test)]
     pub(crate) fn repo_map_projection(&self, limit: usize) -> RuntimeSmartContextArtifactRepoMap {
         self.map_projection_from_prewarm_or_build(
             limit,
@@ -37,6 +38,7 @@ impl RuntimeSmartContextArtifactStore {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn symbol_map_projection(&self, limit: usize) -> RuntimeSmartContextArtifactRepoMap {
         self.map_projection_from_prewarm_or_build(
             limit,
@@ -45,6 +47,7 @@ impl RuntimeSmartContextArtifactStore {
         )
     }
 
+    #[cfg(test)]
     fn map_projection_from_prewarm_or_build(
         &self,
         limit: usize,

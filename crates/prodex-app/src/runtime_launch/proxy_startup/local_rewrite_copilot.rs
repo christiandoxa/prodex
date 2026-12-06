@@ -58,8 +58,7 @@ mod auth;
 mod state;
 use self::auth::{
     runtime_copilot_auth_attempts_for_request, runtime_copilot_binding_recorder,
-    runtime_copilot_public_endpoint, runtime_copilot_remember_accepted_identity,
-    runtime_copilot_upstream_base_url,
+    runtime_copilot_public_endpoint, runtime_copilot_upstream_base_url,
 };
 use self::state::RuntimeCopilotSelectedAuth;
 pub(super) use self::state::{

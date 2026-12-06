@@ -1,4 +1,3 @@
-use anyhow::Result;
 use std::time::{Duration, Instant};
 
 use super::{
@@ -156,7 +155,7 @@ pub(crate) fn acquire_runtime_profile_inflight_guard(
     shared: &RuntimeRotationProxyShared,
     profile_name: &str,
     context: &'static str,
-) -> Result<RuntimeProfileInFlightGuard> {
+) -> anyhow::Result<RuntimeProfileInFlightGuard> {
     try_acquire_runtime_profile_inflight_guard(shared, profile_name, context, true)
         .ok_or_else(|| anyhow::anyhow!("unbounded profile in-flight admission was rejected"))
 }

@@ -7,6 +7,7 @@ use super::super::deepseek_rewrite::{
     RuntimeDeepSeekConversationStore, RuntimeDeepSeekTranslatedRequest,
 };
 use super::super::local_rewrite::RuntimeLocalRewriteProviderOptions;
+use super::auth::runtime_copilot_remember_accepted_identity;
 use super::state::{RuntimeCopilotOAuthPoolState, RuntimeCopilotSelectedAuth};
 use super::*;
 use prodex_state::ResponseProfileBinding;
