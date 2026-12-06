@@ -4,7 +4,10 @@ use super::{
     QuotaProviderFilter, QuotaReport, QuotaReportProvider, build_upstream_blocking_http_client,
     format_response_body, quota_error_message, validate_credential_free_http_url,
 };
-use crate::{RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES, read_blocking_response_body_with_limit};
+use crate::{
+    RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES, read_blocking_response_body_with_limit,
+    runtime_external_provider_config::provider_api_keys_from_list,
+};
 use anyhow::{Context, Result, bail};
 use chrono::Local;
 use serde_json::Value;
@@ -124,16 +127,6 @@ fn deepseek_api_keys_from_env() -> Option<Vec<String>> {
                 .filter(|value| !value.is_empty())
                 .map(|value| vec![value])
         })
-}
-
-fn provider_api_keys_from_list(value: &str) -> Option<Vec<String>> {
-    let keys = value
-        .split([',', ';', '\n'])
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .collect::<Vec<_>>();
-    (!keys.is_empty()).then_some(keys)
 }
 
 fn deepseek_quota_from_balance(value: &Value) -> Result<ExternalQuotaInfo> {

@@ -1,4 +1,4 @@
-use super::runtime_kiro_json_parts;
+use super::super::local_rewrite_upstream::runtime_local_rewrite_json_parts;
 use crate::RuntimeHeapTrimmedBufferedResponseParts;
 use prodex_provider_core::{
     ProviderEndpoint, ProviderId, ProviderTransformInput, ProviderTransformLoss,
@@ -84,7 +84,7 @@ fn strip_kiro_external_tool_controls(
 }
 
 fn invalid_request(message: &str, code: &str) -> RuntimeHeapTrimmedBufferedResponseParts {
-    runtime_kiro_json_parts(
+    runtime_local_rewrite_json_parts(
         400,
         prodex_provider_core::kiro_provider_core_invalid_request_error_value(message, code),
     )

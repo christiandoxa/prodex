@@ -1,4 +1,5 @@
 use crate::RuntimeDeepSeekWebSearchMode;
+use crate::runtime_external_provider_config::provider_api_keys_from_list;
 use anyhow::{Context, Result, bail};
 use std::env;
 #[cfg(test)]
@@ -91,16 +92,6 @@ pub(crate) fn runtime_gemini_api_keys_from_request_or_env(
     )
 }
 
-fn runtime_provider_api_keys_from_list(value: &str) -> Option<Vec<String>> {
-    let keys = value
-        .split([',', ';', '\n'])
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .collect::<Vec<_>>();
-    (!keys.is_empty()).then_some(keys)
-}
-
 fn runtime_provider_api_keys_from_request_or_env(
     value: Option<&str>,
     value_name: &str,
@@ -115,7 +106,7 @@ fn runtime_provider_api_keys_from_request_or_env(
     for env_name in plural_env_names {
         if let Ok(value) = env::var(env_name) {
             return Ok(Some(
-                runtime_provider_api_keys_from_list(&value)
+                provider_api_keys_from_list(&value)
                     .with_context(|| format!("{env_name} cannot be empty"))?,
             ));
         }
@@ -148,10 +139,10 @@ mod tests {
     #[test]
     fn provider_api_key_list_accepts_common_separators() {
         assert_eq!(
-            runtime_provider_api_keys_from_list(" one, two;three\nfour ").unwrap(),
+            provider_api_keys_from_list(" one, two;three\nfour ").unwrap(),
             vec!["one", "two", "three", "four"]
         );
-        assert!(runtime_provider_api_keys_from_list(" , ; \n ").is_none());
+        assert!(provider_api_keys_from_list(" , ; \n ").is_none());
     }
 
     #[test]

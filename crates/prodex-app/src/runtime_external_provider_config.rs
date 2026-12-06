@@ -31,6 +31,16 @@ pub(crate) const COPILOT_RUNTIME_MODEL_CATALOG_FILE: &str =
     "prodex-copilot-runtime-model-catalog.json";
 pub(crate) const PROVIDER_MODEL_CATALOG_MAX_BYTES: u64 = 1024 * 1024;
 
+pub(crate) fn provider_api_keys_from_list(value: &str) -> Option<Vec<String>> {
+    let keys = value
+        .split([',', ';', '\n'])
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    (!keys.is_empty()).then_some(keys)
+}
+
 pub(crate) fn read_provider_model_catalog_text(path: &Path) -> Result<Option<String>> {
     let file = match fs::File::open(path) {
         Ok(file) => file,

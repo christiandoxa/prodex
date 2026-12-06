@@ -1,7 +1,6 @@
 mod messages;
 mod process;
 mod request_validation;
-mod response;
 mod stream;
 #[path = "local_rewrite_kiro/stream_driver.rs"]
 mod stream_driver;
@@ -10,7 +9,6 @@ use self::process::{
     runtime_kiro_configure_process_group, runtime_kiro_streaming_command,
     runtime_kiro_terminate_child,
 };
-use self::response::runtime_kiro_json_parts;
 use self::stream::runtime_kiro_finish_stream;
 #[cfg(test)]
 use self::stream_driver::runtime_kiro_next_stream_line;
@@ -37,8 +35,8 @@ use super::local_rewrite_gemini_compact::{
 use super::local_rewrite_upstream::RuntimeLocalRewriteStreamingResponse;
 use super::local_rewrite_upstream::{
     RuntimeLocalRewriteBindingContext, runtime_local_rewrite_binding_context,
-    runtime_local_rewrite_binding_recorder, runtime_local_rewrite_raw_binding_identity,
-    runtime_local_rewrite_remember_accepted_binding,
+    runtime_local_rewrite_binding_recorder, runtime_local_rewrite_json_parts,
+    runtime_local_rewrite_raw_binding_identity, runtime_local_rewrite_remember_accepted_binding,
 };
 use super::provider_bridge::RuntimeProviderBridgeKind;
 use super::provider_sse_events::{
@@ -129,7 +127,7 @@ pub(super) fn runtime_kiro_models_buffered_response(
     ) {
         Ok(catalog) => catalog,
         Err(error) => {
-            return Some(runtime_kiro_json_parts(
+            return Some(runtime_local_rewrite_json_parts(
                 503,
                 prodex_provider_core::kiro_provider_core_invalid_request_error_value(
                     &error.to_string(),
@@ -139,14 +137,14 @@ pub(super) fn runtime_kiro_models_buffered_response(
         }
     };
     let Some(model_id) = model_id else {
-        return Some(runtime_kiro_json_parts(
+        return Some(runtime_local_rewrite_json_parts(
             200,
             prodex_provider_core::kiro_provider_core_model_list_value(&model_catalog),
         ));
     };
     let (status, body) =
         prodex_provider_core::kiro_provider_core_model_value_or_not_found(&model_catalog, model_id);
-    Some(runtime_kiro_json_parts(status, body))
+    Some(runtime_local_rewrite_json_parts(status, body))
 }
 
 pub(super) fn send_runtime_kiro_upstream_request(
@@ -225,7 +223,7 @@ pub(super) fn send_runtime_kiro_upstream_request(
 
 fn runtime_kiro_unsupported_route_result(path: &str) -> RuntimeLocalRewriteUpstreamResult {
     RuntimeLocalRewriteUpstreamResult {
-        response: RuntimeLocalRewriteUpstreamResponse::Buffered(runtime_kiro_json_parts(
+        response: RuntimeLocalRewriteUpstreamResponse::Buffered(runtime_local_rewrite_json_parts(
             501,
             prodex_provider_core::kiro_provider_core_unsupported_path_error_value(path),
         )),

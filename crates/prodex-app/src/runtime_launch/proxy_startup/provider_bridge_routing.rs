@@ -1,3 +1,4 @@
+use super::super::local_rewrite_upstream::runtime_local_rewrite_json_parts;
 use super::super::provider_models::{
     runtime_provider_model_catalog_json, runtime_provider_model_json_for,
 };
@@ -53,7 +54,7 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_models_buffered
     let models = match runtime_provider_model_catalog_json(kind, dynamic_catalog) {
         Ok(models) => models,
         Err(error) => {
-            return Some(runtime_provider_json_response(
+            return Some(runtime_local_rewrite_json_parts(
                 503,
                 serde_json::json!({
                     "error": {
@@ -69,7 +70,7 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_models_buffered
         return None;
     }
     let Some(model_id) = model_id else {
-        return Some(runtime_provider_json_response(
+        return Some(runtime_local_rewrite_json_parts(
             200,
             serde_json::json!({
                 "object": "list",
@@ -78,9 +79,9 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_models_buffered
         ));
     };
     if let Some(model) = runtime_provider_model_json_for(kind, &models, model_id) {
-        return Some(runtime_provider_json_response(200, model));
+        return Some(runtime_local_rewrite_json_parts(200, model));
     }
-    Some(runtime_provider_json_response(
+    Some(runtime_local_rewrite_json_parts(
         404,
         serde_json::json!({
             "error": {
@@ -189,20 +190,5 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_provider_route_kind(
             ))
         }
         _ => unreachable!("validated kernel provider route tag"),
-    }
-}
-
-fn runtime_provider_json_response(
-    status: u16,
-    body: serde_json::Value,
-) -> RuntimeHeapTrimmedBufferedResponseParts {
-    let body = serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec());
-    RuntimeHeapTrimmedBufferedResponseParts {
-        status,
-        headers: vec![(
-            "content-type".to_string(),
-            b"application/json; charset=utf-8".to_vec(),
-        )],
-        body: body.into(),
     }
 }
