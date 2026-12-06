@@ -217,7 +217,7 @@ fn recovery_batch_uses_latest_profile_blocker_and_earliest_eligible_profile() {
         circuit_until: Some(80),
     });
 
-    let plan = profile_recovery_plan_batch(&inputs, 50).expect("valid recovery batch");
+    let plan = profile_recovery_plan_batch(&inputs, 50);
     assert_eq!(plan.can_clear.len(), inputs.len());
     assert_eq!(&plan.can_clear[..4], &[false, false, false, true]);
     assert!(!plan.can_clear[RUNTIME_PROFILE_SCHEDULE_MAX_COUNT]);
@@ -275,7 +275,7 @@ fn recovery_batch_preserves_eligibility_and_saturated_time_boundaries() {
         let inputs = (0..(RUNTIME_PROFILE_SCHEDULE_MAX_COUNT * 2 + 7))
             .map(|i| options[i % options.len()])
             .collect::<Vec<_>>();
-        let plan = profile_recovery_plan_batch(&inputs, now).expect("valid batched candidates");
+        let plan = profile_recovery_plan_batch(&inputs, now);
         assert_eq!(plan.can_clear.len(), inputs.len());
         let mut expected_earliest = None::<i64>;
         for (index, input) in inputs.iter().enumerate() {
@@ -304,7 +304,7 @@ fn recovery_batch_preserves_eligibility_and_saturated_time_boundaries() {
         assert_eq!(plan.earliest_recovery_at, expected_earliest, "now={now}");
     }
     assert_eq!(
-        profile_recovery_plan_batch(&[], 0).unwrap(),
+        profile_recovery_plan_batch(&[], 0),
         prodex_kernel::runtime::ProfileRecoveryBatchPlan {
             can_clear: vec![],
             earliest_recovery_at: None

@@ -321,20 +321,6 @@ pub fn runtime_broker_subtract_continuity_failure_reason_metrics(
     }
 }
 
-fn runtime_broker_effective_score(
-    entry: &RuntimeProfileHealth,
-    now: i64,
-    decay_seconds: i64,
-) -> u32 {
-    prodex_kernel::runtime_broker_continuity::effective_score(
-        entry.score,
-        entry.updated_at,
-        now,
-        decay_seconds,
-    )
-    .expect("kernel broker health decay policy returned invalid output")
-}
-
 fn runtime_broker_subtract_reason_metrics(
     metrics: BTreeMap<String, usize>,
     delta: &BTreeMap<String, usize>,
@@ -361,7 +347,13 @@ pub fn runtime_broker_degraded_health_metrics(
 ) -> RuntimeBrokerDegradedHealthMetrics {
     let mut metrics = RuntimeBrokerDegradedHealthMetrics::default();
     for (key, entry) in profile_health {
-        if runtime_broker_effective_score(entry, now, health_decay_seconds) == 0 {
+        let score = prodex_kernel::runtime::profile_health_effective_score(
+            entry.score,
+            entry.updated_at,
+            now,
+            health_decay_seconds,
+        );
+        if score == 0 {
             continue;
         }
         use prodex_kernel::runtime_broker_continuity::HealthKeyKind;

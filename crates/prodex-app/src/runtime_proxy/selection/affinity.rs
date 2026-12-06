@@ -16,9 +16,8 @@ use super::{
     prune_runtime_profile_selection_backoff, reserve_runtime_profile_route_circuit_half_open_probe,
     runtime_affinity_selection_profile, runtime_has_route_eligible_quota_fallback_for_model,
     runtime_profile_auth_failure_active_from_map,
-    runtime_profile_quota_summary_for_route_with_model, runtime_profile_route_circuit_key,
-    runtime_profile_selection_backoff_active, runtime_proxy_current_profile, runtime_proxy_log,
-    runtime_proxy_log_field, runtime_proxy_structured_log_message,
+    runtime_profile_quota_summary_for_route_with_model, runtime_proxy_current_profile,
+    runtime_proxy_log, runtime_proxy_log_field, runtime_proxy_structured_log_message,
     runtime_request_hard_binding_owner, runtime_route_kind_label,
     runtime_selection_log_fields_with_quota, runtime_selection_quota_source_label,
 };
@@ -296,23 +295,14 @@ fn runtime_soft_affinity_local_rejection(
             .lock()
             .map_err(|_| anyhow::anyhow!("runtime auto-rotate state is poisoned"))?;
         prune_runtime_profile_selection_backoff(&mut runtime, now);
-        runtime_profile_selection_backoff_active(
-            runtime
-                .profile_retry_backoff_until
-                .get(profile_name)
-                .copied(),
-            prodex_runtime_store::runtime_profile_transport_backoff_until_from_map(
-                &runtime.profile_transport_backoff_until,
-                profile_name,
-                route_kind,
-                now,
-            ),
-            runtime
-                .profile_route_circuit_open_until
-                .get(&runtime_profile_route_circuit_key(profile_name, route_kind))
-                .copied(),
+        prodex_runtime_store::runtime_profile_name_in_selection_backoff(
+            profile_name,
+            &runtime.profile_retry_backoff_until,
+            &runtime.profile_transport_backoff_until,
+            &runtime.profile_route_circuit_open_until,
+            route_kind,
             now,
-        )?
+        )
     };
     let half_open_probe_available = !selection_backoff_active
         && reserve_runtime_profile_route_circuit_half_open_probe(shared, profile_name, route_kind)?;

@@ -160,11 +160,7 @@ pub(crate) fn runtime_profile_recovery_wait_for_route(
             )
         })
         .collect::<Vec<_>>();
-    Ok(
-        prodex_kernel::runtime::profile_recovery_plan_batch(&candidates, now)
-            .map_err(|error| anyhow::anyhow!("kernel profile recovery planning failed: {error:?}"))?
-            .earliest_recovery_at,
-    )
+    Ok(prodex_kernel::runtime::profile_recovery_plan_batch(&candidates, now).earliest_recovery_at)
 }
 
 pub(crate) fn clear_runtime_recovered_profiles(
@@ -191,8 +187,7 @@ pub(crate) fn clear_runtime_recovered_profiles(
             )
         })
         .collect::<Vec<_>>();
-    let plan = prodex_kernel::runtime::profile_recovery_plan_batch(&candidates, now)
-        .map_err(|error| anyhow::anyhow!("kernel profile recovery planning failed: {error:?}"))?;
+    let plan = prodex_kernel::runtime::profile_recovery_plan_batch(&candidates, now);
     let recovered = profile_names
         .into_iter()
         .zip(plan.can_clear)
@@ -204,20 +199,18 @@ pub(crate) fn clear_runtime_recovered_profiles(
 }
 
 pub(crate) fn prune_runtime_profile_retry_backoff(runtime: &mut RuntimeRotationState, now: i64) {
-    runtime.profile_retry_backoff_until.retain(|_, until| {
-        prodex_kernel::runtime::profile_backoff_should_retain(true, *until, now)
-            .expect("kernel retry-backoff retention returned invalid output")
-    });
+    runtime
+        .profile_retry_backoff_until
+        .retain(|_, until| *until > now);
 }
 
 pub(crate) fn prune_runtime_profile_transport_backoff(
     runtime: &mut RuntimeRotationState,
     now: i64,
 ) {
-    runtime.profile_transport_backoff_until.retain(|_, until| {
-        prodex_kernel::runtime::profile_backoff_should_retain(true, *until, now)
-            .expect("kernel transport-backoff retention returned invalid output")
-    });
+    runtime
+        .profile_transport_backoff_until
+        .retain(|_, until| *until > now);
 }
 
 pub(crate) fn prune_runtime_profile_route_circuits(runtime: &mut RuntimeRotationState, now: i64) {
@@ -231,7 +224,6 @@ pub(crate) fn prune_runtime_profile_route_circuits(runtime: &mut RuntimeRotation
                 now,
             );
             prodex_kernel::runtime::profile_route_circuit_should_retain(*until, now, health_score)
-                .expect("kernel route-circuit retention returned invalid output")
         });
 }
 

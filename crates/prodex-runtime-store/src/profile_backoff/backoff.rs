@@ -24,7 +24,6 @@ pub fn compact_runtime_profile_backoffs(
             *until,
             now,
         )
-        .expect("kernel retry backoff retention returned invalid output")
     });
     backoffs.transport_backoff_until.retain(|key, until| {
         prodex_kernel::runtime::profile_backoff_should_retain(
@@ -32,7 +31,6 @@ pub fn compact_runtime_profile_backoffs(
             *until,
             now,
         )
-        .expect("kernel transport backoff retention returned invalid output")
     });
     backoffs
         .route_circuit_open_until
@@ -174,7 +172,6 @@ pub fn runtime_profile_transport_backoff_until_from_map(
         transport_backoff_until.get(profile_name).copied(),
         now,
     )
-    .expect("kernel transport backoff selection returned invalid output")
 }
 
 pub fn runtime_profile_transport_backoff_max_until(
@@ -205,7 +202,7 @@ pub fn runtime_profile_name_in_selection_backoff(
         route_kind,
         now,
     );
-    prodex_kernel::runtime::profile_selection_backoff_active(
+    prodex_kernel::runtime::profile_recovery_at(
         retry_backoff_until.get(profile_name).copied(),
         transport_until,
         route_circuit_open_until
@@ -213,7 +210,7 @@ pub fn runtime_profile_name_in_selection_backoff(
             .copied(),
         now,
     )
-    .expect("kernel selection backoff policy returned invalid output")
+    .is_some()
 }
 
 pub fn runtime_profile_backoff_sort_key(

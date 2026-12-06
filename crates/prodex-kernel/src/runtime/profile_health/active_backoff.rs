@@ -1,12 +1,18 @@
 /// Select the latest cutoff that is strictly after the current time.
 pub fn profile_active_backoff_max(
-    deadlines: &[i64],
+    deadlines: impl IntoIterator<Item = i64>,
     now: i64,
 ) -> Result<Option<i64>, crate::KernelError> {
-    if deadlines.len() > 1_000_000 {
-        return Err(crate::KernelError::Capacity);
+    let mut latest = None;
+    for (index, until) in deadlines.into_iter().enumerate() {
+        if index == 1_000_000 {
+            return Err(crate::KernelError::Capacity);
+        }
+        if until > now {
+            latest = latest.max(Some(until));
+        }
     }
-    Ok(latest_active_deadline(deadlines.iter().copied(), now))
+    Ok(latest)
 }
 
 pub(super) fn latest_active_deadline(

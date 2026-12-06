@@ -211,12 +211,8 @@ pub enum ProfileBackoffMergeAction {
     Remove,
 }
 
-pub fn profile_backoff_should_retain(
-    profile_present: bool,
-    until: i64,
-    now: i64,
-) -> Result<bool, crate::KernelError> {
-    Ok(profile_present && until > now)
+pub fn profile_backoff_should_retain(profile_present: bool, until: i64, now: i64) -> bool {
+    profile_present && until > now
 }
 
 pub fn profile_backoff_update_should_retain(
@@ -250,24 +246,12 @@ pub fn profile_backoff_merge_action(
     })
 }
 
-pub fn profile_selection_backoff_active(
-    retry_until: Option<i64>,
-    transport_until: Option<i64>,
-    circuit_until: Option<i64>,
-    now: i64,
-) -> Result<bool, crate::KernelError> {
-    Ok(profile_recovery_at(retry_until, transport_until, circuit_until, now)?.is_some())
-}
-
 pub fn profile_transport_backoff_until(
     route_until: Option<i64>,
     global_until: Option<i64>,
     now: i64,
-) -> Result<Option<i64>, crate::KernelError> {
-    Ok(latest_active_deadline(
-        [route_until, global_until].into_iter().flatten(),
-        now,
-    ))
+) -> Option<i64> {
+    latest_active_deadline([route_until, global_until].into_iter().flatten(), now)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -280,8 +264,8 @@ pub fn profile_route_circuit_should_retain(
     until: i64,
     now: i64,
     effective_health_score: u32,
-) -> Result<bool, crate::KernelError> {
-    Ok(until > now || effective_health_score > 0)
+) -> bool {
+    until > now || effective_health_score > 0
 }
 
 pub fn profile_retry_backoff_plan(
@@ -322,13 +306,13 @@ pub fn profile_recovery_at(
     transport_until: Option<i64>,
     circuit_until: Option<i64>,
     now: i64,
-) -> Result<Option<i64>, crate::KernelError> {
-    Ok(latest_active_deadline(
+) -> Option<i64> {
+    latest_active_deadline(
         [retry_until, transport_until, circuit_until]
             .into_iter()
             .flatten(),
         now,
-    ))
+    )
 }
 
 pub fn profile_backoff_sort_key(

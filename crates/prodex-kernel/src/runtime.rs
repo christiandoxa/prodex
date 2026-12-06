@@ -54,8 +54,7 @@ pub use profile_health::{
     profile_latency_next_score, profile_latency_penalty, profile_probe_recovery_plan,
     profile_recovery_at, profile_recovery_plan_batch, profile_retry_backoff_plan,
     profile_route_circuit_should_retain, profile_score_should_replace, profile_score_should_retain,
-    profile_selection_backoff_active, profile_soften_backoff_until, profile_transport_backoff_plan,
-    profile_transport_backoff_until,
+    profile_soften_backoff_until, profile_transport_backoff_plan, profile_transport_backoff_until,
 };
 pub use profile_rotation::{
     ProfileCurrentNameInclusion, profile_selection_order_batch,

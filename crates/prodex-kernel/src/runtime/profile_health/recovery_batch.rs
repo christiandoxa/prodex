@@ -22,7 +22,7 @@ pub struct ProfileRecoveryBatchPlan {
 pub fn profile_recovery_plan_batch(
     inputs: &[ProfileRecoveryCandidate],
     now: i64,
-) -> Result<ProfileRecoveryBatchPlan, crate::KernelError> {
+) -> ProfileRecoveryBatchPlan {
     let mut plan = ProfileRecoveryBatchPlan {
         can_clear: Vec::with_capacity(inputs.len()),
         earliest_recovery_at: None,
@@ -37,7 +37,7 @@ pub fn profile_recovery_plan_batch(
             candidate.transport_until,
             candidate.circuit_until,
             now,
-        )?;
+        );
         plan.can_clear.push(recovery_at.is_none());
         if let Some(next) = recovery_at {
             plan.earliest_recovery_at = Some(
@@ -46,5 +46,5 @@ pub fn profile_recovery_plan_batch(
             );
         }
     }
-    Ok(plan)
+    plan
 }
