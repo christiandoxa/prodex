@@ -17,25 +17,23 @@ pub(super) fn agy_bin() -> OsString {
     env::var_os("PRODEX_AGY_BIN").unwrap_or_else(|| OsString::from("agy"))
 }
 
-fn command_exists_on_path(command: &str, paths: Option<&OsStr>) -> bool {
-    prodex_core::resolve_binary_path_in_path(&OsString::from(command), paths).is_some()
-}
-
 pub(super) fn kiro_bin() -> OsString {
-    kiro_bin_from(env::var_os("PRODEX_KIRO_BIN"), env::var_os("PATH"))
+    kiro_bin_from(
+        env::var_os("PRODEX_KIRO_BIN"),
+        env::var_os("PATH").as_deref(),
+    )
 }
 
-fn kiro_bin_from(override_path: Option<OsString>, paths: Option<OsString>) -> OsString {
+fn kiro_bin_from(override_path: Option<OsString>, paths: Option<&OsStr>) -> OsString {
     if let Some(path) = override_path {
         return path;
     }
-    if command_exists_on_path("kiro-cli-chat", paths.as_deref()) {
-        return OsString::from("kiro-cli-chat");
-    }
-    if command_exists_on_path("kiro-cli", paths.as_deref()) {
-        return OsString::from("kiro-cli");
-    }
-    OsString::from("kiro-cli-chat")
+    const DEFAULT_BIN: &str = "kiro-cli-chat";
+    [DEFAULT_BIN, "kiro-cli"]
+        .into_iter()
+        .map(OsString::from)
+        .find(|binary| prodex_core::resolve_binary_path_in_path(binary, paths).is_some())
+        .unwrap_or_else(|| OsString::from(DEFAULT_BIN))
 }
 
 #[cfg(test)]
@@ -79,7 +77,7 @@ mod tests {
         }
 
         assert_eq!(
-            kiro_bin_from(None, Some(root.clone().into_os_string())),
+            kiro_bin_from(None, Some(root.as_os_str())),
             OsString::from("kiro-cli")
         );
         let _ = fs::remove_dir_all(root);

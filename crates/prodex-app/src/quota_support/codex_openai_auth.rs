@@ -195,7 +195,8 @@ impl TerminalInfo {
 }
 
 fn detect_terminal_info() -> TerminalInfo {
-    let tmux = terminal_env_has_non_empty("TMUX") || terminal_env_has_non_empty("TMUX_PANE");
+    let tmux = terminal_env_var_non_empty("TMUX").is_some()
+        || terminal_env_var_non_empty("TMUX_PANE").is_some();
     if let Some(terminal) = detect_terminal_from_term_program(tmux) {
         return terminal;
     }
@@ -217,69 +218,54 @@ fn detect_terminal_from_term_program(tmux: bool) -> Option<TerminalInfo> {
 }
 
 fn detect_terminal_from_environment() -> Option<TerminalInfo> {
-    if terminal_env_has("WEZTERM_VERSION") {
+    if let Ok(version) = env::var("WEZTERM_VERSION") {
         return Some(TerminalInfo::from_name(
             TerminalName::WezTerm,
-            terminal_env_var_non_empty("WEZTERM_VERSION"),
+            none_if_whitespace(version),
         ));
     }
-    if terminal_env_has("ITERM_SESSION_ID")
-        || terminal_env_has("ITERM_PROFILE")
-        || terminal_env_has("ITERM_PROFILE_NAME")
+    if env::var("ITERM_SESSION_ID").is_ok()
+        || env::var("ITERM_PROFILE").is_ok()
+        || env::var("ITERM_PROFILE_NAME").is_ok()
     {
         return Some(TerminalInfo::from_name(TerminalName::Iterm2, None));
     }
-    if terminal_env_has("TERM_SESSION_ID") {
+    if env::var("TERM_SESSION_ID").is_ok() {
         return Some(TerminalInfo::from_name(TerminalName::AppleTerminal, None));
     }
-    if terminal_env_has("KITTY_WINDOW_ID")
-        || terminal_env_var("TERM").is_some_and(|term| term.contains("kitty"))
+    let term = env::var("TERM").ok();
+    if env::var("KITTY_WINDOW_ID").is_ok()
+        || term.as_deref().is_some_and(|term| term.contains("kitty"))
     {
         return Some(TerminalInfo::from_name(TerminalName::Kitty, None));
     }
-    if terminal_env_has("ALACRITTY_SOCKET")
-        || terminal_env_var("TERM").is_some_and(|term| term == "alacritty")
-    {
+    if env::var("ALACRITTY_SOCKET").is_ok() || term.as_deref() == Some("alacritty") {
         return Some(TerminalInfo::from_name(TerminalName::Alacritty, None));
     }
-    if terminal_env_has("KONSOLE_VERSION") {
+    if let Ok(version) = env::var("KONSOLE_VERSION") {
         return Some(TerminalInfo::from_name(
             TerminalName::Konsole,
-            terminal_env_var_non_empty("KONSOLE_VERSION"),
+            none_if_whitespace(version),
         ));
     }
-    if terminal_env_has("GNOME_TERMINAL_SCREEN") {
+    if env::var("GNOME_TERMINAL_SCREEN").is_ok() {
         return Some(TerminalInfo::from_name(TerminalName::GnomeTerminal, None));
     }
-    if terminal_env_has("VTE_VERSION") {
+    if let Ok(version) = env::var("VTE_VERSION") {
         return Some(TerminalInfo::from_name(
             TerminalName::Vte,
-            terminal_env_var_non_empty("VTE_VERSION"),
+            none_if_whitespace(version),
         ));
     }
-    if terminal_env_has("WT_SESSION") {
+    if env::var("WT_SESSION").is_ok() {
         return Some(TerminalInfo::from_name(TerminalName::WindowsTerminal, None));
     }
-    if let Some(term) = terminal_env_var_non_empty("TERM") {
-        return Some(TerminalInfo::from_term(term));
-    }
-    None
-}
-
-fn terminal_env_var(name: &str) -> Option<String> {
-    env::var(name).ok()
-}
-
-fn terminal_env_has(name: &str) -> bool {
-    terminal_env_var(name).is_some()
+    term.and_then(none_if_whitespace)
+        .map(TerminalInfo::from_term)
 }
 
 fn terminal_env_var_non_empty(name: &str) -> Option<String> {
-    terminal_env_var(name).and_then(none_if_whitespace)
-}
-
-fn terminal_env_has_non_empty(name: &str) -> bool {
-    terminal_env_var_non_empty(name).is_some()
+    env::var(name).ok().and_then(none_if_whitespace)
 }
 
 fn tmux_client_info() -> TmuxClientInfo {
