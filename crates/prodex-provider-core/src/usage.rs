@@ -26,7 +26,6 @@ pub fn estimate_request_input_tokens_value(value: &Value) -> Option<u64> {
 
 pub fn estimate_text_tokens(text: &str) -> u64 {
     prodex_kernel::provider_usage::estimate_text_tokens(text)
-        .expect("kernel provider text estimate returned invalid output")
 }
 
 fn usage_json_document(value: &Value) -> Document<'_> {
@@ -70,7 +69,6 @@ impl ProviderTokenUsage {
             self.input_tokens,
             self.output_tokens,
         )
-        .expect("kernel provider usage merged-total policy returned invalid output")
     }
 }
 
@@ -134,8 +132,7 @@ fn merge_sse_usage_data(data: &str, merged: &mut ProviderTokenUsage) {
             output_tokens: usage.output_tokens,
             total_tokens: usage.total_tokens,
         },
-    )
-    .expect("kernel provider usage SSE merge returned invalid output");
+    );
     merged.input_tokens = plan.input_tokens;
     merged.output_tokens = plan.output_tokens;
     merged.total_tokens = plan.total_tokens;
@@ -152,7 +149,6 @@ pub fn calculate_cost_microusd(
         cost.input_cost_per_million_microusd,
         cost.output_cost_per_million_microusd,
     )
-    .expect("kernel provider usage cost policy returned invalid output")
 }
 
 pub fn microusd_to_usd(value: u64) -> f64 {

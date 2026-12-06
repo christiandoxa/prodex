@@ -75,34 +75,32 @@ pub fn calculate_cost(
     output_tokens: Option<u64>,
     input_rate: Option<u64>,
     output_rate: Option<u64>,
-) -> Result<Option<u64>, KernelError> {
-    Ok(
-        [input_tokens.zip(input_rate), output_tokens.zip(output_rate)]
-            .into_iter()
-            .flatten()
-            .map(|(tokens, rate)| tokens.saturating_mul(rate) / 1_000_000)
-            .reduce(u64::saturating_add),
-    )
+) -> Option<u64> {
+    [input_tokens.zip(input_rate), output_tokens.zip(output_rate)]
+        .into_iter()
+        .flatten()
+        .map(|(tokens, rate)| tokens.saturating_mul(rate) / 1_000_000)
+        .reduce(u64::saturating_add)
 }
 
 pub fn merged_total(
     total_tokens: Option<u64>,
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
-) -> Result<Option<u64>, KernelError> {
-    Ok(total_tokens
-        .or_else(|| input_tokens.map(|input| input.saturating_add(output_tokens.unwrap_or(0)))))
+) -> Option<u64> {
+    total_tokens
+        .or_else(|| input_tokens.map(|input| input.saturating_add(output_tokens.unwrap_or(0))))
 }
 
 pub fn merge_latest_present(
     previous: ProviderUsagePlan,
     incoming: ProviderUsagePlan,
-) -> Result<ProviderUsagePlan, KernelError> {
-    Ok(ProviderUsagePlan {
+) -> ProviderUsagePlan {
+    ProviderUsagePlan {
         input_tokens: incoming.input_tokens.or(previous.input_tokens),
         output_tokens: incoming.output_tokens.or(previous.output_tokens),
         total_tokens: incoming.total_tokens.or(previous.total_tokens),
-    })
+    }
 }
 
 #[cfg(test)]
@@ -164,17 +162,14 @@ mod tests {
             }
         );
         assert_eq!(
-            calculate_cost(Some(1_000), Some(2_000), Some(1_000_000), Some(2_000_000)).unwrap(),
+            calculate_cost(Some(1_000), Some(2_000), Some(1_000_000), Some(2_000_000)),
             Some(5_000)
         );
-        assert_eq!(
-            merged_total(None, Some(u64::MAX), Some(1)).unwrap(),
-            Some(u64::MAX)
-        );
-        assert_eq!(merged_total(None, None, Some(1)), Ok(None));
+        assert_eq!(merged_total(None, Some(u64::MAX), Some(1)), Some(u64::MAX));
+        assert_eq!(merged_total(None, None, Some(1)), None);
         assert_eq!(
             calculate_cost(Some(u64::MAX), Some(u64::MAX), Some(2), Some(2),),
-            Ok(Some(2 * (u64::MAX / 1_000_000)))
+            Some(2 * (u64::MAX / 1_000_000))
         );
     }
 
@@ -187,8 +182,7 @@ mod tests {
                 output_tokens: Some(20),
                 total_tokens: Some(30),
             },
-        )
-        .unwrap();
+        );
         let second = merge_latest_present(
             first,
             ProviderUsagePlan {
@@ -196,8 +190,7 @@ mod tests {
                 output_tokens: None,
                 total_tokens: None,
             },
-        )
-        .unwrap();
+        );
         let third = merge_latest_present(
             second,
             ProviderUsagePlan {
@@ -205,8 +198,7 @@ mod tests {
                 output_tokens: Some(22),
                 total_tokens: Some(33),
             },
-        )
-        .unwrap();
+        );
 
         assert_eq!(
             third,

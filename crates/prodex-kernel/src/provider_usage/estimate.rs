@@ -62,8 +62,8 @@ pub fn estimate_json_tokens(
 }
 
 /// Estimate tokens in already-decoded text.
-pub fn estimate_text_tokens(text: &str) -> Result<u64, KernelError> {
-    Ok(text_tokens(text))
+pub fn estimate_text_tokens(text: &str) -> u64 {
+    text_tokens(text)
 }
 
 fn text_tokens(text: &str) -> u64 {
