@@ -13,13 +13,27 @@ pub fn prodex_runtime_log_paths_in_dir_with_counts(
     dir: &Path,
     log_prefix: &str,
 ) -> (Vec<PathBuf>, usize) {
+    let mut paths = Vec::new();
+    let scan_failures = visit_runtime_log_files(dir, log_prefix, |path, _| paths.push(path));
+    paths.sort_unstable_by(|left, right| {
+        left.as_os_str()
+            .as_encoded_bytes()
+            .cmp(right.as_os_str().as_encoded_bytes())
+    });
+    (paths, scan_failures)
+}
+
+fn visit_runtime_log_files(
+    dir: &Path,
+    log_prefix: &str,
+    mut visit: impl FnMut(PathBuf, fs::Metadata),
+) -> usize {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), 0),
-        Err(_) => return (Vec::new(), 1),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return 0,
+        Err(_) => return 1,
     };
     let mut scan_failures = 0usize;
-    let mut paths = Vec::new();
     for entry in entries {
         let entry = match entry {
             Ok(entry) => entry,
@@ -38,19 +52,14 @@ pub fn prodex_runtime_log_paths_in_dir_with_counts(
         }
         match fs::symlink_metadata(&path) {
             Ok(metadata) if !metadata.file_type().is_symlink() && metadata.is_file() => {
-                paths.push(path);
+                visit(path, metadata);
             }
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => scan_failures += 1,
         }
     }
-    paths.sort_unstable_by(|left, right| {
-        left.as_os_str()
-            .as_encoded_bytes()
-            .cmp(right.as_os_str().as_encoded_bytes())
-    });
-    (paths, scan_failures)
+    scan_failures
 }
 
 pub fn cleanup_runtime_proxy_logs_in_dir(
@@ -91,18 +100,17 @@ pub fn cleanup_runtime_proxy_logs_in_dir_with_counts(
 }
 
 pub fn newest_runtime_proxy_log_in_dir(dir: &Path, log_prefix: &str) -> Option<PathBuf> {
-    let paths = prodex_runtime_log_paths_in_dir(dir, log_prefix)
-        .into_iter()
-        .filter_map(|path| {
-            let modified = path
-                .metadata()
-                .ok()
-                .and_then(|meta| meta.modified().ok())
-                .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
-                .map(|duration| duration.as_millis());
-            modified.map(|modified| (modified, path))
-        })
-        .collect::<Vec<_>>();
+    let mut paths = Vec::new();
+    visit_runtime_log_files(dir, log_prefix, |path, metadata| {
+        let modified = metadata
+            .modified()
+            .ok()
+            .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+            .map(|duration| duration.as_millis());
+        if let Some(modified) = modified {
+            paths.push((modified, path));
+        }
+    });
     select_newest_modified_path(paths)
 }
 

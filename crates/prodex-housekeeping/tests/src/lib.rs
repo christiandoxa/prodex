@@ -166,6 +166,8 @@ fn cleanup_report_rejects_symlink_parent_escape() {
 #[cfg(unix)]
 #[test]
 fn runtime_log_discovery_skips_symlink_log_files() {
+    use std::time::UNIX_EPOCH;
+
     let paths = test_paths("runtime-log-symlink");
     fs::create_dir_all(&paths.root).expect("root should exist");
     let regular = paths.root.join("prodex-runtime-1.log");
@@ -173,11 +175,27 @@ fn runtime_log_discovery_skips_symlink_log_files() {
     let target = paths.root.join("secret.txt");
     fs::write(&regular, "runtime\n").expect("regular log should write");
     fs::write(&target, "do not read\n").expect("target should write");
+    fs::File::options()
+        .write(true)
+        .open(&regular)
+        .expect("regular log should open")
+        .set_modified(UNIX_EPOCH + Duration::from_secs(10))
+        .expect("regular log time should update");
+    fs::File::options()
+        .write(true)
+        .open(&target)
+        .expect("symlink target should open")
+        .set_modified(UNIX_EPOCH + Duration::from_secs(20))
+        .expect("symlink target time should update");
     std::os::unix::fs::symlink(&target, &symlink).expect("symlink should create");
 
     let logs = prodex_runtime_log_paths_in_dir(&paths.root, "prodex-runtime");
 
     assert_eq!(logs, vec![regular]);
+    assert_eq!(
+        newest_runtime_proxy_log_in_dir(&paths.root, "prodex-runtime"),
+        Some(paths.root.join("prodex-runtime-1.log")),
+    );
     fs::remove_dir_all(&paths.root).expect("test root should clean up");
 }
 
