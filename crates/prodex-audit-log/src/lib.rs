@@ -335,10 +335,6 @@ pub fn usage_ledger_row_to_json_line(row: &UsageLedgerRow) -> Result<String> {
     Ok(format!("{line}\n"))
 }
 
-pub fn parse_usage_ledger_line(line: &str) -> Option<UsageLedgerRow> {
-    parse_usage_ledger_line_checked(line).ok().flatten()
-}
-
 fn parse_usage_ledger_line_checked(line: &str) -> Result<Option<UsageLedgerRow>> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
@@ -605,14 +601,6 @@ fn audit_log_query_matches(query: &AuditLogQuery, event: &AuditLogEventRecord) -
         .as_deref()
         .is_none_or(|outcome| event.outcome == outcome);
     component_matches && action_matches && outcome_matches
-}
-
-pub fn render_audit_events_human(
-    path: &Path,
-    query: &AuditLogQuery,
-    events: &[AuditLogEventRecord],
-) -> String {
-    render_audit_events_human_with_scope(path, query, events, None)
 }
 
 pub fn format_audit_query(query: &AuditLogQuery) -> String {

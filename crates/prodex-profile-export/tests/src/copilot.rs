@@ -6,9 +6,9 @@ fn copilot_config_parser_treats_empty_file_as_logged_out() {
         .expect("blank config should parse as empty Copilot state");
 
     assert!(
-        select_copilot_logged_in_user(&config)
+        resolve_copilot_import_candidates(&config)
             .expect("empty Copilot state should resolve")
-            .is_none()
+            .is_empty()
     );
     assert!(config.logged_in_users.is_empty());
     assert!(config.copilot_tokens.is_empty());
@@ -47,9 +47,9 @@ fn copilot_config_parser_accepts_copilot_jsonc_comments() {
     )
     .expect("Copilot JSONC config should parse");
 
-    let user = select_copilot_logged_in_user(&config)
-        .expect("Copilot JSONC candidate resolution")
-        .expect("user should resolve");
+    let users =
+        resolve_copilot_import_candidates(&config).expect("Copilot JSONC candidate resolution");
+    let user = users.first().expect("user should resolve");
     assert_eq!(user.login, "main");
 }
 
@@ -93,9 +93,8 @@ fn copilot_config_helpers_select_user_and_token() {
     )
     .expect("config should parse");
 
-    let user = select_copilot_logged_in_user(&config)
-        .expect("Copilot candidate resolution")
-        .expect("user should resolve");
+    let users = resolve_copilot_import_candidates(&config).expect("Copilot candidate resolution");
+    let user = users.first().expect("user should resolve");
 
     assert_eq!(user.host, "https://ghe.example");
     assert_eq!(user.login, "main");

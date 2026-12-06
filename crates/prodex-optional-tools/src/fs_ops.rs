@@ -6,10 +6,6 @@ use std::path::Path;
 
 pub(crate) const TEXT_FILE_READ_LIMIT: usize = 512 * 1024;
 
-pub(crate) fn write_file(path: &Path, contents: &[u8]) -> Result<()> {
-    write_file_with_mode(path, contents, 0o600)
-}
-
 pub(crate) fn read_text_file_limited(path: &Path) -> Result<Option<String>> {
     ensure_no_symlink_component(path)?;
     read_text_file_limited_unchecked(path)
@@ -23,7 +19,7 @@ pub(crate) fn read_canonical_text_file_limited(path: &Path) -> Result<Option<Str
 }
 
 pub(crate) fn write_text_file(path: &Path, contents: &str) -> Result<()> {
-    write_file(path, contents.as_bytes())
+    write_file_with_mode(path, contents.as_bytes(), 0o600)
 }
 
 pub(crate) fn write_executable_file(path: &Path, contents: &str) -> Result<()> {

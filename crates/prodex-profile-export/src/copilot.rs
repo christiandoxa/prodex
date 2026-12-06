@@ -236,14 +236,6 @@ pub fn resolve_copilot_import_candidates(
         .collect())
 }
 
-pub fn select_copilot_logged_in_user(
-    config: &CopilotConfigFile,
-) -> Result<Option<CopilotConfigUser>> {
-    Ok(resolve_copilot_import_candidates(config)?
-        .into_iter()
-        .next())
-}
-
 pub fn copilot_account_key(host: &str, login: &str) -> String {
     format!("{}:{}", host.trim(), login.trim())
 }

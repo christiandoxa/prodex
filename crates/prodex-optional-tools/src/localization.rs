@@ -11,7 +11,9 @@ const INSTRUCTION_TEXT_MAX_BYTES: usize = 1_048_576;
 pub(crate) fn localize_text_file(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() => {
-            let contents = read_optional_link_target_contents(path)?;
+            let contents = read_canonical_text_file_limited(path)
+                .with_context(|| format!("failed to read {}", path.display()))?
+                .unwrap_or_default();
             fs::remove_file(path)
                 .with_context(|| format!("failed to remove {}", path.display()))?;
             write_text_file(path, &contents)?;
@@ -145,12 +147,6 @@ fn without_marked_block<'a>(contents: &'a str, begin: &str, end: &str) -> Result
         "instruction block is missing its begin marker"
     );
     Ok(cleaned)
-}
-
-fn read_optional_link_target_contents(path: &Path) -> Result<String> {
-    read_canonical_text_file_limited(path)
-        .map(|contents| contents.unwrap_or_default())
-        .with_context(|| format!("failed to read {}", path.display()))
 }
 
 #[cfg(test)]

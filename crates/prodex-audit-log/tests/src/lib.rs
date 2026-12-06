@@ -313,7 +313,7 @@ fn read_recent_audit_events_with_scope_reports_tail_zero_empty_search() {
 
 #[test]
 fn render_audit_events_human_shows_filters_and_details() {
-    let output = render_audit_events_human(
+    let output = render_audit_events_human_with_scope(
         Path::new("/tmp/prodex-audit.log"),
         &AuditLogQuery {
             tail: 25,
@@ -332,6 +332,7 @@ fn render_audit_events_human_shows_filters_and_details() {
             details: serde_json::json!({"profile_name":"main"}),
             checksum: None,
         }],
+        None,
     );
 
     assert!(output.contains("Tail: 25"));
@@ -373,7 +374,9 @@ fn usage_ledger_row_serialization_redacts_account_metadata() {
     assert!(!line.contains("acct-sensitive"));
     assert!(!line.contains("User@Example"));
 
-    let parsed = parse_usage_ledger_line(&line).expect("usage row parsed");
+    let parsed = parse_usage_ledger_line_checked(&line)
+        .expect("usage ledger row should be valid")
+        .expect("usage ledger row should be present");
     assert_eq!(parsed.metadata.account_hint.as_deref(), Some("...1234"));
     assert_eq!(parsed.metadata.email_domain.as_deref(), Some("example.com"));
 }
