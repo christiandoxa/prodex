@@ -355,7 +355,7 @@ pub(super) fn runtime_proxy_upstream_websocket_url(
     Ok(url.to_string())
 }
 
-pub(super) fn runtime_proxy_log_url(value: &str) -> String {
+pub(crate) fn runtime_proxy_log_url(value: &str) -> String {
     if let Ok(mut url) = reqwest::Url::parse(value) {
         let _ = url.set_username("");
         let _ = url.set_password(None);

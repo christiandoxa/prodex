@@ -22,11 +22,11 @@ const ANTHROPIC_API_VERSION: &str = "2023-06-01";
 #[path = "local_rewrite_transport/urls.rs"]
 mod urls;
 
+pub(super) use crate::runtime_proxy::runtime_proxy_log_url as runtime_local_rewrite_log_url;
 pub(super) use urls::{
     runtime_anthropic_messages_upstream_url, runtime_deepseek_anthropic_messages_upstream_url,
     runtime_deepseek_upstream_url, runtime_gemini_openai_compatible_upstream_url,
-    runtime_local_rewrite_log_url, runtime_local_rewrite_upstream_url,
-    runtime_openai_standard_provider_upstream_url,
+    runtime_local_rewrite_upstream_url, runtime_openai_standard_provider_upstream_url,
 };
 
 pub(super) enum RuntimeLocalRewritePreparedAuth<'a> {

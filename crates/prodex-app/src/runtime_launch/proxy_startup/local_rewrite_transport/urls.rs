@@ -32,23 +32,6 @@ pub(in crate::runtime_launch::proxy_startup) fn runtime_local_rewrite_upstream_u
     upstream_url
 }
 
-pub(in crate::runtime_launch::proxy_startup) fn runtime_local_rewrite_log_url(
-    value: &str,
-) -> String {
-    if let Ok(mut url) = reqwest::Url::parse(value) {
-        let _ = url.set_username("");
-        let _ = url.set_password(None);
-        url.set_query(None);
-        url.set_fragment(None);
-        return url.to_string();
-    }
-    value
-        .split_once('?')
-        .map(|(path, _)| path)
-        .unwrap_or(value)
-        .to_string()
-}
-
 pub(in crate::runtime_launch::proxy_startup) fn runtime_deepseek_upstream_url(
     base_url: &str,
     mount_path: &str,
