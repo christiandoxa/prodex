@@ -1,7 +1,6 @@
 use super::{
-    RuntimeKiroAcpClientInfo, RuntimeKiroAcpEnvelope, RuntimeKiroAcpInitializeResult,
-    RuntimeKiroAcpNewSessionResult, runtime_kiro_acp_initialize_request,
-    runtime_kiro_acp_session_new_request, runtime_kiro_acp_session_prompt_request,
+    RuntimeKiroAcpEnvelope, RuntimeKiroAcpInitializeResult, RuntimeKiroAcpNewSessionResult,
+    runtime_kiro_acp_session_prompt_request, write_runtime_kiro_acp_bootstrap_requests,
 };
 use crate::RUNTIME_PROXY_BUFFERED_RESPONSE_MAX_BYTES;
 use anyhow::{Context, Result, bail};
@@ -175,21 +174,7 @@ fn runtime_kiro_acp_bootstrap_child(
             .take()
             .context("failed to capture Kiro ACP stdin")?,
     );
-    writeln!(
-        stdin,
-        "{}",
-        runtime_kiro_acp_initialize_request(
-            0,
-            RuntimeKiroAcpClientInfo {
-                name: "prodex",
-                title: "Prodex",
-                version: env!("CARGO_PKG_VERSION"),
-            },
-        )
-    )
-    .context("failed to write Kiro ACP initialize request")?;
-    writeln!(stdin, "{}", runtime_kiro_acp_session_new_request(1, cwd))
-        .context("failed to write Kiro ACP session/new request")?;
+    write_runtime_kiro_acp_bootstrap_requests(&mut stdin, cwd)?;
     stdin
         .flush()
         .context("failed to flush Kiro ACP bootstrap requests")?;
@@ -280,21 +265,7 @@ fn runtime_kiro_acp_prompt_turn_child(
             .take()
             .context("failed to capture Kiro ACP stdin")?,
     );
-    writeln!(
-        stdin,
-        "{}",
-        runtime_kiro_acp_initialize_request(
-            0,
-            RuntimeKiroAcpClientInfo {
-                name: "prodex",
-                title: "Prodex",
-                version: env!("CARGO_PKG_VERSION"),
-            },
-        )
-    )
-    .context("failed to write Kiro ACP initialize request")?;
-    writeln!(stdin, "{}", runtime_kiro_acp_session_new_request(1, cwd))
-        .context("failed to write Kiro ACP session/new request")?;
+    write_runtime_kiro_acp_bootstrap_requests(&mut stdin, cwd)?;
     stdin
         .flush()
         .context("failed to flush initial Kiro ACP prompt-turn requests")?;

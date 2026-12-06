@@ -1,6 +1,7 @@
 use super::turn_state::runtime_kiro_acp_collect_turn_state;
-use super::{
-    RuntimeKiroAcpEnvelope, RuntimeKiroAcpNewSessionResult, RuntimeKiroAcpPromptTurnResult,
+use super::{RuntimeKiroAcpNewSessionResult, RuntimeKiroAcpPromptTurnResult};
+use prodex_provider_core::{
+    kiro_provider_core_acp_incomplete_details, kiro_provider_core_acp_stop_reason,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -44,8 +45,7 @@ pub(crate) fn runtime_kiro_acp_responses_value_from_prompt_turn(
         .session
         .models
         .as_ref()
-        .map(|models| models.current_model_id.clone())
-        .unwrap_or_else(|| "kiro-cli".to_string());
+        .map_or("kiro-cli", |models| models.current_model_id.as_str());
     let turn_state = runtime_kiro_acp_collect_turn_state(turn);
 
     let mut output = Vec::new();
@@ -59,10 +59,11 @@ pub(crate) fn runtime_kiro_acp_responses_value_from_prompt_turn(
     let mut response = prodex_provider_core::kiro_provider_core_acp_response_value(
         &response_id,
         runtime_kiro_acp_created_at(),
-        &model,
+        model,
         output,
     );
 
+    let stop_reason = kiro_provider_core_acp_stop_reason(turn.prompt_response.result.as_ref());
     if let Some(error) = &turn.prompt_response.error {
         prodex_provider_core::kiro_provider_core_acp_mark_failed_response(
             &mut response,
@@ -70,7 +71,7 @@ pub(crate) fn runtime_kiro_acp_responses_value_from_prompt_turn(
             &error.message,
         );
     } else if let Some((reason, message)) =
-        runtime_kiro_acp_incomplete_details(&turn.prompt_response)
+        kiro_provider_core_acp_incomplete_details(stop_reason.as_deref())
     {
         prodex_provider_core::kiro_provider_core_acp_mark_incomplete_response(
             &mut response,
@@ -79,7 +80,6 @@ pub(crate) fn runtime_kiro_acp_responses_value_from_prompt_turn(
         );
     }
 
-    let stop_reason = runtime_kiro_acp_prompt_stop_reason(&turn.prompt_response);
     if let Some(metadata) = prodex_provider_core::kiro_provider_core_acp_metadata(
         &turn_state.reasoning_text,
         turn_state.usage_update,
@@ -115,16 +115,4 @@ fn runtime_kiro_acp_created_at() -> u64 {
         .ok()
         .map(|duration| duration.as_secs())
         .unwrap_or(0)
-}
-
-fn runtime_kiro_acp_prompt_stop_reason(envelope: &RuntimeKiroAcpEnvelope) -> Option<String> {
-    prodex_provider_core::kiro_provider_core_acp_stop_reason(envelope.result.as_ref())
-}
-
-fn runtime_kiro_acp_incomplete_details(
-    envelope: &RuntimeKiroAcpEnvelope,
-) -> Option<(&'static str, &'static str)> {
-    prodex_provider_core::kiro_provider_core_acp_incomplete_details(
-        runtime_kiro_acp_prompt_stop_reason(envelope).as_deref(),
-    )
 }

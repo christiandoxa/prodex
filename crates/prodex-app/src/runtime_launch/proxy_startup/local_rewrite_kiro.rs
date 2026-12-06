@@ -49,10 +49,9 @@ use crate::profile_commands::prepare_kiro_cli_data_dir;
 #[cfg(test)]
 pub(super) use crate::runtime_kiro_acp::RuntimeKiroAcpEnvelope;
 use crate::runtime_kiro_acp::{
-    RuntimeKiroAcpClientInfo, RuntimeKiroAcpPromptTurnResult,
-    runtime_kiro_acp_chat_assistant_messages_from_prompt_turn, runtime_kiro_acp_initialize_request,
+    RuntimeKiroAcpPromptTurnResult, runtime_kiro_acp_chat_assistant_messages_from_prompt_turn,
     runtime_kiro_acp_line_receiver, runtime_kiro_acp_prompt_turn_with_command_and_options,
-    runtime_kiro_acp_responses_value_from_prompt_turn, runtime_kiro_acp_session_new_request,
+    runtime_kiro_acp_responses_value_from_prompt_turn, write_runtime_kiro_acp_bootstrap_requests,
 };
 use crate::{RuntimeHeapTrimmedBufferedResponseParts, RuntimeProxyRequest};
 use anyhow::{Context, Result};
@@ -667,21 +666,7 @@ fn runtime_kiro_streaming_child(
             .take()
             .context("failed to capture Kiro ACP stdin")?,
     );
-    writeln!(
-        stdin,
-        "{}",
-        runtime_kiro_acp_initialize_request(
-            0,
-            RuntimeKiroAcpClientInfo {
-                name: "prodex",
-                title: "Prodex",
-                version: env!("CARGO_PKG_VERSION"),
-            },
-        )
-    )
-    .context("failed to write Kiro ACP initialize request")?;
-    writeln!(stdin, "{}", runtime_kiro_acp_session_new_request(1, cwd))
-        .context("failed to write Kiro ACP session/new request")?;
+    write_runtime_kiro_acp_bootstrap_requests(&mut stdin, cwd)?;
     stdin
         .flush()
         .context("failed to flush initial Kiro ACP streaming requests")?;

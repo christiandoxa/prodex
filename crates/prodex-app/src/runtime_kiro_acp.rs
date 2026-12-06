@@ -19,8 +19,7 @@ pub(crate) use self::protocol::{
     RuntimeKiroAcpNewSessionResult, RuntimeKiroAcpSessionNotification, RuntimeKiroAcpSessionUpdate,
 };
 pub(crate) use self::request::{
-    RuntimeKiroAcpClientInfo, runtime_kiro_acp_initialize_request,
-    runtime_kiro_acp_session_new_request, runtime_kiro_acp_session_prompt_request,
+    runtime_kiro_acp_session_prompt_request, write_runtime_kiro_acp_bootstrap_requests,
 };
 pub(crate) use self::turn::{
     runtime_kiro_acp_chat_assistant_messages_from_prompt_turn, runtime_kiro_acp_model_catalog,

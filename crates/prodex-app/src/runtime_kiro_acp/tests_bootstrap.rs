@@ -24,14 +24,16 @@ fn kiro_acp_test_response_budget() -> Duration {
 
 #[test]
 fn kiro_acp_builds_initialize_and_session_requests() {
-    let initialize = runtime_kiro_acp_initialize_request(
-        0,
-        RuntimeKiroAcpClientInfo {
-            name: "acp-test-client",
-            title: "ACP Test Client",
-            version: "0.1.0",
-        },
-    );
+    let mut requests = Vec::new();
+    write_runtime_kiro_acp_bootstrap_requests(&mut requests, Path::new("/tmp/work"))
+        .expect("bootstrap requests should write");
+    let written = String::from_utf8(requests).expect("bootstrap requests should be UTF-8");
+    let mut requests = written.lines().map(|line| {
+        serde_json::from_str::<Value>(line).expect("each bootstrap request should be valid JSON")
+    });
+
+    let initialize = requests.next().expect("initialize should be sent first");
+    assert_eq!(initialize["id"], 0);
     assert_eq!(initialize["method"], "initialize");
     assert_eq!(initialize["params"]["protocolVersion"], 1);
     assert_eq!(
@@ -39,10 +41,14 @@ fn kiro_acp_builds_initialize_and_session_requests() {
         false
     );
 
-    let session_new = runtime_kiro_acp_session_new_request(1, Path::new("/tmp/work"));
+    let session_new = requests
+        .next()
+        .expect("session/new should follow initialize");
+    assert_eq!(session_new["id"], 1);
     assert_eq!(session_new["method"], "session/new");
     assert_eq!(session_new["params"]["cwd"], "/tmp/work");
     assert_eq!(session_new["params"]["mcpServers"], json!([]));
+    assert_eq!(requests.next(), None);
 
     let prompt = runtime_kiro_acp_session_prompt_request(2, "session-1", "hello");
     assert_eq!(prompt["method"], "session/prompt");
