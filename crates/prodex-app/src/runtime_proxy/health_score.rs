@@ -7,10 +7,10 @@ use crate::{RuntimeRotationProxyShared, RuntimeRotationState, RuntimeRouteKind};
 
 pub(crate) use prodex_runtime_store::{
     runtime_profile_effective_health_score, runtime_profile_effective_health_score_from_map,
-    runtime_profile_effective_score_from_map, runtime_profile_health_sort_keys,
-    runtime_profile_route_bad_pairing_key, runtime_profile_route_health_key,
-    runtime_profile_route_performance_key, runtime_profile_route_performance_score,
-    runtime_profile_route_success_streak_key, runtime_route_kind_label,
+    runtime_profile_effective_score_from_map, runtime_profile_route_bad_pairing_key,
+    runtime_profile_route_health_key, runtime_profile_route_performance_key,
+    runtime_profile_route_performance_score, runtime_profile_route_success_streak_key,
+    runtime_route_kind_label,
 };
 pub(crate) use runtime_proxy_crate::{
     runtime_profile_inflight_effective_hard_limit, runtime_profile_inflight_sort_key,

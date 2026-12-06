@@ -214,9 +214,10 @@ where
                 route_kind,
                 requested_model,
             );
-            candidate_quota_summaries.insert((candidate.name.clone(), order_index), quota_summary);
+            candidate_quota_summaries.insert(order_index, quota_summary);
+            let jitter = jitter_for(&candidate.name);
             runtime_proxy_crate::RuntimeResponseCandidatePlanInput {
-                name: candidate.name.clone(),
+                name: candidate.name,
                 order_index,
                 inflight_count: entry.inflight_count,
                 health_sort_key: entry.health_sort_key,
@@ -234,7 +235,7 @@ where
                         quota_sort_key,
                     ),
                 in_selection_backoff: entry.in_selection_backoff,
-                jitter: jitter_for(&candidate.name),
+                jitter,
             }
         })
         .collect::<Vec<_>>();
@@ -269,11 +270,11 @@ where
 
 fn runtime_response_planned_candidate_from_proxy(
     candidate: runtime_proxy_crate::RuntimeResponsePlannedCandidate,
-    quota_summaries: &BTreeMap<(String, usize), RuntimeQuotaSummary>,
+    quota_summaries: &BTreeMap<usize, RuntimeQuotaSummary>,
 ) -> RuntimeResponsePlannedCandidate {
     RuntimeResponsePlannedCandidate {
         quota_summary: quota_summaries
-            .get(&(candidate.name.clone(), candidate.order_index))
+            .get(&candidate.order_index)
             .copied()
             .unwrap_or_else(|| {
                 prodex_runtime_quota::runtime_selection_quota_summary_from_proxy(

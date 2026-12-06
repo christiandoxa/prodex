@@ -11,8 +11,8 @@ use crate::{
 };
 
 pub(crate) use prodex_runtime_quota::{
-    ProfileSelectionView, RuntimeProfileSelectionCatalog, RuntimeRouteSelectionCatalog,
-    RuntimeRouteSelectionCatalogView, RuntimeRouteSelectionEntry, RuntimeSelectionProfileEntry,
+    ProfileSelectionView, RuntimeRouteSelectionCatalog, RuntimeRouteSelectionCatalogView,
+    RuntimeRouteSelectionEntry, RuntimeSelectionProfileEntry,
     active_profile_selection_order_with_view, merge_run_preflight_reports_with_current_first,
     profile_rotation_order_with_view,
 };
