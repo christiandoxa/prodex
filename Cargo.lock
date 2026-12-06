@@ -2818,7 +2818,6 @@ dependencies = [
  "libc",
  "prodex-cli",
  "prodex-core",
- "prodex-terminal-ui",
  "prodex-time",
  "reqwest",
  "semver",

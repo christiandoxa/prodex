@@ -12,7 +12,6 @@ use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 #[cfg(test)]
 use std::time::{SystemTime, UNIX_EPOCH};
-use terminal_ui::{print_wrapped_stderr, section_header};
 
 mod release_version;
 mod updater;
@@ -65,31 +64,6 @@ pub enum ProdexVersionStatus {
     UpToDate,
     UpdateAvailable(String),
     Unknown,
-}
-
-pub fn show_update_notice_if_available(command: &Commands) -> Result<()> {
-    if !should_emit_update_notice(command) {
-        return Ok(());
-    }
-
-    let paths = AppPaths::discover()?;
-    if let ProdexVersionStatus::UpdateAvailable(latest_version) = prodex_version_status(&paths)? {
-        print_wrapped_stderr(&section_header("Update Available"))?;
-        print_wrapped_stderr(&format!(
-            "A newer prodex release is available: {} -> {}",
-            current_prodex_version(),
-            latest_version
-        ))?;
-        print_wrapped_stderr(&format!(
-            "Update with: {}",
-            prodex_update_command_for_version(&latest_version)
-        ))?;
-        if let Some(warning) = current_prodex_install_warning() {
-            print_wrapped_stderr(&format!("WARNING: {warning}"))?;
-        }
-    }
-
-    Ok(())
 }
 
 pub fn should_emit_update_notice(command: &Commands) -> bool {
@@ -157,10 +131,6 @@ pub fn prodex_install_warning(channel: ProdexInstallChannel) -> Option<&'static 
         ),
         ProdexInstallChannel::Standalone => None,
     }
-}
-
-pub fn prodex_update_command_for_version(_latest_version: &str) -> String {
-    "prodex update".to_string()
 }
 
 pub fn prodex_version_status(paths: &AppPaths) -> Result<ProdexVersionStatus> {

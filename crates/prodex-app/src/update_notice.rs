@@ -21,22 +21,14 @@ pub(crate) fn show_update_notice_if_available(command: &Commands) -> Result<()> 
     };
 
     let current_version = prodex_update_notice::current_prodex_version();
-    let update_command = prodex_update_notice::prodex_update_command_for_version(&latest_version);
     let install_warning = prodex_update_notice::current_prodex_install_warning();
-    if print_update_notice_tui(
-        current_version,
-        &latest_version,
-        &update_command,
-        install_warning,
-    )
-    .is_err()
-    {
+    if print_update_notice_tui(current_version, &latest_version, install_warning).is_err() {
         let mut lines = vec![
             format!(
                 "A newer prodex release is available: {} -> {}",
                 current_version, latest_version
             ),
-            format!("Update with: {update_command}"),
+            "Update with: prodex update".to_string(),
         ];
         if let Some(warning) = install_warning {
             lines.push(format!("WARNING: {warning}"));
@@ -49,7 +41,6 @@ pub(crate) fn show_update_notice_if_available(command: &Commands) -> Result<()> 
 fn print_update_notice_tui(
     current_version: &str,
     latest_version: &str,
-    update_command: &str,
     install_warning: Option<&str>,
 ) -> Result<()> {
     let height = if install_warning.is_some() { 12 } else { 7 };
@@ -73,7 +64,6 @@ fn print_update_notice_tui(
             let body = Paragraph::new(update_notice_tui_lines(
                 current_version,
                 latest_version,
-                update_command,
                 install_warning,
             ))
             .block(
@@ -92,7 +82,6 @@ fn print_update_notice_tui(
 fn update_notice_tui_lines(
     current_version: &str,
     latest_version: &str,
-    update_command: &str,
     install_warning: Option<&str>,
 ) -> Vec<Line<'static>> {
     let mut lines = vec![
@@ -105,7 +94,7 @@ fn update_notice_tui_lines(
         Line::raw(""),
         Line::from(vec![
             Span::styled("Update  ", tui_secondary_style()),
-            Span::styled(update_command.to_string(), tui_hint_style()),
+            Span::styled("prodex update", tui_hint_style()),
         ]),
     ];
     if let Some(warning) = install_warning {
@@ -124,21 +113,17 @@ mod tests {
 
     #[test]
     fn update_notice_tui_lines_contain_versions_and_command() {
-        let rendered = update_notice_tui_lines(
-            "0.1.0",
-            "0.2.0",
-            "prodex update",
-            Some("npm support is transitional"),
-        )
-        .into_iter()
-        .map(|line| {
-            line.spans
+        let rendered =
+            update_notice_tui_lines("0.1.0", "0.2.0", Some("npm support is transitional"))
                 .into_iter()
-                .map(|span| span.content.into_owned())
-                .collect::<String>()
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+                .map(|line| {
+                    line.spans
+                        .into_iter()
+                        .map(|span| span.content.into_owned())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
 
         assert!(rendered.contains("0.1.0"));
         assert!(rendered.contains("0.2.0"));
