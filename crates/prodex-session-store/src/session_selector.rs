@@ -19,16 +19,11 @@ pub(super) fn session_line_starts_resume_metadata(line: &str) -> bool {
 }
 
 pub(super) fn session_value_starts_resume_metadata(value: &serde_json::Value) -> bool {
-    let metadata = session_value_metadata(value);
-    metadata.resume_id.is_some() && matches!(metadata.type_class, 0 | 1)
+    session_value_metadata(value).starts_resume_metadata()
 }
 
 pub(super) fn session_line_resume_id_matches(line: &str, selector: &str) -> bool {
     session_line_resume_id_matches_mode(line, selector, false)
-}
-
-pub(super) fn session_line_is_valid_json(line: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(line).is_ok()
 }
 
 pub(super) fn session_line_resume_id_matches_mode(line: &str, selector: &str, exact: bool) -> bool {

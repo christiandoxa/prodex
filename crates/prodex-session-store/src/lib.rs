@@ -43,10 +43,10 @@ pub use session_file::{
 use session_file::{read_session_file_to_string, visit_session_lines};
 use session_selector::{
     codex_session_id_from_path, full_codex_session_id, session_id_matches_selector,
-    session_line_is_valid_json, session_line_resume_id_matches,
-    session_line_resume_id_matches_mode, session_line_starts_resume_metadata,
-    session_lines_start_resume_metadata, session_path_id_matches_selector,
-    session_path_id_matching_selector, session_value_starts_resume_metadata,
+    session_line_resume_id_matches, session_line_resume_id_matches_mode,
+    session_line_starts_resume_metadata, session_lines_start_resume_metadata,
+    session_path_id_matches_selector, session_path_id_matching_selector,
+    session_value_starts_resume_metadata,
 };
 use state_db_index::collect_state_db_rollout_paths;
 pub use state_db_index::{
@@ -554,14 +554,21 @@ fn repair_session_file_metadata_prefix(
     let line_facts = raw
         .lines()
         .map(|line| {
-            let starts_resume_metadata = session_line_starts_resume_metadata(line);
-            let matches_selector = session_line_resume_id_matches(line, selector);
+            let value = serde_json::from_str(line).ok();
+            let metadata = value
+                .as_ref()
+                .map(report::session_value_metadata)
+                .unwrap_or_default();
+            let starts_resume_metadata = metadata.starts_resume_metadata();
             SessionRepairLine {
                 text: line,
                 blank: line.trim().is_empty(),
-                valid_json: session_line_is_valid_json(line),
+                valid_json: value.is_some(),
                 starts_resume_metadata,
-                matches_selector,
+                matches_selector: metadata
+                    .resume_id
+                    .as_deref()
+                    .is_some_and(|id| session_id_matches_selector(id, selector, false)),
                 starts_codex_metadata: starts_resume_metadata
                     && session_meta::line_starts_codex_rollout_metadata(line),
             }

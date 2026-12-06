@@ -555,7 +555,7 @@ fn repair_resume_session_metadata_prefix_synthesizes_missing_rollout_metadata() 
         sessions.join("rollout-2026-06-13T02-04-31-019ebd01-c881-74c0-b01d-7fdf5bd4dd32.jsonl");
     fs::write(
         &session_path,
-        "{\"timestamp\":\"2026-06-13T02:04:31Z\",\"type\":\"event\",\"payload\":{\"message\":\"partial only\"}}\n",
+        "{\"timestamp\":\"2026-06-13T02:04:31Z\",\"type\":\"event\",\"payload\":{\"message\":\"partial only\"}}\nnull\n",
     )
     .expect("session should be written");
 
@@ -569,6 +569,7 @@ fn repair_resume_session_metadata_prefix_synthesizes_missing_rollout_metadata() 
     assert_eq!(repaired.as_deref(), Some(session_path.as_path()));
     assert_eq!(unrepairable, None);
     let repaired_raw = fs::read_to_string(&session_path).expect("session should be readable");
+    assert!(repaired_raw.ends_with("\nnull\n"));
     assert_codex_session_meta_line(
         repaired_raw
             .lines()

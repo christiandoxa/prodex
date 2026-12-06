@@ -206,6 +206,19 @@ fn metadata_updates_and_numeric_timestamp_keep_field_precedence() {
 }
 
 #[test]
+fn session_report_skips_non_object_values() {
+    let mut report = SessionReport::from_path(Path::new("session.jsonl"), 7);
+    apply_session_json_line(&mut report, r#"{"payload":{"id":"saved-session"}}"#);
+    let expected = report.clone();
+
+    for line in ["null", "0", "[]", r#""note""#] {
+        apply_session_json_line(&mut report, line);
+    }
+
+    assert_eq!(report, expected);
+}
+
+#[test]
 fn invalid_string_timestamp_keeps_sort_key_and_blocks_numeric_fallback() {
     let mut report = SessionReport::from_path(Path::new("/tmp/timestamp.jsonl"), 7);
     apply_session_json_line(

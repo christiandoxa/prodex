@@ -1,5 +1,6 @@
 use super::session_file::session_metadata_file_stem;
 use chrono::{Datelike, Local, NaiveDate, TimeZone};
+use prodex_kernel::json::{SessionReportUpdatePlan, session_report_update_json};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -38,6 +39,12 @@ pub(super) struct SessionValueMetadata {
     pub(super) model_provider: Option<String>,
 }
 
+impl SessionValueMetadata {
+    pub(super) fn starts_resume_metadata(&self) -> bool {
+        self.resume_id.is_some() && matches!(self.type_class, 0 | 1)
+    }
+}
+
 fn session_string_from_span(raw: &str, span: Option<(usize, usize)>) -> Option<String> {
     span.map(|(start, end)| {
         serde_json::from_str::<String>(&raw[start..end])
@@ -48,10 +55,16 @@ fn session_string_from_span(raw: &str, span: Option<(usize, usize)>) -> Option<S
 }
 
 pub(super) fn session_value_metadata(value: &serde_json::Value) -> SessionValueMetadata {
-    let raw = serde_json::to_string(value).expect("session report JSON serializes");
-    let plan = prodex_kernel::json::session_report_metadata_json(&raw)
-        .expect("session-report metadata planner returned invalid output");
-    session_value_metadata_from_plan(&raw, plan)
+    let Some((raw, plan)) = session_report_plan(value) else {
+        return SessionValueMetadata::default();
+    };
+    session_value_metadata_from_plan(&raw, plan.metadata)
+}
+
+fn session_report_plan(value: &serde_json::Value) -> Option<(String, SessionReportUpdatePlan)> {
+    let raw = serde_json::to_string(value.as_object()?).ok()?;
+    let plan = session_report_update_json(&raw).ok()?;
+    Some((raw, plan))
 }
 
 fn session_value_metadata_from_plan(
@@ -153,9 +166,9 @@ pub fn apply_session_json_line(report: &mut SessionReport, line: &str) {
 }
 
 pub fn apply_session_value(report: &mut SessionReport, value: &serde_json::Value) {
-    let raw = serde_json::to_string(value).expect("session report JSON serializes");
-    let plan = prodex_kernel::json::session_report_update_json(&raw)
-        .expect("session-report update planner returned invalid output");
+    let Some((raw, plan)) = session_report_plan(value) else {
+        return;
+    };
     let metadata = session_value_metadata_from_plan(&raw, plan.metadata);
     let string_timestamp_sort_key = metadata
         .updated_at
