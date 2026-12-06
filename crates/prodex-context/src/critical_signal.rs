@@ -296,7 +296,7 @@ fn strip_terminal_controls(input: &str) -> Result<Cow<'_, str>, std::string::Fro
         let mut bytes = input.as_bytes()[first_control..].iter().copied().peekable();
         while let Some(byte) = bytes.next() {
             match byte {
-                b'\x1b' => match bytes.next() {
+                b'\x1b' => match bytes.next_if(u8::is_ascii) {
                     Some(b'[') => {
                         let _ = bytes.find(|byte| (0x40..=0x7e).contains(byte));
                     }
@@ -438,6 +438,13 @@ mod tests {
         );
         let input = "\x1b]title\x07a\r\x1b]title\x1b\\b\r\n\n";
         assert_eq!(normalize_command_output(input).unwrap(), "a\nb\n");
+    }
+
+    #[test]
+    fn stray_escape_preserves_the_following_unicode_diagnostic() {
+        let input = "error: \x1b東京🙂\n";
+        assert_eq!(normalize_command_output(input).unwrap(), "error: 東京🙂\n");
+        assert_eq!(count_critical_signals(input).errors, 1);
     }
 
     #[test]
