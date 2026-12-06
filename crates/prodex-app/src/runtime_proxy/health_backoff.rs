@@ -5,14 +5,16 @@ use super::{
     runtime_profile_cached_auth_for_selection, runtime_profile_effective_health_score_from_map,
     runtime_profile_quota_summary_for_route_from_state, runtime_profile_route_circuit_health_key,
     runtime_profile_route_circuit_key, runtime_proxy_log, runtime_quota_precommit_guard_reason,
-    runtime_route_kind_label, runtime_soften_persisted_route_circuits_for_startup,
-    runtime_waitable_candidate_eligible, schedule_runtime_state_save_from_runtime,
+    runtime_route_kind_label, runtime_waitable_candidate_eligible,
+    schedule_runtime_state_save_from_runtime,
 };
 use anyhow::Result;
 use chrono::Local;
 use prodex_runtime_state::{RuntimeRouteKind, RuntimeStateMutation};
 use prodex_runtime_store::{
     runtime_profile_transport_backoff_key, runtime_profile_transport_backoff_until_from_map,
+    runtime_soften_persisted_backoff_map_for_startup,
+    runtime_soften_persisted_route_circuits_for_startup,
 };
 use runtime_proxy_crate::{runtime_proxy_log_field, runtime_proxy_structured_log_message};
 use std::collections::{BTreeMap, BTreeSet};
@@ -249,17 +251,16 @@ pub(crate) fn runtime_soften_persisted_backoffs_for_startup(
     profile_scores: &BTreeMap<String, RuntimeProfileHealth>,
     now: i64,
 ) -> bool {
-    let mut changed = prodex_runtime_store::runtime_soften_persisted_backoff_map_for_startup(
+    let transport_changed = runtime_soften_persisted_backoff_map_for_startup(
         &mut backoffs.transport_backoff_until,
         now,
         RUNTIME_PROFILE_TRANSPORT_BACKOFF_SECONDS,
     );
-    changed = runtime_soften_persisted_route_circuits_for_startup(
+    runtime_soften_persisted_route_circuits_for_startup(
         &mut backoffs.route_circuit_open_until,
         profile_scores,
         now,
-    ) || changed;
-    changed
+    ) || transport_changed
 }
 
 pub(crate) fn mark_runtime_profile_retry_backoff(

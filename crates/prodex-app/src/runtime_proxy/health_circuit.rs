@@ -1,14 +1,13 @@
 use anyhow::Result;
 use chrono::Local;
-use std::collections::BTreeMap;
+use prodex_runtime_store::runtime_profile_circuit_half_open_probe_seconds;
 
-use crate::{RuntimeProfileHealth, RuntimeStateMutation};
+use crate::RuntimeStateMutation;
 
 use super::{
     RuntimeRotationProxyShared, RuntimeRotationState, RuntimeRouteKind,
     mark_runtime_profile_route_circuit_update, runtime_profile_effective_health_score_from_map,
-    runtime_profile_route_health_key, runtime_proxy_log, runtime_route_kind_label,
-    schedule_runtime_state_save_from_runtime,
+    runtime_proxy_log, runtime_route_kind_label, schedule_runtime_state_save_from_runtime,
 };
 
 pub(crate) use prodex_runtime_store::{
@@ -18,8 +17,6 @@ pub(crate) use prodex_runtime_store::{
 
 pub(crate) const RUNTIME_PROFILE_CIRCUIT_REOPEN_DECAY_SECONDS: i64 =
     if cfg!(test) { 12 } else { 1_800 };
-
-pub(crate) use runtime_proxy_crate::runtime_profile_circuit_half_open_probe_seconds;
 
 pub(crate) fn runtime_profile_route_circuit_open_until(
     runtime: &RuntimeRotationState,
@@ -32,54 +29,6 @@ pub(crate) fn runtime_profile_route_circuit_open_until(
         .get(&runtime_profile_route_circuit_key(profile_name, route_kind))
         .copied()
         .filter(|until| *until > now)
-}
-
-pub(crate) fn runtime_profile_route_circuit_probe_seconds(
-    profile_scores: &BTreeMap<String, RuntimeProfileHealth>,
-    route_profile_key: &str,
-    now: i64,
-) -> i64 {
-    let Some((route_label, profile_name)) = prodex_runtime_store::runtime_profile_route_key_parts(
-        route_profile_key,
-        "__route_circuit__:",
-    ) else {
-        return runtime_profile_circuit_half_open_probe_seconds(0);
-    };
-    let Some(route_kind) = prodex_runtime_store::runtime_route_kind_from_label(route_label) else {
-        return runtime_profile_circuit_half_open_probe_seconds(0);
-    };
-    let score = runtime_profile_effective_health_score_from_map(
-        profile_scores,
-        &runtime_profile_route_health_key(profile_name, route_kind),
-        now,
-    );
-    runtime_profile_circuit_half_open_probe_seconds(score)
-}
-
-pub(crate) fn runtime_soften_persisted_route_circuits_for_startup(
-    route_circuit_open_until: &mut BTreeMap<String, i64>,
-    profile_scores: &BTreeMap<String, RuntimeProfileHealth>,
-    now: i64,
-) -> bool {
-    let mut changed = false;
-    route_circuit_open_until.retain(|route_profile_key, until| {
-        if *until <= now {
-            changed = true;
-            return false;
-        }
-        let max_until = now.saturating_add(runtime_profile_route_circuit_probe_seconds(
-            profile_scores,
-            route_profile_key,
-            now,
-        ));
-        let next_until = (*until).min(max_until);
-        if next_until != *until {
-            changed = true;
-        }
-        *until = next_until;
-        true
-    });
-    changed
 }
 
 pub(crate) fn reserve_runtime_profile_route_circuit_half_open_probe(

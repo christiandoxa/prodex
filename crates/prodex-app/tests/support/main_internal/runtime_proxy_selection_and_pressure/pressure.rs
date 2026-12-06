@@ -320,7 +320,11 @@ fn runtime_route_circuit_probe_uses_kernel_half_open_policy() {
     )]);
 
     assert_eq!(
-        runtime_profile_route_circuit_probe_seconds(&profile_scores, &circuit_key, now),
+        prodex_runtime_store::runtime_profile_route_circuit_probe_seconds(
+            &profile_scores,
+            &circuit_key,
+            now,
+        ),
         40
     );
 }
