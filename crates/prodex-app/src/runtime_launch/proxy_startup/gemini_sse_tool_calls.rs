@@ -1,6 +1,7 @@
 use super::super::super::provider_bridge::{
     RuntimeProviderBridgeKind, runtime_provider_stream_function_call_arguments_delta_event,
 };
+use super::super::super::provider_sse_events::runtime_provider_sse_event as sse_event;
 use super::RuntimeGeminiSseState;
 use prodex_domain::CallId;
 use prodex_kernel::provider_constraints::{
@@ -94,7 +95,7 @@ impl RuntimeGeminiSseState {
                 gemini_provider_core_stream_tool_call_added_item(&call_id, &name, thought_signature)
             {
                 let sequence_number = self.next_sequence_number();
-                events.push(self.event(
+                events.push(sse_event(
                     "response.output_item.added",
                     gemini_provider_core_output_item_added_event(sequence_number, &item),
                 ));
@@ -124,7 +125,10 @@ impl RuntimeGeminiSseState {
                     delta_event,
                     thought_signature.as_deref(),
                 );
-            events.push(self.event("response.function_call_arguments.delta", delta_event));
+            events.push(sse_event(
+                "response.function_call_arguments.delta",
+                delta_event,
+            ));
         }
         events
     }
@@ -209,7 +213,7 @@ impl RuntimeGeminiSseState {
                 false,
             );
             let sequence_number = self.next_sequence_number();
-            events.push(self.event(
+            events.push(sse_event(
                 "response.output_item.done",
                 gemini_provider_core_output_item_done_event(sequence_number, None, &item),
             ));

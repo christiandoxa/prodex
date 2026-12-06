@@ -1,5 +1,6 @@
 //! Preserve the native Responses item lifecycle around streamed reasoning.
 use super::super::provider_bridge::runtime_provider_stream_reasoning_summary_text_delta_event;
+use super::super::provider_sse_events::runtime_provider_sse_event as sse_event;
 use super::RuntimeDeepSeekSseState;
 use prodex_provider_core::{
     deepseek_provider_core_output_item_added_event, deepseek_provider_core_output_item_done_event,
@@ -26,7 +27,7 @@ impl RuntimeDeepSeekSseState {
         };
         data["output_index"] = index.into();
         data["response_id"] = self.response_id.clone().into();
-        self.event(event, data)
+        sse_event(event, data)
     }
 
     pub(super) fn decorate_text_delta(&self, data: &mut serde_json::Value) {
@@ -65,7 +66,7 @@ impl RuntimeDeepSeekSseState {
                 data["part"] =
                     serde_json::json!({"type":"summary_text","text":self.reasoning_content});
             }
-            events.push(self.event(event, data));
+            events.push(sse_event(event, data));
         }
         events.push(self.output_item_event(
             "response.output_item.done",
@@ -92,7 +93,7 @@ impl RuntimeDeepSeekSseState {
                 serde_json::json!({"id":id,"type":"reasoning","summary":[],"status":"in_progress"});
             events.push(self.output_item_event("response.output_item.added", &id, item));
             let sequence_number = self.next_sequence_number();
-            events.push(self.event(
+            events.push(sse_event(
                 "response.reasoning_summary_part.added",
                 serde_json::json!({
                     "type": "response.reasoning_summary_part.added",
@@ -117,9 +118,9 @@ impl RuntimeDeepSeekSseState {
         {
             data["item_id"] = self.reasoning_item_id().into();
             data["output_index"] = self.output_indices[&self.reasoning_item_id()].into();
-            events.push(self.event(&event_name, data));
+            events.push(sse_event(&event_name, data));
         } else {
-            events.push(self.event(
+            events.push(sse_event(
                 "response.reasoning_summary_text.delta",
                 serde_json::json!({
                     "type": "response.reasoning_summary_text.delta",

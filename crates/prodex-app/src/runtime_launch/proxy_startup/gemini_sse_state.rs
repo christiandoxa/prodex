@@ -6,7 +6,8 @@ use super::super::provider_bridge::{
     runtime_provider_stream_text_delta_event,
 };
 use super::super::provider_sse_events::{
-    runtime_provider_sse_failed_event, runtime_provider_sse_output_text_item_added_event,
+    runtime_provider_sse_event as sse_event, runtime_provider_sse_failed_event,
+    runtime_provider_sse_output_text_item_added_event,
     runtime_provider_sse_output_text_item_done_event,
 };
 use super::RuntimeGeminiBindingRecorder;
@@ -165,7 +166,7 @@ impl RuntimeGeminiSseState {
         let mut events = Vec::new();
         if gemini_provider_core_once_event_should_emit(self.created, true, false) {
             let sequence_number = self.next_sequence_number();
-            events.push(self.event(
+            events.push(sse_event(
                 "response.created",
                 gemini_provider_core_response_created_event(
                     sequence_number,
@@ -386,7 +387,7 @@ impl RuntimeGeminiSseState {
         let item = item.expect("kernel grounding gate requires a web-search item");
         self.web_search_call = Some(item.clone());
         let sequence_number = self.next_sequence_number();
-        Some(self.event(
+        Some(sse_event(
             "response.output_item.done",
             gemini_provider_core_output_item_done_event(sequence_number, None, &item),
         ))
@@ -398,7 +399,7 @@ impl RuntimeGeminiSseState {
         }
         let sequence_number = self.next_sequence_number();
         self.completed = true;
-        Some(self.event(
+        Some(sse_event(
             "response.incomplete",
             gemini_provider_core_response_incomplete_event(
                 sequence_number,
@@ -423,11 +424,6 @@ impl RuntimeGeminiSseState {
             code,
             message,
         ))
-    }
-
-    fn event(&self, event: &str, data: serde_json::Value) -> String {
-        let data = serde_json::to_string(&data).unwrap_or_else(|_| "{}".to_string());
-        format!("event: {event}\r\ndata: {data}\r\n\r\n")
     }
 
     fn next_sequence_number(&mut self) -> u64 {

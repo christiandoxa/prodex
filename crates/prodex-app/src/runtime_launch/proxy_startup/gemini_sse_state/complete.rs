@@ -1,5 +1,6 @@
 //! Gemini SSE completion and final-response guardrail helpers.
 
+use super::sse_event;
 use super::{
     GEMINI_DEFAULT_MODEL, RuntimeGeminiSseState, gemini_provider_core_response_completed_event,
     gemini_provider_core_stream_response_value,
@@ -40,7 +41,7 @@ impl RuntimeGeminiSseState {
             self.metadata.clone(),
         );
         let sequence_number = self.next_sequence_number();
-        events.push(self.event(
+        events.push(sse_event(
             "response.completed",
             gemini_provider_core_response_completed_event(
                 sequence_number,

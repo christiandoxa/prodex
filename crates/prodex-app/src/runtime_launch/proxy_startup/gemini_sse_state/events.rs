@@ -1,5 +1,6 @@
 //! Gemini SSE event-emission helpers.
 
+use super::sse_event;
 use super::{
     RuntimeGeminiSseState, RuntimeProviderBridgeKind, gemini_provider_core_output_item_done_event,
     gemini_provider_core_output_text_delta_event,
@@ -36,9 +37,9 @@ impl RuntimeGeminiSseState {
             self.created_at,
             &self.response_id,
         ) {
-            events.push(self.event(&event_name, data));
+            events.push(sse_event(&event_name, data));
         } else {
-            events.push(self.event(
+            events.push(sse_event(
                 "response.output_text.delta",
                 gemini_provider_core_output_text_delta_event(
                     sequence_number,
@@ -57,7 +58,7 @@ impl RuntimeGeminiSseState {
         }
         self.metadata_sent = Some(metadata.clone());
         let sequence_number = self.next_sequence_number();
-        Some(self.event(
+        Some(sse_event(
             "response.metadata",
             gemini_provider_core_response_metadata_event(
                 sequence_number,
@@ -97,7 +98,7 @@ impl RuntimeGeminiSseState {
         ) {
             self.reasoning_summary_part_added = true;
             let sequence_number = self.next_sequence_number();
-            events.push(self.event(
+            events.push(sse_event(
                 "response.reasoning_summary_part.added",
                 gemini_provider_core_reasoning_summary_part_added_event(
                     sequence_number,
@@ -115,9 +116,9 @@ impl RuntimeGeminiSseState {
             &self.response_id,
             0,
         ) {
-            events.push(self.event(&event_name, data));
+            events.push(sse_event(&event_name, data));
         } else {
-            events.push(self.event(
+            events.push(sse_event(
                 "response.reasoning_summary_text.delta",
                 gemini_provider_core_reasoning_summary_text_delta_event(
                     sequence_number,
@@ -168,7 +169,7 @@ impl RuntimeGeminiSseState {
             &gemini_provider_core_stream_citation_item_id(self.request_id),
             vec![gemini_provider_core_stream_output_text_content(&text)],
         );
-        vec![self.event(
+        vec![sse_event(
             "response.output_item.done",
             gemini_provider_core_output_item_done_event(
                 sequence_number,
@@ -192,7 +193,7 @@ impl RuntimeGeminiSseState {
             &gemini_provider_core_stream_media_item_id(self.request_id),
             self.media_content_items.clone(),
         );
-        vec![self.event(
+        vec![sse_event(
             "response.output_item.done",
             gemini_provider_core_output_item_done_event(
                 sequence_number,
@@ -215,7 +216,7 @@ impl RuntimeGeminiSseState {
         let mut events = Vec::new();
         for item in pending {
             let sequence_number = self.next_sequence_number();
-            events.push(self.event(
+            events.push(sse_event(
                 "response.output_item.done",
                 gemini_provider_core_output_item_done_event(
                     sequence_number,

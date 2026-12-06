@@ -1,6 +1,7 @@
 use super::deepseek_rewrite::RuntimeDeepSeekConversationStore;
 use super::deepseek_sse::RuntimeDeepSeekSseState;
 use super::provider_bridge::RuntimeProviderBridgeKind;
+use super::provider_sse_events::runtime_provider_sse_event as sse_event;
 use super::provider_sse_reader::{RuntimeProviderSseJsonReader, RuntimeProviderSseJsonState};
 use prodex_kernel::anthropic_stream_policy::{
     AnthropicStreamAction, AnthropicStreamFacts, AnthropicWebSearchEntry, anthropic_stream_action,
@@ -266,7 +267,7 @@ impl RuntimeAnthropicMessagesSseState {
         };
         self.web_searches.insert(index, search);
         let sequence_number = self.inner.next_sequence_number();
-        vec![self.inner.event(
+        vec![sse_event(
             "response.output_item.added",
             json!({
                 "type": "response.output_item.added",
@@ -363,7 +364,7 @@ impl RuntimeAnthropicMessagesSseState {
         };
         self.inner.record_external_output_item(item.clone());
         let sequence_number = self.inner.next_sequence_number();
-        Some(self.inner.event(
+        Some(sse_event(
             "response.output_item.done",
             json!({
                 "type": "response.output_item.done",

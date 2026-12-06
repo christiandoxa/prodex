@@ -2,6 +2,7 @@
 
 use super::super::deepseek_rewrite::runtime_deepseek_store_conversation;
 use super::super::provider_bridge::runtime_provider_label;
+use super::super::provider_sse_events::runtime_provider_sse_event as sse_event;
 use super::super::provider_sse_events::runtime_provider_sse_failed_event;
 use super::RuntimeDeepSeekSseState;
 use prodex_provider_core::{
@@ -50,7 +51,7 @@ impl RuntimeDeepSeekSseState {
             self.response_metadata.clone(),
         );
         let sequence_number = self.next_sequence_number();
-        events.push(self.event(
+        events.push(sse_event(
             "response.completed",
             deepseek_provider_core_response_completed_event(
                 sequence_number,
@@ -206,15 +207,6 @@ impl RuntimeDeepSeekSseState {
         item: serde_json::Value,
     ) {
         self.external_output_items.push(item);
-    }
-
-    pub(in crate::runtime_launch::proxy_startup) fn event(
-        &self,
-        event: &str,
-        data: serde_json::Value,
-    ) -> String {
-        let data = serde_json::to_string(&data).unwrap_or_else(|_| "{}".to_string());
-        format!("event: {event}\r\ndata: {data}\r\n\r\n")
     }
 
     pub(in crate::runtime_launch::proxy_startup) fn next_sequence_number(&mut self) -> u64 {

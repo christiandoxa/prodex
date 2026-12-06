@@ -3,6 +3,7 @@
 use super::super::provider_bridge::{
     runtime_provider_label, runtime_provider_stream_function_call_arguments_delta_event,
 };
+use super::super::provider_sse_events::runtime_provider_sse_event as sse_event;
 use super::RuntimeDeepSeekSseState;
 use prodex_kernel::deepseek_stream_policy::{
     deepseek_sse_pending_tool_positions, deepseek_sse_tool_event_plan,
@@ -99,7 +100,7 @@ impl RuntimeDeepSeekSseState {
             data["output_index"] = serde_json::Value::from(output_index);
             data["item_id"] = call_id.clone().into();
             data["response_id"] = self.response_id.clone().into();
-            events.push(self.event("response.output_item.added", data));
+            events.push(sse_event("response.output_item.added", data));
         }
         if !plan.emit_argument_delta {
             return events;
@@ -121,7 +122,7 @@ impl RuntimeDeepSeekSseState {
             data["output_index"] = serde_json::Value::from(output_index);
             data["item_id"] = call_id.clone().into();
             data["response_id"] = self.response_id.clone().into();
-            events.push(self.event(&event_name, data));
+            events.push(sse_event(&event_name, data));
         } else {
             let mut data = deepseek_provider_core_function_call_arguments_delta_event(
                 sequence_number,
@@ -131,7 +132,7 @@ impl RuntimeDeepSeekSseState {
             data["output_index"] = serde_json::Value::from(output_index);
             data["item_id"] = call_id.clone().into();
             data["response_id"] = self.response_id.clone().into();
-            events.push(self.event("response.function_call_arguments.delta", data));
+            events.push(sse_event("response.function_call_arguments.delta", data));
         }
         events
     }
@@ -195,7 +196,7 @@ impl RuntimeDeepSeekSseState {
             data["output_index"] = serde_json::Value::from(output_index);
             data["item_id"] = call_id.clone().into();
             data["response_id"] = self.response_id.clone().into();
-            events.push(self.event("response.output_item.done", data));
+            events.push(sse_event("response.output_item.done", data));
         }
         Ok(events)
     }

@@ -5,6 +5,7 @@ use super::deepseek_rewrite::RuntimeDeepSeekConversationStore;
 use super::provider_bridge::{
     RuntimeProviderBridgeKind, runtime_provider_label, runtime_provider_stream_text_delta_event,
 };
+use super::provider_sse_events::runtime_provider_sse_event as sse_event;
 use prodex_domain::{CallId, RequestId};
 use prodex_provider_core::{
     deepseek_provider_core_chat_stream_error, deepseek_provider_core_output_text_delta_event,
@@ -242,7 +243,7 @@ impl RuntimeDeepSeekSseState {
         }
         let sequence_number = self.next_sequence_number();
         self.created = true;
-        vec![self.event(
+        vec![sse_event(
             "response.created",
             deepseek_provider_core_response_created_event(
                 sequence_number,
@@ -297,7 +298,7 @@ impl RuntimeDeepSeekSseState {
             &self.response_id,
         ) {
             self.decorate_text_delta(&mut data);
-            events.push(self.event(&event_name, data));
+            events.push(sse_event(&event_name, data));
         } else {
             let mut data = deepseek_provider_core_output_text_delta_event(
                 sequence_number,
@@ -306,7 +307,7 @@ impl RuntimeDeepSeekSseState {
                 text,
             );
             self.decorate_text_delta(&mut data);
-            events.push(self.event("response.output_text.delta", data));
+            events.push(sse_event("response.output_text.delta", data));
         }
         events
     }
