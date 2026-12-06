@@ -17,9 +17,7 @@ use prodex_runtime_store::{
 use runtime_proxy_crate::{runtime_proxy_log_field, runtime_proxy_structured_log_message};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) use prodex_runtime_store::{
-    runtime_profile_backoff_sort_key, runtime_profile_name_in_selection_backoff,
-};
+pub(crate) use prodex_runtime_store::runtime_profile_name_in_selection_backoff;
 
 fn runtime_retryable_pool_candidate_eligible(
     context_allowed: bool,

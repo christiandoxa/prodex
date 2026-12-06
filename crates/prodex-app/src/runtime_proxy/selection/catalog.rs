@@ -1,12 +1,12 @@
 use super::{
     RuntimeRotationState, RuntimeRouteKind, RuntimeRouteSelectionCatalog,
     RuntimeRouteSelectionCatalogView, RuntimeRouteSelectionEntry, RuntimeSelectionProfileEntry,
-    runtime_profile_auth_failure_active_from_map, runtime_profile_backoff_sort_key,
-    runtime_profile_cached_auth_for_selection, runtime_profile_inflight_sort_key,
-    runtime_profile_name_in_selection_backoff, runtime_profile_usage_cache_is_fresh,
-    runtime_usage_snapshot_is_usable,
+    runtime_profile_auth_failure_active_from_map, runtime_profile_cached_auth_for_selection,
+    runtime_profile_inflight_sort_key, runtime_profile_name_in_selection_backoff,
+    runtime_profile_usage_cache_is_fresh, runtime_usage_snapshot_is_usable,
 };
 use prodex_runtime_store::runtime_profile_health_sort_key;
+use runtime_proxy_crate::runtime_profile_backoff_sort_key;
 
 pub(crate) fn runtime_route_selection_view(
     catalog: &RuntimeRouteSelectionCatalog,
