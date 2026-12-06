@@ -116,7 +116,6 @@ pub fn runtime_profile_backoff_sort_key(
         retry_until,
         now,
     )
-    .unwrap_or_else(|error| panic!("kernel profile backoff sort key failed: {error:?}"))
 }
 
 pub fn runtime_profile_circuit_half_open_probe_seconds(score: u32) -> i64 {
@@ -176,8 +175,7 @@ pub fn runtime_soften_persisted_route_circuits_for_startup<T: RuntimeProfileHeal
             *until,
             now,
             runtime_profile_route_circuit_probe_seconds(profile_scores, route_profile_key, now),
-        )
-        .expect("kernel persisted route circuit softening returned invalid output");
+        );
         changed |= softened.changed;
         *until = softened.until;
         softened.keep

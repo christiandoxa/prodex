@@ -105,11 +105,11 @@ fn profile_score_merge_keeps_a_clear_at_the_same_timestamp() {
 fn backoff_sort_key_uses_active_nonnegative_deadlines() {
     assert_eq!(
         profile_backoff_sort_key(Some(-1), Some(0), Some(4), -2),
-        Ok((6, 0, 4, 0)),
+        (6, 0, 4, 0),
     );
     assert_eq!(
         profile_backoff_sort_key(Some(10), Some(11), Some(20), 10),
-        Ok((6, 11, 20, 0)),
+        (6, 11, 20, 0),
     );
 }
 

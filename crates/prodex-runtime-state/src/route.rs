@@ -173,10 +173,7 @@ pub fn runtime_soften_persisted_backoff_map_for_startup(
     let mut changed = false;
     backoffs.retain(|_, until| {
         let softened =
-            prodex_kernel::runtime::profile_soften_backoff_until(*until, now, max_future_seconds)
-                .unwrap_or_else(|error| {
-                    panic!("kernel profile backoff softening failed: {error:?}")
-                });
+            prodex_kernel::runtime::profile_soften_backoff_until(*until, now, max_future_seconds);
         changed |= softened.changed;
         *until = softened.until;
         softened.keep

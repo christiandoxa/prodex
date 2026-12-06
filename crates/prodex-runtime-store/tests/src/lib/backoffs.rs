@@ -496,40 +496,6 @@ fn selection_backoff_helpers_include_retry_transport_and_circuit() {
         RuntimeRouteKind::Responses,
         now,
     ));
-
-    assert_eq!(
-        runtime_profile_backoff_sort_key(
-            "gamma",
-            &retry_backoff_until,
-            &transport_backoff_until,
-            &route_circuit_open_until,
-            RuntimeRouteKind::Responses,
-            now,
-        ),
-        (1, 130, 0, 0)
-    );
-    assert_eq!(
-        runtime_profile_backoff_sort_key(
-            "beta",
-            &retry_backoff_until,
-            &transport_backoff_until,
-            &route_circuit_open_until,
-            RuntimeRouteKind::Responses,
-            now,
-        ),
-        (2, 120, 0, 0)
-    );
-    assert_eq!(
-        runtime_profile_backoff_sort_key(
-            "alpha",
-            &retry_backoff_until,
-            &transport_backoff_until,
-            &route_circuit_open_until,
-            RuntimeRouteKind::Responses,
-            now,
-        ),
-        (3, 110, 0, 0)
-    );
 }
 
 #[test]

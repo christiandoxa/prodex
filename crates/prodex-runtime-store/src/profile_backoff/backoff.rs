@@ -203,37 +203,6 @@ pub fn runtime_profile_name_in_selection_backoff(
     .is_some()
 }
 
-pub fn runtime_profile_backoff_sort_key(
-    profile_name: &str,
-    retry_backoff_until: &BTreeMap<String, i64>,
-    transport_backoff_until: &BTreeMap<String, i64>,
-    route_circuit_open_until: &BTreeMap<String, i64>,
-    route_kind: RuntimeRouteKind,
-    now: i64,
-) -> (usize, i64, i64, i64) {
-    let retry_until = retry_backoff_until
-        .get(profile_name)
-        .copied()
-        .filter(|until| *until > now);
-    let transport_until = runtime_profile_transport_backoff_until_from_map(
-        transport_backoff_until,
-        profile_name,
-        route_kind,
-        now,
-    );
-    let circuit_until = route_circuit_open_until
-        .get(&runtime_profile_route_circuit_key(profile_name, route_kind))
-        .copied()
-        .filter(|until| *until > now);
-    prodex_kernel::runtime::profile_backoff_sort_key(
-        circuit_until,
-        transport_until,
-        retry_until,
-        now,
-    )
-    .unwrap_or_else(|error| panic!("kernel profile backoff sort key failed: {error:?}"))
-}
-
 pub fn runtime_profile_circuit_open_seconds(score: u32, reopen_stage: u32) -> i64 {
     prodex_kernel::runtime::profile_circuit_open_seconds(
         score,
@@ -288,8 +257,7 @@ pub fn runtime_soften_persisted_route_circuits_for_startup(
             *until,
             now,
             runtime_profile_route_circuit_probe_seconds(profile_scores, route_profile_key, now),
-        )
-        .expect("kernel route circuit softening returned invalid output");
+        );
         changed |= softened.changed;
         *until = softened.until;
         softened.keep

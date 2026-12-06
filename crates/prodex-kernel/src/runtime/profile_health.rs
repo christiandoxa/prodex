@@ -290,34 +290,30 @@ pub fn profile_backoff_sort_key(
     transport_until: Option<i64>,
     retry_until: Option<i64>,
     now: i64,
-) -> Result<(usize, i64, i64, i64), crate::KernelError> {
+) -> (usize, i64, i64, i64) {
     // The sorting contract uses only nonnegative deadlines.
     let active = |until: &i64| *until > now && *until >= 0;
-    Ok(
-        match (
-            circuit_until.filter(active),
-            transport_until.filter(active),
-            retry_until.filter(active),
-        ) {
-            (None, None, None) => (0, 0, 0, 0),
-            (Some(circuit), None, None) => (1, circuit, 0, 0),
-            (None, Some(transport), None) => (2, transport, 0, 0),
-            (None, None, Some(retry)) => (3, retry, 0, 0),
-            (Some(circuit), Some(transport), None) => {
-                (4, circuit.min(transport), circuit.max(transport), 0)
-            }
-            (Some(circuit), None, Some(retry)) => (5, circuit.min(retry), circuit.max(retry), 0),
-            (None, Some(transport), Some(retry)) => {
-                (6, transport.min(retry), transport.max(retry), 0)
-            }
-            (Some(circuit), Some(transport), Some(retry)) => (
-                7,
-                circuit.min(transport).min(retry),
-                circuit.max(transport).max(retry),
-                retry,
-            ),
-        },
-    )
+    match (
+        circuit_until.filter(active),
+        transport_until.filter(active),
+        retry_until.filter(active),
+    ) {
+        (None, None, None) => (0, 0, 0, 0),
+        (Some(circuit), None, None) => (1, circuit, 0, 0),
+        (None, Some(transport), None) => (2, transport, 0, 0),
+        (None, None, Some(retry)) => (3, retry, 0, 0),
+        (Some(circuit), Some(transport), None) => {
+            (4, circuit.min(transport), circuit.max(transport), 0)
+        }
+        (Some(circuit), None, Some(retry)) => (5, circuit.min(retry), circuit.max(retry), 0),
+        (None, Some(transport), Some(retry)) => (6, transport.min(retry), transport.max(retry), 0),
+        (Some(circuit), Some(transport), Some(retry)) => (
+            7,
+            circuit.min(transport).min(retry),
+            circuit.max(transport).max(retry),
+            retry,
+        ),
+    }
 }
 
 fn circuit_duration(
@@ -385,20 +381,20 @@ pub fn profile_soften_backoff_until(
     until: i64,
     now: i64,
     max_future_seconds: i64,
-) -> Result<ProfileBackoffSoftening, crate::KernelError> {
+) -> ProfileBackoffSoftening {
     if until <= now {
-        return Ok(ProfileBackoffSoftening {
+        return ProfileBackoffSoftening {
             keep: false,
             until,
             changed: true,
-        });
+        };
     }
     let retained = until.min(now.saturating_add(max_future_seconds.max(0)));
-    Ok(ProfileBackoffSoftening {
+    ProfileBackoffSoftening {
         keep: true,
         until: retained,
         changed: retained != until,
-    })
+    }
 }
 
 pub fn profile_score_after_penalty(current_score: u32, penalty: u32, max_score: u32) -> u32 {

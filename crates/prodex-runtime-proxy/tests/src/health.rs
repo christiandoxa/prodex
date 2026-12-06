@@ -93,6 +93,33 @@ fn backoff_sort_key_orders_combined_backoffs() {
         ),
         (7, 20, 40, 30)
     );
+
+    retry.insert("delta".to_string(), 50);
+    transport.insert(
+        runtime_profile_transport_backoff_key("beta", RuntimeRouteKind::Responses),
+        35,
+    );
+    circuit.insert(
+        runtime_profile_route_circuit_key("gamma", RuntimeRouteKind::Responses),
+        25,
+    );
+    for (profile, expected) in [
+        ("gamma", (1, 25, 0, 0)),
+        ("beta", (2, 35, 0, 0)),
+        ("delta", (3, 50, 0, 0)),
+    ] {
+        assert_eq!(
+            runtime_profile_backoff_sort_key(
+                profile,
+                &retry,
+                &transport,
+                &circuit,
+                RuntimeRouteKind::Responses,
+                now,
+            ),
+            expected
+        );
+    }
 }
 
 #[test]
