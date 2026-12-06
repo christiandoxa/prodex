@@ -7,8 +7,8 @@ pub use active_backoff::profile_active_backoff_max;
 mod load;
 use super::RUNTIME_PROFILE_SCHEDULE_MAX_COUNT;
 pub use load::{
-    profile_inflight_effective_hard_limit, profile_inflight_soft_limit, profile_inflight_weight,
-    profile_latency_failure_score, profile_latency_next_score, profile_latency_penalty,
+    profile_inflight_effective_hard_limit, profile_inflight_soft_limit, profile_latency_next_score,
+    profile_latency_penalty,
 };
 
 mod probe_recovery;
@@ -431,12 +431,8 @@ pub fn profile_soften_backoff_until(
     })
 }
 
-pub fn profile_bad_pairing_next_score(
-    current_score: u32,
-    delta: u32,
-    max_score: u32,
-) -> Result<u32, crate::KernelError> {
-    Ok(current_score.saturating_add(delta).min(max_score))
+pub fn profile_score_after_penalty(current_score: u32, penalty: u32, max_score: u32) -> u32 {
+    current_score.saturating_add(penalty).min(max_score)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -465,10 +461,7 @@ pub fn profile_health_bump_plan(
     if input.circuit_open_seconds < 0 || input.circuit_open_max_seconds < 0 {
         return Err(crate::KernelError::InvalidInput);
     }
-    let next_score = input
-        .current_score
-        .saturating_add(input.delta)
-        .min(input.max_score);
+    let next_score = profile_score_after_penalty(input.current_score, input.delta, input.max_score);
     if next_score < input.circuit_open_threshold {
         return Ok(ProfileHealthBumpPlan {
             next_score,
@@ -508,7 +501,7 @@ pub fn profile_health_recovery_plan(
     current_success_streak: u32,
     max_success_streak: u32,
     recovery_score: u32,
-) -> Result<ProfileHealthRecoveryPlan, crate::KernelError> {
+) -> ProfileHealthRecoveryPlan {
     let next_streak = current_success_streak
         .saturating_add(1)
         .min(max_success_streak);
@@ -516,10 +509,10 @@ pub fn profile_health_recovery_plan(
     let next_score = current_score
         .map(|score| score.saturating_sub(recovery))
         .filter(|&score| score != 0);
-    Ok(ProfileHealthRecoveryPlan {
+    ProfileHealthRecoveryPlan {
         next_score,
         next_success_streak: next_score.map(|_| next_streak),
-    })
+    }
 }
 
 #[cfg(test)]

@@ -2,10 +2,6 @@
 
 use crate::KernelError;
 
-pub fn profile_inflight_weight(heavy_context: bool) -> Result<usize, KernelError> {
-    Ok(1 + usize::from(heavy_context))
-}
-
 pub fn profile_inflight_effective_hard_limit(
     configured_limit: usize,
     weight: usize,
@@ -54,23 +50,10 @@ pub fn profile_latency_penalty(
     })
 }
 
-pub fn profile_latency_next_score(
-    current_score: u32,
-    observed_penalty: u32,
-) -> Result<u32, KernelError> {
+pub fn profile_latency_next_score(current_score: u32, observed_penalty: u32) -> u32 {
     if observed_penalty == 0 {
-        return Ok(current_score.saturating_sub(2));
+        return current_score.saturating_sub(2);
     }
-    let weighted = (u64::from(current_score) * 2 + u64::from(observed_penalty)).div_ceil(3);
-    u32::try_from(weighted).map_err(|_| KernelError::InvalidOutput)
-}
-
-pub fn profile_latency_failure_score(
-    current_score: u32,
-    failure_penalty: u32,
-    max_penalty: u32,
-) -> Result<u32, KernelError> {
-    Ok(current_score
-        .saturating_add(failure_penalty)
-        .min(max_penalty))
+    // The weighted mean stays within the range of the u32 inputs.
+    (u64::from(current_score) * 2 + u64::from(observed_penalty)).div_ceil(3) as u32
 }

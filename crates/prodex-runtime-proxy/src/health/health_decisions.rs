@@ -2,6 +2,10 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use crate::{RuntimeRouteKind, runtime_route_kind_label};
+pub use prodex_kernel::runtime::{
+    ProfileHealthBumpPlan as RuntimeProfileHealthBumpDecision,
+    ProfileHealthRecoveryPlan as RuntimeProfileHealthRecoveryDecision,
+};
 
 use super::{
     RUNTIME_PROFILE_CIRCUIT_OPEN_THRESHOLD, RUNTIME_PROFILE_CIRCUIT_REOPEN_MAX_STAGE,
@@ -26,19 +30,11 @@ pub fn runtime_profile_selection_jitter(
 }
 
 pub fn runtime_profile_bad_pairing_next_score(current_score: u32, delta: u32) -> u32 {
-    prodex_kernel::runtime::profile_bad_pairing_next_score(
+    prodex_kernel::runtime::profile_score_after_penalty(
         current_score,
         delta,
         RUNTIME_PROFILE_HEALTH_MAX_SCORE,
     )
-    .unwrap_or_else(|error| panic!("kernel bad-pairing score failed: {error:?}"))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RuntimeProfileHealthBumpDecision {
-    pub next_score: u32,
-    pub circuit_reopen_stage: Option<u32>,
-    pub circuit_open_seconds: Option<i64>,
 }
 
 pub fn runtime_profile_health_bump_decision(
@@ -47,7 +43,7 @@ pub fn runtime_profile_health_bump_decision(
     circuit_already_open: bool,
     current_circuit_reopen_stage: u32,
 ) -> RuntimeProfileHealthBumpDecision {
-    let plan = prodex_kernel::runtime::profile_health_bump_plan(
+    prodex_kernel::runtime::profile_health_bump_plan(
         prodex_kernel::runtime::ProfileHealthBumpInput {
             current_score,
             delta,
@@ -60,35 +56,19 @@ pub fn runtime_profile_health_bump_decision(
             circuit_open_max_seconds: super::RUNTIME_PROFILE_CIRCUIT_OPEN_MAX_SECONDS,
         },
     )
-    .unwrap_or_else(|error| panic!("kernel profile health bump failed: {error:?}"));
-    RuntimeProfileHealthBumpDecision {
-        next_score: plan.next_score,
-        circuit_reopen_stage: plan.circuit_reopen_stage,
-        circuit_open_seconds: plan.circuit_open_seconds,
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RuntimeProfileHealthRecoveryDecision {
-    pub next_score: Option<u32>,
-    pub next_success_streak: Option<u32>,
+    .unwrap_or_else(|error| panic!("kernel profile health bump failed: {error:?}"))
 }
 
 pub fn runtime_profile_health_recovery_decision(
     current_score: Option<u32>,
     current_success_streak: u32,
 ) -> RuntimeProfileHealthRecoveryDecision {
-    let plan = prodex_kernel::runtime::profile_health_recovery_plan(
+    prodex_kernel::runtime::profile_health_recovery_plan(
         current_score,
         current_success_streak,
         RUNTIME_PROFILE_SUCCESS_STREAK_MAX,
         RUNTIME_PROFILE_HEALTH_SUCCESS_RECOVERY_SCORE,
     )
-    .unwrap_or_else(|error| panic!("kernel profile health recovery failed: {error:?}"));
-    RuntimeProfileHealthRecoveryDecision {
-        next_score: plan.next_score,
-        next_success_streak: plan.next_success_streak,
-    }
 }
 
 #[cfg(test)]

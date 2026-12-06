@@ -10,11 +10,7 @@ pub fn runtime_profile_inflight_sort_key(
 }
 
 pub fn runtime_profile_inflight_weight(context: &str) -> usize {
-    prodex_kernel::runtime::profile_inflight_weight(matches!(
-        context,
-        "websocket_session" | "responses_http"
-    ))
-    .unwrap_or_else(|error| panic!("kernel inflight weight failed: {error:?}"))
+    1 + usize::from(matches!(context, "websocket_session" | "responses_http"))
 }
 
 pub fn runtime_profile_inflight_effective_hard_limit(
