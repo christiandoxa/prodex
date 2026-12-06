@@ -1,6 +1,7 @@
 //! Byte ranges for clipboard and persisted attachment paths in session text.
 
 use super::CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum InlinePath {
@@ -11,6 +12,15 @@ pub(super) enum InlinePath {
 impl InlinePath {
     pub(super) fn next(self, contents: &str, cursor: usize) -> Option<(usize, usize)> {
         scan_inline_path(contents, cursor, self).expect("bounded session attachment scan failed")
+    }
+
+    pub(super) fn ranges(self, contents: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+        let mut cursor = 0;
+        std::iter::from_fn(move || {
+            let (start, end) = self.next(contents, cursor)?;
+            cursor = end;
+            Some(start..end)
+        })
     }
 }
 

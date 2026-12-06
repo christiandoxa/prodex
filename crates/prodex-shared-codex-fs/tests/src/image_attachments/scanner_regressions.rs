@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn attachment_path_expansion_respects_the_session_size_limit() {
+    let temp_dir = ImageAttachmentTestDir::new("attachment-expansion");
+    let codex_home = temp_dir.path.join("codex-home");
+    let image = temp_dir.path.join("codex-clipboard-expansion.png");
+    let stable_image_dir = codex_home.join("image_attachments");
+    fs::create_dir_all(&stable_image_dir).unwrap();
+    fs::write(stable_image_dir.join(image.file_name().unwrap()), b"image").unwrap();
+
+    let mut input = format!("<image path=\"{}\">", image.display());
+    input.extend(std::iter::repeat_n(
+        ' ',
+        CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES as usize - input.len(),
+    ));
+
+    let error = rewrite_codex_persisted_attachment_paths(&codex_home, &input).unwrap_err();
+    assert!(error.to_string().contains("exceeds safe size limit"));
+}
+
+#[test]
 fn compiled_image_tag_batch_rewrites_nested_paths_and_preserves_malformed_text() {
     let temp_dir = ImageAttachmentTestDir::new("compiled-image-tag-batch");
     let codex_home = temp_dir.path.join("codex-home");
@@ -34,6 +53,10 @@ fn compiled_image_tag_batch_rewrites_nested_paths_and_preserves_malformed_text()
     assert!(codex_session_image_attachments_are_stable(
         &codex_home,
         &rewritten
+    ));
+    assert!(matches!(
+        rewrite_codex_persisted_attachment_paths(&codex_home, &rewritten).unwrap(),
+        Cow::Borrowed(_)
     ));
     assert_eq!(
         codex_session_persisted_attachment_paths(&rewritten),

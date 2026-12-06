@@ -1,6 +1,7 @@
 use super::*;
 use std::borrow::Cow;
 use std::io::{Read, Write};
+use std::ops::Range;
 
 #[path = "image_attachments/goal_file.rs"]
 mod goal_file;
@@ -67,14 +68,13 @@ pub(crate) fn persist_codex_session_file_image_attachments(
     let Some(contents) = read_codex_session_attachment_file(session_file)? else {
         return Ok(None);
     };
-    let rewritten = rewrite_codex_persisted_attachment_paths(codex_home, &contents)?;
-    if rewritten.len() as u64 > CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES {
-        return Ok(None);
+    match rewrite_codex_persisted_attachment_paths(codex_home, &contents)? {
+        Cow::Owned(rewritten) if rewritten != contents => {
+            write_codex_session_attachment_file(session_file, &rewritten)?;
+            Ok(Some(rewritten))
+        }
+        _ => Ok(Some(contents)),
     }
-    if rewritten != contents {
-        write_codex_session_attachment_file(session_file, &rewritten)?;
-    }
-    Ok(Some(rewritten))
 }
 
 fn read_codex_session_attachment_file(path: &Path) -> Result<Option<String>> {
@@ -115,12 +115,7 @@ fn read_codex_session_attachment_file(path: &Path) -> Result<Option<String>> {
 }
 
 fn write_codex_session_attachment_file(path: &Path, contents: &str) -> Result<()> {
-    if contents.len() as u64 > CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES {
-        bail!(
-            "rewritten codex session exceeds safe size limit ({} bytes)",
-            CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES
-        );
-    }
+    check_rewritten_session_size(contents.len())?;
     let temp_path = path.with_extension(format!(
         "{}.prodex-attachments-tmp-{}",
         path.extension()
@@ -144,13 +139,12 @@ fn write_codex_session_attachment_file(path: &Path, contents: &str) -> Result<()
     let mut file = options
         .open(&temp_path)
         .context("failed to write codex session file")?;
-    let encoded = if is_compressed_session_file(path) {
-        zstd::stream::encode_all(contents.as_bytes(), 3)?
+    if is_compressed_session_file(path) {
+        zstd::stream::copy_encode(contents.as_bytes(), &mut file, 3)
     } else {
-        contents.as_bytes().to_vec()
-    };
-    file.write_all(&encoded)
-        .context("failed to write codex session file")?;
+        file.write_all(contents.as_bytes())
+    }
+    .context("failed to write codex session file")?;
     file.sync_all()
         .context("failed to sync codex session file")?;
     fs::rename(&temp_path, path).context("failed to write codex session file")?;
@@ -188,19 +182,16 @@ pub(crate) fn codex_session_image_attachments_are_stable(
         }
     }
 
-    let mut cursor = 0;
-    while let Some((path_start, path_end)) = InlinePath::Clipboard.next(contents, cursor) {
-        let decoded_path = decode_codex_session_path(&contents[path_start..path_end]);
+    for range in InlinePath::Clipboard.ranges(contents) {
+        let decoded_path = decode_codex_session_path(&contents[range]);
         let path = Path::new(decoded_path.as_ref());
         if path.is_absolute() && !path.starts_with(&stable_image_dir) {
             return false;
         }
-        cursor = path_end;
     }
 
-    let mut cursor = 0;
-    while let Some((path_start, path_end)) = InlinePath::Attachment.next(contents, cursor) {
-        let decoded_path = decode_codex_session_path(&contents[path_start..path_end]);
+    for range in InlinePath::Attachment.ranges(contents) {
+        let decoded_path = decode_codex_session_path(&contents[range]);
         let path = Path::new(decoded_path.as_ref());
         if path.is_absolute()
             && codex_attachment_path_suffix(path).is_some()
@@ -208,7 +199,6 @@ pub(crate) fn codex_session_image_attachments_are_stable(
         {
             return false;
         }
-        cursor = path_end;
     }
 
     true
@@ -237,58 +227,85 @@ pub(crate) fn codex_session_persisted_attachment_paths(contents: &str) -> Vec<Pa
         }
     }
 
-    let mut cursor = 0;
-    while let Some((path_start, path_end)) = InlinePath::Clipboard.next(contents, cursor) {
-        let decoded_path = decode_codex_session_path(&contents[path_start..path_end]);
+    for range in InlinePath::Clipboard.ranges(contents) {
+        let decoded_path = decode_codex_session_path(&contents[range]);
         let path = Path::new(decoded_path.as_ref());
         if path.is_absolute() {
             add_path(path);
         }
-        cursor = path_end;
     }
 
-    let mut cursor = 0;
-    while let Some((path_start, path_end)) = InlinePath::Attachment.next(contents, cursor) {
-        let decoded_path = decode_codex_session_path(&contents[path_start..path_end]);
+    for range in InlinePath::Attachment.ranges(contents) {
+        let decoded_path = decode_codex_session_path(&contents[range]);
         let path = Path::new(decoded_path.as_ref());
         if path.is_absolute() && codex_attachment_path_suffix(path).is_some() {
             add_path(path);
         }
-        cursor = path_end;
     }
 
     paths
 }
 
-pub(crate) fn rewrite_codex_persisted_attachment_paths(
+pub(crate) fn rewrite_codex_persisted_attachment_paths<'a>(
     codex_home: &Path,
-    contents: &str,
-) -> Result<String> {
-    let image_rewritten = rewrite_codex_session_image_paths(codex_home, contents)?;
-    let clipboard_rewritten =
-        rewrite_codex_session_inline_clipboard_paths(codex_home, &image_rewritten)?;
-    rewrite_codex_session_inline_attachment_paths(codex_home, &clipboard_rewritten)
+    contents: &'a str,
+) -> Result<Cow<'a, str>> {
+    let image_ranges =
+        image_tag_path_ranges(contents, ImageTagScan::RewritePaths).map_err(|error| {
+            anyhow::anyhow!("failed to plan codex session image attachment paths: {error:?}")
+        })?;
+    let mut output = rewrite_attachment_ranges(contents, image_ranges, |path| {
+        stable_codex_session_image_path(codex_home, path)
+    })?;
+
+    for kind in [InlinePath::Clipboard, InlinePath::Attachment] {
+        let input = output.as_deref().unwrap_or(contents);
+        let rewrite = match kind {
+            InlinePath::Clipboard => stable_codex_session_image_path,
+            InlinePath::Attachment => stable_codex_session_attachment_path,
+        };
+        if let Some(rewritten) =
+            rewrite_attachment_ranges(input, kind.ranges(input), |path| rewrite(codex_home, path))?
+        {
+            output = Some(rewritten);
+        }
+    }
+    Ok(output.map_or(Cow::Borrowed(contents), Cow::Owned))
 }
 
-fn rewrite_codex_session_image_paths(codex_home: &Path, contents: &str) -> Result<String> {
-    let mut output = String::with_capacity(contents.len());
+fn rewrite_attachment_ranges(
+    contents: &str,
+    ranges: impl IntoIterator<Item = Range<usize>>,
+    mut rewrite: impl FnMut(&str) -> Result<Option<String>>,
+) -> Result<Option<String>> {
+    let mut output = None;
     let mut cursor = 0;
-
-    for range in image_tag_path_ranges(contents, ImageTagScan::RewritePaths).map_err(|error| {
-        anyhow::anyhow!("failed to plan codex session image attachment paths: {error:?}")
-    })? {
-        let path_start = range.start;
-        let path_end = range.end;
-        let raw_path = &contents[path_start..path_end];
-        let replacement = stable_codex_session_image_path(codex_home, raw_path)?;
-
-        output.push_str(&contents[cursor..path_start]);
-        output.push_str(replacement.as_deref().unwrap_or(raw_path));
-        cursor = path_end;
+    for range in ranges {
+        let path = &contents[range.clone()];
+        let Some(replacement) = rewrite(path)?.filter(|replacement| replacement != path) else {
+            continue;
+        };
+        let buffer = output.get_or_insert_with(|| String::with_capacity(contents.len()));
+        let prefix = &contents[cursor..range.start];
+        check_rewritten_session_size(buffer.len() + prefix.len() + replacement.len())?;
+        buffer.push_str(prefix);
+        buffer.push_str(&replacement);
+        cursor = range.end;
     }
-
-    output.push_str(&contents[cursor..]);
+    if let Some(buffer) = &mut output {
+        let suffix = &contents[cursor..];
+        check_rewritten_session_size(buffer.len() + suffix.len())?;
+        buffer.push_str(suffix);
+    }
     Ok(output)
+}
+
+fn check_rewritten_session_size(bytes: usize) -> Result<()> {
+    anyhow::ensure!(
+        bytes as u64 <= CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES,
+        "rewritten codex session exceeds safe size limit ({CODEX_SESSION_ATTACHMENT_REWRITE_MAX_BYTES} bytes)"
+    );
+    Ok(())
 }
 
 fn codex_clipboard_file_name(file_name: &str) -> bool {
@@ -318,44 +335,6 @@ fn stable_codex_session_image_path(codex_home: &Path, raw_path: &str) -> Result<
         copy_shared_codex_file(source, &destination)?;
     }
     Ok(Some(render_codex_session_path(&destination, raw_path)))
-}
-
-fn rewrite_codex_session_inline_attachment_paths(
-    codex_home: &Path,
-    contents: &str,
-) -> Result<String> {
-    let mut output = String::with_capacity(contents.len());
-    let mut cursor = 0;
-
-    while let Some((path_start, path_end)) = InlinePath::Attachment.next(contents, cursor) {
-        let raw_path = &contents[path_start..path_end];
-        let replacement = stable_codex_session_attachment_path(codex_home, raw_path)?;
-        output.push_str(&contents[cursor..path_start]);
-        output.push_str(replacement.as_deref().unwrap_or(raw_path));
-        cursor = path_end;
-    }
-
-    output.push_str(&contents[cursor..]);
-    Ok(output)
-}
-
-fn rewrite_codex_session_inline_clipboard_paths(
-    codex_home: &Path,
-    contents: &str,
-) -> Result<String> {
-    let mut output = String::with_capacity(contents.len());
-    let mut cursor = 0;
-
-    while let Some((path_start, path_end)) = InlinePath::Clipboard.next(contents, cursor) {
-        let raw_path = &contents[path_start..path_end];
-        let replacement = stable_codex_session_image_path(codex_home, raw_path)?;
-        output.push_str(&contents[cursor..path_start]);
-        output.push_str(replacement.as_deref().unwrap_or(raw_path));
-        cursor = path_end;
-    }
-
-    output.push_str(&contents[cursor..]);
-    Ok(output)
 }
 
 fn stable_codex_session_attachment_path(

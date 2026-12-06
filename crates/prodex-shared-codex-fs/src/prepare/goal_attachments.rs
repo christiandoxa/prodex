@@ -62,7 +62,9 @@ fn persist_codex_goal_attachment_paths_in_db(codex_home: &Path, db_path: &Path) 
         };
         let rewritten = rewrite_codex_persisted_attachment_paths(codex_home, &objective)?;
         persist_codex_goal_objective_attachments(codex_home, &rewritten)?;
-        if rewritten != objective {
+        if let std::borrow::Cow::Owned(rewritten) = rewritten
+            && rewritten != objective
+        {
             updates.push((thread_id, objective, rewritten));
         }
     }
@@ -137,7 +139,9 @@ fn persist_codex_goal_attachment_path_for_thread_in_db(
     };
     let rewritten = rewrite_codex_persisted_attachment_paths(codex_home, &objective)?;
     persist_codex_goal_objective_attachments(codex_home, &rewritten)?;
-    if rewritten != objective {
+    if let std::borrow::Cow::Owned(rewritten) = rewritten
+        && rewritten != objective
+    {
         update_goal_attachment_reference(&conn, db_path, thread_id, &objective, &rewritten)?;
     }
     Ok(())

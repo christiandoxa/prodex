@@ -40,7 +40,10 @@ fn repair_generated_goal_file(codex_home: &Path, path: &Path) -> Result<()> {
     let Some(contents) = read_codex_session_attachment_file(path)? else {
         return Ok(());
     };
-    let rewritten = rewrite_codex_persisted_attachment_paths(codex_home, &contents)?;
+    let Cow::Owned(rewritten) = rewrite_codex_persisted_attachment_paths(codex_home, &contents)?
+    else {
+        return Ok(());
+    };
     if rewritten == contents {
         return Ok(());
     }
