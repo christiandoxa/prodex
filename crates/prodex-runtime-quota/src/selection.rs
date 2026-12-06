@@ -229,58 +229,57 @@ pub fn ready_profile_candidates_with_view_for_model<S: ProfileSelectionRead>(
     requested_model: Option<&str>,
 ) -> Vec<ReadyProfileCandidate> {
     let now = Local::now().timestamp();
-    let mut usages = Vec::with_capacity(reports.len());
+    let mut snapshot_usages = Vec::with_capacity(reports.len());
     let mut gate_inputs = Vec::with_capacity(reports.len());
     for report in reports {
         let quota_compatible = report.auth.quota_compatible;
-        let live_usage = report.result.as_ref().ok().cloned();
-        let snapshot_usage = persisted_usage_snapshots
-            .and_then(|snapshots| snapshots.get(&report.name))
-            .map(usage_from_runtime_usage_snapshot);
-        let snapshot_usable = quota_compatible
-            && live_usage.is_none()
-            && persisted_usage_snapshots
+        let live_usage = report.result.as_ref().ok();
+        let snapshot_usage = if quota_compatible && live_usage.is_none() {
+            persisted_usage_snapshots
                 .and_then(|snapshots| snapshots.get(&report.name))
-                .is_some_and(|snapshot| {
+                .filter(|snapshot| {
                     runtime_usage_snapshot_is_usable(snapshot, now, stale_grace_seconds)
-                });
+                })
+                .map(usage_from_runtime_usage_snapshot)
+        } else {
+            None
+        };
         let live_model_supported = quota_compatible
-            && live_usage.as_ref().is_some_and(|usage| {
+            && live_usage.is_some_and(|usage| {
                 prodex_quota::openai_usage_supports_model(
                     usage,
                     include_code_review,
                     requested_model,
                 )
             });
-        let snapshot_model_supported = snapshot_usable
-            && snapshot_usage.as_ref().is_some_and(|usage| {
-                prodex_quota::openai_usage_supports_model(
-                    usage,
-                    include_code_review,
-                    requested_model,
-                )
-            });
+        let snapshot_model_supported = snapshot_usage.as_ref().is_some_and(|usage| {
+            prodex_quota::openai_usage_supports_model(usage, include_code_review, requested_model)
+        });
         gate_inputs.push(ProfileCandidateSourceInput {
             quota_compatible,
             live_present: live_usage.is_some(),
             snapshot_present: snapshot_usage.is_some(),
-            snapshot_usable,
+            snapshot_usable: snapshot_usage.is_some(),
             live_model_supported,
             snapshot_model_supported,
         });
-        usages.push((live_usage, snapshot_usage));
+        snapshot_usages.push(snapshot_usage);
     }
     let sources = profile_candidate_source_batch(&gate_inputs)
         .expect("kernel profile candidate source planner returned invalid output");
     let candidates = reports
         .iter()
-        .zip(usages)
+        .zip(snapshot_usages)
         .zip(sources)
-        .filter_map(|((report, (live_usage, snapshot_usage)), source)| {
+        .filter_map(|((report, snapshot_usage), source)| {
             let (usage, quota_source) = match source {
                 ProfileCandidateSource::Reject => return None,
                 ProfileCandidateSource::Live => (
-                    live_usage.expect("kernel selected a missing live profile usage"),
+                    report
+                        .result
+                        .as_ref()
+                        .expect("kernel selected a missing live profile usage")
+                        .clone(),
                     RuntimeQuotaSource::LiveProbe,
                 ),
                 ProfileCandidateSource::Snapshot => (
