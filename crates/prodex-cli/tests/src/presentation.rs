@@ -10,7 +10,7 @@ fn cli_after_help_preserves_all_original_bytes() {
         (Some("login"), 847, 0xd78bcaa783a839a0_u64),
         (Some("quota"), 1239, 0x681bf5372c6943af_u64),
         (Some("redeem"), 511, 0xb3a64c323850321a_u64),
-        (Some("run"), 1168, 0xe8dd6015a8103f6f_u64),
+        (Some("run"), 1203, 0xf2120b7719db6092_u64),
         (Some("super"), 4514, 0x8b7faa924c27c0a1_u64),
         (Some("doctor"), 230, 0xfe4dbd8f55073010_u64),
         (Some("session"), 355, 0xc11a6d0aafde817a_u64),

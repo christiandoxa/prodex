@@ -379,6 +379,27 @@ fn codex_0149_queue_and_agents_default_to_exact_managed_run_passthrough() {
 }
 
 #[test]
+fn run_passes_codex_short_profile_after_separator() {
+    let Commands::Run(prodex_args) =
+        parse_cli_command_from(["prodex", "run", "-p", "main"]).expect("Prodex profile parses")
+    else {
+        panic!("expected run command");
+    };
+    assert_eq!(prodex_args.profile.as_deref(), Some("main"));
+    assert!(prodex_args.codex_args.is_empty());
+
+    let Commands::Run(args) =
+        parse_cli_command_from(["prodex", "run", "--profile", "main", "--", "-p", "bedrock"])
+            .expect("run should parse Codex short profile after separator")
+    else {
+        panic!("expected run command");
+    };
+
+    assert_eq!(args.profile.as_deref(), Some("main"));
+    assert_eq!(args.codex_args, os_args(&["-p", "bedrock"]));
+}
+
+#[test]
 fn upstream_codex_doctor_remains_available_through_explicit_run() {
     let Commands::Run(args) = parse_cli_command_from(["prodex", "run", "doctor", "--json"])
         .expect("explicit upstream doctor should parse")

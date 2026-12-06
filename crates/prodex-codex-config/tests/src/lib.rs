@@ -187,6 +187,18 @@ fn parses_valid_profile_v2_from_codex_args() {
         codex_cli_profile_v2_name(&[OsString::from("--profile-v2=team_2")]).as_deref(),
         Some("team_2")
     );
+    assert_eq!(
+        codex_cli_profile_v2_name(&[OsString::from("-p"), OsString::from("team_2")]).as_deref(),
+        Some("team_2")
+    );
+    assert_eq!(
+        codex_cli_profile_v2_name(&[OsString::from("-pteam_2")]).as_deref(),
+        Some("team_2")
+    );
+    assert_eq!(
+        codex_cli_profile_v2_name(&[OsString::from("-p=team_2")]).as_deref(),
+        Some("team_2")
+    );
 }
 
 #[test]
@@ -253,7 +265,11 @@ fn profile_v2_config_is_used_for_args_when_no_cli_override_exists() {
 
     let provider = codex_non_openai_model_provider_for_args(
         &root,
-        &[OsString::from("exec"), OsString::from("--profile=bedrock")],
+        &[
+            OsString::from("exec"),
+            OsString::from("-p"),
+            OsString::from("bedrock"),
+        ],
     )
     .unwrap()
     .unwrap();

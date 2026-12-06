@@ -784,7 +784,7 @@ fn run_command_strategy_carries_profile_v2_name() {
         codex_features: CodexRuntimeFeatureArgs::default(),
         codex_args: vec![
             OsString::from("exec"),
-            OsString::from("--profile"),
+            OsString::from("-p"),
             OsString::from("bedrock"),
             OsString::from("hello"),
         ],

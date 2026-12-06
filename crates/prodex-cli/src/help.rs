@@ -92,6 +92,7 @@ pub(crate) const CLI_RUN_AFTER_HELP: &str = r#"Examples:
   prodex super
   prodex exec "review this repo"
   prodex run --profile main
+  prodex run -- -p <codex-profile>
   prodex --cloud --env <env-id>
   prodex run --profile main resume --cloud
   prodex run --web-search indexed

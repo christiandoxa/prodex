@@ -105,10 +105,14 @@ pub fn codex_cli_profile_v2_name(args: &[OsString]) -> Option<String> {
         };
         let name = match argument {
             "--" => break,
-            "--profile" | "--profile-v2" => arguments.next().and_then(|value| value.to_str()),
+            "-p" | "--profile" | "--profile-v2" => {
+                arguments.next().and_then(|value| value.to_str())
+            }
             argument => argument
                 .strip_prefix("--profile=")
-                .or_else(|| argument.strip_prefix("--profile-v2=")),
+                .or_else(|| argument.strip_prefix("--profile-v2="))
+                .or_else(|| argument.strip_prefix("-p="))
+                .or_else(|| argument.strip_prefix("-p")),
         };
         if let Some(name) = name.filter(|name| is_valid_codex_profile_v2_name(name)) {
             return Some(name.to_owned());
