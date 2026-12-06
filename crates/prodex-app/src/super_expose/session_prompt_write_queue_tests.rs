@@ -159,6 +159,15 @@ fn process_argument_normalization_handles_values_separators_and_unknown_commands
         ]),
         Some("app-server")
     );
+    assert_eq!(
+        first_codex_positional_arg(&[
+            "codex".to_string(),
+            "--profile-v2".to_string(),
+            "work".to_string(),
+            "app-server".to_string()
+        ]),
+        Some("app-server")
+    );
 }
 
 #[test]

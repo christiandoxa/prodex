@@ -407,6 +407,7 @@ fn codex_option_takes_value(argument: &str) -> bool {
             | "--model"
             | "-p"
             | "--profile"
+            | "--profile-v2"
             | "-s"
             | "--sandbox"
             | "-C"
