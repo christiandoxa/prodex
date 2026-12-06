@@ -59,13 +59,8 @@ fn collect_payload(
     }
 }
 
-fn string_field<'a>(tree: &JsonTree<'a>, object: usize, key: &str) -> Option<&'a str> {
-    let node = &tree.nodes[tree.field(object, &[key])?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
 fn has_role(tree: &JsonTree<'_>, message: usize, role: &str) -> bool {
-    string_field(tree, message, "role") == Some(role)
+    tree.string_field(message, &["role"]) == Some(role)
 }
 
 fn latest_user(tree: &JsonTree<'_>, messages: usize) -> Option<(usize, usize)> {
@@ -191,7 +186,9 @@ pub fn gemini_guardrail_json(
 
     match operation {
         GeminiGuardrailJsonOperation::PayloadText => {
-            let prefix = string_field(&tree, 0, "prefix").ok_or(KernelError::InvalidInput)?;
+            let prefix = tree
+                .string_field(0, &["prefix"])
+                .ok_or(KernelError::InvalidInput)?;
             let mut payload = String::new();
             payload
                 .try_reserve_exact(prefix.len())
@@ -203,7 +200,9 @@ pub fn gemini_guardrail_json(
             Ok(output.into_bytes())
         }
         GeminiGuardrailJsonOperation::UnverifiedSuccessClaim => {
-            let text = string_field(&tree, 0, "text").ok_or(KernelError::InvalidInput)?;
+            let text = tree
+                .string_field(0, &["text"])
+                .ok_or(KernelError::InvalidInput)?;
             if unverified_claim(&tree, messages(&tree)?, text)? {
                 Ok(b"true".to_vec())
             } else {

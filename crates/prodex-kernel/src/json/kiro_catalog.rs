@@ -51,14 +51,9 @@ fn models(tree: &JsonTree<'_>) -> Option<usize> {
     }
 }
 
-fn field_text<'a>(tree: &JsonTree<'a>, item: usize, key: &str) -> Option<&'a str> {
-    let field = &tree.nodes[tree.field(item, &[key])?];
-    matches!(field.kind, JsonKind::String).then_some(field.text)
-}
-
 fn first_nonblank<'a>(tree: &JsonTree<'a>, item: usize, keys: &[&str]) -> Option<&'a str> {
     keys.iter().find_map(|&key| {
-        field_text(tree, item, key)
+        tree.string_field(item, &[key])
             .map(str::trim)
             .filter(|text| !text.is_empty())
     })
@@ -105,7 +100,7 @@ pub fn kiro_model_catalog_plan(
         models.push(KiroModelCatalogModel {
             id: id.to_owned(),
             name: name.to_owned(),
-            description: field_text(&tree, item, "description").map(str::to_owned),
+            description: tree.string_field(item, &["description"]).map(str::to_owned),
             context_window_tokens,
         });
     }

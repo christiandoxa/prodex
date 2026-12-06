@@ -45,9 +45,12 @@ pub fn gemini_response_media(
             text.write(&mut output)
         }
         GeminiResponseMediaOperation::ImageGeneration => {
-            let response_id =
-                field_text(&tree, 0, &["response_id"]).ok_or(KernelError::InvalidInput)?;
-            let index = field_text(&tree, 0, &["index"]).ok_or(KernelError::InvalidInput)?;
+            let response_id = tree
+                .string_field(0, &["response_id"])
+                .ok_or(KernelError::InvalidInput)?;
+            let index = tree
+                .string_field(0, &["index"])
+                .ok_or(KernelError::InvalidInput)?;
             let index = if index.is_empty() {
                 0
             } else {
@@ -76,14 +79,9 @@ pub(crate) fn part_has_media_or_special_text(tree: &JsonTree<'_>, part: usize) -
     Content::read(tree, part).is_some() || SpecialText::read(tree, part).is_some()
 }
 
-fn field_text<'a>(tree: &JsonTree<'a>, parent: usize, keys: &[&str]) -> Option<&'a str> {
-    let node = &tree.nodes[tree.field(parent, keys)?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
 fn inline_fields<'a>(tree: &JsonTree<'a>, inline: usize) -> Option<(Option<&'a str>, &'a str)> {
-    let mime = field_text(tree, inline, &["mimeType", "mime_type"]);
-    let data = field_text(tree, inline, &["data"])?;
+    let mime = tree.string_field(inline, &["mimeType", "mime_type"]);
+    let data = tree.string_field(inline, &["data"])?;
     Some((mime, data))
 }
 
@@ -102,12 +100,13 @@ impl<'a> Content<'a> {
             });
         }
         if let Some(file) = tree.field(part, &["fileData", "file_data"]) {
-            let uri = field_text(tree, file, &["fileUri", "file_uri"])?;
-            let mime = field_text(tree, file, &["mimeType", "mime_type"])
+            let uri = tree.string_field(file, &["fileUri", "file_uri"])?;
+            let mime = tree
+                .string_field(file, &["mimeType", "mime_type"])
                 .unwrap_or_else(|| mime_for_uri(uri));
             return Some(Self::File { mime, uri });
         }
-        let text = field_text(tree, part, &["text"])?;
+        let text = tree.string_field(part, &["text"])?;
         let (header, data) = split_data_url(text)?;
         let mime = header.strip_suffix(";base64")?;
         Some(Self::Inline { mime, data })
@@ -152,15 +151,21 @@ enum SpecialText<'a> {
 impl<'a> SpecialText<'a> {
     fn read(tree: &JsonTree<'a>, part: usize) -> Option<Self> {
         if let Some(executable) = tree.field(part, &["executableCode"]) {
-            let code =
-                field_text(tree, executable, &["code"]).filter(|code| !code.trim().is_empty())?;
-            let language = field_text(tree, executable, &["language"]).unwrap_or("text");
+            let code = tree
+                .string_field(executable, &["code"])
+                .filter(|code| !code.trim().is_empty())?;
+            let language = tree
+                .string_field(executable, &["language"])
+                .unwrap_or("text");
             return Some(Self::Code { language, code });
         }
         if let Some(execution) = tree.field(part, &["codeExecutionResult"]) {
-            let outcome =
-                field_text(tree, execution, &["outcome"]).unwrap_or("OUTCOME_UNSPECIFIED");
-            let output = field_text(tree, execution, &["output"]).unwrap_or_default();
+            let outcome = tree
+                .string_field(execution, &["outcome"])
+                .unwrap_or("OUTCOME_UNSPECIFIED");
+            let output = tree
+                .string_field(execution, &["output"])
+                .unwrap_or_default();
             return Some(Self::Execution { outcome, output });
         }
         tree.field(part, &["videoMetadata"])

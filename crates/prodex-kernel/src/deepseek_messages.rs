@@ -67,11 +67,6 @@ fn tool_calls(tree: &JsonTree<'_>, message: usize) -> Option<usize> {
     })
 }
 
-fn field_text<'a>(tree: &JsonTree<'a>, parent: usize, key: &str) -> Option<&'a str> {
-    let node = &tree.nodes[tree.field(parent, &[key])?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
 fn message_has_content(tree: &JsonTree<'_>, message: usize) -> bool {
     ["content", "reasoning_content"].iter().any(|field| {
         tree.field(message, &[field]).is_some_and(|index| {
@@ -107,7 +102,7 @@ fn write_message(
     message: usize,
     edit: MessageEdit<'_>,
 ) -> fmt::Result {
-    let normalize = field_text(tree, message, "role") == Some("assistant")
+    let normalize = tree.string_field(message, &["role"]) == Some("assistant")
         && match edit {
             MessageEdit::ToolCalls { retained, .. } => !retained.is_empty(),
             MessageEdit::Thinking | MessageEdit::AssistantContent => {
@@ -176,8 +171,8 @@ fn write_thinking_messages(output: &mut JsonOutput, tree: &JsonTree<'_>) -> fmt:
 fn write_adjacent_messages(output: &mut JsonOutput, tree: &JsonTree<'_>) -> fmt::Result {
     let mut outputs = HashMap::new();
     for message in tree.children(0) {
-        if field_text(tree, message, "role") == Some("tool")
-            && let Some(id) = field_text(tree, message, "tool_call_id")
+        if tree.string_field(message, &["role"]) == Some("tool")
+            && let Some(id) = tree.string_field(message, &["tool_call_id"])
             && !id.trim().is_empty()
         {
             outputs.try_reserve(1).map_err(|_| fmt::Error)?;
@@ -190,7 +185,7 @@ fn write_adjacent_messages(output: &mut JsonOutput, tree: &JsonTree<'_>) -> fmt:
     let mut has_items = false;
     output.write_char('[')?;
     for message in tree.children(0) {
-        if skip_tool_role && field_text(tree, message, "role") == Some("tool") {
+        if skip_tool_role && tree.string_field(message, &["role"]) == Some("tool") {
             continue;
         }
         let Some(field) = tool_calls(tree, message) else {
@@ -200,7 +195,10 @@ fn write_adjacent_messages(output: &mut JsonOutput, tree: &JsonTree<'_>) -> fmt:
         };
         retained.clear();
         for call in tree.children(field) {
-            if let Some(matched) = field_text(tree, call, "id").and_then(|id| outputs.remove(id)) {
+            if let Some(matched) = tree
+                .string_field(call, &["id"])
+                .and_then(|id| outputs.remove(id))
+            {
                 // The first matching call across the batch owns the first output for this ID.
                 retained.try_reserve(1).map_err(|_| fmt::Error)?;
                 retained.push(ToolPair {

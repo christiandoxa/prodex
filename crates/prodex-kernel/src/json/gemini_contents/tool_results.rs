@@ -1,8 +1,6 @@
 use std::fmt::{self, Write};
 
-use super::{
-    JsonOutput, JsonTree, parts, role, separate, string_field, write_element, write_field_prefix,
-};
+use super::{JsonOutput, JsonTree, parts, role, separate, write_element, write_field_prefix};
 use crate::gemini_tool_response_order::gemini_tool_response_part_order;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -31,8 +29,8 @@ fn functions<'a>(
 
 fn identity<'a>(tree: &JsonTree<'a>, function: usize) -> FunctionIdentity<'a> {
     FunctionIdentity {
-        id: string_field(tree, function, "id").unwrap_or_default(),
-        name: string_field(tree, function, "name").unwrap_or("unknown"),
+        id: tree.string_field(function, &["id"]).unwrap_or_default(),
+        name: tree.string_field(function, &["name"]).unwrap_or("unknown"),
     }
 }
 
@@ -191,7 +189,7 @@ pub(super) fn order_responses(tree: &JsonTree<'_>, output: &mut JsonOutput) -> f
         if let Some(array) = user_parts {
             for function in functions(tree, previous_model, "functionCall") {
                 call_ids.try_reserve(1).map_err(|_| fmt::Error)?;
-                call_ids.push(string_field(tree, function, "id").unwrap_or_default());
+                call_ids.push(tree.string_field(function, &["id"]).unwrap_or_default());
             }
             if !call_ids.is_empty() {
                 indices.clear();
@@ -200,10 +198,11 @@ pub(super) fn order_responses(tree: &JsonTree<'_>, output: &mut JsonOutput) -> f
                     indices.try_reserve(1).map_err(|_| fmt::Error)?;
                     response_ids.try_reserve(1).map_err(|_| fmt::Error)?;
                     indices.push(part);
-                    response_ids
-                        .push(tree.field(part, &["functionResponse"]).map(|response| {
-                            string_field(tree, response, "id").unwrap_or_default()
-                        }));
+                    response_ids.push(
+                        tree.field(part, &["functionResponse"]).map(|response| {
+                            tree.string_field(response, &["id"]).unwrap_or_default()
+                        }),
+                    );
                 }
                 let order = gemini_tool_response_part_order(&call_ids, &response_ids)
                     .map_err(|_| fmt::Error)?;

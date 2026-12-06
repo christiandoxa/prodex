@@ -108,7 +108,7 @@ pub fn gemini_compact_summary_json(
     let root = tree
         .field(0, &["response"])
         .filter(|&index| matches!(tree.nodes[index].kind, JsonKind::Object))
-        .filter(|_| string_field(&tree, 0, "traceId").is_some())
+        .filter(|_| tree.string_field(0, &["traceId"]).is_some())
         .unwrap_or(0);
 
     let mut output = JsonOutput::default();
@@ -126,7 +126,7 @@ pub fn gemini_compact_summary_json(
         .filter(|&index| matches!(tree.nodes[index].kind, JsonKind::Array))
     {
         for item in tree.children(items) {
-            if string_field(&tree, item, "type") == Some("message") {
+            if tree.string_field(item, &["type"]) == Some("message") {
                 write_message_content(&mut output, &tree, item)
                     .map_err(|_| KernelError::Capacity)?;
             }
@@ -145,13 +145,13 @@ pub fn gemini_compact_summary_json(
             let thought = tree
                 .field(part, &["thought"])
                 .is_some_and(|index| matches!(tree.nodes[index].kind, JsonKind::True));
-            if !thought && let Some(text) = string_field(&tree, part, "text") {
+            if !thought && let Some(text) = tree.string_field(part, &["text"]) {
                 append_text(&mut output, text).map_err(|_| KernelError::Capacity)?;
             }
         }
     }
     if output.is_empty()
-        && let Some(text) = string_field(&tree, root, "output_text")
+        && let Some(text) = tree.string_field(root, &["output_text"])
     {
         append_text(&mut output, text).map_err(|_| KernelError::Capacity)?;
     }
@@ -172,11 +172,6 @@ fn first_array_item(tree: &JsonTree<'_>, parent: usize, key: &str) -> Option<usi
         .filter(|_| matches!(node.kind, JsonKind::Array))
 }
 
-fn string_field<'a>(tree: &JsonTree<'a>, parent: usize, key: &str) -> Option<&'a str> {
-    let node = &tree.nodes[tree.field(parent, &[key])?];
-    (matches!(node.kind, JsonKind::String)).then_some(node.text)
-}
-
 fn write_message_content(
     output: &mut JsonOutput,
     tree: &JsonTree<'_>,
@@ -190,7 +185,7 @@ fn write_message_content(
         JsonKind::String => append_text(output, content.text)?,
         JsonKind::Array => {
             for part in tree.children(index) {
-                if let Some(text) = string_field(tree, part, "text") {
+                if let Some(text) = tree.string_field(part, &["text"]) {
                     append_text(output, text)?;
                 }
             }

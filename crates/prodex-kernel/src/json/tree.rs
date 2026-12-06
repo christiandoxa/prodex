@@ -68,6 +68,15 @@ impl<'a> JsonTree<'a> {
         })
     }
 
+    pub(crate) fn string_at(&self, index: Option<usize>) -> Option<&'a str> {
+        let node = &self.nodes[index?];
+        matches!(node.kind, JsonKind::String).then_some(node.text)
+    }
+
+    pub(crate) fn string_field(&self, index: usize, keys: &[&str]) -> Option<&'a str> {
+        self.string_at(self.field(index, keys))
+    }
+
     pub(crate) fn raw_value(&self, index: usize) -> &'a str {
         let node = &self.nodes[index];
         &self.raw[node.raw_start..node.raw_start + node.raw_length]

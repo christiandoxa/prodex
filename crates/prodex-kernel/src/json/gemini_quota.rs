@@ -28,20 +28,15 @@ fn quota_code(value: &str) -> QuotaCode {
     }
 }
 
-fn string_field<'a>(tree: &JsonTree<'a>, index: usize, keys: &[&str]) -> Option<&'a str> {
-    let node = &tree.nodes[tree.field(index, keys)?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
 fn quota_codes(tree: &JsonTree<'_>, index: usize) -> impl Iterator<Item = QuotaCode> {
     ["status", "code", "reason"]
         .into_iter()
-        .filter_map(move |key| string_field(tree, index, &[key]))
+        .filter_map(move |key| tree.string_field(index, &[key]))
         .map(quota_code)
 }
 
 fn limit_name<'a>(tree: &JsonTree<'a>, index: usize) -> Option<&'a str> {
-    string_field(tree, index, &["quotaId", "quota_limit", "quotaLimit"])
+    tree.string_field(index, &["quotaId", "quota_limit", "quotaLimit"])
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,7 +80,7 @@ pub fn gemini_quota_body_plan(
             if has_quota_message && plan.quota_message.is_none() {
                 let message = ["message", "detail", "error"]
                     .into_iter()
-                    .find_map(|key| string_field(&tree, index, &[key]))
+                    .find_map(|key| tree.string_field(index, &[key]))
                     .unwrap_or("Gemini account quota was exhausted.");
                 plan.quota_message = Some(message.to_owned());
             }

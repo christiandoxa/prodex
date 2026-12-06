@@ -23,13 +23,8 @@ pub enum GeminiContentOperation {
     OrderResponses = 4,
 }
 
-fn string_field<'a>(tree: &JsonTree<'a>, content: usize, key: &str) -> Option<&'a str> {
-    let node = &tree.nodes[tree.field(content, &[key])?];
-    matches!(node.kind, JsonKind::String).then_some(node.text)
-}
-
 fn role<'a>(tree: &JsonTree<'a>, content: usize) -> Option<&'a str> {
-    string_field(tree, content, "role")
+    tree.string_field(content, &["role"])
 }
 
 fn parts(tree: &JsonTree<'_>, content: usize) -> Option<usize> {
