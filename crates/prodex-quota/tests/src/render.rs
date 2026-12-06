@@ -712,6 +712,52 @@ fn quota_report_pagination_kernel_clamps_extreme_scroll_and_respects_tight_heigh
 }
 
 #[test]
+fn quota_report_max_scroll_matches_the_first_window_with_no_hidden_tail() {
+    let mut reports = [
+        openai_report(
+            "a-short",
+            main_windows(80, 1_700_007_200, 90, 1_700_172_800),
+        ),
+        openai_report(
+            "表🙂 very long profile label that wraps on narrow terminals",
+            main_windows(90, 1_700_001_800, 95, 1_700_259_200),
+        ),
+        copilot_report(Some("2023-11-16T00:00:00Z")),
+    ];
+    reports[1].workspace_name = Some("Workspace with a display name".to_string());
+
+    for (detail, width, sort) in [
+        (false, 100, QuotaReportSort::Remaining),
+        (false, 28, QuotaReportSort::Profile),
+        (true, 100, QuotaReportSort::Profile),
+        (true, 28, QuotaReportSort::Remaining),
+    ] {
+        for max_lines in 0..=40 {
+            let expected = (0..reports.len())
+                .find(|&offset| {
+                    render_quota_reports_window_with_sort(
+                        &reports,
+                        detail,
+                        Some(max_lines),
+                        width,
+                        offset,
+                        true,
+                        sort,
+                    )
+                    .hidden_after
+                        == 0
+                })
+                .unwrap_or(reports.len() - 1);
+            assert_eq!(
+                quota_report_max_scroll_offset(&reports, detail, max_lines, width, sort),
+                expected,
+                "detail={detail}, width={width}, max_lines={max_lines}, sort={sort:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn quota_report_sort_keeps_large_duplicate_sets_stable() {
     let report = |name: String, fetched_at: i64| QuotaReport {
         name,

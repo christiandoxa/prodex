@@ -190,7 +190,7 @@ fn render_all_quota_watch_report_output(
             provider_filter,
             provider_filter_locked,
             total_width: current_cli_width(),
-            max_lines: quota_watch_available_report_lines(""),
+            max_lines: quota_watch_available_report_lines(),
         },
     )
 }
@@ -210,16 +210,28 @@ fn render_all_quota_watch_report_output_with_layout(
         layout.sort,
     );
 
-    let mut output = quota_watch_without_interactive_scroll_notice(&window.output);
+    let range = quota_watch_scroll_range(&window);
+    let mut output = window.output;
+    if range.is_some() {
+        let notice = format!(
+            "\nprofiles {}-{} of {}; {} above, {} below",
+            window.start_profile + 1,
+            window.start_profile + window.shown_profiles,
+            window.total_profiles,
+            window.hidden_before,
+            window.hidden_after,
+        );
+        if let Some(body) = output.strip_suffix(&notice) {
+            output.truncate(body.len());
+        }
+    }
     output.push_str("\n\n");
     let provider_hint = if layout.provider_filter_locked {
         "provider fixed"
     } else {
         "f provider"
     };
-    let range = quota_watch_scroll_range(&window)
-        .map(|range| format!(" | {range}"))
-        .unwrap_or_default();
+    let range = range.map(|range| format!(" | {range}")).unwrap_or_default();
     output.push_str(&format!(
         "sort: {} | filter: {}{} | u update | s sort | {} | j/k/Up/Down scroll | q quit",
         layout.sort.label(),
@@ -228,20 +240,6 @@ fn render_all_quota_watch_report_output_with_layout(
         provider_hint
     ));
     output
-}
-
-fn quota_watch_without_interactive_scroll_notice(output: &str) -> String {
-    let mut lines = output.lines().map(str::to_string).collect::<Vec<_>>();
-    if lines
-        .last()
-        .is_some_and(|line| line.starts_with("press Up/Down to scroll profiles "))
-    {
-        lines.pop();
-        if lines.last().is_some_and(|line| line.is_empty()) {
-            lines.pop();
-        }
-    }
-    lines.join("\n")
 }
 
 fn quota_watch_scroll_range(window: &RenderedQuotaReportWindow) -> Option<String> {
@@ -278,10 +276,8 @@ fn filter_quota_reports_by_provider(
     )
 }
 
-fn quota_watch_available_report_lines(header: &str) -> Option<usize> {
-    let terminal_height = terminal_height_lines()?;
-    let reserved = header.lines().count().saturating_add(2);
-    Some(terminal_height.saturating_sub(reserved))
+fn quota_watch_available_report_lines() -> Option<usize> {
+    Some(terminal_height_lines()?.saturating_sub(2))
 }
 
 fn quota_watch_tui_fallback_message(err: &anyhow::Error) -> String {
@@ -399,57 +395,19 @@ fn quota_watch_max_scroll_offset(
     provider_filter: QuotaProviderFilter,
     sort: QuotaReportSort,
 ) -> usize {
-    match snapshot {
-        AllQuotaWatchSnapshot::Reports { reports, .. } => {
-            quota_watch_max_scroll_offset_for_reports(reports, detail, provider_filter, sort)
-        }
-        _ => 0,
-    }
-}
-
-fn quota_watch_max_scroll_offset_for_reports(
-    reports: &[QuotaReport],
-    detail: bool,
-    provider_filter: QuotaProviderFilter,
-    sort: QuotaReportSort,
-) -> usize {
-    quota_watch_max_scroll_offset_for_reports_with_layout(
-        reports,
-        detail,
-        provider_filter,
-        sort,
-        quota_watch_available_report_lines(""),
-        current_cli_width(),
-    )
-}
-
-fn quota_watch_max_scroll_offset_for_reports_with_layout(
-    reports: &[QuotaReport],
-    detail: bool,
-    provider_filter: QuotaProviderFilter,
-    sort: QuotaReportSort,
-    max_lines: Option<usize>,
-    total_width: usize,
-) -> usize {
-    let filtered_reports = filter_quota_reports_by_provider(reports, provider_filter);
-    if filtered_reports.is_empty() {
+    let AllQuotaWatchSnapshot::Reports { reports, .. } = snapshot else {
         return 0;
-    }
-    for scroll_offset in 0..filtered_reports.len() {
-        let window = render_quota_reports_window_with_sort(
-            &filtered_reports,
-            detail,
-            max_lines,
-            total_width,
-            scroll_offset,
-            true,
-            sort,
-        );
-        if window.hidden_after == 0 {
-            return window.start_profile;
-        }
-    }
-    filtered_reports.len().saturating_sub(1)
+    };
+    let Some(max_lines) = quota_watch_available_report_lines() else {
+        return 0;
+    };
+    prodex_quota::quota_report_max_scroll_offset(
+        &filter_quota_reports_by_provider(reports, provider_filter),
+        detail,
+        max_lines,
+        current_cli_width(),
+        sort,
+    )
 }
 
 fn merge_all_quota_watch_snapshot(

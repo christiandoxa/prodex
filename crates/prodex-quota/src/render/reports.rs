@@ -2,8 +2,6 @@ use super::*;
 
 #[derive(Debug)]
 struct QuotaReportViewData {
-    account: String,
-    plan: String,
     remaining: String,
     status: String,
     resets: Option<String>,
@@ -97,6 +95,30 @@ pub fn render_quota_reports_window_with_sort(
     }
 }
 
+/// The first offset that shows the final page, clamped to the final profile.
+pub fn quota_report_max_scroll_offset(
+    reports: &[QuotaReport],
+    detail: bool,
+    max_lines: usize,
+    total_width: usize,
+    sort: QuotaReportSort,
+) -> usize {
+    if reports.len() <= 1 {
+        return 0;
+    }
+    let sorted = sort_quota_reports_for_display_with_sort(reports, sort);
+    let header_lines = quota_report_header_lines(reports, total_width).len();
+    let mut remaining = max_lines.saturating_sub(header_lines);
+    for (index, report) in sorted.iter().enumerate().rev() {
+        let section_lines = render_quota_report_section(report, detail, total_width).len();
+        if !quota_section_fits(remaining, section_lines, index > 0) {
+            return (index + 1).min(sorted.len() - 1);
+        }
+        remaining -= section_lines;
+    }
+    0
+}
+
 fn quota_report_header_lines(reports: &[QuotaReport], total_width: usize) -> Vec<String> {
     let header = if total_width < 60 {
         "PROFILE · AUTH · STATUS"
@@ -126,7 +148,11 @@ fn append_quota_profile_sections(
         let section = render_quota_report_section(report, detail, total_width);
         let needs_notice = start_profile > 0 || shown_profiles + 1 < sorted.len() - start_profile;
         if max_lines.is_some_and(|limit| {
-            !quota_section_fits(limit, lines.len(), section.len(), needs_notice)
+            !quota_section_fits(
+                limit.saturating_sub(lines.len()),
+                section.len(),
+                needs_notice,
+            )
         }) {
             break;
         }
@@ -136,9 +162,8 @@ fn append_quota_profile_sections(
     shown_profiles
 }
 
-fn quota_section_fits(limit: usize, existing: usize, section: usize, needs_notice: bool) -> bool {
-    limit
-        .saturating_sub(existing)
+fn quota_section_fits(available: usize, section: usize, needs_notice: bool) -> bool {
+    available
         .checked_sub(section)
         .is_some_and(|remaining| !needs_notice || remaining > 0)
 }
@@ -148,11 +173,12 @@ fn render_quota_report_section(
     detail: bool,
     total_width: usize,
 ) -> Vec<String> {
+    let (account, plan) = quota_report_account_and_plan(report);
     let view = quota_report_view_data(report);
     let active = if report.active { "*" } else { " " };
     let summary = format!(
-        "{active} {} · {} · {} · {} · {} · {}",
-        report.name, report.auth.label, view.account, view.plan, view.status, view.remaining
+        "{active} {} · {} · {account} · {plan} · {} · {}",
+        report.name, report.auth.label, view.status, view.remaining
     );
     let mut lines = wrap_text(&summary, total_width.max(1));
     if detail {
@@ -195,12 +221,8 @@ fn quota_report_account_and_plan(report: &QuotaReport) -> (&str, &str) {
 }
 
 fn quota_report_view_data(report: &QuotaReport) -> QuotaReportViewData {
-    let (account, plan) = quota_report_account_and_plan(report);
-    let (account, plan) = (account.to_owned(), plan.to_owned());
     match &report.result {
         Ok(ProviderQuotaSnapshot::OpenAi(usage)) => QuotaReportViewData {
-            account,
-            plan,
             remaining: format_main_windows_compact(usage),
             status: format_openai_quota_status(usage),
             resets: Some(match usage.rate_limit_reset_credits.as_ref() {
@@ -213,29 +235,21 @@ fn quota_report_view_data(report: &QuotaReport) -> QuotaReportViewData {
             }),
         },
         Ok(ProviderQuotaSnapshot::Copilot(info)) => QuotaReportViewData {
-            account,
-            plan,
             remaining: format_copilot_main_quota(info),
             status: format_copilot_quota_status(info),
             resets: format_copilot_reset_summary(info).map(|reset| format!("resets: {reset}")),
         },
         Ok(ProviderQuotaSnapshot::Gemini(info)) => QuotaReportViewData {
-            account,
-            plan,
             remaining: format_gemini_main_quota(info),
             status: format_gemini_quota_status(info),
             resets: format_gemini_reset_summary(info).map(|reset| format!("resets: {reset}")),
         },
         Ok(ProviderQuotaSnapshot::External(info)) => QuotaReportViewData {
-            account,
-            plan,
             remaining: info.main.clone(),
             status: info.status.clone(),
             resets: info.reset.as_ref().map(|reset| format!("resets: {reset}")),
         },
         Err(error) => QuotaReportViewData {
-            account,
-            plan,
             remaining: "-".to_string(),
             status: format_quota_error_status(error),
             resets: Some(format_quota_error_detail(error)),

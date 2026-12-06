@@ -93,12 +93,25 @@
     }
 
     #[test]
-    fn quota_watch_footer_strips_duplicate_scroll_notice() {
-        let output = quota_watch_without_interactive_scroll_notice(
-            "quota body\n\npress Up/Down to scroll profiles (2-3 of 4; 1 above, 1 below)",
+    fn quota_watch_footer_shows_one_scroll_notice() {
+        let reports = (0..4)
+            .map(|index| test_quota_report(&format!("profile-{index}"), Ok(test_usage("main"))))
+            .collect::<Vec<_>>();
+        let output = render_all_quota_watch_report_output_with_layout(
+            &reports,
+            AllQuotaWatchLayout {
+                detail: false,
+                scroll_offset: 1,
+                sort: QuotaReportSort::Profile,
+                provider_filter: QuotaProviderFilter::All,
+                provider_filter_locked: false,
+                total_width: 100,
+                max_lines: None,
+            },
         );
 
-        assert_eq!(output, "quota body");
+        assert_eq!(output.matches("1 above, 0 below").count(), 1, "{output}");
+        assert!(output.contains("filter: all | 2-4/4; 1 above, 0 below"));
     }
 
     #[test]
@@ -160,20 +173,31 @@
             .map(|index| test_quota_report(&format!("profile-{index}"), Ok(test_usage("main"))))
             .collect::<Vec<_>>();
 
-        let max_scroll = quota_watch_max_scroll_offset_for_reports_with_layout(
-            &reports,
-            false,
-            QuotaProviderFilter::All,
-            QuotaReportSort::Remaining,
-            Some(8),
-            100,
-        );
         let filtered_reports = filter_quota_reports_by_provider(&reports, QuotaProviderFilter::All);
         assert!(std::ptr::eq(filtered_reports.as_ref(), reports.as_slice()));
+        let max_lines = render_quota_reports_window_with_sort(
+            &filtered_reports,
+            false,
+            None,
+            100,
+            0,
+            true,
+            QuotaReportSort::Remaining,
+        )
+        .output
+        .lines()
+        .count() - 1;
+        let max_scroll = prodex_quota::quota_report_max_scroll_offset(
+            &filtered_reports,
+            false,
+            max_lines,
+            100,
+            QuotaReportSort::Remaining,
+        );
         let window = render_quota_reports_window_with_sort(
             &filtered_reports,
             false,
-            Some(14),
+            Some(max_lines),
             100,
             max_scroll,
             true,
