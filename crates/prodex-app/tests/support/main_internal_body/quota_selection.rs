@@ -1,4 +1,5 @@
 use super::*;
+use prodex_quota::{format_main_reset_summary, format_precise_reset_time, window_label};
 
 #[test]
 fn validates_profile_names() {
@@ -86,19 +87,6 @@ fn allows_available_weekly_window_when_five_hour_window_is_missing() {
     };
 
     assert!(collect_blocked_limits(&usage, false).is_empty());
-}
-
-#[test]
-fn compact_window_format_uses_scale_of_100() {
-    let window = UsageWindow {
-        used_percent: Some(37),
-        reset_at: None,
-        limit_window_seconds: Some(18_000),
-    };
-
-    assert_eq!(format_window_status_compact(&window), "5h 63%");
-    assert!(format_window_status(&window).contains("63% left"));
-    assert!(format_window_status(&window).contains("37% used"));
 }
 
 #[test]

@@ -452,23 +452,9 @@ mod tests {
     };
     use crate::app_commands::log_upstream_payload::BASE64_STANDARD;
     use base64::Engine;
-    use ratatui::text::Text;
     use std::collections::VecDeque;
     use std::fs;
     use std::io::Write;
-
-    fn rendered(text: Text<'static>) -> String {
-        text.lines
-            .iter()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
 
     #[test]
     fn follows_only_complete_upstream_payload_lines() {
@@ -569,11 +555,11 @@ mod tests {
             },
         ]);
 
-        let filtered = rendered(upstream_payload_tui_text(&events, 80, 20, Some("beta"), 0));
+        let filtered = upstream_payload_tui_text(&events, 80, 20, Some("beta"), 0).to_string();
         assert!(!filtered.contains("alpha payload"));
         assert!(filtered.contains("beta payload"));
 
-        let scrolled = rendered(upstream_payload_tui_text(&events, 80, 4, None, usize::MAX));
+        let scrolled = upstream_payload_tui_text(&events, 80, 4, None, usize::MAX).to_string();
         assert!(scrolled.contains("alpha payload"));
         assert!(!scrolled.contains("beta payload"));
     }

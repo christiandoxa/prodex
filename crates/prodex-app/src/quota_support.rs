@@ -31,11 +31,6 @@ pub(crate) use prodex_quota::{
     render_quota_reports, render_quota_reports_window_with_sort, sorted_quota_report_indexes_by,
     usage_auth_sync_source_label, usage_url,
 };
-#[cfg(test)]
-pub(crate) use prodex_quota::{
-    format_main_reset_summary, format_precise_reset_time, format_window_status,
-    format_window_status_compact, window_label,
-};
 use prodex_runtime_doctor::read_runtime_log_tail;
 use redaction::redaction_redact_secret_like_text;
 

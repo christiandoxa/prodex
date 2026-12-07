@@ -300,24 +300,14 @@ fn log_stream_source_color(source: &str) -> Color {
 mod tests {
     use super::*;
 
-    fn rendered(text: Text<'static>) -> String {
-        text.lines
-            .iter()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
     #[test]
     fn viewport_keeps_first_rows_at_maximum_scroll_and_allows_zero_height() {
         let lines = || ["first", "界", "last"].into_iter().map(Line::raw).collect();
-        assert_eq!(rendered(visible_text(lines(), 2, usize::MAX)), "first\n界");
-        assert!(rendered(visible_text(lines(), 0, 0)).is_empty());
+        assert_eq!(
+            visible_text(lines(), 2, usize::MAX).to_string(),
+            "first\n界"
+        );
+        assert!(visible_text(lines(), 0, 0).to_string().is_empty());
     }
 
     #[test]
@@ -357,31 +347,16 @@ mod tests {
                 text: "正常に復旧".to_string(),
             }),
         ]);
-        let ready = rendered(log_stream_tui_text_for_view(
-            &items,
-            20,
-            120,
-            Some("profile ready 🚀"),
-            0,
-        ));
+        let ready =
+            log_stream_tui_text_for_view(&items, 20, 120, Some("profile ready 🚀"), 0).to_string();
         assert!(ready.contains("Weekly BLOCKED"), "{ready}");
         assert!(!ready.contains("正常に復旧"), "{ready}");
-        let unicode = rendered(log_stream_tui_text_for_view(
-            &items,
-            20,
-            120,
-            Some("正常に復旧"),
-            0,
-        ));
+        let unicode =
+            log_stream_tui_text_for_view(&items, 20, 120, Some("正常に復旧"), 0).to_string();
         assert!(unicode.contains("正常に復旧"), "{unicode}");
         assert!(!unicode.contains("Weekly BLOCKED"), "{unicode}");
-        let different = rendered(log_stream_tui_text_for_view(
-            &items,
-            20,
-            120,
-            Some("正常に复旧"),
-            0,
-        ));
+        let different =
+            log_stream_tui_text_for_view(&items, 20, 120, Some("正常に复旧"), 0).to_string();
         assert!(
             different.contains("No log events match search."),
             "{different}"
@@ -403,23 +378,11 @@ mod tests {
             }),
         ]);
 
-        let filtered = rendered(log_stream_tui_text_for_view(
-            &items,
-            20,
-            80,
-            Some("beta"),
-            0,
-        ));
+        let filtered = log_stream_tui_text_for_view(&items, 20, 80, Some("beta"), 0).to_string();
         assert!(!filtered.contains("alpha first"));
         assert!(filtered.contains("beta second"));
 
-        let scrolled = rendered(log_stream_tui_text_for_view(
-            &items,
-            2,
-            80,
-            None,
-            usize::MAX,
-        ));
+        let scrolled = log_stream_tui_text_for_view(&items, 2, 80, None, usize::MAX).to_string();
         assert!(scrolled.contains("alpha first"));
         assert!(!scrolled.contains("beta second"));
     }
