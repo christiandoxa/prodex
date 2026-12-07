@@ -34,9 +34,7 @@ fn copy_codex_home_internal(
         bail!("copy source {} is not a directory", source.display());
     }
 
-    if same_path(source, destination) {
-        bail!("copy source and destination are the same path");
-    }
+    ensure_copy_destination_outside_source(source, destination)?;
 
     let destination_metadata = load_shared_codex_entry_metadata(destination)?;
     if let Some(metadata) = destination_metadata.as_ref() {
@@ -59,7 +57,15 @@ fn copy_codex_home_internal(
 }
 
 pub(super) fn copy_directory_contents(source: &Path, destination: &Path) -> Result<()> {
+    ensure_copy_destination_outside_source(source, destination)?;
     copy_directory_contents_under_root(source, source, destination, CodexManagedPackages::Copy)
+}
+
+fn ensure_copy_destination_outside_source(source: &Path, destination: &Path) -> Result<()> {
+    if prodex_core::path_is_under_root(source, &std::path::absolute(destination)?) {
+        bail!("copy destination must be outside the source directory");
+    }
+    Ok(())
 }
 
 fn copy_directory_contents_under_root(

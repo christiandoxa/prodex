@@ -29,6 +29,24 @@ impl Drop for CopyTestDir {
     }
 }
 
+#[test]
+fn copy_codex_home_rejects_a_destination_inside_the_source() {
+    let temp_dir = CopyTestDir::new("nested-destination");
+    let source = temp_dir.path.join("source");
+    let packages = source.join("packages");
+    let destination = packages.join("copy");
+    fs::create_dir(&source).expect("source should be created");
+
+    copy_codex_home(&source, &destination).expect_err("a copy must stay outside the source tree");
+    copy_directory_contents(&source, &destination)
+        .expect_err("a directory merge must stay outside the source tree");
+
+    assert!(
+        !packages.exists(),
+        "the copy must leave the source untouched"
+    );
+}
+
 fn make_readonly(path: &Path) {
     let mut permissions = fs::metadata(path)
         .expect("metadata should read")
