@@ -224,10 +224,12 @@ fn validate_required_mcp_server(
     }
 
     let (command, args) = expected_command()?;
-    let expected_command = command.to_string_lossy();
+    let expected_command = command
+        .to_str()
+        .context("MCP server command path must be valid UTF-8")?;
     let actual_command = server.get("command").and_then(toml::Value::as_str);
     let actual_args = server.get("args").and_then(toml::Value::as_array);
-    if actual_command != Some(expected_command.as_ref())
+    if actual_command != Some(expected_command)
         || !actual_args.is_some_and(|actual| {
             actual.len() == args.len()
                 && actual
@@ -390,7 +392,7 @@ fn configure_super_mcp_servers(
         false,
     )?;
     if let Some((bridge, bridge_args)) = codebase_memory {
-        configure_stdio_mcp_server(&mut table, "codebase-memory-mcp", bridge, &bridge_args, &[])?;
+        configure_stdio_mcp_server(&mut table, "codebase-memory-mcp", &bridge, &bridge_args)?;
     }
     if let Some(command) = npx_command {
         configure_default_playwright_mcp_server(&mut table, command)?;
@@ -418,7 +420,7 @@ fn configure_default_playwright_mcp_server(table: &mut toml::Table, command: &Pa
     let server = ensure_child_table(mcp_servers, "playwright")
         .with_context(|| "mcp_servers.playwright must be a TOML table")?;
     let args = playwright_mcp_args();
-    configure_stdio_mcp_server_fields(server, command.to_path_buf(), &args, &[]);
+    configure_stdio_mcp_server_fields(server, command, &args)?;
     server.insert("enabled".to_string(), toml::Value::Boolean(true));
     server.insert("startup_timeout_sec".to_string(), toml::Value::Integer(60));
     server.insert(
@@ -441,9 +443,8 @@ fn playwright_mcp_args() -> [String; 5] {
 fn configure_stdio_mcp_server(
     table: &mut toml::Table,
     name: &str,
-    command: PathBuf,
+    command: &Path,
     args: &[String],
-    env_vars: &[(&str, String)],
 ) -> Result<()> {
     let mcp_servers = mcp_servers_table(table)?;
     match mcp_servers.get(name) {
@@ -453,7 +454,7 @@ fn configure_stdio_mcp_server(
     }
     let server = ensure_child_table(mcp_servers, name)
         .with_context(|| format!("mcp_servers.{name} must be a TOML table"))?;
-    configure_stdio_mcp_server_fields(server, command, args, env_vars);
+    configure_stdio_mcp_server_fields(server, command, args)?;
     server.insert("enabled".to_string(), toml::Value::Boolean(true));
     server.insert("startup_timeout_sec".to_string(), toml::Value::Integer(60));
     Ok(())
@@ -461,31 +462,21 @@ fn configure_stdio_mcp_server(
 
 fn configure_stdio_mcp_server_fields(
     server: &mut toml::Table,
-    command: PathBuf,
+    command: &Path,
     args: &[String],
-    env_vars: &[(&str, String)],
-) {
+) -> Result<()> {
+    let command = command
+        .to_str()
+        .context("MCP server command path must be valid UTF-8")?;
     server.insert(
         "command".to_string(),
-        toml::Value::String(command.display().to_string()),
+        toml::Value::String(command.to_owned()),
     );
-    if args.is_empty() {
-        server.remove("args");
-    } else {
-        server.insert(
-            "args".to_string(),
-            toml::Value::Array(args.iter().cloned().map(toml::Value::String).collect()),
-        );
-    }
-    if env_vars.is_empty() {
-        server.remove("env");
-    } else {
-        let env = env_vars
-            .iter()
-            .map(|(key, value)| (key.to_string(), toml::Value::String(value.clone())))
-            .collect();
-        server.insert("env".to_string(), toml::Value::Table(env));
-    }
+    server.insert(
+        "args".to_string(),
+        toml::Value::Array(args.iter().cloned().map(toml::Value::String).collect()),
+    );
+    Ok(())
 }
 
 fn mcp_servers_table(table: &mut toml::Table) -> Result<&mut toml::Table> {
@@ -501,17 +492,11 @@ fn mcp_servers_table(table: &mut toml::Table) -> Result<&mut toml::Table> {
     }
 }
 
-fn find_prodex_binary() -> Option<PathBuf> {
-    env::current_exe().ok().filter(|path| path.is_file())
-}
-
 fn mcp_jsonl_bridge_command_args(command: &Path) -> Option<(PathBuf, Vec<String>)> {
+    let command = command.to_str()?;
     Some((
-        find_prodex_binary()?,
-        vec![
-            "__mcp-jsonl-bridge".to_string(),
-            command.display().to_string(),
-        ],
+        env::current_exe().ok().filter(|path| path.is_file())?,
+        vec!["__mcp-jsonl-bridge".to_string(), command.to_owned()],
     ))
 }
 

@@ -14,23 +14,36 @@ fn temp_dir(name: &str) -> PathBuf {
         .join(format!("prodex-{name}-{}-{stamp}", std::process::id()))
 }
 
+#[cfg(unix)]
+#[test]
+fn mcp_configuration_rejects_non_utf8_executable_paths() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let command = Path::new(OsStr::from_bytes(b"/bin/test-\xff"));
+    let playwright = configure_default_playwright_mcp_server(&mut toml::Table::new(), command);
+    let codebase_memory = mcp_jsonl_bridge_command_args(command);
+
+    assert_eq!(
+        (playwright.is_err(), codebase_memory.is_none()),
+        (true, true)
+    );
+}
+
 #[test]
 fn configures_only_codebase_memory_server() -> Result<()> {
     let mut table = toml::Table::new();
     configure_stdio_mcp_server(
         &mut table,
         "codebase-memory-mcp",
-        PathBuf::from("/bin/prodex"),
+        Path::new("/bin/prodex"),
         &[
             "__mcp-jsonl-bridge".into(),
             "/bin/codebase-memory-mcp".into(),
         ],
-        &[("CBM_CACHE_DIR", "/tmp/cbm".into())],
     )?;
 
     let rendered = toml::to_string(&table).unwrap();
     assert!(rendered.contains("[mcp_servers.codebase-memory-mcp]"));
-    assert!(rendered.contains("CBM_CACHE_DIR = \"/tmp/cbm\""));
     assert!(rendered.contains("enabled = true"));
     assert!(rendered.contains("startup_timeout_sec = 60"));
     for removed in [
@@ -165,12 +178,11 @@ enabled = false
     configure_stdio_mcp_server(
         &mut table,
         "codebase-memory-mcp",
-        PathBuf::from("/bin/prodex"),
+        Path::new("/bin/prodex"),
         &[
             "__mcp-jsonl-bridge".into(),
             "/bin/codebase-memory-mcp".into(),
         ],
-        &[("CBM_CACHE_DIR", "/tmp/cbm".into())],
     )
     .unwrap();
 
@@ -386,8 +398,7 @@ fn rejects_non_table_mcp_servers_and_nested_entries() {
     let error = configure_stdio_mcp_server(
         &mut table,
         "codebase-memory-mcp",
-        PathBuf::from("/bin/prodex"),
-        &[],
+        Path::new("/bin/prodex"),
         &[],
     )
     .unwrap_err();
