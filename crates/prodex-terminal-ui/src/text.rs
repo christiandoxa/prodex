@@ -81,24 +81,18 @@ pub fn chunk_token(token: &str, width: usize) -> Vec<String> {
     chunks
 }
 
-/// Split by scalar cell widths. A glyph wider than the budget occupies its own chunk.
+/// Keep zero-width marks with their base, even when it fills or exceeds the budget.
 fn for_each_token_chunk(token: &str, width: usize, mut emit: impl FnMut(&str, usize)) {
     let mut start = 0;
     let mut used = 0;
     for (index, ch) in token.char_indices() {
         let cells = ch.width().unwrap_or(0);
-        if used > 0 && cells > width - used {
+        if used > 0 && cells > width.saturating_sub(used) {
             emit(&token[start..index], used);
             start = index;
             used = 0;
         }
         used += cells;
-        if used >= width {
-            let end = index + ch.len_utf8();
-            emit(&token[start..end], used);
-            start = end;
-            used = 0;
-        }
     }
     if start < token.len() {
         emit(&token[start..], used);

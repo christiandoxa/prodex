@@ -49,6 +49,7 @@ fn wrap_text_preserves_unicode_paragraph_and_narrow_width_output() {
     assert_eq!(wrap_text("表🙂\n", 0), [""]);
     assert_eq!(wrap_text("\n\n", 2), ["", ""]);
     assert_eq!(wrap_text("a\u{200d}🙂 b", 2), ["a\u{200d}", "🙂", "b"]);
+    assert_eq!(wrap_text("Cafe\u{301}", 4), ["Cafe\u{301}"]);
 }
 
 #[test]
@@ -93,10 +94,11 @@ fn text_chunking_preserves_unicode_cell_boundaries() {
         ("abcd", 2, vec!["ab", "cd"]),
         ("表🙂", 2, vec!["表", "🙂"]),
         ("🙂ab", 1, vec!["🙂", "a", "b"]),
-        ("e\u{301}a", 1, vec!["e", "\u{301}a"]),
+        ("🙂\u{301}a", 1, vec!["🙂\u{301}", "a"]),
+        ("e\u{301}a", 1, vec!["e\u{301}", "a"]),
         ("e\u{301}a", 2, vec!["e\u{301}a"]),
         ("e\u{301}a", 3, vec!["e\u{301}a"]),
-        ("x\u{301}\u{301}b", 1, vec!["x", "\u{301}\u{301}b"]),
+        ("x\u{301}\u{301}b", 1, vec!["x\u{301}\u{301}", "b"]),
     ] {
         assert_eq!(
             chunk_token(token, width),
