@@ -62,20 +62,6 @@ pub(crate) fn runtime_profile_in_selection_backoff(
     )
 }
 
-pub(crate) fn runtime_profile_route_health_score(
-    runtime: &RuntimeRotationState,
-    profile_name: &str,
-    now: i64,
-    route_kind: RuntimeRouteKind,
-) -> u32 {
-    prodex_runtime_store::runtime_profile_route_health_score(
-        &runtime.profile_health,
-        profile_name,
-        now,
-        route_kind,
-    )
-}
-
 pub(crate) fn runtime_profile_health_score(
     runtime: &RuntimeRotationState,
     profile_name: &str,

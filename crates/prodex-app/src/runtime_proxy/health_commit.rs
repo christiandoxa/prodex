@@ -12,8 +12,7 @@ use super::{
     clear_runtime_profile_transport_backoff_for_route, mark_runtime_profile_retry_backoff_update,
     recover_runtime_profile_health_for_route, runtime_profile_effective_score_from_map,
     runtime_profile_route_bad_pairing_key, runtime_profile_route_circuit_reopen_key,
-    runtime_profile_route_health_score, runtime_proxy_log, runtime_route_kind_label,
-    schedule_runtime_state_save_from_runtime,
+    runtime_proxy_log, runtime_route_kind_label, schedule_runtime_state_save_from_runtime,
 };
 
 pub(crate) fn commit_runtime_proxy_profile_selection(
@@ -99,8 +98,12 @@ pub(crate) fn clear_runtime_profile_health_for_route(
         profile_name,
         now,
     );
-    let previous_route_score =
-        runtime_profile_route_health_score(runtime, profile_name, now, route_kind);
+    let previous_route_score = prodex_runtime_store::runtime_profile_route_health_score(
+        &runtime.profile_health,
+        profile_name,
+        now,
+        route_kind,
+    );
     let previous_bad_pairing = runtime_profile_effective_score_from_map(
         &runtime.profile_health,
         &runtime_profile_route_bad_pairing_key(profile_name, route_kind),

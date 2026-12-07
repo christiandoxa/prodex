@@ -81,12 +81,6 @@ pub const RUNTIME_PROXY_OPENAI_MOUNT_PATH: &str = "/backend-api/prodex";
 pub const RUNTIME_PROXY_HTTP_ONLY_PREFIX: &str = "/_prodex/http";
 pub const LEGACY_RUNTIME_PROXY_OPENAI_MOUNT_PATH_PREFIX: &str = "/backend-api/prodex/v";
 pub const PRODEX_INTERNAL_REQUEST_ORIGIN_HEADER: &str = "X-Prodex-Internal-Request-Origin";
-pub const RUNTIME_PROXY_ADMISSION_WAIT_BUDGET_MS: u64 = if cfg!(test) { 80 } else { 750 };
-pub const RUNTIME_PROXY_LONG_LIVED_QUEUE_WAIT_BUDGET_MS: u64 = if cfg!(test) { 80 } else { 750 };
-pub const RUNTIME_PROXY_PRESSURE_ADMISSION_WAIT_BUDGET_MS: u64 = if cfg!(test) { 25 } else { 200 };
-pub const RUNTIME_PROXY_PRESSURE_LONG_LIVED_QUEUE_WAIT_BUDGET_MS: u64 =
-    if cfg!(test) { 25 } else { 200 };
-pub const RUNTIME_PROXY_INTERACTIVE_WAIT_MULTIPLIER: u64 = 2;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct RuntimeProxyRequest {
@@ -259,22 +253,6 @@ pub fn runtime_proxy_request_prefers_inflight_wait(request: &RuntimeProxyRequest
         || prodex_kernel::rich::runtime_proxy_path_plan(&request.path_and_query, false)
             .expect("kernel runtime proxy path planning returned invalid output")
             .long_lived
-}
-
-pub fn runtime_proxy_interactive_wait_budget_ms(_path: &str, base_budget_ms: u64) -> u64 {
-    base_budget_ms
-}
-
-pub fn runtime_proxy_admission_wait_budget(path: &str, pressure_mode: bool) -> std::time::Duration {
-    let base_budget_ms = if pressure_mode {
-        RUNTIME_PROXY_PRESSURE_ADMISSION_WAIT_BUDGET_MS
-    } else {
-        RUNTIME_PROXY_ADMISSION_WAIT_BUDGET_MS
-    };
-    std::time::Duration::from_millis(runtime_proxy_interactive_wait_budget_ms(
-        path,
-        base_budget_ms,
-    ))
 }
 
 pub fn is_runtime_realtime_call_path(path_and_query: &str) -> bool {
