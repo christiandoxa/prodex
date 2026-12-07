@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::{
-    AppPaths, AuthSummary, RecoveredLoad, acquire_state_file_lock, compact_app_state,
-    load_json_file_with_backup, load_json_file_with_backup_read_only,
+    AppPaths, AuthSummary, RecoveredLoad, acquire_state_file_lock, backup_file_pair_exists,
+    compact_app_state, load_json_file_with_backup, load_json_file_with_backup_read_only,
     load_json_file_with_backup_unlocked, read_auth_summary, runtime_random_token,
     state_last_good_file_path, write_state_json_atomic,
 };
@@ -159,7 +159,7 @@ pub(crate) fn load_app_state_with_registry_unlocked(
 }
 
 pub(crate) fn load_registered_app_state_and_repair(paths: &AppPaths) -> Result<RegisteredAppState> {
-    if !app_state_files_exist(&paths.state_file, &state_last_good_file_path(paths))? {
+    if !backup_file_pair_exists(&paths.state_file, &state_last_good_file_path(paths))? {
         return Ok(RegisteredAppState::default());
     }
     let _lock = acquire_state_file_lock(paths)?;
@@ -228,7 +228,7 @@ fn load_app_state_document(
     load: impl FnOnce(&Path, &Path) -> Result<RecoveredLoad<AppStateDocument<AppState>>>,
 ) -> Result<RecoveredLoad<Option<AppStateDocument<AppState>>>> {
     let backup_path = state_last_good_file_path(paths);
-    if !app_state_files_exist(&paths.state_file, &backup_path)? {
+    if !backup_file_pair_exists(&paths.state_file, &backup_path)? {
         return Ok(RecoveredLoad {
             value: None,
             recovered_from_backup: false,
@@ -239,15 +239,6 @@ fn load_app_state_document(
         value: Some(loaded.value),
         recovered_from_backup: loaded.recovered_from_backup,
     })
-}
-
-fn app_state_files_exist(path: &Path, backup_path: &Path) -> Result<bool> {
-    Ok(path
-        .try_exists()
-        .with_context(|| format!("failed to inspect {}", path.display()))?
-        || backup_path
-            .try_exists()
-            .with_context(|| format!("failed to inspect {}", backup_path.display()))?)
 }
 
 fn save_app_state(state: &AppState, paths: &AppPaths, removed: &[String]) -> Result<()> {

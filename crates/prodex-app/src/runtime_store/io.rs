@@ -280,7 +280,7 @@ pub(crate) fn read_versioned_json_file_with_backup_or_default<T>(
 where
     T: Default + for<'de> Deserialize<'de>,
 {
-    if versioned_json_file_exists(path, backup_path)? {
+    if backup_file_pair_exists(path, backup_path)? {
         return read_versioned_json_file_with_backup(path, backup_path);
     }
     Ok(RecoveredVersionedLoad {
@@ -290,7 +290,7 @@ where
     })
 }
 
-fn versioned_json_file_exists(path: &Path, backup_path: &Path) -> Result<bool> {
+pub(crate) fn backup_file_pair_exists(path: &Path, backup_path: &Path) -> Result<bool> {
     Ok(path
         .try_exists()
         .with_context(|| format!("failed to inspect {}", path.display()))?
@@ -351,7 +351,7 @@ where
     T: Serialize + for<'de> Deserialize<'de>,
 {
     let _lock = acquire_versioned_json_write_lock(path)?;
-    let (existing, generation) = if versioned_json_file_exists(path, backup_path)? {
+    let (existing, generation) = if backup_file_pair_exists(path, backup_path)? {
         let (value, generation) = read_json_file_with_backup_unlocked(
             path,
             backup_path,
