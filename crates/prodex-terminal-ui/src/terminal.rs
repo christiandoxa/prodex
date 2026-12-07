@@ -25,7 +25,7 @@ fn parse_tty_dimensions(text: &str) -> Option<(usize, usize)> {
     let mut fields = text.split_whitespace();
     let rows = fields.next()?.parse().ok()?;
     let columns = fields.next()?.parse().ok()?;
-    Some((rows, columns))
+    (rows > 0 && columns > 0).then_some((rows, columns))
 }
 
 #[cfg(unix)]
@@ -79,7 +79,9 @@ mod tests {
         assert_eq!(parse_positive_size_override("-24"), None);
         assert_eq!(parse_tty_dimensions(" 48 132 trailing"), Some((48, 132)));
         assert_eq!(parse_tty_dimensions("48 malformed"), None);
-        assert_eq!(parse_tty_dimensions("0 0"), Some((0, 0)));
+        assert_eq!(parse_tty_dimensions("0 0"), None);
+        assert_eq!(parse_tty_dimensions("0 80"), None);
+        assert_eq!(parse_tty_dimensions("24 0"), None);
     }
 
     #[test]
