@@ -30,6 +30,7 @@ pub use pool::*;
 pub use quota_policy::*;
 pub use reports::*;
 pub use time::*;
+pub use windows::openai_quota_has_ready_limit as openai_quota_has_ready_regular_limit;
 pub use windows::*;
 
 fn round_f64(value: f64) -> i64 {

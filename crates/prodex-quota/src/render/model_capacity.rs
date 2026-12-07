@@ -32,13 +32,6 @@ pub fn openai_quota_has_ready_luna_reserve(usage: &UsageResponse) -> bool {
     ready_luna_reserve(usage).is_some()
 }
 
-pub fn openai_quota_has_ready_regular_limit(usage: &UsageResponse) -> bool {
-    usage
-        .rate_limit
-        .as_ref()
-        .is_some_and(window_pair_has_ready_limit)
-}
-
 pub fn additional_rate_limit_is_luna_reserve(additional: &super::AdditionalRateLimit) -> bool {
     additional_rate_limit_model_slug(additional)
         .is_some_and(|slug| identifier_bytes(slug).eq(*b"gpt56luna"))
