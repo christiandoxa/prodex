@@ -291,10 +291,11 @@ responses per process; after eviction or restart, normal cookie relay applies.
   eligible OpenAI profiles, sends the text `hello` through the normal OpenAI/Codex runtime path
   with each probe pinned to its profile and cross-profile fallback disabled, and records every
   terminal result. Interactive human invocations select the model and reasoning effort first via
-  the Ratatui Prodex Ping picker; `--model` and `--effort` can preselect them. `--json` and
-  non-terminal invocations must remain non-interactive. The selected effort is validated against
-  the OpenAI model catalog and passed to Codex as `model_reasoning_effort`. A valid completed model
-  response is sufficient; exact response wording is not a contract. It is not a DNS, TCP, TLS,
+  the Ratatui Prodex Ping picker. The inline dashboard shows the selected settings and progress,
+  with completed profiles retained in terminal scrollback. `--model` and `--effort` can preselect
+  the settings. `--json` and non-terminal invocations must remain non-interactive. The selected
+  effort is validated against the OpenAI model catalog and passed to Codex as
+  `model_reasoning_effort`. A valid completed model response is sufficient. It is not a DNS, TCP, TLS,
   ICMP, `/models`, or server-health probe. The command exits non-zero when any requested profile
   fails while separately reporting whether any profile remains usable.
 - OpenAI Secure MCP Tunnel readiness remains layered: local MCP/browser checks and tunnel-client

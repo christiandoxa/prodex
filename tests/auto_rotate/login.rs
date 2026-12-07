@@ -129,12 +129,11 @@ fn interactive_login_prompts_before_starting_chatgpt_browser_flow() {
     let fixture = setup_fixture();
     let args_log = fixture.codex_args_log.display().to_string();
 
-    let output = run_prodex_with_pty_prompt_answer(
+    let output = run_prodex_with_pty_prompt_answers(
         &fixture,
         &["login"],
         &[("TEST_CODEX_ARGS_LOG", args_log.as_str())],
-        "Select login method",
-        "2\n",
+        &[("Select login method", "2\n")],
     );
 
     assert!(

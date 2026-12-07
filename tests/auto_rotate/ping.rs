@@ -91,6 +91,84 @@ fn ping_openai_probes_every_configured_openai_profile() {
     assert_ping_args(&fixture, 3);
 }
 
+#[cfg(unix)]
+#[test]
+fn ping_openai_tty_completes_dashboard_after_model_and_effort_prompts() {
+    let fixture = setup_fixture();
+    let args_log = fixture.codex_args_log.display().to_string();
+    let run = run_prodex_with_pty_prompt_answers(
+        &fixture,
+        &["ping", "openai", "--profile", "main"],
+        &[
+            ("PRODEX_FORCE_TUI", "1"),
+            ("TEST_CODEX_ARGS_LOG", args_log.as_str()),
+        ],
+        &[
+            ("OpenAI ping model", "j\r"),
+            ("OpenAI ping reasoning effort", "j\r"),
+        ],
+    );
+
+    assert!(
+        run.output.status.success(),
+        "prodex ping openai failed in the TTY: {}\n{}",
+        run.output.status,
+        run.tty_output
+    );
+    for expected in [
+        "OpenAI ping model",
+        "OpenAI ping reasoning effort",
+        "Prodex Ping",
+        "Probing OpenAI profiles",
+        "Completed",
+        "Pool usable: yes",
+    ] {
+        assert!(
+            run.tty_output.contains(expected),
+            "TTY output did not contain {expected:?}:\n{}",
+            run.tty_output
+        );
+    }
+    let probing = run
+        .tty_output
+        .find("Probing OpenAI profiles")
+        .expect("dashboard should show its live phase");
+    let result = run
+        .tty_output
+        .find("OK main")
+        .expect("dashboard should show the completed profile result");
+    let completed = run
+        .tty_output
+        .find("Completed")
+        .expect("dashboard should show its final phase");
+    assert!(probing < result && result < completed, "{}", run.tty_output);
+    let dashboard = &run.tty_output[probing..result];
+    let model_label = dashboard
+        .find("Model:")
+        .expect("dashboard should show the model label");
+    let model = dashboard
+        .find("gpt-6.2-astra")
+        .expect("dashboard should show the selected model");
+    let effort_label = dashboard
+        .find("Effort:")
+        .expect("dashboard should show the effort label");
+    let effort = dashboard
+        .find("low")
+        .expect("dashboard should show the selected effort");
+    assert!(
+        model_label < model && model < effort_label && effort_label < effort,
+        "{dashboard}"
+    );
+    assert_ping_args(&fixture, 1);
+    let args = fs::read_to_string(&fixture.codex_args_log)
+        .expect("failed to read fake Codex argument log");
+    assert!(args.lines().any(|arg| arg == "gpt-6.2-astra"), "{args}");
+    assert!(
+        args.lines().any(|arg| arg == "model_reasoning_effort=low"),
+        "{args}"
+    );
+}
+
 #[test]
 fn ping_openai_includes_profile_that_is_ready_on_weekly_quota_only() {
     let fixture = setup_fixture();

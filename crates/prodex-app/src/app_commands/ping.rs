@@ -7,7 +7,6 @@ use std::process::Output;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
-use terminal_ui::print_stdout_line;
 
 use super::{AppPaths, AppState, AppStateIoExt, ProfileProvider};
 
@@ -19,7 +18,7 @@ mod ping_process;
 mod ping_protocol;
 #[path = "ping_workers.rs"]
 mod ping_workers;
-use ping_output::{render_ping_result, render_ping_summary};
+use ping_output::PingOutput;
 use ping_process::{classify_ping_process_error, ping_output_failure_detail, run_ping_command};
 use ping_workers::{collect_ping_results, probe_ping_worker};
 
@@ -117,10 +116,11 @@ fn ping_should_prompt_selection(json: bool, interactive: bool) -> bool {
 
 fn handle_ping_openai(mut args: PingOpenaiArgs) -> Result<()> {
     validate_ping_args(&args)?;
-    if ping_should_prompt_selection(
+    let interactive = ping_should_prompt_selection(
         args.json,
         super::super_prompt::super_prompt_is_interactive(),
-    ) {
+    );
+    if interactive {
         let (model, effort) = super::super_main_prompt::prompt_openai_ping_model_and_effort(
             args.model.as_deref(),
             args.effort.as_deref(),
@@ -133,17 +133,15 @@ fn handle_ping_openai(mut args: PingOpenaiArgs) -> Result<()> {
     let paths = AppPaths::discover()?;
     let targets = ping_targets(&paths, args.profile.as_deref())?;
     let started = Instant::now();
-    if !args.json {
-        print_stdout_line("OpenAI application ping")?;
-    }
     let options = PingProbeOptions {
         model: args.model.clone(),
         effort: args.effort.clone(),
         base_url: args.base_url.clone(),
         no_proxy: args.no_proxy,
     };
-    let results = probe_ping_targets(targets, options, args.json)?;
-    render_ping_summary(&results, started.elapsed(), args.json)?;
+    let mut output = PingOutput::start(args.json, interactive, &options, targets.len(), started)?;
+    let results = probe_ping_targets(targets, options, &mut output)?;
+    output.finish(&results, started.elapsed())?;
     if results.is_empty() || results.iter().any(|result| result.status.is_failure()) {
         bail!("OpenAI application ping failed: one or more profiles are not healthy");
     }
@@ -180,7 +178,7 @@ fn ping_targets(paths: &AppPaths, requested: Option<&str>) -> Result<Vec<PingTar
 fn probe_ping_targets(
     targets: Vec<PingTarget>,
     options: PingProbeOptions,
-    json: bool,
+    output: &mut PingOutput,
 ) -> Result<Vec<PingResult>> {
     if targets.is_empty() {
         return Ok(Vec::new());
@@ -193,9 +191,8 @@ fn probe_ping_targets(
         .min(target_count);
     let queue = Arc::new(Mutex::new(VecDeque::from(targets)));
     let (sender, receiver) = mpsc::sync_channel(worker_count);
-    let mut results = Vec::with_capacity(target_count);
 
-    thread::scope(|scope| {
+    let results = thread::scope(|scope| {
         for _ in 0..worker_count {
             let queue = Arc::clone(&queue);
             let sender = sender.clone();
@@ -203,8 +200,10 @@ fn probe_ping_targets(
             scope.spawn(move || probe_ping_worker(&queue, sender, &options));
         }
         drop(sender);
-        results = collect_ping_results(&receiver, target_count, json)?;
-        Ok::<_, anyhow::Error>(())
+        let results = collect_ping_results(&receiver, target_count, output);
+        // Release blocked senders if terminal output failed.
+        drop(receiver);
+        results
     })?;
 
     Ok(ping_results_in_profile_order(results))

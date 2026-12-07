@@ -1,5 +1,5 @@
 use super::super::{PingResult, PingStatus};
-use super::{ping_summary_text, render_ping_result, render_ping_summary};
+use super::{PingOutput, ping_summary_text};
 use std::time::Duration;
 
 fn sample(profile: &str, status: PingStatus) -> PingResult {
@@ -24,7 +24,7 @@ fn capture(name: &str, render: impl FnOnce() -> anyhow::Result<()>) {
 #[test]
 fn ping_report_capture_fixture_child() {
     let missing = sample("synthetic-missing", PingStatus::Pass);
-    capture("row-missing", || render_ping_result(&missing));
+    capture("row-missing", || PingOutput::Plain.record(&missing));
     let mut unicode = sample("profile-雪", PingStatus::AuthFailed);
     unicode.model = Some("model-\"雪".into());
     unicode.effort = Some("".into());
@@ -32,11 +32,11 @@ fn ping_report_capture_fixture_child() {
     unicode.detail = "synthetic reason\n雪\tquoted\"".into();
     unicode.first_response_latency_ms = Some(0);
     unicode.latency_ms = Some(u64::MAX as u128);
-    capture("row-unicode", || render_ping_result(&unicode));
+    capture("row-unicode", || PingOutput::Plain.record(&unicode));
     let mut wide = unicode.clone();
     wide.first_response_latency_ms = Some(u128::MAX);
     wide.latency_ms = Some(u128::MAX);
-    capture("row-u128", || render_ping_result(&wide));
+    capture("row-u128", || PingOutput::Plain.record(&wide));
     let statuses = [
         PingStatus::Pass,
         PingStatus::AuthFailed,
@@ -61,15 +61,15 @@ fn ping_report_capture_fixture_child() {
         .collect::<Vec<_>>();
     capture("row-all-statuses", || {
         for result in &mixed {
-            render_ping_result(result)?;
+            PingOutput::Plain.record(result)?;
         }
         Ok(())
     });
     capture("empty-human", || {
-        render_ping_summary(&[], Duration::ZERO, false)
+        PingOutput::Plain.finish(&[], Duration::ZERO)
     });
     capture("empty-json", || {
-        render_ping_summary(&[], Duration::ZERO, true)
+        PingOutput::Json.finish(&[], Duration::ZERO)
     });
     let mut first = sample("profile-雪", PingStatus::Pass);
     first.model = Some("requested\"雪".into());
@@ -79,23 +79,23 @@ fn ping_report_capture_fixture_child() {
     first.latency_ms = Some(u64::MAX as u128);
     let healthy = [first, missing];
     capture("healthy-json", || {
-        render_ping_summary(&healthy, Duration::from_millis(1234), true)
+        PingOutput::Json.finish(&healthy, Duration::from_millis(1234))
     });
     capture("mixed-human", || {
-        render_ping_summary(&mixed, Duration::from_millis(1234), false)
+        PingOutput::Plain.finish(&mixed, Duration::from_millis(1234))
     });
     capture("mixed-json", || {
-        render_ping_summary(&mixed, Duration::from_millis(1234), true)
+        PingOutput::Json.finish(&mixed, Duration::from_millis(1234))
     });
     let failed = [
         unicode,
         sample("synthetic-quota", PingStatus::QuotaExhausted),
     ];
     capture("failed-wide-human", || {
-        render_ping_summary(&failed, Duration::MAX, false)
+        PingOutput::Plain.finish(&failed, Duration::MAX)
     });
     capture("failed-u64-json", || {
-        render_ping_summary(&failed, Duration::from_millis(u64::MAX), true)
+        PingOutput::Json.finish(&failed, Duration::from_millis(u64::MAX))
     });
 }
 

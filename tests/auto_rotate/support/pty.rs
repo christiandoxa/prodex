@@ -12,22 +12,23 @@ pub(crate) struct PtyRunOutput {
     pub(crate) tty_output: String,
 }
 
-pub(crate) fn run_prodex_with_pty_prompt_answer(
+pub(crate) fn run_prodex_with_pty_prompt_answers(
     fixture: &Fixture,
     args: &[&str],
     extra_env: &[(&str, &str)],
-    prompt: &str,
-    answer: &str,
+    prompts_answers: &[(&str, &str)],
 ) -> PtyRunOutput {
     let (mut child, mut master) = spawn_prodex_with_pty(fixture, args, extra_env);
     let mut tty_output = String::new();
-    read_until_prompt(&mut master, prompt, &mut tty_output);
-    master
-        .write_all(answer.as_bytes())
-        .expect("failed to write prompt answer to pty");
-    master
-        .flush()
-        .expect("failed to flush prompt answer to pty");
+    for (prompt, answer) in prompts_answers {
+        read_until_prompt(&mut master, prompt, &mut tty_output);
+        master
+            .write_all(answer.as_bytes())
+            .expect("failed to write prompt answer to pty");
+        master
+            .flush()
+            .expect("failed to flush prompt answer to pty");
+    }
 
     let status = wait_for_pty_child(&mut child, &mut master, &mut tty_output);
     let output = empty_output(status);
@@ -154,13 +155,19 @@ fn terminate_pty_process_group(child: &mut Child) {
 fn open_pty() -> (File, RawFd) {
     let mut master = -1;
     let mut slave = -1;
+    let mut size = libc::winsize {
+        ws_row: 24,
+        ws_col: 80,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
     let result = unsafe {
         libc::openpty(
             &mut master,
             &mut slave,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
-            std::ptr::null_mut(),
+            &raw mut size,
         )
     };
     assert_eq!(result, 0, "openpty failed");
@@ -183,7 +190,7 @@ fn read_until_prompt(master: &mut File, prompt: &str, output: &mut String) {
         match master.read(&mut buffer) {
             Ok(0) => break,
             Ok(count) => {
-                output.push_str(&String::from_utf8_lossy(&buffer[..count]));
+                append_pty_output(master, output, &buffer[..count]);
                 if output.contains(prompt) {
                     return;
                 }
@@ -207,10 +214,24 @@ fn read_available(master: &mut File, output: &mut String) {
     loop {
         match master.read(&mut buffer) {
             Ok(0) => return,
-            Ok(count) => output.push_str(&String::from_utf8_lossy(&buffer[..count])),
+            Ok(count) => append_pty_output(master, output, &buffer[..count]),
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => return,
             Err(_) => return,
         }
+    }
+}
+
+fn append_pty_output(master: &mut File, output: &mut String, bytes: &[u8]) {
+    let start = output.len().saturating_sub(3);
+    output.push_str(&String::from_utf8_lossy(bytes));
+    let query_count = output.as_bytes()[start..]
+        .windows(4)
+        .filter(|query| *query == b"\x1b[6n")
+        .count();
+    for _ in 0..query_count {
+        master
+            .write_all(b"\x1b[1;1R")
+            .expect("failed to reply to terminal cursor-position query");
     }
 }
