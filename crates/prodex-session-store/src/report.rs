@@ -61,6 +61,12 @@ pub(super) fn session_value_metadata(value: &serde_json::Value) -> SessionValueM
     session_value_metadata_from_plan(&raw, plan.metadata)
 }
 
+pub(super) fn session_line_metadata(line: &str) -> SessionValueMetadata {
+    serde_json::from_str(line)
+        .map(|value| session_value_metadata(&value))
+        .unwrap_or_default()
+}
+
 fn session_report_plan(value: &serde_json::Value) -> Option<(String, SessionReportUpdatePlan)> {
     let raw = serde_json::to_string(value.as_object()?).ok()?;
     let plan = session_report_update_json(&raw).ok()?;

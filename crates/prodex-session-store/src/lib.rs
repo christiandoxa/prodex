@@ -42,9 +42,8 @@ pub use session_file::{
 use session_file::{read_session_file_to_string, visit_session_lines};
 use session_selector::{
     codex_session_id_from_path, full_codex_session_id, session_id_matches_selector,
-    session_line_resume_id_matches, session_line_resume_id_matches_mode,
-    session_line_starts_resume_metadata, session_lines_start_resume_metadata,
-    session_path_id_matches_selector, session_path_id_matching_selector,
+    session_line_resume_id_matches, session_line_starts_resume_metadata,
+    session_path_id_matching_selector,
 };
 use state_db_index::collect_state_db_rollout_paths;
 pub use state_db_index::{
@@ -317,12 +316,7 @@ pub fn repair_codex_session_metadata_prefix(path: &Path, _contents: &str) -> Res
     let Some(selector) = codex_session_id_from_path(path) else {
         return Ok(false);
     };
-    repair_session_file_metadata_prefix(
-        repair_transaction::repository_root(path),
-        path,
-        selector,
-        true,
-    )
+    repair_session_file_metadata_prefix(repair_transaction::repository_root(path), path, selector)
 }
 
 pub fn find_unrepairable_resume_session(
@@ -348,7 +342,7 @@ pub fn find_unrepairable_resume_session(
     for candidate in session_paths {
         let matches = candidate.state_db_match_kind == Some(SessionRepairMatchKind::Exact)
             || if selector_is_full {
-                session_path_id_matches_selector(&candidate.path, selector, true)
+                session_path_id_matching_selector(&candidate.path, selector, true).is_some()
             } else {
                 session_file_matches_selector(&candidate.path, selector, true)?
             };
@@ -425,8 +419,9 @@ fn collect_session_paths_in_directory(
             collect_session_paths_in_directory(&path, exact_selector, paths)?;
         } else if file_type.is_file()
             && is_session_metadata_file(&path)
-            && exact_selector
-                .is_none_or(|selector| session_path_id_matches_selector(&path, selector, true))
+            && exact_selector.is_none_or(|selector| {
+                session_path_id_matching_selector(&path, selector, true).is_some()
+            })
         {
             paths.push(path);
         }
@@ -467,22 +462,19 @@ fn collect_resume_repair_candidate_paths(
     }
     paths.sort_by(|left, right| left.path.cmp(&right.path));
 
-    let mut deduped: Vec<SessionRepairCandidate> = Vec::with_capacity(paths.len());
-    for candidate in paths {
-        if let Some(existing) = deduped.last_mut()
-            && existing.path == candidate.path
-        {
-            existing.state_db_match_kind = existing
-                .state_db_match_kind
-                .max(candidate.state_db_match_kind);
-            if existing.resolved_session_id.is_none() {
-                existing.resolved_session_id = candidate.resolved_session_id;
-            }
-            continue;
+    paths.dedup_by(|candidate, existing| {
+        if existing.path != candidate.path {
+            return false;
         }
-        deduped.push(candidate);
-    }
-    Ok(deduped)
+        existing.state_db_match_kind = existing
+            .state_db_match_kind
+            .max(candidate.state_db_match_kind);
+        if existing.resolved_session_id.is_none() {
+            existing.resolved_session_id = candidate.resolved_session_id.take();
+        }
+        true
+    });
+    Ok(paths)
 }
 
 fn read_session_report(path: &Path, state: &AppState) -> Result<Option<SessionReport>> {
@@ -511,7 +503,12 @@ fn read_json_session_report(path: &Path, report: &mut SessionReport) -> Result<b
         apply_session_value(report, &value);
         return Ok(true);
     }
-    if !session_lines_start_resume_metadata(raw.lines()) {
+    if !raw
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .is_some_and(session_line_starts_resume_metadata)
+    {
         return Ok(false);
     }
     apply_session_json_lines(report, raw.lines());
@@ -542,7 +539,6 @@ fn repair_session_file_metadata_prefix(
     repository_root: &Path,
     path: &Path,
     selector: &str,
-    synthesize_missing_metadata: bool,
 ) -> Result<bool> {
     if oversized_session_already_repaired(path, selector)? {
         return Ok(false);
@@ -576,7 +572,7 @@ fn repair_session_file_metadata_prefix(
             }
         })
         .collect::<Vec<_>>();
-    let plan = session_repair_plan(selector, &line_facts, synthesize_missing_metadata)
+    let plan = session_repair_plan(selector, &line_facts, true)
         .expect("session repair planner rejected the observed lines");
     if !plan.should_repair {
         return Ok(false);
@@ -608,12 +604,12 @@ fn repair_session_file_metadata_prefix(
 }
 
 fn session_file_matches_selector(path: &Path, selector: &str, exact: bool) -> Result<bool> {
-    if session_path_id_matches_selector(path, selector, exact) {
+    if session_path_id_matching_selector(path, selector, exact).is_some() {
         return Ok(true);
     }
     let mut matched = false;
     visit_session_lines(path, |line| {
-        matched = session_line_resume_id_matches_mode(line, selector, exact);
+        matched = session_line_resume_id_matches(line, selector, exact);
         !matched
     })?;
     Ok(matched)
@@ -623,7 +619,7 @@ fn session_file_has_resume_metadata_for_selector(path: &Path, selector: &str) ->
     let mut matched = false;
     visit_session_lines(path, |line| {
         matched = session_meta::line_starts_codex_rollout_metadata(line)
-            && session_line_resume_id_matches(line, selector);
+            && session_line_resume_id_matches(line, selector, false);
         !matched
     })?;
     Ok(matched)

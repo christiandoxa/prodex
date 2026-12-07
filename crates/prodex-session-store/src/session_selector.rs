@@ -1,48 +1,15 @@
-use super::report::session_value_metadata;
+use super::report::session_line_metadata;
 use super::session_file::session_metadata_file_stem;
 use std::path::Path;
 
-pub(super) fn session_lines_start_resume_metadata<'a>(
-    lines: impl IntoIterator<Item = &'a str>,
-) -> bool {
-    lines
-        .into_iter()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .is_some_and(session_line_starts_resume_metadata)
-}
-
 pub(super) fn session_line_starts_resume_metadata(line: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(line)
-        .ok()
-        .is_some_and(|value| session_value_metadata(&value).starts_resume_metadata())
+    session_line_metadata(line).starts_resume_metadata()
 }
 
-pub(super) fn session_line_resume_id_matches(line: &str, selector: &str) -> bool {
-    session_line_resume_id_matches_mode(line, selector, false)
-}
-
-pub(super) fn session_line_resume_id_matches_mode(line: &str, selector: &str, exact: bool) -> bool {
-    session_line_resume_id_matching_mode(line, selector, exact).is_some()
-}
-
-pub(super) fn session_line_resume_id_matching_mode(
-    line: &str,
-    selector: &str,
-    exact: bool,
-) -> Option<String> {
-    serde_json::from_str::<serde_json::Value>(line)
-        .ok()
-        .and_then(|value| session_value_resume_id(&value))
-        .filter(|id| session_id_matches_selector(id, selector, exact))
-}
-
-pub(super) fn session_value_resume_id(value: &serde_json::Value) -> Option<String> {
-    session_value_metadata(value).resume_id
-}
-
-pub(super) fn session_path_id_matches_selector(path: &Path, selector: &str, exact: bool) -> bool {
-    session_path_id_matching_selector(path, selector, exact).is_some()
+pub(super) fn session_line_resume_id_matches(line: &str, selector: &str, exact: bool) -> bool {
+    session_line_metadata(line)
+        .resume_id
+        .is_some_and(|id| session_id_matches_selector(&id, selector, exact))
 }
 
 pub(super) fn session_path_id_matching_selector<'a>(

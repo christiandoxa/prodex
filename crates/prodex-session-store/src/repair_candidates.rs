@@ -17,8 +17,11 @@ fn native_metadata_prefix_matches(path: &Path, selector: &str) -> Result<bool> {
         if line.trim().is_empty() {
             return true;
         }
-        first_line_is_matching_codex_metadata = session_line_resume_id_matches(line, selector)
-            && session_line_starts_resume_metadata(line)
+        let metadata = report::session_line_metadata(line);
+        first_line_is_matching_codex_metadata = metadata.starts_resume_metadata()
+            && metadata
+                .resume_id
+                .is_some_and(|id| session_id_matches_selector(&id, selector, false))
             && session_meta::line_starts_codex_rollout_metadata(line);
         false
     })?;
@@ -65,12 +68,7 @@ pub(super) fn repair_session_candidate(
     let repaired = if native_metadata_prefix_matches(&candidate.path, repair_selector)? {
         false
     } else {
-        repair_session_file_metadata_prefix(
-            shared_codex_root,
-            &candidate.path,
-            repair_selector,
-            true,
-        )?
+        repair_session_file_metadata_prefix(shared_codex_root, &candidate.path, repair_selector)?
     };
     let _ = repair_state_db_rollout_path(shared_codex_root, &candidate.path)?;
     Ok(repaired)
