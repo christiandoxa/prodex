@@ -57,7 +57,6 @@ pub(super) struct RuntimeWebsocketReadErrorRequest<'a> {
     pub(super) first_upstream_frame_seen: bool,
     pub(super) precommit_hold_count: usize,
     pub(super) precommit_hold_promotion_allowed: bool,
-    pub(super) precommit_hold_promotion_event_seen: bool,
     pub(super) err: WsError,
 }
 
@@ -237,7 +236,6 @@ pub(super) fn handle_runtime_websocket_read_error(
         first_upstream_frame_seen,
         precommit_hold_count,
         precommit_hold_promotion_allowed,
-        precommit_hold_promotion_event_seen,
         err,
     } = request;
 
@@ -261,10 +259,6 @@ pub(super) fn handle_runtime_websocket_read_error(
                     runtime_proxy_log_field(
                         "promotion_allowed",
                         precommit_hold_promotion_allowed.to_string(),
-                    ),
-                    runtime_proxy_log_field(
-                        "promotion_event_seen",
-                        precommit_hold_promotion_event_seen.to_string(),
                     ),
                 ],
             ),

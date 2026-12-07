@@ -79,29 +79,6 @@ fn precommit_transport_retry_requires_replayable_fresh_request() {
     ));
 }
 
-#[test]
-fn precommit_hold_promotion_event_does_not_commit_response_created() {
-    let mut inspected = RuntimeInspectedWebsocketTextFrame {
-        event_type: Some("response.created".to_string()),
-        response_ids: vec!["resp_1".to_string()],
-        ..RuntimeInspectedWebsocketTextFrame::default()
-    };
-    assert!(!runtime_websocket_precommit_hold_promotion_event_seen(
-        &inspected
-    ));
-
-    inspected.response_ids.clear();
-    assert!(!runtime_websocket_precommit_hold_promotion_event_seen(
-        &inspected
-    ));
-
-    inspected.response_ids.push("resp_1".to_string());
-    inspected.event_type = Some("response.in_progress".to_string());
-    assert!(!runtime_websocket_precommit_hold_promotion_event_seen(
-        &inspected
-    ));
-}
-
 fn text_frame(event_type: Option<&str>) -> WebsocketResponseFrameInput<'_> {
     WebsocketResponseFrameInput {
         frame_kind: WebsocketResponseFrameKind::Text,
@@ -271,8 +248,6 @@ fn precommit_hold_preserves_inclusive_budget_and_saturated_counters() {
         hold_bytes: u64::MAX - 4,
         frame_bytes: 10,
         promotion_allowed: false,
-        promotion_event_seen: false,
-        hold_promotion_event_seen: true,
         hard_affinity_limit: u64::MAX - 1,
         lookahead_budget: u64::MAX,
     };
@@ -283,14 +258,7 @@ fn precommit_hold_preserves_inclusive_budget_and_saturated_counters() {
                 hard_affinity_limit: u64::MAX,
                 ..input
             },
-            WebsocketPrecommitHoldAction::PromoteEvent,
-        ),
-        (
-            WebsocketPrecommitHoldInput {
-                promotion_event_seen: true,
-                ..input
-            },
-            WebsocketPrecommitHoldAction::PromoteEvent,
+            WebsocketPrecommitHoldAction::Buffer,
         ),
         (
             WebsocketPrecommitHoldInput {
@@ -305,7 +273,6 @@ fn precommit_hold_preserves_inclusive_budget_and_saturated_counters() {
             WebsocketPrecommitHoldPlan {
                 hold_count: u64::MAX,
                 hold_bytes: u64::MAX,
-                promotion_event_seen: true,
                 action,
             }
         );

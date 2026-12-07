@@ -37,17 +37,9 @@ pub fn runtime_websocket_precommit_transport_retry_allowed(
         && promote_committed_profile
 }
 
-pub fn runtime_websocket_precommit_hold_promotion_event_seen(
-    inspected: &RuntimeInspectedWebsocketTextFrame,
-) -> bool {
-    let _ = inspected;
-    false
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WebsocketPrecommitHoldAction {
     Buffer,
-    PromoteEvent,
     PromoteLookahead,
     RejectLimit,
 }
@@ -58,8 +50,6 @@ pub struct WebsocketPrecommitHoldInput {
     pub hold_bytes: u64,
     pub frame_bytes: u64,
     pub promotion_allowed: bool,
-    pub promotion_event_seen: bool,
-    pub hold_promotion_event_seen: bool,
     pub hard_affinity_limit: u64,
     pub lookahead_budget: u64,
 }
@@ -68,30 +58,22 @@ pub struct WebsocketPrecommitHoldInput {
 pub struct WebsocketPrecommitHoldPlan {
     pub hold_count: u64,
     pub hold_bytes: u64,
-    pub promotion_event_seen: bool,
     pub action: WebsocketPrecommitHoldAction,
 }
 
 /// Decide whether to buffer, promote, or reject the next precommit frame.
 pub fn precommit_hold_state_plan(input: WebsocketPrecommitHoldInput) -> WebsocketPrecommitHoldPlan {
     let hold_bytes = input.hold_bytes.saturating_add(input.frame_bytes);
-    let promotion_event_seen = input.promotion_event_seen || input.hold_promotion_event_seen;
-    let action = if !input.promotion_allowed
-        && !input.promotion_event_seen
-        && hold_bytes > input.hard_affinity_limit
-    {
+    let action = if !input.promotion_allowed && hold_bytes > input.hard_affinity_limit {
         WebsocketPrecommitHoldAction::RejectLimit
     } else if input.promotion_allowed && hold_bytes >= input.lookahead_budget {
         WebsocketPrecommitHoldAction::PromoteLookahead
-    } else if promotion_event_seen {
-        WebsocketPrecommitHoldAction::PromoteEvent
     } else {
         WebsocketPrecommitHoldAction::Buffer
     };
     WebsocketPrecommitHoldPlan {
         hold_count: input.hold_count.saturating_add(1),
         hold_bytes,
-        promotion_event_seen,
         action,
     }
 }

@@ -186,7 +186,6 @@ pub(crate) fn attempt_runtime_websocket_request_with_hard_affinity(
         previous_response_owner_recorded: false,
         precommit_hold_count: 0,
         precommit_hold_bytes: 0,
-        precommit_hold_promotion_event_seen: false,
         promote_committed_profile,
     })
 }
@@ -226,7 +225,6 @@ struct RuntimeWebsocketResponseLoop<'a> {
     previous_response_owner_recorded: bool,
     precommit_hold_count: usize,
     precommit_hold_bytes: usize,
-    precommit_hold_promotion_event_seen: bool,
 }
 
 struct RuntimeWebsocketTextTerminal {
@@ -433,7 +431,6 @@ impl RuntimeWebsocketResponseLoop<'_> {
                 buffered_precommit_text_frames: &mut self.buffered_precommit_text_frames,
                 precommit_hold_count: &mut self.precommit_hold_count,
                 precommit_hold_bytes: &mut self.precommit_hold_bytes,
-                precommit_hold_promotion_event_seen: &mut self.precommit_hold_promotion_event_seen,
             }) {
                 Ok(promoted) => promoted,
                 Err(error) => {
@@ -783,7 +780,6 @@ impl RuntimeWebsocketResponseLoop<'_> {
             first_upstream_frame_seen: self.first_upstream_frame_seen,
             precommit_hold_count: self.precommit_hold_count,
             precommit_hold_promotion_allowed: self.precommit_hold_promotion_allowed,
-            precommit_hold_promotion_event_seen: self.precommit_hold_promotion_event_seen,
             err,
         })
     }

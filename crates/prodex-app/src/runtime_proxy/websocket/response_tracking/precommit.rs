@@ -6,7 +6,6 @@ use super::{
     remember_runtime_response_ids_with_turn_state,
     remember_runtime_successful_previous_response_owner, runtime_proxy_log,
     runtime_translate_precommit_previous_response_websocket_text_frame,
-    runtime_websocket_precommit_hold_promotion_event_seen,
 };
 use anyhow::{Context, Result};
 use prodex_runtime_state::RuntimeRouteKind;
@@ -89,7 +88,6 @@ pub(super) struct RuntimeWebsocketPrecommitHoldRequest<'a> {
     pub(super) buffered_precommit_text_frames: &'a mut Vec<RuntimeBufferedWebsocketTextFrame>,
     pub(super) precommit_hold_count: &'a mut usize,
     pub(super) precommit_hold_bytes: &'a mut usize,
-    pub(super) precommit_hold_promotion_event_seen: &'a mut bool,
 }
 
 pub(super) fn runtime_websocket_buffer_precommit_hold(
@@ -106,7 +104,6 @@ pub(super) fn runtime_websocket_buffer_precommit_hold(
         buffered_precommit_text_frames,
         precommit_hold_count,
         precommit_hold_bytes,
-        precommit_hold_promotion_event_seen,
     } = request;
 
     if *precommit_hold_count == 0 {
@@ -126,19 +123,15 @@ pub(super) fn runtime_websocket_buffer_precommit_hold(
             ),
         );
     }
-    let promotion_event_seen = runtime_websocket_precommit_hold_promotion_event_seen(inspected);
     let plan = precommit_hold_state_plan(WebsocketPrecommitHoldInput {
         hold_count: *precommit_hold_count as u64,
         hold_bytes: *precommit_hold_bytes as u64,
         frame_bytes: text.len() as u64,
         promotion_allowed: precommit_hold_promotion_allowed,
-        promotion_event_seen,
-        hold_promotion_event_seen: *precommit_hold_promotion_event_seen,
         hard_affinity_limit: RUNTIME_PROXY_WEBSOCKET_PRECOMMIT_HARD_AFFINITY_MAX_BYTES as u64,
         lookahead_budget: RUNTIME_PROXY_SSE_LOOKAHEAD_BYTES as u64,
     });
     let promotion_event = match plan.action {
-        WebsocketPrecommitHoldAction::PromoteEvent => Some("response_created"),
         WebsocketPrecommitHoldAction::PromoteLookahead => Some("lookahead_budget_exhausted"),
         WebsocketPrecommitHoldAction::Buffer => None,
         WebsocketPrecommitHoldAction::RejectLimit => {
@@ -171,7 +164,6 @@ pub(super) fn runtime_websocket_buffer_precommit_hold(
         .context("runtime websocket precommit hold bytes do not fit host usize")?;
     *precommit_hold_count = hold_count;
     *precommit_hold_bytes = hold_bytes;
-    *precommit_hold_promotion_event_seen = plan.promotion_event_seen;
     buffered_precommit_text_frames.push(RuntimeBufferedWebsocketTextFrame {
         text: text.to_string(),
         response_ids: inspected.response_ids.clone(),
