@@ -1,4 +1,5 @@
 use crate::KernelError;
+use crate::provider_boolean_token::classify_boolean_token;
 
 /// A borrowed environment value or its host-observed absence/decoding state.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,22 +47,6 @@ pub enum RuntimeConfigScalarStatus {
     PositiveInteger,
     InvalidBool,
     CompatibilityDefault,
-}
-
-pub(super) fn boolean_value(value: &str) -> Option<bool> {
-    if ["1", "true", "yes", "on"]
-        .iter()
-        .any(|token| value.eq_ignore_ascii_case(token))
-    {
-        Some(true)
-    } else if ["0", "false", "no", "off"]
-        .iter()
-        .any(|token| value.eq_ignore_ascii_case(token))
-    {
-        Some(false)
-    } else {
-        None
-    }
 }
 
 fn selected_or_fallback<T>(
@@ -145,9 +130,9 @@ pub fn runtime_config_scalar_bool(
     input: RuntimeConfigScalarInput<'_>,
     default: bool,
 ) -> Result<(bool, RuntimeConfigScalarStatus), KernelError> {
-    let parsed = input
-        .strict_text()
-        .and_then(|text| boolean_value(text).ok_or(RuntimeConfigScalarStatus::InvalidBool));
+    let parsed = input.strict_text().and_then(|text| {
+        classify_boolean_token(text).ok_or(RuntimeConfigScalarStatus::InvalidBool)
+    });
     Ok(selected_or_fallback(parsed, default))
 }
 
@@ -179,7 +164,7 @@ pub fn runtime_config_scalar_compat_flag(
     input: RuntimeConfigScalarInput<'_>,
 ) -> Result<bool, KernelError> {
     Ok(
-        matches!(input, RuntimeConfigScalarInput::Text(text) if boolean_value(text.trim()) == Some(true)),
+        matches!(input, RuntimeConfigScalarInput::Text(text) if classify_boolean_token(text.trim()) == Some(true)),
     )
 }
 
@@ -191,9 +176,10 @@ pub fn runtime_config_scalar_compat_bool_default_true(
     Ok(match input {
         RuntimeConfigScalarInput::Absent => (true, Status::Missing),
         RuntimeConfigScalarInput::InvalidUnicode => (true, Status::CompatibilityDefault),
-        RuntimeConfigScalarInput::Text(text) => {
-            (boolean_value(text.trim()).unwrap_or(true), Status::Selected)
-        }
+        RuntimeConfigScalarInput::Text(text) => (
+            classify_boolean_token(text.trim()).unwrap_or(true),
+            Status::Selected,
+        ),
     })
 }
 

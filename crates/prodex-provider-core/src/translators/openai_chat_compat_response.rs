@@ -7,13 +7,16 @@ use super::{
     ProviderWireFormat, Value,
 };
 use crate::json_document::Document;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) fn translate_chat_response_to_responses(
     provider: ProviderId,
     input: ProviderTransformInput,
 ) -> ProviderTransformResult {
-    translate_chat_response_to_responses_at(provider, input, unix_now_secs())
+    translate_chat_response_to_responses_at(
+        provider,
+        input,
+        crate::provider_core_chat_compatible_created_at(),
+    )
 }
 
 fn translate_chat_response_to_responses_at(
@@ -59,13 +62,6 @@ fn translate_chat_response_to_responses_at(
         ProviderWireFormat::OpenAiResponses,
         body,
     )
-}
-
-fn unix_now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

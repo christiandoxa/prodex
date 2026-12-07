@@ -9,6 +9,22 @@ mod volatile;
 
 use crate::KernelError;
 
+fn smart_context_whitespace(ch: char) -> bool {
+    matches!(
+        ch,
+        '\t'..='\r'
+            | ' '
+            | '\u{0085}'
+            | '\u{00a0}'
+            | '\u{1680}'
+            | '\u{2000}'..='\u{200a}'
+            | '\u{2028}'..='\u{2029}'
+            | '\u{202f}'
+            | '\u{205f}'
+            | '\u{3000}'
+    )
+}
+
 pub use budget::{
     plan_smart_context_capsules, smart_context_budget_tier,
     smart_context_memory_capsule_token_budget,

@@ -11,7 +11,6 @@ use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
 use std::collections::BTreeMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[path = "messages/kernel_request.rs"]
 mod kernel_request;
@@ -134,7 +133,11 @@ pub(super) fn translate_anthropic_response_to_responses(
         Err(reason) => return rejected_response(reason),
     };
 
-    let response = match anthropic_response_envelope(&value, output, unix_now_secs()) {
+    let response = match anthropic_response_envelope(
+        &value,
+        output,
+        crate::provider_core_chat_compatible_created_at(),
+    ) {
         Ok(response) => response,
         Err(reason) => return rejected_response(reason),
     };
@@ -243,13 +246,6 @@ fn unsupported(endpoint: ProviderEndpoint, reason: impl Into<String>) -> Provide
         ProviderWireFormat::AnthropicMessages,
         reason,
     )
-}
-
-fn unix_now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

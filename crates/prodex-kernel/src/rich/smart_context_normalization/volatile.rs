@@ -15,13 +15,14 @@ pub fn normalize_smart_context_volatile(
 }
 
 mod rust_oracle {
+    use super::super::smart_context_whitespace;
     use std::borrow::Cow;
 
     fn smart_context_static_context_noise_key(key: &str) -> String {
         let mut normalized = String::new();
         let mut pending_space = false;
-        for ch in key.trim_matches(smart_context_unicode_space).chars() {
-            if matches!(ch, '-' | '_') || smart_context_unicode_space(ch) {
+        for ch in key.trim_matches(smart_context_whitespace).chars() {
+            if matches!(ch, '-' | '_') || smart_context_whitespace(ch) {
                 pending_space = !normalized.is_empty();
             } else {
                 if pending_space {
@@ -35,22 +36,6 @@ mod rust_oracle {
             .strip_prefix("prodex ")
             .unwrap_or(&normalized)
             .to_owned()
-    }
-
-    fn smart_context_unicode_space(ch: char) -> bool {
-        matches!(
-            ch,
-            '\t'..='\r'
-                | ' '
-                | '\u{0085}'
-                | '\u{00a0}'
-                | '\u{1680}'
-                | '\u{2000}'..='\u{200a}'
-                | '\u{2028}'..='\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-        )
     }
 
     pub(super) fn normalize_command_output(text: &str) -> Cow<'_, str> {

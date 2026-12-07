@@ -1,3 +1,4 @@
+use super::smart_context_whitespace;
 use super::{KernelError, SmartContextNormalizationMode, normalize_smart_context_volatile};
 
 const SMART_CONTEXT_MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -150,22 +151,6 @@ fn normalized_key_matches(value: &str, expected: &str) -> bool {
         output_nonempty = true;
     }
     expected.next().is_none()
-}
-
-fn smart_context_whitespace(ch: char) -> bool {
-    matches!(
-        ch,
-        '\t'..='\r'
-            | ' '
-            | '\u{0085}'
-            | '\u{00a0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{2028}'..='\u{2029}'
-            | '\u{202f}'
-            | '\u{205f}'
-            | '\u{3000}'
-    )
 }
 
 /// Borrowed static payload pieces. The caller owns IDs, text, and hashes.

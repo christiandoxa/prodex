@@ -26,7 +26,7 @@ pub(in super::super) fn translate_anthropic_stream_event_to_responses(
             return rejected_response(format!("failed to parse Anthropic SSE JSON: {error}"));
         }
     };
-    let created_at = unix_now_secs();
+    let created_at = crate::provider_core_chat_compatible_created_at();
     let translated = anthropic_stream_value(&value, created_at);
     let translated = match translated {
         Ok(Some(value)) => value,
