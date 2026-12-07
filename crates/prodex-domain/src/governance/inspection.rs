@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 
@@ -336,6 +337,17 @@ impl InspectionResult {
         if findings.len() > limits.max_findings.min(MAX_INSPECTION_FINDINGS)
             || tags.len() > limits.max_tags.min(MAX_INSPECTION_TAGS)
             || reason_codes.len() > limits.max_reason_codes.min(MAX_INSPECTION_REASON_CODES)
+        {
+            return Err(InspectionModelError::LimitExceeded);
+        }
+        let max_detectors = limits.max_detectors.min(MAX_INSPECTION_DETECTORS);
+        if findings.len() > max_detectors
+            && findings
+                .iter()
+                .map(|finding| &finding.detector_id)
+                .collect::<BTreeSet<_>>()
+                .len()
+                > max_detectors
         {
             return Err(InspectionModelError::LimitExceeded);
         }

@@ -97,6 +97,38 @@ fn inspection_result_rejects_weak_classification_and_excess_findings() {
 }
 
 #[test]
+fn inspection_result_limits_distinct_detectors() {
+    let limits = InspectionLimits::new(1, 2, 1, 1).unwrap();
+    let inspect = |second_detector| {
+        InspectionResult::new(
+            InspectionCoverage::Partial,
+            DataClassification::Restricted,
+            vec![
+                finding_at(FindingKind::ApiKey, "$.input[0]", 0, 1, 9_000, "detector.a"),
+                finding_at(
+                    FindingKind::ApiKey,
+                    "$.input[1]",
+                    0,
+                    1,
+                    9_000,
+                    second_detector,
+                ),
+            ],
+            Vec::new(),
+            Vec::new(),
+            DetectorRevisionId::new("detectors-v1").unwrap(),
+            limits,
+        )
+    };
+
+    assert_eq!(inspect("detector.a").unwrap().findings().len(), 2);
+    assert_eq!(
+        inspect("detector.b").unwrap_err(),
+        InspectionModelError::LimitExceeded
+    );
+}
+
+#[test]
 fn inspection_result_ordering_uses_kernel_key_and_deduplicates() {
     let result = InspectionResult::new(
         InspectionCoverage::Full,
