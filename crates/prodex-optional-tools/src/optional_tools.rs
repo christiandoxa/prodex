@@ -320,7 +320,7 @@ fn tool_status(id: OptionalToolId, check: ToolCheck) -> ToolHealth {
         OptionalToolId::Rtk => command_tool_status(id, "rtk", check),
         OptionalToolId::CodebaseMemoryMcp => command_tool_status(id, "codebase-memory-mcp", check),
         OptionalToolId::PlaywrightMcp => playwright_tool_status(),
-        OptionalToolId::Ponytail => ponytail::tool_status(),
+        OptionalToolId::Ponytail => ponytail::tool_status(find_path_command("node")),
         OptionalToolId::Presidio => ToolHealth {
             id,
             status: ToolHealthStatus::Degraded,

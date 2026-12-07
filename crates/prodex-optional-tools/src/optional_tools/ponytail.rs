@@ -1,6 +1,6 @@
 use super::{
     OptionalToolId, ResolvedTool, TOOL_PROBE_TIMEOUT, ToolDiscoverySource, ToolHealth,
-    find_path_command, invalid_tool, optional_tool_descriptor,
+    invalid_tool, optional_tool_descriptor,
 };
 use crate::discovery::{managed_optimizer_roots, newest_stable_managed_version};
 use crate::version_policy::{
@@ -31,11 +31,7 @@ struct CodexPluginManifest {
     version: String,
 }
 
-pub(super) fn tool_status() -> ToolHealth {
-    tool_status_with_node(find_path_command("node"))
-}
-
-fn tool_status_with_node(node: Option<PathBuf>) -> ToolHealth {
+pub(super) fn tool_status(node: Option<PathBuf>) -> ToolHealth {
     let id = OptionalToolId::Ponytail;
     let Some(node) = node else {
         return ToolHealth::missing(id, "Node.js was not found on PATH");
@@ -244,7 +240,7 @@ mod tests {
 
     #[test]
     fn is_missing_when_node_is_not_on_path() {
-        let health = tool_status_with_node(None);
+        let health = tool_status(None);
         assert_eq!(health.status, ToolHealthStatus::Missing);
         assert!(health.detail.contains("Node.js was not found"));
     }

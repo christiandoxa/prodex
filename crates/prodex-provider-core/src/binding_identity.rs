@@ -86,10 +86,6 @@ impl RuntimeProviderBindingIdentity {
     pub fn profile(&self) -> Option<&str> {
         self.profile_identity.as_deref()
     }
-
-    pub fn matches(&self, other: &Self) -> bool {
-        self == other
-    }
 }
 
 #[derive(Deserialize)]
