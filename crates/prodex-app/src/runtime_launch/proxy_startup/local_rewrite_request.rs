@@ -1,4 +1,6 @@
 use prodex_kernel::rich::ascii_casefold_equal_exact;
+use serde_json::value::{RawValue, to_raw_value};
+use std::{borrow::Cow, collections::BTreeMap};
 use std::{io, time::Instant};
 
 use prodex_observability::{ApiRouteKind, ApiStatusClass};
@@ -89,6 +91,55 @@ impl RuntimeLocalRewriteRequest {
             duration_ms,
         );
     }
+}
+
+pub(super) fn rewrite_responses_agent_context(body: &[u8]) -> Option<Vec<u8>> {
+    let mut fields: BTreeMap<&str, &RawValue> = serde_json::from_slice(body).ok()?;
+    let items: Vec<&RawValue> = serde_json::from_str(fields.get("input")?.get()).ok()?;
+    let mut changed = false;
+    let mut input = Vec::with_capacity(items.len());
+    for item in items {
+        let message = agent_context_message(item);
+        changed |= message.is_some();
+        input.push(message.map_or(Cow::Borrowed(item), Cow::Owned));
+    }
+    if !changed {
+        return None;
+    }
+    // Preserve the raw tool schemas and other input items for the engine's prefix cache.
+    let input = to_raw_value(&input).ok()?;
+    fields.insert("input", &input);
+    serde_json::to_vec(&fields).ok()
+}
+
+fn agent_context_message(item: &RawValue) -> Option<Box<RawValue>> {
+    let mut value: serde_json::Value = serde_json::from_str(item.get()).ok()?;
+    if value["namespace"].as_str() != Some("agent") {
+        return None;
+    }
+    if value["name"].as_str() == Some("goal_objective")
+        && let Some(call_id) = value.get_mut("call_id")
+        && call_id.as_str().is_some_and(|id| id.trim().is_empty())
+    {
+        *call_id = serde_json::Value::Null;
+    }
+    if !prodex_provider_core::deepseek_provider_core_is_standalone_context_output(&value).ok()? {
+        return None;
+    }
+    // Keep standalone agent context at user privilege on strict endpoints.
+    let messages = prodex_provider_core::deepseek_provider_core_messages_from_responses_request(
+        &serde_json::json!({"input":[value]}),
+        &[],
+        false,
+        "Local",
+    )
+    .ok()??;
+    let text = messages.first()?.get("content")?.as_str()?;
+    to_raw_value(&serde_json::json!({
+        "type":"message", "role":"user",
+        "content":[{"type":"input_text", "text":text}]
+    }))
+    .ok()
 }
 
 pub(super) fn runtime_api_route_kind(path_and_query: &str, websocket: bool) -> ApiRouteKind {

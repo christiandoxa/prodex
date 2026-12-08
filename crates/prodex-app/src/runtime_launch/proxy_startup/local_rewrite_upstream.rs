@@ -17,6 +17,7 @@ use super::local_rewrite_gemini::{
 };
 use super::local_rewrite_kiro::send_runtime_kiro_upstream_request;
 use super::local_rewrite_model_memory::runtime_local_rewrite_model_selection;
+use super::local_rewrite_request::rewrite_responses_agent_context;
 use super::local_rewrite_response::runtime_local_rewrite_buffered_response_from_response;
 use super::local_rewrite_transport::{
     RuntimeLocalRewritePreparedAuth, runtime_local_rewrite_api_key_attempts,
@@ -675,13 +676,22 @@ pub(super) fn send_runtime_local_rewrite_upstream_request(
         ),
     );
     let route_kind = runtime_local_rewrite_route_kind(endpoint);
-    let body = prepare_runtime_smart_context_http_body(
+    let mut body = prepare_runtime_smart_context_http_body(
         request_id,
         request,
         &shared.runtime_shared,
         route_kind,
     )?
     .into_owned();
+    if matches!(
+        endpoint,
+        ProviderEndpoint::Responses | ProviderEndpoint::ResponsesCompact
+    ) && !matches!(
+        shared.provider.as_ref(),
+        RuntimeLocalRewriteProviderOptions::OpenAiResponses { local: false, .. }
+    ) {
+        body = rewrite_responses_agent_context(&body).unwrap_or(body);
+    }
     let dispatch_kind = prodex_kernel::provider_upstream::provider_dispatch_plan(
         provider as i64,
         shared.provider.bridge_kind().provider_id() as i64,

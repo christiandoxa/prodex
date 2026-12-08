@@ -357,7 +357,7 @@ fn local_chat_compaction_accepts_history_without_new_tool_definitions() {
 #[test]
 fn local_responses_replays_goal_context_and_preserves_real_tool_outputs() {
     let body = json!({
-        "model":"qwen4-heretic-ud-iq3-s-v2",
+        "model":"custom-native-fixture",
         "stream":false,
         "tools":[{"type":"function","name":"get_goal","parameters":{"type":"object"}}],
         "input":[

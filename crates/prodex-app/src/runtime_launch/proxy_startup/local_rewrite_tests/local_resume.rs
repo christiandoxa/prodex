@@ -271,7 +271,7 @@ fn local_goal_replay_does_not_prepend_cached_history_or_leave_an_assistant_tail(
         {"type":"function_call","call_id":"call_fixture","name":"read_file","arguments":"{}"},
         {"type":"function_call_output","call_id":"call_fixture","output":"FILE"},
         {"role":"assistant","content":"Inspection complete."},
-        {"type":"function_call_output","id":"item-goal","name":"goal_objective","namespace":"agent","output":"finish fixture"},
+        {"type":"function_call_output","id":"item-goal","call_id":"","name":"goal_objective","namespace":"agent","output":"finish fixture"},
         {"role":"user","content":"continue toward the goal"},
         {"type":"reasoning","summary":[{"type":"summary_text","text":"Next check."}]},
         {"type":"function_call","call_id":"call-next","name":"read_file","arguments":"{}"},

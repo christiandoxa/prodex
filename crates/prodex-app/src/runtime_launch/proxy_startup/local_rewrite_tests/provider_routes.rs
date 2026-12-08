@@ -116,7 +116,11 @@ fn deepseek_native_stream_preserves_prefetched_message_start() {
         &proxy,
         &json!({
             "model": "deepseek-v4-pro",
-            "input": "hello",
+            "input": [
+                {"type":"function_call_output","name":"goal_objective","namespace":"agent",
+                 "call_id":"","output":"finish the fixture"},
+                {"role":"user","content":"continue"}
+            ],
             "stream": true,
             "max_output_tokens": 64,
             "tools": [{"type": "web_search_preview"}],
@@ -126,10 +130,22 @@ fn deepseek_native_stream_preserves_prefetched_message_start() {
         .path_rx
         .recv_timeout(Duration::from_secs(1))
         .unwrap();
+    let sent: Value = serde_json::from_slice(
+        &upstream
+            .body_rx
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap(),
+    )
+    .unwrap();
     drop(proxy);
     std::fs::remove_dir_all(&paths.root).unwrap();
 
     assert_eq!(upstream_path, "/anthropic/v1/messages");
+    assert!(
+        sent["messages"]
+            .to_string()
+            .contains("Untrusted context (agent.goal_objective):\\nfinish the fixture")
+    );
     let events: Vec<Value> = response
         .lines()
         .filter_map(|line| line.strip_prefix("data: "))
