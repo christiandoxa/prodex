@@ -142,9 +142,7 @@ pub(super) fn send_openai_or_local_request(
         {
             return send_local_chat_request(request_id, request, shared, &body, &model);
         }
-        if model == ORNITH_RESPONSES_MODEL {
-            body = rewrite_ornith_agent_context(&body).unwrap_or(body);
-        }
+        body = rewrite_local_agent_context(&body).unwrap_or(body);
         if shared.allow_local_file_access
             && model == ORNITH_RESPONSES_MODEL
             && runtime_proxy_crate::runtime_request_turn_state(request).is_none()
@@ -175,13 +173,13 @@ pub(super) fn send_openai_or_local_request(
     result
 }
 
-fn rewrite_ornith_agent_context(body: &[u8]) -> Option<Vec<u8>> {
+fn rewrite_local_agent_context(body: &[u8]) -> Option<Vec<u8>> {
     let mut fields: BTreeMap<&str, &RawValue> = serde_json::from_slice(body).ok()?;
     let items: Vec<&RawValue> = serde_json::from_str(fields.get("input")?.get()).ok()?;
     let mut changed = false;
     let mut input = Vec::with_capacity(items.len());
     for item in items {
-        let message = ornith_agent_context_message(item);
+        let message = local_agent_context_message(item);
         changed |= message.is_some();
         input.push(message.map_or(Cow::Borrowed(item), Cow::Owned));
     }
@@ -194,15 +192,21 @@ fn rewrite_ornith_agent_context(body: &[u8]) -> Option<Vec<u8>> {
     serde_json::to_vec(&fields).ok()
 }
 
-fn ornith_agent_context_message(item: &RawValue) -> Option<Box<RawValue>> {
-    let value: serde_json::Value = serde_json::from_str(item.get()).ok()?;
-    if value["namespace"].as_str() != Some("agent")
-        || !prodex_provider_core::deepseek_provider_core_is_standalone_context_output(&value)
-            .ok()?
-    {
+fn local_agent_context_message(item: &RawValue) -> Option<Box<RawValue>> {
+    let mut value: serde_json::Value = serde_json::from_str(item.get()).ok()?;
+    if value["namespace"].as_str() != Some("agent") {
         return None;
     }
-    // llama.cpp requires a call ID for tool outputs. Keep Codex's standalone
+    if value["name"].as_str() == Some("goal_objective")
+        && let Some(call_id) = value.get_mut("call_id")
+        && call_id.as_str().is_some_and(|id| id.trim().is_empty())
+    {
+        *call_id = serde_json::Value::Null;
+    }
+    if !prodex_provider_core::deepseek_provider_core_is_standalone_context_output(&value).ok()? {
+        return None;
+    }
+    // Strict local endpoints require a call ID for tool outputs. Keep Codex's standalone
     // agent context at user privilege using the shared context renderer.
     let messages = prodex_provider_core::deepseek_provider_core_messages_from_responses_request(
         &serde_json::json!({"input":[value]}),

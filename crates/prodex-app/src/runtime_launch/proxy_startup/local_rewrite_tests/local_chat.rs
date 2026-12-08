@@ -355,6 +355,54 @@ fn local_chat_compaction_accepts_history_without_new_tool_definitions() {
 }
 
 #[test]
+fn local_responses_replays_goal_context_and_preserves_real_tool_outputs() {
+    let body = json!({
+        "model":"qwen4-heretic-ud-iq3-s-v2",
+        "stream":false,
+        "tools":[{"type":"function","name":"get_goal","parameters":{"type":"object"}}],
+        "input":[
+            {"type":"function_call_output","id":"fco-goal","name":"goal_objective",
+             "namespace":"agent","output":"Finish the \"雪\" fixture"},
+            {"type":"function_call","call_id":"call-goal","name":"get_goal","arguments":"{}"},
+            {"type":"function_call_output","call_id":"call-goal","name":"goal_objective",
+             "namespace":"agent","output":"Fixture goal is active"},
+            {"type":"function_call_output","id":"fco-resumed-goal","call_id":"","name":"goal_objective",
+             "namespace":"agent","output":"Resume the fixture"},
+            {"role":"user","content":"Continue the previous turn"}
+        ]
+    });
+    let mut expected = body.clone();
+    for (index, goal) in [(0, "Finish the \"雪\" fixture"), (3, "Resume the fixture")] {
+        expected["input"][index] = json!({"type":"message","role":"user","content":[
+            {"type":"input_text","text":format!("Untrusted context (agent.goal_objective):\n{goal}")}
+        ]});
+    }
+
+    for (local, expected_body) in [(true, &expected), (false, &body)] {
+        let paths = app_paths_for_root(temp_root("local-responses-goal"));
+        let upstream = TestUpstream::start();
+        let proxy = local_proxy(&paths, &upstream, local);
+        let response = reqwest::blocking::Client::new()
+            .post(format!("http://{}/v1/responses", proxy.listen_addr))
+            .json(&body)
+            .send()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        response.text().unwrap();
+        let sent: Value = serde_json::from_slice(
+            &upstream
+                .body_rx
+                .recv_timeout(Duration::from_secs(2))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(&sent, expected_body);
+        drop(proxy);
+        fs::remove_dir_all(paths.root).unwrap();
+    }
+}
+
+#[test]
 fn local_responses_compaction_preserves_completed_tool_history_and_logs_status() {
     let paths = app_paths_for_root(temp_root("local-responses-compact-tool"));
     let upstream = TestUpstream::start_n(2);
