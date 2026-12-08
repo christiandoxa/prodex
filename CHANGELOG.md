@@ -2,6 +2,50 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.174.2 - 2026-12-08
+
+### Runtime
+
+- Normalize goal context before provider translation (`1d6594d`)
+
+### CLI
+
+- Reject copies into their source directory (`e883744`)
+
+### Claude
+
+- Reject paths that cannot be represented in configuration (`8dda212`)
+
+### Deps
+
+- Update serde_json for RustSec advisories (`c1fad48`)
+
+### Misc
+
+- Preserve goal context on native Responses (`d5ebcfb`)
+- Show live OpenAI diagnostics in a terminal dashboard (`4cfcd1a`)
+- Keep combining marks with wrapped text (`7cc33c6`)
+- Enforce per-result detector limits (`08ab1a7`)
+- Reject zero TTY dimensions (`981eb5a`)
+# Prodex 0.174.2
+
+## New Features
+
+- View live OpenAI diagnostics in the `prodex ping` terminal dashboard.
+
+## Bug Fixes
+
+- Start and resume Codex goals through the shared provider compatibility path,
+  including strict local Responses and translated endpoints. Forward standalone
+  goal context as untrusted input text and preserve real tool call IDs.
+
+## Changelog
+
+- Cover goal replay on native Responses and Chat Completions with fixtures for
+  custom models, Offrail, DeepSeek, and native OpenAI passthrough.
+
+Full Changelog: [0.174.1...0.174.2](https://github.com/christiandoxa/prodex/compare/0.174.1...0.174.2)
+
 ## 0.174.1 - 2026-12-06
 
 ### Runtime
@@ -59,26 +103,6 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 - Cancel active runs when their owner shuts down (`c0a37a3`)
 - Reject special files before taking audit locks (`5e8a9c0`)
 - Wake workers reliably on last handle drop (`65c4ba7`)
-# Prodex 0.174.1
-
-## New Features
-
-- Select the local tool catalog automatically when `prodex s` targets NInfer
-  with the `qwen4-35b-a3b` or `qwen4-heretic-ud-iq3-s-v2` model ID.
-
-## Bug Fixes
-
-- Use shell function tools with NInfer Qwen4, whose endpoint rejects the
-  freeform patch and tool search declarations.
-- Honor forwarded Codex short profile arguments.
-- Handle non-object rollout records during session reports and repairs.
-
-## Changelog
-
-- Cover NInfer's tool capabilities and the requested context and auto-compaction
-  limits in the local catalog tests.
-
-Full Changelog: [0.174.0...0.174.1](https://github.com/christiandoxa/prodex/compare/0.174.0...0.174.1)
 
 ## 0.174.0 - 2026-12-04
 
@@ -255,16 +279,3 @@ Full Changelog: [0.174.0...0.174.1](https://github.com/christiandoxa/prodex/comp
 ### Misc
 
 - Qualify Codex 0.170.0 source and lifecycle contracts (`c887792`)
-
-## 0.169.2 - 2026-11-18
-
-### Deps
-
-- Replace unmaintained Chrono with a Jiff host time boundary (`cc1a6fa`)
-
-### Misc
-
-- Preserve persisted calendar display and timestamp contracts (`44c3391`)
-- Qualify Codex 0.169.1 provider and model contracts (`e9b9fa2`)
-- Add GPT-6.2 Astra and Sol without overriding native defaults (`f7437e7`)
-- Repair external home rollout indexes before launch (`f60da6b`)
