@@ -17,7 +17,9 @@ use super::local_rewrite_gemini::{
 };
 use super::local_rewrite_kiro::send_runtime_kiro_upstream_request;
 use super::local_rewrite_model_memory::runtime_local_rewrite_model_selection;
-use super::local_rewrite_request::rewrite_responses_agent_context;
+use super::local_rewrite_request::{
+    rewrite_responses_agent_context, runtime_local_rewrite_route_kind,
+};
 use super::local_rewrite_response::runtime_local_rewrite_buffered_response_from_response;
 use super::local_rewrite_transport::{
     RuntimeLocalRewritePreparedAuth, runtime_local_rewrite_api_key_attempts,
@@ -25,7 +27,7 @@ use super::local_rewrite_transport::{
 };
 use super::provider_bridge::{RuntimeProviderBridgeKind, runtime_provider_error_class};
 use crate::{
-    RuntimeHeapTrimmedBufferedResponseParts, RuntimeProxyRequest, RuntimeRouteKind,
+    RuntimeHeapTrimmedBufferedResponseParts, RuntimeProxyRequest,
     prepare_runtime_smart_context_http_body, runtime_proxy_log,
 };
 use anyhow::Result;
@@ -1187,22 +1189,6 @@ pub(super) fn runtime_local_rewrite_json_parts(
             b"application/json; charset=utf-8".to_vec(),
         )],
         body: body.into(),
-    }
-}
-
-pub(super) fn runtime_local_rewrite_route_kind(endpoint: ProviderEndpoint) -> RuntimeRouteKind {
-    match prodex_kernel::provider_upstream::provider_route_kind(endpoint as i64)
-        .expect("kernel provider upstream route policy returned invalid output")
-    {
-        prodex_kernel::provider_upstream::ProviderUpstreamRouteKind::Responses => {
-            RuntimeRouteKind::Responses
-        }
-        prodex_kernel::provider_upstream::ProviderUpstreamRouteKind::Compact => {
-            RuntimeRouteKind::Compact
-        }
-        prodex_kernel::provider_upstream::ProviderUpstreamRouteKind::Standard => {
-            RuntimeRouteKind::Standard
-        }
     }
 }
 

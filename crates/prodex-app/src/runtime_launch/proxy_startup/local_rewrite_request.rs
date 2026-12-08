@@ -1,4 +1,5 @@
 use prodex_kernel::rich::ascii_casefold_equal_exact;
+use prodex_provider_core::ProviderEndpoint;
 use serde_json::value::{RawValue, to_raw_value};
 use std::{borrow::Cow, collections::BTreeMap};
 use std::{io, time::Instant};
@@ -140,6 +141,21 @@ fn agent_context_message(item: &RawValue) -> Option<Box<RawValue>> {
         "content":[{"type":"input_text", "text":text}]
     }))
     .ok()
+}
+
+pub(super) fn runtime_local_rewrite_route_kind(
+    endpoint: ProviderEndpoint,
+) -> crate::RuntimeRouteKind {
+    use crate::RuntimeRouteKind;
+    use prodex_kernel::provider_upstream::{ProviderUpstreamRouteKind, provider_route_kind};
+
+    match provider_route_kind(endpoint as i64)
+        .expect("kernel provider upstream route policy returned invalid output")
+    {
+        ProviderUpstreamRouteKind::Responses => RuntimeRouteKind::Responses,
+        ProviderUpstreamRouteKind::Compact => RuntimeRouteKind::Compact,
+        ProviderUpstreamRouteKind::Standard => RuntimeRouteKind::Standard,
+    }
 }
 
 pub(super) fn runtime_api_route_kind(path_and_query: &str, websocket: bool) -> ApiRouteKind {

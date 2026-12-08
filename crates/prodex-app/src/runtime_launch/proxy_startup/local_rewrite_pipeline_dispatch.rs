@@ -10,13 +10,14 @@ use super::super::local_rewrite_kiro::{
     runtime_kiro_compact_response_parts, runtime_kiro_model_catalog_from_provider,
     runtime_kiro_models_buffered_response,
 };
+use super::super::local_rewrite_request::runtime_local_rewrite_route_kind;
 use super::super::local_rewrite_response::respond_runtime_local_rewrite_proxy_request;
 use super::super::local_rewrite_upstream::send_runtime_local_rewrite_upstream_request;
 use super::super::local_rewrite_upstream::{
     RuntimeLocalRewriteAcceptedBinding, RuntimeLocalRewriteUpstreamResponse,
     RuntimeLocalRewriteUpstreamResult, runtime_local_rewrite_binding_recorder,
     runtime_local_rewrite_kernel_binding_identity, runtime_local_rewrite_previous_response_id,
-    runtime_local_rewrite_request_bound_binding, runtime_local_rewrite_route_kind,
+    runtime_local_rewrite_request_bound_binding,
 };
 use super::super::provider_bridge::{
     runtime_provider_models_buffered_response, runtime_provider_request_ledger_message,
