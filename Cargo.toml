@@ -134,7 +134,7 @@ rustls-native-certs = "0.8.5"
 runtime_log = { package = "prodex-runtime-log", path = "crates/prodex-runtime-log", version = "0.174.2" }
 runtime_proxy_crate = { package = "prodex-runtime-proxy", path = "crates/prodex-runtime-proxy", version = "0.174.2" }
 secret_store = { package = "prodex-secret-store", path = "crates/prodex-secret-store", version = "0.174.2" }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 semver = "1.0.28"
 same-file = "1.0.6"
