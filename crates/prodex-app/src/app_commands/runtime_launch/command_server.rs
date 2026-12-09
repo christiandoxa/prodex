@@ -121,8 +121,9 @@ fn execute_codex_cloud(args: RunArgs) -> Result<()> {
 
     // Cloud validates its own CLI options and rejects locally generated config overrides.
     let (codex_args, _) = prepare_codex_launch_args(&codex_args, args.full_access);
+    let exec_mode = prodex_runtime_launch::is_codex_exec_invocation(&codex_args);
     let mut child = codex_child_plan(home, codex_args);
-    child.reset_terminal_keyboard_enhancement = true;
+    child.reset_terminal_keyboard_enhancement = !exec_mode;
     if args.no_proxy {
         remove_upstream_proxy_env(&mut child);
     }

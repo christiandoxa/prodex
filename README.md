@@ -591,6 +591,11 @@ to start a Cloud chat or `prodex run --profile main resume --cloud` to resume on
 Choose the profile that owns the Cloud chat. Codex manages Cloud inference,
 quota, and session state using that profile's sign-in.
 
+With Codex 0.175.0 or later, run a Cloud task from a script with
+`prodex exec --cloud --env example-environment --json "Review this repo"`.
+Continue it with `prodex exec resume --cloud --json <thread-id> "Continue the review"`.
+Use the same Prodex profile for both commands.
+
 Codex-owned TUI commands such as `/usage`, `/goal`, `/import`, and `/delete` stay upstream Codex behavior. Prodex preserves their request metadata through the proxy and does not add a competing command surface. If an active goal reaches Codex's `usage_limited` state while the TUI remains open, Prodex waits for another quota-ready OpenAI profile, gracefully relaunches the same session, releases its old affinity, and invokes `/goal resume`; `--no-auto-rotate` disables this recovery. The CLI form `prodex delete <session>` passes through to Codex and, after a successful delete, prunes matching Prodex session affinity metadata.
 
 </details>

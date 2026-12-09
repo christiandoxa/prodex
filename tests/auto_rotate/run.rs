@@ -200,6 +200,47 @@ fn run_cloud_preserves_native_arguments_and_profile_without_quota_preflight() {
             &["resume", "--cloud", "00000000-0000-4000-8000-000000000001"][..],
             &fixture.second_home,
         ),
+        (
+            &[
+                "exec",
+                "--cloud",
+                "--env",
+                "example-environment",
+                "--json",
+                "start a task",
+            ][..],
+            &[
+                "exec",
+                "--cloud",
+                "--env",
+                "example-environment",
+                "--json",
+                "start a task",
+            ][..],
+            &fixture.main_home,
+        ),
+        (
+            &[
+                "run",
+                "--profile",
+                "second",
+                "e",
+                "resume",
+                "--cloud",
+                "--json",
+                "00000000-0000-4000-8000-000000000001",
+                "continue the task",
+            ][..],
+            &[
+                "e",
+                "resume",
+                "--cloud",
+                "--json",
+                "00000000-0000-4000-8000-000000000001",
+                "continue the task",
+            ][..],
+            &fixture.second_home,
+        ),
     ] {
         let output = run_prodex_with_env(&fixture, args, &args_log);
 
@@ -219,6 +260,18 @@ fn run_cloud_preserves_native_arguments_and_profile_without_quota_preflight() {
             fs::read_to_string(&fixture.codex_log).unwrap().trim(),
             home.to_str().unwrap()
         );
+        #[cfg(unix)]
+        if expected.contains(&"--json") {
+            let run = run_prodex_with_pty_prompt_answers(&fixture, args, &args_log, &[]);
+            assert!(run.output.status.success(), "{:?}", run.tty_output);
+            let events = run
+                .tty_output
+                .lines()
+                .map(serde_json::from_str::<serde_json::Value>)
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap_or_else(|error| panic!("{error}: {:?}", run.tty_output));
+            assert_eq!(events.last().unwrap()["type"], "turn.completed");
+        }
     }
     assert_eq!(fixture.usage_server.max_concurrent_requests(), 0);
     assert_eq!(active_profile(&fixture.prodex_home), "main");

@@ -1,6 +1,6 @@
 use crate::RuntimeProxyCodexEndpoint;
 use runtime_proxy_crate as runtime_proxy;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::net::SocketAddr;
 
 pub fn runtime_proxy_codex_passthrough_args(
@@ -57,7 +57,7 @@ fn governed_http_config_insertion_index(args: &[OsString]) -> usize {
     let Some(first) = first_codex_positional(args, 0) else {
         return args.len();
     };
-    if args[first] == "exec" {
+    if is_codex_exec_command(&args[first]) {
         let nested = first_codex_positional(args, first + 1);
         if let Some(resume) = nested.filter(|&index| args[index] == "resume") {
             return first_codex_positional(args, resume + 1).unwrap_or(args.len());
@@ -119,7 +119,7 @@ fn codex_resume_command(args: &[OsString]) -> Option<usize> {
     let first = first_codex_positional(args, 0)?;
     if args[first] == "resume" {
         Some(first)
-    } else if args[first] == "exec" {
+    } else if is_codex_exec_command(&args[first]) {
         first_codex_positional(args, first + 1).filter(|&index| args[index] == "resume")
     } else {
         None
@@ -241,7 +241,11 @@ pub fn codex_cloud_requested(args: &[OsString]) -> bool {
 }
 
 pub fn is_codex_exec_invocation(args: &[OsString]) -> bool {
-    first_codex_positional(args, 0).is_some_and(|first| args[first] == "exec")
+    first_codex_positional(args, 0).is_some_and(|first| is_codex_exec_command(&args[first]))
+}
+
+fn is_codex_exec_command(arg: &OsStr) -> bool {
+    matches!(arg.to_str(), Some("exec" | "e"))
 }
 
 pub fn runtime_launch_cli_model(args: &[OsString]) -> Option<String> {
@@ -485,7 +489,9 @@ pub fn prepare_codex_launch_args(
 }
 
 pub fn scope_codex_exec_config_args(args: &[OsString]) -> Vec<OsString> {
-    let Some(exec) = first_codex_positional(args, 0).filter(|&index| args[index] == "exec") else {
+    let Some(exec) =
+        first_codex_positional(args, 0).filter(|&index| is_codex_exec_command(&args[index]))
+    else {
         return args.to_vec();
     };
     let scoped = scope_config_segment(args, 0, exec);
@@ -568,7 +574,7 @@ pub fn is_review_invocation(args: &[OsString]) -> bool {
         return false;
     };
     args[command] == "review"
-        || (args[command] == "exec"
+        || (is_codex_exec_command(&args[command])
             && first_codex_positional(args, command + 1).is_some_and(|arg| args[arg] == "review"))
 }
 

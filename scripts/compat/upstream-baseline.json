@@ -2,7 +2,7 @@
   "codex": {
     "compatibility": {
       "upstream_repository": "https://github.com/openai/codex",
-      "baseline_source": "openai/codex rust-v0.174.0 release",
+      "baseline_source": "openai/codex rust-v0.175.0 release",
       "guard_command": "node scripts/compat/check-upstream-baseline.mjs",
       "format_version": 2,
       "critical_files": [
@@ -19,6 +19,9 @@
             "previous_response_id",
             "X_CODEX_INSTALLATION_ID_HEADER",
             "x-codex-installation-id",
+            "fn add_responses_installation_id(",
+            "if auth_context.auth_header_attached",
+            "codex_http_client::is_openai_api_url(url.as_str())",
             "X_CODEX_TURN_STATE_HEADER",
             "x-codex-turn-state",
             "X_CODEX_TURN_METADATA_HEADER",
@@ -115,7 +118,7 @@
             "media::truncate_message_to_token_budget",
             "remaining = 0",
             "CodexErrorDetails::ResponseIncomplete(incomplete)",
-            "CompactionRequestKind::Background(_)",
+            "CompactionRequestKind::Background { model, .. }",
             "record_rollout_budget_usage(&turn_context.sub_id, &usage)",
             "sess.record_incomplete_response_usage(",
             "let Some(SamplingEvent { event, hook_output }) = event else"
@@ -401,6 +404,7 @@
           "reason": "Owns Responses SSE lifecycle, event decoding, metadata headers, safety buffering, and stream dispatch. Codex 0.159 extracts failed-event error classification into responses_error.rs.",
           "required_contains": [
             "spawn_response_stream",
+            ".preferred_request_id()",
             "process_sse",
             "process_responses_event",
             "x-codex-turn-state",
@@ -485,6 +489,7 @@
           "reason": "Owns websocket Responses connection setup, request header merging, stream completion boundary, rate limit events, and wrapped websocket errors.",
           "required_contains": [
             "ResponsesWebsocketConnection",
+            ".copy_request_id_headers()",
             "websocket_url_for_path(RESPONSES_PATH)",
             "merge_request_headers",
             "apply_auth_headers",
@@ -777,9 +782,11 @@
         },
         {
           "path": "codex-rs/exec/src/lib.rs",
-          "reason": "Owns default-user thread classification plus propagation to newly started and forked threads without changing resumed thread metadata. Automatic Daybreak selection is gated, while an explicit per-turn program remains independent of that feature gate and saved preferences. Prodex forwards user choices without synthesizing opt-in or duplicating upstream routing.",
+          "reason": "Owns default-user thread classification plus propagation to newly started and forked threads without changing resumed thread metadata. Automatic Daybreak selection is gated, while an explicit per-turn program remains independent of that feature gate and saved preferences. Prodex forwards user choices without synthesizing opt-in or duplicating upstream routing. Codex also owns non-interactive Cloud validation and dispatch.",
           "required_contains": [
             "return remote::run(cli, endpoint).await;",
+            "remote::validate_cloud(&cli)?;",
+            "return remote::run_cloud(",
             "ThreadSource::User",
             "ThreadForkParams",
             "thread_start_params_from_config",
@@ -1387,7 +1394,8 @@
           "reason": "Repeated -c/--config values at root and child scopes are retained in order. Prodex launch normalization must preserve each override and leave native precedence to Codex.",
           "required_contains": [
             "pub(super) fn try_parse_from",
-            "collect_config_overrides(MultitoolCli::command(), args)?"
+            "collect_config_overrides(MultitoolCli::command(), args)?",
+            "pub(super) fn expand_flags("
           ]
         },
         {
@@ -1421,8 +1429,8 @@
           "reason": "Resume resolves plain/compressed rollout siblings again if compression races with canonicalization, without changing logical thread identity.",
           "required_contains": [
             "resolve_requested_rollout_path",
-            "let mut retries_remaining = 3;",
-            "codex_rollout::existing_rollout_path(path.as_path()).await",
+            "const MAX_ROLLOUT_RESOLUTION_RETRIES: usize = 3;",
+            "codex_rollout::existing_rollout_path(&path).await",
             "std::fs::canonicalize(&resolved_path)",
             "err.kind() == std::io::ErrorKind::NotFound && retries_remaining > 0"
           ]
@@ -1575,8 +1583,9 @@
         },
         {
           "path": "codex-rs/utils/cli/src/config_override.rs",
-          "reason": "Collects ordered config overrides across root and subcommand scopes.",
+          "reason": "Collects ordered config overrides across root and subcommand scopes and validates explicit overrides against the frozen legacy key set.",
           "required_contains": [
+            "pub fn legacy_keys(&self)",
             "pub fn collect_config_overrides",
             "localize_config_arg(command).try_get_matches_from(args)?",
             "std::iter::successors(Some(&matches)",
@@ -3338,7 +3347,7 @@
           "reason": "Native sampling settlement preserves incomplete compaction usage and hook charges, with background and foreground accounting handled separately.",
           "file_contains_all": [
             "CodexErrorDetails::ResponseIncomplete(incomplete)",
-            "CompactionRequestKind::Background(_)",
+            "CompactionRequestKind::Background { model, .. }",
             "record_rollout_budget_usage(&turn_context.sub_id, &usage)",
             "sess.record_incomplete_response_usage(",
             "let Some(SamplingEvent { event, hook_output }) = event else"
@@ -3478,8 +3487,8 @@
           "reason": "Resume resolves plain/compressed rollout siblings again if compression races with canonicalization, without changing logical thread identity.",
           "file_contains_all": [
             "resolve_requested_rollout_path",
-            "let mut retries_remaining = 3;",
-            "codex_rollout::existing_rollout_path(path.as_path()).await",
+            "const MAX_ROLLOUT_RESOLUTION_RETRIES: usize = 3;",
+            "codex_rollout::existing_rollout_path(&path).await",
             "std::fs::canonicalize(&resolved_path)",
             "err.kind() == std::io::ErrorKind::NotFound && retries_remaining > 0"
           ]
@@ -4542,7 +4551,7 @@
           ]
         }
       ],
-      "tested_codex_release": "rust-v0.174.0",
+      "tested_codex_release": "rust-v0.175.0",
       "patch_deltas": [
         {
           "from": "rust-v0.150.0",
@@ -5140,12 +5149,37 @@
             "TurnStartedNotification.json"
           ],
           "required_app_server_methods_checked": 12
+        },
+        {
+          "from": "rust-v0.174.0",
+          "to": "rust-v0.175.0",
+          "source_commit": "e238de1bcd1053af0d24da373a37391f5dd4df63",
+          "tag_object": "740b6bc27193e42ba1a741443760ab77a1bae243",
+          "upstream_release_date": "2026-12-09T01:53:45Z",
+          "source_archive_sha256": "bde42f640f140d42706cdfc8bb6db32c765122d161cf49d60c43b9b02069388c",
+          "native_linux_asset": "codex-x86_64-unknown-linux-musl.tar.gz",
+          "native_linux_package_sha256": "9ed2110b4f0a2792faa7ee5a6bec2c56c14204470affbdef0f03c4c184299c42",
+          "native_linux_asset_sha256": {
+            "codex": "fa832e9d70ff4dd36ae29ac1fa3bfa58f37d4a54e5c0ebfa7b05829bdadf28b0"
+          },
+          "summary": "Qualifies native Cloud exec, frozen legacy CLI config keys, authenticated Responses installation ID handling, response request ID lookup, background compaction accounting, compressed rollout resolution, and updated app-server approval reviewer descriptions.",
+          "stable_lifecycle_schemas_checked": 13,
+          "stable_lifecycle_schemas_changed": [
+            "ThreadForkParams.json",
+            "ThreadForkResponse.json",
+            "ThreadResumeParams.json",
+            "ThreadResumeResponse.json",
+            "ThreadStartParams.json",
+            "ThreadStartResponse.json",
+            "TurnStartParams.json"
+          ],
+          "required_app_server_methods_checked": 12
         }
       ],
       "app_server_protocol": {
         "schema_command": "codex app-server generate-json-schema --out DIR",
         "schema_hash": null,
-        "schema_hash_note": "The checksum-verified Codex 0.174.0 Linux binary adds prompt wellbeing fields to seven of the 13 selected stable lifecycle schemas. All 12 required RPC methods are present in its experimental schema.",
+        "schema_hash_note": "The checksum-verified Codex 0.175.0 Linux binary updates the ApprovalsReviewer description in seven of the 13 selected stable lifecycle schemas. All 12 required RPC methods are present in its experimental schema.",
         "required_methods": [
           "initialize",
           "initialized",
@@ -5161,28 +5195,28 @@
           "mcpServer/event/stream/stop"
         ],
         "stable_v2_sha256": {
-          "ThreadForkParams.json": "60540b97d453ddbc5e12bfaa007a3718f31847d18dec0da59a5e4b89be4717ad",
-          "ThreadForkResponse.json": "55b2741cc7f20111835adf4783656d959e0a0b8b895f2a50082e319630cb655a",
-          "ThreadResumeParams.json": "cb2daef3e452f9dcb6cdd7a7a389b866ac486614558a46f3ec5538f3fe3b3ea1",
-          "ThreadResumeResponse.json": "332832ebbbab2374929275b986c317e8bea846fba717126aa6f85b9b6d5b6ee2",
-          "ThreadStartParams.json": "e9c6d3cc18d049bfbc0249add3808fb8e5a27e1a0b5a423767aafbc3859a9428",
-          "ThreadStartResponse.json": "2e8bb865278aa5ca61695b181e66d1ec35f2b059f99f7d3d1a5066b2722373bf",
+          "ThreadForkParams.json": "c643b9509e722ceb7ad6a755465322a3aea1507084fc0a0b935569a34af5e603",
+          "ThreadForkResponse.json": "fdd66181eb5800a2da74bcf68d4b3a84b3ffc492979825014090a9c6976f4db9",
+          "ThreadResumeParams.json": "8d706c28343362db61f14f768b8906100f39545ef6a9cea4bbaf5d7af52dbb19",
+          "ThreadResumeResponse.json": "e3bc4f08e9e0da95ee20a767db74e9a90fec839266c2add535af44c452ddd383",
+          "ThreadStartParams.json": "83b1429d2753f68db9db344c5f50c7fc198482cda50b704af2dd0c16513743d9",
+          "ThreadStartResponse.json": "7689d635a574733f2cb67dfff053656f806906e95bfee0418f24440d0b43d97e",
           "ThreadStartedNotification.json": "e56eeeb811492b5141e359f85ec4171661a7e73a331554cdf5e8e6a016c03ca5",
           "TurnCompletedNotification.json": "a6af9794f1dd015d4a0c82d87e3e7a1c414d4f6fe62315936cd14e8d9961b049",
           "TurnInterruptParams.json": "6dff382dae73d1dbc58406ed045605f647e7a49660e2540fbd2c6c24d60c5f2b",
           "TurnInterruptResponse.json": "531de6be06fe979b5963f249bab82498a175e614bf65ac12fb2e849dfe60bcf1",
-          "TurnStartParams.json": "7306e8a95152f1071b0fb8bcc22da20a798ae34c1c57b6d26dfafc2c2b47ee9e",
+          "TurnStartParams.json": "606203c364ec1d37c2327a2109713bb581db2320ab7c862f870d765a57e54b0f",
           "TurnStartResponse.json": "24b1d4daface084baa8260025726b11d97676a4b1c6f005f571e3a5ba931d224",
           "TurnStartedNotification.json": "a751c4304cb19265bf3327f8e0dbe6b1bdd6597403da5227f8f657b8864cdbfa"
         }
       }
     },
     "latestRelease": {
-      "tag_name": "rust-v0.174.0",
-      "name": "0.174.0",
-      "published_at": "2026-12-04T02:05:06Z",
-      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.174.0",
-      "body_head": "## New Features\n- Start and resume Codex Cloud conversations from the CLI. The TUI can show local and Cloud tasks together, and compatible HTTPS gateways can supply a model catalog.\n\n## Bug Fixes\n- Reconnect Cloud chats without losing drafts or queued messages. Noninteractive exec respects configured and saved approval policies."
+      "tag_name": "rust-v0.175.0",
+      "name": "0.175.0",
+      "published_at": "2026-12-09T01:53:45Z",
+      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.175.0",
+      "body_head": "Codex adds non-interactive Cloud exec, worktree-wide diffs, Unicode shortcuts, plugin-declared hooks, and custom provider rate limits in /status. Explicit -c/--config accepts legacy keys. The old cloud and apply commands are retired."
     }
   },
   "claude": {

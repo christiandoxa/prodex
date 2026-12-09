@@ -268,6 +268,7 @@ const REQUIRED_FILE_CONTAINS = {
     "connect_websocket(ws_url, headers, connector, turn_state)"
   ],
   "codex-rs/utils/cli/src/config_override.rs": [
+    "pub fn legacy_keys(&self)",
     "pub fn collect_config_overrides",
     "localize_config_arg(command).try_get_matches_from(args)?",
     "std::iter::successors(Some(&matches)",
@@ -285,6 +286,9 @@ const REQUIRED_FILE_CONTAINS = {
     "previous_response_id",
     "X_CODEX_INSTALLATION_ID_HEADER",
     "x-codex-installation-id",
+    "fn add_responses_installation_id(",
+    "if auth_context.auth_header_attached",
+    "codex_http_client::is_openai_api_url(url.as_str())",
     "X_CODEX_TURN_STATE_HEADER",
     "x-codex-turn-state",
     "X_CODEX_TURN_METADATA_HEADER",
@@ -377,7 +381,7 @@ const REQUIRED_FILE_CONTAINS = {
     "media::truncate_message_to_token_budget",
     "remaining = 0",
     "CodexErrorDetails::ResponseIncomplete(incomplete)",
-    "CompactionRequestKind::Background(_)",
+    "CompactionRequestKind::Background { model, .. }",
     "record_rollout_budget_usage(&turn_context.sub_id, &usage)",
     "sess.record_incomplete_response_usage(",
     "let Some(SamplingEvent { event, hook_output }) = event else",
@@ -626,6 +630,7 @@ const REQUIRED_FILE_CONTAINS = {
   ],
   "codex-rs/codex-api/src/sse/responses.rs": [
     "spawn_response_stream",
+    ".preferred_request_id()",
     "process_sse",
     "process_responses_event",
     "x-codex-turn-state",
@@ -698,6 +703,7 @@ const REQUIRED_FILE_CONTAINS = {
   ],
   "codex-rs/codex-api/src/endpoint/responses_websocket.rs": [
     "ResponsesWebsocketConnection",
+    ".copy_request_id_headers()",
     "websocket_url_for_path(RESPONSES_PATH)",
     "merge_request_headers",
     "apply_auth_headers",
@@ -1021,6 +1027,8 @@ const REQUIRED_FILE_CONTAINS = {
   ],
   "codex-rs/exec/src/lib.rs": [
     "return remote::run(cli, endpoint).await;",
+    "remote::validate_cloud(&cli)?;",
+    "return remote::run_cloud(",
     "ThreadSource::User",
     "ThreadForkParams",
     "thread_start_params_from_config",
@@ -1346,7 +1354,8 @@ const REQUIRED_FILE_CONTAINS = {
   ],
   "codex-rs/cli/src/config_override_args.rs": [
       "pub(super) fn try_parse_from",
-      "collect_config_overrides(MultitoolCli::command(), args)?"
+      "collect_config_overrides(MultitoolCli::command(), args)?",
+      "pub(super) fn expand_flags("
   ],
   "codex-rs/core/src/compact.rs": [
       "Keep each attempt isolated until the response completes successfully.",
@@ -1368,8 +1377,8 @@ const REQUIRED_FILE_CONTAINS = {
   ],
   "codex-rs/thread-store/src/local/read_thread.rs": [
       "resolve_requested_rollout_path",
-      "let mut retries_remaining = 3;",
-      "codex_rollout::existing_rollout_path(path.as_path()).await",
+      "const MAX_ROLLOUT_RESOLUTION_RETRIES: usize = 3;",
+      "codex_rollout::existing_rollout_path(&path).await",
       "std::fs::canonicalize(&resolved_path)",
       "err.kind() == std::io::ErrorKind::NotFound && retries_remaining > 0"
   ],
@@ -3310,7 +3319,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "file": "codex-rs/core/src/compact_remote_v2.rs",
     "file_contains_all": [
       "CodexErrorDetails::ResponseIncomplete(incomplete)",
-      "CompactionRequestKind::Background(_)",
+      "CompactionRequestKind::Background { model, .. }",
       "record_rollout_budget_usage(&turn_context.sub_id, &usage)",
       "sess.record_incomplete_response_usage(",
       "let Some(SamplingEvent { event, hook_output }) = event else"
@@ -3439,8 +3448,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "file": "codex-rs/thread-store/src/local/read_thread.rs",
     "file_contains_all": [
       "resolve_requested_rollout_path",
-      "let mut retries_remaining = 3;",
-      "codex_rollout::existing_rollout_path(path.as_path()).await",
+      "const MAX_ROLLOUT_RESOLUTION_RETRIES: usize = 3;",
+      "codex_rollout::existing_rollout_path(&path).await",
       "std::fs::canonicalize(&resolved_path)",
       "err.kind() == std::io::ErrorKind::NotFound && retries_remaining > 0"
     ]
