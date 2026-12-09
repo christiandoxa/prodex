@@ -2,6 +2,47 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.175.0 - 2026-12-09
+
+### Docs
+
+- Complete the Prodex 0.175.0 release notes (`c309679`)
+
+### Deps
+
+- Replace yanked Serde with 1.0.230 (`c53d404`)
+
+### Misc
+
+- Qualify 0.175.0 and preserve Cloud exec JSON (`206ba1b`)
+# Prodex 0.175.0
+
+## New Features
+
+- Start non-interactive Codex Cloud tasks with `prodex exec --cloud --env` and
+  continue them with `prodex exec resume --cloud`. The selected Prodex profile
+  provides the Codex sign-in, and Codex manages Cloud inference and session state.
+
+## Bug Fixes
+
+- Keep Cloud `--json` output parseable when stdout is a terminal, including when
+  using Codex's `e` alias.
+
+## Changelog
+
+- Qualify [Codex CLI 0.175.0](https://github.com/openai/codex/releases/tag/rust-v0.175.0)
+  for legacy CLI config keys, Responses request ID handling, background compaction,
+  and compressed rollout resume. Use dedicated flags or `config.toml` for new
+  Codex settings. Upstream retired the standalone `codex cloud` and `codex apply`
+  commands.
+- Refresh seven approval-reviewer descriptions in the stable app-server schemas.
+  Verify 13 stable lifecycle schemas and 12 required RPC methods against the
+  checksum-verified Codex release binary.
+- Qualify Kiro CLI 3.10.0 for native release smoke tests.
+- Update Serde to 1.0.230 after crates.io yanked 1.0.229.
+
+Full Changelog: [0.174.2...0.175.0](https://github.com/christiandoxa/prodex/compare/0.174.2...0.175.0)
+
 ## 0.174.2 - 2026-12-08
 
 ### Runtime
@@ -27,24 +68,6 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 - Keep combining marks with wrapped text (`7cc33c6`)
 - Enforce per-result detector limits (`08ab1a7`)
 - Reject zero TTY dimensions (`981eb5a`)
-# Prodex 0.174.2
-
-## New Features
-
-- View live OpenAI diagnostics in the `prodex ping` terminal dashboard.
-
-## Bug Fixes
-
-- Start and resume Codex goals through the shared provider compatibility path,
-  including strict local Responses and translated endpoints. Forward standalone
-  goal context as untrusted input text and preserve real tool call IDs.
-
-## Changelog
-
-- Cover goal replay on native Responses and Chat Completions with fixtures for
-  custom models, Offrail, DeepSeek, and native OpenAI passthrough.
-
-Full Changelog: [0.174.1...0.174.2](https://github.com/christiandoxa/prodex/compare/0.174.1...0.174.2)
 
 ## 0.174.1 - 2026-12-06
 
@@ -269,13 +292,3 @@ Full Changelog: [0.174.1...0.174.2](https://github.com/christiandoxa/prodex/comp
 ### Misc
 
 - Qualify Codex 0.171.0 and pass through remote exec (`30cd378`)
-
-## 0.170.0 - 2026-11-18
-
-### Runtime
-
-- Preserve native HTTP fallback for oversized WebSocket requests (`9defc62`)
-
-### Misc
-
-- Qualify Codex 0.170.0 source and lifecycle contracts (`c887792`)
