@@ -2,7 +2,7 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
-## 0.175.1 - 2026-12-10
+## 0.176.0 - 2026-12-11
 
 ### Docs
 
@@ -14,9 +14,10 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 
 ### Misc
 
+- Qualify Codex 0.176.0 and refresh release notes (`c248bd9`)
 - Use extracted document text to answer (`2fbe579`)
 - Discover image input and guide document reads (`40276fd`)
-# Prodex 0.175.1
+# Prodex 0.176.0
 
 ## New Features
 
@@ -28,14 +29,15 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 
 - Enable Codex image attachments when the selected local model advertises
   image input through `/v1/models`. Explicit model catalogs take precedence.
+- Qualify Codex 0.176.0 for shared Responses retry handling, Vertex Responses
+  Lite and Code Mode, and native app-server startup and lifecycle schemas.
 
 ## Changelog
 
 - Qualify Codebase Memory MCP 0.13.0 and Kiro CLI 3.10.1 for standalone releases.
-- Run the macOS workspace suite and the native ARM64 release build on the
-  GitHub-hosted `macos-26` image.
+- Use GitHub-hosted `macos-26` for native macOS validation and release builds.
 
-Full Changelog: [0.175.0...0.175.1](https://github.com/christiandoxa/prodex/compare/0.175.0...0.175.1)
+Full Changelog: [0.175.0...0.176.0](https://github.com/christiandoxa/prodex/compare/0.175.0...0.176.0)
 
 ## 0.175.0 - 2026-12-09
 
