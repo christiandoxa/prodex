@@ -4,6 +4,10 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 
 ## 0.175.1 - 2026-12-10
 
+### Docs
+
+- Document the 0.175.1 release (`94e2dad`)
+
 ### Deps
 
 - Qualify Codebase Memory MCP 0.13.0 and Kiro CLI 3.10.1 (`4c17207`)
@@ -12,6 +16,26 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 
 - Use extracted document text to answer (`2fbe579`)
 - Discover image input and guide document reads (`40276fd`)
+# Prodex 0.175.1
+
+## New Features
+
+- Read PDFs and office documents in `prodex s --url` by attaching a path with
+  `/mention` or pasting it into the prompt. PDF text extraction and scanned
+  page rendering use the available Poppler tools.
+
+## Bug Fixes
+
+- Enable Codex image attachments when the selected local model advertises
+  image input through `/v1/models`. Explicit model catalogs take precedence.
+
+## Changelog
+
+- Qualify Codebase Memory MCP 0.13.0 and Kiro CLI 3.10.1 for standalone releases.
+- Run the macOS workspace suite and the native ARM64 release build on the
+  GitHub-hosted `macos-26` image.
+
+Full Changelog: [0.175.0...0.175.1](https://github.com/christiandoxa/prodex/compare/0.175.0...0.175.1)
 
 ## 0.175.0 - 2026-12-09
 
