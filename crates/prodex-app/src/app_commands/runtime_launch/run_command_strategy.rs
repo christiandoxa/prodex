@@ -256,7 +256,7 @@ impl RuntimeLaunchStrategy for RunCommandStrategy {
         let codex_args =
             profile_openai_compatible_codex_args(&prepared.codex_home, &self.codex_args)?;
         let mut codex_args =
-            prepare_provider_capability_codex_args(&prepared.codex_home, &codex_args)?;
+            prepare_provider_capability_codex_args(&prepared.codex_home, &codex_args, None)?;
         self.recovery_model =
             crate::codex_effective_config_value(&prepared.codex_home, &codex_args, "model")?;
         self.runtime_recovery_log_target =

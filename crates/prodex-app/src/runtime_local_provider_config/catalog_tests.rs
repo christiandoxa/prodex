@@ -17,7 +17,7 @@ fn local_catalog_preserves_original_complete_file_bytes() {
     ];
     let mut summary = Vec::new();
     for (name, model, context, compact) in cases {
-        write_local_model_catalog(&path, model, context, compact).unwrap();
+        write_local_model_catalog(&path, model, context, compact, false).unwrap();
         let contents = fs::read_to_string(&path).unwrap();
         let value: Value = serde_json::from_str(&contents).unwrap();
         let digest = Sha256::digest(contents.as_bytes())
@@ -47,7 +47,7 @@ fn local_ninfer_qwen4_catalog_uses_function_tools() {
             "-c".into(),
             "model_auto_compact_token_limit=450000".into(),
         ];
-        let args = prepare_local_provider_catalog_codex_args(&home, &args).unwrap();
+        let args = prepare_local_provider_catalog_codex_args(&home, &args, None).unwrap();
         let catalog: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(catalog_path_from_args(&args)).unwrap())
                 .unwrap();
@@ -61,6 +61,76 @@ fn local_ninfer_qwen4_catalog_uses_function_tools() {
         assert_eq!(entry["supports_search_tool"], false);
         assert_eq!(entry["context_window"], 524288);
         assert_eq!(entry["auto_compact_token_limit"], 450000);
+        fs::remove_dir_all(home).unwrap();
+    }
+}
+
+#[test]
+fn local_catalog_discovers_image_support_for_the_selected_model() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    for (status, metadata, expected) in [
+        ("200 OK", json!({"architecture":{"input_modalities":["text","image","video"]}}), json!(["text","image"])),
+        ("200 OK", json!({"modalities":{"vision":true}}), json!(["text","image"])),
+        ("200 OK", json!({"architecture":{"input_modalities":["text"]}}), json!(["text"])),
+        ("200 OK", json!({"modalities":{"vision":false},"architecture":{"input_modalities":["image"]}}), json!(["text"])),
+        ("403 Forbidden", json!({"modalities":{"vision":true}}), json!(["text"])),
+    ] {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap();
+        server.set_nonblocking(true).unwrap();
+        let mut selected = metadata;
+        selected["id"] = json!("synthetic-selected");
+        let body = json!({"data":[{"id":"another-model","modalities":{"vision":true}}, selected]}).to_string();
+        let mock = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(4);
+            let mut stream = loop {
+                match server.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("model metadata request was not received: {error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut headers = String::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+                headers.push_str(&line);
+            }
+            assert!(headers.starts_with("GET /prefix/v1/models HTTP/1.1\r\n"));
+            assert!(headers.to_ascii_lowercase().contains("authorization: bearer synthetic-local-key\r\n"));
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let home = temp_codex_home("local-vision");
+        let args = [
+            "-c".into(),
+            "model_provider=\"prodex-local\"".into(),
+            "-c".into(),
+            "model=\"synthetic-selected\"".into(),
+            "-c".into(),
+            format!("model_providers.prodex-local.base_url=\"http://{addr}/prefix/v1\"").into(),
+        ];
+        let args = prepare_provider_capability_codex_args(
+            &home,
+            &args,
+            Some(LocalModelDiscovery { api_key: Some("synthetic-local-key"), no_proxy: true }),
+        ).unwrap();
+        let catalog: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(catalog_path_from_args(&args)).unwrap())
+                .unwrap();
+        assert_eq!(catalog["models"][0]["input_modalities"], expected);
+        mock.join().unwrap();
         fs::remove_dir_all(home).unwrap();
     }
 }

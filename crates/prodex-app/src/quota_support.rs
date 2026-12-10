@@ -16,6 +16,7 @@ use self::external_provider::{
     fetch_kiro_quota_info,
 };
 use self::virtual_provider::collect_virtual_quota_reports;
+pub(crate) use self::virtual_provider::openai_compatible_models_url;
 pub(super) use self::watch::*;
 pub(crate) use prodex_core::format_binary_resolution;
 #[cfg(test)]

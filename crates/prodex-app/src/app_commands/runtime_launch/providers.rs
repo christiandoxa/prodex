@@ -35,6 +35,57 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use prodex_kernel::super_provider_config::RuntimeExternalProviderClass;
 use std::path::PathBuf;
+use std::time::Duration;
+
+pub(crate) fn local_model_supports_images(
+    base_url: &str,
+    model: &str,
+    api_key: Option<&str>,
+    no_proxy: bool,
+) -> Result<bool> {
+    let url = crate::quota_support::openai_compatible_models_url(base_url)?;
+    let keys = providers_env::runtime_local_api_keys_from_request_or_env(api_key)?;
+    let tls = crate::proxy_config::UpstreamTlsConfig::from_process()?;
+    let mut builder = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(2))
+        .timeout(Duration::from_secs(3))
+        .redirect(reqwest::redirect::Policy::none())
+        .tls_certs_merge(tls.http_certificates());
+    if no_proxy {
+        builder = builder.no_proxy();
+    }
+    let mut request = builder
+        .build()?
+        .get(url)
+        .header("accept", "application/json");
+    if let Some(key) = keys.first() {
+        request = request.bearer_auth(key);
+    }
+    let response = request.send()?;
+    if !response.status().is_success() {
+        return Ok(false);
+    }
+    let body = crate::runtime_proxy::read_blocking_response_body_with_limit(
+        response,
+        1024 * 1024,
+        "failed to read local model metadata",
+    )?;
+    let catalog: serde_json::Value = serde_json::from_slice(&body)?;
+    let Some(model) = catalog["data"].as_array().and_then(|models| {
+        models
+            .iter()
+            .find(|entry| entry["id"].as_str() == Some(model))
+    }) else {
+        return Ok(false);
+    };
+    Ok(model["modalities"]["vision"].as_bool().unwrap_or_else(|| {
+        ["/architecture/input_modalities", "/input_modalities"]
+            .iter()
+            .filter_map(|field| model.pointer(field).and_then(serde_json::Value::as_array))
+            .flatten()
+            .any(|modality| modality.as_str() == Some("image"))
+    }))
+}
 
 pub(super) fn isolate_auto_external_provider_child_env(
     provider: Option<SuperExternalProvider>,

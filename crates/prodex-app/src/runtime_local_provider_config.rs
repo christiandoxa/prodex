@@ -20,6 +20,11 @@ use std::{fs, path::PathBuf};
 
 const LOCAL_MODEL_CATALOG_FILE: &str = "prodex-local-model-catalog.json";
 
+pub(crate) struct LocalModelDiscovery<'a> {
+    pub api_key: Option<&'a str>,
+    pub no_proxy: bool,
+}
+
 pub(crate) fn local_long_context_stream_idle_timeout_ms(context_window: u64) -> Option<u64> {
     // Long local prefills can take several minutes before the first SSE event.
     (context_window >= 131_072).then_some(900_000)
@@ -28,22 +33,24 @@ pub(crate) fn local_long_context_stream_idle_timeout_ms(context_window: u64) -> 
 pub(crate) fn prepare_local_provider_catalog_codex_args(
     codex_home: &Path,
     user_args: &[OsString],
+    discovery: Option<LocalModelDiscovery<'_>>,
 ) -> Result<Vec<OsString>> {
-    local_provider_catalog_codex_args(codex_home, user_args, true)
+    local_provider_catalog_codex_args(codex_home, user_args, true, discovery)
 }
 
 pub(crate) fn preview_local_provider_catalog_codex_args(
     codex_home: &Path,
     user_args: &[OsString],
 ) -> Result<Vec<OsString>> {
-    local_provider_catalog_codex_args(codex_home, user_args, false)
+    local_provider_catalog_codex_args(codex_home, user_args, false, None)
 }
 
 pub(crate) fn prepare_provider_capability_codex_args(
     codex_home: &Path,
     user_args: &[OsString],
+    local_discovery: Option<LocalModelDiscovery<'_>>,
 ) -> Result<Vec<OsString>> {
-    let args = prepare_local_provider_catalog_codex_args(codex_home, user_args)?;
+    let args = prepare_local_provider_catalog_codex_args(codex_home, user_args, local_discovery)?;
     let args = crate::prepare_external_provider_catalog_codex_args(codex_home, &args)?;
     let args = crate::prepare_deepseek_provider_codex_args(codex_home, &args)?;
     crate::prepare_gemini_provider_codex_args(codex_home, &args)
@@ -53,6 +60,7 @@ fn local_provider_catalog_codex_args(
     codex_home: &Path,
     user_args: &[OsString],
     write_catalog: bool,
+    discovery: Option<LocalModelDiscovery<'_>>,
 ) -> Result<Vec<OsString>> {
     let Some(provider) = codex_effective_config_value(codex_home, user_args, "model_provider")?
     else {
@@ -123,11 +131,27 @@ fn local_provider_catalog_codex_args(
     }
     let catalog_path = codex_home.join(LOCAL_MODEL_CATALOG_FILE);
     if write_catalog {
+        let supports_images = discovery.is_some_and(|discovery| {
+            codex_cli_config_override_value(
+                user_args,
+                &format!("model_providers.{provider}.base_url"),
+            )
+            .is_some_and(|base_url| {
+                crate::app_commands::runtime_launch::local_model_supports_images(
+                    &base_url,
+                    &model,
+                    discovery.api_key,
+                    discovery.no_proxy,
+                )
+                .unwrap_or(false)
+            })
+        });
         write_local_model_catalog(
             &catalog_path,
             &model,
             context_window,
             auto_compact_token_limit,
+            supports_images,
         )?;
     }
 
@@ -215,13 +239,17 @@ fn write_local_model_catalog(
     model: &str,
     context_window: u64,
     auto_compact_token_limit: u64,
+    supports_images: bool,
 ) -> Result<()> {
     if let Some(parent) = catalog_path.parent() {
         prodex_shared_codex_fs::create_codex_home_if_missing(parent)?;
     }
-    let catalog = json!({
-        "models": [render_local_runtime_model_catalog(model, context_window, auto_compact_token_limit)?]
-    });
+    let mut model =
+        render_local_runtime_model_catalog(model, context_window, auto_compact_token_limit)?;
+    if supports_images {
+        model["input_modalities"] = json!(["text", "image"]);
+    }
+    let catalog = json!({"models": [model]});
     let contents =
         serde_json::to_string_pretty(&catalog).context("failed to serialize local catalog")?;
     secret_store::SecretManager::new(secret_store::FileSecretBackend::new())
@@ -294,7 +322,7 @@ mod tests {
             OsString::from("model=\"local/qwen\""),
         ];
 
-        let args = prepare_local_provider_catalog_codex_args(&codex_home, &user_args)
+        let args = prepare_local_provider_catalog_codex_args(&codex_home, &user_args, None)
             .expect("local catalog should prepare");
         assert_eq!(args[0], OsString::from("-c"));
         assert!(args[1].to_string_lossy().starts_with("model_catalog_json="));
@@ -335,7 +363,7 @@ mod tests {
                 OsString::from(format!("model=\"{model}\"")),
             ];
 
-            let args = prepare_provider_capability_codex_args(&codex_home, &user_args)
+            let args = prepare_provider_capability_codex_args(&codex_home, &user_args, None)
                 .expect("provider catalog should prepare");
             let catalog_path = catalog_path_from_args(&args);
             let efforts = catalog_efforts(&catalog_path);
@@ -367,7 +395,7 @@ mod tests {
             OsString::from("model_catalog_json=\"/tmp/custom.json\""),
         ];
 
-        let args = prepare_local_provider_catalog_codex_args(&codex_home, &user_args)
+        let args = prepare_local_provider_catalog_codex_args(&codex_home, &user_args, None)
             .expect("local catalog should prepare");
 
         assert_eq!(args, user_args);
@@ -384,7 +412,7 @@ mod tests {
         fs::write(&target, "do not touch").unwrap();
         std::os::unix::fs::symlink(&target, &catalog_path).unwrap();
 
-        write_local_model_catalog(&catalog_path, "local/qwen", 100_000, 90_000).unwrap();
+        write_local_model_catalog(&catalog_path, "local/qwen", 100_000, 90_000, false).unwrap();
 
         assert_eq!(fs::read_to_string(&target).unwrap(), "do not touch");
         assert!(
@@ -424,7 +452,7 @@ mod tests {
                 )),
             ];
 
-            let err = prepare_local_provider_catalog_codex_args(&codex_home, &user_args)
+            let err = prepare_local_provider_catalog_codex_args(&codex_home, &user_args, None)
                 .expect_err("invalid local catalog override should fail");
 
             assert!(err.to_string().contains(message));

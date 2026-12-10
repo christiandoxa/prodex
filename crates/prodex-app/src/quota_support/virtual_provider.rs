@@ -260,7 +260,7 @@ fn local_models_quota(
     })
 }
 
-fn openai_compatible_models_url(base_url: &str) -> Result<String> {
+pub(crate) fn openai_compatible_models_url(base_url: &str) -> Result<String> {
     let mut url = validate_credential_free_http_url(base_url.trim(), "local base URL")?;
     let path = url.path().trim_end_matches('/');
     if path.is_empty() {

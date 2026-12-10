@@ -225,7 +225,15 @@ impl RuntimeToolLaunchStrategy {
             &self.codex_args
         };
         let codex_args = profile_openai_compatible_codex_args(overlay_home, codex_args)?;
-        let codex_args = prepare_provider_capability_codex_args(overlay_home, &codex_args)?;
+        let local_discovery = (!self.args.dry_run
+            && self.model_provider_override.as_deref()
+                == Some(prodex_cli::SUPER_LOCAL_PROVIDER_ID))
+        .then_some(crate::LocalModelDiscovery {
+            api_key: self.args.external_provider_api_key.as_deref(),
+            no_proxy: self.args.no_proxy,
+        });
+        let codex_args =
+            prepare_provider_capability_codex_args(overlay_home, &codex_args, local_discovery)?;
         Ok(runtime_proxy_codex_passthrough_args(
             runtime_proxy,
             &codex_args,

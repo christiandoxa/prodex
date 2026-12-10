@@ -16,6 +16,30 @@ fn temp_overlay(name: &str) -> PathBuf {
 }
 
 #[test]
+fn local_document_instructions_preserve_the_overlay_override() {
+    let root = temp_overlay("local-documents");
+    std::fs::create_dir_all(&root).unwrap();
+    let agents = root.join("AGENTS.md");
+    let override_agents = root.join("AGENTS.override.md");
+    std::fs::write(&agents, "Base instructions.\n").unwrap();
+    std::fs::write(&override_agents, "User instructions.\n").unwrap();
+
+    write_local_document_instructions(&root).unwrap();
+    write_local_document_instructions(&root).unwrap();
+
+    let contents = std::fs::read_to_string(override_agents).unwrap();
+    assert!(contents.starts_with("User instructions.\n"));
+    assert_eq!(contents.matches("## Local documents").count(), 1);
+    assert!(contents.contains("pdftotext"));
+    assert!(contents.contains("word/document.xml"));
+    assert_eq!(
+        std::fs::read_to_string(agents).unwrap(),
+        "Base instructions.\n"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn optional_incompatible_tool_is_informational_unless_required() {
     let invalid_rtk = prodex_optional_tools::ToolHealth {
         id: prodex_optional_tools::OptionalToolId::Rtk,
@@ -270,7 +294,8 @@ fn explicit_local_super_configuration_keeps_cli_precedence_in_owned_server() {
     let args = args.into_runtime_tool_args_with_presidio(false).unwrap();
     let strategy = RuntimeToolLaunchStrategy::new_with_sub_agent(args, None).unwrap();
     let mut runtime =
-        crate::prepare_local_provider_catalog_codex_args(&root, &strategy.codex_args).unwrap();
+        crate::prepare_local_provider_catalog_codex_args(&root, &strategy.codex_args, None)
+            .unwrap();
     project_fresh_super_config(&strategy, &root, &mut runtime).unwrap();
     let server = super::super::project_app_server_config_args(&runtime, false);
     for (key, expected) in [

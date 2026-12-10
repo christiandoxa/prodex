@@ -39,6 +39,19 @@ Override it when your server exposes a different alias:
 prodex super --url http://127.0.0.1:8131 --model local/my-model
 ```
 
+### Images and local documents
+
+Prodex checks the selected model's `/v1/models` metadata at startup. When the
+endpoint advertises image input, Codex accepts image attachments through
+`--image` or image paste in the interactive composer. Missing capability metadata
+falls back to text input, and an explicit `model_catalog_json` still wins.
+
+For a local document, use `/mention` or paste its path and ask Codex to read it.
+Prodex guides Codex to extract PDF text with `pdftotext`, read plain text or
+office documents through available local tools, and render scanned PDF pages
+with `pdftoppm` when the selected model can read images. PDF conversion requires
+the corresponding Poppler tools on the machine running Codex.
+
 ## Offrail / Bonsai gaming-GPU launcher
 
 For the `offrail-27b` and `bonsai-2-27b` aliases published by

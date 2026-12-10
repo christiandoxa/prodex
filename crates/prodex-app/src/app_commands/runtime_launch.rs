@@ -19,6 +19,7 @@ pub(crate) use command_server::handle_run;
 use gateway::GatewayProviderLaunch;
 pub(crate) use gateway::prepare_gateway_runtime;
 use goal_resume::*;
+pub(crate) use providers::local_model_supports_images;
 pub(super) use resume_provider::runtime_resume_provider_from_codex_args;
 use resume_provider::*;
 pub(crate) use resume_provider::{
