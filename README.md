@@ -205,14 +205,14 @@ Use the matching archive and checksum row from the official v1.3.0 release on
 other architectures. Finish any process using the old executable before an
 explicit upgrade; Prodex never replaces RTK during startup.
 
-Codebase Memory MCP (latest stable `0.12.1`):
+Codebase Memory MCP (latest stable `0.13.0`):
 
 ```bash
 cbm_install_dir="$(mktemp -d)"
 trap 'rm -rf "$cbm_install_dir"' EXIT
 curl -fsSLo "$cbm_install_dir/install.sh" \
-  https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/a7158ac2f48ca646b4527341b76f930f2aeff87e/install.sh
-CBM_DOWNLOAD_URL=https://github.com/DeusData/codebase-memory-mcp/releases/download/v0.12.1 \
+  https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/297cc707df4ec53f54e3abfe4e73713f545602a4/install.sh
+CBM_DOWNLOAD_URL=https://github.com/DeusData/codebase-memory-mcp/releases/download/v0.13.0 \
   bash "$cbm_install_dir/install.sh" --skip-config
 codebase-memory-mcp daemon status || true
 prodex doctor --install
