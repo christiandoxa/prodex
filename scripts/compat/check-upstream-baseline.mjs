@@ -224,16 +224,18 @@ const REQUIRED_FILE_CONTAINS = {
   ],
   "codex-rs/core/tests/suite/compact_remote.rs": [
     "provider_automatic_compaction_uses_v2_responses_endpoint",
-    ".enable(Feature::IncrementalToolsLegacyGcp)",
+    "CompactionProvider::Gcp => {",
+    ".header(\"x-openai-internal-codex-responses-lite\")",
     "assert!(!request.inputs_of_type(\"additional_tools\").is_empty());",
-    "request.header(\"x-openai-internal-codex-responses-lite\")"
+    "compact_request.inputs_of_type(\"compaction_trigger\").len()"
   ],
   "codex-rs/core/tests/suite/gcp.rs": [
-    ".set_enabled(Feature::IncrementalToolsLegacyGcp, incremental_tools)",
-    ".set_enabled(Feature::IncrementalToolsLegacy, !incremental_tools)",
-    "assert_eq!(additional_tools.len(), usize::from(incremental_tools));",
-    "assert!(top_level_tools.is_empty());",
-    "responses::namespace_child_tool(&additional_tools[0], \"functions\", \"exec_command\")"
+    "vertex_requests_use_responses_lite_and_code_mode_only",
+    ".disable(Feature::IncrementalTools)",
+    ".header(\"x-openai-internal-codex-responses-lite\")",
+    "assert_eq!(body.get(\"tools\"), None);",
+    "responses::namespace_child_tool(declaration, \"functions\", \"exec\")",
+    "updated_declarations.contains(initial_declaration)"
   ],
   "codex-rs/core/tests/suite/scenarios_incremental_tools.rs": [
     "#[test_case(false, None, true, GCP_PROVIDER_ID, &[]; \"gcp_default\")]",
@@ -1149,7 +1151,10 @@ const REQUIRED_FILE_CONTAINS = {
     "thread/start\" | \"thread/resume\" | \"thread/fork\" | \"turn/start",
     "permissionProfile",
     "use `permissions` with a named profile id instead",
-    "send_initialize_notifications_to_connection",
+    "finish_json_initialize(",
+    ".send_config_to_connections(&self.outgoing, target)",
+    "ServerNotification::RemoteControlStatusChanged(status)",
+    "activation.broadcasts.open()",
   ],
   "codex-rs/app-server/src/request_processors/initialize_processor.rs": [
     "InitializeRequestProcessor",
@@ -1363,11 +1368,9 @@ const REQUIRED_FILE_CONTAINS = {
       "for item in std::mem::take(&mut output)",
       "sess.record_annotated_conversation_items",
       "sess.record_observed_response_completed",
-    "let Some(delay) = e.retry_delay(retries) else",
-    "let retry_after = e.retry_after()",
-    "map(RetryAfter::deadline)",
-    "tokio::time::sleep_until(retry_at).await",
-    "Err(e) => return Err(e)",
+    "handle_response_stream_error(",
+    "ResponsesStreamRequest::LocalCompaction(compaction_metadata.phase())",
+    ".or_cancel(&step_context.turn_cancellation)",
   ],
   "codex-rs/core/src/session/async_compaction.rs": [
       "let mut result = state.async_compaction.result.take()?",
@@ -1401,8 +1404,9 @@ const REQUIRED_FILE_CONTAINS = {
     "ProviderAccount::Gcp",
     "requires_openai_auth: false",
     "RemoteCompactionSupport::V2",
-    "model.use_responses_lite = false",
-    "model.tool_mode = Some(ToolMode::Direct)",
+    "codex_models_manager::ModelOrigin::ExplicitConfig",
+    ".or_else(|| codex_models_manager::bundled_models_response().ok())",
+    "model_catalog.models.retain(|model| {",
     "model.apply_patch_tool_type = None"
   ],
   "codex-rs/models-manager/src/originator.rs": [
@@ -2079,9 +2083,10 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "file": "codex-rs/core/tests/suite/compact_remote.rs",
     "file_contains_all": [
       "provider_automatic_compaction_uses_v2_responses_endpoint",
-      ".enable(Feature::IncrementalToolsLegacyGcp)",
+      "CompactionProvider::Gcp => {",
+      ".header(\"x-openai-internal-codex-responses-lite\")",
       "assert!(!request.inputs_of_type(\"additional_tools\").is_empty());",
-      "request.header(\"x-openai-internal-codex-responses-lite\")"
+      "compact_request.inputs_of_type(\"compaction_trigger\").len()"
     ]
   },
   {
@@ -2089,11 +2094,12 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "request_context",
     "file": "codex-rs/core/tests/suite/gcp.rs",
     "file_contains_all": [
-      ".set_enabled(Feature::IncrementalToolsLegacyGcp, incremental_tools)",
-      ".set_enabled(Feature::IncrementalToolsLegacy, !incremental_tools)",
-      "assert_eq!(additional_tools.len(), usize::from(incremental_tools));",
-      "assert!(top_level_tools.is_empty());",
-      "responses::namespace_child_tool(&additional_tools[0], \"functions\", \"exec_command\")"
+      "vertex_requests_use_responses_lite_and_code_mode_only",
+      ".disable(Feature::IncrementalTools)",
+      ".header(\"x-openai-internal-codex-responses-lite\")",
+      "assert_eq!(body.get(\"tools\"), None);",
+      "responses::namespace_child_tool(declaration, \"functions\", \"exec\")",
+      "updated_declarations.contains(initial_declaration)"
     ]
   },
   {
@@ -3491,8 +3497,9 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "ProviderAccount::Gcp",
       "requires_openai_auth: false",
       "RemoteCompactionSupport::V2",
-      "model.use_responses_lite = false",
-      "model.tool_mode = Some(ToolMode::Direct)",
+      "codex_models_manager::ModelOrigin::ExplicitConfig",
+      ".or_else(|| codex_models_manager::bundled_models_response().ok())",
+      "model_catalog.models.retain(|model| {",
       "model.apply_patch_tool_type = None"
     ]
   },
@@ -3648,7 +3655,10 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "jsonrpc_handshake",
     "file": "codex-rs/app-server/src/message_processor.rs",
     "file_contains_all": [
-      "send_initialize_notifications_to_connection"
+      "finish_json_initialize(",
+      ".send_config_to_connections(&self.outgoing, target)",
+      "ServerNotification::RemoteControlStatusChanged(status)",
+      "activation.broadcasts.open()"
     ]
   },
   {
@@ -3908,11 +3918,9 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "retry_lifecycle",
     "file": "codex-rs/core/src/compact.rs",
     "file_contains_all": [
-      "let Some(delay) = e.retry_delay(retries) else",
-      "let retry_after = e.retry_after()",
-      "map(RetryAfter::deadline)",
-      "tokio::time::sleep_until(retry_at).await",
-      "Err(e) => return Err(e)"
+      "handle_response_stream_error(",
+      "ResponsesStreamRequest::LocalCompaction(compaction_metadata.phase())",
+      ".or_cancel(&step_context.turn_cancellation)"
     ]
   },
 ];

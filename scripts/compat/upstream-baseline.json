@@ -2,7 +2,7 @@
   "codex": {
     "compatibility": {
       "upstream_repository": "https://github.com/openai/codex",
-      "baseline_source": "openai/codex rust-v0.175.0 release",
+      "baseline_source": "openai/codex rust-v0.176.0 release",
       "guard_command": "node scripts/compat/check-upstream-baseline.mjs",
       "format_version": 2,
       "critical_files": [
@@ -924,14 +924,17 @@
         },
         {
           "path": "codex-rs/app-server/src/message_processor.rs",
-          "reason": "Owns app-server request-boundary rejection of removed permissionProfile fields while preserving named permissions profile selection.",
+          "reason": "Owns app-server request-boundary rejection of removed permissionProfile fields while preserving named permissions profile selection. Queues configuration and remote-control status before enabling connection broadcasts.",
           "required_contains": [
             "reject_obsolete_request_fields",
             "reject_removed_permission_profile",
             "thread/start\" | \"thread/resume\" | \"thread/fork\" | \"turn/start",
             "permissionProfile",
             "use `permissions` with a named profile id instead",
-            "send_initialize_notifications_to_connection"
+            "finish_json_initialize(",
+            ".send_config_to_connections(&self.outgoing, target)",
+            "ServerNotification::RemoteControlStatusChanged(status)",
+            "activation.broadcasts.open()"
           ]
         },
         {
@@ -1400,18 +1403,16 @@
         },
         {
           "path": "codex-rs/core/src/compact.rs",
-          "reason": "Failed compaction attempts do not commit partial summaries. Codex owns history installation only after successful completion; Prodex must not convert a partial stream into success.",
+          "reason": "Isolates each local compaction attempt, records only completed output, and delegates retry decisions to the shared Responses stream policy with turn cancellation.",
           "required_contains": [
             "Keep each attempt isolated until the response completes successfully.",
             "Ok(ResponseEvent::OutputItemDone(item)) => output.push(item)",
             "for item in std::mem::take(&mut output)",
             "sess.record_annotated_conversation_items",
             "sess.record_observed_response_completed",
-            "let Some(delay) = e.retry_delay(retries) else",
-            "let retry_after = e.retry_after()",
-            "map(RetryAfter::deadline)",
-            "tokio::time::sleep_until(retry_at).await",
-            "Err(e) => return Err(e)"
+            "handle_response_stream_error(",
+            "ResponsesStreamRequest::LocalCompaction(compaction_metadata.phase())",
+            ".or_cancel(&step_context.turn_cancellation)"
           ]
         },
         {
@@ -1453,7 +1454,7 @@
         },
         {
           "path": "codex-rs/model-provider/src/gcp/mod.rs",
-          "reason": "Vertex routing, model filtering and credentials stay native, outside the OpenAI account pool.",
+          "reason": "Owns native Vertex AI routing, credentials, and capabilities. The provider selects supported models from the configured or bundled catalog and disables standalone apply_patch.",
           "required_contains": [
             "struct GcpModelProvider",
             "GOOGLE_CLOUD_PROJECT",
@@ -1461,8 +1462,9 @@
             "ProviderAccount::Gcp",
             "requires_openai_auth: false",
             "RemoteCompactionSupport::V2",
-            "model.use_responses_lite = false",
-            "model.tool_mode = Some(ToolMode::Direct)",
+            "codex_models_manager::ModelOrigin::ExplicitConfig",
+            ".or_else(|| codex_models_manager::bundled_models_response().ok())",
+            "model_catalog.models.retain(|model| {",
             "model.apply_patch_tool_type = None"
           ]
         },
@@ -1672,23 +1674,25 @@
         },
         {
           "path": "codex-rs/core/tests/suite/gcp.rs",
-          "reason": "Vertex keeps namespaces, client tool search, and exec_command when declarations move from tools into additional_tools. Its own feature gate is independent of Bedrock.",
+          "reason": "Vertex catalog models preserve Responses Lite and Code Mode tool identity while updating incremental tool declarations.",
           "required_contains": [
-            ".set_enabled(Feature::IncrementalToolsLegacyGcp, incremental_tools)",
-            ".set_enabled(Feature::IncrementalToolsLegacy, !incremental_tools)",
-            "assert_eq!(additional_tools.len(), usize::from(incremental_tools));",
-            "assert!(top_level_tools.is_empty());",
-            "responses::namespace_child_tool(&additional_tools[0], \"functions\", \"exec_command\")"
+            "vertex_requests_use_responses_lite_and_code_mode_only",
+            ".disable(Feature::IncrementalTools)",
+            ".header(\"x-openai-internal-codex-responses-lite\")",
+            "assert_eq!(body.get(\"tools\"), None);",
+            "responses::namespace_child_tool(declaration, \"functions\", \"exec\")",
+            "updated_declarations.contains(initial_declaration)"
           ]
         },
         {
           "path": "codex-rs/core/tests/suite/compact_remote.rs",
-          "reason": "Native Vertex remote compaction uses the regular Responses endpoint and preserves incremental declarations without claiming Responses Lite transport.",
+          "reason": "Native Vertex V2 remote compaction preserves Responses Lite, incremental tool declarations, and the compaction trigger.",
           "required_contains": [
             "provider_automatic_compaction_uses_v2_responses_endpoint",
-            ".enable(Feature::IncrementalToolsLegacyGcp)",
+            "CompactionProvider::Gcp => {",
+            ".header(\"x-openai-internal-codex-responses-lite\")",
             "assert!(!request.inputs_of_type(\"additional_tools\").is_empty());",
-            "request.header(\"x-openai-internal-codex-responses-lite\")"
+            "compact_request.inputs_of_type(\"compaction_trigger\").len()"
           ]
         },
         {
@@ -3525,7 +3529,7 @@
           "id": "model-provider.gcp-native",
           "kind": "provider_boundary",
           "file": "codex-rs/model-provider/src/gcp/mod.rs",
-          "reason": "Vertex routing, model filtering and credentials stay native, outside the OpenAI account pool.",
+          "reason": "Owns native Vertex AI routing, credentials, and capabilities. The provider selects supported models from the configured or bundled catalog and disables standalone apply_patch.",
           "file_contains_all": [
             "struct GcpModelProvider",
             "GOOGLE_CLOUD_PROJECT",
@@ -3533,8 +3537,9 @@
             "ProviderAccount::Gcp",
             "requires_openai_auth: false",
             "RemoteCompactionSupport::V2",
-            "model.use_responses_lite = false",
-            "model.tool_mode = Some(ToolMode::Direct)",
+            "codex_models_manager::ModelOrigin::ExplicitConfig",
+            ".or_else(|| codex_models_manager::bundled_models_response().ok())",
+            "model_catalog.models.retain(|model| {",
             "model.apply_patch_tool_type = None"
           ]
         },
@@ -3704,9 +3709,12 @@
           "kind": "jsonrpc_handshake",
           "file": "codex-rs/app-server/src/message_processor.rs",
           "file_contains_all": [
-            "send_initialize_notifications_to_connection"
+            "finish_json_initialize(",
+            ".send_config_to_connections(&self.outgoing, target)",
+            "ServerNotification::RemoteControlStatusChanged(status)",
+            "activation.broadcasts.open()"
           ],
-          "reason": "Initialization notifications stay scoped to their owning connection."
+          "reason": "Queues configuration and remote-control status for the joining connection before opening broadcasts. Prodex relays native app-server startup notifications."
         },
         {
           "id": "cli.config-overrides-collector",
@@ -3901,25 +3909,27 @@
           "id": "gcp.incremental-native-tool-identity",
           "kind": "request_context",
           "file": "codex-rs/core/tests/suite/gcp.rs",
-          "reason": "Vertex keeps namespaces, client tool search, and exec_command when declarations move from tools into additional_tools. Its own feature gate is independent of Bedrock.",
+          "reason": "Vertex catalog models preserve Responses Lite and Code Mode tool identity while updating incremental tool declarations.",
           "file_contains_all": [
-            ".set_enabled(Feature::IncrementalToolsLegacyGcp, incremental_tools)",
-            ".set_enabled(Feature::IncrementalToolsLegacy, !incremental_tools)",
-            "assert_eq!(additional_tools.len(), usize::from(incremental_tools));",
-            "assert!(top_level_tools.is_empty());",
-            "responses::namespace_child_tool(&additional_tools[0], \"functions\", \"exec_command\")"
+            "vertex_requests_use_responses_lite_and_code_mode_only",
+            ".disable(Feature::IncrementalTools)",
+            ".header(\"x-openai-internal-codex-responses-lite\")",
+            "assert_eq!(body.get(\"tools\"), None);",
+            "responses::namespace_child_tool(declaration, \"functions\", \"exec\")",
+            "updated_declarations.contains(initial_declaration)"
           ]
         },
         {
           "id": "gcp.incremental-remote-compaction",
           "kind": "request_context",
           "file": "codex-rs/core/tests/suite/compact_remote.rs",
-          "reason": "Native Vertex remote compaction uses the regular Responses endpoint and preserves incremental declarations without claiming Responses Lite transport.",
+          "reason": "Native Vertex V2 remote compaction preserves Responses Lite, incremental tool declarations, and the compaction trigger.",
           "file_contains_all": [
             "provider_automatic_compaction_uses_v2_responses_endpoint",
-            ".enable(Feature::IncrementalToolsLegacyGcp)",
+            "CompactionProvider::Gcp => {",
+            ".header(\"x-openai-internal-codex-responses-lite\")",
             "assert!(!request.inputs_of_type(\"additional_tools\").is_empty());",
-            "request.header(\"x-openai-internal-codex-responses-lite\")"
+            "compact_request.inputs_of_type(\"compaction_trigger\").len()"
           ]
         },
         {
@@ -4070,13 +4080,11 @@
           "id": "compact.native-error-retry-policy",
           "kind": "retry_lifecycle",
           "file": "codex-rs/core/src/compact.rs",
-          "reason": "Local compaction delegates retry eligibility and Retry-After deadlines to the native error classifier, retaining terminal failures.",
+          "reason": "Local compaction uses the shared native Responses retry policy and respects turn cancellation.",
           "file_contains_all": [
-            "let Some(delay) = e.retry_delay(retries) else",
-            "let retry_after = e.retry_after()",
-            "map(RetryAfter::deadline)",
-            "tokio::time::sleep_until(retry_at).await",
-            "Err(e) => return Err(e)"
+            "handle_response_stream_error(",
+            "ResponsesStreamRequest::LocalCompaction(compaction_metadata.phase())",
+            ".or_cancel(&step_context.turn_cancellation)"
           ]
         },
         {
@@ -4551,7 +4559,7 @@
           ]
         }
       ],
-      "tested_codex_release": "rust-v0.175.0",
+      "tested_codex_release": "rust-v0.176.0",
       "patch_deltas": [
         {
           "from": "rust-v0.150.0",
@@ -5174,12 +5182,38 @@
             "TurnStartParams.json"
           ],
           "required_app_server_methods_checked": 12
+        },
+        {
+          "from": "rust-v0.175.0",
+          "to": "rust-v0.176.0",
+          "source_commit": "131c5624e2f3e6f26b062c41594b1a53d8eb1981",
+          "tag_object": "b3d6c46c8d4490dcbcdec74356ac255f86cb25fb",
+          "upstream_release_date": "2026-12-10T19:52:23Z",
+          "source_archive_sha256": "c7ef2e74ba4e9d05c153cc013369a7c6a44c2baaff72b80770e2172620a93921",
+          "native_linux_asset": "codex-package-x86_64-unknown-linux-musl.tar.gz",
+          "native_linux_package_sha256": "e8f305734e438d802d01acf23e05583025c0469b83816fb7012a26fb2bf83c1e",
+          "native_linux_asset_sha256": {
+            "codex": "55136c2cdc8689da641b14e1cc72809bc9b62db73559aff6dab6ce455bf3ac46"
+          },
+          "summary": "Qualifies native Responses retry sharing and compaction cancellation, Vertex Responses Lite and Code Mode, connection startup notification ordering, and updated lifecycle schemas for dynamic tools, client turn identity, and image-generation paths.",
+          "stable_lifecycle_schemas_checked": 13,
+          "stable_lifecycle_schemas_changed": [
+            "ThreadForkResponse.json",
+            "ThreadResumeResponse.json",
+            "ThreadStartParams.json",
+            "ThreadStartResponse.json",
+            "ThreadStartedNotification.json",
+            "TurnCompletedNotification.json",
+            "TurnStartResponse.json",
+            "TurnStartedNotification.json"
+          ],
+          "required_app_server_methods_checked": 12
         }
       ],
       "app_server_protocol": {
         "schema_command": "codex app-server generate-json-schema --out DIR",
         "schema_hash": null,
-        "schema_hash_note": "The checksum-verified Codex 0.175.0 Linux binary updates the ApprovalsReviewer description in seven of the 13 selected stable lifecycle schemas. All 12 required RPC methods are present in its experimental schema.",
+        "schema_hash_note": "The checksum-verified Codex 0.176.0 Linux binary adds dynamic-tool output schemas and client turn IDs to the selected stable lifecycle schemas, and represents image-generation paths on the source computer. All 12 required RPC methods are present in the experimental schema.",
         "required_methods": [
           "initialize",
           "initialized",
@@ -5196,27 +5230,27 @@
         ],
         "stable_v2_sha256": {
           "ThreadForkParams.json": "c643b9509e722ceb7ad6a755465322a3aea1507084fc0a0b935569a34af5e603",
-          "ThreadForkResponse.json": "fdd66181eb5800a2da74bcf68d4b3a84b3ffc492979825014090a9c6976f4db9",
+          "ThreadForkResponse.json": "1542d8aeebea5f30ba4559dce96dc682989df84477038064bf8c4da4b92a076c",
           "ThreadResumeParams.json": "8d706c28343362db61f14f768b8906100f39545ef6a9cea4bbaf5d7af52dbb19",
-          "ThreadResumeResponse.json": "e3bc4f08e9e0da95ee20a767db74e9a90fec839266c2add535af44c452ddd383",
-          "ThreadStartParams.json": "83b1429d2753f68db9db344c5f50c7fc198482cda50b704af2dd0c16513743d9",
-          "ThreadStartResponse.json": "7689d635a574733f2cb67dfff053656f806906e95bfee0418f24440d0b43d97e",
-          "ThreadStartedNotification.json": "e56eeeb811492b5141e359f85ec4171661a7e73a331554cdf5e8e6a016c03ca5",
-          "TurnCompletedNotification.json": "a6af9794f1dd015d4a0c82d87e3e7a1c414d4f6fe62315936cd14e8d9961b049",
+          "ThreadResumeResponse.json": "53c2f271efe9a1b8c5d671e59618872810120a5cfc8138276f5a00c892170233",
+          "ThreadStartParams.json": "d379ff3f4a2f517e6dd2476e8cc0b12f8733e5a2eaf3d4dbc82246b5839259bc",
+          "ThreadStartResponse.json": "0fd44814c41b66f0ae8551ba13219b5fb8499f303abeed7116483c88c7c4244f",
+          "ThreadStartedNotification.json": "58c7537ebd999cd2a2c52b7e05a3e2dfa556a15d803913e45632547cc93811e6",
+          "TurnCompletedNotification.json": "4fb11a6567beeb654097eb39d76a96e9efd087a35d5aef75d9ed9508f8957718",
           "TurnInterruptParams.json": "6dff382dae73d1dbc58406ed045605f647e7a49660e2540fbd2c6c24d60c5f2b",
           "TurnInterruptResponse.json": "531de6be06fe979b5963f249bab82498a175e614bf65ac12fb2e849dfe60bcf1",
           "TurnStartParams.json": "606203c364ec1d37c2327a2109713bb581db2320ab7c862f870d765a57e54b0f",
-          "TurnStartResponse.json": "24b1d4daface084baa8260025726b11d97676a4b1c6f005f571e3a5ba931d224",
-          "TurnStartedNotification.json": "a751c4304cb19265bf3327f8e0dbe6b1bdd6597403da5227f8f657b8864cdbfa"
+          "TurnStartResponse.json": "09d4f0161412b914ccb5a5f96db2fc9446222242a56ada66b479f6ceb1ee1df3",
+          "TurnStartedNotification.json": "267e8b91cc6ec00c17dfc79c9c832fe4a88a763b1f5672b5f73485df41521bbf"
         }
       }
     },
     "latestRelease": {
-      "tag_name": "rust-v0.175.0",
-      "name": "0.175.0",
-      "published_at": "2026-12-09T01:53:45Z",
-      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.175.0",
-      "body_head": "Codex adds non-interactive Cloud exec, worktree-wide diffs, Unicode shortcuts, plugin-declared hooks, and custom provider rate limits in /status. Explicit -c/--config accepts legacy keys. The old cloud and apply commands are retired."
+      "tag_name": "rust-v0.176.0",
+      "name": "0.176.0",
+      "published_at": "2026-12-10T19:52:23Z",
+      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.176.0",
+      "body_head": "Approval requests default to the user, archived threads are searchable, multiple images can be pasted, and exec JSON includes message phases and subagent creation."
     }
   },
   "claude": {
