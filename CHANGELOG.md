@@ -2,6 +2,13 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.175.1 - 2026-12-10
+
+### Misc
+
+- Use extracted document text to answer (`2fbe579`)
+- Discover image input and guide document reads (`40276fd`)
+
 ## 0.175.0 - 2026-12-09
 
 ### Docs
@@ -15,33 +22,6 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 ### Misc
 
 - Qualify 0.175.0 and preserve Cloud exec JSON (`206ba1b`)
-# Prodex 0.175.0
-
-## New Features
-
-- Start non-interactive Codex Cloud tasks with `prodex exec --cloud --env` and
-  continue them with `prodex exec resume --cloud`. The selected Prodex profile
-  provides the Codex sign-in, and Codex manages Cloud inference and session state.
-
-## Bug Fixes
-
-- Keep Cloud `--json` output parseable when stdout is a terminal, including when
-  using Codex's `e` alias.
-
-## Changelog
-
-- Qualify [Codex CLI 0.175.0](https://github.com/openai/codex/releases/tag/rust-v0.175.0)
-  for legacy CLI config keys, Responses request ID handling, background compaction,
-  and compressed rollout resume. Use dedicated flags or `config.toml` for new
-  Codex settings. Upstream retired the standalone `codex cloud` and `codex apply`
-  commands.
-- Refresh seven approval-reviewer descriptions in the stable app-server schemas.
-  Verify 13 stable lifecycle schemas and 12 required RPC methods against the
-  checksum-verified Codex release binary.
-- Qualify Kiro CLI 3.10.0 for native release smoke tests.
-- Update Serde to 1.0.230 after crates.io yanked 1.0.229.
-
-Full Changelog: [0.174.2...0.175.0](https://github.com/christiandoxa/prodex/compare/0.174.2...0.175.0)
 
 ## 0.174.2 - 2026-12-08
 
@@ -282,13 +262,3 @@ Full Changelog: [0.174.2...0.175.0](https://github.com/christiandoxa/prodex/comp
 ### Misc
 
 - Tolerate long-context inference prefill (`fc559d5`)
-
-## 0.171.0 - 2026-11-20
-
-### Claude
-
-- Qualify RTK 1.2.1 and Playwright MCP 0.0.86 (`881bfba`)
-
-### Misc
-
-- Qualify Codex 0.171.0 and pass through remote exec (`30cd378`)
