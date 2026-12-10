@@ -348,7 +348,7 @@ jobs:
             can-native-smoke: false
             max-glibc: GLIBC_2.23
           - target: x86_64-apple-darwin
-            runs-on: macos-15
+            runs-on: macos-26
             artifact-name: x86_64-apple-darwin
             binary-name: prodex
             use-cross: false

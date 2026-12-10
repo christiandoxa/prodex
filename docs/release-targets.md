@@ -9,7 +9,7 @@ checked manifests from historical releases.
 | --- | --- | --- | --- | --- |
 | `x86_64-unknown-linux-gnu` | `ubuntu-latest` + cross | Rust | Cross-container final link, GLIBC_2.23 maximum, clean `doctor --runtime --json` smoke | `RUST_RELEASE_SUPPORTED` |
 | `aarch64-unknown-linux-gnu` | `ubuntu-latest` + cross | Rust | Cross-container final link, GLIBC_2.23 maximum, QEMU runtime smoke | `RUST_RELEASE_SUPPORTED` |
-| `x86_64-apple-darwin` | `macos-15` | Rust | Native release link, x86_64 architecture check, Rosetta smoke | `RUST_RELEASE_SUPPORTED` |
+| `x86_64-apple-darwin` | `macos-26` | Rust | Native release link, x86_64 architecture check, Rosetta smoke | `RUST_RELEASE_SUPPORTED` |
 | `aarch64-apple-darwin` | `macos-26` | Rust | Native release link and smoke | `RUST_RELEASE_SUPPORTED` |
 | `x86_64-pc-windows-msvc` | `windows-11-arm` | Rust | Reproducible PE metadata, Windows-on-ARM execution smoke, reviewed historical source/artifact checks where applicable | `RUST_RELEASE_SUPPORTED` |
 | `aarch64-pc-windows-msvc` | `windows-11-arm` | Rust | Native ARM64 PE architecture and execution smoke | `RUST_RELEASE_SUPPORTED` |

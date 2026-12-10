@@ -28,10 +28,9 @@ test("Linux application partitions share one source-bound harness, not repeated 
 test("macOS native regressions run independently of the workspace suite without dropping filters", () => {
   const workspace = job(ci, "macos-workspace");
   const native = job(ci, "macos-native-regressions");
-  assert.match(workspace, /runs-on: macos-26/);
-  assert.match(native, /runs-on: macos-15/);
   for (const part of [workspace, native]) {
     assert.match(part, /needs: \[changes\]/);
+    assert.match(part, /runs-on: macos-26/);
     assert.doesNotMatch(part, /Mojo|PRODEX_MOJO|runtime-archive/i);
     assert.match(part, /shared-key: macos-workspace/);
   }

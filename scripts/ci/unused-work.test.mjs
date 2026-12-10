@@ -76,12 +76,13 @@ test("fast tests reject conflicting phase selectors", () => {
 
 
 test("native macOS CI and both release targets avoid the retiring runner pool", () => {
-  assert.match(job(ci, "macos-workspace"), /runs-on: macos-26/);
-  assert.match(job(ci, "macos-native-regressions"), /runs-on: macos-15/);
+  for (const name of ["macos-workspace", "macos-native-regressions"]) {
+    assert.match(job(ci, name), /runs-on: macos-26/);
+  }
   const release = readFileSync(".github/workflows/standalone-release.yml", "utf8");
-  for (const [target, runner] of [["x86_64-apple-darwin", "macos-15"], ["aarch64-apple-darwin", "macos-26"]]) {
+  for (const target of ["x86_64-apple-darwin", "aarch64-apple-darwin"]) {
     const row = release.split(`- target: ${target}\n`)[1].split("- target:")[0];
-    assert.match(row, new RegExp(`runs-on: ${runner}\\b`));
+    assert.match(row, /runs-on: macos-26/);
     assert.match(row, /can-native-smoke: true/);
   }
   assert.doesNotMatch(ci + release, /runs-on: macos-14/);
