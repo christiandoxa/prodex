@@ -4,6 +4,10 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 
 ## 0.175.1 - 2026-12-10
 
+### Deps
+
+- Qualify Codebase Memory MCP 0.13.0 and Kiro CLI 3.10.1 (`4c17207`)
+
 ### Misc
 
 - Use extracted document text to answer (`2fbe579`)
