@@ -21,7 +21,7 @@ test("Windows and macOS workspace coverage runs directly on native runners", () 
   assert.match(windows, /runs-on: windows-latest/);
   assert.match(windows, /cargo test --locked -q --workspace/);
   assert.match(macos, /needs: \[changes\]/);
-  assert.match(macos, /runs-on: macos-15/);
+  assert.match(macos, /runs-on: macos-26/);
   assert.match(macos, /test:full -- --jobs 2 --test-threads 2 --no-prodex-app-lib/);
   assert.doesNotMatch(ci, /Mojo|PRODEX_MOJO|mojo-runtime/i);
 });
@@ -76,14 +76,12 @@ test("fast tests reject conflicting phase selectors", () => {
 
 
 test("native macOS CI and both release targets avoid the retiring runner pool", () => {
-  for (const name of ["macos-workspace", "macos-native-regressions"]) {
-    assert.match(job(ci, name), /runs-on: macos-15/);
-  }
+  assert.match(job(ci, "macos-workspace"), /runs-on: macos-26/);
+  assert.match(job(ci, "macos-native-regressions"), /runs-on: macos-15/);
   const release = readFileSync(".github/workflows/standalone-release.yml", "utf8");
-  for (const target of ["x86_64-apple-darwin", "aarch64-apple-darwin"]) {
+  for (const [target, runner] of [["x86_64-apple-darwin", "macos-15"], ["aarch64-apple-darwin", "macos-26"]]) {
     const row = release.split(`- target: ${target}\n`)[1].split("- target:")[0];
-    assert.match(row, /runs-on: macos-15/);
-    assert.match(row, /can-native-smoke: true/);
+    assert.match(row, new RegExp(`runs-on: ${runner}\\b`));
     assert.match(row, /can-native-smoke: true/);
   }
   assert.doesNotMatch(ci + release, /runs-on: macos-14/);

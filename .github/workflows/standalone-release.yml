@@ -354,7 +354,7 @@ jobs:
             use-cross: false
             can-native-smoke: true
           - target: aarch64-apple-darwin
-            runs-on: macos-15
+            runs-on: macos-26
             artifact-name: aarch64-apple-darwin
             binary-name: prodex
             use-cross: false

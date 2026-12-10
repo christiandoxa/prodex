@@ -42,7 +42,7 @@ test("Rust quality and native OS coverage remain required in CI", () => {
   assert.match(ci, /cargo fmt --check/);
   assert.match(ci, /runs-on: windows-latest/);
   assert.match(ci, /cargo test --locked -q --workspace/);
-  assert.match(ci, /runs-on: macos-15/);
+  assert.match(ci, /runs-on: macos-26/);
   assert.match(ci, /test:full -- --jobs 2 --test-threads 2 --no-prodex-app-lib/);
   assert.match(ci, /Run runtime proxy load smoke/);
 });

@@ -142,7 +142,7 @@ test("CI runs all-feature Rust workspace lint and native OS suites without compi
   assert.match(quality, /cargo clippy --locked --workspace --all-targets --all-features --message-format=json -- -D warnings/);
   assert.match(ci, /runs-on: windows-latest/);
   assert.match(ci, /cargo test --locked -q --workspace/);
-  assert.match(ci, /runs-on: macos-15/);
+  assert.match(ci, /runs-on: macos-26/);
   assert.match(ci, /test:full -- --jobs 2 --test-threads 2 --no-prodex-app-lib/);
   assert.doesNotMatch(full, /--all-features/);
   assert.doesNotMatch(ci + full, /Mojo|PRODEX_MOJO|mojo-runtime/i);
