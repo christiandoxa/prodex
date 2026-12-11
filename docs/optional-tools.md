@@ -58,7 +58,7 @@ an interactive launch; `--presidio` and `--no-presidio` keep their existing
 non-interactive meanings. `--tool` adds to the automatic set, not replaces it.
 
 The current release-qualified references are RTK 1.3.0, Codebase Memory MCP
-0.13.0, Playwright MCP 0.0.86, Ponytail 5.3.3, and Presidio 2.2.366. The freshness
+0.13.0, Playwright MCP 0.0.87, Ponytail 5.3.3, and Presidio 2.2.366. The freshness
 gate verifies upstream GitHub releases and the applicable npm/PyPI metadata.
 Qualification does not automatically replace running tools or services.
 
@@ -102,7 +102,7 @@ Kiro launches retain that shared server but add `check_index_coverage` to the
 server's `disabledTools` list because Kiro/Bedrock rejects its top-level JSON
 Schema composition; all other Codebase Memory tools remain available.
 Both ordinary launch and required-tool checks verify the Node runtime before
-probing the installed Playwright package. Playwright MCP requires `npx` and a supported package. Versions `0.0.79` through `0.0.85` can use Node.js 18+, and the release-qualified `0.0.86` requires Node.js 20+. Prodex invokes `npx --prefer-offline --no-install @playwright/mcp`, prefers cached package metadata without refreshing it, probes the installed version, and rejects an installed version below the minimum. `0.0.86` is the current latest-stable release-qualified reference. A cold or incomplete npm cache may still need registry access; no package is installed automatically during launch.
+probing the installed Playwright package. Playwright MCP requires `npx` and a supported package. Versions `0.0.79` through `0.0.85` can use Node.js 18+, while `0.0.86` and the release-qualified `0.0.87` require Node.js 20+. Prodex invokes `npx --prefer-offline --no-install @playwright/mcp`, prefers cached package metadata without refreshing it, probes the installed version, and rejects an installed version below the minimum. `0.0.87` is the current latest-stable release-qualified reference. A cold or incomplete npm cache may still need registry access; no package is installed automatically during launch.
 Presidio remains a consent-controlled service selection and uses the existing
 launch/expose health checks. Prodex accepts official Presidio analyzer/anonymizer images at `2.2.364` or newer; the release-qualified defaults remain digest-pinned, while newer official images can be supplied with `PRODEX_PRESIDIO_ANALYZER_IMAGE` and `PRODEX_PRESIDIO_ANONYMIZER_IMAGE`. `--require-tool presidio` additionally requires healthy services
 and `fail_mode = "closed"`, so an inspection failure cannot silently bypass

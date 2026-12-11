@@ -59,14 +59,14 @@
     {
       "id": "playwright-mcp",
       "repository": "https://github.com/microsoft/playwright-mcp",
-      "latest_stable": "0.0.86",
-      "release": "v0.0.86",
-      "commit": "2337aff0213d28db41d3e3daf48cee19b3d0bd82",
-      "git_tree": "1a64cca1e93d74f36305ba67c94e0245445b192f",
+      "latest_stable": "0.0.87",
+      "release": "v0.0.87",
+      "commit": "a01a6ab31664b05cae989d2037fa3aa373002f46",
+      "git_tree": "fe0ba5675b3b512fdb059638d6325cb7cc088193",
       "npm": {
         "package": "@playwright/mcp",
-        "version": "0.0.86",
-        "integrity": "sha512-4SL9OSINmik3+EObCYJIxH8BkhcqqGU6CM8XIgztW015iBVR9WR6Q0xF180Ery+xuEVyyK5r6nC2bOg3zjgCoA==",
+        "version": "0.0.87",
+        "integrity": "sha512-ivU11P0el3ZO0LcZtOT/4H0bhJ6fKqQvDZqz1GvMDbUeFxHlW4f2Y6ufJuxXWqcHfNfo6ihYHhiXyjL0ZbcO+Q==",
         "node": ">=20"
       },
       "license": "Apache-2.0",
@@ -77,8 +77,8 @@
         "windows"
       ],
       "decision": "ADOPT_PACKAGE",
-      "notes": "The official v0.0.86 package matches the GitHub release and npm integrity. Isolated stdio initialize and tools/list passed. This package requires Node.js 20 or newer and specifies its own Playwright prerelease dependencies.",
-      "audited_at": "2026-11-20T02:34:09+00:00"
+      "notes": "The official v0.0.87 GitHub tag, npm gitHead and package contract agree, and the downloaded npm tarball matches its published integrity. The actual CLI version/help and isolated offline stdio initialize/tools/list passed with 25 valid tool schemas. MCP serverInfo identifies the package-pinned Playwright engine 1.66.0-alpha-2026-12-10; the wrapper CLI reports 0.0.87. Node.js 20+ is required, and the compatible minimum remains 0.0.79. No browser session or provider credentials were used.",
+      "audited_at": "2026-12-11T02:35:39+00:00"
     },
     {
       "id": "ponytail",

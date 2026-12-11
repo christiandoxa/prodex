@@ -2,7 +2,7 @@
   "codex": {
     "compatibility": {
       "upstream_repository": "https://github.com/openai/codex",
-      "baseline_source": "openai/codex rust-v0.176.0 release",
+      "baseline_source": "openai/codex rust-v0.177.0 release",
       "guard_command": "node scripts/compat/check-upstream-baseline.mjs",
       "format_version": 2,
       "critical_files": [
@@ -4559,7 +4559,7 @@
           ]
         }
       ],
-      "tested_codex_release": "rust-v0.176.0",
+      "tested_codex_release": "rust-v0.177.0",
       "patch_deltas": [
         {
           "from": "rust-v0.150.0",
@@ -5208,12 +5208,29 @@
             "TurnStartedNotification.json"
           ],
           "required_app_server_methods_checked": 12
+        },
+        {
+          "from": "rust-v0.176.0",
+          "to": "rust-v0.177.0",
+          "source_commit": "bc9a4ef2a0554de1e1f8f31733098cf4879efcab",
+          "tag_object": "c0959dda254ce5233c45c90944f632e8fa5e219d",
+          "upstream_release_date": "2026-12-11T00:32:06Z",
+          "source_archive_sha256": "84ed2a5f6f931bd4d9f32bb65769480c59ccca37130432fd5f85fba88e461529",
+          "native_linux_asset": "codex-package-x86_64-unknown-linux-musl.tar.gz",
+          "native_linux_package_sha256": "7bf8e24fce34ac461b4b4feb99030831ed083ee39c3a326faadf57b75eefae14",
+          "native_linux_asset_sha256": {
+            "codex": "42b62f90ba13d5ab88e4211b61af5b3bb0c7b2949fa2d5407f60953621c130b9"
+          },
+          "summary": "Qualifies native queued-steer delivery after automatic compaction, retained live thread views and plugin mentions, managed-gateway telemetry, resumed-worker sandbox metadata preservation, and Persistent turn budgets. Existing proxy routes, preserved headers, stream events, lifecycle schemas, and required app-server methods remain compatible.",
+          "stable_lifecycle_schemas_checked": 13,
+          "stable_lifecycle_schemas_changed": [],
+          "required_app_server_methods_checked": 12
         }
       ],
       "app_server_protocol": {
         "schema_command": "codex app-server generate-json-schema --out DIR",
         "schema_hash": null,
-        "schema_hash_note": "The checksum-verified Codex 0.176.0 Linux binary adds dynamic-tool output schemas and client turn IDs to the selected stable lifecycle schemas, and represents image-generation paths on the source computer. All 12 required RPC methods are present in the experimental schema.",
+        "schema_hash_note": "Native Codex 0.177.0 Linux stable lifecycle schemas are byte-identical to the qualified 0.176.0 fixtures; all 13 selected schemas and 12 required stable/experimental RPC methods remain checked.",
         "required_methods": [
           "initialize",
           "initialized",
@@ -5246,11 +5263,11 @@
       }
     },
     "latestRelease": {
-      "tag_name": "rust-v0.176.0",
-      "name": "0.176.0",
-      "published_at": "2026-12-10T19:52:23Z",
-      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.176.0",
-      "body_head": "Approval requests default to the user, archived threads are searchable, multiple images can be pasted, and exec JSON includes message phases and subagent creation."
+      "tag_name": "rust-v0.177.0",
+      "name": "0.177.0",
+      "published_at": "2026-12-11T00:32:06Z",
+      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.177.0",
+      "body_head": "Cloud plugin discovery, retained live conversation views, queued steering after auto-compaction, managed-gateway telemetry, and resumed-worker sandbox metadata preservation."
     }
   },
   "claude": {

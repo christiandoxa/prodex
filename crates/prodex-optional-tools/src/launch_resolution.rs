@@ -75,6 +75,18 @@ mod managed_probe_tests {
             ("v18.0.0", "0.0.83", "ready", true),
             ("v18.0.0", "0.0.86", "Node.js 20+", true),
             ("v20.0.0", "0.0.86", "ready", true),
+            (
+                "v18.0.0",
+                crate::PLAYWRIGHT_MCP_LATEST_STABLE_REFERENCE,
+                "Node.js 20+",
+                true,
+            ),
+            (
+                "v20.0.0",
+                crate::PLAYWRIGHT_MCP_LATEST_STABLE_REFERENCE,
+                "ready",
+                true,
+            ),
         ] {
             fs::write(&node, format!("#!/bin/sh\nprintf '{node_version}\\n'\n")).unwrap();
             fs::set_permissions(&node, fs::Permissions::from_mode(0o700)).unwrap();
