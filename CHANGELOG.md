@@ -2,33 +2,40 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
-## 0.177.0 - 2026-12-11
+## 0.177.1 - 2026-12-11
 
 - No grouped changes.
-# Prodex 0.177.0
+# Prodex 0.177.1
 
-This release aligns the Prodex version with the qualified
-[Codex 0.177.0](https://github.com/openai/codex/releases/tag/rust-v0.177.0)
-runtime baseline, which was first included in Prodex 0.176.0.
+This release qualifies the native
+[Codex 0.177.1](https://github.com/openai/codex/releases/tag/rust-v0.177.1)
+runtime and keeps the Prodex version aligned with that baseline.
 
 ## New Features
 
-- Publish the already-qualified Codex 0.177.0 integration under the matching
-  Prodex 0.177.0 release version.
+- Qualify Codex 0.177.1 with the existing Responses, compaction,
+  session-resume, and native app-server lifecycle contracts.
 
 ## Bug Fixes
 
-- Carry forward the qualified Responses, compaction, session-resume, and
-  native app-server lifecycle contracts from Prodex 0.176.0.
+- Preserve native safety-buffering release metadata so Codex can clear its
+  buffering indicator when the upstream safety buffer is released.
+- Qualify upstream inline-audio context token accounting and the baseline
+  x86-64 CPU target for the Linux musl package.
 
 ## Changelog
 
-- Synchronize release metadata and generated package and lockfile versions
-  for Prodex 0.177.0.
-- Retain the qualified Kiro CLI 3.10.2, Playwright MCP 0.0.87, and
-  Codebase Memory MCP 0.13.0 references.
+- Record the Codex 0.177.1 source and native-package provenance, upstream
+  compatibility checks, and lifecycle schema verification.
+- Extend stream replay coverage for safety-buffering metadata without changing
+  Prodex routing, affinity, or stream-commit behavior.
+- Synchronize Cargo, npm, lockfile, and documentation metadata for Prodex 0.177.1.
 
-Full Changelog: [0.176.0...0.177.0](https://github.com/christiandoxa/prodex/compare/0.176.0...0.177.0)
+Full Changelog: [0.177.0...0.177.1](https://github.com/christiandoxa/prodex/compare/0.177.0...0.177.1)
+
+## 0.177.0 - 2026-12-11
+
+- No grouped changes.
 
 ## 0.176.0 - 2026-12-11
 
@@ -288,9 +295,3 @@ Full Changelog: [0.176.0...0.177.0](https://github.com/christiandoxa/prodex/comp
 ### Misc
 
 - Support Codex goals on Ornith Responses (`fddb036`)
-
-## 0.171.2 - 2026-11-21
-
-### Misc
-
-- Reuse Ornith compaction prefix (`77f207f`)
