@@ -2,6 +2,34 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.177.0 - 2026-12-11
+
+- No grouped changes.
+# Prodex 0.177.0
+
+This release aligns the Prodex version with the qualified
+[Codex 0.177.0](https://github.com/openai/codex/releases/tag/rust-v0.177.0)
+runtime baseline, which was first included in Prodex 0.176.0.
+
+## New Features
+
+- Publish the already-qualified Codex 0.177.0 integration under the matching
+  Prodex 0.177.0 release version.
+
+## Bug Fixes
+
+- Carry forward the qualified Responses, compaction, session-resume, and
+  native app-server lifecycle contracts from Prodex 0.176.0.
+
+## Changelog
+
+- Synchronize release metadata and generated package and lockfile versions
+  for Prodex 0.177.0.
+- Retain the qualified Kiro CLI 3.10.2, Playwright MCP 0.0.87, and
+  Codebase Memory MCP 0.13.0 references.
+
+Full Changelog: [0.176.0...0.177.0](https://github.com/christiandoxa/prodex/compare/0.176.0...0.177.0)
+
 ## 0.176.0 - 2026-12-11
 
 ### Docs
@@ -18,32 +46,6 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 - Qualify Codex 0.176.0 and refresh release notes (`c248bd9`)
 - Use extracted document text to answer (`2fbe579`)
 - Discover image input and guide document reads (`40276fd`)
-# Prodex 0.176.0
-
-## New Features
-
-- Read PDFs and office documents in `prodex s --url` by attaching a path with
-  `/mention` or pasting it into the prompt. PDF text extraction and scanned
-  page rendering use the available Poppler tools.
-
-## Bug Fixes
-
-- Enable Codex image attachments when the selected local model advertises
-  image input through `/v1/models`. Explicit model catalogs take precedence.
-- Qualify Codex 0.177.0 while retaining shared Responses retry handling,
-  Vertex Responses Lite and Code Mode, and native app-server startup and
-  lifecycle schema compatibility.
-
-## Changelog
-
-- Qualify Codebase Memory MCP 0.13.0 and Kiro CLI 3.10.2 for standalone releases.
-- Qualify Playwright MCP 0.0.87 with Node.js 20+, retaining the compatible
-  minimum of 0.0.79.
-- Validate bounded broker live-log pagination when startup logs precede the
-  requested entry.
-- Use GitHub-hosted `macos-26` for native macOS validation and release builds.
-
-Full Changelog: [0.175.0...0.176.0](https://github.com/christiandoxa/prodex/compare/0.175.0...0.176.0)
 
 ## 0.175.0 - 2026-12-09
 
@@ -292,9 +294,3 @@ Full Changelog: [0.175.0...0.176.0](https://github.com/christiandoxa/prodex/comp
 ### Misc
 
 - Reuse Ornith compaction prefix (`77f207f`)
-
-## 0.171.1 - 2026-11-20
-
-### Misc
-
-- Tolerate long-context inference prefill (`fc559d5`)

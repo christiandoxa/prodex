@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "prodex-domain"
-version = "0.176.0"
+version = "0.177.0"
 dependencies = [
  "serde",
  "uuid",
@@ -777,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "prodex-profile-export"
-version = "0.176.0"
+version = "0.177.0"
 dependencies = [
  "aes-gcm-siv",
  "anyhow",
@@ -795,7 +795,7 @@ dependencies = [
 
 [[package]]
 name = "prodex-profile-identity"
-version = "0.176.0"
+version = "0.177.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "prodex-secret-store"
-version = "0.176.0"
+version = "0.177.0"
 dependencies = [
  "aes-gcm-siv",
  "apple-native-keyring-store",
