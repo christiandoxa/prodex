@@ -2,6 +2,8 @@ use super::*;
 
 #[test]
 fn runtime_proxy_broker_live_log_snapshot_is_authenticated_and_bounded() {
+    const SNAPSHOT_LIMIT: usize = 8;
+
     let _runtime_lock = acquire_test_runtime_lock();
     let backend = RuntimeProxyBackend::start();
     let temp_dir = TestDir::isolated();
@@ -60,16 +62,52 @@ fn runtime_proxy_broker_live_log_snapshot_is_authenticated_and_bounded() {
     let baseline_cursor = runtime_proxy_live_log_snapshot(&proxy.log_path, 0, 0)
         .expect("live log baseline should exist")
         .cursor;
+    // Queued startup logs can fill a page before the marker becomes visible.
+    for index in 0..SNAPSHOT_LIMIT {
+        runtime_proxy_log_to_path(
+            &proxy.log_path,
+            &format!("live_log_snapshot_prefix index={index}"),
+        );
+    }
     runtime_proxy_log_to_path(&proxy.log_path, "live_log_snapshot_test event=visible");
     runtime_proxy_flush_logs_for_path(&proxy.log_path).expect("live log should flush");
-    let live_snapshot = runtime_proxy_live_log_snapshot(&proxy.log_path, baseline_cursor, 8)
-        .expect("live log should exist");
-    assert!(
-        live_snapshot
+    let max_pages = runtime_log::DEFAULT_RUNTIME_LIVE_LOG_MAX_ENTRIES.div_ceil(SNAPSHOT_LIMIT);
+    let mut cursor = baseline_cursor;
+    let mut live_entries = Vec::new();
+    for _ in 0..max_pages {
+        let snapshot = runtime_proxy_live_log_snapshot(&proxy.log_path, cursor, SNAPSHOT_LIMIT)
+            .expect("live log should exist");
+        assert!(
+            !snapshot.entries.is_empty(),
+            "flushed marker should be reachable"
+        );
+        assert!(snapshot.entries.len() <= SNAPSHOT_LIMIT);
+        for entry in &snapshot.entries {
+            assert!(
+                entry.sequence > cursor,
+                "live entries must advance in order"
+            );
+            cursor = entry.sequence;
+        }
+        assert_eq!(snapshot.cursor, cursor);
+        let found_marker = snapshot
             .entries
             .iter()
-            .any(|entry| entry.line.contains("live_log_snapshot_test"))
+            .any(|entry| entry.line.contains("live_log_snapshot_test"));
+        live_entries.extend(snapshot.entries);
+        if found_marker {
+            break;
+        }
+    }
+    let marker_index = live_entries
+        .iter()
+        .position(|entry| entry.line.contains("live_log_snapshot_test"))
+        .expect("marker should be reachable within the live-log retention bound");
+    assert!(
+        marker_index >= SNAPSHOT_LIMIT,
+        "fixture must span multiple pages"
     );
+    live_entries.truncate(marker_index + 1);
 
     let client = Client::builder().no_proxy().build().expect("client");
     let unauthorized = client
@@ -102,25 +140,61 @@ fn runtime_proxy_broker_live_log_snapshot_is_authenticated_and_bounded() {
         assert_eq!(body["error"]["message"], expected_message);
     }
 
-    let response = client
-        .get(format!(
-            "http://{}/__prodex/runtime/log/snapshot?after={baseline_cursor}&limit=8",
-            proxy.listen_addr,
-        ))
-        .header("X-Prodex-Admin-Token", "secret")
-        .send()
-        .expect("authorized snapshot request should complete");
-    assert_eq!(response.status().as_u16(), 200);
-    let body = response
-        .json::<serde_json::Value>()
-        .expect("snapshot should be JSON");
+    let mut cursor = baseline_cursor;
+    let mut http_entries = Vec::new();
+    for _ in 0..max_pages {
+        let response = client
+            .get(format!(
+                "http://{}/__prodex/runtime/log/snapshot?after={cursor}&limit={SNAPSHOT_LIMIT}",
+                proxy.listen_addr,
+            ))
+            .header("X-Prodex-Admin-Token", "secret")
+            .send()
+            .expect("authorized snapshot request should complete");
+        assert_eq!(response.status().as_u16(), 200);
+        let body = response
+            .json::<serde_json::Value>()
+            .expect("snapshot should be JSON");
+        let entries = body["entries"].as_array().expect("snapshot entries");
+        assert!(!entries.is_empty(), "flushed marker should be reachable");
+        assert!(entries.len() <= SNAPSHOT_LIMIT);
+        for entry in entries {
+            let sequence = entry["sequence"].as_u64().expect("entry sequence");
+            assert!(sequence > cursor, "HTTP entries must advance in order");
+            cursor = sequence;
+        }
+        assert_eq!(body["cursor"].as_u64(), Some(cursor));
+        let found_marker = entries.iter().any(|entry| {
+            entry["line"]
+                .as_str()
+                .is_some_and(|line| line.contains("live_log_snapshot_test"))
+        });
+        http_entries.extend(entries.iter().cloned());
+        if found_marker {
+            break;
+        }
+    }
+    let marker_index = http_entries
+        .iter()
+        .position(|entry| {
+            entry["line"]
+                .as_str()
+                .is_some_and(|line| line.contains("live_log_snapshot_test"))
+        })
+        .expect("HTTP marker should be reachable within the live-log retention bound");
     assert!(
-        body["entries"]
-            .as_array()
-            .is_some_and(|entries| entries.iter().any(|entry| {
-                entry["line"]
-                    .as_str()
-                    .is_some_and(|line| line.contains("live_log_snapshot_test"))
-            }))
+        marker_index >= SNAPSHOT_LIMIT,
+        "fixture must span multiple pages"
     );
+    http_entries.truncate(marker_index + 1);
+    let expected_entries = live_entries
+        .iter()
+        .map(|entry| {
+            serde_json::json!({
+                "sequence": entry.sequence,
+                "line": entry.line,
+            })
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(http_entries, expected_entries);
 }
