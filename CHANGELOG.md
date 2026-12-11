@@ -10,6 +10,7 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 
 ### Deps
 
+- Qualify Codex 0.177.0, Kiro 3.10.2 and Playwright 0.0.87 (`e9434ac`)
 - Qualify Codebase Memory MCP 0.13.0 and Kiro CLI 3.10.1 (`4c17207`)
 
 ### Misc
@@ -29,12 +30,17 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 
 - Enable Codex image attachments when the selected local model advertises
   image input through `/v1/models`. Explicit model catalogs take precedence.
-- Qualify Codex 0.176.0 for shared Responses retry handling, Vertex Responses
-  Lite and Code Mode, and native app-server startup and lifecycle schemas.
+- Qualify Codex 0.177.0 while retaining shared Responses retry handling,
+  Vertex Responses Lite and Code Mode, and native app-server startup and
+  lifecycle schema compatibility.
 
 ## Changelog
 
-- Qualify Codebase Memory MCP 0.13.0 and Kiro CLI 3.10.1 for standalone releases.
+- Qualify Codebase Memory MCP 0.13.0 and Kiro CLI 3.10.2 for standalone releases.
+- Qualify Playwright MCP 0.0.87 with Node.js 20+, retaining the compatible
+  minimum of 0.0.79.
+- Validate bounded broker live-log pagination when startup logs precede the
+  requested entry.
 - Use GitHub-hosted `macos-26` for native macOS validation and release builds.
 
 Full Changelog: [0.175.0...0.176.0](https://github.com/christiandoxa/prodex/compare/0.175.0...0.176.0)
