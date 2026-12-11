@@ -59,6 +59,7 @@ fn codex_sse_replay_classifies_the_request_and_observes_stream_affinity() {
         kinds,
         [
             "response.created",
+            "response.metadata",
             "response.output_item.added",
             "response.completed"
         ]
