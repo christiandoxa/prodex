@@ -86,7 +86,7 @@
     },
     {
       "type": "sse_stream",
-      "stream": ": keep-alive\nid: <id>\nevent: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"created_at\":\"<created_at>\",\"response\":{\"id\":\"<id>\",\"headers\":{\"x-codex-turn-state\":\"<turn_state>\",\"x-request-id\":\"<request_id>\"}},\"authorization_token\":\"<redacted>\"}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"response_id\":\"<response_id>\",\"item\":{\"id\":\"<id>\",\"type\":\"function_call\",\"call_id\":\"<call_id>\",\"name\":\"list_files\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":2,\"created_at\":\"<created_at>\",\"response\":{\"id\":\"<id>\",\"turn_state\":\"<turn_state>\"}}\n\ndata: [DONE]",
+      "stream": ": keep-alive\nid: <id>\nevent: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"created_at\":\"<created_at>\",\"response\":{\"id\":\"<id>\",\"headers\":{\"x-codex-turn-state\":\"<turn_state>\",\"x-request-id\":\"<request_id>\"}},\"authorization_token\":\"<redacted>\"}\n\nevent: response.metadata\ndata: {\"type\":\"response.metadata\",\"metadata\":{\"type\":\"safety_buffering_released\"}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"sequence_number\":1,\"response_id\":\"<response_id>\",\"item\":{\"id\":\"<id>\",\"type\":\"function_call\",\"call_id\":\"<call_id>\",\"name\":\"list_files\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":2,\"created_at\":\"<created_at>\",\"response\":{\"id\":\"<id>\",\"turn_state\":\"<turn_state>\"}}\n\ndata: [DONE]",
       "name": "codex_sse_stream"
     }
   ]

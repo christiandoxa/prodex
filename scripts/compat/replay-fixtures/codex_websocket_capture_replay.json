@@ -94,6 +94,17 @@
         }
       },
       "name": "codex_websocket_server_message"
+    },
+    {
+      "type": "websocket_message",
+      "direction": "upstream_to_client",
+      "message": {
+        "type": "response.metadata",
+        "metadata": {
+          "type": "safety_buffering_released"
+        }
+      },
+      "name": "codex_websocket_safety_buffering_release"
     }
   ]
 }

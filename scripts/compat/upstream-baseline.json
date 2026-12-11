@@ -2,7 +2,7 @@
   "codex": {
     "compatibility": {
       "upstream_repository": "https://github.com/openai/codex",
-      "baseline_source": "openai/codex rust-v0.177.0 release",
+      "baseline_source": "openai/codex rust-v0.177.1 release",
       "guard_command": "node scripts/compat/check-upstream-baseline.mjs",
       "format_version": 2,
       "critical_files": [
@@ -439,7 +439,10 @@
             "if let Some(error) = parse_error_event(event.error.as_ref(), event.headers.as_ref())",
             "return Err(ResponsesEventError::Api(error));",
             "Err(error) => {\n                let _ = tx_event.send(Err(error.into_api_error())).await;\n                return;",
-            "let error = ApiError::Stream(\"stream closed before response.completed\".into());"
+            "let error = ApiError::Stream(\"stream closed before response.completed\".into());",
+            "\"safety_buffering_released\" => {",
+            "show_buffering_ui: false,",
+            "faster_model: None,"
           ]
         },
         {
@@ -1625,7 +1628,8 @@
           "required_contains": [
             "last_server_reported_usage_item_count: usize",
             "self.last_model_output_item_count = Some(self.items.len() + 1);",
-            "self.set_token_info_with_boundary(Some(info), covered_item_count);"
+            "self.set_token_info_with_boundary(Some(info), covered_item_count);",
+            "AudioReference::Inline { audio_url } => estimate_inline_audio_context_tokens(audio_url),"
           ]
         },
         {
@@ -1915,6 +1919,36 @@
           "required_contains": [
             "let block_reason = common::failure_block_reason(&hook_events);",
             "should_block: block_reason.is_some(),"
+          ]
+        },
+        {
+          "path": "codex-rs/utils/audio/src/lib.rs",
+          "reason": "Native audio context estimates recover canonical short PCM16 RIFF durations while tool admission retains original probe and encoded-size fallback behavior.",
+          "required_contains": [
+            "pub fn estimate_inline_audio_context_tokens(audio_url: &str) -> usize",
+            "Some(AudioSamples::Probed(samples) | AudioSamples::Recovered(samples))",
+            "approx_token_count(audio_url).min(estimate_file_audio_tokens(/*duration*/ None))",
+            "Some(AudioSamples::Recovered(_)) | None => None,",
+            "return short_pcm16_riff_samples(&bytes).map(AudioSamples::Recovered);"
+          ]
+        },
+        {
+          "path": ".github/scripts/install-musl-build-tools.sh",
+          "reason": "Native Linux musl packages build OpenSSL and libcap for baseline x86-64 rather than inheriting runner CPU requirements.",
+          "required_contains": [
+            "native_cc+=\" -march=x86-64 -mtune=generic\"",
+            "OPENSSL_CC=\"${native_cc}\"",
+            "CC=\"${native_cc}\""
+          ]
+        },
+        {
+          "path": ".github/workflows/rust-release.yml",
+          "reason": "Native Linux x86-64 packages retain startup checks on CPUs without AVX or BMI2 and reach offline authentication through OpenSSL initialization.",
+          "required_contains": [
+            "- runner: ubuntu-24.04",
+            "for cpu in Nehalem SandyBridge; do",
+            "qemu-x86_64 -cpu \"$cpu\" ./codex exec --skip-git-repo-check smoke",
+            "grep -q 'Not logged in'"
           ]
         }
       ],
@@ -4557,9 +4591,65 @@
             "let block_reason = common::failure_block_reason(&hook_events);",
             "should_block: block_reason.is_some(),"
           ]
+        },
+        {
+          "id": "responses.safety-buffering-release",
+          "kind": "metadata_group",
+          "file": "codex-rs/codex-api/src/sse/responses.rs",
+          "reason": "Codex 0.177.1 clears buffering UI when native response metadata releases safety buffering; Prodex preserves this metadata unchanged.",
+          "file_contains_all": [
+            "\"safety_buffering_released\" => {",
+            "show_buffering_ui: false,",
+            "faster_model: None,"
+          ]
+        },
+        {
+          "id": "context.inline-audio-estimate",
+          "kind": "context_boundary",
+          "file": "codex-rs/core/src/context_manager/history.rs",
+          "reason": "Inline audio already in native history uses context-specific duration estimation without changing tool admission or replay truncation.",
+          "file_contains_all": [
+            "AudioReference::Inline { audio_url } => estimate_inline_audio_context_tokens(audio_url),"
+          ]
+        },
+        {
+          "id": "audio.context-duration-recovery",
+          "kind": "context_boundary",
+          "file": "codex-rs/utils/audio/src/lib.rs",
+          "reason": "Native audio context estimates recover canonical short PCM16 RIFF durations while tool admission retains original probe and encoded-size fallback behavior.",
+          "file_contains_all": [
+            "pub fn estimate_inline_audio_context_tokens(audio_url: &str) -> usize",
+            "Some(AudioSamples::Probed(samples) | AudioSamples::Recovered(samples))",
+            "approx_token_count(audio_url).min(estimate_file_audio_tokens(/*duration*/ None))",
+            "Some(AudioSamples::Recovered(_)) | None => None,",
+            "return short_pcm16_riff_samples(&bytes).map(AudioSamples::Recovered);"
+          ]
+        },
+        {
+          "id": "release.linux-musl-baseline-cpu",
+          "kind": "process_launch",
+          "file": ".github/scripts/install-musl-build-tools.sh",
+          "reason": "Native Linux musl packages build OpenSSL and libcap for baseline x86-64 rather than inheriting runner CPU requirements.",
+          "file_contains_all": [
+            "native_cc+=\" -march=x86-64 -mtune=generic\"",
+            "OPENSSL_CC=\"${native_cc}\"",
+            "CC=\"${native_cc}\""
+          ]
+        },
+        {
+          "id": "release.linux-musl-startup-smoke",
+          "kind": "process_launch",
+          "file": ".github/workflows/rust-release.yml",
+          "reason": "Native Linux x86-64 packages retain startup checks on CPUs without AVX or BMI2 and reach offline authentication through OpenSSL initialization.",
+          "file_contains_all": [
+            "- runner: ubuntu-24.04",
+            "for cpu in Nehalem SandyBridge; do",
+            "qemu-x86_64 -cpu \"$cpu\" ./codex exec --skip-git-repo-check smoke",
+            "grep -q 'Not logged in'"
+          ]
         }
       ],
-      "tested_codex_release": "rust-v0.177.0",
+      "tested_codex_release": "rust-v0.177.1",
       "patch_deltas": [
         {
           "from": "rust-v0.150.0",
@@ -5225,12 +5315,29 @@
           "stable_lifecycle_schemas_checked": 13,
           "stable_lifecycle_schemas_changed": [],
           "required_app_server_methods_checked": 12
+        },
+        {
+          "from": "rust-v0.177.0",
+          "to": "rust-v0.177.1",
+          "source_commit": "68bee04c62461278e97c4b88a9b04770aaa8539b",
+          "tag_object": "b27a9f2d7ae5bf3971eb5a2fcec2f567881f6ee1",
+          "upstream_release_date": "2026-12-11T05:52:49Z",
+          "summary": "Qualifies native safety-buffering release metadata, inline-audio context duration accounting, and baseline x86-64 Linux musl startup. Existing proxy routes, preserved headers, lifecycle schemas, and required app-server methods remain compatible.",
+          "prodex_action": "Preserve native safety-buffering metadata and audio payloads; keep context accounting and UI state with Codex, and use the official baseline-compatible Linux package.",
+          "native_linux_asset": "codex-package-x86_64-unknown-linux-musl.tar.gz",
+          "native_linux_package_sha256": "adddda54e486a41e38b700771d4bb0da1a1d51cc77a2b57dbd0ebfb08f06abf3",
+          "native_linux_asset_sha256": {
+            "codex": "601d7a778446c76f8d1df3521d5a72b4a302fd758785f07d533e6ae185230b40"
+          },
+          "stable_lifecycle_schemas_checked": 13,
+          "stable_lifecycle_schemas_changed": [],
+          "required_app_server_methods_checked": 12
         }
       ],
       "app_server_protocol": {
         "schema_command": "codex app-server generate-json-schema --out DIR",
         "schema_hash": null,
-        "schema_hash_note": "Native Codex 0.177.0 Linux stable lifecycle schemas are byte-identical to the qualified 0.176.0 fixtures; all 13 selected schemas and 12 required stable/experimental RPC methods remain checked.",
+        "schema_hash_note": "Native Codex 0.177.1 Linux stable lifecycle schemas are byte-identical to the qualified 0.177.0 fixtures; all 13 selected schemas and 12 required stable/experimental RPC methods remain checked.",
         "required_methods": [
           "initialize",
           "initialized",
@@ -5263,11 +5370,11 @@
       }
     },
     "latestRelease": {
-      "tag_name": "rust-v0.177.0",
-      "name": "0.177.0",
-      "published_at": "2026-12-11T00:32:06Z",
-      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.177.0",
-      "body_head": "Cloud plugin discovery, retained live conversation views, queued steering after auto-compaction, managed-gateway telemetry, and resumed-worker sandbox metadata preservation."
+      "tag_name": "rust-v0.177.1",
+      "name": "0.177.1",
+      "published_at": "2026-12-11T05:52:49Z",
+      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.177.1",
+      "body_head": "Native safety-buffering UI release handling, inline-audio context accounting, and portable x86-64 Linux musl startup."
     }
   },
   "claude": {

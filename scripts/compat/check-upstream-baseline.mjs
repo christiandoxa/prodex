@@ -11,6 +11,9 @@ const DEFAULT_SCHEMA_FIXTURE_PATH = path.join(
 );
 
 const REQUIRED_CRITICAL_FILES = [
+  "codex-rs/utils/audio/src/lib.rs",
+  ".github/scripts/install-musl-build-tools.sh",
+  ".github/workflows/rust-release.yml",
   "codex-rs/core/src/thread_manager.rs",
   "codex-rs/core/src/connectors.rs",
   "codex-rs/config/src/types.rs",
@@ -133,6 +136,24 @@ const REQUIRED_CRITICAL_FILES = [
 ];
 
 const REQUIRED_FILE_CONTAINS = {
+  "codex-rs/utils/audio/src/lib.rs": [
+    "pub fn estimate_inline_audio_context_tokens(audio_url: &str) -> usize",
+    "Some(AudioSamples::Probed(samples) | AudioSamples::Recovered(samples))",
+    "approx_token_count(audio_url).min(estimate_file_audio_tokens(/*duration*/ None))",
+    "Some(AudioSamples::Recovered(_)) | None => None,",
+    "return short_pcm16_riff_samples(&bytes).map(AudioSamples::Recovered);"
+  ],
+  ".github/scripts/install-musl-build-tools.sh": [
+    "native_cc+=\" -march=x86-64 -mtune=generic\"",
+    "OPENSSL_CC=\"${native_cc}\"",
+    "CC=\"${native_cc}\""
+  ],
+  ".github/workflows/rust-release.yml": [
+    "- runner: ubuntu-24.04",
+    "for cpu in Nehalem SandyBridge; do",
+    "qemu-x86_64 -cpu \"$cpu\" ./codex exec --skip-git-repo-check smoke",
+    "grep -q 'Not logged in'"
+  ],
   "codex-rs/core/src/thread_manager.rs": [
     "let provider = Arc::new(ProcessOwnedGrpcCodeModeSessionProvider::with_host_program(",
     "Feature::CodeModeHostOutputTruncation",
@@ -631,6 +652,9 @@ const REQUIRED_FILE_CONTAINS = {
     "faster_model",
   ],
   "codex-rs/codex-api/src/sse/responses.rs": [
+    "\"safety_buffering_released\" => {",
+    "show_buffering_ui: false,",
+    "faster_model: None,",
     "spawn_response_stream",
     ".preferred_request_id()",
     "process_sse",
@@ -1498,6 +1522,7 @@ const REQUIRED_FILE_CONTAINS = {
     "interrupt.send(codex_api::ResponseInterrupt::Cancel { deadline })",
   ],
   "codex-rs/core/src/context_manager/history.rs": [
+    "AudioReference::Inline { audio_url } => estimate_inline_audio_context_tokens(audio_url),",
     "last_server_reported_usage_item_count: usize",
     "self.last_model_output_item_count = Some(self.items.len() + 1);",
     "self.set_token_info_with_boundary(Some(info), covered_item_count);",
@@ -1658,6 +1683,57 @@ const REQUIRED_STREAM_EVENTS = [
 const COMPAT_FORMAT_VERSION_WITH_SEMANTIC_CHECKS = 2;
 
 const REQUIRED_SEMANTIC_CHECKS = [
+  {
+    "id": "responses.safety-buffering-release",
+    "kind": "metadata_group",
+    "file": "codex-rs/codex-api/src/sse/responses.rs",
+    "file_contains_all": [
+      "\"safety_buffering_released\" => {",
+      "show_buffering_ui: false,",
+      "faster_model: None,"
+    ]
+  },
+  {
+    "id": "context.inline-audio-estimate",
+    "kind": "context_boundary",
+    "file": "codex-rs/core/src/context_manager/history.rs",
+    "file_contains_all": [
+      "AudioReference::Inline { audio_url } => estimate_inline_audio_context_tokens(audio_url),"
+    ]
+  },
+  {
+    "id": "audio.context-duration-recovery",
+    "kind": "context_boundary",
+    "file": "codex-rs/utils/audio/src/lib.rs",
+    "file_contains_all": [
+      "pub fn estimate_inline_audio_context_tokens(audio_url: &str) -> usize",
+      "Some(AudioSamples::Probed(samples) | AudioSamples::Recovered(samples))",
+      "approx_token_count(audio_url).min(estimate_file_audio_tokens(/*duration*/ None))",
+      "Some(AudioSamples::Recovered(_)) | None => None,",
+      "return short_pcm16_riff_samples(&bytes).map(AudioSamples::Recovered);"
+    ]
+  },
+  {
+    "id": "release.linux-musl-baseline-cpu",
+    "kind": "process_launch",
+    "file": ".github/scripts/install-musl-build-tools.sh",
+    "file_contains_all": [
+      "native_cc+=\" -march=x86-64 -mtune=generic\"",
+      "OPENSSL_CC=\"${native_cc}\"",
+      "CC=\"${native_cc}\""
+    ]
+  },
+  {
+    "id": "release.linux-musl-startup-smoke",
+    "kind": "process_launch",
+    "file": ".github/workflows/rust-release.yml",
+    "file_contains_all": [
+      "- runner: ubuntu-24.04",
+      "for cpu in Nehalem SandyBridge; do",
+      "qemu-x86_64 -cpu \"$cpu\" ./codex exec --skip-git-repo-check smoke",
+      "grep -q 'Not logged in'"
+    ]
+  },
   {
     "id": "responses.statusless-retry-errors",
     "kind": "retry_metadata",
@@ -4526,6 +4602,11 @@ function runSelfTest() {
 
   // Retained and newly qualified contracts must reject the loss of a source marker.
   for (const id of [
+    "responses.safety-buffering-release",
+    "context.inline-audio-estimate",
+    "audio.context-duration-recovery",
+    "release.linux-musl-baseline-cpu",
+    "release.linux-musl-startup-smoke",
     "responses.statusless-retry-errors",
     "responses.immediate-stream-errors",
     "responses.scoped-spend-limits",

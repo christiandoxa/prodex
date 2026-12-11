@@ -39,6 +39,12 @@ const FIXTURES = [
       assert.match(stream.stream, /"x-codex-turn-state":"<turn_state>"/);
       assert.match(stream.stream, /"authorization_token":"<redacted>"/);
       assert.match(stream.stream, /data: \[DONE\]$/);
+      assert.ok(
+        stream.stream.includes(
+          'event: response.metadata\ndata: {"type":"response.metadata","metadata":{"type":"safety_buffering_released"}}',
+        ),
+        "SSE capture must preserve native safety-buffering release metadata",
+      );
       assertNoNeedles(text, ["resp_sse_", "sess_sse_", "turn_sse_", "req_sse_", "call_sse_"]);
     },
   },
@@ -50,10 +56,10 @@ const FIXTURES = [
       assert.equal(fixture.source, "codex_websocket_capture.jsonl");
       assert.deepEqual(
         fixture.records.map((record) => record.type),
-        ["request", "websocket_message", "websocket_message"],
+        ["request", "websocket_message", "websocket_message", "websocket_message"],
       );
 
-      const [handshake, clientMessage, serverMessage] = fixture.records;
+      const [handshake, clientMessage, serverMessage, bufferingRelease] = fixture.records;
       assert.equal(handshake.method, "GET");
       assert.equal(handshake.path_and_query, "/backend-api/codex/responses?transport=websocket");
       assertHeader(handshake, "Authorization", "Bearer <redacted>");
@@ -76,6 +82,11 @@ const FIXTURES = [
         token: "<redacted>",
       });
       assert.equal(serverMessage.direction, "upstream_to_client");
+      assert.equal(bufferingRelease.direction, "upstream_to_client");
+      assert.deepEqual(bufferingRelease.message, {
+        type: "response.metadata",
+        metadata: { type: "safety_buffering_released" },
+      });
       assert.equal(serverMessage.message.response.id, "<id>");
       assert.equal(serverMessage.message.response.headers["x-codex-turn-state"], "<turn_state>");
       assertNoNeedles(text, ["resp_ws_", "sess_ws_", "turn_ws_", "req_ws_", "call_ws_"]);
