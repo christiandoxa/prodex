@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 const OPENAI_TUNNEL_CLIENT_MINIMUM_VERSION: &str = "0.0.13";
-const OPENAI_TUNNEL_CLIENT_LATEST_STABLE_REFERENCE: &str = "0.0.22";
+const OPENAI_TUNNEL_CLIENT_LATEST_STABLE_REFERENCE: &str = "0.0.23";
 const OPENAI_TUNNEL_CLIENT_RELEASE_URL: &str =
     "https://github.com/openai/tunnel-client/releases/latest";
 const OPENAI_TUNNEL_CLIENT_READY_TIMEOUT: Duration = if cfg!(all(test, windows)) {
@@ -339,6 +339,10 @@ fn remove_inherited_tunnel_configuration(command: &mut Command) {
         "CONTROL_PLANE_TUNNEL_BASE_PATH",
         "CONTROL_PLANE_EXIT_ON_REQUIRED_UPGRADE",
         "MCP_OAUTH_DISCOVERY",
+        // Keep the managed relay headless when the native dashboard is opt-in.
+        "ADMIN_UI_ENABLED",
+        "OPEN_WEB_UI",
+        "ALLOW_REMOTE_UI",
         "ADMIN_UI_BASE_PATH",
         "ADMIN_UI_PUBLIC_ORIGIN",
         "CONTROL_PLANE_URL_PATH",
@@ -633,6 +637,10 @@ mod version_policy_tests {
                 "0.0.22+a6b1820911559da47f763c0b5e3651eb63702288 (git sha: a6b1820911559da47f763c0b5e3651eb63702288)",
                 "0.0.22",
             ),
+            (
+                "0.0.23+72a71696e39463b60e1b9a9eb87fe98d75c3aec1 (git sha: 72a71696e39463b60e1b9a9eb87fe98d75c3aec1)",
+                "0.0.23",
+            ),
         ] {
             assert_eq!(
                 prodex_kernel::rich::super_expose_tunnel_supported_version(
@@ -683,6 +691,9 @@ mod version_policy_tests {
             ("CONTROL_PLANE_TUNNEL_BASE_PATH", "/unrelated-tunnels"),
             ("CONTROL_PLANE_EXIT_ON_REQUIRED_UPGRADE", "true"),
             ("MCP_OAUTH_DISCOVERY", "disabled"),
+            ("ADMIN_UI_ENABLED", "true"),
+            ("OPEN_WEB_UI", "true"),
+            ("ALLOW_REMOTE_UI", "true"),
             ("ADMIN_UI_BASE_PATH", "/unrelated-tunnel"),
             ("ADMIN_UI_PUBLIC_ORIGIN", "https://admin.example.com"),
         ];
