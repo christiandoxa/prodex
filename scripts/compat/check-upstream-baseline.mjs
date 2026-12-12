@@ -11,6 +11,7 @@ const DEFAULT_SCHEMA_FIXTURE_PATH = path.join(
 );
 
 const REQUIRED_CRITICAL_FILES = [
+  "codex-rs/model-provider/src/amazon_bedrock/runtime_catalog.rs",
   "codex-rs/utils/audio/src/lib.rs",
   ".github/scripts/install-musl-build-tools.sh",
   ".github/workflows/rust-release.yml",
@@ -136,6 +137,14 @@ const REQUIRED_CRITICAL_FILES = [
 ];
 
 const REQUIRED_FILE_CONTAINS = {
+  "codex-rs/model-provider/src/amazon_bedrock/runtime_catalog.rs": [
+    "pub(super) fn static_runtime_model_catalog() -> ModelsResponse",
+    "| AMAZON_BEDROCK_GPT_6_3_ASTRA_MODEL_ID",
+    "[(\"global.\", \"Global\", 0), (\"us.\", \"US cross-region\", 1)]",
+    "variant.slug = format!(\"{prefix}{}\", model.slug);",
+    "variant.use_responses_lite = true;",
+    "normalize_bundled_bedrock_catalog(ModelsResponse { models }, BedrockEndpoint::Runtime)",
+  ],
   "codex-rs/utils/audio/src/lib.rs": [
     "pub fn estimate_inline_audio_context_tokens(audio_url: &str) -> usize",
     "Some(AudioSamples::Probed(samples) | AudioSamples::Recovered(samples))",
@@ -500,6 +509,15 @@ const REQUIRED_FILE_CONTAINS = {
     "has_stable_account",
   ],
   "codex-rs/models-manager/models.json": [
+    "\"slug\": \"gpt-6.3-astra\"",
+    "\"display_name\": \"GPT-6.3-Astra\"",
+    "\"input_modalities\": [\n        \"text\",\n        \"image\",\n        \"audio\"\n      ]",
+    "\"context_window\": 272000",
+    "\"max_context_window\": 872000",
+    "\"default_reasoning_level\": \"low\"",
+    "\"effort\": \"persistent\"",
+    "\"tool_mode\": \"code_mode_only\"",
+    "\"use_responses_lite\": true",
     "\"slug\": \"gpt-6.2-astra\"",
     "\"slug\": \"gpt-6.2-sol\"",
     "\"context_window\": 500000",
@@ -548,6 +566,7 @@ const REQUIRED_FILE_CONTAINS = {
     "model_tool_name_len(&model_name), 128",
   ],
   "codex-rs/model-provider-info/src/lib.rs": [
+    "pub const AMAZON_BEDROCK_GPT_6_3_ASTRA_MODEL_ID: &str = \"openai.gpt-6.3-astra\";",
     "pub fn supports_cyber_access_programs(&self, provider_id: &str) -> bool",
     "capabilities.cyber_access_programs",
     ".unwrap_or(provider_id == OPENAI_PROVIDER_ID)",
@@ -581,6 +600,11 @@ const REQUIRED_FILE_CONTAINS = {
     "#[serde(rename_all = \"snake_case\")]",
   ],
   "codex-rs/model-provider/src/amazon_bedrock/catalog.rs": [
+    "bundled_openai_model(GPT_6_3_ASTRA_OPENAI_MODEL_ID),\n                AMAZON_BEDROCK_GPT_6_3_ASTRA_MODEL_ID,\n                \"GPT-6.3 Astra\",\n                /*priority*/ 0,",
+    "remove_persistent_effort(model);",
+    "\"global.openai.gpt-6.3-astra\"",
+    "\"us.openai.gpt-6.3-astra\"",
+    ".retain(|modality| *modality != InputModality::Audio);",
     "static_model_catalog",
     "normalize_bedrock_catalog",
     "fn bedrock_model(",
@@ -608,6 +632,10 @@ const REQUIRED_FILE_CONTAINS = {
     "codex_http_client::is_allowed_chatgpt_host(host)",
   ],
   "codex-rs/model-provider/src/capabilities.rs": [
+    "pub(crate) fn remove_persistent_effort(model: &mut ModelInfo)",
+    ".retain(|level| level.effort != ReasoningEffort::Persistent);",
+    "if model.default_reasoning_level == Some(ReasoningEffort::Persistent) {",
+    "model.default_reasoning_level = None;",
     "ProviderCapabilities",
     "RemoteCompactionSupport",
     "remote_compaction",
@@ -1422,6 +1450,15 @@ const REQUIRED_FILE_CONTAINS = {
     "unnamed_permission_profile: if event.thread_id.is_none()"
   ],
   "codex-rs/model-provider/src/gcp/mod.rs": [
+    "| \"gpt-6.3-astra\"",
+    "remove_persistent_effort(model);",
+    "let is_fast = |tier: &str| ServiceTier::from_request_value(tier) == Some(ServiceTier::Fast);",
+    "model.additional_speed_tiers.retain(|tier| !is_fast(tier));",
+    "model.service_tiers.retain(|tier| !is_fast(&tier.id));",
+    "if model.default_service_tier.as_deref().is_some_and(is_fast) {",
+    "model.default_service_tier = None;",
+    "if model.slug == \"gpt-6.3-astra\" {",
+    ".retain(|modality| *modality != InputModality::Audio);",
     "struct GcpModelProvider",
     "GOOGLE_CLOUD_PROJECT",
     "GOOGLE_CLOUD_LOCATION",
@@ -1683,6 +1720,74 @@ const REQUIRED_STREAM_EVENTS = [
 const COMPAT_FORMAT_VERSION_WITH_SEMANTIC_CHECKS = 2;
 
 const REQUIRED_SEMANTIC_CHECKS = [
+  {
+    "id": "models.gpt63-native-contract",
+    "kind": "model_metadata",
+    "file": "codex-rs/models-manager/models.json",
+    "file_contains_all": [
+      "\"slug\": \"gpt-6.3-astra\"",
+      "\"display_name\": \"GPT-6.3-Astra\"",
+      "\"input_modalities\": [\n        \"text\",\n        \"image\",\n        \"audio\"\n      ]",
+      "\"context_window\": 272000",
+      "\"max_context_window\": 872000",
+      "\"default_reasoning_level\": \"low\"",
+      "\"effort\": \"persistent\"",
+      "\"tool_mode\": \"code_mode_only\"",
+      "\"use_responses_lite\": true"
+    ]
+  },
+  {
+    "id": "model-provider.persistent-effort-normalization",
+    "kind": "provider_capabilities",
+    "file": "codex-rs/model-provider/src/capabilities.rs",
+    "file_contains_all": [
+      "pub(crate) fn remove_persistent_effort(model: &mut ModelInfo)",
+      ".retain(|level| level.effort != ReasoningEffort::Persistent);",
+      "if model.default_reasoning_level == Some(ReasoningEffort::Persistent) {",
+      "model.default_reasoning_level = None;"
+    ]
+  },
+  {
+    "id": "bedrock.gpt63-catalog-capabilities",
+    "kind": "provider_catalog",
+    "file": "codex-rs/model-provider/src/amazon_bedrock/catalog.rs",
+    "file_contains_all": [
+      "bundled_openai_model(GPT_6_3_ASTRA_OPENAI_MODEL_ID),\n                AMAZON_BEDROCK_GPT_6_3_ASTRA_MODEL_ID,\n                \"GPT-6.3 Astra\",\n                /*priority*/ 0,",
+      "remove_persistent_effort(model);",
+      "\"global.openai.gpt-6.3-astra\"",
+      "\"us.openai.gpt-6.3-astra\"",
+      ".retain(|modality| *modality != InputModality::Audio);"
+    ]
+  },
+  {
+    "id": "bedrock.gpt63-runtime-routing",
+    "kind": "provider_catalog",
+    "file": "codex-rs/model-provider/src/amazon_bedrock/runtime_catalog.rs",
+    "file_contains_all": [
+      "pub(super) fn static_runtime_model_catalog() -> ModelsResponse",
+      "| AMAZON_BEDROCK_GPT_6_3_ASTRA_MODEL_ID",
+      "[(\"global.\", \"Global\", 0), (\"us.\", \"US cross-region\", 1)]",
+      "variant.slug = format!(\"{prefix}{}\", model.slug);",
+      "variant.use_responses_lite = true;",
+      "normalize_bundled_bedrock_catalog(ModelsResponse { models }, BedrockEndpoint::Runtime)"
+    ]
+  },
+  {
+    "id": "gcp.gpt63-catalog-capabilities",
+    "kind": "provider_catalog",
+    "file": "codex-rs/model-provider/src/gcp/mod.rs",
+    "file_contains_all": [
+      "| \"gpt-6.3-astra\"",
+      "remove_persistent_effort(model);",
+      "let is_fast = |tier: &str| ServiceTier::from_request_value(tier) == Some(ServiceTier::Fast);",
+      "model.additional_speed_tiers.retain(|tier| !is_fast(tier));",
+      "model.service_tiers.retain(|tier| !is_fast(&tier.id));",
+      "if model.default_service_tier.as_deref().is_some_and(is_fast) {",
+      "model.default_service_tier = None;",
+      "if model.slug == \"gpt-6.3-astra\" {",
+      ".retain(|modality| *modality != InputModality::Audio);"
+    ]
+  },
   {
     "id": "responses.safety-buffering-release",
     "kind": "metadata_group",
@@ -4602,6 +4707,11 @@ function runSelfTest() {
 
   // Retained and newly qualified contracts must reject the loss of a source marker.
   for (const id of [
+    "models.gpt63-native-contract",
+    "model-provider.persistent-effort-normalization",
+    "bedrock.gpt63-catalog-capabilities",
+    "bedrock.gpt63-runtime-routing",
+    "gcp.gpt63-catalog-capabilities",
     "responses.safety-buffering-release",
     "context.inline-audio-estimate",
     "audio.context-duration-recovery",

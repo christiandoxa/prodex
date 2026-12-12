@@ -71,10 +71,10 @@ fn model_choices_keep_order_and_deduplicate_aliases_and_unicode_custom_ids() {
     assert_eq!(choices.first(), Some(&ProviderModelChoice::ProviderDefault));
     assert_eq!(
         choices[1],
-        ProviderModelChoice::Model("gpt-6.2-astra".to_string())
+        ProviderModelChoice::Model("gpt-6.3-astra".to_string())
     );
     assert_eq!(
-        choices[6],
+        choices[7],
         ProviderModelChoice::Model("gpt-6-luna".to_string())
     );
     assert!(choices.contains(&ProviderModelChoice::Model("gpt-5.6-sol".to_string())));
@@ -447,5 +447,63 @@ fn gpt62_catalog_preserves_native_ids_and_reasoning_contract() {
                 .id,
             expected
         );
+    }
+}
+
+#[test]
+fn gpt63_catalog_is_selectable_without_retargeting_existing_models() {
+    let id = "gpt-6.3-astra";
+    let entry = provider_catalog_entry(ProviderId::OpenAi, id)
+        .expect("GPT-6.3 Astra must be present in the OpenAI catalog");
+    assert_eq!(entry.context_window_tokens, Some(1_050_000));
+    assert_eq!(entry.max_output_tokens, Some(128_000));
+    assert!(entry.feature_flags.vision && entry.feature_flags.audio && entry.feature_flags.tools);
+    assert!(!entry.pricing_known);
+
+    let choices = resolve_provider_model_choices(
+        ProviderId::OpenAi,
+        &["GPT-6.3-ASTRA".into(), "profile-model".into()],
+        Some(id),
+    );
+    assert_eq!(choices[0], ProviderModelChoice::ProviderDefault);
+    assert_eq!(choices[1], ProviderModelChoice::Model(id.into()));
+    assert_eq!(
+        choices
+            .iter()
+            .filter(|choice| **choice == ProviderModelChoice::Model(id.into()))
+            .count(),
+        1
+    );
+    assert!(choices.contains(&ProviderModelChoice::Model("gpt-6.2-astra".into())));
+    assert!(choices.contains(&ProviderModelChoice::Model("profile-model".into())));
+    assert_eq!(
+        provider_catalog_entry(ProviderId::OpenAi, "astra")
+            .unwrap()
+            .id,
+        "gpt-6-astra"
+    );
+
+    let resolution =
+        provider_model_reasoning_resolution(ProviderId::OpenAi, Some(id), None).unwrap();
+    assert_eq!(
+        resolution.default_reasoning_effort,
+        Some(ProviderReasoningEffort::Low)
+    );
+    for effort in ["low", "medium", "high", "xhigh", "max", "ultra"] {
+        assert!(
+            provider_model_reasoning_resolution(ProviderId::OpenAi, Some(id), Some(effort)).is_ok()
+        );
+    }
+    for effort in ["none", "minimal"] {
+        assert_eq!(
+            provider_model_reasoning_resolution(ProviderId::OpenAi, Some(id), Some(effort)),
+            Err(ProviderModelReasoningError::UnsupportedEffort)
+        );
+    }
+
+    let catalog = provider_model_catalog_json(ProviderId::OpenAi);
+    assert_eq!(catalog.iter().filter(|model| model["id"] == id).count(), 1);
+    for provider in [ProviderId::Copilot, ProviderId::Kiro, ProviderId::Local] {
+        assert!(provider_catalog_entry(provider, id).is_none());
     }
 }

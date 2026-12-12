@@ -10,12 +10,26 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const baseline = JSON.parse(readFileSync(join(root, "scripts/compat/upstream-baseline.json"), "utf8"));
 
 for (const [id, needle] of [
+  ["models.gpt63-native-contract", '"slug": "gpt-6.3-astra"'],
+  [
+    "model-provider.persistent-effort-normalization",
+    ".retain(|level| level.effort != ReasoningEffort::Persistent);",
+  ],
+  [
+    "bedrock.gpt63-catalog-capabilities",
+    ".retain(|modality| *modality != InputModality::Audio);",
+  ],
+  ["bedrock.gpt63-runtime-routing", "| AMAZON_BEDROCK_GPT_6_3_ASTRA_MODEL_ID"],
+  [
+    "gcp.gpt63-catalog-capabilities",
+    "model.service_tiers.retain(|tier| !is_fast(&tier.id));",
+  ],
   ["models.gpt62-native-contract", '"slug": "gpt-6.2-sol"'],
   ["responses.provider-output-normalization", "provider.normalize_completed_output_item(&mut item);"],
   ["bedrock.mantle-commentary-replay", "*annotations = None;"],
 ]) {
   test(`upstream guard rejects a missing ${id} contract`, () => {
-    const directory = mkdtempSync(join(tmpdir(), "prodex-gpt62-contract-"));
+    const directory = mkdtempSync(join(tmpdir(), "prodex-model-contract-"));
     try {
       const mutated = structuredClone(baseline);
       const check = mutated.codex.compatibility.semantic_checks.find((entry) => entry.id === id);

@@ -147,7 +147,7 @@ fn ping_openai_tty_completes_dashboard_after_model_and_effort_prompts() {
         .find("Model:")
         .expect("dashboard should show the model label");
     let model = dashboard
-        .find("gpt-6.2-astra")
+        .find("gpt-6.3-astra")
         .expect("dashboard should show the selected model");
     let effort_label = dashboard
         .find("Effort:")
@@ -162,7 +162,7 @@ fn ping_openai_tty_completes_dashboard_after_model_and_effort_prompts() {
     assert_ping_args(&fixture, 1);
     let args = fs::read_to_string(&fixture.codex_args_log)
         .expect("failed to read fake Codex argument log");
-    assert!(args.lines().any(|arg| arg == "gpt-6.2-astra"), "{args}");
+    assert!(args.lines().any(|arg| arg == "gpt-6.3-astra"), "{args}");
     assert!(
         args.lines().any(|arg| arg == "model_reasoning_effort=low"),
         "{args}"

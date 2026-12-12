@@ -2,7 +2,7 @@
   "codex": {
     "compatibility": {
       "upstream_repository": "https://github.com/openai/codex",
-      "baseline_source": "openai/codex rust-v0.177.1 release",
+      "baseline_source": "openai/codex rust-v0.177.3 release",
       "guard_command": "node scripts/compat/check-upstream-baseline.mjs",
       "format_version": 2,
       "critical_files": [
@@ -202,7 +202,7 @@
         },
         {
           "path": "codex-rs/models-manager/models.json",
-          "reason": "GPT-6.2 native model metadata retains low default effort, ultra delegation, Responses Lite and model-specific context windows without API-maximum launch overrides.",
+          "reason": "Native GPT-6.2 and GPT-6.3 model metadata retains model-specific context defaults, low default effort, supported delegation and additive input capabilities without API-maximum launch overrides.",
           "required_contains": [
             "\"display_name\": \"GPT-6-Luna\"",
             "\"display_name\": \"GPT-6.1-Sol\"",
@@ -225,7 +225,13 @@
             "\"slug\": \"gpt-6.2-sol\"",
             "\"context_window\": 500000",
             "\"default_reasoning_level\": \"low\"",
-            "\"supports_reasoning_effort_updates\": true"
+            "\"supports_reasoning_effort_updates\": true",
+            "\"slug\": \"gpt-6.3-astra\"",
+            "\"display_name\": \"GPT-6.3-Astra\"",
+            "\"input_modalities\": [\n        \"text\",\n        \"image\",\n        \"audio\"\n      ]",
+            "\"effort\": \"persistent\"",
+            "\"tool_mode\": \"code_mode_only\"",
+            "\"use_responses_lite\": true"
           ]
         },
         {
@@ -295,7 +301,7 @@
         },
         {
           "path": "codex-rs/model-provider-info/src/lib.rs",
-          "reason": "Owns provider metadata and Bedrock model ID constants, including Codex 0.159.1 GPT-6.1 Sol plus retained GPT-6 Sol/Luna IDs used by direct Bedrock launches.",
+          "reason": "Owns provider metadata and retained Bedrock model IDs, including GPT-6.3 Astra for native Mantle and Runtime catalog launches.",
           "required_contains": [
             "ModelProviderInfo",
             "supports_standalone_web_search",
@@ -318,12 +324,13 @@
             "(GCP_PROVIDER_ID, gcp_provider)",
             "pub fn supports_cyber_access_programs(&self, provider_id: &str) -> bool",
             "capabilities.cyber_access_programs",
-            ".unwrap_or(provider_id == OPENAI_PROVIDER_ID)"
+            ".unwrap_or(provider_id == OPENAI_PROVIDER_ID)",
+            "pub const AMAZON_BEDROCK_GPT_6_3_ASTRA_MODEL_ID: &str = \"openai.gpt-6.3-astra\";"
           ]
         },
         {
           "path": "codex-rs/model-provider/src/amazon_bedrock/catalog.rs",
-          "reason": "Codex 0.161 retains provider catalog reasoning levels and multi-agent versions instead of removing Ultra or forcing V1. Unsupported service tiers, multimodal search, responses-lite, and tool-mode normalization remain upstream-owned.",
+          "reason": "Native Bedrock makes GPT-6.3 Astra its first bundled choice and removes unsupported Persistent and GPT-6.3 audio capabilities for base and routed model IDs.",
           "required_contains": [
             "static_model_catalog",
             "normalize_bedrock_catalog",
@@ -342,7 +349,12 @@
             "AMAZON_BEDROCK_GPT_6_LUNA_MODEL_ID",
             "configured_bedrock_catalogs_normalize_unsupported_model_capabilities",
             "model.multi_agent_version = version",
-            "Some(MultiAgentVersion::V2)"
+            "Some(MultiAgentVersion::V2)",
+            "bundled_openai_model(GPT_6_3_ASTRA_OPENAI_MODEL_ID),\n                AMAZON_BEDROCK_GPT_6_3_ASTRA_MODEL_ID,\n                \"GPT-6.3 Astra\",\n                /*priority*/ 0,",
+            "remove_persistent_effort(model);",
+            "\"global.openai.gpt-6.3-astra\"",
+            "\"us.openai.gpt-6.3-astra\"",
+            ".retain(|modality| *modality != InputModality::Audio);"
           ]
         },
         {
@@ -1258,7 +1270,7 @@
         },
         {
           "path": "codex-rs/model-provider/src/capabilities.rs",
-          "reason": "Owns provider capability defaults and custom-provider override resolution, including the moved Azure Responses test.",
+          "reason": "Native Bedrock and Vertex catalogs remove unsupported Persistent reasoning and clear a Persistent default while retaining other model effort choices.",
           "required_contains": [
             "ProviderCapabilities",
             "RemoteCompactionSupport",
@@ -1272,7 +1284,11 @@
             "unwrap_or(defaults.external_web_access)",
             "unwrap_or(defaults.remote_compaction)",
             "overrides\n                .external_web_access",
-            "overrides\n                .remote_compaction"
+            "overrides\n                .remote_compaction",
+            "pub(crate) fn remove_persistent_effort(model: &mut ModelInfo)",
+            ".retain(|level| level.effort != ReasoningEffort::Persistent);",
+            "if model.default_reasoning_level == Some(ReasoningEffort::Persistent) {",
+            "model.default_reasoning_level = None;"
           ]
         },
         {
@@ -1457,7 +1473,7 @@
         },
         {
           "path": "codex-rs/model-provider/src/gcp/mod.rs",
-          "reason": "Owns native Vertex AI routing, credentials, and capabilities. The provider selects supported models from the configured or bundled catalog and disables standalone apply_patch.",
+          "reason": "Native Vertex accepts GPT-6.3 Astra, removes unsupported Persistent and Fast/priority options, clears unsupported defaults and keeps its GPT-6.3 input limited to text and image.",
           "required_contains": [
             "struct GcpModelProvider",
             "GOOGLE_CLOUD_PROJECT",
@@ -1468,7 +1484,16 @@
             "codex_models_manager::ModelOrigin::ExplicitConfig",
             ".or_else(|| codex_models_manager::bundled_models_response().ok())",
             "model_catalog.models.retain(|model| {",
-            "model.apply_patch_tool_type = None"
+            "model.apply_patch_tool_type = None",
+            "| \"gpt-6.3-astra\"",
+            "remove_persistent_effort(model);",
+            "let is_fast = |tier: &str| ServiceTier::from_request_value(tier) == Some(ServiceTier::Fast);",
+            "model.additional_speed_tiers.retain(|tier| !is_fast(tier));",
+            "model.service_tiers.retain(|tier| !is_fast(&tier.id));",
+            "if model.default_service_tier.as_deref().is_some_and(is_fast) {",
+            "model.default_service_tier = None;",
+            "if model.slug == \"gpt-6.3-astra\" {",
+            ".retain(|modality| *modality != InputModality::Audio);"
           ]
         },
         {
@@ -1949,6 +1974,18 @@
             "for cpu in Nehalem SandyBridge; do",
             "qemu-x86_64 -cpu \"$cpu\" ./codex exec --skip-git-repo-check smoke",
             "grep -q 'Not logged in'"
+          ]
+        },
+        {
+          "path": "codex-rs/model-provider/src/amazon_bedrock/runtime_catalog.rs",
+          "reason": "Native Bedrock Runtime exposes both global and US GPT-6.3 Astra routing variants with Responses Lite and the same bundled capability normalization.",
+          "required_contains": [
+            "pub(super) fn static_runtime_model_catalog() -> ModelsResponse",
+            "| AMAZON_BEDROCK_GPT_6_3_ASTRA_MODEL_ID",
+            "[(\"global.\", \"Global\", 0), (\"us.\", \"US cross-region\", 1)]",
+            "variant.slug = format!(\"{prefix}{}\", model.slug);",
+            "variant.use_responses_lite = true;",
+            "normalize_bundled_bedrock_catalog(ModelsResponse { models }, BedrockEndpoint::Runtime)"
           ]
         }
       ],
@@ -4647,9 +4684,82 @@
             "qemu-x86_64 -cpu \"$cpu\" ./codex exec --skip-git-repo-check smoke",
             "grep -q 'Not logged in'"
           ]
+        },
+        {
+          "id": "models.gpt63-native-contract",
+          "kind": "model_metadata",
+          "file": "codex-rs/models-manager/models.json",
+          "reason": "GPT-6.3 Astra adds native audio input and Persistent alongside low default effort, Responses Lite, Code Mode and the conservative 272000-token native context default.",
+          "file_contains_all": [
+            "\"slug\": \"gpt-6.3-astra\"",
+            "\"display_name\": \"GPT-6.3-Astra\"",
+            "\"input_modalities\": [\n        \"text\",\n        \"image\",\n        \"audio\"\n      ]",
+            "\"context_window\": 272000",
+            "\"max_context_window\": 872000",
+            "\"default_reasoning_level\": \"low\"",
+            "\"effort\": \"persistent\"",
+            "\"tool_mode\": \"code_mode_only\"",
+            "\"use_responses_lite\": true"
+          ]
+        },
+        {
+          "id": "model-provider.persistent-effort-normalization",
+          "kind": "provider_capabilities",
+          "file": "codex-rs/model-provider/src/capabilities.rs",
+          "reason": "Native Bedrock and Vertex catalogs remove unsupported Persistent reasoning and clear a Persistent default while retaining other model effort choices.",
+          "file_contains_all": [
+            "pub(crate) fn remove_persistent_effort(model: &mut ModelInfo)",
+            ".retain(|level| level.effort != ReasoningEffort::Persistent);",
+            "if model.default_reasoning_level == Some(ReasoningEffort::Persistent) {",
+            "model.default_reasoning_level = None;"
+          ]
+        },
+        {
+          "id": "bedrock.gpt63-catalog-capabilities",
+          "kind": "provider_catalog",
+          "file": "codex-rs/model-provider/src/amazon_bedrock/catalog.rs",
+          "reason": "Native Bedrock makes GPT-6.3 Astra its first bundled choice and removes unsupported Persistent and GPT-6.3 audio capabilities for base and routed model IDs.",
+          "file_contains_all": [
+            "bundled_openai_model(GPT_6_3_ASTRA_OPENAI_MODEL_ID),\n                AMAZON_BEDROCK_GPT_6_3_ASTRA_MODEL_ID,\n                \"GPT-6.3 Astra\",\n                /*priority*/ 0,",
+            "remove_persistent_effort(model);",
+            "\"global.openai.gpt-6.3-astra\"",
+            "\"us.openai.gpt-6.3-astra\"",
+            ".retain(|modality| *modality != InputModality::Audio);"
+          ]
+        },
+        {
+          "id": "bedrock.gpt63-runtime-routing",
+          "kind": "provider_catalog",
+          "file": "codex-rs/model-provider/src/amazon_bedrock/runtime_catalog.rs",
+          "reason": "Native Bedrock Runtime exposes both global and US GPT-6.3 Astra routing variants with Responses Lite and the same bundled capability normalization.",
+          "file_contains_all": [
+            "pub(super) fn static_runtime_model_catalog() -> ModelsResponse",
+            "| AMAZON_BEDROCK_GPT_6_3_ASTRA_MODEL_ID",
+            "[(\"global.\", \"Global\", 0), (\"us.\", \"US cross-region\", 1)]",
+            "variant.slug = format!(\"{prefix}{}\", model.slug);",
+            "variant.use_responses_lite = true;",
+            "normalize_bundled_bedrock_catalog(ModelsResponse { models }, BedrockEndpoint::Runtime)"
+          ]
+        },
+        {
+          "id": "gcp.gpt63-catalog-capabilities",
+          "kind": "provider_catalog",
+          "file": "codex-rs/model-provider/src/gcp/mod.rs",
+          "reason": "Native Vertex accepts GPT-6.3 Astra, removes unsupported Persistent and Fast/priority options, clears unsupported defaults and keeps its GPT-6.3 input limited to text and image.",
+          "file_contains_all": [
+            "| \"gpt-6.3-astra\"",
+            "remove_persistent_effort(model);",
+            "let is_fast = |tier: &str| ServiceTier::from_request_value(tier) == Some(ServiceTier::Fast);",
+            "model.additional_speed_tiers.retain(|tier| !is_fast(tier));",
+            "model.service_tiers.retain(|tier| !is_fast(&tier.id));",
+            "if model.default_service_tier.as_deref().is_some_and(is_fast) {",
+            "model.default_service_tier = None;",
+            "if model.slug == \"gpt-6.3-astra\" {",
+            ".retain(|modality| *modality != InputModality::Audio);"
+          ]
         }
       ],
-      "tested_codex_release": "rust-v0.177.1",
+      "tested_codex_release": "rust-v0.177.3",
       "patch_deltas": [
         {
           "from": "rust-v0.150.0",
@@ -5332,12 +5442,30 @@
           "stable_lifecycle_schemas_checked": 13,
           "stable_lifecycle_schemas_changed": [],
           "required_app_server_methods_checked": 12
+        },
+        {
+          "from": "rust-v0.177.1",
+          "to": "rust-v0.177.3",
+          "source_commit": "58a34cdec07973026e933ce8ee6d436df11d22b9",
+          "tag_object": "2fa942ab837a7506bdaba759072956717f496a9d",
+          "upstream_release_date": "2026-12-11T23:26:08Z",
+          "tree_comparison": "Exact tagged trees; 3 commits, 32 changed files, 447 additions and 108 deletions.",
+          "summary": "Qualifies GPT-6.3 Astra as the native catalog default with low reasoning, audio input and Persistent support. Native Bedrock and Vertex remove unsupported Persistent and GPT-6.3 audio options; Vertex also removes Fast/priority tiers. Existing proxy routes, preserved headers, stream events and lifecycle contracts remain compatible.",
+          "prodex_action": "Expose GPT-6.3 Astra in the OpenAI fallback catalog and use its conservative 272000-token native Smart Context fallback. Preserve native model discovery, reasoning ownership and provider-specific capability normalization without rewriting cloud-provider options.",
+          "native_linux_asset": "codex-x86_64-unknown-linux-musl.zst",
+          "native_linux_package_sha256": "9d8b17587d984770c3f4f48e59b2238fede63b1475c59d9985c4c157e1f7b847",
+          "native_linux_asset_sha256": {
+            "codex": "09896056e5ecc23fa753f5bc300cdde6bf0226f5d09aa2fe9f3e7271bfc72d5e"
+          },
+          "stable_lifecycle_schemas_checked": 13,
+          "stable_lifecycle_schemas_changed": [],
+          "required_app_server_methods_checked": 12
         }
       ],
       "app_server_protocol": {
         "schema_command": "codex app-server generate-json-schema --out DIR",
         "schema_hash": null,
-        "schema_hash_note": "Native Codex 0.177.1 Linux stable lifecycle schemas are byte-identical to the qualified 0.177.0 fixtures; all 13 selected schemas and 12 required stable/experimental RPC methods remain checked.",
+        "schema_hash_note": "Native Codex 0.177.3 Linux stable lifecycle schemas are byte-identical to the qualified 0.177.1 fixtures; all 13 selected schemas and 12 required stable/experimental RPC methods remain checked.",
         "required_methods": [
           "initialize",
           "initialized",
@@ -5370,11 +5498,11 @@
       }
     },
     "latestRelease": {
-      "tag_name": "rust-v0.177.1",
-      "name": "0.177.1",
-      "published_at": "2026-12-11T05:52:49Z",
-      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.177.1",
-      "body_head": "Native safety-buffering UI release handling, inline-audio context accounting, and portable x86-64 Linux musl startup."
+      "tag_name": "rust-v0.177.3",
+      "name": "0.177.3",
+      "published_at": "2026-12-11T23:26:08Z",
+      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.177.3",
+      "body_head": "GPT-6.3 Astra becomes the native catalog default; Bedrock and Vertex normalize unsupported Persistent, audio and Fast capabilities."
     }
   },
   "claude": {

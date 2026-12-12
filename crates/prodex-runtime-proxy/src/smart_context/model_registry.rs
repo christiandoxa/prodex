@@ -5,7 +5,7 @@ pub struct SmartContextModelContextWindow {
     pub registry_version: &'static str,
 }
 
-pub const SMART_CONTEXT_MODEL_REGISTRY_VERSION: &str = "smart-context-model-registry-v2";
+pub const SMART_CONTEXT_MODEL_REGISTRY_VERSION: &str = "smart-context-model-registry-v3";
 
 pub fn smart_context_model_context_window(
     model_name: Option<&str>,
@@ -13,7 +13,7 @@ pub fn smart_context_model_context_window(
     let key = super::core::normalized_model_name(model_name?)?.to_ascii_lowercase();
     // These fallback values reflect the native context defaults.
     let tokens = match key.as_str() {
-        "gpt-6.2-astra" => 272_000,
+        "gpt-6.2-astra" | "gpt-6.3-astra" => 272_000,
         "gpt-6.2-sol" => 500_000,
         "unsloth/qwen3.5-35b-a3b" => 16_384,
         "gpt-5.6-luna" | "gpt-6-astra" | "gpt-6.1-sol" | "gpt-6.1-terra" | "gpt-6-sol"

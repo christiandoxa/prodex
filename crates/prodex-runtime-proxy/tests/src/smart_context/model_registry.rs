@@ -109,3 +109,19 @@ fn gpt62_registry_uses_conservative_native_context_defaults() {
         None
     );
 }
+
+#[test]
+fn gpt63_registry_uses_native_context_instead_of_api_maximum() {
+    let window = smart_context_model_context_window(Some(" GPT-6.3-ASTRA "))
+        .expect("GPT-6.3 Astra must resolve to its native context default");
+    assert_eq!(window.tokens, 272_000);
+    assert_eq!(window.source, "model_registry");
+    assert_eq!(
+        window.registry_version,
+        SMART_CONTEXT_MODEL_REGISTRY_VERSION
+    );
+    assert_eq!(
+        smart_context_model_context_window(Some("local-gpt-6.3-astra")),
+        None
+    );
+}
