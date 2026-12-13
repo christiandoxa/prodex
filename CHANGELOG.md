@@ -2,6 +2,48 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.177.4 - 2026-12-14
+
+### Misc
+
+- Qualify Ponytail 5.4.0 and retain historical pins (`9a9df29`)
+# Prodex 0.177.4
+
+Qualify [Codex 0.177.4](https://github.com/openai/codex/releases/tag/rust-v0.177.4)
+and refresh the audited Ponytail optional-tool reference to 5.4.0.
+
+## New Features
+
+- Record the exact Codex release, source commit, native package, and binary
+  provenance for the 0.177.4 compatibility baseline.
+- Qualify native Codex's explicit per-turn access-program selection and provider
+  eligibility after removal of composer-prediction inheritance.
+- Add a focused semantic guard and negative regression coverage for that
+  current-turn selection boundary.
+- Verify the 13 selected stable app-server lifecycle schema hashes and the 12
+  required RPC methods across the generated stable and experimental surfaces.
+
+Existing GPT-6.3 Astra catalog metadata, native context accounting, explicit
+launch settings, account-discovered model catalogs, and Responses transport
+behavior retain their established contracts.
+
+## Bug Fixes
+
+- Qualify [Ponytail 5.4.0](https://github.com/DietrichGebert/ponytail/releases/tag/v5.4.0)
+  against its immutable source commit and audited tree digest.
+- Retain the supported minimum version and explicit integrity pins for previously
+  audited releases, including 5.3.3.
+- Extend regression coverage so upgrading the latest reference preserves the
+  historical 5.3.3 manifest verification boundary.
+
+## Changelog
+
+- Update the tested Codex release and latest-qualified reference to 0.177.4.
+- Refresh the Ponytail audit record, runtime reference, and optional-tool docs.
+- Synchronize Cargo, npm, lockfile, and documentation metadata for Prodex 0.177.4.
+
+Full Changelog: [0.177.3...0.177.4](https://github.com/christiandoxa/prodex/compare/0.177.3...0.177.4)
+
 ## 0.177.3 - 2026-12-12
 
 ### Docs
@@ -12,54 +54,6 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 
 - Qualify Codex 0.177.3 and GPT-6.3 Astra (`d79bbb7`)
 - Qualify 0.0.23 and keep managed relay headless (`7aa0cde`)
-# Prodex 0.177.3
-
-Qualify [Codex 0.177.3](https://github.com/openai/codex/releases/tag/rust-v0.177.3)
-and add GPT-6.3 Astra to the canonical OpenAI model catalog.
-
-## New Features
-
-- Add `gpt-6.3-astra` as the first model in the offline OpenAI picker, with
-  text, image, and audio-input metadata. Audio understanding uses Responses.
-- Record the verified API context and output limits and the native Codex
-  reasoning defaults. Account-discovered catalogs remain authoritative for
-  availability and supported reasoning levels.
-
-## Bug Fixes
-
-- Resolve GPT-6.3 Astra to its conservative 272,000-token native context default
-  in Smart Context accounting.
-- Qualify Codex's provider capability filtering for Bedrock and Vertex AI,
-  including Persistent reasoning, audio input, and Vertex Fast mode.
-- Keep the managed tunnel helper headless when its parent environment contains
-  tunnel-client UI activation settings.
-
-## Compatibility and Upgrade
-
-The [official GPT-6.3 Astra API metadata](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
-specifies a 1,050,000-token context window and 128,000 output tokens. The
-[pinned native Codex catalog](https://github.com/openai/codex/blob/58a34cdec07973026e933ce8ee6d436df11d22b9/codex-rs/models-manager/models.json)
-starts at 272,000 context tokens and allows an opt-in maximum of 872,000.
-Explicit launch settings retain precedence over Prodex's fallback accounting.
-
-Persistent mode remains owned by native Codex, including its request
-normalization and provider restrictions. Existing exact model IDs, established
-`astra` and `sol` aliases, saved sessions, and account catalog boundaries are
-preserved. Pricing fields remain unset because the flat catalog cannot represent
-context-length, cache, and processing-tier rates faithfully.
-
-## Changelog
-
-- Record exact Codex source and native-binary provenance and verify stable and
-  experimental app-server lifecycle schemas.
-- Extend model-selection, account-boundary, native-context, and upstream
-  capability regression coverage.
-- Qualify [tunnel-client 0.0.23](https://github.com/openai/tunnel-client/releases/tag/v0.0.23)
-  and update the latest-stable reference while retaining the existing minimum
-  supported version.
-- Synchronize Cargo, npm, lockfile, and documentation metadata for Prodex 0.177.3.
-
-Full Changelog: [0.177.1...0.177.3](https://github.com/christiandoxa/prodex/compare/0.177.1...0.177.3)
 
 ## 0.177.1 - 2026-12-11
 
@@ -315,9 +309,3 @@ Full Changelog: [0.177.1...0.177.3](https://github.com/christiandoxa/prodex/comp
 
 - Align packaging with current CLI targets (`3e3c1cc`)
 - Build strict Mojo images on stable dependencies (`da32122`)
-
-## 0.172.0 - 2026-11-24
-
-### Misc
-
-- Qualify native 0.172 compatibility (`88f4cbf`)
