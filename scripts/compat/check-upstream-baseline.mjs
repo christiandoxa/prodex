@@ -11,6 +11,7 @@ const DEFAULT_SCHEMA_FIXTURE_PATH = path.join(
 );
 
 const REQUIRED_CRITICAL_FILES = [
+  "codex-rs/core/src/session/turn_context.rs",
   "codex-rs/model-provider/src/amazon_bedrock/runtime_catalog.rs",
   "codex-rs/utils/audio/src/lib.rs",
   ".github/scripts/install-musl-build-tools.sh",
@@ -137,6 +138,10 @@ const REQUIRED_CRITICAL_FILES = [
 ];
 
 const REQUIRED_FILE_CONTAINS = {
+  "codex-rs/core/src/session/turn_context.rs": [
+    "cyber_access_program::for_provider(&turn_context.config, options.cyber_access_program);",
+    "ContinuationCyberAccessProgram::capture(self, &turn_context)"
+  ],
   "codex-rs/model-provider/src/amazon_bedrock/runtime_catalog.rs": [
     "pub(super) fn static_runtime_model_catalog() -> ModelsResponse",
     "| AMAZON_BEDROCK_GPT_6_3_ASTRA_MODEL_ID",
@@ -1720,6 +1725,15 @@ const REQUIRED_STREAM_EVENTS = [
 const COMPAT_FORMAT_VERSION_WITH_SEMANTIC_CHECKS = 2;
 
 const REQUIRED_SEMANTIC_CHECKS = [
+  {
+    "id": "turn-input.explicit-access-program",
+    "kind": "provider_boundary",
+    "file": "codex-rs/core/src/session/turn_context.rs",
+    "file_contains_all": [
+      "cyber_access_program::for_provider(&turn_context.config, options.cyber_access_program);",
+      "ContinuationCyberAccessProgram::capture(self, &turn_context)"
+    ]
+  },
   {
     "id": "models.gpt63-native-contract",
     "kind": "model_metadata",
@@ -4707,6 +4721,7 @@ function runSelfTest() {
 
   // Retained and newly qualified contracts must reject the loss of a source marker.
   for (const id of [
+    "turn-input.explicit-access-program",
     "models.gpt63-native-contract",
     "model-provider.persistent-effort-normalization",
     "bedrock.gpt63-catalog-capabilities",

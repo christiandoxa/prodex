@@ -10,6 +10,10 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const baseline = JSON.parse(readFileSync(join(root, "scripts/compat/upstream-baseline.json"), "utf8"));
 
 for (const [id, needle] of [
+  [
+    "turn-input.explicit-access-program",
+    "cyber_access_program::for_provider(&turn_context.config, options.cyber_access_program);",
+  ],
   ["models.gpt63-native-contract", '"slug": "gpt-6.3-astra"'],
   [
     "model-provider.persistent-effort-normalization",

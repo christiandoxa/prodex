@@ -2,7 +2,7 @@
   "codex": {
     "compatibility": {
       "upstream_repository": "https://github.com/openai/codex",
-      "baseline_source": "openai/codex rust-v0.177.3 release",
+      "baseline_source": "openai/codex rust-v0.177.4 release",
       "guard_command": "node scripts/compat/check-upstream-baseline.mjs",
       "format_version": 2,
       "critical_files": [
@@ -1986,6 +1986,14 @@
             "variant.slug = format!(\"{prefix}{}\", model.slug);",
             "variant.use_responses_lite = true;",
             "normalize_bundled_bedrock_catalog(ModelsResponse { models }, BedrockEndpoint::Runtime)"
+          ]
+        },
+        {
+          "path": "codex-rs/core/src/session/turn_context.rs",
+          "reason": "Current-turn selection passes native provider eligibility before continuation capture. Composer predictions do not inherit the source turn's access program; Prodex keeps this selection native-owned.",
+          "required_contains": [
+            "cyber_access_program::for_provider(&turn_context.config, options.cyber_access_program);",
+            "ContinuationCyberAccessProgram::capture(self, &turn_context)"
           ]
         }
       ],
@@ -4757,9 +4765,19 @@
             "if model.slug == \"gpt-6.3-astra\" {",
             ".retain(|modality| *modality != InputModality::Audio);"
           ]
+        },
+        {
+          "id": "turn-input.explicit-access-program",
+          "kind": "provider_boundary",
+          "file": "codex-rs/core/src/session/turn_context.rs",
+          "reason": "Current-turn selection passes native provider eligibility before continuation capture. Composer predictions do not inherit the source turn's access program; Prodex keeps this selection native-owned.",
+          "file_contains_all": [
+            "cyber_access_program::for_provider(&turn_context.config, options.cyber_access_program);",
+            "ContinuationCyberAccessProgram::capture(self, &turn_context)"
+          ]
         }
       ],
-      "tested_codex_release": "rust-v0.177.3",
+      "tested_codex_release": "rust-v0.177.4",
       "patch_deltas": [
         {
           "from": "rust-v0.150.0",
@@ -5460,12 +5478,31 @@
           "stable_lifecycle_schemas_checked": 13,
           "stable_lifecycle_schemas_changed": [],
           "required_app_server_methods_checked": 12
+        },
+        {
+          "from": "rust-v0.177.3",
+          "to": "rust-v0.177.4",
+          "source_commit": "50c90d2e9294930c2a5ee77eb106498f1e2a096e",
+          "tag_object": "14cc20e95e9a22439fdd9a5ae1a52a6b3269263e",
+          "upstream_pr": "#67501",
+          "upstream_release_date": "2026-12-12T21:59:07Z",
+          "tree_comparison": "Exact tagged trees; 2 commits, 9 changed files, 68 additions and 401 deletions.",
+          "summary": "Qualifies native composer predictions without source-turn access-program inheritance. Current-turn selection still passes provider eligibility before continuation capture; existing CLI options, catalogs, proxy routes, preserved headers and app-server lifecycle contracts remain compatible.",
+          "prodex_action": "Keep access-program selection and eligibility with Codex. Preserve explicit user options without synthesizing prediction inheritance or changing proxy, launcher or model-catalog behavior.",
+          "native_linux_asset": "codex-x86_64-unknown-linux-musl.zst",
+          "native_linux_package_sha256": "1f70e9620f311f9c40ff2463ae3f5b44227459464104af5af047ed1bc68af121",
+          "native_linux_asset_sha256": {
+            "codex": "3a06dba71debee8e224a2456767df20081b94478eae5341af05a8ba5f132885f"
+          },
+          "stable_lifecycle_schemas_checked": 13,
+          "stable_lifecycle_schemas_changed": [],
+          "required_app_server_methods_checked": 12
         }
       ],
       "app_server_protocol": {
         "schema_command": "codex app-server generate-json-schema --out DIR",
         "schema_hash": null,
-        "schema_hash_note": "Native Codex 0.177.3 Linux stable lifecycle schemas are byte-identical to the qualified 0.177.1 fixtures; all 13 selected schemas and 12 required stable/experimental RPC methods remain checked.",
+        "schema_hash_note": "Native Codex 0.177.4 Linux stable lifecycle schemas are byte-identical to the qualified 0.177.3 baseline; all 13 selected schemas and 12 required stable/experimental RPC methods remain checked.",
         "required_methods": [
           "initialize",
           "initialized",
@@ -5498,11 +5535,11 @@
       }
     },
     "latestRelease": {
-      "tag_name": "rust-v0.177.3",
-      "name": "0.177.3",
-      "published_at": "2026-12-11T23:26:08Z",
-      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.177.3",
-      "body_head": "GPT-6.3 Astra becomes the native catalog default; Bedrock and Vertex normalize unsupported Persistent, audio and Fast capabilities."
+      "tag_name": "rust-v0.177.4",
+      "name": "0.177.4",
+      "published_at": "2026-12-12T21:59:07Z",
+      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.177.4",
+      "body_head": "Composer predictions no longer inherit source-turn access programs; native per-turn provider eligibility and existing interface contracts remain compatible."
     }
   },
   "claude": {
