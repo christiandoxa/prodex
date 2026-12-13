@@ -58,7 +58,7 @@ an interactive launch; `--presidio` and `--no-presidio` keep their existing
 non-interactive meanings. `--tool` adds to the automatic set, not replaces it.
 
 The current release-qualified references are RTK 1.3.0, Codebase Memory MCP
-0.13.0, Playwright MCP 0.0.87, Ponytail 5.3.3, and Presidio 2.2.366. The freshness
+0.13.0, Playwright MCP 0.0.87, Ponytail 5.4.0, and Presidio 2.2.366. The freshness
 gate verifies upstream GitHub releases and the applicable npm/PyPI metadata.
 Qualification does not automatically replace running tools or services.
 
@@ -77,13 +77,13 @@ reused for another tool.
 
 ## Ponytail
 
-Ponytail uses a versioned manifest/tree contract, accepts stable 4.9.0 or newer, and selects the newest compatible managed directory. The current release-qualified reference is `<managed-root>/ponytail/5.3.3/` with metadata:
+Ponytail uses a versioned manifest/tree contract, accepts stable 4.9.0 or newer, and selects the newest compatible managed directory. The current release-qualified reference is `<managed-root>/ponytail/5.4.0/` with metadata:
 
 - source: `https://github.com/DietrichGebert/ponytail`
-- commit: `7801d061243d7b753bad0e0b3c057cd250b11755`
-- tree SHA-256: `3bd59937f9375a418f9f85c92b30b5d1404491578b784afa76d32ab2c1173af3`
+- commit: `4b36f09c2754e7663f93afe1ee8b79b684e59356`
+- tree SHA-256: `3eac06ff8ae832f981f990a119c6486f290231c04b578b1fa4a960c4ad248638`
 
-The 5.3.3 and previously qualified 5.3.2 references require their exact audited commits and complete tree digests. Existing stable 4.10.x checkouts remain accepted through the minimum-version and manifest-digest compatibility rules, including the previously qualified 4.10.0 legacy-manifest rule. Future stable releases are accepted when the plugin version matches the managed manifest and the recomputed tree digest matches that manifest.
+The 5.4.0 and previously qualified 5.3.3 and 5.3.2 references require their exact audited commits and complete tree digests. Existing stable 4.10.x checkouts remain accepted through the minimum-version and manifest-digest compatibility rules, including the previously qualified 4.10.0 legacy-manifest rule. Future stable releases are accepted when the plugin version matches the managed manifest and the recomputed tree digest matches that manifest.
 
 RTK requires `0.46.0` or newer; `1.3.0` is the latest stable release-qualified reference for this Prodex release. It remains externally managed and version-compatible rather than latest-only. Codebase Memory MCP
 `0.13.0` is the latest stable release validated for this Prodex release. Both resolve from

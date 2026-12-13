@@ -83,10 +83,14 @@ fn candidate() -> Result<Option<(PathBuf, PathBuf)>> {
 
 fn validate_manifest_content(manifest: &ToolInstallManifest, actual_digest: &str) -> Result<()> {
     let (expected_commit, expected_digest) = match manifest.version.as_str() {
-        // This previously qualified release still requires its audited metadata.
+        // Previously qualified releases still require their audited metadata.
         "5.3.2" => (
             "16352ac229eb08a9598dcae48fe9f2b342567d86",
             "8609325761024ea38a22f782fa49feae2c068ede9b31b42f03c224fd990f640e",
+        ),
+        "5.3.3" => (
+            "7801d061243d7b753bad0e0b3c057cd250b11755",
+            "3bd59937f9375a418f9f85c92b30b5d1404491578b784afa76d32ab2c1173af3",
         ),
         crate::PONYTAIL_LATEST_STABLE_REFERENCE => (
             crate::PONYTAIL_LATEST_STABLE_COMMIT,
@@ -271,19 +275,41 @@ mod tests {
     }
 
     #[test]
-    fn previously_qualified_release_still_requires_its_audited_identity() {
-        let mut manifest = ToolInstallManifest {
-            schema_version: 1,
-            id: "ponytail".to_string(),
-            version: "5.3.2".to_string(),
-            source: PONYTAIL_SOURCE.to_string(),
-            commit: "16352ac229eb08a9598dcae48fe9f2b342567d86".to_string(),
-            tree_sha256: "8609325761024ea38a22f782fa49feae2c068ede9b31b42f03c224fd990f640e"
-                .to_string(),
-        };
-        assert!(validate_manifest_content(&manifest, &manifest.tree_sha256).is_ok());
-        manifest.commit = "0123456789abcdef0123456789abcdef01234567".to_string();
-        assert!(validate_manifest_content(&manifest, &manifest.tree_sha256).is_err());
+    fn previously_qualified_releases_still_require_their_audited_identity() {
+        for (version, commit, digest) in [
+            (
+                "5.3.2",
+                "16352ac229eb08a9598dcae48fe9f2b342567d86",
+                "8609325761024ea38a22f782fa49feae2c068ede9b31b42f03c224fd990f640e",
+            ),
+            (
+                "5.3.3",
+                "7801d061243d7b753bad0e0b3c057cd250b11755",
+                "3bd59937f9375a418f9f85c92b30b5d1404491578b784afa76d32ab2c1173af3",
+            ),
+        ] {
+            let mut manifest = ToolInstallManifest {
+                schema_version: 1,
+                id: "ponytail".to_string(),
+                version: version.to_string(),
+                source: PONYTAIL_SOURCE.to_string(),
+                commit: commit.to_string(),
+                tree_sha256: digest.to_string(),
+            };
+            assert!(validate_manifest_content(&manifest, digest).is_ok());
+            for (candidate_commit, manifest_digest, actual_digest) in [
+                ("0123456789abcdef0123456789abcdef01234567", digest, digest),
+                (commit, "changed", "changed"),
+                (commit, digest, "changed"),
+            ] {
+                manifest.commit = candidate_commit.to_string();
+                manifest.tree_sha256 = manifest_digest.to_string();
+                assert!(
+                    validate_manifest_content(&manifest, actual_digest).is_err(),
+                    "previously qualified Ponytail {version} accepted changed identity"
+                );
+            }
+        }
     }
 
     #[test]

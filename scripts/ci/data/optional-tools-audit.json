@@ -83,11 +83,11 @@
     {
       "id": "ponytail",
       "repository": "https://github.com/DietrichGebert/ponytail",
-      "latest_stable": "5.3.3",
-      "release": "v5.3.3",
-      "commit": "7801d061243d7b753bad0e0b3c057cd250b11755",
-      "git_tree": "f5b46ca29f49b07da6390dc57803d3d0e7856bad",
-      "prodex_tree_sha256": "3bd59937f9375a418f9f85c92b30b5d1404491578b784afa76d32ab2c1173af3",
+      "latest_stable": "5.4.0",
+      "release": "v5.4.0",
+      "commit": "4b36f09c2754e7663f93afe1ee8b79b684e59356",
+      "git_tree": "95c7bc77e3b554d6e362e2093f7621f3275bf708",
+      "prodex_tree_sha256": "3eac06ff8ae832f981f990a119c6486f290231c04b578b1fa4a960c4ad248638",
       "license": "MIT",
       "runtime": "Node.js plugin; externally managed immutable checkout",
       "platforms": [
@@ -96,9 +96,9 @@
         "windows"
       ],
       "decision": "ADOPT_PACKAGE",
-      "notes": "Re-audited for Prodex 0.166.0 after the publication freshness gate found v5.3.3. All 214 regular source-archive files (12072835 bytes) match the official recursive Git tree; no symlinks or tree-limit exceptions. Codex and Claude plugin identities, shared hooks and skills remain compatible. No hooks, session imports or installers were executed; existing managed checkouts and minimum/legacy support rules are unchanged.",
-      "source_archive_sha256": "912e6981fb3e883bf33fe8a13e4af5f3ffb1481423ff16f3251c8b181ef5d5e1",
-      "audited_at": "2026-10-29T23:40:12.587623+00:00"
+      "notes": "Re-qualified for Prodex 0.177.4 after the release freshness check found v5.4.0. All 230 regular source-archive files (12519882 bytes) match the official recursive Git tree; no symlinks or tree-limit exceptions. Codex and Claude plugin identities, shared hook paths and skills remain compatible. No hooks, session imports or installers were executed. The 4.9.0 compatible minimum, previously qualified release identities and legacy-manifest rules remain unchanged.",
+      "source_archive_sha256": "e2bb85a45761a0f5d2b910f5e26c9447b852865e477491cafbac6f19e537d369",
+      "audited_at": "2026-12-13T23:19:13.391160+00:00"
     },
     {
       "id": "presidio",
