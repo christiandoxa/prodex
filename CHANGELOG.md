@@ -2,47 +2,39 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.178.0 - 2026-12-16
+
+- No grouped changes.
+# Prodex 0.178.0
+
+Qualify [Codex 0.178.0](https://github.com/openai/codex/releases/tag/rust-v0.178.0)
+against the tagged source and the native Linux CLI.
+
+## New Features
+
+- Track native WebSocket retry deadlines and connection generations after
+  temporary HTTP fallback.
+- Recognize the gateway spending limit error and optional thread item revision
+  in the app-server compatibility baseline.
+
+## Bug Fixes
+
+- Check that resume uses saved workspace roots and distinguishes explicit root
+  replacement from a working directory change.
+- Follow the plugin manifest parser to its new crate and retain dark logo checks.
+
+## Changelog
+
+- Refresh seven stable schema hashes and retain the six request schemas.
+- Keep native model selection, including eligible GPT-6.3 Astra defaults, in Codex.
+
+Full Changelog: [0.177.4...0.178.0](https://github.com/christiandoxa/prodex/compare/0.177.4...0.178.0)
+
 ## 0.177.4 - 2026-12-14
 
 ### Misc
 
 - Qualify Ponytail 5.4.0 and retain historical pins (`9a9df29`)
-# Prodex 0.177.4
-
-Qualify [Codex 0.177.4](https://github.com/openai/codex/releases/tag/rust-v0.177.4)
-and refresh the audited Ponytail optional-tool reference to 5.4.0.
-
-## New Features
-
-- Record the exact Codex release, source commit, native package, and binary
-  provenance for the 0.177.4 compatibility baseline.
-- Qualify native Codex's explicit per-turn access-program selection and provider
-  eligibility after removal of composer-prediction inheritance.
-- Add a focused semantic guard and negative regression coverage for that
-  current-turn selection boundary.
-- Verify the 13 selected stable app-server lifecycle schema hashes and the 12
-  required RPC methods across the generated stable and experimental surfaces.
-
-Existing GPT-6.3 Astra catalog metadata, native context accounting, explicit
-launch settings, account-discovered model catalogs, and Responses transport
-behavior retain their established contracts.
-
-## Bug Fixes
-
-- Qualify [Ponytail 5.4.0](https://github.com/DietrichGebert/ponytail/releases/tag/v5.4.0)
-  against its immutable source commit and audited tree digest.
-- Retain the supported minimum version and explicit integrity pins for previously
-  audited releases, including 5.3.3.
-- Extend regression coverage so upgrading the latest reference preserves the
-  historical 5.3.3 manifest verification boundary.
-
-## Changelog
-
-- Update the tested Codex release and latest-qualified reference to 0.177.4.
-- Refresh the Ponytail audit record, runtime reference, and optional-tool docs.
-- Synchronize Cargo, npm, lockfile, and documentation metadata for Prodex 0.177.4.
-
-Full Changelog: [0.177.3...0.177.4](https://github.com/christiandoxa/prodex/compare/0.177.3...0.177.4)
 
 ## 0.177.3 - 2026-12-12
 
@@ -298,14 +290,3 @@ Full Changelog: [0.177.3...0.177.4](https://github.com/christiandoxa/prodex/comp
 ### Misc
 
 - Include the Go model in the provider catalog (`1260268`)
-
-## 0.172.1 - 2026-11-24
-
-### Deps
-
-- Refresh stable Rust dependency graph (`3076d5a`)
-
-### Misc
-
-- Align packaging with current CLI targets (`3e3c1cc`)
-- Build strict Mojo images on stable dependencies (`da32122`)
