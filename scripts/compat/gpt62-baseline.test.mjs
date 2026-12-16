@@ -10,6 +10,9 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const baseline = JSON.parse(readFileSync(join(root, "scripts/compat/upstream-baseline.json"), "utf8"));
 
 for (const [id, needle] of [
+  ["runtime.websocket-auth-owner", "(std::mem::take(&mut state.cached), state.generation)"],
+  ["exec.resume-saved-settings", "let mut roots = response"],
+  ["tui.resume-saved-permissions", "workspace_roots: overrides.workspace_roots.is_some()"],
   [
     "turn-input.explicit-access-program",
     "cyber_access_program::for_provider(&turn_context.config, options.cyber_access_program);",

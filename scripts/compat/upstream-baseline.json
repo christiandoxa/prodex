@@ -2,7 +2,7 @@
   "codex": {
     "compatibility": {
       "upstream_repository": "https://github.com/openai/codex",
-      "baseline_source": "openai/codex rust-v0.177.4 release",
+      "baseline_source": "openai/codex rust-v0.178.0 release",
       "guard_command": "node scripts/compat/check-upstream-baseline.mjs",
       "format_version": 2,
       "critical_files": [
@@ -52,7 +52,9 @@
             "prepare_response_items_for_request",
             "responses_request_properties_mismatch",
             "auth_owner: Option<AuthOwner>",
-            "take_cached_websocket_session",
+            "(std::mem::take(&mut state.cached), state.generation)",
+            "cooldown.max(advice.deadline())",
+            "self.force_http_fallback(HttpFallback::Until(deadline), session_telemetry, err)",
             "build_responses_request",
             "responses_session_id",
             "session_source.is_non_root_agent()",
@@ -699,7 +701,7 @@
           ]
         },
         {
-          "path": "codex-rs/core-plugins/src/manifest.rs",
+          "path": "codex-rs/plugin-materialization/src/manifest.rs",
           "reason": "Owns local Codex plugin manifest parsing for interface logoDark dark-mode logo metadata used by embedded Prodex plugins.",
           "required_contains": [
             "RawPluginManifestInterface",
@@ -826,7 +828,9 @@
             "sandbox: sandbox.filter(|_| explicit_permissions)",
             "permissions: permissions.filter(|_| explicit_permissions)",
             "first_turn_cwd = None;",
-            "resumed_workspace_roots = Some(permissions.workspace_roots);",
+            "let mut roots = response",
+            ".runtime_workspace_roots",
+            "roots.extend(overrides.additional_writable_roots.into_iter()",
             "if !overrides.additional_writable_roots.is_empty()",
             "first_turn_workspace_roots = Some(roots);",
             "cwd: first_turn_cwd,",
@@ -1151,7 +1155,7 @@
             "overrides.approval_policy.is_some() || has(\"approval_policy\")",
             "overrides.approvals_reviewer.is_some() || has(\"approvals_reviewer\")",
             "overrides.permission_profile.is_some()",
-            "workspace_roots: overrides.cwd.is_some()",
+            "workspace_roots: overrides.workspace_roots.is_some()",
             "has(\"sandbox_workspace_write.writable_roots\")"
           ]
         },
@@ -2680,7 +2684,7 @@
         {
           "id": "plugins.dark-mode-logo",
           "kind": "metadata_group",
-          "file": "codex-rs/core-plugins/src/manifest.rs",
+          "file": "codex-rs/plugin-materialization/src/manifest.rs",
           "reason": "Codex 0.142.2 local plugin manifests can provide interface.logoDark; Prodex embedded Codex plugins should keep compatible metadata.",
           "file_contains_all": [
             "RawPluginManifestInterface",
@@ -3078,7 +3082,7 @@
             "overrides.approval_policy.is_some() || has(\"approval_policy\")",
             "overrides.approvals_reviewer.is_some() || has(\"approvals_reviewer\")",
             "overrides.permission_profile.is_some()",
-            "workspace_roots: overrides.cwd.is_some()",
+            "workspace_roots: overrides.workspace_roots.is_some()",
             "has(\"sandbox_workspace_write.writable_roots\")"
           ]
         },
@@ -4038,6 +4042,7 @@
           "reason": "Codex can reuse runtime-authenticated sockets while the connection key, runtime identity, routing affinity, and credential owner match. Owner changes clear turn state before reuse.",
           "file_contains_all": [
             "auth_owner: Option<AuthOwner>",
+            "(std::mem::take(&mut state.cached), state.generation)",
             "if websocket_session.auth_owner != auth_owner",
             "self.websocket_session.runtime_id != runtime_id",
             "self.websocket_session.connection_key.as_ref() != Some(&connection_key)",
@@ -4452,7 +4457,9 @@
             "sandbox: sandbox.filter(|_| explicit_permissions)",
             "permissions: permissions.filter(|_| explicit_permissions)",
             "first_turn_cwd = None;",
-            "resumed_workspace_roots = Some(permissions.workspace_roots);",
+            "let mut roots = response",
+            ".runtime_workspace_roots",
+            "roots.extend(overrides.additional_writable_roots.into_iter()",
             "if !overrides.additional_writable_roots.is_empty()",
             "first_turn_workspace_roots = Some(roots);",
             "cwd: first_turn_cwd,",
@@ -4777,7 +4784,7 @@
           ]
         }
       ],
-      "tested_codex_release": "rust-v0.177.4",
+      "tested_codex_release": "rust-v0.178.0",
       "patch_deltas": [
         {
           "from": "rust-v0.150.0",
@@ -5497,12 +5504,38 @@
           "stable_lifecycle_schemas_checked": 13,
           "stable_lifecycle_schemas_changed": [],
           "required_app_server_methods_checked": 12
+        },
+        {
+          "from": "rust-v0.177.4",
+          "to": "rust-v0.178.0",
+          "source_commit": "1009efd55b938f3e7c7e04d2ca19e4e54b2d389d",
+          "tag_object": "fa33ba54c77c5b3075b8502471d26b9d95896309",
+          "upstream_release_date": "2026-12-15T22:13:51Z",
+          "tree_comparison": "Exact tagged trees, 224 incoming commits, 1616 changed files, 80395 additions and 19448 deletions.",
+          "summary": "Codex retries WebSockets after temporary HTTP fallback, restores saved workspace roots on resume and moves plugin parsing to plugin-materialization.",
+          "prodex_action": "Check generation-aware socket reuse, retry deadlines, explicit root overrides and plugin assets against native sources. Keep model selection and retries in Codex.",
+          "native_linux_asset": "codex-x86_64-unknown-linux-musl.zst",
+          "native_linux_package_sha256": "2581b2017d9767559eefa785f3f976024b2a3d370f5e85a5082960c6b50a1d5f",
+          "native_linux_asset_sha256": {
+            "codex": "fd1a66f8a2b9da897fab5da8918ed8fa34c821e16ab15c1ecf3dc82dce89d3f4"
+          },
+          "stable_lifecycle_schemas_checked": 13,
+          "stable_lifecycle_schemas_changed": [
+            "ThreadForkResponse.json",
+            "ThreadResumeResponse.json",
+            "ThreadStartResponse.json",
+            "ThreadStartedNotification.json",
+            "TurnCompletedNotification.json",
+            "TurnStartResponse.json",
+            "TurnStartedNotification.json"
+          ],
+          "required_app_server_methods_checked": 12
         }
       ],
       "app_server_protocol": {
         "schema_command": "codex app-server generate-json-schema --out DIR",
         "schema_hash": null,
-        "schema_hash_note": "Native Codex 0.177.4 Linux stable lifecycle schemas are byte-identical to the qualified 0.177.3 baseline; all 13 selected schemas and 12 required stable/experimental RPC methods remain checked.",
+        "schema_hash_note": "Codex 0.178.0 adds gatewaySpendLimitExceeded to seven stable lifecycle schemas and optional itemsRevision to ThreadResumeResponse. All six selected request schemas remain unchanged.",
         "required_methods": [
           "initialize",
           "initialized",
@@ -5519,27 +5552,27 @@
         ],
         "stable_v2_sha256": {
           "ThreadForkParams.json": "c643b9509e722ceb7ad6a755465322a3aea1507084fc0a0b935569a34af5e603",
-          "ThreadForkResponse.json": "1542d8aeebea5f30ba4559dce96dc682989df84477038064bf8c4da4b92a076c",
+          "ThreadForkResponse.json": "630d41a6fda96a161095c56079bcf6f76f58d199da415dac2719d80fa3dd042a",
           "ThreadResumeParams.json": "8d706c28343362db61f14f768b8906100f39545ef6a9cea4bbaf5d7af52dbb19",
-          "ThreadResumeResponse.json": "53c2f271efe9a1b8c5d671e59618872810120a5cfc8138276f5a00c892170233",
+          "ThreadResumeResponse.json": "c90af3cb2a0c2b1e679fb16cd5f72a49b6b7341910fb67ea5a5e9895f24ffc9b",
           "ThreadStartParams.json": "d379ff3f4a2f517e6dd2476e8cc0b12f8733e5a2eaf3d4dbc82246b5839259bc",
-          "ThreadStartResponse.json": "0fd44814c41b66f0ae8551ba13219b5fb8499f303abeed7116483c88c7c4244f",
-          "ThreadStartedNotification.json": "58c7537ebd999cd2a2c52b7e05a3e2dfa556a15d803913e45632547cc93811e6",
-          "TurnCompletedNotification.json": "4fb11a6567beeb654097eb39d76a96e9efd087a35d5aef75d9ed9508f8957718",
+          "ThreadStartResponse.json": "f2bd2da41e9a3f11ee668d1a683bdb567336fd7eb8150e36fd248bd3cddafbc8",
+          "ThreadStartedNotification.json": "f30a3db34e0fa057cc48dec691eada373872e390932f849154cc087c8a797466",
+          "TurnCompletedNotification.json": "ac53b2a6b93888d687a161ea35176c81cf398b9a14dbc7ab2c5893fbc15d076d",
           "TurnInterruptParams.json": "6dff382dae73d1dbc58406ed045605f647e7a49660e2540fbd2c6c24d60c5f2b",
           "TurnInterruptResponse.json": "531de6be06fe979b5963f249bab82498a175e614bf65ac12fb2e849dfe60bcf1",
           "TurnStartParams.json": "606203c364ec1d37c2327a2109713bb581db2320ab7c862f870d765a57e54b0f",
-          "TurnStartResponse.json": "09d4f0161412b914ccb5a5f96db2fc9446222242a56ada66b479f6ceb1ee1df3",
-          "TurnStartedNotification.json": "267e8b91cc6ec00c17dfc79c9c832fe4a88a763b1f5672b5f73485df41521bbf"
+          "TurnStartResponse.json": "a55347e4e03df3639b2a14da41a17206e4430a16481300049f2765cb7018de18",
+          "TurnStartedNotification.json": "0d10751b764d228b3b7088e381ae7c7d7d39815725add6a431c50563240d8092"
         }
       }
     },
     "latestRelease": {
-      "tag_name": "rust-v0.177.4",
-      "name": "0.177.4",
-      "published_at": "2026-12-12T21:59:07Z",
-      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.177.4",
-      "body_head": "Composer predictions no longer inherit source-turn access programs; native per-turn provider eligibility and existing interface contracts remain compatible."
+      "tag_name": "rust-v0.178.0",
+      "name": "0.178.0",
+      "published_at": "2026-12-15T22:13:51Z",
+      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.178.0",
+      "body_head": "Eligible new chats default to GPT-6.3 Astra when no model is configured. Codex also updates saved workspace handling and gateway spending feedback."
     }
   },
   "claude": {
