@@ -10,6 +10,10 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const baseline = JSON.parse(readFileSync(join(root, "scripts/compat/upstream-baseline.json"), "utf8"));
 
 for (const [id, needle] of [
+  ["responses.internal-metadata-stripping", "responses_metadata.client_metadata(&self.state.originator, include_internal)"],
+  ["runtime.websocket-auth-owner", "if self.turn_state.owner != auth_owner || stale_owner {"],
+  ["tools.namespace-gate-removal", ".allows(&ToolName::plain(TOOL_SEARCH_TOOL_NAME))"],
+  ["model-provider.gcp-native", "let mut model_catalog = config_model_catalog.unwrap_or_else(|| {"],
   ["runtime.websocket-auth-owner", "(std::mem::take(&mut state.cached), state.generation)"],
   ["exec.resume-saved-settings", "let mut roots = response"],
   ["tui.resume-saved-permissions", "workspace_roots: overrides.workspace_roots.is_some()"],
@@ -35,7 +39,7 @@ for (const [id, needle] of [
   ["responses.provider-output-normalization", "provider.normalize_completed_output_item(&mut item);"],
   ["bedrock.mantle-commentary-replay", "*annotations = None;"],
 ]) {
-  test(`upstream guard rejects a missing ${id} contract`, () => {
+  test(`upstream guard rejects a missing ${id} contract marker ${needle}`, () => {
     const directory = mkdtempSync(join(tmpdir(), "prodex-model-contract-"));
     try {
       const mutated = structuredClone(baseline);

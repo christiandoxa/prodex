@@ -2,7 +2,7 @@
   "codex": {
     "compatibility": {
       "upstream_repository": "https://github.com/openai/codex",
-      "baseline_source": "openai/codex rust-v0.178.0 release",
+      "baseline_source": "openai/codex rust-v0.179.0 release",
       "guard_command": "node scripts/compat/check-upstream-baseline.mjs",
       "format_version": 2,
       "critical_files": [
@@ -63,7 +63,7 @@
             "include_internal",
             ".include_internal_metadata(&client_setup.api_provider)",
             "if !include_internal",
-            "responses_metadata.client_metadata(include_internal)",
+            "responses_metadata.client_metadata(&self.state.originator, include_internal)",
             "let mut prefix = Vec::new();",
             "create_tools_json_for_responses_lite(prompt.tools.iter())?",
             "create_tools_raw_json_for_responses_api(&prompt.tools)?.into()",
@@ -78,7 +78,8 @@
             "self.websocket_session.connection_key.as_ref() != Some(&connection_key)",
             "self.websocket_session.auth_owner != auth_owner",
             "!owner.is_current()",
-            "self.turn_state = Arc::new(OnceLock::new());",
+            "if self.turn_state.owner != auth_owner || stale_owner {",
+            "self.turn_state = ResponsesTurnState::new(auth_owner.clone(), /*token*/ None);",
             "prompt_cache_options_changed",
             "Ok(ResponseEvent::OutputItemDone(mut item)) => {",
             "provider.normalize_completed_output_item(&mut item);",
@@ -1343,7 +1344,8 @@
           "reason": "Owns tool exposure planning after removal of the provider namespace_tools gate.",
           "required_contains": [
             "merge_into_namespaces(specs, &mcp_namespaces)",
-            "model_info.supports_search_tool",
+            "model.supports_search_tool",
+            ".allows(&ToolName::plain(TOOL_SEARCH_TOOL_NAME))",
             "tool_exposure_with_namespace_override",
             "code_mode_only_strict_3p_tools",
             "turn_context.config.multi_agent_v2.tool_namespace.as_deref()",
@@ -1486,8 +1488,9 @@
             "requires_openai_auth: false",
             "RemoteCompactionSupport::V2",
             "codex_models_manager::ModelOrigin::ExplicitConfig",
-            ".or_else(|| codex_models_manager::bundled_models_response().ok())",
-            "model_catalog.models.retain(|model| {",
+            "let mut model_catalog = config_model_catalog.unwrap_or_else(|| {",
+            "codex_models_manager::bundled_models_response().unwrap_or_default()",
+            "catalog.models.retain(|model| {",
             "model.apply_patch_tool_type = None",
             "| \"gpt-6.3-astra\"",
             "remove_persistent_effort(model);",
@@ -2956,7 +2959,7 @@
             ".include_internal_metadata(&client_setup.api_provider)",
             "if !include_internal",
             "clear_tool_result_metadata",
-            "responses_metadata.client_metadata(include_internal)"
+            "responses_metadata.client_metadata(&self.state.originator, include_internal)"
           ]
         },
         {
@@ -3276,7 +3279,8 @@
           "reason": "Namespace exposure is now governed by tool policy and model search support; the removed provider namespace_tools capability must not return as a hidden gate.",
           "file_contains_all": [
             "merge_into_namespaces(specs, &mcp_namespaces)",
-            "model_info.supports_search_tool",
+            "model.supports_search_tool",
+            ".allows(&ToolName::plain(TOOL_SEARCH_TOOL_NAME))",
             "tool_exposure_with_namespace_override",
             "code_mode_only_strict_3p_tools",
             "turn_context.config.multi_agent_v2.tool_namespace.as_deref()",
@@ -3612,7 +3616,7 @@
           "id": "model-provider.gcp-native",
           "kind": "provider_boundary",
           "file": "codex-rs/model-provider/src/gcp/mod.rs",
-          "reason": "Owns native Vertex AI routing, credentials, and capabilities. The provider selects supported models from the configured or bundled catalog and disables standalone apply_patch.",
+          "reason": "Owns native Vertex AI routing, credentials, and capabilities. The provider honors an explicit catalog, filters the bundled fallback and disables standalone apply_patch.",
           "file_contains_all": [
             "struct GcpModelProvider",
             "GOOGLE_CLOUD_PROJECT",
@@ -3621,8 +3625,9 @@
             "requires_openai_auth: false",
             "RemoteCompactionSupport::V2",
             "codex_models_manager::ModelOrigin::ExplicitConfig",
-            ".or_else(|| codex_models_manager::bundled_models_response().ok())",
-            "model_catalog.models.retain(|model| {",
+            "let mut model_catalog = config_model_catalog.unwrap_or_else(|| {",
+            "codex_models_manager::bundled_models_response().unwrap_or_default()",
+            "catalog.models.retain(|model| {",
             "model.apply_patch_tool_type = None"
           ]
         },
@@ -4048,7 +4053,8 @@
             "self.websocket_session.connection_key.as_ref() != Some(&connection_key)",
             "self.websocket_session.auth_owner != auth_owner",
             "!owner.is_current()",
-            "self.turn_state = Arc::new(OnceLock::new());",
+            "if self.turn_state.owner != auth_owner || stale_owner {",
+            "self.turn_state = ResponsesTurnState::new(auth_owner.clone(), /*token*/ None);",
             "prompt_cache_options_changed"
           ]
         },
@@ -4784,7 +4790,7 @@
           ]
         }
       ],
-      "tested_codex_release": "rust-v0.178.0",
+      "tested_codex_release": "rust-v0.179.0",
       "patch_deltas": [
         {
           "from": "rust-v0.150.0",
@@ -5530,12 +5536,30 @@
             "TurnStartedNotification.json"
           ],
           "required_app_server_methods_checked": 12
+        },
+        {
+          "from": "rust-v0.178.0",
+          "to": "rust-v0.179.0",
+          "source_commit": "def35dcf1e9d26e96d542cbe87d9db15d088cb6b",
+          "tag_object": "d87013953bd3d917a546894a1c92ad5926d7f200",
+          "upstream_release_date": "2026-12-17T22:51:58Z",
+          "tree_comparison": "Exact tagged trees, 169 incoming commits, 1093 changed files, 48595 additions and 8755 deletions.",
+          "summary": "Codex scopes turn state to the current owner, passes the originator to client metadata, and checks both model support and registry policy for tool search. Vertex filters the bundled catalog only when no explicit catalog is configured.",
+          "prodex_action": "Check native owner changes, metadata eligibility, tool search policy and catalog selection. Keep routing and transport behavior unchanged.",
+          "native_linux_asset": "codex-x86_64-unknown-linux-musl.zst",
+          "native_linux_package_sha256": "41ab5ebc88aabcbb53c854431142fbff32feb89a575f8a4a69699ed516a6fb6e",
+          "native_linux_asset_sha256": {
+            "codex": "edfc602904a8b44824d8741ee1c38574ba880734157e17181de72aa56deac316"
+          },
+          "stable_lifecycle_schemas_checked": 13,
+          "stable_lifecycle_schemas_changed": [],
+          "required_app_server_methods_checked": 12
         }
       ],
       "app_server_protocol": {
         "schema_command": "codex app-server generate-json-schema --out DIR",
         "schema_hash": null,
-        "schema_hash_note": "Codex 0.178.0 adds gatewaySpendLimitExceeded to seven stable lifecycle schemas and optional itemsRevision to ThreadResumeResponse. All six selected request schemas remain unchanged.",
+        "schema_hash_note": "All 13 selected stable lifecycle schemas from native Codex 0.179.0 match 0.178.0.",
         "required_methods": [
           "initialize",
           "initialized",
@@ -5568,11 +5592,11 @@
       }
     },
     "latestRelease": {
-      "tag_name": "rust-v0.178.0",
-      "name": "0.178.0",
-      "published_at": "2026-12-15T22:13:51Z",
-      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.178.0",
-      "body_head": "Eligible new chats default to GPT-6.3 Astra when no model is configured. Codex also updates saved workspace handling and gateway spending feedback."
+      "tag_name": "rust-v0.179.0",
+      "name": "0.179.0",
+      "published_at": "2026-12-17T22:51:58Z",
+      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.179.0",
+      "body_head": "Codex updates sidebar controls, Cloud task pinning and MCP login completion, and restores tools after temporary HTTP startup failures."
     }
   },
   "claude": {

@@ -367,7 +367,7 @@ const REQUIRED_FILE_CONTAINS = {
     "include_internal",
     ".include_internal_metadata(&client_setup.api_provider)",
     "if !include_internal",
-    "responses_metadata.client_metadata(include_internal)",
+    "responses_metadata.client_metadata(&self.state.originator, include_internal)",
     "let mut prefix = Vec::new();",
     "create_tools_json_for_responses_lite(prompt.tools.iter())?",
     "create_tools_raw_json_for_responses_api(&prompt.tools)?.into()",
@@ -382,7 +382,8 @@ const REQUIRED_FILE_CONTAINS = {
     "self.websocket_session.connection_key.as_ref() != Some(&connection_key)",
     "self.websocket_session.auth_owner != auth_owner",
     "!owner.is_current()",
-    "self.turn_state = Arc::new(OnceLock::new());",
+    "if self.turn_state.owner != auth_owner || stale_owner {",
+    "self.turn_state = ResponsesTurnState::new(auth_owner.clone(), /*token*/ None);",
     "prompt_cache_options_changed",
     "Ok(ResponseEvent::OutputItemDone(mut item)) => {",
     "provider.normalize_completed_output_item(&mut item);",
@@ -857,7 +858,8 @@ const REQUIRED_FILE_CONTAINS = {
   "codex-rs/core/src/tools/spec_plan.rs": [
     "&& mcp_namespaces.contains(namespace.name.as_str())",
     "merge_into_namespaces(specs, &mcp_namespaces)",
-    "model_info.supports_search_tool",
+    "model.supports_search_tool",
+    ".allows(&ToolName::plain(TOOL_SEARCH_TOOL_NAME))",
     "tool_exposure_with_namespace_override",
     "code_mode_only_strict_3p_tools",
     "turn_context.config.multi_agent_v2.tool_namespace.as_deref()",
@@ -1475,8 +1477,9 @@ const REQUIRED_FILE_CONTAINS = {
     "requires_openai_auth: false",
     "RemoteCompactionSupport::V2",
     "codex_models_manager::ModelOrigin::ExplicitConfig",
-    ".or_else(|| codex_models_manager::bundled_models_response().ok())",
-    "model_catalog.models.retain(|model| {",
+    "let mut model_catalog = config_model_catalog.unwrap_or_else(|| {",
+    "codex_models_manager::bundled_models_response().unwrap_or_default()",
+    "catalog.models.retain(|model| {",
     "model.apply_patch_tool_type = None"
   ],
   "codex-rs/models-manager/src/originator.rs": [
@@ -2446,7 +2449,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
       ".include_internal_metadata(&client_setup.api_provider)",
       "if !include_internal",
       "clear_tool_result_metadata",
-      "responses_metadata.client_metadata(include_internal)",
+      "responses_metadata.client_metadata(&self.state.originator, include_internal)",
     ],
   },
   {
@@ -3337,7 +3340,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
     file: "codex-rs/core/src/tools/spec_plan.rs",
     file_contains_all: [
       "merge_into_namespaces(specs, &mcp_namespaces)",
-      "model_info.supports_search_tool",
+      "model.supports_search_tool",
+      ".allows(&ToolName::plain(TOOL_SEARCH_TOOL_NAME))",
       "tool_exposure_with_namespace_override",
       "code_mode_only_strict_3p_tools",
       "turn_context.config.multi_agent_v2.tool_namespace.as_deref()",
@@ -3699,8 +3703,9 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "requires_openai_auth: false",
       "RemoteCompactionSupport::V2",
       "codex_models_manager::ModelOrigin::ExplicitConfig",
-      ".or_else(|| codex_models_manager::bundled_models_response().ok())",
-      "model_catalog.models.retain(|model| {",
+      "let mut model_catalog = config_model_catalog.unwrap_or_else(|| {",
+      "codex_models_manager::bundled_models_response().unwrap_or_default()",
+      "catalog.models.retain(|model| {",
       "model.apply_patch_tool_type = None"
     ]
   },
@@ -3994,7 +3999,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "self.websocket_session.connection_key.as_ref() != Some(&connection_key)",
       "self.websocket_session.auth_owner != auth_owner",
       "!owner.is_current()",
-      "self.turn_state = Arc::new(OnceLock::new());",
+      "if self.turn_state.owner != auth_owner || stale_owner {",
+      "self.turn_state = ResponsesTurnState::new(auth_owner.clone(), /*token*/ None);",
       "prompt_cache_options_changed"
     ]
   },
