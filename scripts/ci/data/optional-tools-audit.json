@@ -1,22 +1,22 @@
 {
   "schema_version": 1,
-  "audited_at": "2026-12-02T05:50:47+00:00",
-  "release": "0.173.0",
+  "audited_at": "2026-12-17T01:48:45+00:00",
+  "release": "0.178.1",
   "tools": [
     {
       "id": "rtk",
       "repository": "https://github.com/rtk-ai/rtk",
-      "latest_stable": "1.3.0",
-      "release": "v1.3.0",
-      "commit": "b3693b49c56ce2bf8d6529600a8a586345a6f226",
-      "git_tree": "bfa1a9b5c5b43f26c70688484c1c425203c3eb41",
-      "checksums_asset": "sha256:d64c824f3afc7d0bcf357dab5dfb55703ec6a53b4b556358d96cea0044504e8d",
+      "latest_stable": "1.4.0",
+      "release": "v1.4.0",
+      "commit": "53db0fe8254ac6589b4c7f8ff8e4d00b880a3a56",
+      "git_tree": "99fffc37cafc1a39d79c6ae4b610eb4a656a82b6",
+      "checksums_asset": "sha256:db1c35272f71f80b27a50d9f3c9e47d017ee58011af584c2255ade6e68d45f80",
       "assets": {
-        "linux-x86_64-musl": "sha256:cdef84131115926a1a9c42aa4ec24cdadfac430d757f90424d3c07876aa83163",
-        "linux-aarch64-gnu": "sha256:85f401e991136827a447fa0e0441cf85e69d5ef0b2a99d94a825a9fae3b2192b",
-        "darwin-x86_64": "sha256:c60a043078b119053d9ddad781778007f1483e78e567900a3218dc5a48b6ee2f",
-        "darwin-aarch64": "sha256:f815ede4d19294150fb4d5cd6be337a2007ac621b8d3f669f5c9dce7996ef134",
-        "windows-x86_64": "sha256:350863b6a2ad31f6a359b4ce63a644e3fe859be6fd070dd0ea971b2bd4c0b971"
+        "linux-x86_64-musl": "sha256:de84bd34266d0bcf78b7a33c94e603611ad29df3eacf8cc24cec411466d141c9",
+        "linux-aarch64-gnu": "sha256:cc57c1abe7d087bbcc161143d77551f1040ca07012d94d934d13f9db4f5c09f6",
+        "darwin-x86_64": "sha256:f80213989170874ca32b41a719eeebd8060ed4ce625db27204714f1efdaccb62",
+        "darwin-aarch64": "sha256:fc29c0490326f1a165283f5cab5a33f41849f13f1b1aec9f163dcab4715c7044",
+        "windows-x86_64": "sha256:cf37502dbbc57591600469164729770d8669ce59beaa15862e6a92f4c3644ee4"
       },
       "license": "Apache-2.0 (CLI/rtk-oss); default full binary also includes BUSL-1.1 engine",
       "runtime": "Externally managed executable; recommended, not latest-only",
@@ -26,8 +26,8 @@
         "windows"
       ],
       "decision": "ADOPT_PACKAGE",
-      "notes": "The v1.3.0 release and checksum manifest agree for five platform archives. The Linux x86-64 archive matched the published digest and reported version 1.3.0 in an isolated offline probe. The compatible minimum remains 0.46.0.",
-      "audited_at": "2026-12-02T05:49:14+00:00"
+      "notes": "The v1.4.0 release and checksum manifest agree for five platform archives. The verified Linux x86-64 binary passed isolated version and proxy passthrough checks. The compatible minimum remains 0.46.0.",
+      "audited_at": "2026-12-17T01:48:45+00:00"
     },
     {
       "id": "codebase-memory-mcp",
