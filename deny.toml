@@ -41,7 +41,6 @@ skip = [
     { name = "base64", version = "0.22.1", reason = "reqwest and tiktoken transitive compatibility stack" },
     { name = "block-buffer", version = "0.10.4", reason = "digest 0.10 compatibility stack" },
     { name = "cipher", version = "0.4.4", reason = "Secret Service keyring backend compatibility stack" },
-    { name = "core-foundation", version = "0.9.4", reason = "system-configuration transitive dependency" },
     { name = "cpufeatures", version = "0.2.17", reason = "AES, Argon2, Polyval, and SHA-1 compatibility stack" },
     { name = "crypto-common", version = "0.1.7", reason = "older AEAD, cipher, digest, and universal-hash stack" },
     { name = "digest", version = "0.10.7", reason = "Blake2 and SHA-1 compatibility stack" },
@@ -50,6 +49,7 @@ skip = [
     { name = "sha2", version = "0.10.9", reason = "Secret Service keyring backend compatibility stack" },
     { name = "syn", version = "2.0.119", reason = "serde_derive has moved to syn 3 while the remaining proc-macro ecosystem still uses syn 2" },
     { name = "windows-link", version = "=0.2.1", reason = "Jiff and windows-sys 0.61 still require windows-link 0.2" },
+    { name = "windows-link", version = "=0.100.0", reason = "jni 0.22.5 requires windows-link 0.100 on Windows while windows-sys 0.101 requires 0.101" },
     { name = "windows-sys", version = "=0.61.2", reason = "Tokio, socket2, and windows-native-keyring-store still require windows-sys 0.61" },
 ]
 
