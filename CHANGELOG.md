@@ -2,31 +2,39 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.179.0 - 2026-12-18
+
+### Deps
+
+- Qualify Playwright MCP 0.0.88 and Kiro CLI 3.12.0 (`2b9d4b6`)
+# Prodex 0.179.0
+
+Qualify [Codex 0.179.0](https://github.com/openai/codex/releases/tag/rust-v0.179.0)
+using the tagged source and the official Linux binary.
+
+## New Features
+
+- Check that native tool search respects both model support and tool policy.
+- Track explicit Vertex model catalogs separately from the bundled fallback.
+
+## Bug Fixes
+
+- Update compatibility checks for owner changes during WebSocket setup and
+  originator-aware Responses metadata.
+- Refresh the release checks for Playwright MCP 0.0.88 and Kiro CLI 3.12.0.
+
+## Changelog
+
+- Retain the 13 stable lifecycle schema hashes and check 12 required RPC methods.
+- Add regression tests for metadata, routing state, search and catalog selection.
+
+Full Changelog: [0.178.2...0.179.0](https://github.com/christiandoxa/prodex/compare/0.178.2...0.179.0)
+
 ## 0.178.2 - 2026-12-17
 
 ### Misc
 
 - Discover context and compaction limits for the selected model (`e89a3bb`)
-# Prodex 0.178.2
-
-## New Features
-
-- Launch `prodex s --url <URL> --model <MODEL>` without specifying token limits.
-  Prodex reads the selected model's context window from the server and scales
-  auto-compaction. A 524,288-token window gives a 450,000-token threshold.
-
-## Bug Fixes
-
-- Apply the detected window before configuring long-context timeouts so local
-  servers have time to process large prompts.
-
-## Changelog
-
-- Reuse the authenticated image capability lookup to discover the context window.
-  Keep explicit limits, offline dry runs, and the existing defaults when the
-  server supplies no usable window.
-
-Full Changelog: [0.178.1...0.178.2](https://github.com/christiandoxa/prodex/compare/0.178.1...0.178.2)
 
 ## 0.178.1 - 2026-12-17
 
@@ -184,13 +192,3 @@ Full Changelog: [0.178.1...0.178.2](https://github.com/christiandoxa/prodex/comp
 - Cancel active runs when their owner shuts down (`c0a37a3`)
 - Reject special files before taking audit locks (`5e8a9c0`)
 - Wake workers reliably on last handle drop (`65c4ba7`)
-
-## 0.174.0 - 2026-12-04
-
-### Deps
-
-- Refresh stable Rust dependencies and cargo-deny (`48243aa`)
-
-### Misc
-
-- Launch and resume native Cloud chats (`d6086b2`)
