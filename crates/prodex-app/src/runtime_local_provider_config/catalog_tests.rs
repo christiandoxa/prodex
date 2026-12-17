@@ -70,31 +70,72 @@ fn local_ninfer_qwen4_catalog_uses_function_tools() {
 }
 
 #[test]
-fn local_catalog_discovers_image_support_for_the_selected_model() {
+fn local_catalog_discovers_limits_and_images_for_the_selected_model() {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::time::Duration;
 
-    for (status, metadata, expected) in [
-        ("200 OK", json!({"architecture":{"input_modalities":["text","image","video"]}}), json!(["text","image"])),
-        ("200 OK", json!({"modalities":{"vision":true}}), json!(["text","image"])),
-        ("200 OK", json!({"architecture":{"input_modalities":["text"]}}), json!(["text"])),
-        ("200 OK", json!({"modalities":{"vision":false},"architecture":{"input_modalities":["image"]}}), json!(["text"])),
-        ("403 Forbidden", json!({"modalities":{"vision":true}}), json!(["text"])),
+    let defaults = (
+        SUPER_DEFAULT_CONTEXT_WINDOW,
+        SUPER_DEFAULT_AUTO_COMPACT_LIMIT,
+    );
+    for (status, metadata, expected, limits) in [
+        (
+            "200 OK",
+            json!({"context_window":524288,"architecture":{"input_modalities":["text","image","video"]}}),
+            json!(["text", "image"]),
+            (524_288, 450_000),
+        ),
+        (
+            "200 OK",
+            json!({"context_window":1048576,"modalities":{"vision":true}}),
+            json!(["text", "image"]),
+            (1_048_576, 900_000),
+        ),
+        (
+            "200 OK",
+            json!({"context_length":786432,"architecture":{"input_modalities":["text"]}}),
+            json!(["text"]),
+            (786_432, 675_000),
+        ),
+        (
+            "200 OK",
+            json!({"context_window":0,"modalities":{"vision":false},"architecture":{"input_modalities":["image"]}}),
+            json!(["text"]),
+            defaults,
+        ),
+        (
+            "200 OK",
+            json!({"context_window":u64::MAX}),
+            json!(["text"]),
+            defaults,
+        ),
+        ("200 OK", json!({}), json!(["text"]), defaults),
+        (
+            "403 Forbidden",
+            json!({"context_window":524288,"modalities":{"vision":true}}),
+            json!(["text"]),
+            defaults,
+        ),
     ] {
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = server.local_addr().unwrap();
         server.set_nonblocking(true).unwrap();
         let mut selected = metadata;
         selected["id"] = json!("synthetic-selected");
-        let body = json!({"data":[{"id":"another-model","modalities":{"vision":true}}, selected]}).to_string();
+        let body = json!({"data":[
+            {"id":"another-model","context_window":4096,"modalities":{"vision":true}},
+            selected,
+        ]})
+        .to_string();
         let mock = std::thread::spawn(move || {
             let deadline = std::time::Instant::now() + Duration::from_secs(4);
             let mut stream = loop {
                 match server.accept() {
                     Ok((stream, _)) => break stream,
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
-                        && std::time::Instant::now() < deadline =>
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                            && std::time::Instant::now() < deadline =>
                     {
                         std::thread::sleep(Duration::from_millis(5));
                     }
@@ -102,7 +143,9 @@ fn local_catalog_discovers_image_support_for_the_selected_model() {
                 }
             };
             stream.set_nonblocking(false).unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
             let mut reader = BufReader::new(&mut stream);
             let mut headers = String::new();
             loop {
@@ -113,29 +156,93 @@ fn local_catalog_discovers_image_support_for_the_selected_model() {
                 headers.push_str(&line);
             }
             assert!(headers.starts_with("GET /prefix/v1/models HTTP/1.1\r\n"));
-            assert!(headers.to_ascii_lowercase().contains("authorization: bearer synthetic-local-key\r\n"));
-            write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            assert!(
+                headers
+                    .to_ascii_lowercase()
+                    .contains("authorization: bearer synthetic-local-key\r\n")
+            );
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
         });
         let home = temp_codex_home("local-vision");
-        let args = [
-            "-c".into(),
-            "model_provider=\"prodex-local\"".into(),
-            "-c".into(),
-            "model=\"synthetic-selected\"".into(),
-            "-c".into(),
-            format!("model_providers.prodex-local.base_url=\"http://{addr}/prefix/v1\"").into(),
-        ];
+        let prodex_cli::Commands::Super(mut args) = prodex_cli::parse_cli_command_from([
+            "prodex",
+            "s",
+            "--no-proxy",
+            "--url",
+            &format!("http://{addr}/prefix/v1"),
+            "--api-key",
+            "synthetic-local-key",
+            "--model",
+            "synthetic-selected",
+        ])
+        .unwrap() else {
+            panic!("expected Super")
+        };
+        let cached_images = discover_local_model_limits(&mut args);
+        let args =
+            crate::app_commands::runtime_launch::resolved_super_runtime_tool_args(*args, false)
+                .unwrap();
         let args = prepare_provider_capability_codex_args(
             &home,
-            &args,
-            Some(LocalModelDiscovery { api_key: Some("synthetic-local-key"), no_proxy: true }),
-        ).unwrap();
+            &args.codex_args,
+            Some(LocalModelDiscovery {
+                cached_images,
+                api_key: args.external_provider_api_key.as_deref(),
+                no_proxy: args.no_proxy,
+            }),
+        )
+        .unwrap();
         let catalog: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(catalog_path_from_args(&args)).unwrap())
                 .unwrap();
-        assert_eq!(catalog["models"][0]["input_modalities"], expected);
         mock.join().unwrap();
         fs::remove_dir_all(home).unwrap();
+        assert_eq!(catalog["models"][0]["input_modalities"], expected);
+        assert_eq!(catalog["models"][0]["context_window"], limits.0);
+        assert_eq!(catalog["models"][0]["auto_compact_token_limit"], limits.1);
+        assert_eq!(
+            crate::runtime_launch_cli_model_context_window_tokens(&args),
+            Some(limits.0 as u64)
+        );
+        let timeout = codex_cli_config_override_value(
+            &args,
+            "model_providers.prodex-local.stream_idle_timeout_ms",
+        );
+        assert_eq!(timeout.as_deref(), (limits != defaults).then_some("900000"));
+    }
+}
+
+#[test]
+fn local_limit_discovery_skips_manual_settings_and_dry_runs() {
+    for extra in [
+        &["--dry-run"][..],
+        &["--context-window", "32768"],
+        &["--auto-compact-token-limit", "12000"],
+        &["-c", "model_context_window=4096"],
+        &["-c", "model_auto_compact_token_limit=2048"],
+        &["-c", "model_catalog_json=\"custom.json\""],
+    ] {
+        let prodex_cli::Commands::Super(mut args) = prodex_cli::parse_cli_command_from(
+            [
+                "prodex",
+                "s",
+                "--url",
+                "http://127.0.0.1:1",
+                "--model",
+                "synthetic-selected",
+            ]
+            .into_iter()
+            .chain(extra.iter().copied()),
+        )
+        .unwrap() else {
+            panic!("expected Super")
+        };
+        assert_eq!(discover_local_model_limits(&mut args), None, "{extra:?}");
     }
 }
 

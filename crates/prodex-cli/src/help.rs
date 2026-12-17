@@ -150,7 +150,7 @@ Notes:
   Use `--provider gemini` or positional `gemini` with a Gemini API key for the Gemini provider bridge.
   Use `--provider kiro --profile <name>` with an imported Kiro profile for the application-level Codex-to-Kiro ACP bridge.
   Add `--cli agy` to launch Antigravity CLI with `--dangerously-skip-permissions`. Antigravity owns its keyring auth and currently cannot use Prodex account rotation. Override the binary with PRODEX_AGY_BIN.
-  Local mode defaults to a 16k context window; use `--context-window` and `--auto-compact-token-limit` if your server is configured larger.
+  With `--url` and `--model`, Prodex reads the context window from the server and scales auto-compaction. Use `--context-window` and `--auto-compact-token-limit` to set them manually.
   --sub-agent explicitly enables sub-agents; --no-sub-agent explicitly disables them.
   --sub-agent-provider, --sub-agent-model, --sub-agent-model-reasoning-effort, --sub-agent-url, and --sub-agent-max-concurrency require --sub-agent.
   Sub-agent provider names use canonical ProviderId values and default to openai; model ids are arbitrary nonempty strings.

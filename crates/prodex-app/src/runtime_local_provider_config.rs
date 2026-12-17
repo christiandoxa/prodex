@@ -1,3 +1,4 @@
+use crate::app_commands::runtime_launch::local_model_metadata;
 use crate::runtime_catalog_config::{parse_catalog_u64, toml_string_literal};
 use crate::{
     codex_cli_config_override_value, codex_effective_config_exact_value,
@@ -21,8 +22,42 @@ use std::{fs, path::PathBuf};
 const LOCAL_MODEL_CATALOG_FILE: &str = "prodex-local-model-catalog.json";
 
 pub(crate) struct LocalModelDiscovery<'a> {
+    pub cached_images: Option<bool>,
     pub api_key: Option<&'a str>,
     pub no_proxy: bool,
+}
+
+// Resolve limits before the proxy is configured and reuse the image result in the catalog.
+pub(crate) fn discover_local_model_limits(args: &mut prodex_cli::SuperArgs) -> Option<bool> {
+    let base_url = args.url.as_deref()?;
+    let model = args.local_model.as_deref()?.trim();
+    if model.is_empty()
+        || args.dry_run
+        || prodex_runtime_launch::prodex_dry_run_requested(&args.codex_args)
+        || args.local_context_window.is_some()
+        || args.local_auto_compact_token_limit.is_some()
+        || crate::runtime_launch_cli_model(&args.codex_args).is_some()
+        || [
+            "model",
+            "model_provider",
+            "model_providers.prodex-local.base_url",
+            "model_catalog_json",
+            "model_context_window",
+            "model_auto_compact_token_limit",
+        ]
+        .iter()
+        .any(|key| codex_cli_config_override_value(&args.codex_args, key).is_some())
+    {
+        return None;
+    }
+    let metadata = local_model_metadata(base_url, model, args.api_key.as_deref(), args.no_proxy)
+        .unwrap_or_default();
+    if let Some(context) = metadata.context_window {
+        args.local_context_window = Some(context as usize);
+        args.local_auto_compact_token_limit =
+            Some((u64::from(context) * 450_000 / 524_288) as usize);
+    }
+    Some(metadata.supports_images)
 }
 
 pub(crate) fn local_long_context_stream_idle_timeout_ms(context_window: u64) -> Option<u64> {
@@ -132,18 +167,16 @@ fn local_provider_catalog_codex_args(
     let catalog_path = codex_home.join(LOCAL_MODEL_CATALOG_FILE);
     if write_catalog {
         let supports_images = discovery.is_some_and(|discovery| {
+            if let Some(supports_images) = discovery.cached_images {
+                return supports_images;
+            }
             codex_cli_config_override_value(
                 user_args,
                 &format!("model_providers.{provider}.base_url"),
             )
             .is_some_and(|base_url| {
-                crate::app_commands::runtime_launch::local_model_supports_images(
-                    &base_url,
-                    &model,
-                    discovery.api_key,
-                    discovery.no_proxy,
-                )
-                .unwrap_or(false)
+                local_model_metadata(&base_url, &model, discovery.api_key, discovery.no_proxy)
+                    .is_ok_and(|metadata| metadata.supports_images)
             })
         });
         write_local_model_catalog(

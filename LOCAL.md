@@ -39,6 +39,21 @@ Override it when your server exposes a different alias:
 prodex super --url http://127.0.0.1:8131 --model local/my-model
 ```
 
+### Context window and auto-compaction
+
+With `--url` and `--model`, Prodex looks up the exact model ID in `/v1/models`
+at launch. It reads `context_window`, with `context_length`, `max_model_len`
+and `meta.n_ctx` as alternatives. It scales the auto-compaction threshold
+proportionally, so a 524,288-token window gives 450,000 tokens and a
+1,048,576-token window gives 900,000. Restart Prodex after changing the
+server's window.
+
+If the lookup fails or the model has no usable window, Prodex keeps the
+16,384-token window and 14,000-token threshold. Dry runs stay offline.
+Specifying either limit disables automatic sizing. Use both
+`--context-window` and `--auto-compact-token-limit` to set a custom pair.
+An explicit Codex model catalog or budget override also skips automatic sizing.
+
 ### Images and local documents
 
 Prodex checks the selected model's `/v1/models` metadata at startup. When the
@@ -137,7 +152,7 @@ that rejects the replay uses the regular compaction request.
 
 `--api-key` works with `--url` for fresh sessions and UUID/picker resumes.
 The key is sent as `Authorization: Bearer ...` to the selected upstream for
-inference, streaming, and compaction. Codex model discovery continues to use
+the model lookup, inference, streaming, and compaction. Codex continues to use
 Prodex's configured catalog locally. Explicit `--api-key`
 uses the supplied value; otherwise local mode reads `PRODEX_LOCAL_API_KEY`.
 It never falls back to `OPENAI_API_KEY` or a saved hosted-provider credential.

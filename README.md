@@ -1032,7 +1032,7 @@ By default, Prodex:
 - injects a temporary `prodex-local` Codex provider
 - appends `/v1` when the URL has no path
 - disables non-function native tools that local servers commonly reject
-- advertises a conservative 16k local context window
+- checks the selected model's context window and image support at launch
 - skips quota/proxy routing for that launch
 
 Check local server reachability with:
@@ -1053,7 +1053,7 @@ Override it with `--model`:
 prodex super --url http://127.0.0.1:8131 --model local/qwen
 ```
 
-Use `--context-window` and `--auto-compact-token-limit` if your local server is configured with a larger context window.
+With `--url` and `--model`, Prodex reads the matching entry in `/v1/models` and scales the auto-compaction threshold to the reported window. If the server omits the window, Prodex keeps the 16,384-token window and 14,000-token threshold. To [set both limits manually](./LOCAL.md#context-window-and-auto-compaction), pass `--context-window` and `--auto-compact-token-limit`.
 
 The `offrail-27b` and `bonsai-2-27b` aliases from the gaming-GPU launcher use an automatic Chat Completions tool adapter, with `medium` reasoning by default. Explicit model and context choices are preserved. See [the Offrail/Bonsai profile](./LOCAL.md#offrail--bonsai-gaming-gpu-launcher) for the complete command.
 

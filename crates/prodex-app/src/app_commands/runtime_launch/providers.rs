@@ -37,12 +37,18 @@ use prodex_kernel::super_provider_config::RuntimeExternalProviderClass;
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub(crate) fn local_model_supports_images(
+#[derive(Default)]
+pub(crate) struct LocalModelMetadata {
+    pub supports_images: bool,
+    pub context_window: Option<u32>,
+}
+
+pub(crate) fn local_model_metadata(
     base_url: &str,
     model: &str,
     api_key: Option<&str>,
     no_proxy: bool,
-) -> Result<bool> {
+) -> Result<LocalModelMetadata> {
     let url = crate::quota_support::openai_compatible_models_url(base_url)?;
     let keys = providers_env::runtime_local_api_keys_from_request_or_env(api_key)?;
     let tls = crate::proxy_config::UpstreamTlsConfig::from_process()?;
@@ -63,7 +69,7 @@ pub(crate) fn local_model_supports_images(
     }
     let response = request.send()?;
     if !response.status().is_success() {
-        return Ok(false);
+        return Ok(LocalModelMetadata::default());
     }
     let body = crate::runtime_proxy::read_blocking_response_body_with_limit(
         response,
@@ -76,15 +82,30 @@ pub(crate) fn local_model_supports_images(
             .iter()
             .find(|entry| entry["id"].as_str() == Some(model))
     }) else {
-        return Ok(false);
+        return Ok(LocalModelMetadata::default());
     };
-    Ok(model["modalities"]["vision"].as_bool().unwrap_or_else(|| {
+    let supports_images = model["modalities"]["vision"].as_bool().unwrap_or_else(|| {
         ["/architecture/input_modalities", "/input_modalities"]
             .iter()
             .filter_map(|field| model.pointer(field).and_then(serde_json::Value::as_array))
             .flatten()
             .any(|modality| modality.as_str() == Some("image"))
-    }))
+    });
+    let context_window = [
+        "/context_window",
+        "/context_length",
+        "/max_model_len",
+        "/meta/n_ctx",
+    ]
+    .iter()
+    .find_map(|field| model.pointer(field))
+    .and_then(serde_json::Value::as_u64)
+    .and_then(|tokens| u32::try_from(tokens).ok())
+    .filter(|&tokens| tokens > 1);
+    Ok(LocalModelMetadata {
+        supports_images,
+        context_window,
+    })
 }
 
 pub(super) fn isolate_auto_external_provider_child_env(

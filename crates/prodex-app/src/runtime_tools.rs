@@ -66,6 +66,7 @@ pub(crate) struct RuntimeToolLaunchStrategy {
     model_provider_override: Option<String>,
     profile_v2_name: Option<String>,
     model_context_window_tokens: Option<u64>,
+    local_image_support: Option<bool>,
     gemini_thinking_budget_tokens: Option<u64>,
     sub_agent: Option<ResolvedSuperSubAgent>,
     resume_session_path: Option<PathBuf>,
@@ -111,6 +112,7 @@ impl RuntimeToolLaunchStrategy {
             model_provider_override,
             profile_v2_name,
             model_context_window_tokens,
+            local_image_support: None,
             gemini_thinking_budget_tokens,
             sub_agent,
             resume_session_path: None,
@@ -229,6 +231,7 @@ impl RuntimeToolLaunchStrategy {
             && self.model_provider_override.as_deref()
                 == Some(prodex_cli::SUPER_LOCAL_PROVIDER_ID))
         .then_some(crate::LocalModelDiscovery {
+            cached_images: self.local_image_support,
             api_key: self.args.external_provider_api_key.as_deref(),
             no_proxy: self.args.no_proxy,
         });
@@ -298,13 +301,14 @@ impl RuntimeToolLaunchStrategy {
 pub(crate) fn handle_super_runtime_tools(
     args: RuntimeToolArgs,
     sub_agent: Option<ResolvedSuperSubAgent>,
+    local_image_support: Option<bool>,
 ) -> Result<()> {
     if let Some(base_url) = args.base_url.as_deref() {
         validate_credential_free_http_url(base_url, "runtime upstream base URL")?;
     }
-    execute_runtime_launch(RuntimeToolLaunchStrategy::new_with_sub_agent(
-        args, sub_agent,
-    )?)
+    let mut strategy = RuntimeToolLaunchStrategy::new_with_sub_agent(args, sub_agent)?;
+    strategy.local_image_support = local_image_support;
+    execute_runtime_launch(strategy)
 }
 
 #[cfg(test)]
