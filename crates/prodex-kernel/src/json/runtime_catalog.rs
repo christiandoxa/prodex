@@ -28,6 +28,14 @@ pub fn local_model_uses_chat_completions(model: &str) -> Result<bool, KernelErro
     Ok(local_chat(model))
 }
 
+/// Local Responses models that use NInfer's function-only tool and replay formats.
+pub fn local_model_uses_ninfer_responses(model: &str) -> bool {
+    matches!(
+        model,
+        "qwen4-35b-a3b" | "qwen4-heretic-ud-iq3-s-v2" | "qwen4-unbound-encode-2bit"
+    )
+}
+
 fn reasoning_description(effort: &str) -> Option<&'static str> {
     Some(match effort {
         "none" => "No reasoning effort",
@@ -199,12 +207,10 @@ pub fn runtime_model_catalog_json(
     let slug_node = tree.field(0, &["slug"]);
     let slug = raw_string_at(&tree, slug_node).ok_or(KernelError::InvalidInput)?;
     let is_local_chat = local && tree.string_at(slug_node).is_some_and(local_chat);
-    // NInfer's Responses API accepts function tools for these local Qwen4 models.
     let local_ninfer_qwen4 = local
-        && matches!(
-            tree.string_at(slug_node),
-            Some("qwen4-35b-a3b" | "qwen4-heretic-ud-iq3-s-v2" | "qwen4-unbound-encode-2bit")
-        );
+        && tree
+            .string_at(slug_node)
+            .is_some_and(local_model_uses_ninfer_responses);
     let raw_string =
         |key| raw_string_at(&tree, tree.field(0, &[key])).ok_or(KernelError::InvalidInput);
     let raw_number = |key| {

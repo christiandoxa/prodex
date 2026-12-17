@@ -1,6 +1,8 @@
+use super::local_rewrite_options::RuntimeLocalRewriteProviderOptions;
 use prodex_kernel::rich::ascii_casefold_equal_exact;
 use prodex_provider_core::ProviderEndpoint;
 use serde_json::value::{RawValue, to_raw_value};
+use serde_json::{Value, json};
 use std::{borrow::Cow, collections::BTreeMap};
 use std::{io, time::Instant};
 
@@ -94,27 +96,104 @@ impl RuntimeLocalRewriteRequest {
     }
 }
 
-pub(super) fn rewrite_responses_agent_context(body: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn rewrite_responses_request(
+    body: &[u8],
+    provider: &RuntimeLocalRewriteProviderOptions,
+) -> Option<Vec<u8>> {
     let mut fields: BTreeMap<&str, &RawValue> = serde_json::from_slice(body).ok()?;
-    let items: Vec<&RawValue> = serde_json::from_str(fields.get("input")?.get()).ok()?;
+    let ninfer = matches!(
+        provider,
+        RuntimeLocalRewriteProviderOptions::OpenAiResponses { local: true, .. }
+    ) && fields
+        .get("model")
+        .and_then(|model| serde_json::from_str(model.get()).ok())
+        .is_some_and(prodex_kernel::json::local_model_uses_ninfer_responses);
+    // Codex requests encrypted reasoning even with summaries disabled. NInfer cannot return it.
+    let omit_include = ninfer
+        && fields.get("include").is_some_and(|include| {
+            matches!(
+                serde_json::from_str::<[&str; 1]>(include.get()),
+                Ok(["reasoning.encrypted_content"])
+            )
+        });
+    if omit_include {
+        fields.remove("include");
+    }
+    let items = fields
+        .get("input")
+        .and_then(|input| serde_json::from_str::<Vec<&RawValue>>(input.get()).ok())
+        .unwrap_or_default();
     let mut changed = false;
     let mut input = Vec::with_capacity(items.len());
     for item in items {
-        let message = agent_context_message(item);
+        let Ok(value) = serde_json::from_str::<Value>(item.get()) else {
+            input.push(Cow::Borrowed(item));
+            continue;
+        };
+        // Opaque reasoning from another provider cannot be replayed as raw reasoning text.
+        if ninfer
+            && value["type"] == "reasoning"
+            && !value["content"].as_array().is_some_and(|parts| {
+                parts.iter().any(|part| {
+                    part["type"] == "reasoning_text"
+                        && part["text"].as_str().is_some_and(|text| !text.is_empty())
+                })
+            })
+        {
+            changed = true;
+            continue;
+        }
+        let message = if ninfer
+            && value["call_id"]
+                .as_str()
+                .is_some_and(|id| !id.trim().is_empty())
+        {
+            ninfer_tool_history(value)
+        } else {
+            agent_context_message(value)
+        };
         changed |= message.is_some();
         input.push(message.map_or(Cow::Borrowed(item), Cow::Owned));
     }
-    if !changed {
+    // Preserve the raw tool schemas and other input items for the engine's prefix cache.
+    let rewritten;
+    if changed {
+        rewritten = to_raw_value(&input).ok()?;
+        fields.insert("input", &rewritten);
+    } else if !omit_include {
         return None;
     }
-    // Preserve the raw tool schemas and other input items for the engine's prefix cache.
-    let input = to_raw_value(&input).ok()?;
-    fields.insert("input", &input);
     serde_json::to_vec(&fields).ok()
 }
 
-fn agent_context_message(item: &RawValue) -> Option<Box<RawValue>> {
-    let mut value: serde_json::Value = serde_json::from_str(item.get()).ok()?;
+// Keep the recorded call IDs and outputs across a model switch without executing tools again.
+fn ninfer_tool_history(mut item: Value) -> Option<Box<RawValue>> {
+    match item["type"].as_str()? {
+        "custom_tool_call" => {
+            let input = item.as_object_mut()?.remove("input")?;
+            item["arguments"] = Value::String(json!({"input":input}).to_string());
+            item["type"] = json!("function_call");
+        }
+        "custom_tool_call_output" => item["type"] = json!("function_call_output"),
+        "tool_search_call" => {
+            let arguments = item["arguments"].as_object()?;
+            item["arguments"] = Value::String(serde_json::to_string(arguments).ok()?);
+            item.as_object_mut()?.remove("execution");
+            item["name"] = json!("tool_search");
+            item["type"] = json!("function_call");
+        }
+        "tool_search_output" => {
+            let tools = item.as_object_mut()?.remove("tools")?;
+            item.as_object_mut()?.remove("execution");
+            item["output"] = Value::String(tools.to_string());
+            item["type"] = json!("function_call_output");
+        }
+        _ => return None,
+    }
+    to_raw_value(&item).ok()
+}
+
+fn agent_context_message(mut value: Value) -> Option<Box<RawValue>> {
     if value["namespace"].as_str() != Some("agent") {
         return None;
     }

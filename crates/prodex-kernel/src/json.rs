@@ -77,7 +77,8 @@ pub use self::kiro_catalog::{
     KiroModelCatalogModel, KiroModelCatalogPlan, kiro_model_catalog_plan,
 };
 pub use self::runtime_catalog::{
-    local_model_uses_chat_completions, runtime_dynamic_catalog_json, runtime_model_catalog_json,
+    local_model_uses_chat_completions, local_model_uses_ninfer_responses,
+    runtime_dynamic_catalog_json, runtime_model_catalog_json,
 };
 
 #[derive(Clone, Copy, Debug)]

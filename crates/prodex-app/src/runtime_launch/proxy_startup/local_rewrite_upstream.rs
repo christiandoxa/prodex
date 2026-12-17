@@ -17,9 +17,7 @@ use super::local_rewrite_gemini::{
 };
 use super::local_rewrite_kiro::send_runtime_kiro_upstream_request;
 use super::local_rewrite_model_memory::runtime_local_rewrite_model_selection;
-use super::local_rewrite_request::{
-    rewrite_responses_agent_context, runtime_local_rewrite_route_kind,
-};
+use super::local_rewrite_request::{rewrite_responses_request, runtime_local_rewrite_route_kind};
 use super::local_rewrite_response::runtime_local_rewrite_buffered_response_from_response;
 use super::local_rewrite_transport::{
     RuntimeLocalRewritePreparedAuth, runtime_local_rewrite_api_key_attempts,
@@ -692,7 +690,7 @@ pub(super) fn send_runtime_local_rewrite_upstream_request(
         shared.provider.as_ref(),
         RuntimeLocalRewriteProviderOptions::OpenAiResponses { local: false, .. }
     ) {
-        body = rewrite_responses_agent_context(&body).unwrap_or(body);
+        body = rewrite_responses_request(&body, &shared.provider).unwrap_or(body);
     }
     let dispatch_kind = prodex_kernel::provider_upstream::provider_dispatch_plan(
         provider as i64,

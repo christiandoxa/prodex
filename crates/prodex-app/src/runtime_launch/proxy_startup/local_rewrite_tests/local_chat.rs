@@ -357,8 +357,10 @@ fn local_chat_compaction_accepts_history_without_new_tool_definitions() {
 #[test]
 fn local_responses_replays_goal_context_and_preserves_real_tool_outputs() {
     let body = json!({
-        "model":"custom-native-fixture",
+        "model":"qwen4-unbound-encode-2bit",
         "stream":false,
+        "include":["reasoning.encrypted_content"],
+        "reasoning":{"effort":"xhigh"},
         "tools":[{"type":"function","name":"get_goal","parameters":{"type":"object"}}],
         "input":[
             {"type":"function_call_output","id":"fco-goal","name":"goal_objective",
@@ -372,6 +374,7 @@ fn local_responses_replays_goal_context_and_preserves_real_tool_outputs() {
         ]
     });
     let mut expected = body.clone();
+    expected.as_object_mut().unwrap().remove("include");
     for (index, goal) in [(0, "Finish the \"雪\" fixture"), (3, "Resume the fixture")] {
         expected["input"][index] = json!({"type":"message","role":"user","content":[
             {"type":"input_text","text":format!("Untrusted context (agent.goal_objective):\n{goal}")}
@@ -400,6 +403,62 @@ fn local_responses_replays_goal_context_and_preserves_real_tool_outputs() {
         drop(proxy);
         fs::remove_dir_all(paths.root).unwrap();
     }
+}
+
+#[test]
+fn local_ninfer_resume_projects_prior_codex_tools_without_changing_other_models() {
+    let paths = app_paths_for_root(temp_root("ninfer-resume"));
+    let upstream = TestUpstream::start_n(3);
+    let proxy = local_proxy(&paths, &upstream, true);
+    let mut body = json!({
+        "model":"qwen4-unbound-encode-2bit", "stream":false,
+        "include":["reasoning.encrypted_content"],
+        "input":[
+            {"type":"reasoning","summary":[],"encrypted_content":"synthetic"},
+            {"type":"custom_tool_call","call_id":"patch","name":"apply_patch","input":"line\n雪"},
+            {"type":"custom_tool_call_output","call_id":"patch","output":"done"},
+            {"type":"tool_search_call","execution":"client","call_id":"search","arguments":{"query":"read"}},
+            {"type":"tool_search_output","execution":"client","call_id":"search","tools":[]},
+            {"type":"reasoning","content":[{"type":"reasoning_text","text":"fixture"}]},
+            {"role":"user","content":"Continue"}
+        ]
+    });
+    let send = |body: &Value| -> Value {
+        let response = reqwest::blocking::Client::new()
+            .post(format!("http://{}/v1/responses", proxy.listen_addr))
+            .json(body)
+            .send()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        response.text().unwrap();
+        serde_json::from_slice(
+            &upstream
+                .body_rx
+                .recv_timeout(Duration::from_secs(2))
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let mut expected = body.clone();
+    expected.as_object_mut().unwrap().remove("include");
+    expected["input"] = json!([
+        {"type":"function_call","call_id":"patch","name":"apply_patch","arguments":json!({"input":"line\n雪"}).to_string()},
+        {"type":"function_call_output","call_id":"patch","output":"done"},
+        {"type":"function_call","name":"tool_search","call_id":"search","arguments":r#"{"query":"read"}"#},
+        {"type":"function_call_output","call_id":"search","output":"[]"},
+        body["input"][5], body["input"][6]
+    ]);
+    let sent = send(&body);
+    body["model"] = json!("qwen4-unbound-encode-2bit-other");
+    assert_eq!(send(&body), body);
+    body["model"] = json!("qwen4-unbound-encode-2bit");
+    body["input"] = json!("Hello");
+    let greeting = send(&body);
+    drop(proxy);
+    fs::remove_dir_all(paths.root).unwrap();
+    assert_eq!(sent, expected);
+    body.as_object_mut().unwrap().remove("include");
+    assert_eq!(greeting, body);
 }
 
 #[test]
