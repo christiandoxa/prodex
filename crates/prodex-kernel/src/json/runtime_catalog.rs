@@ -203,7 +203,7 @@ pub fn runtime_model_catalog_json(
     let local_ninfer_qwen4 = local
         && matches!(
             tree.string_at(slug_node),
-            Some("qwen4-35b-a3b" | "qwen4-heretic-ud-iq3-s-v2")
+            Some("qwen4-35b-a3b" | "qwen4-heretic-ud-iq3-s-v2" | "qwen4-unbound-encode-2bit")
         );
     let raw_string =
         |key| raw_string_at(&tree, tree.field(0, &[key])).ok_or(KernelError::InvalidInput);

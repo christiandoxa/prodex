@@ -35,7 +35,11 @@ fn local_catalog_preserves_original_complete_file_bytes() {
 
 #[test]
 fn local_ninfer_qwen4_catalog_uses_function_tools() {
-    for model in ["qwen4-35b-a3b", "qwen4-heretic-ud-iq3-s-v2"] {
+    for model in [
+        "qwen4-35b-a3b",
+        "qwen4-heretic-ud-iq3-s-v2",
+        "qwen4-unbound-encode-2bit",
+    ] {
         let home = temp_codex_home("ninfer-qwen4");
         let args = vec![
             "-c".into(),
