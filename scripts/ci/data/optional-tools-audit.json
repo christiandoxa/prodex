@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "audited_at": "2026-12-17T01:48:45+00:00",
-  "release": "0.178.1",
+  "audited_at": "2026-12-17T23:41:56+00:00",
+  "release": "0.179.0",
   "tools": [
     {
       "id": "rtk",
@@ -59,14 +59,14 @@
     {
       "id": "playwright-mcp",
       "repository": "https://github.com/microsoft/playwright-mcp",
-      "latest_stable": "0.0.87",
-      "release": "v0.0.87",
-      "commit": "a01a6ab31664b05cae989d2037fa3aa373002f46",
-      "git_tree": "fe0ba5675b3b512fdb059638d6325cb7cc088193",
+      "latest_stable": "0.0.88",
+      "release": "v0.0.88",
+      "commit": "8725bb0ab6791d126c60561ba9c78b2782fe7779",
+      "git_tree": "fac80d12cc1dccd8557d95b69f36e6076943cd6b",
       "npm": {
         "package": "@playwright/mcp",
-        "version": "0.0.87",
-        "integrity": "sha512-ivU11P0el3ZO0LcZtOT/4H0bhJ6fKqQvDZqz1GvMDbUeFxHlW4f2Y6ufJuxXWqcHfNfo6ihYHhiXyjL0ZbcO+Q==",
+        "version": "0.0.88",
+        "integrity": "sha512-NvUihuqaANa3zfMz3wS5NmbqfgH+ZPEYOkdydz6fIeQaKXgzIZrxEE9tSjUl3JPeuLVwbo0s5LLPWPEDGjz3qQ==",
         "node": ">=20"
       },
       "license": "Apache-2.0",
@@ -77,8 +77,8 @@
         "windows"
       ],
       "decision": "ADOPT_PACKAGE",
-      "notes": "The official v0.0.87 GitHub tag, npm gitHead and package contract agree, and the downloaded npm tarball matches its published integrity. The actual CLI version/help and isolated offline stdio initialize/tools/list passed with 25 valid tool schemas. MCP serverInfo identifies the package-pinned Playwright engine 1.66.0-alpha-2026-12-10; the wrapper CLI reports 0.0.87. Node.js 20+ is required, and the compatible minimum remains 0.0.79. No browser session or provider credentials were used.",
-      "audited_at": "2026-12-11T02:35:39+00:00"
+      "notes": "The official v0.0.88 GitHub tag, npm gitHead and package contract agree, and the downloaded npm tarball matches its published integrity. The actual CLI version/help and isolated offline stdio initialize/tools/list passed with 25 valid tool schemas. MCP serverInfo identifies the package-pinned Playwright engine 1.67.0-alpha-2026-12-17; the wrapper CLI reports 0.0.88. Node.js 20+ is required, and the compatible minimum remains 0.0.79. No browser session or provider credentials were used.",
+      "audited_at": "2026-12-17T23:41:56+00:00"
     },
     {
       "id": "ponytail",
