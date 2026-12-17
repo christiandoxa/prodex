@@ -2,33 +2,47 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
-## 0.178.0 - 2026-12-16
+## 0.178.1 - 2026-12-17
 
-- No grouped changes.
-# Prodex 0.178.0
+### Deps
 
-Qualify [Codex 0.178.0](https://github.com/openai/codex/releases/tag/rust-v0.178.0)
-against the tagged source and the native Linux CLI.
+- Refresh stable Rust workspace and fuzz dependencies (`070b2e9`)
+- Bump rust from `a3bc561` to `df62ac7` (#145) (`b964628`)
+- Bump getrandom from 0.4.3 to 0.4.4 in /fuzz in the fuzz-cargo group (#144) (`3cf6eb8`)
+
+### Misc
+
+- Adapt Codex reasoning and tool history for NInfer resume (`4b9a705`)
+- Use NInfer function tools for Qwen4 Unbound Encode 2bit (`4a5625a`)
+# Prodex 0.178.1
 
 ## New Features
 
-- Track native WebSocket retry deadlines and connection generations after
-  temporary HTTP fallback.
-- Recognize the gateway spending limit error and optional thread item revision
-  in the app-server compatibility baseline.
+- Start or resume a native Codex `/goal` with `qwen4-unbound-encode-2bit`
+  while keeping shell, MCP, and goal functions available.
 
 ## Bug Fixes
 
-- Check that resume uses saved workspace roots and distinguishes explicit root
-  replacement from a working directory change.
-- Follow the plugin manifest parser to its new crate and retain dark logo checks.
+- Use NInfer-compatible function tools for `qwen4-unbound-encode-2bit` when
+  starting or resuming a session with `prodex s --url`. This avoids the
+  `tool_type_not_supported` error on freeform patch and tool search declarations.
+- Omit the encrypted reasoning request that NInfer rejects. When switching
+  models, replay recorded patch and tool search calls as functions and skip
+  reasoning items without raw text. The saved session stays unchanged.
 
 ## Changelog
 
-- Refresh seven stable schema hashes and retain the six request schemas.
-- Keep native model selection, including eligible GPT-6.3 Astra defaults, in Codex.
+- Cover the model with a 524,288-token context window and a 450,000-token
+  auto-compaction threshold in the local catalog regression test.
+- Refresh release checks for RTK 1.4.0 and Kiro CLI 3.11.1.
+- Update the workspace and fuzz dependencies, including Tokio 1.54.2,
+  rustls 0.23.49, rusqlite 0.44.0, Jiff 1.1.1, getrandom 0.4.4, and httpdate 1.0.4.
 
-Full Changelog: [0.177.4...0.178.0](https://github.com/christiandoxa/prodex/compare/0.177.4...0.178.0)
+Full Changelog: [0.178.0...0.178.1](https://github.com/christiandoxa/prodex/compare/0.178.0...0.178.1)
+
+## 0.178.0 - 2026-12-16
+
+- No grouped changes.
 
 ## 0.177.4 - 2026-12-14
 
@@ -280,13 +294,3 @@ Full Changelog: [0.177.4...0.178.0](https://github.com/christiandoxa/prodex/comp
 - Retain the earliest pending journal deadline (`95cc7c3`)
 - Verify installed binaries before skipping updates (`7195790`)
 - Track the Mojo source tree and archive input (`8428797`)
-
-## 0.172.2 - 2026-11-25
-
-### CLI
-
-- Add OpenCode Go sign-in and launch (`a2afec4`)
-
-### Misc
-
-- Include the Go model in the provider catalog (`1260268`)
