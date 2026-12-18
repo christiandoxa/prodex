@@ -8,6 +8,10 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 
 - Refresh provider limits for resumed sessions and sub-agents (`05ff4dd`)
 
+### Deps
+
+- Qualify Kiro CLI 3.12.1 (`9c42e92`)
+
 ### Misc
 
 - Retry transient model discovery and report context limits (`6ea976b`)
@@ -45,6 +49,12 @@ Full Changelog: [0.179.0...0.179.1](https://github.com/christiandoxa/prodex/comp
 
 ## 0.178.2 - 2026-12-17
 
+### Misc
+
+- Discover context and compaction limits for the selected model (`e89a3bb`)
+
+## 0.178.1 - 2026-12-17
+
 ### Deps
 
 - Refresh stable Rust workspace and fuzz dependencies (`070b2e9`)
@@ -53,7 +63,6 @@ Full Changelog: [0.179.0...0.179.1](https://github.com/christiandoxa/prodex/comp
 
 ### Misc
 
-- Discover context and compaction limits for the selected model (`e89a3bb`)
 - Adapt Codex reasoning and tool history for NInfer resume (`4b9a705`)
 - Use NInfer function tools for Qwen4 Unbound Encode 2bit (`4a5625a`)
 
@@ -142,61 +151,3 @@ Full Changelog: [0.179.0...0.179.1](https://github.com/christiandoxa/prodex/comp
 - Keep combining marks with wrapped text (`7cc33c6`)
 - Enforce per-result detector limits (`08ab1a7`)
 - Reject zero TTY dimensions (`981eb5a`)
-
-## 0.174.1 - 2026-12-06
-
-### Runtime
-
-- Skip fresh candidates with exhausted weekly quota (`daa9ead`)
-- Use the shared backoff sort key in selection (`9e6dc80`)
-- Clean up owned proxy test state after shutdown (`c16bceb`)
-- Filter recovery candidates by runtime support (`c4f05a0`)
-- Bound SSE observation buffers (`33be3b8`)
-- Forward provider SSE bytes without waiting for full lines (`894949a`)
-
-### CLI
-
-- Honor forwarded Codex short profile arguments (`7b14d38`)
-- Fetch the configured alias selected for the report (`8c143cf`)
-- Plan watch scrolling without rendering every page (`e8b466f`)
-- Recognize app-server after legacy profile options (`f9f4a62`)
-- Borrow unchanged watch snapshots during redraw (`dfb0fca`)
-- Keep failed profiles in provider-filtered views (`96588ac`)
-- Skip legacy profile values when detecting remote exec (`23cacad`)
-- Enforce import limits before preparing the batch (`7bd999b`)
-- Show Antigravity profiles in live views (`c7204f9`)
-- Preserve exact saved session workspace paths (`3b24186`)
-- Validate local and DeepSeek quota endpoints (`fda1adb`)
-- Bound thread index frames while reading (`962b34d`)
-- Reject destination symlinks during Codex home copies (`30c7f51`)
-- Strip terminal controls from auth labels (`ebf585b`)
-- Respect Codex argument boundaries and clean failed relaunches (`01c8d49`)
-
-### Claude
-
-- Drain final replies and size frame buffers from received data (`43d4218`)
-
-### Misc
-
-- Select compatible tools for NInfer Qwen4 (`8a7dbbf`)
-- Handle non-object records during report and repair (`b51a98a`)
-- Keep repaired rollouts within the read limit (`05f60d6`)
-- Register shutdown signals before spawning a child (`b8fec02`)
-- Skip oversized attachments and keep scan boundaries (`2e2fbe4`)
-- Bound attachment rewrites and reuse unchanged text (`67d696f`)
-- Pass through oversized unverified rewrites (`d19b3ff`)
-- Stop credential lookup after the first success (`263ddb4`)
-- Report incomplete diagnostic indexes at scan limits (`e68b241`)
-- Preserve UTF-8 after stray terminal escapes (`3e8e713`)
-- Preserve size errors at UTF-8 scan boundaries (`50a00ca`)
-- Honor absolute cwd without resolving the process cwd (`3802323`)
-- Enforce decoded scan limit before reading (`88c8804`)
-- Bound pointer reads and reuse atomic pointer writes (`231a485`)
-- Serialize refresh result cleanup with lease ownership (`a4c4f30`)
-- Share refresh worker and recover after loader panic (`4e0368f`)
-- Bound the output drain after child exit (`e1e0211`)
-- Preserve exact rehydration beyond the signal scan limit (`9cb575b`)
-- Redact complete output lines before capture (`40c195a`)
-- Cancel active runs when their owner shuts down (`c0a37a3`)
-- Reject special files before taking audit locks (`5e8a9c0`)
-- Wake workers reliably on last handle drop (`65c4ba7`)
