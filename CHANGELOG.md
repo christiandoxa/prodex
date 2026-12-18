@@ -2,41 +2,48 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.179.1 - 2026-12-18
+
+### Runtime
+
+- Refresh provider limits for resumed sessions and sub-agents (`05ff4dd`)
+
+### Misc
+
+- Retry transient model discovery and report context limits (`6ea976b`)
+# Prodex 0.179.1
+
+## New Features
+
+- Check the selected model's context window for each main agent and sub-agent
+  at launch. Local endpoints and supported API-key providers can supply
+  updated limits. Managed Copilot and Kiro profiles use their model catalogs.
+- Show the detected context window and auto-compaction threshold for `--url`.
+
+## Bug Fixes
+
+- Refresh limits on resume even when the model comes from the saved session.
+  A session started with a manual window can follow a larger or smaller
+  server window the next time it starts without manual limits.
+- Give slower model servers up to 10 seconds to connect and 15 seconds per
+  request. Retry a transient metadata lookup failure once.
+- Warn when Prodex falls back to a 16,384-token context window and a
+  14,000-token auto-compaction threshold.
+
+## Changelog
+
+- Keep explicit limits and offline dry runs unchanged. A local model that reports
+  1,048,576 tokens still gets a 900,000-token auto-compaction threshold.
+
+Full Changelog: [0.179.0...0.179.1](https://github.com/christiandoxa/prodex/compare/0.179.0...0.179.1)
+
 ## 0.179.0 - 2026-12-18
 
 ### Deps
 
 - Qualify Playwright MCP 0.0.88 and Kiro CLI 3.12.0 (`2b9d4b6`)
-# Prodex 0.179.0
-
-Qualify [Codex 0.179.0](https://github.com/openai/codex/releases/tag/rust-v0.179.0)
-using the tagged source and the official Linux binary.
-
-## New Features
-
-- Check that native tool search respects both model support and tool policy.
-- Track explicit Vertex model catalogs separately from the bundled fallback.
-
-## Bug Fixes
-
-- Update compatibility checks for owner changes during WebSocket setup and
-  originator-aware Responses metadata.
-- Refresh the release checks for Playwright MCP 0.0.88 and Kiro CLI 3.12.0.
-
-## Changelog
-
-- Retain the 13 stable lifecycle schema hashes and check 12 required RPC methods.
-- Add regression tests for metadata, routing state, search and catalog selection.
-
-Full Changelog: [0.178.2...0.179.0](https://github.com/christiandoxa/prodex/compare/0.178.2...0.179.0)
 
 ## 0.178.2 - 2026-12-17
-
-### Misc
-
-- Discover context and compaction limits for the selected model (`e89a3bb`)
-
-## 0.178.1 - 2026-12-17
 
 ### Deps
 
@@ -46,6 +53,7 @@ Full Changelog: [0.178.2...0.179.0](https://github.com/christiandoxa/prodex/comp
 
 ### Misc
 
+- Discover context and compaction limits for the selected model (`e89a3bb`)
 - Adapt Codex reasoning and tool history for NInfer resume (`4b9a705`)
 - Use NInfer function tools for Qwen4 Unbound Encode 2bit (`4a5625a`)
 
