@@ -92,22 +92,28 @@ pub(super) fn refresh_copilot_runtime_api_auth_with_urls(
     }
 }
 
-fn fetch_copilot_runtime_models_with_oauth(
+pub(crate) fn copilot_models_request(
     client: &Client,
-    api_url: &str,
+    models_url: &str,
     access_token: &str,
-) -> Result<Option<CopilotRuntimeApiAuth>> {
-    let models_url = format!("{}/models", api_url.trim_end_matches('/'));
-    let Ok(models_resp) = client
-        .get(&models_url)
+) -> reqwest::blocking::RequestBuilder {
+    client
+        .get(models_url)
         .bearer_auth(access_token)
         .header("Accept", "application/json")
         .header("Content-Type", "application/json")
         .header("Copilot-Integration-Id", COPILOT_RUNTIME_INTEGRATION_ID)
         .header("x-github-api-version", COPILOT_RUNTIME_API_VERSION)
         .header("User-Agent", COPILOT_RUNTIME_USER_AGENT)
-        .send()
-    else {
+}
+
+fn fetch_copilot_runtime_models_with_oauth(
+    client: &Client,
+    api_url: &str,
+    access_token: &str,
+) -> Result<Option<CopilotRuntimeApiAuth>> {
+    let models_url = format!("{}/models", api_url.trim_end_matches('/'));
+    let Ok(models_resp) = copilot_models_request(client, &models_url, access_token).send() else {
         return Ok(None);
     };
     let models_status = models_resp.status();

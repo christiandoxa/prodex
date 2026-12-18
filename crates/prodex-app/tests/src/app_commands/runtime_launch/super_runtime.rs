@@ -118,8 +118,8 @@ fn super_resume_restores_the_session_model_and_reasoning_effort() {
         panic!("expected Super command");
     };
 
-    let runtime_args =
-        resolved_super_runtime_tool_args(*args, false).expect("Codex feature plan should succeed");
+    let (runtime_args, _) = resolved_super_runtime_tool_args(*args, false, None)
+        .expect("Codex feature plan should succeed");
 
     assert_eq!(
         codex_cli_config_override_value(&runtime_args.codex_args, "model").as_deref(),
@@ -130,6 +130,74 @@ fn super_resume_restores_the_session_model_and_reasoning_effort() {
             .as_deref(),
         Some("max")
     );
+}
+
+#[test]
+fn super_resume_refreshes_the_saved_models_window_on_every_launch() {
+    let root = temp_dir("super-resume-model-limits");
+    let _env = TestEnvVarGuard::set("PRODEX_HOME", root.to_str().unwrap());
+    let shared = root.join("shared-codex-home");
+    let _shared = TestEnvVarGuard::set("PRODEX_SHARED_CODEX_HOME", shared.to_str().unwrap());
+    let sessions = shared.join("sessions/2026/06/05");
+    fs::create_dir_all(&sessions).unwrap();
+    let session_id = "019c9e3d-45a0-7ad0-a6ee-b194ac2d44fa";
+    let history = format!(
+        "{}{}",
+        session_meta_line(session_id, &root, Some("prodex-local")),
+        r#"{"timestamp":"2026-06-05T01:01:00Z","type":"turn_context","payload":{"model":"saved-model"}}
+{"timestamp":"2026-06-05T01:02:00Z","type":"event_msg","payload":{"type":"token_count","info":{"model_context_window":498073}}}
+"#
+    );
+    let path = sessions.join("rollout.jsonl");
+    fs::write(&path, &history).unwrap();
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.server_addr());
+    let mock = std::thread::spawn(move || {
+        for context in [1_048_576, 262_144] {
+            let request = server
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            assert_eq!(request.url(), "/v1/models");
+            let catalog = serde_json::json!({"data":[
+                {"id":"other-model","context_window":4096},
+                {"id":"saved-model","context_window":context}
+            ]});
+            request
+                .respond(tiny_http::Response::from_string(catalog.to_string()))
+                .unwrap();
+        }
+    });
+    for (window, compact) in [("1048576", "900000"), ("262144", "225000")] {
+        let crate::Commands::Super(mut args) = crate::parse_cli_command_from([
+            "prodex",
+            "s",
+            session_id,
+            "--url",
+            &url,
+            "--no-proxy",
+            "--api-key",
+            "synthetic-key",
+        ])
+        .unwrap() else {
+            panic!("expected Super")
+        };
+        args.extract_provider_overrides_from_codex_args().unwrap();
+        let (args, _) =
+            resolved_super_runtime_tool_args(*args, false, Some("other-model".into())).unwrap();
+        for (key, expected) in [
+            ("model", "saved-model"),
+            ("model_context_window", window),
+            ("model_auto_compact_token_limit", compact),
+        ] {
+            assert_eq!(
+                codex_cli_config_override_value(&args.codex_args, key).as_deref(),
+                Some(expected)
+            );
+        }
+    }
+    mock.join().unwrap();
+    assert_eq!(fs::read_to_string(path).unwrap(), history);
 }
 
 #[test]
@@ -164,8 +232,8 @@ fn super_resume_dry_run_restores_session_provider_model_and_reasoning_effort() {
     args.extract_provider_overrides_from_codex_args().unwrap();
 
     resolve_super_dry_run_main_agent(&mut args).unwrap();
-    let runtime_args =
-        resolved_super_runtime_tool_args(*args, false).expect("Codex feature plan should succeed");
+    let (runtime_args, _) = resolved_super_runtime_tool_args(*args, false, None)
+        .expect("Codex feature plan should succeed");
 
     assert_eq!(
         runtime_args.external_provider,

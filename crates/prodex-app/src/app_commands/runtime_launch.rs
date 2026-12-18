@@ -47,13 +47,12 @@ pub(crate) use usage_limit_recovery::{
 };
 use {preflight::*, provider_names::*, providers::*, resume_repair::*};
 pub(crate) fn resolved_super_runtime_tool_args(
-    args: SuperArgs,
+    mut args: SuperArgs,
     presidio: bool,
-) -> Result<RuntimeToolArgs> {
+    selected_model: Option<String>,
+) -> Result<(RuntimeToolArgs, Option<bool>)> {
     let normalized = prodex_runtime_launch::normalize_run_codex_args(&args.codex_args);
     let is_resume = prodex_runtime_launch::codex_resume_requested(&normalized);
-    let model_is_explicit = args.local_model.is_some()
-        || codex_cli_config_override_value(&args.codex_args, "model").is_some();
     let effort_is_explicit =
         codex_cli_config_override_value(&args.codex_args, "model_reasoning_effort").is_some();
     let session_settings = is_resume
@@ -66,7 +65,36 @@ pub(crate) fn resolved_super_runtime_tool_args(
             "OpenCode Go uses a fixed upstream URL"
         );
     }
+    let cli_model = runtime_launch_cli_model(&args.codex_args)
+        .or_else(|| codex_cli_config_override_value(&args.codex_args, "model"));
+    if args.url.is_some() || args.provider.is_some() {
+        args.local_model = cli_model
+            .clone()
+            .or(args.local_model)
+            .or_else(|| session_settings.as_ref().and_then(|s| s.model.clone()))
+            .or(selected_model);
+    }
+    let auto_limits = args.local_context_window.is_none()
+        && args.local_auto_compact_token_limit.is_none()
+        && automatic_model_limits(&args.codex_args, args.dry_run);
+    let images = auto_limits
+        .then(|| discover_local_model_limits(&mut args))
+        .flatten();
+    let model_is_explicit = args.local_model.is_some() || cli_model.is_some();
+    warn_local_compaction_headroom(&args);
     let mut runtime_args = args.into_runtime_tool_args_with_presidio(presidio)?;
+    if auto_limits && let Some(provider) = runtime_args.external_provider {
+        apply_provider_limits(
+            provider,
+            runtime_args
+                .base_url
+                .as_deref()
+                .unwrap_or_else(|| provider.default_base_url()),
+            &mut runtime_args.codex_args,
+            runtime_args.external_provider_api_key.as_deref(),
+            runtime_args.no_proxy,
+        );
+    }
     if !model_is_explicit
         && (!opencode
             || session_settings
@@ -94,7 +122,7 @@ pub(crate) fn resolved_super_runtime_tool_args(
             dry_run,
         )?;
     }
-    Ok(runtime_args)
+    Ok((runtime_args, images))
 }
 
 pub(crate) fn resolve_super_dry_run_main_agent(args: &mut SuperArgs) -> Result<()> {

@@ -34,6 +34,9 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use prodex_kernel::super_provider_config::RuntimeExternalProviderClass;
+use reqwest::blocking::{Client, RequestBuilder};
+use serde_json::Value;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -57,6 +60,202 @@ pub(crate) fn local_model_metadata(
 ) -> Result<LocalModelMetadata> {
     let url = crate::quota_support::openai_compatible_models_url(base_url)?;
     let keys = providers_env::runtime_local_api_keys_from_request_or_env(api_key)?;
+    let catalog = fetch_model_metadata(no_proxy, lookup, |client| {
+        let mut request = client.get(&url).header("accept", "application/json");
+        if let Some(key) = keys.first() {
+            request = request.bearer_auth(key);
+        }
+        request
+    })?;
+    let Some(model) = catalog_entry(&catalog, model) else {
+        return Ok(LocalModelMetadata::default());
+    };
+    let supports_images = model["modalities"]["vision"].as_bool().unwrap_or_else(|| {
+        ["/architecture/input_modalities", "/input_modalities"]
+            .iter()
+            .filter_map(|field| model.pointer(field).and_then(Value::as_array))
+            .flatten()
+            .any(|modality| modality.as_str() == Some("image"))
+    });
+    Ok(LocalModelMetadata {
+        supports_images,
+        context_window: model_context_window(model),
+    })
+}
+
+fn catalog_entry<'a>(catalog: &'a Value, model: &str) -> Option<&'a Value> {
+    catalog["data"]
+        .as_array()?
+        .iter()
+        .find(|entry| entry["id"].as_str() == Some(model))
+}
+
+fn model_context_window(model: &Value) -> Option<u32> {
+    [
+        "/max_prompt_tokens",
+        "/capabilities/limits/max_prompt_tokens",
+        "/context_window",
+        "/context_length",
+        "/max_model_len",
+        "/meta/n_ctx",
+        "/context_window_tokens",
+        "/max_input_tokens",
+        "/inputTokenLimit",
+        "/capabilities/limits/max_context_window_tokens",
+    ]
+    .iter()
+    .find_map(|field| {
+        u32::try_from(model.pointer(field)?.as_u64()?)
+            .ok()
+            .filter(|&tokens| tokens > 2)
+    })
+}
+
+pub(super) fn automatic_model_limits(args: &[OsString], dry_run: bool) -> bool {
+    !dry_run
+        && !prodex_runtime_launch::prodex_dry_run_requested(args)
+        && [
+            "model_catalog_json",
+            "model_context_window",
+            "model_auto_compact_token_limit",
+        ]
+        .iter()
+        .all(|key| crate::codex_cli_config_override_value(args, key).is_none())
+}
+
+pub(super) fn apply_provider_limits(
+    provider: SuperExternalProvider,
+    base_url: &str,
+    args: &mut Vec<OsString>,
+    api_key: Option<&str>,
+    no_proxy: bool,
+) {
+    let model = crate::codex_cli_config_override_value(args, "model");
+    let limits = match provider {
+        // Managed accounts supply their budgets when the profile catalog is loaded.
+        SuperExternalProvider::Kiro => None,
+        SuperExternalProvider::Copilot
+            if matches!(
+                runtime_copilot_api_keys_from_request_or_env(api_key),
+                Ok(None)
+            ) =>
+        {
+            None
+        }
+        _ => {
+            let Some(pair) =
+                provider_model_limits(provider, base_url, model.as_deref(), api_key, no_proxy)
+            else {
+                return;
+            };
+            Some(pair)
+        }
+    };
+    for key in ["model_context_window", "model_auto_compact_token_limit"] {
+        super::remove_first_codex_config_override_pair(args, key);
+    }
+    if let Some((context, compact)) = limits {
+        args.splice(
+            ..0,
+            [
+                "-c".into(),
+                format!("model_context_window={context}").into(),
+                "-c".into(),
+                format!("model_auto_compact_token_limit={compact}").into(),
+            ],
+        );
+    }
+}
+
+fn provider_model_limits(
+    provider: SuperExternalProvider,
+    base_url: &str,
+    selected_model: Option<&str>,
+    api_key: Option<&str>,
+    no_proxy: bool,
+) -> Option<(usize, usize)> {
+    use SuperExternalProvider::*;
+    let metadata = prodex_provider_core::provider_runtime_metadata(provider.provider_id())?;
+    let model = selected_model.unwrap_or(metadata.default_model);
+    let mut url = crate::validate_credential_free_http_url(base_url, "provider URL").ok()?;
+    let keys = match provider {
+        Anthropic => runtime_anthropic_api_keys_from_request_or_env(api_key),
+        Copilot => runtime_copilot_api_keys_from_request_or_env(api_key),
+        DeepSeek => runtime_deepseek_api_keys_from_request_or_env(api_key),
+        Gemini => runtime_gemini_api_keys_from_request_or_env(api_key),
+        Kiro => return None,
+        OpenCode => {
+            if base_url != provider.default_base_url() {
+                return None;
+            }
+            let key = api_key
+                .map(str::to_owned)
+                .or_else(|| std::env::var(crate::runtime_opencode_auth::OPENCODE_API_KEY).ok())?;
+            if key.is_empty() || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
+                return None;
+            }
+            Ok(Some(vec![key]))
+        }
+    }
+    .ok()??;
+    let key = keys.first()?;
+    let model = if provider == Gemini {
+        model.strip_prefix("models/").unwrap_or(model)
+    } else {
+        model
+    };
+    if matches!(model, "" | "." | "..") {
+        return None;
+    }
+    url.path_segments_mut().ok()?.pop_if_empty().push("models");
+    if matches!(provider, Anthropic | Gemini) {
+        url.path_segments_mut().ok()?.push(model);
+    }
+    let catalog = fetch_model_metadata(no_proxy, LocalModelLookup::LimitsAndImages, |client| {
+        let request = client.get(url.clone()).header("accept", "application/json");
+        match provider {
+            Anthropic => request
+                .header("x-api-key", key)
+                .header("anthropic-version", "2023-06-01"),
+            Gemini => request.header("x-goog-api-key", key),
+            Copilot => crate::profile_commands::copilot_models_request(client, url.as_str(), key),
+            _ => request.bearer_auth(key),
+        }
+    })
+    .ok()?;
+    let entry = match provider {
+        Anthropic if catalog["id"].as_str() == Some(model) => &catalog,
+        Gemini if catalog["name"].as_str()?.strip_prefix("models/")? == model => &catalog,
+        _ => catalog_entry(&catalog, model)?,
+    };
+    let context = model_context_window(entry)?;
+    let compact = u64::from(context) * metadata.default_auto_compact_token_limit as u64
+        / metadata.default_context_window as u64;
+    Some((context as usize, compact as usize))
+}
+
+pub(super) fn resume_provider_codex_args(
+    provider: SuperExternalProvider,
+    base_url: &str,
+    args: &[OsString],
+    no_proxy: bool,
+    dry_run: bool,
+) -> Vec<OsString> {
+    let model = super::runtime_launch_cli_model(args)
+        .or_else(|| crate::codex_cli_config_override_value(args, "model"));
+    let mut generated =
+        super::super_external_provider_codex_args(provider, base_url, model.as_deref(), None, None);
+    if automatic_model_limits(args, dry_run) {
+        apply_provider_limits(provider, base_url, &mut generated, None, no_proxy);
+    }
+    generated
+}
+
+fn fetch_model_metadata(
+    no_proxy: bool,
+    lookup: LocalModelLookup,
+    request: impl Fn(&Client) -> RequestBuilder,
+) -> Result<Value> {
     let tls = crate::proxy_config::UpstreamTlsConfig::from_process()?;
     let (connect, timeout) = match lookup {
         LocalModelLookup::LimitsAndImages => (10, 15),
@@ -72,11 +271,7 @@ pub(crate) fn local_model_metadata(
     }
     let client = builder.build()?;
     let fetch = || {
-        let mut request = client.get(&url).header("accept", "application/json");
-        if let Some(key) = keys.first() {
-            request = request.bearer_auth(key);
-        }
-        let response = request.send()?;
+        let response = request(&client).send()?;
         if !response.status().is_success() {
             if !response
                 .headers()
@@ -84,15 +279,12 @@ pub(crate) fn local_model_metadata(
             {
                 response.error_for_status_ref()?;
             }
-            bail!(
-                "local model lookup returned HTTP {}",
-                response.status().as_u16()
-            );
+            bail!("model lookup returned HTTP {}", response.status().as_u16());
         }
         crate::runtime_proxy::read_blocking_response_body_with_limit(
             response,
             1024 * 1024,
-            "failed to read local model metadata",
+            "failed to read model metadata",
         )
     };
     let body = match fetch() {
@@ -105,36 +297,7 @@ pub(crate) fn local_model_metadata(
         }
         result => result?,
     };
-    let catalog: serde_json::Value = serde_json::from_slice(&body)?;
-    let Some(model) = catalog["data"].as_array().and_then(|models| {
-        models
-            .iter()
-            .find(|entry| entry["id"].as_str() == Some(model))
-    }) else {
-        return Ok(LocalModelMetadata::default());
-    };
-    let supports_images = model["modalities"]["vision"].as_bool().unwrap_or_else(|| {
-        ["/architecture/input_modalities", "/input_modalities"]
-            .iter()
-            .filter_map(|field| model.pointer(field).and_then(serde_json::Value::as_array))
-            .flatten()
-            .any(|modality| modality.as_str() == Some("image"))
-    });
-    let context_window = [
-        "/context_window",
-        "/context_length",
-        "/max_model_len",
-        "/meta/n_ctx",
-    ]
-    .iter()
-    .find_map(|field| model.pointer(field))
-    .and_then(serde_json::Value::as_u64)
-    .and_then(|tokens| u32::try_from(tokens).ok())
-    .filter(|&tokens| tokens > 1);
-    Ok(LocalModelMetadata {
-        supports_images,
-        context_window,
-    })
+    Ok(serde_json::from_slice(&body)?)
 }
 
 fn retryable_model_lookup(error: &anyhow::Error) -> bool {

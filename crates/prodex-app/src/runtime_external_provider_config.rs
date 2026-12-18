@@ -429,16 +429,27 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let user_args = vec![
-            OsString::from("-c"),
-            OsString::from("model_provider=\"prodex-kiro\""),
-            OsString::from("-c"),
-            OsString::from("model=\"auto\""),
-        ];
-
-        let args = prepare_external_provider_catalog_codex_args(&codex_home, &user_args)
+        let prodex_cli::Commands::Super(args) = prodex_cli::parse_cli_command_from([
+            "prodex",
+            "s",
+            "--provider",
+            "kiro",
+            "--model",
+            "auto",
+        ])
+        .unwrap() else {
+            panic!("expected Super")
+        };
+        let (runtime, _) = crate::app_commands::runtime_launch::resolved_super_runtime_tool_args(
+            *args, false, None,
+        )
+        .unwrap();
+        let args = prepare_external_provider_catalog_codex_args(&codex_home, &runtime.codex_args)
             .expect("Kiro catalog should prepare");
         assert!(args[1].to_string_lossy().starts_with("model_catalog_json="));
+        for key in ["model_context_window", "model_auto_compact_token_limit"] {
+            assert_eq!(codex_cli_config_override_value(&args, key), None);
+        }
 
         let catalog: serde_json::Value = serde_json::from_str(
             &fs::read_to_string(codex_home.join(EXTERNAL_MODEL_CATALOG_FILE)).unwrap(),

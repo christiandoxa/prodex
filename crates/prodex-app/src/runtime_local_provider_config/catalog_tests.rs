@@ -169,7 +169,7 @@ fn local_catalog_discovers_limits_and_images_for_the_selected_model() {
             .unwrap();
         });
         let home = temp_codex_home("local-vision");
-        let prodex_cli::Commands::Super(mut args) = prodex_cli::parse_cli_command_from([
+        let prodex_cli::Commands::Super(args) = prodex_cli::parse_cli_command_from([
             "prodex",
             "s",
             "--no-proxy",
@@ -183,10 +183,11 @@ fn local_catalog_discovers_limits_and_images_for_the_selected_model() {
         .unwrap() else {
             panic!("expected Super")
         };
-        let cached_images = discover_local_model_limits(&mut args);
-        let args =
-            crate::app_commands::runtime_launch::resolved_super_runtime_tool_args(*args, false)
-                .unwrap();
+        let (args, cached_images) =
+            crate::app_commands::runtime_launch::resolved_super_runtime_tool_args(
+                *args, false, None,
+            )
+            .unwrap();
         let args = prepare_provider_capability_codex_args(
             &home,
             &args.codex_args,
@@ -265,6 +266,94 @@ fn local_model_lookup_retries_transient_failures_once_with_auth() {
 }
 
 #[test]
+fn external_model_limits_use_the_selected_provider_protocol_and_model() {
+    use crate::app_commands::runtime_launch::resolved_super_runtime_tool_args;
+    use std::time::Duration;
+    use tiny_http::{Response, Server};
+
+    for (provider, suffix, header, key, body, compact) in [
+        (
+            "anthropic",
+            "/fixture",
+            "x-api-key",
+            "synthetic-key",
+            json!({"id":"fixture","max_input_tokens":524288}),
+            "498073",
+        ),
+        (
+            "gemini",
+            "/fixture",
+            "x-goog-api-key",
+            "synthetic-key",
+            json!({"name":"models/fixture","inputTokenLimit":524288}),
+            "450000",
+        ),
+        (
+            "deepseek",
+            "",
+            "authorization",
+            "Bearer synthetic-key",
+            json!({"data":[{"id":"other","context_window":4096},{"id":"fixture","context_length":524288}]}),
+            "450000",
+        ),
+        (
+            "copilot",
+            "",
+            "authorization",
+            "Bearer synthetic-key",
+            json!({"data":[{"id":"fixture","capabilities":{"limits":{"max_prompt_tokens":524288,"max_context_window_tokens":1048576}}}]}),
+            "498073",
+        ),
+    ] {
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/prefix/", server.server_addr());
+        let mock = std::thread::spawn(move || {
+            let request = server
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            assert_eq!(request.url(), format!("/prefix/models{suffix}"));
+            assert!(
+                request
+                    .headers()
+                    .iter()
+                    .any(|h| h.field.equiv(header) && h.value.as_str() == key)
+            );
+            request
+                .respond(Response::from_string(body.to_string()))
+                .unwrap();
+        });
+        let prodex_cli::Commands::Super(args) = prodex_cli::parse_cli_command_from([
+            "prodex",
+            "s",
+            "--provider",
+            provider,
+            "--base-url",
+            &url,
+            "--no-proxy",
+            "--api-key",
+            "synthetic-key",
+            "--model",
+            "fixture",
+        ])
+        .unwrap() else {
+            panic!("expected Super")
+        };
+        let (args, _) = resolved_super_runtime_tool_args(*args, false, None).unwrap();
+        mock.join().unwrap();
+        assert_eq!(
+            crate::runtime_launch_cli_model_context_window_tokens(&args.codex_args),
+            Some(524_288)
+        );
+        assert_eq!(
+            codex_cli_config_override_value(&args.codex_args, "model_auto_compact_token_limit")
+                .as_deref(),
+            Some(compact)
+        );
+    }
+}
+
+#[test]
 fn local_limit_discovery_skips_manual_settings_and_dry_runs() {
     for extra in [
         &["--dry-run"][..],
@@ -274,7 +363,7 @@ fn local_limit_discovery_skips_manual_settings_and_dry_runs() {
         &["-c", "model_auto_compact_token_limit=2048"],
         &["-c", "model_catalog_json=\"custom.json\""],
     ] {
-        let prodex_cli::Commands::Super(mut args) = prodex_cli::parse_cli_command_from(
+        let prodex_cli::Commands::Super(args) = prodex_cli::parse_cli_command_from(
             [
                 "prodex",
                 "s",
@@ -289,7 +378,11 @@ fn local_limit_discovery_skips_manual_settings_and_dry_runs() {
         .unwrap() else {
             panic!("expected Super")
         };
-        assert_eq!(discover_local_model_limits(&mut args), None, "{extra:?}");
+        let (_, images) = crate::app_commands::runtime_launch::resolved_super_runtime_tool_args(
+            *args, false, None,
+        )
+        .unwrap();
+        assert_eq!(images, None, "{extra:?}");
     }
 }
 

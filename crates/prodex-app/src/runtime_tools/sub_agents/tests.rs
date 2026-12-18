@@ -396,6 +396,44 @@ fn local_child_argv_keeps_exact_url() {
 }
 
 #[test]
+fn local_child_uses_its_own_model_server_limits() {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let mut spec = test_spec(ProviderId::Local);
+    spec.local_url = Some(format!("http://{}/v1", server.server_addr()));
+    spec.model = Some("child-model".into());
+    let mock = std::thread::spawn(move || {
+        let request = server
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(request.url(), "/v1/models");
+        request.respond(tiny_http::Response::from_string(
+            r#"{"data":[{"id":"main-model","context_window":1048576},{"id":"child-model","context_window":131072}]}"#,
+        )).unwrap();
+    });
+    let argv = std::iter::once(OsString::from("prodex")).chain(child_argv(&spec, "task"));
+    let prodex_cli::Commands::Super(mut args) = prodex_cli::parse_cli_command_from(argv).unwrap()
+    else {
+        panic!("expected Super")
+    };
+    args.no_proxy = true;
+    args.api_key = Some("synthetic-child-key".into());
+    let (args, _) =
+        crate::app_commands::runtime_launch::resolved_super_runtime_tool_args(*args, false, None)
+            .unwrap();
+    mock.join().unwrap();
+    assert_eq!(
+        crate::runtime_launch_cli_model_context_window_tokens(&args.codex_args),
+        Some(131_072)
+    );
+    assert_eq!(
+        crate::codex_cli_config_override_value(&args.codex_args, "model_auto_compact_token_limit")
+            .as_deref(),
+        Some("112500")
+    );
+}
+
+#[test]
 fn child_config_serializes_required_tools_and_rejects_unknown_names() {
     let root = temp_test_root("sub-agent-required-tools");
     create_private_directory(&root).unwrap();

@@ -8,8 +8,9 @@ use super::usage_limit_recovery::{goal_database_has_thread_goals, goal_database_
 use super::{
     RunCommandStrategy, clear_codex_session_binding, codex_cli_config_override_value,
     remove_first_codex_config_override_pair, restore_resume_session_settings,
-    runtime_launch_cli_model, runtime_resume_external_provider_from_codex_args,
-    runtime_resume_session_settings_from_codex_args, super_external_provider_codex_args,
+    resume_provider_codex_args, runtime_launch_cli_model,
+    runtime_resume_external_provider_from_codex_args,
+    runtime_resume_session_settings_from_codex_args,
 };
 use crate::app_state::AppStateIoExt;
 use crate::{
@@ -188,8 +189,13 @@ impl RunCommandStrategy {
                 .base_url
                 .as_deref()
                 .unwrap_or_else(|| provider.default_base_url());
-            let mut provider_args =
-                super_external_provider_codex_args(provider, base_url, None, None, None);
+            let mut provider_args = resume_provider_codex_args(
+                provider,
+                base_url,
+                &self.codex_args,
+                self.args.no_proxy,
+                self.dry_run,
+            );
             remove_first_codex_config_override_pair(&mut provider_args, "model");
             let mut next_args = Vec::with_capacity(provider_args.len() + self.codex_args.len());
             next_args.extend(provider_args);

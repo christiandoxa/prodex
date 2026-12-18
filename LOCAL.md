@@ -41,12 +41,15 @@ prodex super --url http://127.0.0.1:8131 --model local/my-model
 
 ### Context window and auto-compaction
 
-With `--url` and `--model`, Prodex looks up the exact model ID in `/v1/models`
-at launch. It reads `context_window`, with `context_length`, `max_model_len`
-and `meta.n_ctx` as alternatives. It scales the auto-compaction threshold
+With `--url`, Prodex looks up the selected model ID in `/v1/models` on each
+launch or resume. A new `--model` takes priority over the saved session model.
+Each local sub-agent checks its own endpoint and model. Prodex reads
+`context_window`, `context_length`, `max_model_len` or `meta.n_ctx` and scales the auto-compaction threshold
 proportionally, so a 524,288-token window gives 450,000 tokens and a
 1,048,576-token window gives 900,000. Restart Prodex after changing the
-server's window.
+server's window. Resuming the same session without manual limits picks up
+both increases and decreases. Previous usage records stay intact. Codex may
+show the previous effective window until the next response updates usage.
 
 Prodex reports both limits at launch. Automatic discovery allows 10 seconds
 to connect and 15 seconds per request. It retries once after a transient

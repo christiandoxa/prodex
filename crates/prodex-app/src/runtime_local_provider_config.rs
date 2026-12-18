@@ -30,26 +30,16 @@ pub(crate) struct LocalModelDiscovery<'a> {
 // Resolve limits before the proxy is configured and reuse the image result in the catalog.
 pub(crate) fn discover_local_model_limits(args: &mut prodex_cli::SuperArgs) -> Option<bool> {
     let base_url = args.url.as_deref()?;
-    let model = args.local_model.as_deref()?.trim();
-    if model.is_empty()
-        || args.dry_run
-        || prodex_runtime_launch::prodex_dry_run_requested(&args.codex_args)
-        || args.local_context_window.is_some()
-        || args.local_auto_compact_token_limit.is_some()
-        || crate::runtime_launch_cli_model(&args.codex_args).is_some()
-        || [
-            "model",
-            "model_provider",
-            "model_providers.prodex-local.base_url",
-            "model_catalog_json",
-            "model_context_window",
-            "model_auto_compact_token_limit",
-        ]
-        .iter()
-        .any(|key| codex_cli_config_override_value(&args.codex_args, key).is_some())
+    if codex_cli_config_override_value(&args.codex_args, "model_providers.prodex-local.base_url")
+        .is_some()
     {
         return None;
     }
+    let model = args
+        .local_model
+        .as_deref()
+        .unwrap_or(SUPER_DEFAULT_LOCAL_MODEL)
+        .trim();
     let result = local_model_metadata(
         base_url,
         model,
@@ -59,6 +49,9 @@ pub(crate) fn discover_local_model_limits(args: &mut prodex_cli::SuperArgs) -> O
     );
     let metadata = result.as_ref().ok();
     if let Some(context) = metadata.and_then(|m| m.context_window) {
+        if args.local_model.is_none() {
+            args.local_model = Some(SUPER_DEFAULT_LOCAL_MODEL.to_string());
+        }
         let compact = u64::from(context) * 450_000 / 524_288;
         args.local_context_window = Some(context as usize);
         args.local_auto_compact_token_limit = Some(compact as usize);

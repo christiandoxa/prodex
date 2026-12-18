@@ -67,7 +67,7 @@ pub(super) fn handle_super(mut args: SuperArgs) -> Result<()> {
     runtime_launch::resume_repair::repair_super_resume_session_metadata(&args)?;
     let interactive = super_prompt::super_prompt_is_interactive()
         && !prodex_runtime_launch::is_codex_exec_invocation(&args.codex_args);
-    let (use_presidio, _main_agent, sub_agent) = resolve_super_launch_decisions_with_prompts(
+    let (use_presidio, main_agent, sub_agent) = resolve_super_launch_decisions_with_prompts(
         &mut args,
         interactive,
         super_prompt::prompt_super_presidio_opt_in,
@@ -75,9 +75,8 @@ pub(super) fn handle_super(mut args: SuperArgs) -> Result<()> {
         super_prompt::prompt_super_main_agent_configuration,
         super_prompt::prompt_super_sub_agent_configuration,
     )?;
-    let local_image_support = discover_local_model_limits(&mut args);
-    warn_local_compaction_headroom(&args);
-    let args = runtime_launch::resolved_super_runtime_tool_args(args, use_presidio)?;
+    let (args, local_image_support) =
+        runtime_launch::resolved_super_runtime_tool_args(args, use_presidio, main_agent.model)?;
     handle_super_runtime_tools(args, sub_agent, local_image_support)
 }
 

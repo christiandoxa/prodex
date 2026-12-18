@@ -36,7 +36,7 @@ const COPILOT_KEYCHAIN_SERVICE: &str = "copilot-cli";
 
 mod keychain;
 mod runtime_auth;
-pub(crate) use self::runtime_auth::resolve_copilot_runtime_api_auth;
+pub(crate) use self::runtime_auth::{copilot_models_request, resolve_copilot_runtime_api_auth};
 use keychain::{read_copilot_keychain_token, read_copilot_libsecret_token, read_copilot_sdk_token};
 
 struct CopilotImportContext {

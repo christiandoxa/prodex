@@ -10,12 +10,12 @@ use super::{
     profile_openai_compatible_codex_args, remove_first_codex_config_override_pair,
     remove_upstream_proxy_env, repair_resume_session_in_home,
     repair_resume_session_metadata_prefix_from_codex_args, resolve_codex_delete_session_id,
-    restore_resume_session_settings, runtime_exit_status_is_cancelled,
+    restore_resume_session_settings, resume_provider_codex_args, runtime_exit_status_is_cancelled,
     runtime_launch_cli_gemini_thinking_budget_tokens, runtime_launch_cli_model,
     runtime_launch_cli_model_context_window_tokens, runtime_proxy_codex_passthrough_args,
     runtime_resume_external_provider_from_codex_args,
     runtime_resume_session_settings_from_codex_args, runtime_session_recovery_wait_message,
-    super_external_provider_codex_args, wait_for_runtime_recovery_round,
+    wait_for_runtime_recovery_round,
 };
 use anyhow::Result;
 use std::collections::BTreeSet;
@@ -95,14 +95,14 @@ impl RunCommandStrategy {
                 .to_string()
         });
         if let Some(provider) = auto_external_provider {
-            let mut provider_args = super_external_provider_codex_args(
+            let mut provider_args = resume_provider_codex_args(
                 provider,
                 auto_external_provider_base_url
                     .as_deref()
                     .unwrap_or_else(|| provider.default_base_url()),
-                None,
-                None,
-                None,
+                &codex_args,
+                args.no_proxy,
+                dry_run,
             );
             if provider != SuperExternalProvider::OpenCode
                 || model_is_explicit
