@@ -43,39 +43,68 @@ pub(crate) struct LocalModelMetadata {
     pub context_window: Option<u32>,
 }
 
+pub(crate) enum LocalModelLookup {
+    LimitsAndImages,
+    ImagesOnly,
+}
+
 pub(crate) fn local_model_metadata(
     base_url: &str,
     model: &str,
     api_key: Option<&str>,
     no_proxy: bool,
+    lookup: LocalModelLookup,
 ) -> Result<LocalModelMetadata> {
     let url = crate::quota_support::openai_compatible_models_url(base_url)?;
     let keys = providers_env::runtime_local_api_keys_from_request_or_env(api_key)?;
     let tls = crate::proxy_config::UpstreamTlsConfig::from_process()?;
+    let (connect, timeout) = match lookup {
+        LocalModelLookup::LimitsAndImages => (10, 15),
+        LocalModelLookup::ImagesOnly => (2, 3),
+    };
     let mut builder = reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(2))
-        .timeout(Duration::from_secs(3))
+        .connect_timeout(Duration::from_secs(connect))
+        .timeout(Duration::from_secs(timeout))
         .redirect(reqwest::redirect::Policy::none())
         .tls_certs_merge(tls.http_certificates());
     if no_proxy {
         builder = builder.no_proxy();
     }
-    let mut request = builder
-        .build()?
-        .get(url)
-        .header("accept", "application/json");
-    if let Some(key) = keys.first() {
-        request = request.bearer_auth(key);
-    }
-    let response = request.send()?;
-    if !response.status().is_success() {
-        return Ok(LocalModelMetadata::default());
-    }
-    let body = crate::runtime_proxy::read_blocking_response_body_with_limit(
-        response,
-        1024 * 1024,
-        "failed to read local model metadata",
-    )?;
+    let client = builder.build()?;
+    let fetch = || {
+        let mut request = client.get(&url).header("accept", "application/json");
+        if let Some(key) = keys.first() {
+            request = request.bearer_auth(key);
+        }
+        let response = request.send()?;
+        if !response.status().is_success() {
+            if !response
+                .headers()
+                .contains_key(reqwest::header::RETRY_AFTER)
+            {
+                response.error_for_status_ref()?;
+            }
+            bail!(
+                "local model lookup returned HTTP {}",
+                response.status().as_u16()
+            );
+        }
+        crate::runtime_proxy::read_blocking_response_body_with_limit(
+            response,
+            1024 * 1024,
+            "failed to read local model metadata",
+        )
+    };
+    let body = match fetch() {
+        Err(error)
+            if matches!(lookup, LocalModelLookup::LimitsAndImages)
+                && retryable_model_lookup(&error) =>
+        {
+            std::thread::sleep(Duration::from_millis(250));
+            fetch()?
+        }
+        result => result?,
+    };
     let catalog: serde_json::Value = serde_json::from_slice(&body)?;
     let Some(model) = catalog["data"].as_array().and_then(|models| {
         models
@@ -105,6 +134,23 @@ pub(crate) fn local_model_metadata(
     Ok(LocalModelMetadata {
         supports_images,
         context_window,
+    })
+}
+
+fn retryable_model_lookup(error: &anyhow::Error) -> bool {
+    // Blocking body reads wrap reqwest errors in io::Error.
+    let request = error.downcast_ref::<reqwest::Error>().or_else(|| {
+        error
+            .downcast_ref::<std::io::Error>()?
+            .get_ref()?
+            .downcast_ref()
+    });
+    request.is_some_and(|e| {
+        e.is_timeout()
+            || e.is_connect()
+            || e.is_request()
+            || e.is_body()
+            || matches!(e.status().map(|s| s.as_u16()), Some(408 | 500 | 502..=504))
     })
 }
 

@@ -1053,7 +1053,7 @@ Override it with `--model`:
 prodex super --url http://127.0.0.1:8131 --model local/qwen
 ```
 
-With `--url` and `--model`, Prodex reads the matching entry in `/v1/models` and scales the auto-compaction threshold to the reported window. If the server omits the window, Prodex keeps the 16,384-token window and 14,000-token threshold. To [set both limits manually](./LOCAL.md#context-window-and-auto-compaction), pass `--context-window` and `--auto-compact-token-limit`.
+With `--url` and `--model`, Prodex reads the matching entry in `/v1/models` and reports the context window and scaled auto-compaction threshold at launch. It retries transient lookup failures once and warns before falling back to 16,384 and 14,000 tokens. To [set both limits manually](./LOCAL.md#context-window-and-auto-compaction), pass `--context-window` and `--auto-compact-token-limit`.
 
 The `offrail-27b` and `bonsai-2-27b` aliases from the gaming-GPU launcher use an automatic Chat Completions tool adapter, with `medium` reasoning by default. Explicit model and context choices are preserved. See [the Offrail/Bonsai profile](./LOCAL.md#offrail--bonsai-gaming-gpu-launcher) for the complete command.
 

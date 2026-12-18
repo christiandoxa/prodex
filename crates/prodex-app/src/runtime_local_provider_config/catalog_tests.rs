@@ -218,6 +218,53 @@ fn local_catalog_discovers_limits_and_images_for_the_selected_model() {
 }
 
 #[test]
+fn local_model_lookup_retries_transient_failures_once_with_auth() {
+    use std::time::Duration;
+    use tiny_http::{Response, Server};
+
+    for (statuses, expected) in [
+        (&[503, 200][..], Some(1_048_576)),
+        (&[502, 504], None),
+        (&[403], None),
+    ] {
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.server_addr());
+        let result = std::thread::scope(|scope| {
+            let mock = scope.spawn(|| {
+                let mut count = 0;
+                while let Some(request) = server.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    assert_eq!(request.url(), "/v1/models");
+                    assert!(request.headers().iter().any(|h| {
+                        h.field.equiv("Authorization") && h.value.as_str() == "Bearer synthetic-key"
+                    }));
+                    if statuses[count] == 200 {
+                        // The recovered server still needs longer than the old three-second timeout.
+                        std::thread::sleep(Duration::from_millis(3200));
+                    }
+                    let body = r#"{"data":[{"id":"test-model","context_window":1048576}]}"#;
+                    request
+                        .respond(Response::from_string(body).with_status_code(statuses[count]))
+                        .unwrap();
+                    count += 1;
+                }
+                count
+            });
+            let result = local_model_metadata(
+                &url,
+                "test-model",
+                Some("synthetic-key"),
+                true,
+                LocalModelLookup::LimitsAndImages,
+            );
+            server.unblock();
+            assert_eq!(mock.join().unwrap(), statuses.len());
+            result
+        });
+        assert_eq!(result.ok().and_then(|m| m.context_window), expected);
+    }
+}
+
+#[test]
 fn local_limit_discovery_skips_manual_settings_and_dry_runs() {
     for extra in [
         &["--dry-run"][..],

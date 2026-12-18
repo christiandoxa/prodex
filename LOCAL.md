@@ -48,8 +48,13 @@ proportionally, so a 524,288-token window gives 450,000 tokens and a
 1,048,576-token window gives 900,000. Restart Prodex after changing the
 server's window.
 
-If the lookup fails or the model has no usable window, Prodex keeps the
-16,384-token window and 14,000-token threshold. Dry runs stay offline.
+Prodex reports both limits at launch. Automatic discovery allows 10 seconds
+to connect and 15 seconds per request. It retries once after a transient
+connection failure, timeout or HTTP 408, 500, 502, 503 or 504. It skips the
+retry when the server sends `Retry-After`.
+
+If the lookup fails or the model has no usable window, Prodex warns before
+using a 16,384-token window and 14,000-token threshold. Dry runs stay offline.
 Specifying either limit disables automatic sizing. Use both
 `--context-window` and `--auto-compact-token-limit` to set a custom pair.
 An explicit Codex model catalog or budget override also skips automatic sizing.

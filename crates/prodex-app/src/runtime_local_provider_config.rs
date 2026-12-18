@@ -1,4 +1,4 @@
-use crate::app_commands::runtime_launch::local_model_metadata;
+use crate::app_commands::runtime_launch::{LocalModelLookup, local_model_metadata};
 use crate::runtime_catalog_config::{parse_catalog_u64, toml_string_literal};
 use crate::{
     codex_cli_config_override_value, codex_effective_config_exact_value,
@@ -50,14 +50,41 @@ pub(crate) fn discover_local_model_limits(args: &mut prodex_cli::SuperArgs) -> O
     {
         return None;
     }
-    let metadata = local_model_metadata(base_url, model, args.api_key.as_deref(), args.no_proxy)
-        .unwrap_or_default();
-    if let Some(context) = metadata.context_window {
+    let result = local_model_metadata(
+        base_url,
+        model,
+        args.api_key.as_deref(),
+        args.no_proxy,
+        LocalModelLookup::LimitsAndImages,
+    );
+    let metadata = result.as_ref().ok();
+    if let Some(context) = metadata.and_then(|m| m.context_window) {
+        let compact = u64::from(context) * 450_000 / 524_288;
         args.local_context_window = Some(context as usize);
-        args.local_auto_compact_token_limit =
-            Some((u64::from(context) * 450_000 / 524_288) as usize);
+        args.local_auto_compact_token_limit = Some(compact as usize);
+        let message = format!(
+            "Detected a local context window of {context} tokens. Auto-compact at {compact} tokens."
+        );
+        let lines = std::slice::from_ref(&message);
+        let _ = crate::print_user_stderr_panel("Prodex Local", lines, lines);
+    } else {
+        let reason = match result
+            .as_ref()
+            .err()
+            .and_then(|e| e.downcast_ref::<reqwest::Error>())
+        {
+            Some(e) if e.is_timeout() => "Local model lookup timed out",
+            Some(e) if e.is_connect() => "Could not connect to the local model server",
+            _ if metadata.is_some() => "No usable context window for the selected model",
+            _ => "Local model lookup failed",
+        };
+        let warning = format!(
+            "{reason}. Using defaults of {SUPER_DEFAULT_CONTEXT_WINDOW} context tokens and {SUPER_DEFAULT_AUTO_COMPACT_LIMIT} tokens for auto-compaction."
+        );
+        let fallback = format!("warning: {warning}");
+        let _ = crate::print_user_stderr_panel("Prodex Warning", &[warning], &[fallback]);
     }
-    Some(metadata.supports_images)
+    Some(metadata.is_some_and(|m| m.supports_images))
 }
 
 pub(crate) fn local_long_context_stream_idle_timeout_ms(context_window: u64) -> Option<u64> {
@@ -175,8 +202,14 @@ fn local_provider_catalog_codex_args(
                 &format!("model_providers.{provider}.base_url"),
             )
             .is_some_and(|base_url| {
-                local_model_metadata(&base_url, &model, discovery.api_key, discovery.no_proxy)
-                    .is_ok_and(|metadata| metadata.supports_images)
+                local_model_metadata(
+                    &base_url,
+                    &model,
+                    discovery.api_key,
+                    discovery.no_proxy,
+                    LocalModelLookup::ImagesOnly,
+                )
+                .is_ok_and(|metadata| metadata.supports_images)
             })
         });
         write_local_model_catalog(
