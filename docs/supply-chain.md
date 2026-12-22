@@ -65,7 +65,7 @@ refs:
 | `dtolnay/rust-toolchain` | `stable` | `39008827e6b4319a349e9a42dfc90579dd25f1ca` |
 | `Swatinem/rust-cache` | `v2` | `d1527c8f67ef9af357290475d4af4b0fab8f12e0` |
 | `mozilla-actions/sccache-action` | `v0.0.11` | `fc920bf0ec8de6ee65d409111f7ec508035751ba` |
-| `SonarSource/sonarqube-scan-action` | `v8.5.1` | `70bad232163b09d998ea0707ee80c0ec80798c16` |
+| `SonarSource/sonarqube-scan-action` | `v9.0.0` | `df8fcbf68e4d0aa897a60b23717c13dec6bfe079` |
 
 Docker Official Image manifest-list digests were resolved from the registry
 with `docker buildx imagetools inspect`. The pinned Rust, Debian, PostgreSQL,
