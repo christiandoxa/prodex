@@ -2,6 +2,12 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.180.1 - 2026-12-23
+
+### Misc
+
+- Distinguish past goals from current requests after compaction (`bc33fe1`)
+
 ## 0.180.0 - 2026-12-23
 
 ### Deps
@@ -12,31 +18,6 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 
 - Qualify Codex 0.180.0 and refresh lifecycle schemas (`8a1d5c4`)
 - Select function tools for NInfer models by server metadata (`77d24ab`)
-# Prodex 0.180.0
-
-Prodex now supports [Codex 0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0).
-Native Codex includes pending user text when deciding whether to compact before a turn.
-
-## New Features
-
-- Detect NInfer from the selected model's metadata, including custom model IDs.
-- Track Codex tool output kinds, message file environments and explicit reasoning
-  summary settings when resuming a local exec session.
-
-## Bug Fixes
-
-- Keep shell and function tools available on NInfer without advertising unsupported
-  freeform patches or tool search. Explicit context limits still work.
-- Check that Bedrock replays commentary annotations and Vertex uses the current
-  incremental tool setting.
-
-## Changelog
-
-- Refresh eight of the 13 stable lifecycle schemas and check all 12 required RPC methods.
-- Update the pinned SonarQube Scan Action to v9.0.0 with Dependabot #146.
-- Verify Kiro CLI 3.14.0 during release builds.
-
-Full Changelog: [0.179.1...0.180.0](https://github.com/christiandoxa/prodex/compare/0.179.1...0.180.0)
 
 ## 0.179.1 - 2026-12-18
 
@@ -122,17 +103,3 @@ Full Changelog: [0.179.1...0.180.0](https://github.com/christiandoxa/prodex/comp
 - Qualify Codex 0.176.0 and refresh release notes (`c248bd9`)
 - Use extracted document text to answer (`2fbe579`)
 - Discover image input and guide document reads (`40276fd`)
-
-## 0.175.0 - 2026-12-09
-
-### Docs
-
-- Complete the Prodex 0.175.0 release notes (`c309679`)
-
-### Deps
-
-- Replace yanked Serde with 1.0.230 (`c53d404`)
-
-### Misc
-
-- Qualify 0.175.0 and preserve Cloud exec JSON (`206ba1b`)
