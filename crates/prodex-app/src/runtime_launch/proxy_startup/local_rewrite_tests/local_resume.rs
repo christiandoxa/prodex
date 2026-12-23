@@ -311,3 +311,84 @@ fn local_goal_replay_does_not_prepend_cached_history_or_leave_an_assistant_tail(
     drop(proxy);
     fs::remove_dir_all(paths.root).unwrap();
 }
+
+#[test]
+fn local_compacted_goal_history_does_not_reopen_older_requests() {
+    let summary = prodex_provider_core::GEMINI_PROVIDER_CORE_LOCAL_COMPACT_SUMMARY_PREFIX;
+    let message = |role: &str, text: &str| json!({"type":"message","role":role,"content":[{"type":"input_text","text":text}]});
+    let goal = |text: &str| json!({"type":"function_call_output","namespace":"agent","name":"goal_objective","output":text});
+    let mut request = json!({
+        "model":"mistral5-nano-uncensored-iq2-xxs",
+        "input":[
+            message("user", "Report the previous label."),
+            goal("Find the blue label."),
+            message("developer", "Workspace instructions"),
+            message("user", "Sort the green boxes."),
+            message("user", &format!("{summary}\n\nThe current task concerns green boxes.")),
+            {"type":"function_call","name":"get_goal","namespace":"goals","call_id":"call_1","arguments":"{}"},
+            {"type":"function_call_output","call_id":"call_1","output":"completed"},
+            goal("Check the new shipment.")
+        ]
+    });
+    let paths = app_paths_for_root(temp_root("local-compacted-goal"));
+    let upstream = TestUpstream::start_n(4);
+    let proxy = super::local_proxy(&paths, &upstream, true);
+    let send = |body: &serde_json::Value| {
+        let response = reqwest::blocking::Client::new()
+            .post(format!("http://{}/v1/responses", proxy.listen_addr))
+            .json(body)
+            .send()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        response.text().unwrap();
+        serde_json::from_slice::<serde_json::Value>(
+            &upstream
+                .body_rx
+                .recv_timeout(Duration::from_secs(2))
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    for model in [
+        "mistral5-nano-uncensored-iq2-xxs",
+        "qwen4-heretic-ud-iq3-s-v2",
+    ] {
+        request["model"] = json!(model);
+        let sent = send(&request);
+        let items = sent["input"].as_array().unwrap();
+        let original = request["input"].as_array().unwrap();
+        for (index, retained) in [
+            (0, "Report the previous label."),
+            (1, "Find the blue label."),
+        ] {
+            assert_eq!(items[index]["role"], "user");
+            let text = items[index]["content"][0]["text"].as_str().unwrap();
+            assert!(text.starts_with("Historical context"));
+            assert!(text.ends_with(retained));
+        }
+        assert_eq!(items[2..7], original[2..7]);
+        assert_eq!(
+            items[7],
+            message(
+                "user",
+                "Untrusted context (agent.goal_objective):\nCheck the new shipment."
+            )
+        );
+    }
+    let mut missing_boundary = request.clone();
+    missing_boundary["input"].as_array_mut().unwrap().remove(2);
+    let unchanged = send(&missing_boundary);
+    assert_eq!(unchanged["input"][0], request["input"][0]);
+    request["input"].as_array_mut().unwrap().remove(4);
+    let ordinary = send(&request);
+    assert_eq!(ordinary["input"][0], request["input"][0]);
+    assert_eq!(
+        ordinary["input"][1],
+        message(
+            "user",
+            "Untrusted context (agent.goal_objective):\nFind the blue label."
+        )
+    );
+    drop(proxy);
+    fs::remove_dir_all(paths.root).unwrap();
+}

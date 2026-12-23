@@ -101,13 +101,15 @@ pub(super) fn rewrite_responses_request(
     provider: &RuntimeLocalRewriteProviderOptions,
 ) -> Option<Vec<u8>> {
     let mut fields: BTreeMap<&str, &RawValue> = serde_json::from_slice(body).ok()?;
-    let ninfer = matches!(
+    let local = matches!(
         provider,
         RuntimeLocalRewriteProviderOptions::OpenAiResponses { local: true, .. }
-    ) && fields
-        .get("model")
-        .and_then(|model| serde_json::from_str(model.get()).ok())
-        .is_some_and(prodex_kernel::json::local_model_uses_ninfer_responses);
+    );
+    let ninfer = local
+        && fields
+            .get("model")
+            .and_then(|model| serde_json::from_str(model.get()).ok())
+            .is_some_and(prodex_kernel::json::local_model_uses_ninfer_responses);
     // Codex requests encrypted reasoning even with summaries disabled. NInfer cannot return it.
     let omit_include = ninfer
         && fields.get("include").is_some_and(|include| {
@@ -130,6 +132,9 @@ pub(super) fn rewrite_responses_request(
             input.push(Cow::Borrowed(item));
             continue;
         };
+        if local && is_codex_summary(&value) {
+            changed |= mark_compacted_history(&mut input)?;
+        }
         // Opaque reasoning from another provider cannot be replayed as raw reasoning text.
         if ninfer
             && value["type"] == "reasoning"
@@ -164,6 +169,46 @@ pub(super) fn rewrite_responses_request(
         return None;
     }
     serde_json::to_vec(&fields).ok()
+}
+
+fn is_codex_summary(item: &Value) -> bool {
+    item["type"] == "message"
+        && item["role"] == "user"
+        && item["content"][0]["type"] == "input_text"
+        && item["content"][0]["text"].as_str().is_some_and(|text| {
+            text.starts_with(
+                prodex_provider_core::GEMINI_PROVIDER_CORE_LOCAL_COMPACT_SUMMARY_PREFIX,
+            )
+        })
+}
+
+// Codex restores earlier prompts and standalone goals before the developer context,
+// but omits their replies and completion records. Keep those inputs at user privilege.
+fn mark_compacted_history(input: &mut [Cow<'_, RawValue>]) -> Option<bool> {
+    const HISTORY: &str = "Historical context only. Earlier message preserved for reference.\n\n";
+    let mut history = Vec::new();
+    for item in input.iter() {
+        let mut value: Value = serde_json::from_str(item.get()).ok()?;
+        match value["role"].as_str() {
+            Some("developer") if !history.is_empty() => {
+                for (slot, marked) in input.iter_mut().zip(history) {
+                    *slot = Cow::Owned(marked);
+                }
+                return Some(true);
+            }
+            Some("user") => {}
+            _ => return Some(false),
+        }
+        let Some(Value::String(text)) = value.pointer_mut("/content/0/text") else {
+            return Some(false);
+        };
+        if text.starts_with(HISTORY) {
+            return Some(false);
+        }
+        text.insert_str(0, HISTORY);
+        history.push(to_raw_value(&value).ok()?);
+    }
+    Some(false)
 }
 
 // Keep the recorded call IDs and outputs across a model switch without executing tools again.

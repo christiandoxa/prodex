@@ -137,6 +137,13 @@ must not block that replay. This exception does not apply to opaque response IDs
 turn-state continuations, hosted providers, or gateway tenant traffic. Such
 continuations remain bound to their original provider and endpoint.
 
+After Codex compacts a conversation, it can restore earlier user prompts and
+standalone goal objectives without their answers or completion records. For
+`--url` launches, Prodex labels that prefix as historical context when Codex
+reinstates the developer instructions and supplies its continuation summary.
+This keeps the latest request and any new `/goal` separate from earlier work.
+The saved conversation and paired tool results stay intact.
+
 For `--url` launches with a context window of at least 131,072 tokens, Codex and
 the local runtime proxy each default to 15 minutes of SSE idle time. An explicit
 Codex provider timeout or runtime proxy policy or environment setting takes
