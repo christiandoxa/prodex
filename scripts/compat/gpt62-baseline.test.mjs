@@ -36,8 +36,13 @@ for (const [id, needle] of [
     "model.service_tiers.retain(|tier| !is_fast(&tier.id));",
   ],
   ["models.gpt62-native-contract", '"slug": "gpt-6.2-sol"'],
-  ["responses.provider-output-normalization", "provider.normalize_completed_output_item(&mut item);"],
-  ["bedrock.mantle-commentary-replay", "*annotations = None;"],
+  ["exec.resume-saved-settings", "override_saved_summary: conversation.reasoning_summary.is_some(),"],
+  ["responses.output-item-identity", "if item.id().is_none_or(|id| id.is_empty()) {"],
+  ["bedrock.mantle-commentary-replay", "assert_eq!(input[progress][\"content\"], expected_content);"],
+  ["apps.configured-reviewer-order", ".or_else(|| apps.default.as_ref()?.approvals_reviewer)"],
+  ["features.incremental-tools-independent-gates", "id: Feature::IncrementalExecTools,\n        audience: Audience::General,\n        key: \"incremental_exec_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,"],
+  ["context.incremental-tools-provider-boundary", "GCP_PROVIDER_ID => Some(Feature::IncrementalTools)"],
+  ["compact.pending-user-text", "CompactionFallback::BeforeInput(pending_tokens)"],
 ]) {
   test(`upstream guard rejects a missing ${id} contract marker ${needle}`, () => {
     const directory = mkdtempSync(join(tmpdir(), "prodex-model-contract-"));

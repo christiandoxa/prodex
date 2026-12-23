@@ -18,6 +18,7 @@ const REQUIRED_CRITICAL_FILES = [
   ".github/workflows/rust-release.yml",
   "codex-rs/core/src/thread_manager.rs",
   "codex-rs/core/src/connectors.rs",
+  "codex-rs/connectors/src/app_tool_policy.rs",
   "codex-rs/config/src/types.rs",
   "codex-rs/app-server-protocol/src/protocol/v2/permissions.rs",
   "codex-rs/protocol/src/items/display.rs",
@@ -27,7 +28,7 @@ const REQUIRED_CRITICAL_FILES = [
   "codex-rs/history/src/initial_context_ids.rs",
   "codex-rs/history/src/model_id_ordinals.rs",
   "codex-rs/history/src/rollout_payload.rs",
-  "codex-rs/model-provider/src/amazon_bedrock/mod.rs",
+  "codex-rs/core/tests/suite/client.rs",
   "codex-rs/core/tests/suite/compact_remote.rs",
   "codex-rs/core/tests/suite/gcp.rs",
   "codex-rs/core/tests/suite/scenarios_incremental_tools.rs",
@@ -140,7 +141,7 @@ const REQUIRED_CRITICAL_FILES = [
 const REQUIRED_FILE_CONTAINS = {
   "codex-rs/core/src/session/turn_context.rs": [
     "cyber_access_program::for_provider(&turn_context.config, options.cyber_access_program);",
-    "ContinuationCyberAccessProgram::capture(self, &turn_context)"
+    "ContinuationCyberAccessProgram::capture(&turn_context)"
   ],
   "codex-rs/model-provider/src/amazon_bedrock/runtime_catalog.rs": [
     "pub(super) fn static_runtime_model_catalog() -> ModelsResponse",
@@ -176,10 +177,15 @@ const REQUIRED_FILE_CONTAINS = {
   "codex-rs/core/src/connectors.rs": [
     "if model.is_some_and(|model| requirements.auto_review_required_for_model(model))",
     "return ApprovalsReviewer::AutoReview;",
+    "AppToolPolicyEvaluator::new(config_layer_stack).configured_reviewer(",
+  ],
+  "codex-rs/connectors/src/app_tool_policy.rs": [
+    "pub fn configured_reviewer(",
     "tool.and_then(|(name, title)| app?.tools.as_ref()?.for_tool(name, title))",
     ".and_then(|tool| tool.approvals_reviewer)",
     ".and_then(|link| link.approvals_reviewer)",
-    ".or_else(|| app.and_then(|app| app.approvals_reviewer))"
+    ".or_else(|| app.and_then(|app| app.approvals_reviewer))",
+    ".or_else(|| apps.default.as_ref()?.approvals_reviewer)"
   ],
   "codex-rs/config/src/types.rs": [
     "pub struct AppToolConfig {",
@@ -249,13 +255,13 @@ const REQUIRED_FILE_CONTAINS = {
     "retained_source: retained_source.clone(),",
     "retained_source: metadata.retained_source.clone(),"
   ],
-  "codex-rs/model-provider/src/amazon_bedrock/mod.rs": [
-    "fn normalize_completed_output_item(&self, item: &mut ResponseItem)",
-    "self.endpoint == BedrockEndpoint::Mantle",
-    "phase: Some(MessagePhase::Commentary)",
-    "&& role == \"assistant\"",
-    "annotations.as_ref().is_some_and(Vec::is_empty)",
-    "*annotations = None;",
+  "codex-rs/core/tests/suite/client.rs": [
+    "#[test_case::test_case(AMAZON_BEDROCK_PROVIDER_ID; \"mantle\")]",
+    "#[test_case::test_case(AMAZON_BEDROCK_RUNTIME_PROVIDER_ID; \"runtime\")]",
+    "async fn bedrock_function_continuation_replays_assistant_commentary(",
+    "\"annotations\": [], \"logprobs\": []",
+    "let expected_content = commentary[\"item\"][\"content\"].clone();",
+    "assert_eq!(input[progress][\"content\"], expected_content);",
   ],
   "codex-rs/core/tests/suite/compact_remote.rs": [
     "provider_automatic_compaction_uses_v2_responses_endpoint",
@@ -273,8 +279,8 @@ const REQUIRED_FILE_CONTAINS = {
     "updated_declarations.contains(initial_declaration)"
   ],
   "codex-rs/core/tests/suite/scenarios_incremental_tools.rs": [
-    "#[test_case(false, None, true, GCP_PROVIDER_ID, &[]; \"gcp_default\")]",
-    "&[(Feature::IncrementalToolsLegacyGcp, false), (Feature::IncrementalToolsLegacy, true)]; \"gcp_opt_out\")]",
+    "#[test_case(false, None, true, GCP_PROVIDER_ID, &[]; \"gcp_regular_default\")]",
+    "&[(Feature::IncrementalTools, false)]; \"gcp_regular_opt_out\")]",
     "current[\"input\"]",
     "starts_with(prefix)",
     "test.codex.submit(Op::Compact).await?"
@@ -283,15 +289,14 @@ const REQUIRED_FILE_CONTAINS = {
     "if step_context.incremental_tools_feature().is_none() {",
     "self.preserve_parent_tool_declarations()",
     "if incremental_tools && !preserve_parent_tool_declarations {",
-    ".filter(|tool| !matches!(tool, ToolSpec::WebSearch { .. }))",
-    "let definitions = codex_tools::create_tools_json_for_responses_lite(",
+    "world_state.add_section(TopLevelToolsState::for_router(",
   ],
   "codex-rs/core/src/session/step_context.rs": [
     "pub(crate) fn incremental_tools_feature(&self) -> Option<Feature>",
     "if self.settings.model_info.use_responses_lite {",
     "Some(Feature::IncrementalTools)",
-    "match self.turn.config.model_provider_id.as_str() {\n                AMAZON_BEDROCK_PROVIDER_ID | AMAZON_BEDROCK_RUNTIME_PROVIDER_ID => {\n                    Some(Feature::IncrementalToolsLegacy)\n                }\n                GCP_PROVIDER_ID => Some(Feature::IncrementalToolsLegacyGcp),\n                _ => None,",
-    "GCP_PROVIDER_ID => Some(Feature::IncrementalToolsLegacyGcp)",
+    "match self.turn.config.model_provider_id.as_str() {\n                AMAZON_BEDROCK_PROVIDER_ID | AMAZON_BEDROCK_RUNTIME_PROVIDER_ID => {\n                    Some(Feature::IncrementalToolsLegacy)\n                }\n                // Custom Vertex catalogs can still use regular Responses with tools in history.\n                GCP_PROVIDER_ID => Some(Feature::IncrementalTools),\n                _ => None,",
+    "GCP_PROVIDER_ID => Some(Feature::IncrementalTools)",
     "self.incremental_tools_feature()\n            .is_some_and(|feature| self.turn.config.features.enabled(feature))",
   ],
   "codex-rs/codex-api/src/lib.rs": [
@@ -386,7 +391,7 @@ const REQUIRED_FILE_CONTAINS = {
     "self.turn_state = ResponsesTurnState::new(auth_owner.clone(), /*token*/ None);",
     "prompt_cache_options_changed",
     "Ok(ResponseEvent::OutputItemDone(mut item)) => {",
-    "provider.normalize_completed_output_item(&mut item);",
+    "if item.id().is_none_or(|id| id.is_empty()) {",
     "fn prepare_response_items_for_request(&self, input: &mut [ResponseItem])",
     ".is_some_and(|id| id.allocation().is_none() && !id.is_prefixed())",
     "item.set_id(/*new_id*/ None);",
@@ -842,6 +847,8 @@ const REQUIRED_FILE_CONTAINS = {
       "WorldStateUpdate::optional_standalone_boxed_fragment(fragment)"
   ],
   "codex-rs/core/src/context/world_state/top_level_tools.rs": [
+    ".filter(|tool| !matches!(tool, ToolSpec::WebSearch { .. }))",
+    "let definitions = codex_tools::create_tools_json_for_responses_lite(",
     "pub(crate) struct TopLevelToolsState",
     "self.messages.tool_update_hint.as_cow()",
     "WorldStateUpdate::prefix_item",
@@ -849,7 +856,7 @@ const REQUIRED_FILE_CONTAINS = {
     "self.messages.removed_tools_header.as_str()",
     "(Some(snapshot), updates)",
     "pub(crate) enum TopLevelToolsSnapshot",
-    "TopLevelToolsSnapshot::ToolsOnly(self.hashes.clone())",
+    "TopLevelToolsSnapshot::ToolsOnly(self.declarations.hashes.clone())",
     "TopLevelToolsSnapshot::WithExec {",
     "\"tools.incremental_update\"",
     "WorldStateUpdate::fragment(update).standalone()",
@@ -929,7 +936,7 @@ const REQUIRED_FILE_CONTAINS = {
       "should_block: block_reason.is_some(),"
   ],
   "codex-rs/features/src/lib.rs": [
-    "id: Feature::McpConnectionSharing,\n        key: \"mcp_connection_sharing\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+    "id: Feature::McpConnectionSharing,\n        audience: Audience::General,\n        key: \"mcp_connection_sharing\",\n        stage: Stage::Stable,\n        default_enabled: true,",
     "RespectSystemProxy",
     "respect_system_proxy",
     "key: \"respect_system_proxy\"",
@@ -941,16 +948,16 @@ const REQUIRED_FILE_CONTAINS = {
     "key: \"instant_interrupt\"",
     "Stage::UnderDevelopment",
     "default_enabled: false",
-    "id: Feature::CliDaybreak,\n        key: \"cli_daybreak\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-    "id: Feature::InstantInterrupt,\n        key: \"instant_interrupt\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: true,",
-    "id: Feature::ReasoningEffortOverride,\n        key: \"reasoning_effort_override\",\n        stage: Stage::Stable,\n        default_enabled: true",
-    "id: Feature::DeferredToolWorldState,\n        key: \"deferred_tool_world_state\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-    "id: Feature::IncrementalTools,\n        key: \"incremental_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-    "id: Feature::IncrementalToolsLegacy,\n        key: \"incremental_tools_legacy\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-    "id: Feature::IncrementalToolsLegacyGcp,\n        key: \"incremental_tools_legacy_gcp\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-    "id: Feature::MultiEnvironmentMcp,\n        key: \"multi_environment_mcp\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: false,",
-    "id: Feature::McpLazyStdioStartup,\n        key: \"mcp_lazy_stdio_startup\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-    "id: Feature::CodeModeHostGrpc,\n        key: \"code_mode_host_grpc\",\n        stage: Stage::Removed,\n        default_enabled: false,",
+    "id: Feature::CliDaybreak,\n        audience: Audience::General,\n        key: \"cli_daybreak\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+    "id: Feature::InstantInterrupt,\n        audience: Audience::General,\n        key: \"instant_interrupt\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: true,",
+    "id: Feature::ReasoningEffortOverride,\n        audience: Audience::General,\n        key: \"reasoning_effort_override\",\n        stage: Stage::Stable,\n        default_enabled: true",
+    "id: Feature::DeferredToolWorldState,\n        audience: Audience::General,\n        key: \"deferred_tool_world_state\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+    "id: Feature::IncrementalTools,\n        audience: Audience::General,\n        key: \"incremental_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+    "id: Feature::IncrementalToolsLegacy,\n        audience: Audience::General,\n        key: \"incremental_tools_legacy\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+    "id: Feature::IncrementalExecTools,\n        audience: Audience::General,\n        key: \"incremental_exec_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+    "id: Feature::MultiEnvironmentMcp,\n        audience: Audience::General,\n        key: \"multi_environment_mcp\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: false,",
+    "id: Feature::McpLazyStdioStartup,\n        audience: Audience::General,\n        key: \"mcp_lazy_stdio_startup\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+    "id: Feature::CodeModeHostGrpc,\n        audience: Audience::General,\n        key: \"code_mode_host_grpc\",\n        stage: Stage::Removed,\n        default_enabled: false,",
     "`[features].code_mode_host_grpc` is deprecated and ignored.",
     "self.record_legacy_usage_force(\n                        \"features.code_mode_host_grpc\","
   ],
@@ -1089,6 +1096,8 @@ const REQUIRED_FILE_CONTAINS = {
     "#[value(rename_all = \"snake_case\")]",
   ],
   "codex-rs/exec/src/lib.rs": [
+    "override_saved_summary: conversation.reasoning_summary.is_some(),",
+    "if override_saved_summary && let Some(summary) = config.model_reasoning_summary {",
     "return remote::run(cli, endpoint).await;",
     "remote::validate_cloud(&cli)?;",
     "return remote::run_cloud(",
@@ -1345,7 +1354,7 @@ const REQUIRED_FILE_CONTAINS = {
   ],
   "codex-rs/core/src/session/environment.rs": [
     "follow_inherited_environment_configurations",
-    "starting.owner_configuration()",
+    "self.services.turn_environments.inherited_configurations()",
     "ConfigUpdateSource::Inherited",
     "no one will retry this child's one-time update",
     "!inherited || matches!(environment.config, EnvironmentConfigState::Pending)",
@@ -1561,8 +1570,14 @@ const REQUIRED_FILE_CONTAINS = {
     "let provider_filter = picker_provider_filter(config, &app_server).await?;",
   ],
   "codex-rs/core/src/session/turn.rs": [
+    "let pending_tokens = if auto_summarization_enabled {",
+    "let text_bytes = user_input_items(&input)",
+    ".filter_map(ResolvedUserInput::as_text)",
+    "approx_tokens_from_byte_count(text_bytes)",
+    "token_status.input_reaches_limit(pending_tokens, compacted)",
+    "CompactionFallback::BeforeInput(pending_tokens)",
     "pub(crate) fn build_prompt(",
-    "tools: if incremental_tools {",
+    "tools: if top_level_instructions.is_none() {",
     ".filter(|tool| matches!(tool, ToolSpec::WebSearch { .. }))",
     "step_context.tool_router.model_visible_specs()",
     ".enabled(Feature::InterruptOnCancel)\n        && step_context.settings.model_info.use_responses_lite\n        && stream.interrupt.is_some()",
@@ -1733,12 +1748,25 @@ const COMPAT_FORMAT_VERSION_WITH_SEMANTIC_CHECKS = 2;
 
 const REQUIRED_SEMANTIC_CHECKS = [
   {
+    "id": "compact.pending-user-text",
+    "kind": "context_boundary",
+    "file": "codex-rs/core/src/session/turn.rs",
+    "file_contains_all": [
+      "let pending_tokens = if auto_summarization_enabled {",
+      "let text_bytes = user_input_items(&input)",
+      ".filter_map(ResolvedUserInput::as_text)",
+      "approx_tokens_from_byte_count(text_bytes)",
+      "token_status.input_reaches_limit(pending_tokens, compacted)",
+      "CompactionFallback::BeforeInput(pending_tokens)"
+    ]
+  },
+  {
     "id": "turn-input.explicit-access-program",
     "kind": "provider_boundary",
     "file": "codex-rs/core/src/session/turn_context.rs",
     "file_contains_all": [
       "cyber_access_program::for_provider(&turn_context.config, options.cyber_access_program);",
-      "ContinuationCyberAccessProgram::capture(self, &turn_context)"
+      "ContinuationCyberAccessProgram::capture(&turn_context)"
     ]
   },
   {
@@ -1905,6 +1933,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "thread_lifecycle",
     "file": "codex-rs/exec/src/lib.rs",
     "file_contains_all": [
+      "override_saved_summary: conversation.reasoning_summary.is_some(),",
+      "if override_saved_summary && let Some(summary) = config.model_reasoning_summary {",
       "let mut explicit_permissions = overrides.sandbox_mode.is_some();",
       "ConfigLayerSource::SessionFlags",
       "profile: Some(_),",
@@ -1980,7 +2010,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "feature_gate",
     "file": "codex-rs/features/src/lib.rs",
     "file_contains_all": [
-      "id: Feature::McpLazyStdioStartup,\n        key: \"mcp_lazy_stdio_startup\",\n        stage: Stage::Stable,\n        default_enabled: true,"
+      "id: Feature::McpLazyStdioStartup,\n        audience: Audience::General,\n        key: \"mcp_lazy_stdio_startup\",\n        stage: Stage::Stable,\n        default_enabled: true,"
     ]
   },
   {
@@ -1988,7 +2018,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "feature_gate",
     "file": "codex-rs/features/src/lib.rs",
     "file_contains_all": [
-      "id: Feature::CodeModeHostGrpc,\n        key: \"code_mode_host_grpc\",\n        stage: Stage::Removed,\n        default_enabled: false,",
+      "id: Feature::CodeModeHostGrpc,\n        audience: Audience::General,\n        key: \"code_mode_host_grpc\",\n        stage: Stage::Removed,\n        default_enabled: false,",
       "`[features].code_mode_host_grpc` is deprecated and ignored.",
       "self.record_legacy_usage_force(\n                        \"features.code_mode_host_grpc\","
     ]
@@ -2021,10 +2051,20 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "file_contains_all": [
       "if model.is_some_and(|model| requirements.auto_review_required_for_model(model))",
       "return ApprovalsReviewer::AutoReview;",
+      "AppToolPolicyEvaluator::new(config_layer_stack).configured_reviewer("
+    ]
+  },
+  {
+    "id": "apps.configured-reviewer-order",
+    "kind": "permission_lifecycle",
+    "file": "codex-rs/connectors/src/app_tool_policy.rs",
+    "file_contains_all": [
+      "pub fn configured_reviewer(",
       "tool.and_then(|(name, title)| app?.tools.as_ref()?.for_tool(name, title))",
       ".and_then(|tool| tool.approvals_reviewer)",
       ".and_then(|link| link.approvals_reviewer)",
-      ".or_else(|| app.and_then(|app| app.approvals_reviewer))"
+      ".or_else(|| app.and_then(|app| app.approvals_reviewer))",
+      ".or_else(|| apps.default.as_ref()?.approvals_reviewer)"
     ]
   },
   {
@@ -2203,7 +2243,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "feature_gate",
     "file": "codex-rs/features/src/lib.rs",
     "file_contains_all": [
-      "id: Feature::MultiEnvironmentMcp,\n        key: \"multi_environment_mcp\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: false,"
+      "id: Feature::MultiEnvironmentMcp,\n        audience: Audience::General,\n        key: \"multi_environment_mcp\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: false,"
     ]
   },
   {
@@ -2244,25 +2284,25 @@ const REQUIRED_SEMANTIC_CHECKS = [
     ]
   },
   {
-    "id": "responses.provider-output-normalization",
+    "id": "responses.output-item-identity",
     "kind": "provider_capabilities",
     "file": "codex-rs/core/src/client.rs",
     "file_contains_all": [
       "Ok(ResponseEvent::OutputItemDone(mut item)) => {",
-      "provider.normalize_completed_output_item(&mut item);"
+      "if item.id().is_none_or(|id| id.is_empty()) {"
     ]
   },
   {
     "id": "bedrock.mantle-commentary-replay",
     "kind": "provider_capabilities",
-    "file": "codex-rs/model-provider/src/amazon_bedrock/mod.rs",
+    "file": "codex-rs/core/tests/suite/client.rs",
     "file_contains_all": [
-      "fn normalize_completed_output_item(&self, item: &mut ResponseItem)",
-      "self.endpoint == BedrockEndpoint::Mantle",
-      "phase: Some(MessagePhase::Commentary)",
-      "&& role == \"assistant\"",
-      "annotations.as_ref().is_some_and(Vec::is_empty)",
-      "*annotations = None;"
+      "#[test_case::test_case(AMAZON_BEDROCK_PROVIDER_ID; \"mantle\")]",
+      "#[test_case::test_case(AMAZON_BEDROCK_RUNTIME_PROVIDER_ID; \"runtime\")]",
+      "async fn bedrock_function_continuation_replays_assistant_commentary(",
+      "\"annotations\": [], \"logprobs\": []",
+      "let expected_content = commentary[\"item\"][\"content\"].clone();",
+      "assert_eq!(input[progress][\"content\"], expected_content);"
     ]
   },
   {
@@ -2311,8 +2351,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "provider_capabilities",
     "file": "codex-rs/core/tests/suite/scenarios_incremental_tools.rs",
     "file_contains_all": [
-      "#[test_case(false, None, true, GCP_PROVIDER_ID, &[]; \"gcp_default\")]",
-      "&[(Feature::IncrementalToolsLegacyGcp, false), (Feature::IncrementalToolsLegacy, true)]; \"gcp_opt_out\")]",
+      "#[test_case(false, None, true, GCP_PROVIDER_ID, &[]; \"gcp_regular_default\")]",
+      "&[(Feature::IncrementalTools, false)]; \"gcp_regular_opt_out\")]",
       "current[\"input\"]",
       "starts_with(prefix)",
       "test.codex.submit(Op::Compact).await?"
@@ -2338,7 +2378,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "file": "codex-rs/core/src/session/turn.rs",
     "file_contains_all": [
       "pub(crate) fn build_prompt(",
-      "tools: if incremental_tools {",
+      "tools: if top_level_instructions.is_none() {",
       ".filter(|tool| matches!(tool, ToolSpec::WebSearch { .. }))",
       "step_context.tool_router.model_visible_specs()"
     ]
@@ -2351,8 +2391,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "if step_context.incremental_tools_feature().is_none() {",
       "self.preserve_parent_tool_declarations()",
       "if incremental_tools && !preserve_parent_tool_declarations {",
-      ".filter(|tool| !matches!(tool, ToolSpec::WebSearch { .. }))",
-      "let definitions = codex_tools::create_tools_json_for_responses_lite("
+      "world_state.add_section(TopLevelToolsState::for_router("
     ]
   },
   {
@@ -2363,8 +2402,8 @@ const REQUIRED_SEMANTIC_CHECKS = [
       "pub(crate) fn incremental_tools_feature(&self) -> Option<Feature>",
       "if self.settings.model_info.use_responses_lite {",
       "Some(Feature::IncrementalTools)",
-      "match self.turn.config.model_provider_id.as_str() {\n                AMAZON_BEDROCK_PROVIDER_ID | AMAZON_BEDROCK_RUNTIME_PROVIDER_ID => {\n                    Some(Feature::IncrementalToolsLegacy)\n                }\n                GCP_PROVIDER_ID => Some(Feature::IncrementalToolsLegacyGcp),\n                _ => None,",
-      "GCP_PROVIDER_ID => Some(Feature::IncrementalToolsLegacyGcp)",
+      "match self.turn.config.model_provider_id.as_str() {\n                AMAZON_BEDROCK_PROVIDER_ID | AMAZON_BEDROCK_RUNTIME_PROVIDER_ID => {\n                    Some(Feature::IncrementalToolsLegacy)\n                }\n                // Custom Vertex catalogs can still use regular Responses with tools in history.\n                GCP_PROVIDER_ID => Some(Feature::IncrementalTools),\n                _ => None,",
+      "GCP_PROVIDER_ID => Some(Feature::IncrementalTools)",
       "self.incremental_tools_feature()\n            .is_some_and(|feature| self.turn.config.features.enabled(feature))"
     ]
   },
@@ -2373,8 +2412,9 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "feature_gate",
     "file": "codex-rs/features/src/lib.rs",
     "file_contains_all": [
-      "id: Feature::IncrementalTools,\n        key: \"incremental_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-      "id: Feature::IncrementalToolsLegacy,\n        key: \"incremental_tools_legacy\",\n        stage: Stage::Stable,\n        default_enabled: true,"
+      "id: Feature::IncrementalTools,\n        audience: Audience::General,\n        key: \"incremental_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+      "id: Feature::IncrementalToolsLegacy,\n        audience: Audience::General,\n        key: \"incremental_tools_legacy\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+      "id: Feature::IncrementalExecTools,\n        audience: Audience::General,\n        key: \"incremental_exec_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,"
     ]
   },
   {
@@ -3218,7 +3258,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     file: "codex-rs/core/src/session/environment.rs",
     file_contains_all: [
       "follow_inherited_environment_configurations",
-      "starting.owner_configuration()",
+      "self.services.turn_environments.inherited_configurations()",
       "ConfigUpdateSource::Inherited",
       "no one will retry this child's one-time update",
       "!inherited || matches!(environment.config, EnvironmentConfigState::Pending)",
@@ -3495,7 +3535,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "feature_gate",
     "file": "codex-rs/features/src/lib.rs",
     "file_contains_all": [
-      "id: Feature::CliDaybreak,\n        key: \"cli_daybreak\",\n        stage: Stage::Stable,\n        default_enabled: true,"
+      "id: Feature::CliDaybreak,\n        audience: Audience::General,\n        key: \"cli_daybreak\",\n        stage: Stage::Stable,\n        default_enabled: true,"
     ]
   },
   {
@@ -3541,7 +3581,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "feature_gate",
     "file": "codex-rs/features/src/lib.rs",
     "file_contains_all": [
-      "id: Feature::InstantInterrupt,\n        key: \"instant_interrupt\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: true,"
+      "id: Feature::InstantInterrupt,\n        audience: Audience::General,\n        key: \"instant_interrupt\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: true,"
     ]
   },
   {
@@ -3804,7 +3844,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "feature_gate",
     "file": "codex-rs/features/src/lib.rs",
     "file_contains_all": [
-      "id: Feature::ReasoningEffortOverride,\n        key: \"reasoning_effort_override\",\n        stage: Stage::Stable,\n        default_enabled: true"
+      "id: Feature::ReasoningEffortOverride,\n        audience: Audience::General,\n        key: \"reasoning_effort_override\",\n        stage: Stage::Stable,\n        default_enabled: true"
     ]
   },
   {
@@ -3954,7 +3994,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "feature_gate",
     "file": "codex-rs/features/src/lib.rs",
     "file_contains_all": [
-      "id: Feature::DeferredToolWorldState,\n        key: \"deferred_tool_world_state\",\n        stage: Stage::Stable,\n        default_enabled: true,"
+      "id: Feature::DeferredToolWorldState,\n        audience: Audience::General,\n        key: \"deferred_tool_world_state\",\n        stage: Stage::Stable,\n        default_enabled: true,"
     ]
   },
   {
@@ -4048,7 +4088,7 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "mcp_lifecycle",
     "file": "codex-rs/features/src/lib.rs",
     "file_contains_all": [
-      "id: Feature::McpConnectionSharing,\n        key: \"mcp_connection_sharing\",\n        stage: Stage::Stable,\n        default_enabled: true,"
+      "id: Feature::McpConnectionSharing,\n        audience: Audience::General,\n        key: \"mcp_connection_sharing\",\n        stage: Stage::Stable,\n        default_enabled: true,"
     ]
   },
   {
@@ -4113,8 +4153,10 @@ const REQUIRED_SEMANTIC_CHECKS = [
     "kind": "context_boundary",
     "file": "codex-rs/core/src/context/world_state/top_level_tools.rs",
     "file_contains_all": [
+      ".filter(|tool| !matches!(tool, ToolSpec::WebSearch { .. }))",
+      "let definitions = codex_tools::create_tools_json_for_responses_lite(",
       "pub(crate) enum TopLevelToolsSnapshot",
-      "TopLevelToolsSnapshot::ToolsOnly(self.hashes.clone())",
+      "TopLevelToolsSnapshot::ToolsOnly(self.declarations.hashes.clone())",
       "TopLevelToolsSnapshot::WithExec {",
       "\"tools.incremental_update\"",
       "WorldStateUpdate::fragment(update).standalone()",

@@ -851,6 +851,15 @@
         }
       ]
     },
+    "FunctionCallOutputKind": {
+      "description": "How the sender classifies a tool output for display. This grants no authority.",
+      "enum": [
+        "toolResult",
+        "delegation",
+        "automation"
+      ],
+      "type": "string"
+    },
     "GitInfo": {
       "properties": {
         "branch": {
@@ -1092,6 +1101,38 @@
         "lineStart",
         "note",
         "path"
+      ],
+      "type": "object"
+    },
+    "MessageFileEnvironment": {
+      "description": "Environment selected for resolving file links when an assistant message was written. These paths describe the originating computer and confer no access to its files.",
+      "properties": {
+        "cwd": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LegacyAppPathString"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Working directory of the originating step, used to resolve relative links. Earlier messages may contain only workspace roots."
+        },
+        "environmentId": {
+          "type": "string"
+        },
+        "workspaceRoots": {
+          "description": "Absolute workspace roots in the originating computer's native path format.",
+          "items": {
+            "$ref": "#/definitions/LegacyAppPathString"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "environmentId",
+        "workspaceRoots"
       ],
       "type": "object"
     },
@@ -1762,6 +1803,18 @@
               ],
               "default": null
             },
+            "fileEnvironment": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/MessageFileEnvironment"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "File location captured with this message. Older history may lack this information."
+            },
             "id": {
               "type": "string"
             },
@@ -1831,6 +1884,21 @@
           "properties": {
             "id": {
               "type": "string"
+            },
+            "isSteer": {
+              "description": "A delivery to an active turn can be a prompt, but cannot open its summary.",
+              "type": "boolean"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/FunctionCallOutputKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sender-provided classification. Absent or null for unclassified outputs."
             },
             "name": {
               "type": "string"

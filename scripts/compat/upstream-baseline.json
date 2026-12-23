@@ -2,7 +2,7 @@
   "codex": {
     "compatibility": {
       "upstream_repository": "https://github.com/openai/codex",
-      "baseline_source": "openai/codex rust-v0.179.0 release",
+      "baseline_source": "openai/codex rust-v0.180.0 release",
       "guard_command": "node scripts/compat/check-upstream-baseline.mjs",
       "format_version": 2,
       "critical_files": [
@@ -82,7 +82,7 @@
             "self.turn_state = ResponsesTurnState::new(auth_owner.clone(), /*token*/ None);",
             "prompt_cache_options_changed",
             "Ok(ResponseEvent::OutputItemDone(mut item)) => {",
-            "provider.normalize_completed_output_item(&mut item);",
+            "if item.id().is_none_or(|id| id.is_empty()) {",
             "fn prepare_response_items_for_request(&self, input: &mut [ResponseItem])",
             ".is_some_and(|id| id.allocation().is_none() && !id.is_prefixed())",
             "item.set_id(/*new_id*/ None);",
@@ -630,19 +630,19 @@
             "key: \"instant_interrupt\"",
             "Stage::UnderDevelopment",
             "default_enabled: false",
-            "id: Feature::CliDaybreak,\n        key: \"cli_daybreak\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-            "id: Feature::InstantInterrupt,\n        key: \"instant_interrupt\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: true,",
-            "id: Feature::ReasoningEffortOverride,\n        key: \"reasoning_effort_override\",\n        stage: Stage::Stable,\n        default_enabled: true",
-            "id: Feature::DeferredToolWorldState,\n        key: \"deferred_tool_world_state\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-            "id: Feature::IncrementalTools,\n        key: \"incremental_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-            "id: Feature::IncrementalToolsLegacy,\n        key: \"incremental_tools_legacy\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-            "id: Feature::IncrementalToolsLegacyGcp,\n        key: \"incremental_tools_legacy_gcp\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-            "id: Feature::MultiEnvironmentMcp,\n        key: \"multi_environment_mcp\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: false,",
-            "id: Feature::McpLazyStdioStartup,\n        key: \"mcp_lazy_stdio_startup\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-            "id: Feature::CodeModeHostGrpc,\n        key: \"code_mode_host_grpc\",\n        stage: Stage::Removed,\n        default_enabled: false,",
+            "id: Feature::CliDaybreak,\n        audience: Audience::General,\n        key: \"cli_daybreak\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+            "id: Feature::InstantInterrupt,\n        audience: Audience::General,\n        key: \"instant_interrupt\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: true,",
+            "id: Feature::ReasoningEffortOverride,\n        audience: Audience::General,\n        key: \"reasoning_effort_override\",\n        stage: Stage::Stable,\n        default_enabled: true",
+            "id: Feature::DeferredToolWorldState,\n        audience: Audience::General,\n        key: \"deferred_tool_world_state\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+            "id: Feature::IncrementalTools,\n        audience: Audience::General,\n        key: \"incremental_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+            "id: Feature::IncrementalToolsLegacy,\n        audience: Audience::General,\n        key: \"incremental_tools_legacy\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+            "id: Feature::IncrementalExecTools,\n        audience: Audience::General,\n        key: \"incremental_exec_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+            "id: Feature::MultiEnvironmentMcp,\n        audience: Audience::General,\n        key: \"multi_environment_mcp\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: false,",
+            "id: Feature::McpLazyStdioStartup,\n        audience: Audience::General,\n        key: \"mcp_lazy_stdio_startup\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+            "id: Feature::CodeModeHostGrpc,\n        audience: Audience::General,\n        key: \"code_mode_host_grpc\",\n        stage: Stage::Removed,\n        default_enabled: false,",
             "`[features].code_mode_host_grpc` is deprecated and ignored.",
             "self.record_legacy_usage_force(\n                        \"features.code_mode_host_grpc\",",
-            "id: Feature::McpConnectionSharing,\n        key: \"mcp_connection_sharing\",\n        stage: Stage::Stable,\n        default_enabled: true,"
+            "id: Feature::McpConnectionSharing,\n        audience: Audience::General,\n        key: \"mcp_connection_sharing\",\n        stage: Stage::Stable,\n        default_enabled: true,"
           ]
         },
         {
@@ -802,6 +802,8 @@
           "path": "codex-rs/exec/src/lib.rs",
           "reason": "Owns default-user thread classification plus propagation to newly started and forked threads without changing resumed thread metadata. Automatic Daybreak selection is gated, while an explicit per-turn program remains independent of that feature gate and saved preferences. Prodex forwards user choices without synthesizing opt-in or duplicating upstream routing. Codex also owns non-interactive Cloud validation and dispatch.",
           "required_contains": [
+            "override_saved_summary: conversation.reasoning_summary.is_some(),",
+            "if override_saved_summary && let Some(summary) = config.model_reasoning_summary {",
             "return remote::run(cli, endpoint).await;",
             "remote::validate_cloud(&cli)?;",
             "return remote::run_cloud(",
@@ -1165,7 +1167,7 @@
           "reason": "Codex 0.160.0 child sessions inheriting a pending environment must follow the original owner’s first configuration or failure without overwriting a child configuration that already won.",
           "required_contains": [
             "follow_inherited_environment_configurations",
-            "starting.owner_configuration()",
+            "self.services.turn_environments.inherited_configurations()",
             "ConfigUpdateSource::Inherited",
             "no one will retry this child's one-time update",
             "!inherited || matches!(environment.config, EnvironmentConfigState::Pending)",
@@ -1325,6 +1327,8 @@
           "path": "codex-rs/core/src/context/world_state/top_level_tools.rs",
           "reason": "Owns incremental Responses Lite namespace/tool catalog diffs and removal notices.",
           "required_contains": [
+            ".filter(|tool| !matches!(tool, ToolSpec::WebSearch { .. }))",
+            "let definitions = codex_tools::create_tools_json_for_responses_lite(",
             "pub(crate) struct TopLevelToolsState",
             "self.messages.tool_update_hint.as_cow()",
             "WorldStateUpdate::prefix_item",
@@ -1332,7 +1336,7 @@
             "self.messages.removed_tools_header.as_str()",
             "(Some(snapshot), updates)",
             "pub(crate) enum TopLevelToolsSnapshot",
-            "TopLevelToolsSnapshot::ToolsOnly(self.hashes.clone())",
+            "TopLevelToolsSnapshot::ToolsOnly(self.declarations.hashes.clone())",
             "TopLevelToolsSnapshot::WithExec {",
             "\"tools.incremental_update\"",
             "WorldStateUpdate::fragment(update).standalone()",
@@ -1644,12 +1648,18 @@
           "path": "codex-rs/core/src/session/turn.rs",
           "reason": "Native opt-in cancellation sends an interrupt to the active Responses Lite stream with a bounded deadline.",
           "required_contains": [
+            "let pending_tokens = if auto_summarization_enabled {",
+            "let text_bytes = user_input_items(&input)",
+            ".filter_map(ResolvedUserInput::as_text)",
+            "approx_tokens_from_byte_count(text_bytes)",
+            "token_status.input_reaches_limit(pending_tokens, compacted)",
+            "CompactionFallback::BeforeInput(pending_tokens)",
             ".enabled(Feature::InterruptOnCancel)\n        && step_context.settings.model_info.use_responses_lite\n        && stream.interrupt.is_some()",
             "if tool_cancellation.is_cancelled() && !response_completed && can_interrupt",
             "let deadline = tokio::time::Instant::now() + Duration::from_secs(1);",
             "interrupt.send(codex_api::ResponseInterrupt::Cancel { deadline })",
             "pub(crate) fn build_prompt(",
-            "tools: if incremental_tools {",
+            "tools: if top_level_instructions.is_none() {",
             ".filter(|tool| matches!(tool, ToolSpec::WebSearch { .. }))",
             "step_context.tool_router.model_visible_specs()"
           ]
@@ -1676,13 +1686,13 @@
         },
         {
           "path": "codex-rs/core/src/session/step_context.rs",
-          "reason": "Responses Lite, Bedrock, and Vertex select independent incremental-tool flags. Regular OpenAI and custom local routes remain outside legacy incremental declarations.",
+          "reason": "Vertex follows Responses Lite for incremental tool history. Bedrock keeps the legacy gate. Regular OpenAI and local routes use neither gate.",
           "required_contains": [
             "pub(crate) fn incremental_tools_feature(&self) -> Option<Feature>",
             "if self.settings.model_info.use_responses_lite {",
             "Some(Feature::IncrementalTools)",
-            "match self.turn.config.model_provider_id.as_str() {\n                AMAZON_BEDROCK_PROVIDER_ID | AMAZON_BEDROCK_RUNTIME_PROVIDER_ID => {\n                    Some(Feature::IncrementalToolsLegacy)\n                }\n                GCP_PROVIDER_ID => Some(Feature::IncrementalToolsLegacyGcp),\n                _ => None,",
-            "GCP_PROVIDER_ID => Some(Feature::IncrementalToolsLegacyGcp)",
+            "match self.turn.config.model_provider_id.as_str() {\n                AMAZON_BEDROCK_PROVIDER_ID | AMAZON_BEDROCK_RUNTIME_PROVIDER_ID => {\n                    Some(Feature::IncrementalToolsLegacy)\n                }\n                // Custom Vertex catalogs can still use regular Responses with tools in history.\n                GCP_PROVIDER_ID => Some(Feature::IncrementalTools),\n                _ => None,",
+            "GCP_PROVIDER_ID => Some(Feature::IncrementalTools)",
             "self.incremental_tools_feature()\n            .is_some_and(|feature| self.turn.config.features.enabled(feature))"
           ]
         },
@@ -1693,16 +1703,15 @@
             "if step_context.incremental_tools_feature().is_none() {",
             "self.preserve_parent_tool_declarations()",
             "if incremental_tools && !preserve_parent_tool_declarations {",
-            ".filter(|tool| !matches!(tool, ToolSpec::WebSearch { .. }))",
-            "let definitions = codex_tools::create_tools_json_for_responses_lite("
+            "world_state.add_section(TopLevelToolsState::for_router("
           ]
         },
         {
           "path": "codex-rs/core/tests/suite/scenarios_incremental_tools.rs",
-          "reason": "Pinned upstream scenarios preserve history prefixes for default-on GCP and independent GCP opt-out while Bedrock remains opt-in.",
+          "reason": "The regular Vertex scenarios cover default tool history, opting out via incremental_tools and prefix stability across compaction.",
           "required_contains": [
-            "#[test_case(false, None, true, GCP_PROVIDER_ID, &[]; \"gcp_default\")]",
-            "&[(Feature::IncrementalToolsLegacyGcp, false), (Feature::IncrementalToolsLegacy, true)]; \"gcp_opt_out\")]",
+            "#[test_case(false, None, true, GCP_PROVIDER_ID, &[]; \"gcp_regular_default\")]",
+            "&[(Feature::IncrementalTools, false)]; \"gcp_regular_opt_out\")]",
             "current[\"input\"]",
             "starts_with(prefix)",
             "test.codex.submit(Op::Compact).await?"
@@ -1799,15 +1808,15 @@
           ]
         },
         {
-          "path": "codex-rs/model-provider/src/amazon_bedrock/mod.rs",
-          "reason": "Only Mantle assistant commentary omits empty annotations to keep the original replay prefix stable. Other providers and nonempty annotations are unchanged.",
+          "path": "codex-rs/core/tests/suite/client.rs",
+          "reason": "The upstream continuation test requires Bedrock Mantle and Runtime to replay empty and populated commentary annotations unchanged.",
           "required_contains": [
-            "fn normalize_completed_output_item(&self, item: &mut ResponseItem)",
-            "self.endpoint == BedrockEndpoint::Mantle",
-            "phase: Some(MessagePhase::Commentary)",
-            "&& role == \"assistant\"",
-            "annotations.as_ref().is_some_and(Vec::is_empty)",
-            "*annotations = None;"
+            "#[test_case::test_case(AMAZON_BEDROCK_PROVIDER_ID; \"mantle\")]",
+            "#[test_case::test_case(AMAZON_BEDROCK_RUNTIME_PROVIDER_ID; \"runtime\")]",
+            "async fn bedrock_function_continuation_replays_assistant_commentary(",
+            "\"annotations\": [], \"logprobs\": []",
+            "let expected_content = commentary[\"item\"][\"content\"].clone();",
+            "assert_eq!(input[progress][\"content\"], expected_content);"
           ]
         },
         {
@@ -1925,14 +1934,23 @@
         },
         {
           "path": "codex-rs/core/src/connectors.rs",
-          "reason": "Managed auto-review requirements remain authoritative; otherwise a verified app tool reviewer precedes link, app and default reviewer settings.",
+          "reason": "Managed auto-review requirements precede the configured app reviewer.",
           "required_contains": [
             "if model.is_some_and(|model| requirements.auto_review_required_for_model(model))",
             "return ApprovalsReviewer::AutoReview;",
+            "AppToolPolicyEvaluator::new(config_layer_stack).configured_reviewer("
+          ]
+        },
+        {
+          "path": "codex-rs/connectors/src/app_tool_policy.rs",
+          "reason": "Verified tool policy precedes link, app and default reviewer settings.",
+          "required_contains": [
+            "pub fn configured_reviewer(",
             "tool.and_then(|(name, title)| app?.tools.as_ref()?.for_tool(name, title))",
             ".and_then(|tool| tool.approvals_reviewer)",
             ".and_then(|link| link.approvals_reviewer)",
-            ".or_else(|| app.and_then(|app| app.approvals_reviewer))"
+            ".or_else(|| app.and_then(|app| app.approvals_reviewer))",
+            ".or_else(|| apps.default.as_ref()?.approvals_reviewer)"
           ]
         },
         {
@@ -2000,7 +2018,7 @@
           "reason": "Current-turn selection passes native provider eligibility before continuation capture. Composer predictions do not inherit the source turn's access program; Prodex keeps this selection native-owned.",
           "required_contains": [
             "cyber_access_program::for_provider(&turn_context.config, options.cyber_access_program);",
-            "ContinuationCyberAccessProgram::capture(self, &turn_context)"
+            "ContinuationCyberAccessProgram::capture(&turn_context)"
           ]
         }
       ],
@@ -2058,6 +2076,20 @@
         "codex.rate_limits"
       ],
       "semantic_checks": [
+        {
+          "id": "compact.pending-user-text",
+          "kind": "context_boundary",
+          "file": "codex-rs/core/src/session/turn.rs",
+          "reason": "Before summarizing, native Codex reserves space for pending user text without including that input in the history being summarized.",
+          "file_contains_all": [
+            "let pending_tokens = if auto_summarization_enabled {",
+            "let text_bytes = user_input_items(&input)",
+            ".filter_map(ResolvedUserInput::as_text)",
+            "approx_tokens_from_byte_count(text_bytes)",
+            "token_status.input_reaches_limit(pending_tokens, compacted)",
+            "CompactionFallback::BeforeInput(pending_tokens)"
+          ]
+        },
         {
           "id": "responses.http-route",
           "kind": "route",
@@ -3096,7 +3128,7 @@
           "reason": "Pending subagent environments must inherit the owner’s first ready/failure result without overwriting a child winner.",
           "file_contains_all": [
             "follow_inherited_environment_configurations",
-            "starting.owner_configuration()",
+            "self.services.turn_environments.inherited_configurations()",
             "ConfigUpdateSource::Inherited",
             "no one will retry this child's one-time update",
             "!inherited || matches!(environment.config, EnvironmentConfigState::Pending)",
@@ -3212,7 +3244,7 @@
           "file": "codex-rs/features/src/lib.rs",
           "reason": "The native 0.163 CLI Daybreak feature is stable and on by default; Prodex preserves upstream eligibility and does not hardcode a contrary wrapper default.",
           "file_contains_all": [
-            "id: Feature::CliDaybreak,\n        key: \"cli_daybreak\",\n        stage: Stage::Stable,\n        default_enabled: true,"
+            "id: Feature::CliDaybreak,\n        audience: Audience::General,\n        key: \"cli_daybreak\",\n        stage: Stage::Stable,\n        default_enabled: true,"
           ]
         },
         {
@@ -3450,7 +3482,7 @@
           "file": "codex-rs/features/src/lib.rs",
           "reason": "Instant interrupt is native-on by default in 0.163; the wrapper must neither suppress it nor fabricate terminal cancellation/replay.",
           "file_contains_all": [
-            "id: Feature::InstantInterrupt,\n        key: \"instant_interrupt\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: true,"
+            "id: Feature::InstantInterrupt,\n        audience: Audience::General,\n        key: \"instant_interrupt\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: true,"
           ]
         },
         {
@@ -3735,7 +3767,7 @@
           "file": "codex-rs/features/src/lib.rs",
           "reason": "Supported native conversations enable reasoning-effort changes by default.",
           "file_contains_all": [
-            "id: Feature::ReasoningEffortOverride,\n        key: \"reasoning_effort_override\",\n        stage: Stage::Stable,\n        default_enabled: true"
+            "id: Feature::ReasoningEffortOverride,\n        audience: Audience::General,\n        key: \"reasoning_effort_override\",\n        stage: Stage::Stable,\n        default_enabled: true"
           ]
         },
         {
@@ -3900,7 +3932,7 @@
           "file": "codex-rs/features/src/lib.rs",
           "reason": "Codex now enables deferred namespace world state by default.",
           "file_contains_all": [
-            "id: Feature::DeferredToolWorldState,\n        key: \"deferred_tool_world_state\",\n        stage: Stage::Stable,\n        default_enabled: true,"
+            "id: Feature::DeferredToolWorldState,\n        audience: Audience::General,\n        key: \"deferred_tool_world_state\",\n        stage: Stage::Stable,\n        default_enabled: true,"
           ]
         },
         {
@@ -3919,24 +3951,24 @@
           "id": "features.incremental-tools-independent-gates",
           "kind": "feature_gate",
           "file": "codex-rs/features/src/lib.rs",
-          "reason": "Responses Lite and Vertex are independently enabled by default. Stable Bedrock legacy remains disabled; GCP opt-out does not toggle Bedrock.",
+          "reason": "Responses Lite and regular Vertex share incremental_tools. Bedrock keeps the separate legacy gate. Incremental exec tools are enabled by default.",
           "file_contains_all": [
-            "id: Feature::IncrementalTools,\n        key: \"incremental_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-            "id: Feature::IncrementalToolsLegacy,\n        key: \"incremental_tools_legacy\",\n        stage: Stage::Stable,\n        default_enabled: true,",
-            "id: Feature::IncrementalToolsLegacyGcp,\n        key: \"incremental_tools_legacy_gcp\",\n        stage: Stage::Stable,\n        default_enabled: true,"
+            "id: Feature::IncrementalTools,\n        audience: Audience::General,\n        key: \"incremental_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+            "id: Feature::IncrementalToolsLegacy,\n        audience: Audience::General,\n        key: \"incremental_tools_legacy\",\n        stage: Stage::Stable,\n        default_enabled: true,",
+            "id: Feature::IncrementalExecTools,\n        audience: Audience::General,\n        key: \"incremental_exec_tools\",\n        stage: Stage::Stable,\n        default_enabled: true,"
           ]
         },
         {
           "id": "context.incremental-tools-provider-boundary",
           "kind": "provider_capabilities",
           "file": "codex-rs/core/src/session/step_context.rs",
-          "reason": "Native route IDs select independent Lite, Bedrock and GCP feature gates; no legacy gate is applied to regular OpenAI or custom local providers.",
+          "reason": "Vertex follows Responses Lite for incremental tool history. Bedrock keeps the legacy gate. Regular OpenAI and local routes use neither gate.",
           "file_contains_all": [
             "pub(crate) fn incremental_tools_feature(&self) -> Option<Feature>",
             "if self.settings.model_info.use_responses_lite {",
             "Some(Feature::IncrementalTools)",
-            "match self.turn.config.model_provider_id.as_str() {\n                AMAZON_BEDROCK_PROVIDER_ID | AMAZON_BEDROCK_RUNTIME_PROVIDER_ID => {\n                    Some(Feature::IncrementalToolsLegacy)\n                }\n                GCP_PROVIDER_ID => Some(Feature::IncrementalToolsLegacyGcp),\n                _ => None,",
-            "GCP_PROVIDER_ID => Some(Feature::IncrementalToolsLegacyGcp)",
+            "match self.turn.config.model_provider_id.as_str() {\n                AMAZON_BEDROCK_PROVIDER_ID | AMAZON_BEDROCK_RUNTIME_PROVIDER_ID => {\n                    Some(Feature::IncrementalToolsLegacy)\n                }\n                // Custom Vertex catalogs can still use regular Responses with tools in history.\n                GCP_PROVIDER_ID => Some(Feature::IncrementalTools),\n                _ => None,",
+            "GCP_PROVIDER_ID => Some(Feature::IncrementalTools)",
             "self.incremental_tools_feature()\n            .is_some_and(|feature| self.turn.config.features.enabled(feature))"
           ]
         },
@@ -3949,8 +3981,7 @@
             "if step_context.incremental_tools_feature().is_none() {",
             "self.preserve_parent_tool_declarations()",
             "if incremental_tools && !preserve_parent_tool_declarations {",
-            ".filter(|tool| !matches!(tool, ToolSpec::WebSearch { .. }))",
-            "let definitions = codex_tools::create_tools_json_for_responses_lite("
+            "world_state.add_section(TopLevelToolsState::for_router("
           ]
         },
         {
@@ -3960,7 +3991,7 @@
           "reason": "Native incremental requests retain hosted web_search configuration in top-level tools, not additional_tools records.",
           "file_contains_all": [
             "pub(crate) fn build_prompt(",
-            "tools: if incremental_tools {",
+            "tools: if top_level_instructions.is_none() {",
             ".filter(|tool| matches!(tool, ToolSpec::WebSearch { .. }))",
             "step_context.tool_router.model_visible_specs()"
           ]
@@ -3984,10 +4015,10 @@
           "id": "gcp.incremental-default-and-opt-out",
           "kind": "provider_capabilities",
           "file": "codex-rs/core/tests/suite/scenarios_incremental_tools.rs",
-          "reason": "Pinned upstream scenarios preserve history prefixes for default-on GCP and independent GCP opt-out while Bedrock remains opt-in.",
+          "reason": "The regular Vertex scenarios cover default tool history, opting out via incremental_tools and prefix stability across compaction.",
           "file_contains_all": [
-            "#[test_case(false, None, true, GCP_PROVIDER_ID, &[]; \"gcp_default\")]",
-            "&[(Feature::IncrementalToolsLegacyGcp, false), (Feature::IncrementalToolsLegacy, true)]; \"gcp_opt_out\")]",
+            "#[test_case(false, None, true, GCP_PROVIDER_ID, &[]; \"gcp_regular_default\")]",
+            "&[(Feature::IncrementalTools, false)]; \"gcp_regular_opt_out\")]",
             "current[\"input\"]",
             "starts_with(prefix)",
             "test.codex.submit(Op::Compact).await?"
@@ -4158,8 +4189,10 @@
           "file": "codex-rs/core/src/context/world_state/top_level_tools.rs",
           "reason": "Code Mode granular updates preserve tool snapshots, changed definitions and withdrawals without rewriting the stable declaration prefix.",
           "file_contains_all": [
+            ".filter(|tool| !matches!(tool, ToolSpec::WebSearch { .. }))",
+            "let definitions = codex_tools::create_tools_json_for_responses_lite(",
             "pub(crate) enum TopLevelToolsSnapshot",
-            "TopLevelToolsSnapshot::ToolsOnly(self.hashes.clone())",
+            "TopLevelToolsSnapshot::ToolsOnly(self.declarations.hashes.clone())",
             "TopLevelToolsSnapshot::WithExec {",
             "\"tools.incremental_update\"",
             "WorldStateUpdate::fragment(update).standalone()",
@@ -4178,27 +4211,27 @@
           ]
         },
         {
-          "id": "responses.provider-output-normalization",
+          "id": "responses.output-item-identity",
           "kind": "provider_capabilities",
           "file": "codex-rs/core/src/client.rs",
-          "reason": "Completed provider output is normalized before native item IDs and replay persistence. Prodex preserves the resulting item bytes.",
+          "reason": "Assign missing IDs after output interception and preserve provider content through replay.",
           "file_contains_all": [
             "Ok(ResponseEvent::OutputItemDone(mut item)) => {",
-            "provider.normalize_completed_output_item(&mut item);"
+            "if item.id().is_none_or(|id| id.is_empty()) {"
           ]
         },
         {
           "id": "bedrock.mantle-commentary-replay",
           "kind": "provider_capabilities",
-          "file": "codex-rs/model-provider/src/amazon_bedrock/mod.rs",
-          "reason": "Only Mantle assistant commentary omits empty annotations to keep the original replay prefix stable. Other providers and nonempty annotations are unchanged.",
+          "file": "codex-rs/core/tests/suite/client.rs",
+          "reason": "The upstream continuation test requires Bedrock Mantle and Runtime to replay empty and populated commentary annotations unchanged.",
           "file_contains_all": [
-            "fn normalize_completed_output_item(&self, item: &mut ResponseItem)",
-            "self.endpoint == BedrockEndpoint::Mantle",
-            "phase: Some(MessagePhase::Commentary)",
-            "&& role == \"assistant\"",
-            "annotations.as_ref().is_some_and(Vec::is_empty)",
-            "*annotations = None;"
+            "#[test_case::test_case(AMAZON_BEDROCK_PROVIDER_ID; \"mantle\")]",
+            "#[test_case::test_case(AMAZON_BEDROCK_RUNTIME_PROVIDER_ID; \"runtime\")]",
+            "async fn bedrock_function_continuation_replays_assistant_commentary(",
+            "\"annotations\": [], \"logprobs\": []",
+            "let expected_content = commentary[\"item\"][\"content\"].clone();",
+            "assert_eq!(input[progress][\"content\"], expected_content);"
           ]
         },
         {
@@ -4364,7 +4397,7 @@
           "file": "codex-rs/features/src/lib.rs",
           "reason": "Environment-scoped same-name MCP support remains experimental and disabled unless the user enables the native feature.",
           "file_contains_all": [
-            "id: Feature::MultiEnvironmentMcp,\n        key: \"multi_environment_mcp\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: false,"
+            "id: Feature::MultiEnvironmentMcp,\n        audience: Audience::General,\n        key: \"multi_environment_mcp\",\n        stage: Stage::UnderDevelopment,\n        default_enabled: false,"
           ]
         },
         {
@@ -4456,6 +4489,8 @@
           "file": "codex-rs/exec/src/lib.rs",
           "reason": "Exec resume lets saved permissions, cwd and workspace roots remain authoritative unless explicit flags or profile configuration replace them; add-dir extends the resumed roots.",
           "file_contains_all": [
+            "override_saved_summary: conversation.reasoning_summary.is_some(),",
+            "if override_saved_summary && let Some(summary) = config.model_reasoning_summary {",
             "let mut explicit_permissions = overrides.sandbox_mode.is_some();",
             "ConfigLayerSource::SessionFlags",
             "profile: Some(_),",
@@ -4536,7 +4571,7 @@
           "file": "codex-rs/features/src/lib.rs",
           "reason": "Optional stdio MCP servers with a warm cached catalog lazily start on first use by default under the native stable feature.",
           "file_contains_all": [
-            "id: Feature::McpLazyStdioStartup,\n        key: \"mcp_lazy_stdio_startup\",\n        stage: Stage::Stable,\n        default_enabled: true,"
+            "id: Feature::McpLazyStdioStartup,\n        audience: Audience::General,\n        key: \"mcp_lazy_stdio_startup\",\n        stage: Stage::Stable,\n        default_enabled: true,"
           ]
         },
         {
@@ -4545,7 +4580,7 @@
           "file": "codex-rs/features/src/lib.rs",
           "reason": "The obsolete code_mode_host_grpc setting is ignored with a deprecation notice because native Code Mode always selects gRPC.",
           "file_contains_all": [
-            "id: Feature::CodeModeHostGrpc,\n        key: \"code_mode_host_grpc\",\n        stage: Stage::Removed,\n        default_enabled: false,",
+            "id: Feature::CodeModeHostGrpc,\n        audience: Audience::General,\n        key: \"code_mode_host_grpc\",\n        stage: Stage::Removed,\n        default_enabled: false,",
             "`[features].code_mode_host_grpc` is deprecated and ignored.",
             "self.record_legacy_usage_force(\n                        \"features.code_mode_host_grpc\","
           ]
@@ -4577,14 +4612,25 @@
           "id": "apps.tool-reviewer-precedence",
           "kind": "permission_lifecycle",
           "file": "codex-rs/core/src/connectors.rs",
-          "reason": "Managed auto-review requirements remain authoritative; otherwise a verified app tool reviewer precedes link, app and default reviewer settings.",
+          "reason": "Managed auto-review requirements precede the configured app reviewer.",
           "file_contains_all": [
             "if model.is_some_and(|model| requirements.auto_review_required_for_model(model))",
             "return ApprovalsReviewer::AutoReview;",
+            "AppToolPolicyEvaluator::new(config_layer_stack).configured_reviewer("
+          ]
+        },
+        {
+          "id": "apps.configured-reviewer-order",
+          "kind": "permission_lifecycle",
+          "file": "codex-rs/connectors/src/app_tool_policy.rs",
+          "reason": "Verified tool policy precedes link, app and default reviewer settings.",
+          "file_contains_all": [
+            "pub fn configured_reviewer(",
             "tool.and_then(|(name, title)| app?.tools.as_ref()?.for_tool(name, title))",
             ".and_then(|tool| tool.approvals_reviewer)",
             ".and_then(|link| link.approvals_reviewer)",
-            ".or_else(|| app.and_then(|app| app.approvals_reviewer))"
+            ".or_else(|| app.and_then(|app| app.approvals_reviewer))",
+            ".or_else(|| apps.default.as_ref()?.approvals_reviewer)"
           ]
         },
         {
@@ -4637,7 +4683,7 @@
           "file": "codex-rs/features/src/lib.rs",
           "reason": "Native Codex owns the stable shared MCP connection default.",
           "file_contains_all": [
-            "id: Feature::McpConnectionSharing,\n        key: \"mcp_connection_sharing\",\n        stage: Stage::Stable,\n        default_enabled: true,"
+            "id: Feature::McpConnectionSharing,\n        audience: Audience::General,\n        key: \"mcp_connection_sharing\",\n        stage: Stage::Stable,\n        default_enabled: true,"
           ]
         },
         {
@@ -4786,11 +4832,11 @@
           "reason": "Current-turn selection passes native provider eligibility before continuation capture. Composer predictions do not inherit the source turn's access program; Prodex keeps this selection native-owned.",
           "file_contains_all": [
             "cyber_access_program::for_provider(&turn_context.config, options.cyber_access_program);",
-            "ContinuationCyberAccessProgram::capture(self, &turn_context)"
+            "ContinuationCyberAccessProgram::capture(&turn_context)"
           ]
         }
       ],
-      "tested_codex_release": "rust-v0.179.0",
+      "tested_codex_release": "rust-v0.180.0",
       "patch_deltas": [
         {
           "from": "rust-v0.150.0",
@@ -5554,12 +5600,39 @@
           "stable_lifecycle_schemas_checked": 13,
           "stable_lifecycle_schemas_changed": [],
           "required_app_server_methods_checked": 12
+        },
+        {
+          "from": "rust-v0.179.0",
+          "to": "rust-v0.180.0",
+          "source_commit": "cc8ab2ea5654c15673ca3095fee461c88429a0c3",
+          "tag_object": "3faccb326e929ab5f813ba00237b1b598b3fc618",
+          "upstream_release_date": "2026-12-23T01:47:07Z",
+          "tree_comparison": "Exact tagged trees, 168 incoming commits, 1317 changed files, 51178 additions and 13683 deletions.",
+          "summary": "Codex reserves space for pending text before compaction, supports explicit exec settings on resume, shares the Lite tool gate with regular Vertex, and preserves Bedrock commentary annotations.",
+          "prodex_action": "Check the revised routing, tool declarations, approval policy, exec overrides and pending input. Refresh eight lifecycle fixtures and qualify local NInfer catalogs with native Codex.",
+          "native_linux_asset": "codex-x86_64-unknown-linux-musl.zst",
+          "native_linux_package_sha256": "f23628aea0d7a2f5c42e74dcd844cb3694fc950871a4eefcae456fb91889892d",
+          "native_linux_asset_sha256": {
+            "codex": "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b"
+          },
+          "stable_lifecycle_schemas_checked": 13,
+          "stable_lifecycle_schemas_changed": [
+            "ThreadForkResponse.json",
+            "ThreadResumeResponse.json",
+            "ThreadStartResponse.json",
+            "ThreadStartedNotification.json",
+            "TurnCompletedNotification.json",
+            "TurnStartParams.json",
+            "TurnStartResponse.json",
+            "TurnStartedNotification.json"
+          ],
+          "required_app_server_methods_checked": 12
         }
       ],
       "app_server_protocol": {
         "schema_command": "codex app-server generate-json-schema --out DIR",
         "schema_hash": null,
-        "schema_hash_note": "All 13 selected stable lifecycle schemas from native Codex 0.179.0 match 0.178.0.",
+        "schema_hash_note": "Codex 0.180.0 changes eight of 13 stable lifecycle schemas with tool output classification and message file environments.",
         "required_methods": [
           "initialize",
           "initialized",
@@ -5576,27 +5649,27 @@
         ],
         "stable_v2_sha256": {
           "ThreadForkParams.json": "c643b9509e722ceb7ad6a755465322a3aea1507084fc0a0b935569a34af5e603",
-          "ThreadForkResponse.json": "630d41a6fda96a161095c56079bcf6f76f58d199da415dac2719d80fa3dd042a",
+          "ThreadForkResponse.json": "e1bce6e634ed932b913391c8a8c6fa39cc6bfadb1ec731e5c3b1e10ba0cfeaf7",
           "ThreadResumeParams.json": "8d706c28343362db61f14f768b8906100f39545ef6a9cea4bbaf5d7af52dbb19",
-          "ThreadResumeResponse.json": "c90af3cb2a0c2b1e679fb16cd5f72a49b6b7341910fb67ea5a5e9895f24ffc9b",
+          "ThreadResumeResponse.json": "6d203075658d986f235bca6a331d45ba034556c4bccf9a305149f9485a970686",
           "ThreadStartParams.json": "d379ff3f4a2f517e6dd2476e8cc0b12f8733e5a2eaf3d4dbc82246b5839259bc",
-          "ThreadStartResponse.json": "f2bd2da41e9a3f11ee668d1a683bdb567336fd7eb8150e36fd248bd3cddafbc8",
-          "ThreadStartedNotification.json": "f30a3db34e0fa057cc48dec691eada373872e390932f849154cc087c8a797466",
-          "TurnCompletedNotification.json": "ac53b2a6b93888d687a161ea35176c81cf398b9a14dbc7ab2c5893fbc15d076d",
+          "ThreadStartResponse.json": "f9291e3dccddefe94508cc8a51570a974639f1d156f3dcde0be7f5e07082f95f",
+          "ThreadStartedNotification.json": "63931cd03a951e69f84c221bbee0764becb0087ff2a40b7e753f9f26d4ab68f8",
+          "TurnCompletedNotification.json": "9b6b3b19ed79260088f53989e7df749820a0429d3539e9aa33ef978d5706dd2a",
           "TurnInterruptParams.json": "6dff382dae73d1dbc58406ed045605f647e7a49660e2540fbd2c6c24d60c5f2b",
           "TurnInterruptResponse.json": "531de6be06fe979b5963f249bab82498a175e614bf65ac12fb2e849dfe60bcf1",
-          "TurnStartParams.json": "606203c364ec1d37c2327a2109713bb581db2320ab7c862f870d765a57e54b0f",
-          "TurnStartResponse.json": "a55347e4e03df3639b2a14da41a17206e4430a16481300049f2765cb7018de18",
-          "TurnStartedNotification.json": "0d10751b764d228b3b7088e381ae7c7d7d39815725add6a431c50563240d8092"
+          "TurnStartParams.json": "47b1754b1722e2337275e0a35b78e307d704f729a823abd64d5b5298cae87296",
+          "TurnStartResponse.json": "e9c1c61c043f105dbeed74f94f91b600c46a2678fef5a6fc39ccd9ab5ec95d40",
+          "TurnStartedNotification.json": "66f6cf22a61a358b9a60ac1284f60fdd46c404ec40587f8dfde58fdef7bd82bf"
         }
       }
     },
     "latestRelease": {
-      "tag_name": "rust-v0.179.0",
-      "name": "0.179.0",
-      "published_at": "2026-12-17T22:51:58Z",
-      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.179.0",
-      "body_head": "Codex updates sidebar controls, Cloud task pinning and MCP login completion, and restores tools after temporary HTTP startup failures."
+      "tag_name": "rust-v0.180.0",
+      "name": "0.180.0",
+      "published_at": "2026-12-23T01:47:07Z",
+      "html_url": "https://github.com/openai/codex/releases/tag/rust-v0.180.0",
+      "body_head": "Codex supports local exec overrides, counts pending user text before auto-compaction and displays progress for task-backed MCP calls."
     }
   },
   "claude": {
