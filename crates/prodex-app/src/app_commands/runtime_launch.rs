@@ -19,7 +19,7 @@ pub(crate) use command_server::handle_run;
 use gateway::GatewayProviderLaunch;
 pub(crate) use gateway::prepare_gateway_runtime;
 use goal_resume::*;
-pub(crate) use providers::{LocalModelLookup, local_model_metadata};
+pub(crate) use providers::{LocalModelLookup, LocalModelMetadata, local_model_metadata};
 pub(super) use resume_provider::runtime_resume_provider_from_codex_args;
 use resume_provider::*;
 pub(crate) use resume_provider::{
@@ -50,7 +50,7 @@ pub(crate) fn resolved_super_runtime_tool_args(
     mut args: SuperArgs,
     presidio: bool,
     selected_model: Option<String>,
-) -> Result<(RuntimeToolArgs, Option<bool>)> {
+) -> Result<(RuntimeToolArgs, Option<LocalModelMetadata>)> {
     let normalized = prodex_runtime_launch::normalize_run_codex_args(&args.codex_args);
     let is_resume = prodex_runtime_launch::codex_resume_requested(&normalized);
     let effort_is_explicit =
@@ -77,7 +77,7 @@ pub(crate) fn resolved_super_runtime_tool_args(
     let auto_limits = args.local_context_window.is_none()
         && args.local_auto_compact_token_limit.is_none()
         && automatic_model_limits(&args.codex_args, args.dry_run);
-    let images = auto_limits
+    let local_metadata = auto_limits
         .then(|| discover_local_model_limits(&mut args))
         .flatten();
     let model_is_explicit = args.local_model.is_some() || cli_model.is_some();
@@ -122,7 +122,7 @@ pub(crate) fn resolved_super_runtime_tool_args(
             dry_run,
         )?;
     }
-    Ok((runtime_args, images))
+    Ok((runtime_args, local_metadata))
 }
 
 pub(crate) fn resolve_super_dry_run_main_agent(args: &mut SuperArgs) -> Result<()> {

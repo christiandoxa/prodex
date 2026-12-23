@@ -40,15 +40,16 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct LocalModelMetadata {
     pub supports_images: bool,
+    pub ninfer: bool,
     pub context_window: Option<u32>,
 }
 
 pub(crate) enum LocalModelLookup {
     LimitsAndImages,
-    ImagesOnly,
+    Capabilities,
 }
 
 pub(crate) fn local_model_metadata(
@@ -79,6 +80,7 @@ pub(crate) fn local_model_metadata(
     });
     Ok(LocalModelMetadata {
         supports_images,
+        ninfer: model["owned_by"].as_str() == Some("ninfer"),
         context_window: model_context_window(model),
     })
 }
@@ -259,7 +261,7 @@ fn fetch_model_metadata(
     let tls = crate::proxy_config::UpstreamTlsConfig::from_process()?;
     let (connect, timeout) = match lookup {
         LocalModelLookup::LimitsAndImages => (10, 15),
-        LocalModelLookup::ImagesOnly => (2, 3),
+        LocalModelLookup::Capabilities => (2, 3),
     };
     let mut builder = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(connect))

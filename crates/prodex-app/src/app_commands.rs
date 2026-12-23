@@ -75,9 +75,9 @@ pub(super) fn handle_super(mut args: SuperArgs) -> Result<()> {
         super_prompt::prompt_super_main_agent_configuration,
         super_prompt::prompt_super_sub_agent_configuration,
     )?;
-    let (args, local_image_support) =
+    let (args, local_metadata) =
         runtime_launch::resolved_super_runtime_tool_args(args, use_presidio, main_agent.model)?;
-    handle_super_runtime_tools(args, sub_agent, local_image_support)
+    handle_super_runtime_tools(args, sub_agent, local_metadata)
 }
 
 pub(crate) fn warn_local_compaction_headroom(args: &SuperArgs) {

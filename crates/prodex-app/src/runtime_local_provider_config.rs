@@ -1,4 +1,6 @@
-use crate::app_commands::runtime_launch::{LocalModelLookup, local_model_metadata};
+use crate::app_commands::runtime_launch::{
+    LocalModelLookup, LocalModelMetadata, local_model_metadata,
+};
 use crate::runtime_catalog_config::{parse_catalog_u64, toml_string_literal};
 use crate::{
     codex_cli_config_override_value, codex_effective_config_exact_value,
@@ -22,13 +24,15 @@ use std::{fs, path::PathBuf};
 const LOCAL_MODEL_CATALOG_FILE: &str = "prodex-local-model-catalog.json";
 
 pub(crate) struct LocalModelDiscovery<'a> {
-    pub cached_images: Option<bool>,
+    pub cached: Option<LocalModelMetadata>,
     pub api_key: Option<&'a str>,
     pub no_proxy: bool,
 }
 
-// Resolve limits before the proxy is configured and reuse the image result in the catalog.
-pub(crate) fn discover_local_model_limits(args: &mut prodex_cli::SuperArgs) -> Option<bool> {
+// Resolve limits before the proxy is configured and reuse the selected entry's capabilities.
+pub(crate) fn discover_local_model_limits(
+    args: &mut prodex_cli::SuperArgs,
+) -> Option<LocalModelMetadata> {
     let base_url = args.url.as_deref()?;
     if codex_cli_config_override_value(&args.codex_args, "model_providers.prodex-local.base_url")
         .is_some()
@@ -77,7 +81,7 @@ pub(crate) fn discover_local_model_limits(args: &mut prodex_cli::SuperArgs) -> O
         let fallback = format!("warning: {warning}");
         let _ = crate::print_user_stderr_panel("Prodex Warning", &[warning], &[fallback]);
     }
-    Some(metadata.is_some_and(|m| m.supports_images))
+    Some(result.unwrap_or_default())
 }
 
 pub(crate) fn local_long_context_stream_idle_timeout_ms(context_window: u64) -> Option<u64> {
@@ -151,9 +155,9 @@ fn local_provider_catalog_codex_args(
         SUPER_DEFAULT_AUTO_COMPACT_LIMIT as u64,
     )?
     .min(context_window.saturating_sub(1));
-    if prodex_kernel::json::local_model_uses_chat_completions(&model)
-        .map_err(|error| anyhow::anyhow!("local model protocol selection failed: {error:?}"))?
-    {
+    let local_chat = prodex_kernel::json::local_model_uses_chat_completions(&model)
+        .map_err(|error| anyhow::anyhow!("local model protocol selection failed: {error:?}"))?;
+    if local_chat {
         let catalog =
             render_local_runtime_model_catalog(&model, context_window, auto_compact_token_limit)?;
         let supported = catalog["supported_reasoning_levels"]
@@ -186,31 +190,32 @@ fn local_provider_catalog_codex_args(
     }
     let catalog_path = codex_home.join(LOCAL_MODEL_CATALOG_FILE);
     if write_catalog {
-        let supports_images = discovery.is_some_and(|discovery| {
-            if let Some(supports_images) = discovery.cached_images {
-                return supports_images;
-            }
-            codex_cli_config_override_value(
-                user_args,
-                &format!("model_providers.{provider}.base_url"),
-            )
-            .is_some_and(|base_url| {
+        let mut metadata = discovery
+            .and_then(|discovery| {
+                if discovery.cached.is_some() {
+                    return discovery.cached;
+                }
+                let base_url = codex_cli_config_override_value(
+                    user_args,
+                    &format!("model_providers.{provider}.base_url"),
+                )?;
                 local_model_metadata(
                     &base_url,
                     &model,
                     discovery.api_key,
                     discovery.no_proxy,
-                    LocalModelLookup::ImagesOnly,
+                    LocalModelLookup::Capabilities,
                 )
-                .is_ok_and(|metadata| metadata.supports_images)
+                .ok()
             })
-        });
+            .unwrap_or_default();
+        metadata.ninfer &= !local_chat;
         write_local_model_catalog(
             &catalog_path,
             &model,
             context_window,
             auto_compact_token_limit,
-            supports_images,
+            metadata,
         )?;
     }
 
@@ -298,15 +303,19 @@ fn write_local_model_catalog(
     model: &str,
     context_window: u64,
     auto_compact_token_limit: u64,
-    supports_images: bool,
+    metadata: LocalModelMetadata,
 ) -> Result<()> {
     if let Some(parent) = catalog_path.parent() {
         prodex_shared_codex_fs::create_codex_home_if_missing(parent)?;
     }
     let mut model =
         render_local_runtime_model_catalog(model, context_window, auto_compact_token_limit)?;
-    if supports_images {
+    if metadata.supports_images {
         model["input_modalities"] = json!(["text", "image"]);
+    }
+    if metadata.ninfer {
+        model["apply_patch_tool_type"] = serde_json::Value::Null;
+        model["supports_search_tool"] = json!(false);
     }
     let catalog = json!({"models": [model]});
     let contents =
@@ -471,7 +480,14 @@ mod tests {
         fs::write(&target, "do not touch").unwrap();
         std::os::unix::fs::symlink(&target, &catalog_path).unwrap();
 
-        write_local_model_catalog(&catalog_path, "local/qwen", 100_000, 90_000, false).unwrap();
+        write_local_model_catalog(
+            &catalog_path,
+            "local/qwen",
+            100_000,
+            90_000,
+            LocalModelMetadata::default(),
+        )
+        .unwrap();
 
         assert_eq!(fs::read_to_string(&target).unwrap(), "do not touch");
         assert!(

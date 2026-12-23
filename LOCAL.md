@@ -62,6 +62,15 @@ Specifying either limit disables automatic sizing. Use both
 `--context-window` and `--auto-compact-token-limit` to set a custom pair.
 An explicit Codex model catalog or budget override also skips automatic sizing.
 
+### NInfer function tools
+
+When the selected entry in `/v1/models` reports `"owned_by": "ninfer"`,
+Prodex uses function tools for local Responses requests, including custom model
+IDs. This avoids advertising freeform patches and tool search to a server
+that rejects those declarations. Shell and function tools remain available.
+The Offrail and Bonsai Chat Completions aliases keep their existing adapter.
+An explicit Codex model catalog takes precedence.
+
 ### Images and local documents
 
 Prodex checks the selected model's `/v1/models` metadata at startup. When the

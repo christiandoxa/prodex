@@ -17,7 +17,14 @@ fn local_catalog_preserves_original_complete_file_bytes() {
     ];
     let mut summary = Vec::new();
     for (name, model, context, compact) in cases {
-        write_local_model_catalog(&path, model, context, compact, false).unwrap();
+        write_local_model_catalog(
+            &path,
+            model,
+            context,
+            compact,
+            LocalModelMetadata::default(),
+        )
+        .unwrap();
         let contents = fs::read_to_string(&path).unwrap();
         let value: Value = serde_json::from_str(&contents).unwrap();
         let digest = Sha256::digest(contents.as_bytes())
@@ -82,7 +89,7 @@ fn local_catalog_discovers_limits_and_images_for_the_selected_model() {
     for (status, metadata, expected, limits) in [
         (
             "200 OK",
-            json!({"context_window":524288,"architecture":{"input_modalities":["text","image","video"]}}),
+            json!({"owned_by":"ninfer","context_window":524288,"architecture":{"input_modalities":["text","image","video"]}}),
             json!(["text", "image"]),
             (524_288, 450_000),
         ),
@@ -121,10 +128,11 @@ fn local_catalog_discovers_limits_and_images_for_the_selected_model() {
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = server.local_addr().unwrap();
         server.set_nonblocking(true).unwrap();
+        let ninfer = metadata["owned_by"] == "ninfer" && status == "200 OK";
         let mut selected = metadata;
         selected["id"] = json!("synthetic-selected");
         let body = json!({"data":[
-            {"id":"another-model","context_window":4096,"modalities":{"vision":true}},
+            {"id":"another-model","owned_by":"ninfer","context_window":4096,"modalities":{"vision":true}},
             selected,
         ]})
         .to_string();
@@ -183,16 +191,15 @@ fn local_catalog_discovers_limits_and_images_for_the_selected_model() {
         .unwrap() else {
             panic!("expected Super")
         };
-        let (args, cached_images) =
-            crate::app_commands::runtime_launch::resolved_super_runtime_tool_args(
-                *args, false, None,
-            )
-            .unwrap();
+        let (args, cached) = crate::app_commands::runtime_launch::resolved_super_runtime_tool_args(
+            *args, false, None,
+        )
+        .unwrap();
         let args = prepare_provider_capability_codex_args(
             &home,
             &args.codex_args,
             Some(LocalModelDiscovery {
-                cached_images,
+                cached,
                 api_key: args.external_provider_api_key.as_deref(),
                 no_proxy: args.no_proxy,
             }),
@@ -204,6 +211,15 @@ fn local_catalog_discovers_limits_and_images_for_the_selected_model() {
         mock.join().unwrap();
         fs::remove_dir_all(home).unwrap();
         assert_eq!(catalog["models"][0]["input_modalities"], expected);
+        let entry = &catalog["models"][0];
+        assert_eq!(entry["slug"], "synthetic-selected");
+        let patch = if ninfer {
+            json!(null)
+        } else {
+            json!("freeform")
+        };
+        assert_eq!(entry.get("apply_patch_tool_type"), Some(&patch));
+        assert_eq!(entry["supports_search_tool"], !ninfer);
         assert_eq!(catalog["models"][0]["context_window"], limits.0);
         assert_eq!(catalog["models"][0]["auto_compact_token_limit"], limits.1);
         assert_eq!(
@@ -215,6 +231,58 @@ fn local_catalog_discovers_limits_and_images_for_the_selected_model() {
             "model_providers.prodex-local.stream_idle_timeout_ms",
         );
         assert_eq!(timeout.as_deref(), (limits != defaults).then_some("900000"));
+    }
+}
+
+#[test]
+fn manual_limits_preserve_ninfer_tools_and_chat_adapter_selection() {
+    use serde_json::{Value, json};
+    use tiny_http::{Response, Server};
+    for (model, patch) in [
+        ("custom-alias", Value::Null),
+        ("offrail-27b", json!("freeform")),
+    ] {
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.server_addr());
+        let home = temp_codex_home("local-manual-ninfer");
+        let mock = std::thread::spawn(move || {
+            let req = server
+                .recv_timeout(std::time::Duration::from_secs(4))
+                .unwrap()
+                .unwrap();
+            assert_eq!(req.url(), "/v1/models");
+            let body = json!({"data":[{"id":model,"owned_by":"ninfer","context_window":4096}]});
+            req.respond(Response::from_string(body.to_string()))
+                .unwrap();
+        });
+        let args = vec![
+            "-c".into(),
+            "model_provider=\"prodex-local\"".into(),
+            "-c".into(),
+            format!("model=\"{model}\"").into(),
+            "-c".into(),
+            format!("model_providers.prodex-local.base_url=\"{base}\"").into(),
+            "-c".into(),
+            "model_context_window=32768".into(),
+            "-c".into(),
+            "model_auto_compact_token_limit=24000".into(),
+        ];
+        let discovery = LocalModelDiscovery {
+            cached: None,
+            api_key: None,
+            no_proxy: true,
+        };
+        let args =
+            prepare_local_provider_catalog_codex_args(&home, &args, Some(discovery)).unwrap();
+        mock.join().unwrap();
+        let catalog: Value =
+            serde_json::from_slice(&fs::read(catalog_path_from_args(&args)).unwrap()).unwrap();
+        fs::remove_dir_all(home).unwrap();
+        let entry = &catalog["models"][0];
+        assert_eq!(entry.get("apply_patch_tool_type"), Some(&patch));
+        assert_eq!(entry["supports_search_tool"], false);
+        assert_eq!(entry["context_window"], 32768);
+        assert_eq!(entry["auto_compact_token_limit"], 24000);
     }
 }
 
@@ -382,7 +450,7 @@ fn local_limit_discovery_skips_manual_settings_and_dry_runs() {
             *args, false, None,
         )
         .unwrap();
-        assert_eq!(images, None, "{extra:?}");
+        assert!(images.is_none(), "{extra:?}");
     }
 }
 
