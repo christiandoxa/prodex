@@ -2,6 +2,42 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.180.0 - 2026-12-23
+
+### Deps
+
+- Qualify Kiro CLI 3.14.0 for release builds (`fe368fe`)
+
+### Misc
+
+- Qualify Codex 0.180.0 and refresh lifecycle schemas (`8a1d5c4`)
+- Select function tools for NInfer models by server metadata (`77d24ab`)
+# Prodex 0.180.0
+
+Prodex now supports [Codex 0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0).
+Native Codex includes pending user text when deciding whether to compact before a turn.
+
+## New Features
+
+- Detect NInfer from the selected model's metadata, including custom model IDs.
+- Track Codex tool output kinds, message file environments and explicit reasoning
+  summary settings when resuming a local exec session.
+
+## Bug Fixes
+
+- Keep shell and function tools available on NInfer without advertising unsupported
+  freeform patches or tool search. Explicit context limits still work.
+- Check that Bedrock replays commentary annotations and Vertex uses the current
+  incremental tool setting.
+
+## Changelog
+
+- Refresh eight of the 13 stable lifecycle schemas and check all 12 required RPC methods.
+- Update the pinned SonarQube Scan Action to v9.0.0 with Dependabot #146.
+- Verify Kiro CLI 3.14.0 during release builds.
+
+Full Changelog: [0.179.1...0.180.0](https://github.com/christiandoxa/prodex/compare/0.179.1...0.180.0)
+
 ## 0.179.1 - 2026-12-18
 
 ### Runtime
@@ -15,31 +51,6 @@ Generated from conventional commits. Run `npm run changelog` to refresh.
 ### Misc
 
 - Retry transient model discovery and report context limits (`6ea976b`)
-# Prodex 0.179.1
-
-## New Features
-
-- Check the selected model's context window for each main agent and sub-agent
-  at launch. Local endpoints and supported API-key providers can supply
-  updated limits. Managed Copilot and Kiro profiles use their model catalogs.
-- Show the detected context window and auto-compaction threshold for `--url`.
-
-## Bug Fixes
-
-- Refresh limits on resume even when the model comes from the saved session.
-  A session started with a manual window can follow a larger or smaller
-  server window the next time it starts without manual limits.
-- Give slower model servers up to 10 seconds to connect and 15 seconds per
-  request. Retry a transient metadata lookup failure once.
-- Warn when Prodex falls back to a 16,384-token context window and a
-  14,000-token auto-compaction threshold.
-
-## Changelog
-
-- Keep explicit limits and offline dry runs unchanged. A local model that reports
-  1,048,576 tokens still gets a 900,000-token auto-compaction threshold.
-
-Full Changelog: [0.179.0...0.179.1](https://github.com/christiandoxa/prodex/compare/0.179.0...0.179.1)
 
 ## 0.179.0 - 2026-12-18
 
@@ -125,29 +136,3 @@ Full Changelog: [0.179.0...0.179.1](https://github.com/christiandoxa/prodex/comp
 ### Misc
 
 - Qualify 0.175.0 and preserve Cloud exec JSON (`206ba1b`)
-
-## 0.174.2 - 2026-12-08
-
-### Runtime
-
-- Normalize goal context before provider translation (`1d6594d`)
-
-### CLI
-
-- Reject copies into their source directory (`e883744`)
-
-### Claude
-
-- Reject paths that cannot be represented in configuration (`8dda212`)
-
-### Deps
-
-- Update serde_json for RustSec advisories (`c1fad48`)
-
-### Misc
-
-- Preserve goal context on native Responses (`d5ebcfb`)
-- Show live OpenAI diagnostics in a terminal dashboard (`4cfcd1a`)
-- Keep combining marks with wrapped text (`7cc33c6`)
-- Enforce per-result detector limits (`08ab1a7`)
-- Reject zero TTY dimensions (`981eb5a`)
