@@ -4,7 +4,7 @@ use super::{
 };
 use crate::app_commands::runtime_launch::runtime_exit_status_is_cancelled;
 use crate::print_launch_status;
-use crate::rex_resume::Reporter;
+use crate::rex_resume::{Reporter, RestoreOptions};
 use anyhow::Result;
 use std::process::ExitStatus;
 use std::time::Instant;
@@ -112,8 +112,7 @@ where
 {
     let request = strategy.runtime_request();
     emit_runtime_launch_progress(&request);
-    let can_resume = request.base_url.is_none() && request.external_provider_api_key.is_none();
-    let allow_auto_rotate = request.allow_auto_rotate;
+    let restore = RestoreOptions::from_request(&request);
     let prepared = crate::app_commands::runtime_launch::prepare_runtime_launch(request)?;
     if let (Some(runtime_proxy), Some(session_id)) = (
         prepared.runtime_proxy.as_ref(),
@@ -122,15 +121,8 @@ where
         runtime_proxy.release_session_affinity(session_id)?;
     }
     let plan = strategy.build_plan(&prepared, prepared.runtime_proxy.as_ref())?;
-    let resume = if can_resume {
-        Reporter::new(
-            &plan,
-            prepared.selected_profile.as_deref(),
-            allow_auto_rotate,
-        )
-    } else {
-        None
-    };
+    let resume = restore
+        .and_then(|options| Reporter::new(&plan, prepared.selected_profile.as_deref(), options));
     Ok((
         RuntimeLaunchExecution {
             plan,

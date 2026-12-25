@@ -601,8 +601,10 @@ a directory selected with `-C` or `--cd`. Switching sessions updates the
 command. Quitting normally or cancelling with Ctrl+C clears it.
 
 Restore uses `prodex run resume <id>` with the profile selected at launch
-and the original `--no-auto-rotate` setting. Even Super sessions reopen with normal approval
-checks. Prompts, credentials and temporary sockets stay out of the command.
+and the original `--no-auto-rotate` and `--no-proxy` settings. Super sessions
+reopen with normal approval checks. Sessions using Presidio redaction
+are excluded because `prodex run` cannot restore that protection.
+Prompts, credentials and temporary sockets stay out of the command.
 Keep `prodex` on your shell PATH. Remote sessions, custom upstream URLs and
 launches with an explicit provider API key are excluded.
 

@@ -1,6 +1,6 @@
 //! OSC 7577 records belong to the Prodex process across Codex relaunches.
 use base64::{Engine, engine::general_purpose::STANDARD};
-use prodex_runtime_launch::{RuntimeLaunchPlan, codex_tui_workspace};
+use prodex_runtime_launch::{RuntimeLaunchPlan, RuntimeLaunchRequest, codex_tui_workspace};
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Read, Write};
@@ -69,11 +69,34 @@ fn send(token: &str, fields: &str) -> bool {
             .is_ok()
 }
 
+pub(crate) struct RestoreOptions {
+    allow_auto_rotate: bool,
+    no_proxy: bool,
+}
+
+impl RestoreOptions {
+    pub(crate) fn from_request(request: &RuntimeLaunchRequest<'_>) -> Option<Self> {
+        // The restore command uses run, which cannot re-enable Super's redaction.
+        if request.base_url.is_some()
+            || request.external_provider_api_key.is_some()
+            || request.presidio_redaction_enabled
+        {
+            return None;
+        }
+        Some(Self {
+            allow_auto_rotate: request.allow_auto_rotate,
+            no_proxy: request.upstream_no_proxy,
+        })
+    }
+}
+
 pub(crate) struct Reporter {
     token: String,
     marker: PathBuf,
     initial: Option<Uuid>,
     last: Option<Uuid>,
+    #[cfg(unix)]
+    continued: Option<signal_hook::iterator::Signals>,
     argv: String,
     cwd: String,
 }
@@ -82,7 +105,7 @@ impl Reporter {
     pub(crate) fn new(
         plan: &RuntimeLaunchPlan,
         profile: Option<&str>,
-        allow_auto_rotate: bool,
+        options: RestoreOptions,
     ) -> Option<Self> {
         let marker = plan.saved_session_marker.clone()?;
         let token = terminal_token()?;
@@ -94,8 +117,11 @@ impl Reporter {
             prodex_profile_identity::validate_profile_name(profile).ok()?;
             args.push(format!("--profile={profile}"));
         }
-        if !allow_auto_rotate {
+        if !options.allow_auto_rotate {
             args.push("--no-auto-rotate".into());
+        }
+        if options.no_proxy {
+            args.push("--no-proxy".into());
         }
         args.push("resume".into());
         Some(Self {
@@ -110,6 +136,8 @@ impl Reporter {
             initial: prodex_runtime_launch::codex_resume_session_id(&plan.child.args)
                 .and_then(|s| Uuid::parse_str(s).ok()),
             last: None,
+            #[cfg(unix)]
+            continued: signal_hook::iterator::Signals::new([libc::SIGCONT]).ok(),
         })
     }
 
@@ -127,7 +155,15 @@ impl Reporter {
             Err(e) if e.kind() == io::ErrorKind::NotFound => self.initial,
             Err(_) => return,
         };
-        if self.last == id {
+        // A foreground job may have replaced our record while we were stopped.
+        #[cfg(unix)]
+        let refresh = self
+            .continued
+            .as_mut()
+            .is_some_and(|signals| signals.pending().next().is_some());
+        #[cfg(not(unix))]
+        let refresh = false;
+        if self.last == id && !refresh {
             return;
         }
         if let Some(id) = id {
@@ -180,6 +216,8 @@ mod tests {
             token: "dummy-token-replace-me".into(),
             marker: marker.clone(),
             initial: Some(Uuid::from_u128(1)),
+            #[cfg(unix)]
+            continued: None,
             last: None,
             argv: ["prodex", "run", "resume"]
                 .map(|arg| STANDARD.encode(arg))

@@ -450,7 +450,7 @@ fn rex_resume_follows_the_live_session_without_passing_the_token_to_codex() {
     fs::write(
         &fixture.codex_bin,
         r#"#!/usr/bin/env python3
-import json, os, shlex, subprocess, sys
+import json, os, shlex, signal, subprocess, sys
 assert "OSC7577_TOKEN" not in os.environ
 if sys.argv[1:] == ["app-server", "--help"]:
     print("Codex app-server")
@@ -471,6 +471,9 @@ for n in (1, 2):
     input()
     if "TEST_EXIT_CODE" in os.environ:
         sys.exit(int(os.environ["TEST_EXIT_CODE"]))
+    if n == 1:
+        os.kill(os.getppid(), signal.SIGCONT)
+        input()
 "#,
     )
     .unwrap();
@@ -483,12 +486,13 @@ for n in (1, 2):
             "run",
             "--skip-quota-check",
             "--no-auto-rotate",
+            "--no-proxy",
             "-C",
             "tests",
             "private prompt",
         ],
         &[("OSC7577_TOKEN", token)],
-        &[(&first, "\n"), (&second, "\n")],
+        &[(&first, "\n"), (&first, "\n"), (&second, "\n")],
     );
     assert!(run.output.status.success(), "{:?}", run.tty_output);
     assert!(!run.tty_output.contains(token));
@@ -498,21 +502,22 @@ for n in (1, 2):
         .skip(1)
         .map(|r| r.split_once("\x1b\\").unwrap().0)
         .collect::<Vec<_>>();
-    assert_eq!(records.len(), 3);
+    assert_eq!(records.len(), 4);
     let prefix = [
         "prodex",
         "run",
         "--profile=main",
         "--no-auto-rotate",
+        "--no-proxy",
         "resume",
     ]
     .map(|arg| STANDARD.encode(arg))
     .join(",");
     let cwd = STANDARD.encode(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"));
-    for (record, id) in records.iter().zip([&first, &second]) {
+    for (record, id) in records.iter().zip([&first, &first, &second]) {
         assert!(record.contains(&format!(":argv={prefix},{id}:cwd={cwd}:mac=")));
     }
-    assert!(records[2].contains(":clear=1:mac="));
+    assert!(records[3].contains(":clear=1:mac="));
 
     // Shell exit codes for Ctrl+C, hangup and termination, respectively.
     for (code, expect_clear) in [("130", true), ("129", false), ("143", false)] {

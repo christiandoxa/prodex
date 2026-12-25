@@ -326,6 +326,22 @@ mod tests {
             .expect("Codex feature plan should succeed")
     }
 
+    #[test]
+    fn rex_resume_excludes_selected_and_required_presidio() {
+        for (args, allowed) in [
+            (vec!["prodex", "super", "--presidio"], false),
+            (vec!["prodex", "super", "--require-tool", "presidio"], false),
+            (vec!["prodex", "super", "--no-presidio"], true),
+        ] {
+            let strategy =
+                RuntimeToolLaunchStrategy::new_with_sub_agent(super_as_caveman_args(&args), None)
+                    .unwrap();
+            let options =
+                crate::rex_resume::RestoreOptions::from_request(&strategy.runtime_request());
+            assert_eq!(options.is_some(), allowed, "{args:?}");
+        }
+    }
+
     fn assert_super_optional_stack(strategy: &RuntimeToolLaunchStrategy) {
         assert!(strategy.rtk_enabled);
         assert!(strategy.presidio_enabled);
