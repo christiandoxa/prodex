@@ -441,3 +441,67 @@ fn run_recovers_when_runtime_broker_registry_points_to_a_dead_pid() {
         fixture.main_home.display().to_string()
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn rex_resume_follows_the_live_session_without_passing_the_token_to_codex() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let fixture = setup_fixture();
+    fs::write(
+        &fixture.codex_bin,
+        r#"#!/usr/bin/env python3
+import json, os, subprocess, sys
+if sys.argv[1:] == ["app-server", "--help"]:
+    print("Codex app-server")
+    sys.exit(0)
+if "--version" in sys.argv:
+    print("codex-cli 0.180.0")
+    sys.exit(0)
+assert "OSC7577_TOKEN" not in os.environ
+notify = json.loads(next(arg[7:] for arg in sys.argv if arg.startswith("notify=")))
+for n in (1, 2):
+    session = f"01900000-0000-7000-8000-{n:012d}"
+    subprocess.run(notify, input=json.dumps({"session_id": session}), text=True, check=True)
+    input()
+"#,
+    )
+    .unwrap();
+    let token = "dummy-token-replace-me";
+    let first = STANDARD.encode("01900000-0000-7000-8000-000000000001");
+    let second = STANDARD.encode("01900000-0000-7000-8000-000000000002");
+    let run = run_prodex_with_pty_prompt_answers(
+        &fixture,
+        &[
+            "run",
+            "--profile",
+            "main",
+            "--skip-quota-check",
+            "--no-auto-rotate",
+            "private prompt",
+        ],
+        &[("OSC7577_TOKEN", token)],
+        &[(&first, "\n"), (&second, "\n")],
+    );
+    assert!(run.output.status.success(), "{:?}", run.tty_output);
+    assert!(!run.tty_output.contains(token));
+    let records = run
+        .tty_output
+        .split("\x1b]7577;")
+        .skip(1)
+        .map(|r| r.split_once("\x1b\\").unwrap().0)
+        .collect::<Vec<_>>();
+    assert_eq!(records.len(), 3);
+    let prefix = [
+        "prodex",
+        "run",
+        "--profile=main",
+        "--no-auto-rotate",
+        "resume",
+    ]
+    .map(|arg| STANDARD.encode(arg))
+    .join(",");
+    for (record, id) in records.iter().zip([first, second]) {
+        assert!(record.contains(&format!(":argv={prefix},{id}:cwd=")));
+    }
+    assert!(records[2].contains(":clear=1:mac="));
+}

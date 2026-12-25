@@ -59,8 +59,32 @@ where
         let execution = build_runtime_launch_execution(&mut strategy)?;
         emit_runtime_timing("startup.prepare_and_plan_ms", preparation_started);
         emit_runtime_timing("startup.total_ms", preparation_started);
-        let completed = if strategy.monitors_child_exit() {
-            run_runtime_launch_execution(execution, Some(&mut || strategy.child_exit_requested()))?
+        let mut resume = execution
+            .plan
+            .saved_session_marker
+            .as_deref()
+            .and_then(|marker| {
+                crate::rex_resume::Reporter::new(
+                    marker,
+                    &execution.plan.child,
+                    &strategy.runtime_request(),
+                )
+            });
+        let monitor = strategy.monitors_child_exit();
+        let completed = if monitor || resume.is_some() {
+            run_runtime_launch_execution(
+                execution,
+                Some(&mut || {
+                    if let Some(reporter) = &mut resume {
+                        reporter.poll();
+                    }
+                    if monitor {
+                        strategy.child_exit_requested()
+                    } else {
+                        Ok(false)
+                    }
+                }),
+            )?
         } else {
             run_runtime_launch_execution(execution, None)?
         };
@@ -68,6 +92,11 @@ where
         let relaunch = strategy.relaunch_after_child_exit(&completed.status)?;
         let after_result = strategy.after_child_exit(&completed.status, &completed.plan);
         if !relaunch {
+            if completed.status.success()
+                && let Some(reporter) = resume
+            {
+                reporter.clear();
+            }
             // No inline viewport after the native TUI; preserve its exit output.
             crate::app_commands::print_saved_session_guidance(&completed.plan);
         }

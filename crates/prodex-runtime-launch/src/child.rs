@@ -308,6 +308,8 @@ pub fn default_child_removed_env() -> Vec<OsString> {
 
 fn default_child_removed_env_from(environment: &[(OsString, OsString)]) -> Vec<OsString> {
     let mut removed = BTreeSet::<OsString>::from_iter(codex_sandbox_removed_env_from(environment));
+    // Only Prodex owns the terminal resume record, including in Super mode.
+    removed.insert(OsString::from("OSC7577_TOKEN"));
     removed.extend(child_process_hardening_removed_env_from(environment));
     removed.into_iter().collect()
 }
