@@ -1,6 +1,6 @@
 //! Post-child terminal output and launch-owned session identity acquisition.
 use crate::RuntimeLaunchPlan;
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, IsTerminal, Write};
 use uuid::Uuid;
 
 pub(crate) fn print_saved_session_guidance(plan: &RuntimeLaunchPlan) {
@@ -25,14 +25,9 @@ fn saved_session_id(plan: &RuntimeLaunchPlan) -> Option<Uuid> {
     // The hook's root identity is authoritative, including /new or /resume
     // inside this TUI. Never choose another terminal's newest session file.
     if let Some(path) = plan.saved_session_marker.as_ref()
-        && let Ok(file) = std::fs::File::open(path)
+        && let Ok(Some(id)) = crate::rex_resume::read_session_marker(path)
     {
-        let mut raw = String::new();
-        if file.take(128).read_to_string(&mut raw).is_ok()
-            && let Ok(id) = Uuid::parse_str(raw.trim())
-        {
-            return resumable_root_id(&plan.child.codex_home, id);
-        }
+        return resumable_root_id(&plan.child.codex_home, id);
     }
     prodex_runtime_launch::codex_resume_session_id(&plan.child.args)
         .and_then(|id| Uuid::parse_str(id).ok())

@@ -450,19 +450,27 @@ fn rex_resume_follows_the_live_session_without_passing_the_token_to_codex() {
     fs::write(
         &fixture.codex_bin,
         r#"#!/usr/bin/env python3
-import json, os, subprocess, sys
+import json, os, shlex, subprocess, sys
+assert "OSC7577_TOKEN" not in os.environ
 if sys.argv[1:] == ["app-server", "--help"]:
     print("Codex app-server")
     sys.exit(0)
 if "--version" in sys.argv:
     print("codex-cli 0.180.0")
     sys.exit(0)
-assert "OSC7577_TOKEN" not in os.environ
+if "remote-control" in sys.argv:
+    assert not any(arg.startswith("hooks.SessionStart=") for arg in sys.argv)
+    sys.exit(0)
+hook = next(arg for arg in sys.argv if arg.startswith("hooks.SessionStart="))
+command, _ = json.JSONDecoder().raw_decode(hook.split("command=", 1)[1])
 notify = json.loads(next(arg[7:] for arg in sys.argv if arg.startswith("notify=")))
 for n in (1, 2):
     session = f"01900000-0000-7000-8000-{n:012d}"
-    subprocess.run(notify, input=json.dumps({"session_id": session}), text=True, check=True)
+    subprocess.run(shlex.split(command), input=json.dumps({"session_id": session}), text=True, check=True)
+    subprocess.run(notify + [json.dumps({"thread-id":"01900000-0000-7000-8000-000000000099"})], check=True)
     input()
+    if "TEST_EXIT_CODE" in os.environ:
+        sys.exit(int(os.environ["TEST_EXIT_CODE"]))
 "#,
     )
     .unwrap();
@@ -473,10 +481,10 @@ for n in (1, 2):
         &fixture,
         &[
             "run",
-            "--profile",
-            "main",
             "--skip-quota-check",
             "--no-auto-rotate",
+            "-C",
+            "tests",
             "private prompt",
         ],
         &[("OSC7577_TOKEN", token)],
@@ -500,8 +508,41 @@ for n in (1, 2):
     ]
     .map(|arg| STANDARD.encode(arg))
     .join(",");
-    for (record, id) in records.iter().zip([first, second]) {
-        assert!(record.contains(&format!(":argv={prefix},{id}:cwd=")));
+    let cwd = STANDARD.encode(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"));
+    for (record, id) in records.iter().zip([&first, &second]) {
+        assert!(record.contains(&format!(":argv={prefix},{id}:cwd={cwd}:mac=")));
     }
     assert!(records[2].contains(":clear=1:mac="));
+
+    // Shell exit codes for Ctrl+C, hangup and termination, respectively.
+    for (code, expect_clear) in [("130", true), ("129", false), ("143", false)] {
+        let exit = run_prodex_with_pty_prompt_answers(
+            &fixture,
+            &[
+                "run",
+                "--profile",
+                "main",
+                "--no-auto-rotate",
+                "--skip-quota-check",
+            ],
+            &[("OSC7577_TOKEN", token), ("TEST_EXIT_CODE", code)],
+            &[(&first, "\n")],
+        );
+        assert_eq!(exit.output.status.code(), Some(code.parse().unwrap()));
+        assert_eq!(exit.tty_output.contains(":clear=1:mac="), expect_clear);
+    }
+
+    let remote = run_prodex_with_pty_prompt_answers(
+        &fixture,
+        &[
+            "run",
+            "--no-auto-rotate",
+            "--skip-quota-check",
+            "remote-control",
+        ],
+        &[("OSC7577_TOKEN", token)],
+        &[],
+    );
+    assert!(remote.output.status.success(), "{:?}", remote.tty_output);
+    assert!(!remote.tty_output.contains("\x1b]7577;"));
 }

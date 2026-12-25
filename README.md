@@ -596,11 +596,12 @@ prodex delete 00000000-0000-7000-8000-000000000042
 
 In Rex or a kept Herdr Core terminal (0.1.23+), local interactive sessions
 use OSC 7577 automatically. Once Codex reports a session ID, Prodex tells the
-terminal how to reopen that conversation in the launch directory. Switching
-sessions updates the command. Quitting normally clears it.
+terminal how to reopen that conversation in its working directory, including
+a directory selected with `-C` or `--cd`. Switching sessions updates the
+command. Quitting normally or cancelling with Ctrl+C clears it.
 
-Restore uses `prodex run resume <id>` with any explicit Prodex profile and
-`--no-auto-rotate` setting. Even Super sessions reopen with normal approval
+Restore uses `prodex run resume <id>` with the profile selected at launch
+and the original `--no-auto-rotate` setting. Even Super sessions reopen with normal approval
 checks. Prompts, credentials and temporary sockets stay out of the command.
 Keep `prodex` on your shell PATH. Remote sessions, custom upstream URLs and
 launches with an explicit provider API key are excluded.

@@ -28,6 +28,7 @@ fn external_home_index_is_repaired_before_uuid_and_in_app_resume() {
             legacy_shared_codex_root: root.join("legacy"),
         };
         let prepared = PreparedRuntimeLaunch {
+            selected_profile: None,
             paths,
             codex_home: home.clone(),
             managed: false,

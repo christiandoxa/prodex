@@ -312,6 +312,8 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
             paths, selection, ..
         } = self;
         Ok(PreparedRuntimeLaunch {
+            selected_profile: (!selection.profileless_local_home)
+                .then_some(selection.selected_profile_name),
             paths,
             codex_home: selection.codex_home,
             managed,
@@ -555,6 +557,8 @@ pub(super) fn prepare_runtime_launch_dry_run(
     let runtime_proxy = RuntimeProxyStartupFactory::preview(&paths, &state, &selection, &request)?;
 
     Ok(PreparedRuntimeLaunch {
+        selected_profile: (!selection.profileless_local_home)
+            .then_some(selection.selected_profile_name),
         paths,
         codex_home: selection.codex_home,
         managed,

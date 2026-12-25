@@ -15,6 +15,7 @@ fn run_strategy_leaves_native_context_and_compaction_to_codex() {
     )
     .unwrap();
     let prepared = PreparedRuntimeLaunch {
+        selected_profile: None,
         paths: AppPaths {
             root: root.to_path_buf(),
             state_file: root.join("state.json"),
@@ -79,6 +80,7 @@ fn run_strategy_projects_profile_compatibility_provider_for_in_app_resume() {
     let base_url = "http://127.0.0.1:9/v1";
     write_profile_openai_compatible_base_url(&profile_home, Some(base_url)).unwrap();
     let prepared = PreparedRuntimeLaunch {
+        selected_profile: None,
         paths: AppPaths {
             root: root.to_path_buf(),
             state_file: root.join("state.json"),

@@ -325,6 +325,7 @@ fn disposable_overlay_preserves_native_goal_and_index_database_home() {
     let external = root.join("external");
     for managed in [false, true] {
         let prepared = PreparedRuntimeLaunch {
+            selected_profile: None,
             paths: AppPaths {
                 root: root.clone(),
                 state_file: root.join("state.json"),

@@ -128,7 +128,6 @@ fn probe_codex(path: &Path, args: &[&str], label: &str) -> Result<std::process::
     let mut command = Command::new(path);
     command
         .args(args)
-        .env_remove("OSC7577_TOKEN")
         .env_remove("CODEX_HOME")
         .env_remove("TEST_CODEX_LOG")
         .env_remove("TEST_CODEX_LOG_APPEND")

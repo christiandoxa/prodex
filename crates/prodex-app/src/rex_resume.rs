@@ -1,6 +1,6 @@
 //! OSC 7577 records belong to the Prodex process across Codex relaunches.
 use base64::{Engine, engine::general_purpose::STANDARD};
-use prodex_runtime_launch::{ChildProcessPlan, RuntimeLaunchRequest};
+use prodex_runtime_launch::{RuntimeLaunchPlan, codex_tui_workspace};
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Read, Write};
@@ -25,14 +25,22 @@ fn terminal_token() -> Option<String> {
 }
 
 pub(crate) fn eligible(args: &[OsString]) -> bool {
-    terminal_token().is_some() && is_session(args)
+    terminal_token().is_some() && workspace(args).is_some()
 }
 
-fn is_session(args: &[OsString]) -> bool {
-    !prodex_runtime_launch::is_codex_exec_invocation(args)
-        && !prodex_runtime_launch::is_review_invocation(args)
-        && !prodex_runtime_launch::codex_cloud_requested(args)
-        && !args.iter().any(|arg| arg == "--ephemeral")
+fn workspace(args: &[OsString]) -> Option<PathBuf> {
+    let cwd = codex_tui_workspace(args, &std::env::current_dir().ok()?)?;
+    (cwd.is_absolute() && !cwd.to_str()?.contains(char::is_control)).then_some(cwd)
+}
+
+/// The hook publishes a single UUID atomically. Distinguish a missing
+/// marker at startup from a malformed replacement of a known session.
+pub(crate) fn read_session_marker(path: &std::path::Path) -> io::Result<Option<Uuid>> {
+    let mut raw = String::new();
+    std::fs::File::open(path)?
+        .take(128)
+        .read_to_string(&mut raw)?;
+    Ok(Uuid::parse_str(raw.trim()).ok())
 }
 
 fn frame(token: &str, pid: u32, time: u64, fields: &str) -> String {
@@ -66,43 +74,40 @@ pub(crate) struct Reporter {
     marker: PathBuf,
     initial: Option<Uuid>,
     last: Option<Uuid>,
-    args: Vec<String>,
+    argv: String,
     cwd: String,
 }
 
 impl Reporter {
     pub(crate) fn new(
-        marker: &std::path::Path,
-        child: &ChildProcessPlan,
-        request: &RuntimeLaunchRequest<'_>,
+        plan: &RuntimeLaunchPlan,
+        profile: Option<&str>,
+        allow_auto_rotate: bool,
     ) -> Option<Self> {
+        let marker = plan.saved_session_marker.clone()?;
         let token = terminal_token()?;
-        if !child.reset_terminal_keyboard_enhancement
-            || request.base_url.is_some()
-            || request.external_provider_api_key.is_some()
-            || !is_session(&child.args)
-        {
-            return None;
-        }
-        let cwd = std::env::current_dir().ok()?;
-        let cwd = cwd.to_str().filter(|s| !s.contains(char::is_control))?;
+        let cwd = workspace(&plan.child.args)?;
         // Re-enter through normal approval checks even after Super. Never
         // replay a prompt, transient socket, config override or bypass flag.
         let mut args = vec!["prodex".to_owned(), "run".to_owned()];
-        if let Some(profile) = request.profile {
+        if let Some(profile) = profile {
             prodex_profile_identity::validate_profile_name(profile).ok()?;
             args.push(format!("--profile={profile}"));
         }
-        if !request.allow_auto_rotate {
+        if !allow_auto_rotate {
             args.push("--no-auto-rotate".into());
         }
         args.push("resume".into());
         Some(Self {
             token,
-            marker: marker.to_owned(),
-            args,
-            cwd: STANDARD.encode(cwd),
-            initial: prodex_runtime_launch::codex_resume_session_id(&child.args)
+            marker,
+            argv: args
+                .iter()
+                .map(|s| STANDARD.encode(s))
+                .collect::<Vec<_>>()
+                .join(","),
+            cwd: STANDARD.encode(cwd.to_str()?),
+            initial: prodex_runtime_launch::codex_resume_session_id(&plan.child.args)
                 .and_then(|s| Uuid::parse_str(s).ok()),
             last: None,
         })
@@ -114,14 +119,10 @@ impl Reporter {
 
     fn update(&mut self, emit: &mut impl FnMut(&str, &str) -> bool) {
         // Only the launch-owned hook can replace the original selector.
-        let id = match std::fs::File::open(&self.marker) {
-            Ok(file) => {
+        let id = match read_session_marker(&self.marker) {
+            Ok(id) => {
                 self.initial = None;
-                let mut raw = String::new();
-                file.take(128)
-                    .read_to_string(&mut raw)
-                    .ok()
-                    .and_then(|_| Uuid::parse_str(raw.trim()).ok())
+                id
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => self.initial,
             Err(_) => return,
@@ -130,20 +131,13 @@ impl Reporter {
             return;
         }
         if let Some(id) = id {
-            let argv = self
-                .args
-                .iter()
-                .map(|s| STANDARD.encode(s))
-                .collect::<Vec<_>>()
-                .join(",");
-            if emit(
-                &self.token,
-                &format!(
-                    "argv={argv},{}:cwd={}",
-                    STANDARD.encode(id.to_string()),
-                    self.cwd
-                ),
-            ) {
+            let fields = format!(
+                "argv={},{}:cwd={}",
+                self.argv,
+                STANDARD.encode(id.to_string()),
+                self.cwd
+            );
+            if emit(&self.token, &fields) {
                 self.last = Some(id);
                 return;
             }
@@ -155,7 +149,7 @@ impl Reporter {
 
     pub(crate) fn clear(self) {
         // Never clear on Drop: hangup and termination are restore events.
-        if io::stderr().is_terminal() {
+        if self.last.is_some() && io::stderr().is_terminal() {
             send(&self.token, "clear=1");
         }
     }
@@ -187,7 +181,9 @@ mod tests {
             marker: marker.clone(),
             initial: Some(Uuid::from_u128(1)),
             last: None,
-            args: vec!["prodex".into(), "run".into(), "resume".into()],
+            argv: ["prodex", "run", "resume"]
+                .map(|arg| STANDARD.encode(arg))
+                .join(","),
             cwd: STANDARD.encode("/workspace"),
         };
         let mut reports = Vec::new();

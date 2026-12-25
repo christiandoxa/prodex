@@ -2,7 +2,9 @@ use super::{
     PreparedRuntimeLaunch, RuntimeLaunchPlan, RuntimeLaunchRequest, RuntimeProxyEndpoint,
     cleanup_runtime_launch_plan, exit_with_status, run_runtime_launch_plan,
 };
+use crate::app_commands::runtime_launch::runtime_exit_status_is_cancelled;
 use crate::print_launch_status;
+use crate::rex_resume::Reporter;
 use anyhow::Result;
 use std::process::ExitStatus;
 use std::time::Instant;
@@ -56,20 +58,9 @@ where
 {
     loop {
         let preparation_started = Instant::now();
-        let execution = build_runtime_launch_execution(&mut strategy)?;
+        let (execution, mut resume) = build_runtime_launch_execution(&mut strategy)?;
         emit_runtime_timing("startup.prepare_and_plan_ms", preparation_started);
         emit_runtime_timing("startup.total_ms", preparation_started);
-        let mut resume = execution
-            .plan
-            .saved_session_marker
-            .as_deref()
-            .and_then(|marker| {
-                crate::rex_resume::Reporter::new(
-                    marker,
-                    &execution.plan.child,
-                    &strategy.runtime_request(),
-                )
-            });
         let monitor = strategy.monitors_child_exit();
         let completed = if monitor || resume.is_some() {
             run_runtime_launch_execution(
@@ -92,8 +83,9 @@ where
         let relaunch = strategy.relaunch_after_child_exit(&completed.status)?;
         let after_result = strategy.after_child_exit(&completed.status, &completed.plan);
         if !relaunch {
-            if completed.status.success()
-                && let Some(reporter) = resume
+            if let Some(reporter) = resume
+                && (completed.status.success()
+                    || runtime_exit_status_is_cancelled(&completed.status))
             {
                 reporter.clear();
             }
@@ -112,12 +104,16 @@ where
     }
 }
 
-fn build_runtime_launch_execution<S>(strategy: &mut S) -> Result<RuntimeLaunchExecution>
+fn build_runtime_launch_execution<S>(
+    strategy: &mut S,
+) -> Result<(RuntimeLaunchExecution, Option<Reporter>)>
 where
     S: RuntimeLaunchStrategy,
 {
     let request = strategy.runtime_request();
     emit_runtime_launch_progress(&request);
+    let can_resume = request.base_url.is_none() && request.external_provider_api_key.is_none();
+    let allow_auto_rotate = request.allow_auto_rotate;
     let prepared = crate::app_commands::runtime_launch::prepare_runtime_launch(request)?;
     if let (Some(runtime_proxy), Some(session_id)) = (
         prepared.runtime_proxy.as_ref(),
@@ -126,10 +122,22 @@ where
         runtime_proxy.release_session_affinity(session_id)?;
     }
     let plan = strategy.build_plan(&prepared, prepared.runtime_proxy.as_ref())?;
-    Ok(RuntimeLaunchExecution {
-        plan,
-        runtime_proxy: prepared.runtime_proxy,
-    })
+    let resume = if can_resume {
+        Reporter::new(
+            &plan,
+            prepared.selected_profile.as_deref(),
+            allow_auto_rotate,
+        )
+    } else {
+        None
+    };
+    Ok((
+        RuntimeLaunchExecution {
+            plan,
+            runtime_proxy: prepared.runtime_proxy,
+        },
+        resume,
+    ))
 }
 
 fn emit_runtime_launch_progress(request: &RuntimeLaunchRequest<'_>) {
