@@ -22,6 +22,8 @@ pub struct RuntimeLaunchRequest<'a> {
 }
 
 pub struct PreparedRuntimeLaunch<P, E> {
+    /// Profile selected after preflight, absent for profileless local launches.
+    pub selected_profile: Option<String>,
     pub paths: P,
     pub codex_home: PathBuf,
     pub managed: bool,

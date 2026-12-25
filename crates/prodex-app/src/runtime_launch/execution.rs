@@ -2,7 +2,9 @@ use super::{
     PreparedRuntimeLaunch, RuntimeLaunchPlan, RuntimeLaunchRequest, RuntimeProxyEndpoint,
     cleanup_runtime_launch_plan, exit_with_status, run_runtime_launch_plan,
 };
+use crate::app_commands::runtime_launch::runtime_exit_status_is_cancelled;
 use crate::print_launch_status;
+use crate::rex_resume::{Reporter, RestoreOptions};
 use anyhow::Result;
 use std::process::ExitStatus;
 use std::time::Instant;
@@ -56,11 +58,24 @@ where
 {
     loop {
         let preparation_started = Instant::now();
-        let execution = build_runtime_launch_execution(&mut strategy)?;
+        let (execution, mut resume) = build_runtime_launch_execution(&mut strategy)?;
         emit_runtime_timing("startup.prepare_and_plan_ms", preparation_started);
         emit_runtime_timing("startup.total_ms", preparation_started);
-        let completed = if strategy.monitors_child_exit() {
-            run_runtime_launch_execution(execution, Some(&mut || strategy.child_exit_requested()))?
+        let monitor = strategy.monitors_child_exit();
+        let completed = if monitor || resume.is_some() {
+            run_runtime_launch_execution(
+                execution,
+                Some(&mut || {
+                    if let Some(reporter) = &mut resume {
+                        reporter.poll();
+                    }
+                    if monitor {
+                        strategy.child_exit_requested()
+                    } else {
+                        Ok(false)
+                    }
+                }),
+            )?
         } else {
             run_runtime_launch_execution(execution, None)?
         };
@@ -68,6 +83,12 @@ where
         let relaunch = strategy.relaunch_after_child_exit(&completed.status)?;
         let after_result = strategy.after_child_exit(&completed.status, &completed.plan);
         if !relaunch {
+            if let Some(reporter) = resume
+                && (completed.status.success()
+                    || runtime_exit_status_is_cancelled(&completed.status))
+            {
+                reporter.clear();
+            }
             // No inline viewport after the native TUI; preserve its exit output.
             crate::app_commands::print_saved_session_guidance(&completed.plan);
         }
@@ -83,12 +104,15 @@ where
     }
 }
 
-fn build_runtime_launch_execution<S>(strategy: &mut S) -> Result<RuntimeLaunchExecution>
+fn build_runtime_launch_execution<S>(
+    strategy: &mut S,
+) -> Result<(RuntimeLaunchExecution, Option<Reporter>)>
 where
     S: RuntimeLaunchStrategy,
 {
     let request = strategy.runtime_request();
     emit_runtime_launch_progress(&request);
+    let restore = RestoreOptions::from_request(&request);
     let prepared = crate::app_commands::runtime_launch::prepare_runtime_launch(request)?;
     if let (Some(runtime_proxy), Some(session_id)) = (
         prepared.runtime_proxy.as_ref(),
@@ -97,10 +121,15 @@ where
         runtime_proxy.release_session_affinity(session_id)?;
     }
     let plan = strategy.build_plan(&prepared, prepared.runtime_proxy.as_ref())?;
-    Ok(RuntimeLaunchExecution {
-        plan,
-        runtime_proxy: prepared.runtime_proxy,
-    })
+    let resume = restore
+        .and_then(|options| Reporter::new(&plan, prepared.selected_profile.as_deref(), options));
+    Ok((
+        RuntimeLaunchExecution {
+            plan,
+            runtime_proxy: prepared.runtime_proxy,
+        },
+        resume,
+    ))
 }
 
 fn emit_runtime_launch_progress(request: &RuntimeLaunchRequest<'_>) {

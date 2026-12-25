@@ -262,12 +262,21 @@ impl RuntimeLaunchStrategy for RunCommandStrategy {
         self.runtime_recovery_log_target =
             runtime_proxy.and_then(RuntimeProxyEndpoint::recovery_log_target);
         self.project_in_app_resume_settings(prepared, &mut codex_args)?;
-        if let Some(monitor) = self.goal_usage_limit_monitor.as_ref() {
+        let resume = !self.dry_run
+            && !self.command_server
+            && crate::rex_resume::eligible(&codex_args)
+            && !crate::runtime_overlay_transport_flags(&codex_args).remote;
+        let marker = match &self.goal_usage_limit_monitor {
+            Some(monitor) => Some(monitor.marker_path.clone()),
+            None if resume => super::allocate_runtime_session_marker(&prepared.paths).ok(),
+            None => None,
+        };
+        if let Some(path) = marker.as_deref() {
             add_runtime_goal_session_tracking(
                 &prepared.codex_home,
                 self.profile_v2_name.as_deref(),
                 &mut codex_args,
-                &monitor.marker_path,
+                path,
             )?;
         }
         let runtime_args = runtime_proxy_codex_passthrough_args(runtime_proxy, &codex_args);
@@ -297,7 +306,11 @@ impl RuntimeLaunchStrategy for RunCommandStrategy {
         if !self.dry_run && !self.command_server {
             crate::runtime_thread_index::repair_dirty_thread_index(&prepared.paths, &child);
         }
-        Ok(RuntimeLaunchPlan::new(child))
+        let plan = RuntimeLaunchPlan::new(child);
+        Ok(match marker {
+            Some(path) if resume => super::attach_session_marker(plan, path),
+            _ => plan,
+        })
     }
 
     fn child_exit_requested(&mut self) -> Result<bool> {

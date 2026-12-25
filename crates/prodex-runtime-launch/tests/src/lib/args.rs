@@ -558,3 +558,31 @@ mod args_resume;
 
 #[path = "args/custom_provider.rs"]
 mod custom_provider;
+
+#[test]
+fn tui_workspace_respects_codex_options_and_literal_prompt_boundary() {
+    let cwd = Path::new("work");
+    for args in [
+        vec!["-C", "one two", "resume", "example"],
+        vec!["--cd=one two", "--", "--ephemeral"],
+        vec!["-m", "delete", "-Cone two", "fork"],
+        vec!["--cd", "one two", "-c", "--cloud"],
+    ] {
+        let args = args.into_iter().map(OsString::from).collect::<Vec<_>>();
+        assert_eq!(codex_tui_workspace(&args, cwd), Some(cwd.join("one two")));
+    }
+    for arg in [
+        "remote-control",
+        "delete",
+        "exec",
+        "review",
+        "--ephemeral",
+        "--cloud",
+        "--help",
+    ] {
+        assert_eq!(
+            codex_tui_workspace(&["-m".into(), "example".into(), arg.into()], cwd),
+            None
+        );
+    }
+}

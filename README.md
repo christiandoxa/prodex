@@ -594,6 +594,20 @@ prodex exec "review this repo"
 prodex delete 00000000-0000-7000-8000-000000000042
 ```
 
+In Rex or a kept Herdr Core terminal (0.1.23+), local interactive sessions
+use OSC 7577 automatically. Once Codex reports a session ID, Prodex tells the
+terminal how to reopen that conversation in its working directory, including
+a directory selected with `-C` or `--cd`. Switching sessions updates the
+command. Quitting normally or cancelling with Ctrl+C clears it.
+
+Restore uses `prodex run resume <id>` with the profile selected at launch
+and the original `--no-auto-rotate` and `--no-proxy` settings. Super sessions
+reopen with normal approval checks. Sessions using Presidio redaction
+are excluded because `prodex run` cannot restore that protection.
+Prompts, credentials and temporary sockets stay out of the command.
+Keep `prodex` on your shell PATH. Remote sessions, custom upstream URLs and
+launches with an explicit provider API key are excluded.
+
 With Codex 0.174.0 or later, use `prodex --cloud --env example-environment`
 to start a Cloud chat or `prodex run --profile main resume --cloud` to resume one.
 Choose the profile that owns the Cloud chat. Codex manages Cloud inference,

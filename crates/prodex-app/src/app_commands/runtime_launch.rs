@@ -35,6 +35,18 @@ pub(crate) use session_delete::{
 };
 use std::{borrow::Cow, path::Path, time::Instant};
 pub(crate) use usage_limit_recovery::allocate_runtime_session_marker;
+
+pub(crate) fn attach_session_marker(
+    plan: crate::RuntimeLaunchPlan,
+    marker: std::path::PathBuf,
+) -> crate::RuntimeLaunchPlan {
+    plan.with_cleanup_path(marker.clone())
+        .with_cleanup_path(usage_limit_recovery::runtime_goal_session_offset_path(
+            &marker,
+        ))
+        .with_cleanup_path(crate::runtime_store::json_lock_file_path(&marker))
+        .with_saved_session_marker(marker)
+}
 #[cfg(test)]
 pub(crate) use usage_limit_recovery::runtime_goal_monitor_dir;
 pub(crate) use usage_limit_recovery::{
@@ -300,6 +312,8 @@ impl<'a> RuntimeLaunchPreparationBuilder<'a> {
             paths, selection, ..
         } = self;
         Ok(PreparedRuntimeLaunch {
+            selected_profile: (!selection.profileless_local_home)
+                .then_some(selection.selected_profile_name),
             paths,
             codex_home: selection.codex_home,
             managed,
@@ -543,6 +557,8 @@ pub(super) fn prepare_runtime_launch_dry_run(
     let runtime_proxy = RuntimeProxyStartupFactory::preview(&paths, &state, &selection, &request)?;
 
     Ok(PreparedRuntimeLaunch {
+        selected_profile: (!selection.profileless_local_home)
+            .then_some(selection.selected_profile_name),
         paths,
         codex_home: selection.codex_home,
         managed,
