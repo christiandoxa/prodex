@@ -206,6 +206,10 @@ impl RunCommandStrategy {
 }
 
 impl RuntimeLaunchStrategy for RunCommandStrategy {
+    fn codex_args(&self) -> &[OsString] {
+        &self.codex_args
+    }
+
     fn runtime_request(&self) -> RuntimeLaunchRequest<'_> {
         RuntimeLaunchRequest {
             profile: self.args.profile.as_deref(),

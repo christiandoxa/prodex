@@ -443,9 +443,7 @@ fn run_recovers_when_runtime_broker_registry_points_to_a_dead_pid() {
 }
 
 #[cfg(unix)]
-#[test]
-fn rex_resume_follows_the_live_session_without_passing_the_token_to_codex() {
-    use base64::{Engine, engine::general_purpose::STANDARD};
+fn rex_fixture() -> Fixture {
     let fixture = setup_fixture();
     fs::write(
         &fixture.codex_bin,
@@ -457,6 +455,27 @@ if sys.argv[1:] == ["app-server", "--help"]:
     sys.exit(0)
 if "--version" in sys.argv:
     print("codex-cli 0.180.0")
+    sys.exit(0)
+if "--stdio" in sys.argv:
+    for line in sys.stdin:
+        request = json.loads(line)
+        if "id" in request:
+            print(json.dumps({"id": request["id"], "result": {"data": []}}), flush=True)
+    sys.exit(0)
+if "--listen" in sys.argv:
+    import socket
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(sys.argv[sys.argv.index("--listen")+1].removeprefix("unix://"))
+    server.listen()
+    while True:
+        server.accept()[0].close()
+if "--remote" in sys.argv:
+    import pathlib, tomllib
+    config = tomllib.loads((pathlib.Path(os.environ["CODEX_HOME"]) / "config.toml").read_text())
+    assert config["sandbox_mode"] == "danger-full-access"
+    hook = config["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    subprocess.run(shlex.split(hook), input=json.dumps({"session_id": "01900000-0000-7000-8000-000000000001"}), text=True, check=True)
+    input()
     sys.exit(0)
 if "remote-control" in sys.argv:
     assert not any(arg.startswith("hooks.SessionStart=") for arg in sys.argv)
@@ -477,6 +496,14 @@ for n in (1, 2):
 "#,
     )
     .unwrap();
+    fixture
+}
+
+#[cfg(unix)]
+#[test]
+fn rex_resume_follows_the_live_session_without_passing_the_token_to_codex() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let fixture = rex_fixture();
     let token = "dummy-token-replace-me";
     let first = STANDARD.encode("01900000-0000-7000-8000-000000000001");
     let second = STANDARD.encode("01900000-0000-7000-8000-000000000002");
@@ -550,4 +577,51 @@ for n in (1, 2):
     );
     assert!(remote.output.status.success(), "{:?}", remote.tty_output);
     assert!(!remote.tty_output.contains("\x1b]7577;"));
+}
+
+#[cfg(unix)]
+#[test]
+fn rex_resume_bare_launches_restore_selected_profile_and_reset_super_permissions() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let id = "01900000-0000-7000-8000-000000000001";
+    let encoded = STANDARD.encode(id);
+    for args in [&[][..], &["s"][..]] {
+        let fixture = rex_fixture();
+        let mut answers = Vec::new();
+        let mut expected = vec!["prodex", "run", "--profile=second"];
+        if args == ["s"] {
+            answers.extend([
+                ("Use Presidio for data safety?", "n"),
+                ("Main-agent provider", "\r"),
+                ("Use sub-agents?", "\r"),
+            ]);
+            expected.extend(["--ask-for-approval=on-request", "--sandbox=workspace-write"]);
+        }
+        answers.push((&encoded, "\n"));
+        expected.extend(["resume", id]);
+        let run = run_prodex_with_pty_prompt_answers(
+            &fixture,
+            args,
+            &[
+                ("OSC7577_TOKEN", "dummy-token-replace-me"),
+                ("TEST_EXIT_CODE", "0"),
+            ],
+            &answers,
+        );
+        assert!(run.output.status.success(), "{:?}", run.tty_output);
+        let argv = run
+            .tty_output
+            .split_once(":argv=")
+            .unwrap()
+            .1
+            .split_once(":cwd=")
+            .unwrap()
+            .0;
+        let decoded = argv
+            .split(',')
+            .map(|s| String::from_utf8(STANDARD.decode(s).unwrap()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(decoded, expected);
+        assert!(run.tty_output.contains(":clear=1:mac="));
+    }
 }

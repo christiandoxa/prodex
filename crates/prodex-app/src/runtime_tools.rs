@@ -133,6 +133,10 @@ impl RuntimeToolLaunchStrategy {
 }
 
 impl RuntimeLaunchStrategy for RuntimeToolLaunchStrategy {
+    fn codex_args(&self) -> &[OsString] {
+        &self.codex_args
+    }
+
     fn runtime_request(&self) -> RuntimeLaunchRequest<'_> {
         RuntimeLaunchRequest {
             profile: self.args.profile.as_deref(),
@@ -336,8 +340,10 @@ mod tests {
             let strategy =
                 RuntimeToolLaunchStrategy::new_with_sub_agent(super_as_caveman_args(&args), None)
                     .unwrap();
-            let options =
-                crate::rex_resume::RestoreOptions::from_request(&strategy.runtime_request());
+            let options = crate::rex_resume::RestoreOptions::from_request(
+                &strategy.runtime_request(),
+                strategy.codex_args(),
+            );
             assert_eq!(options.is_some(), allowed, "{args:?}");
         }
     }

@@ -601,8 +601,10 @@ a directory selected with `-C` or `--cd`. Switching sessions updates the
 command. Quitting normally or cancelling with Ctrl+C clears it.
 
 Restore uses `prodex run resume <id>` with the profile selected at launch
-and the original `--no-auto-rotate` and `--no-proxy` settings. Super sessions
-reopen with normal approval checks. Sessions using Presidio redaction
+and the original `--no-auto-rotate` and `--no-proxy` settings. After Super or an explicit full-access launch,
+automatic restore sets `--ask-for-approval=on-request` and
+`--sandbox=workspace-write` so Codex does not inherit the saved YOLO permissions.
+Manual `prodex s <id>` still starts Super. Sessions using Presidio redaction
 are excluded because `prodex run` cannot restore that protection.
 Prompts, credentials and temporary sockets stay out of the command.
 Keep `prodex` on your shell PATH. Remote sessions, custom upstream URLs and

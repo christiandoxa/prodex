@@ -69,13 +69,20 @@ fn send(token: &str, fields: &str) -> bool {
             .is_ok()
 }
 
+const RESTORE_PERMISSIONS: [&str; 2] =
+    ["--ask-for-approval=on-request", "--sandbox=workspace-write"];
+
 pub(crate) struct RestoreOptions {
+    reset_full_access: bool,
     allow_auto_rotate: bool,
     no_proxy: bool,
 }
 
 impl RestoreOptions {
-    pub(crate) fn from_request(request: &RuntimeLaunchRequest<'_>) -> Option<Self> {
+    pub(crate) fn from_request(
+        request: &RuntimeLaunchRequest<'_>,
+        args: &[OsString],
+    ) -> Option<Self> {
         // The restore command uses run, which cannot re-enable Super's redaction.
         if request.base_url.is_some()
             || request.external_provider_api_key.is_some()
@@ -83,7 +90,15 @@ impl RestoreOptions {
         {
             return None;
         }
+        // Super's bypass flag moves into the temporary server config during planning.
+        // Preserve the reset across another restart before the first resumed turn.
+        let flags = args.split(|arg| arg == "--").next().unwrap_or_default();
+        let reset_full_access = flags
+            .iter()
+            .any(|arg| arg == "--dangerously-bypass-approvals-and-sandbox" || arg == "--yolo")
+            || flags.windows(2).any(|pair| pair == RESTORE_PERMISSIONS);
         Some(Self {
+            reset_full_access,
             allow_auto_rotate: request.allow_auto_rotate,
             no_proxy: request.upstream_no_proxy,
         })
@@ -122,6 +137,10 @@ impl Reporter {
         }
         if options.no_proxy {
             args.push("--no-proxy".into());
+        }
+        // Omitting the bypass flag alone lets Codex inherit YOLO from the saved turn.
+        if options.reset_full_access {
+            args.extend(RESTORE_PERMISSIONS.map(String::from));
         }
         args.push("resume".into());
         Some(Self {

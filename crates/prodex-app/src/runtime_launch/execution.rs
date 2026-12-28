@@ -10,6 +10,7 @@ use std::process::ExitStatus;
 use std::time::Instant;
 
 pub(crate) trait RuntimeLaunchStrategy {
+    fn codex_args(&self) -> &[std::ffi::OsString];
     fn runtime_request(&self) -> RuntimeLaunchRequest<'_>;
     fn build_plan(
         &mut self,
@@ -112,7 +113,7 @@ where
 {
     let request = strategy.runtime_request();
     emit_runtime_launch_progress(&request);
-    let restore = RestoreOptions::from_request(&request);
+    let restore = RestoreOptions::from_request(&request, strategy.codex_args());
     let prepared = crate::app_commands::runtime_launch::prepare_runtime_launch(request)?;
     if let (Some(runtime_proxy), Some(session_id)) = (
         prepared.runtime_proxy.as_ref(),
