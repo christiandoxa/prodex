@@ -295,7 +295,10 @@ test("CI consumes generated app shards and retains required safety gates", () =>
   assert.equal(processGuard.match(/if: matrix\.lane == 'hygiene'/g)?.length, 3);
   assert.match(processGuard, /run: node scripts\/ci\/repository-privacy-guard\.mjs/);
   assert.equal(processGuard.match(/if: matrix\.lane == 'enterprise-core'/g)?.length, 1);
-  assert.equal(processGuard.match(/if: matrix\.lane == 'node'/g)?.length, 1);
+  assert.deepEqual(
+    [...processGuard.matchAll(/- name: (.+)\n\s+if: matrix\.lane == 'node'/g)].map((match) => match[1]),
+    ["Install pinned npm", "Run all Node.js tests"],
+  );
   assert.doesNotMatch(processGuard, /enterprise-storage/);
   for (const [source, command] of [
     [workflow, "node scripts/docs/lint-markdown.mjs && node scripts/docs/runtime-policy.mjs --self-test && node scripts/docs/runtime-policy.mjs --check"],

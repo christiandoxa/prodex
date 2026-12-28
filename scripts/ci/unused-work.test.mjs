@@ -14,6 +14,17 @@ function job(source, name) {
   return tail.slice(0, next < 0 ? tail.length : next);
 }
 
+test("only npm consumers install the pinned CLI on CI runners", () => {
+  for (const [, name] of ci.split("\njobs:\n")[1].matchAll(/^  ([a-z0-9-]+):$/gm)) {
+    const body = job(ci, name);
+    const usesNpm = /\bnpm run |npm-package-smoke\.mjs/.test(body);
+    assert.equal(body.includes("npm install --global"), usesNpm, name);
+  }
+  for (const name of ["full-test", "standalone-release", "bench-calibration", "upstream-compat"]) {
+    assert.doesNotMatch(readFileSync(`.github/workflows/${name}.yml`, "utf8"), /npm install --global/);
+  }
+});
+
 test("Windows and macOS workspace coverage runs directly on native runners", () => {
   const windows = job(ci, "windows-workspace");
   const macos = job(ci, "macos-workspace");

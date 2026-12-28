@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { validateReleaseContainerPublication, validateReleaseMalwareGate } from "./supply-chain-guard.mjs";
 
@@ -66,7 +69,35 @@ test("every publishing side effect waits for successful exact-source CI and asse
   assert.match(jobs.get("validate-release-assets"), /sha256sum --check SHA256SUMS/);
   assert.match(jobs.get("validate-release-assets"), /Scan release assets for malware/);
   assert.match(jobs.get("antivirus-health"), /EICAR/);
-  assert.match(jobs.get("validate-release-assets"), /Validate curated release notes/);
+  assert.match(jobs.get("release-preflight"), /Validate curated release notes/);
+});
+
+test("missing or incomplete release notes stop preflight before any target builds", {
+  skip: process.platform === "win32",
+}, (t) => {
+  assert.ok(needs("build").includes("release-preflight"));
+  const preflight = jobs.get("release-preflight");
+  const step = preflight.split("      - name: Validate curated release notes before publishing\n")[1]
+    ?.split("\n      - name:")[0];
+  assert.match(step, /RELEASE_VERSION: \$\{\{ steps\.target\.outputs\.version \}\}/);
+  const script = step.split("        run: |\n")[1].replace(/^          /gm, "");
+  const cwd = mkdtempSync(join(tmpdir(), "prodex-notes-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const notes = join(cwd, "docs/release-notes/0.2.0.md");
+  mkdirSync(join(cwd, "docs/release-notes"), { recursive: true });
+  const check = () => spawnSync("bash", ["-c", script], {
+    cwd, env: { ...process.env, RELEASE_VERSION: "0.2.0" }, encoding: "utf8",
+  });
+  assert.equal(check().status, 1);
+  const headings = ["## New Features", "## Bug Fixes", "## Changelog"];
+  for (const missing of headings) {
+    writeFileSync(notes, headings.filter((heading) => heading !== missing).join("\n"));
+    const result = check();
+    assert.equal(result.status, 1);
+    assert.ok(result.stderr.includes(missing));
+  }
+  writeFileSync(notes, headings.join("\n"));
+  assert.equal(check().status, 0);
 });
 
 test("verification verdict waits for every build and smoke gate, not skipped publishing jobs", () => {

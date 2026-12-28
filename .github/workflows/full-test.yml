@@ -65,9 +65,6 @@ jobs:
           node-version: 26.15.1
           package-manager-cache: false
 
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-
       - name: Generate complete application shard matrix
         id: matrix
         shell: bash
@@ -122,9 +119,6 @@ jobs:
           node-version: 26.15.1
           package-manager-cache: false
 
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-
       - name: Cache workspace dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -174,9 +168,6 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
       - name: Download this run's native test executable
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

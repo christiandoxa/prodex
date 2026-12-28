@@ -67,9 +67,6 @@ jobs:
           node-version: 26.15.1
           package-manager-cache: false
 
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-
       - name: Resolve release target
         id: target
         env:
@@ -143,6 +140,24 @@ jobs:
             echo "version=${version}"
             echo "publish_at=${publish_at}"
           } >> "${GITHUB_OUTPUT}"
+
+      - name: Validate curated release notes before publishing
+        env:
+          RELEASE_VERSION: ${{ steps.target.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curated_notes="docs/release-notes/${RELEASE_VERSION}.md"
+          test -f "${curated_notes}" || {
+            echo "missing curated release notes: ${curated_notes}" >&2
+            exit 1
+          }
+          for heading in "## New Features" "## Bug Fixes" "## Changelog"; do
+            grep -Fqx "${heading}" "${curated_notes}" || {
+              echo "${curated_notes} is missing mandatory heading: ${heading}" >&2
+              exit 1
+            }
+          done
 
       - name: Verify optional-tool freshness at release cut
         env:
@@ -521,23 +536,6 @@ jobs:
         shell: bash
         run: bash scripts/ci/scan-release-assets.sh release-assets
 
-      - name: Validate curated release notes before publishing
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${{ steps.release.outputs.version }}"
-          curated_notes="docs/release-notes/${version}.md"
-          test -f "${curated_notes}" || {
-            echo "missing curated release notes: ${curated_notes}" >&2
-            exit 1
-          }
-          for heading in "## New Features" "## Bug Fixes" "## Changelog"; do
-            grep -Fqx "${heading}" "${curated_notes}" || {
-              echo "${curated_notes} is missing mandatory heading: ${heading}" >&2
-              exit 1
-            }
-          done
-
       - name: Upload validated release assets for the gated publisher
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -617,9 +615,6 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
       - name: Sync documentation version metadata
         id: docs

@@ -17,7 +17,10 @@ test("ARM package setup uses authenticated official sources without touching run
   assert.match(script, /Dir::Etc::sourceparts=-/);
   assert.match(script, /Acquire::Retries=2/);
   assert.match(script, /Acquire::https::Timeout=20/);
-  assert.match(script, /install -y gcc-aarch64-linux-gnu qemu-user/);
+  assert.match(script, /Acquire::Languages=none/);
+  assert.match(script, /--no-install-recommends/);
+  assert.doesNotMatch(script, /backports|restricted|multiverse/);
+  assert.match(script, /install -y gcc-aarch64-linux-gnu libc6-arm64-cross qemu-user/);
   assert.doesNotMatch(script, /--allow-unauthenticated|trusted=yes|sed -i|--force-yes|\|\| true/);
 });
 
@@ -47,7 +50,7 @@ if [[ "${'$'}{FAIL_UPDATE:-}" == 1 && " $* " == *' update '* ]]; then exit 23; f
   const calls = readFileSync(env.APT_CALLS, "utf8").trim().split("\n");
   assert.equal(calls.length, 2);
   assert.match(calls[0], / update$/);
-  assert.match(calls[1], /install -y gcc-aarch64-linux-gnu qemu-user$/);
+  assert.match(calls[1], /install -y gcc-aarch64-linux-gnu libc6-arm64-cross qemu-user$/);
   assert.match(readFileSync(env.SOURCE_CAPTURE, "utf8"), /Signed-By: \/usr\/share\/keyrings\/ubuntu-archive-keyring.gpg/);
   assert.equal(existsSync(readFileSync(env.SOURCE_PATH, "utf8")), false, "temporary apt source leaked");
   writeFileSync(env.APT_CALLS, "");

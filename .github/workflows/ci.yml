@@ -48,9 +48,6 @@ jobs:
           node-version: 26.15.1
           package-manager-cache: false
 
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-
       - name: Classify CI impact
         id: impact
         shell: bash
@@ -176,9 +173,6 @@ jobs:
           node-version: 26.15.1
           package-manager-cache: false
 
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-
       - name: Compile and bind the exact-run native test executable
         id: pack
         shell: bash
@@ -224,9 +218,6 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
       - name: Download this run's native test executable
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -303,9 +294,6 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
       - name: Lint markdown docs
         run: node scripts/docs/lint-markdown.mjs && node scripts/docs/runtime-policy.mjs --self-test && node scripts/docs/runtime-policy.mjs --check
@@ -511,9 +499,6 @@ jobs:
           node-version: 26.15.1
           package-manager-cache: false
 
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-
       - name: Compile and bind integration tests and their CLI
         id: pack
         run: node scripts/ci/integration-test-artifact.mjs pack .prodex-ci/windows-integration-tests
@@ -564,9 +549,6 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
       - name: Download this run's integration bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -632,9 +614,6 @@ jobs:
           node-version: 26.15.1
           package-manager-cache: false
 
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-
       - name: Compile and bind the exact-run native test executable
         id: pack
         shell: bash
@@ -674,9 +653,6 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
       - name: Download this run's native test executable
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -787,9 +763,6 @@ jobs:
           node-version: 26.15.1
           package-manager-cache: false
 
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-
       - name: Run native macOS broker recovery tests
         env:
           RUST_BACKTRACE: "1"
@@ -872,6 +845,7 @@ jobs:
           package-manager-cache: false
 
       - name: Install pinned npm
+        if: matrix.lane == 'node'
         run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
       - name: Install Rust toolchain
@@ -982,9 +956,6 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
       - name: Run offline upstream compat replay gate
         run: node scripts/compat/check-upstream-baseline.mjs && node scripts/compat/capture-replay-fixture-tests.mjs
@@ -1205,9 +1176,6 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -1453,9 +1421,6 @@ jobs:
           node-version: 26.15.1
           package-manager-cache: false
 
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-
       - name: Prebuild auto-rotate integration tests
         run: cargo test --locked --test auto_rotate --no-run
 
@@ -1484,9 +1449,6 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
       - name: Download this run's native test executable
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -1544,9 +1506,6 @@ jobs:
           node-version: 26.15.1
           package-manager-cache: false
 
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-
       - name: Download this run's native test executable
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -1594,9 +1553,6 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
       - name: Download this run's native test executable
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -1673,9 +1629,6 @@ jobs:
           node-version: 26.15.1
           package-manager-cache: false
 
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-
       - name: Build instrumented runtime load binary
         run: cargo build --locked --features allocation-bench-support --bin prodex
 
@@ -1713,9 +1666,6 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
 
       - name: Download this run's native test executable
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

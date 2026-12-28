@@ -169,23 +169,23 @@ jobs:
           cat > "${sources}" <<EOF
           Types: deb
           URIs: https://archive.ubuntu.com/ubuntu
-          Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates ${VERSION_CODENAME}-backports
-          Components: main universe restricted multiverse
+          Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates
+          Components: main universe
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 
           Types: deb
           URIs: https://security.ubuntu.com/ubuntu
           Suites: ${VERSION_CODENAME}-security
-          Components: main universe restricted multiverse
+          Components: main universe
           Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
           EOF
           apt_options=(
             -o "Dir::Etc::sourcelist=${sources}" -o Dir::Etc::sourceparts=-
-            -o APT::Get::List-Cleanup=0 -o Acquire::Retries=2
+            -o APT::Get::List-Cleanup=0 -o Acquire::Retries=2 -o Acquire::Languages=none
             -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20
           )
           sudo apt-get "${apt_options[@]}" update
-          sudo apt-get "${apt_options[@]}" install -y gcc-aarch64-linux-gnu qemu-user
+          sudo apt-get "${apt_options[@]}" --no-install-recommends install -y gcc-aarch64-linux-gnu libc6-arm64-cross qemu-user
           aarch64-linux-gnu-gcc --version
           qemu-aarch64 --version
 

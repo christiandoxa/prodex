@@ -76,9 +76,6 @@ jobs:
           node-version: 26.15.1
           package-manager-cache: false
 
-      - name: Install pinned npm
-        run: npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-
       - name: Install Rust toolchain
         if: ${{ inputs.log_source == 'fresh-benchmark' }}
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
