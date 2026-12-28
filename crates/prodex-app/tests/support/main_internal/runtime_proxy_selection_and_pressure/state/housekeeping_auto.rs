@@ -35,6 +35,16 @@ fn auto_runtime_housekeeping_removes_runtime_garbage_without_touching_user_state
     let stale_root_temp = paths.root.join("runtime-scores.json.999999999.1.0.tmp");
     fs::write(&stale_root_temp, "tmp").expect("stale root temp should write");
 
+    let markers = paths.root.join("runtime-goal-monitors");
+    fs::create_dir(&markers).unwrap();
+    let live = markers.join(format!("session-{}-0.id", std::process::id()));
+    let unknown = markers.join("session-999999999-0.json");
+    let stale = ["id", "offset", "json.lock"]
+        .map(|suffix| markers.join(format!("session-999999999-0.{suffix}")));
+    for path in stale.iter().chain([&live, &unknown]) {
+        fs::write(path, "marker").unwrap();
+    }
+
     let transient_root_files = [
         runtime_scores_file_path(&paths),
         runtime_scores_last_good_file_path(&paths),
@@ -112,7 +122,9 @@ fn auto_runtime_housekeeping_removes_runtime_garbage_without_touching_user_state
     );
     assert_eq!(summary.stale_runtime_log_pointer_removed, 1);
     assert_eq!(summary.stale_login_dirs_removed, 1);
-    assert_eq!(summary.stale_root_temp_files_removed, 1);
+    assert!(live.exists() && unknown.exists());
+    assert!(stale.iter().all(|path| !path.exists()));
+    assert_eq!(summary.stale_root_temp_files_removed, 4);
     assert_eq!(summary.dead_runtime_broker_leases_removed, 1);
     assert_eq!(summary.dead_runtime_broker_registries_removed, 1);
     assert_eq!(summary.orphan_managed_profile_dirs_removed, 0);

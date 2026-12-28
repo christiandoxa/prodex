@@ -149,13 +149,19 @@ pub(crate) fn perform_prodex_auto_runtime_housekeeping_at(
     let stale_pointer = cleanup_runtime_proxy_latest_pointer_with_counts(runtime_log_pointer_path);
     let stale_login_dirs = cleanup_stale_login_dirs_at_with_counts(paths, now);
     let stale_root_temp_files = cleanup_prodex_stale_root_temp_files_at_with_counts(paths, now);
+    let markers = prodex_housekeeping::cleanup_stale_session_markers(
+        paths,
+        now,
+        PROD_EX_TMP_LOGIN_RETENTION_SECONDS,
+        runtime_process_absence_proven,
+    );
     let broker_leases = cleanup_runtime_broker_stale_leases_for_all(paths);
     let broker_registries = cleanup_runtime_broker_stale_registries(paths)?;
     let mut summary = ProdexCleanupSummary {
         runtime_logs_removed: runtime_logs.removed,
         stale_runtime_log_pointer_removed: stale_pointer.removed,
         stale_login_dirs_removed: stale_login_dirs.removed,
-        stale_root_temp_files_removed: stale_root_temp_files.removed,
+        stale_root_temp_files_removed: stale_root_temp_files.removed + markers.removed,
         dead_runtime_broker_leases_removed: broker_leases.removed,
         dead_runtime_broker_registries_removed: broker_registries.removed,
         ..ProdexCleanupSummary::default()
@@ -165,6 +171,7 @@ pub(crate) fn perform_prodex_auto_runtime_housekeeping_at(
         stale_pointer,
         stale_login_dirs,
         stale_root_temp_files,
+        markers,
         broker_leases,
         broker_registries,
     ] {

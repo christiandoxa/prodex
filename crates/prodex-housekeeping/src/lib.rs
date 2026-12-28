@@ -184,6 +184,58 @@ pub fn cleanup_prodex_stale_root_temp_files_at_with_counts(
     )
 }
 
+pub fn runtime_goal_monitor_dir(paths: &AppPaths) -> PathBuf {
+    paths.root.join("runtime-goal-monitors")
+}
+
+fn session_marker_pid(name: &str) -> Option<u32> {
+    let (stem, suffix) = name.strip_prefix("session-")?.split_once('.')?;
+    if !matches!(suffix, "id" | "offset" | "json.lock") {
+        return None;
+    }
+    let (pid, sequence) = stem.split_once('-')?;
+    let pid = pid.parse::<u32>().ok()?;
+    let sequence = sequence.parse::<u64>().ok()?;
+    (pid > 0 && stem == format!("{pid}-{sequence}")).then_some(pid)
+}
+
+pub fn cleanup_stale_session_markers(
+    paths: &AppPaths,
+    now: SystemTime,
+    retention_seconds: i64,
+    process_absent: impl Fn(u32) -> bool,
+) -> ProdexCleanupCounts {
+    let directory = runtime_goal_monitor_dir(paths);
+    if !fs::symlink_metadata(&directory).is_ok_and(|metadata| metadata.is_dir()) {
+        return ProdexCleanupCounts::default();
+    }
+    let oldest_allowed = system_time_to_unix_seconds(now).unwrap_or_default() - retention_seconds;
+    cleanup_temp_entries(
+        &directory,
+        |name| name.starts_with("session-"),
+        |entry, name, modified, counts| {
+            // A stopped or long-running TUI can own an arbitrarily old marker.
+            if modified >= oldest_allowed || !session_marker_pid(name).is_some_and(&process_absent)
+            {
+                return;
+            }
+            match entry.file_type() {
+                Ok(kind) if !kind.is_file() => return,
+                Err(_) => {
+                    counts.scan_failures += 1;
+                    return;
+                }
+                Ok(_) => {}
+            }
+            match fs::remove_file(entry.path()) {
+                Ok(()) => counts.removed += 1,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => counts.delete_failures += 1,
+            }
+        },
+    )
+}
+
 fn cleanup_temp_entries(
     directory: &Path,
     owns_name: impl Fn(&str) -> bool,

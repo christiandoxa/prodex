@@ -473,9 +473,7 @@ pub(crate) fn allocate_runtime_session_marker(paths: &AppPaths) -> Result<PathBu
     Ok(marker_path)
 }
 
-pub(crate) fn runtime_goal_monitor_dir(paths: &AppPaths) -> PathBuf {
-    paths.root.join("runtime-goal-monitors")
-}
+pub(crate) use prodex_housekeeping::runtime_goal_monitor_dir;
 
 pub(crate) fn runtime_goal_session_offset_path(marker_path: &Path) -> PathBuf {
     marker_path.with_extension("offset")
