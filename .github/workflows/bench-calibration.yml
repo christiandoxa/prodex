@@ -73,7 +73,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 26.14.0
+          node-version: 26.15.1
           package-manager-cache: false
 
       - name: Install pinned npm
@@ -81,9 +81,9 @@ jobs:
 
       - name: Install Rust toolchain
         if: ${{ inputs.log_source == 'fresh-benchmark' }}
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: 1.100.1
+          toolchain: 1.101.0
 
       - name: Cache Rust dependencies
         if: ${{ inputs.log_source == 'fresh-benchmark' }}

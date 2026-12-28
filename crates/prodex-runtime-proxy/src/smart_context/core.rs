@@ -134,6 +134,13 @@ fn smart_context_exactness_reasons_from_bits(bits: u64) -> Vec<SmartContextExact
     .collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmartContextArtifactRef {
+    pub id: String,
+    pub byte_len: usize,
+    pub content_hash: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,11 +257,4 @@ mod tests {
             );
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SmartContextArtifactRef {
-    pub id: String,
-    pub byte_len: usize,
-    pub content_hash: String,
 }

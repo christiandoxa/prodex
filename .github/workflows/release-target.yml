@@ -70,9 +70,9 @@ jobs:
           fi
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: 1.100.1
+          toolchain: 1.101.0
           targets: ${{ matrix.target }}
 
       - name: Require Rosetta for Intel macOS cross-target smoke
@@ -111,7 +111,7 @@ jobs:
           cache-workspace-crates: "false"
           # The pinned action ignores key when shared-key is set. Keep every
           # target/profile/input discriminator in the effective shared key.
-          shared-key: production-release-deps-v3-rust1.100.1-thinlto-cgu16-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}${{ matrix.target == 'x86_64-apple-darwin' && '-arm64-cross' || '' }}${{ matrix.target == 'aarch64-pc-windows-msvc' && '-arm64-native' || '' }}-${{ steps.rust-deps-cache-key.outputs.external_sha256 }}
+          shared-key: production-release-deps-v3-rust1.101.0-thinlto-cgu16-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}${{ matrix.target == 'x86_64-apple-darwin' && '-arm64-cross' || '' }}${{ matrix.target == 'aarch64-pc-windows-msvc' && '-arm64-native' || '' }}-${{ steps.rust-deps-cache-key.outputs.external_sha256 }}
 
       - name: Install sccache
         # Linux cross never uses this host wrapper, while Windows x64 logged
@@ -120,7 +120,7 @@ jobs:
         if: ${{ matrix.use-cross == false && (matrix.target == 'x86_64-apple-darwin' || matrix.target == 'aarch64-apple-darwin') }}
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
         with:
-          version: "v0.20.1"
+          version: "v0.23.0"
 
       - name: Start sccache before compiler use
         if: ${{ matrix.use-cross == false && (matrix.target == 'x86_64-apple-darwin' || matrix.target == 'aarch64-apple-darwin') }}
@@ -132,7 +132,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/prodex-ci/cross-0.2.5
-          key: prodex-cross-tool-v1-0.2.5-rust1.100.1-${{ runner.os }}-${{ runner.arch }}
+          key: prodex-cross-tool-v1-0.2.5-rust1.101.0-${{ runner.os }}-${{ runner.arch }}
 
       - name: Install cross
         if: ${{ matrix.use-cross }}
@@ -441,7 +441,7 @@ jobs:
         if: ${{ matrix.target == 'x86_64-unknown-linux-gnu' }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 26.14.0
+          node-version: 26.15.1
           package-manager-cache: false
 
       - name: Install pinned npm

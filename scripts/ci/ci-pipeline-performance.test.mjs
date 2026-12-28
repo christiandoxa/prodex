@@ -116,7 +116,7 @@ test("Rust release dependency cache keys bind target and locked external inputs"
   assert.match(cache, /Swatinem\/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0/);
   assert.match(cache, /add-rust-environment-hash-key: "false"/);
   assert.match(cache, /cache-workspace-crates: "false"/);
-  assert.match(cache, /production-release-deps-v3-rust1\.100\.1-thinlto-cgu16/);
+  assert.match(cache, /production-release-deps-v3-rust1\.101\.0-thinlto-cgu16/);
   assert.match(cache, /runner\.os/);
   assert.match(cache, /runner\.arch/);
   assert.match(cache, /matrix\.target/);
@@ -159,7 +159,7 @@ test("Windows fake Kiro ACP timing remains bounded without relaxing production d
 
 test("benchmark calibration builds its Rust benchmark from the locked graph", () => {
   const source = readFileSync(".github/workflows/bench-calibration.yml", "utf8");
-  assert.match(source, /toolchain: 1\.100\.1/);
+  assert.match(source, /toolchain: 1\.101\.0/);
   assert.match(source, /cargo bench --locked --features bench-support --bench runtime_proxy_hot_paths/);
   assert.doesNotMatch(source, /Mojo|PRODEX_MOJO|mojo-runtime|mojo-static/i);
 });

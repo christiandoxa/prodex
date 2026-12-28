@@ -115,8 +115,10 @@ fn info_token_usage_event_from_line_with_event(
 }
 
 pub(crate) fn token_output_rate(output_tokens: u64, generation_ms: u64) -> Option<f64> {
-    (output_tokens > 0 && generation_ms > 0)
-        .then(|| output_tokens as f64 * 1000.0 / generation_ms as f64)
+    if output_tokens == 0 || generation_ms == 0 {
+        return None;
+    }
+    Some(output_tokens as f64 * 1000.0 / generation_ms as f64)
 }
 
 fn info_runtime_line_has_event(line: &str, expected: &str) -> bool {

@@ -716,9 +716,9 @@ export function validateWorkflow(filePath, contents) {
     }
     if (target.startsWith("dtolnay/rust-toolchain@")) rustActions += 1;
   }
-  const exactToolchains = contents.match(/^\s*toolchain:\s*1\.100\.1\s*$/gmu)?.length ?? 0;
+  const exactToolchains = contents.match(/^\s*toolchain:\s*1\.101\.0\s*$/gmu)?.length ?? 0;
   if (rustActions !== exactToolchains) {
-    violations.push(`${filePath}: every rust-toolchain action must install exact toolchain 1.100.1`);
+    violations.push(`${filePath}: every rust-toolchain action must install exact toolchain 1.101.0`);
   }
   for (const match of contents.matchAll(CONTAINER)) {
     if (!match[3]) {
@@ -733,15 +733,20 @@ export function validateWorkflow(filePath, contents) {
   return violations;
 }
 
-export function validateDockerfile(contents, rustToolchain = "1.100.1") {
+export function validateDockerfile(contents, rustToolchain = "1.101.0") {
   const fromLines = contents.split(/\r?\n/u).filter((line) => /^FROM\s+/iu.test(line));
   const violations = fromLines
     .filter((line) => !/^FROM\s+(?:--platform=\S+\s+)?\S+:[^@\s]+@sha256:[0-9a-f]{64}(?:\s+AS\s+\S+)?$/iu.test(line))
     .map((line) => `Dockerfile: base image is not tag-and-digest pinned: ${line}`);
-  const builderTag = fromLines
-    .find((line) => /\s+AS\s+builder\s*$/iu.test(line))
-    ?.match(/^FROM\s+(?:--platform=\S+\s+)?rust:([^@\s]+)@sha256:/iu)?.[1];
-  if (builderTag !== rustToolchain && !builderTag?.startsWith(`${rustToolchain}-`)) {
+  const builder = contents.split(/^FROM\s+/imu).slice(1).find((stage) => / AS builder\s*$/iu.test(stage.split(/\r?\n/u)[0]));
+  const lines = builder?.split(/\r?\n/u) ?? [];
+  const tag = lines[0]?.match(/^rust:([^@\s]+)@sha256:/iu)?.[1];
+  const install = lines.indexOf(`RUN rustup toolchain install ${rustToolchain} --profile minimal --no-self-update`);
+  const build = lines.indexOf(`RUN cargo +${rustToolchain} build --locked --release`);
+  // The official image can lag a Rust release. Only accept the pinned bootstrap
+  // image when the exact toolchain is both installed and used in the builder.
+  const bootstrap = tag === "1.100.1-trixie" && install > 0 && build > install;
+  if (!bootstrap && tag !== rustToolchain && !tag?.startsWith(`${rustToolchain}-`)) {
     violations.push(`Dockerfile: Rust builder must match rust-toolchain.toml channel ${rustToolchain}`);
   }
   return violations;
@@ -835,9 +840,17 @@ function selfTest() {
   );
   assert.equal(validateWorkflow("bad.yml", "run: cargo test --workspace\n").length, 1);
   assert.deepEqual(
-    validateDockerfile("FROM rust:1.100.1@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS builder\n"),
+    validateDockerfile("FROM rust:1.101.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS builder\n"),
     [],
   );
+  const bootstrap = [
+    `FROM rust:1.100.1-trixie@sha256:${"a".repeat(64)} AS builder`,
+    "RUN rustup toolchain install 1.101.0 --profile minimal --no-self-update",
+    "RUN cargo +1.101.0 build --locked --release",
+  ].join("\n");
+  assert.deepEqual(validateDockerfile(bootstrap), []);
+  assert.equal(validateDockerfile(bootstrap.replace("+1.101.0 ", "")).length, 1);
+  assert.equal(validateDockerfile(bootstrap.replace("install 1.101.0", "install stable")).length, 1);
   assert.equal(validateDockerfile("FROM rust:latest\n").length, 2);
   assert.equal(
     validateDockerfile("FROM rust:1.97.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef AS builder\n").length,
@@ -1209,7 +1222,7 @@ async function main() {
   }
   violations.push(...validateCompose(await fs.readFile(path.join(repoRoot, "compose.yaml"), "utf8")));
 
-  for (const marker of ['channel = "1.100.1"', 'components = ["clippy", "rustfmt"]']) {
+  for (const marker of ['channel = "1.101.0"', 'components = ["clippy", "rustfmt"]']) {
     if (!toolchain.includes(marker)) violations.push(`rust-toolchain.toml: missing ${marker}`);
   }
   await fs.access(path.join(repoRoot, "Cargo.lock"));

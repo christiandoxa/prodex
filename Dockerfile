@@ -1,6 +1,8 @@
 # rust:1.100.1-trixie; Dependabot updates the tag and digest together.
 FROM rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS builder
 
+# Bootstrap the pinned compiler until the corresponding official image is available.
+RUN rustup toolchain install 1.101.0 --profile minimal --no-self-update
 WORKDIR /workspace
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
@@ -11,7 +13,7 @@ COPY benches ./benches
 COPY install.sh install.ps1 ./
 
 ARG CARGO_BUILD_JOBS=4
-RUN cargo build --locked --release
+RUN cargo +1.101.0 build --locked --release
 
 # debian:trixie-slim; Dependabot updates the tag and digest together.
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS runtime

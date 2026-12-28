@@ -2,9 +2,10 @@
 
 ## Rust support
 
-Prodex's minimum supported Rust version (MSRV) is **1.100.1**. The root
-`Cargo.toml`, `rust-toolchain.toml`, CI, and the Docker builder use that exact
-release. The toolchain file also installs `clippy` and `rustfmt`, so local and
+Prodex's minimum supported Rust version (MSRV) remains **1.100.1** in
+`Cargo.toml`. Local development, CI and the Docker build use **1.101.0**.
+The Docker builder installs that compiler on the pinned 1.100.1 base image
+and selects it explicitly for the release build. The toolchain file also installs `clippy` and `rustfmt`, so local and
 CI checks use the same compiler components.
 
 Review the MSRV monthly and within seven days of a Rust security release.
@@ -20,9 +21,9 @@ the product MSRV is independent. CI validates `fuzz/Cargo.lock` and lets
 The harness caps each input at 1 MiB and exercises bounded parsing of export
 envelopes, profiles, nested secrets, and secret files.
 
-CI also pins Node.js **26.14.0** and npm **12.2.3**. Each Node setup
+CI also pins Node.js **26.15.1** and npm **12.2.3**. Each Node setup
 explicitly installs the pinned npm version because the Node distribution
-bundles its own npm release. The sccache Action selects **0.20.1** through its
+bundles its own npm release. The sccache Action selects **0.23.0** through its
 explicit version input; the Action commit and the installed tool are pinned
 independently.
 
@@ -57,12 +58,12 @@ refs:
 | Input | Readable ref | Commit |
 | --- | --- | --- |
 | `actions/checkout` | `v7` | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
-| `actions/setup-node` | `v7` | `949feb2413d6458794dcd2491c4babbbce0c15c1` |
+| `actions/setup-node` | `v7` | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` |
 | `actions/cache` | `v6` | `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` |
 | `actions/upload-artifact` | `v7` | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
 | `actions/download-artifact` | `v8` | `9000827ccba6bdab643e8b6fd33ac0654aef8333` |
 | `actions/attest-build-provenance` | `v4` | `4d101475d8b20a2381f78447822ac1eab6504dd8` |
-| `dtolnay/rust-toolchain` | `stable` | `39008827e6b4319a349e9a42dfc90579dd25f1ca` |
+| `dtolnay/rust-toolchain` | `stable` | `e3de266d830a87de7ef0d2a8fd0427848d6e58f1` |
 | `Swatinem/rust-cache` | `v2` | `d1527c8f67ef9af357290475d4af4b0fab8f12e0` |
 | `mozilla-actions/sccache-action` | `v0.0.11` | `fc920bf0ec8de6ee65d409111f7ec508035751ba` |
 | `SonarSource/sonarqube-scan-action` | `v9.0.0` | `df8fcbf68e4d0aa897a60b23717c13dec6bfe079` |

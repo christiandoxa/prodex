@@ -129,7 +129,7 @@ test("push CI omits redundant optional-tool freshness lane", () => {
 test("fresh benchmark uses the pinned Rust toolchain and runtime-proxy thresholds", () => {
   const workflow = readFileSync(".github/workflows/bench-calibration.yml", "utf8");
 
-  assert.match(workflow, /Install Rust toolchain[\s\S]*?toolchain: 1\.100\.1/);
+  assert.match(workflow, /Install Rust toolchain[\s\S]*?toolchain: 1\.101\.0/);
   assert.match(workflow, /bench_env=\("PRODEX_RUNTIME_PROXY_BENCH_CHECK=1"\)/);
   assert.match(workflow, /cargo bench --locked --features bench-support --bench runtime_proxy_hot_paths/);
   assert.doesNotMatch(workflow, /Mojo|PRODEX_MOJO|mojo-runtime|uv pip/i);
