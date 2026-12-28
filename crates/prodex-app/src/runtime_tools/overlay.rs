@@ -474,11 +474,7 @@ pub(super) fn build_plan(
     );
     let mut plan = RuntimeLaunchPlan::new(child).with_cleanup_path(cleanup.keep());
     if let Some(marker) = saved_session_marker {
-        plan = plan
-            .with_cleanup_path(marker.clone())
-            .with_cleanup_path(marker.with_extension("offset"))
-            .with_cleanup_path(crate::runtime_store::json_lock_file_path(&marker))
-            .with_saved_session_marker(marker);
+        plan = crate::app_commands::runtime_launch::attach_session_marker(plan, marker);
     }
     #[cfg(unix)]
     let plan = attach_session_app_server_companion(
@@ -498,7 +494,12 @@ fn saved_session_marker_for_launch(
     runtime_args: &[std::ffi::OsString],
 ) -> Result<Option<PathBuf>> {
     // Record identity without enabling recovery or changing --no-auto-rotate.
-    if strategy.args.dry_run || !session_app_server_companion_eligible(strategy, runtime_args) {
+    if strategy.args.dry_run
+        || !(session_app_server_companion_eligible(strategy, runtime_args)
+            || (strategy.args.super_mode
+                && crate::rex_resume::eligible(runtime_args)
+                && !codex_remote_requested(runtime_args)))
+    {
         return Ok(None);
     }
     Ok(Some(match strategy.goal_usage_limit_monitor.as_ref() {

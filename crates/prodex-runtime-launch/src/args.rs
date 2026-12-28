@@ -248,6 +248,66 @@ fn is_codex_exec_command(arg: &OsStr) -> bool {
     matches!(arg.to_str(), Some("exec" | "e"))
 }
 
+/// Resolve the workspace for an interactive Codex session. Ignore option
+/// values and the literal prompt tail when interpreting the command.
+pub fn codex_tui_workspace(args: &[OsString], cwd: &std::path::Path) -> Option<std::path::PathBuf> {
+    let args = &args[..literal_tail_start(args)];
+    let command = first_codex_positional(args, 0).and_then(|i| args[i].to_str());
+    if matches!(
+        command,
+        Some(
+            "exec"
+                | "e"
+                | "review"
+                | "login"
+                | "logout"
+                | "mcp"
+                | "plugin"
+                | "app-server"
+                | "remote-control"
+                | "app"
+                | "completion"
+                | "update"
+                | "doctor"
+                | "sandbox"
+                | "debug"
+                | "queue"
+                | "archive"
+                | "delete"
+                | "migrate-rollouts"
+                | "migrate-nfs-db"
+                | "unarchive"
+                | "exec-server"
+                | "mcp-server"
+                | "features"
+                | "help"
+        )
+    ) {
+        return None;
+    }
+    let mut workspace = cwd.to_path_buf();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.to_str() {
+            Some("-C" | "--cd") => workspace = cwd.join(iter.next()?),
+            Some("--ephemeral" | "--cloud" | "--help" | "-h" | "-V" | "--version") => return None,
+            Some(flag) if codex_option_takes_value(flag) => {
+                iter.next()?;
+            }
+            Some(flag) => {
+                if let Some(path) = flag.strip_prefix("--cd=").or_else(|| {
+                    flag.strip_prefix("-C")
+                        .map(|v| v.strip_prefix('=').unwrap_or(v))
+                }) {
+                    workspace = cwd.join(path);
+                }
+            }
+            None => {}
+        }
+    }
+    Some(workspace)
+}
+
 pub fn runtime_launch_cli_model(args: &[OsString]) -> Option<String> {
     let mut arguments = args[..literal_tail_start(args)].iter();
     while let Some(argument) = arguments.next() {

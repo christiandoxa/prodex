@@ -184,6 +184,7 @@ fn set_nonblocking(fd: RawFd) {
 }
 
 fn read_until_prompt(master: &mut File, prompt: &str, output: &mut String) {
+    let start = output.len();
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut buffer = [0; 256];
     while Instant::now() < deadline {
@@ -191,7 +192,7 @@ fn read_until_prompt(master: &mut File, prompt: &str, output: &mut String) {
             Ok(0) => break,
             Ok(count) => {
                 append_pty_output(master, output, &buffer[..count]);
-                if output.contains(prompt) {
+                if output[start..].contains(prompt) {
                     return;
                 }
             }

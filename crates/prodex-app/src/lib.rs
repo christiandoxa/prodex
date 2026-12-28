@@ -53,6 +53,7 @@ mod profile_local_config;
 mod proxy_config;
 mod quota_support;
 mod reports;
+mod rex_resume;
 mod runtime_allocator;
 mod runtime_background;
 mod runtime_broker;

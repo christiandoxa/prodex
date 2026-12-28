@@ -121,11 +121,13 @@ pub(crate) fn reset_child_sigint_handler(command: &mut Command) {
     }
 }
 
-pub(crate) fn configure_child_process_group(_command: &mut Command, _private_process_group: bool) {
+pub(crate) fn configure_child_process_group(command: &mut Command, _private_process_group: bool) {
+    // A probe or tool must never register a replacement for the owning TUI.
+    command.env_remove("OSC7577_TOKEN");
     #[cfg(unix)]
     if _private_process_group {
         use std::os::unix::process::CommandExt;
-        _command.process_group(0);
+        command.process_group(0);
     }
 }
 

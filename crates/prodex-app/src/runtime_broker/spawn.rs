@@ -305,6 +305,7 @@ pub(crate) fn spawn_runtime_broker_process(
         .args(command_plan.args)
         .current_dir(&paths.root)
         .envs(command_plan.environment)
+        .env_remove("OSC7577_TOKEN")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
