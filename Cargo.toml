@@ -83,8 +83,8 @@ dirs = "7.0.0"
 fs2 = "0.4.3"
 filetime = "0.2.30"
 getrandom = "0.4.4"
-keyring-core = "1.1.0"
-libc = "0.2.191"
+keyring-core = "1.1.1"
+libc = "0.2.192"
 os_info = "3.15.0"
 pbkdf2 = "0.13.0"
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
@@ -126,7 +126,7 @@ prodex_update_notice = { package = "prodex-update-notice", path = "crates/prodex
 redaction = { package = "prodex-redaction", path = "crates/prodex-redaction", version = "0.180.1" }
 percent-encoding = "2.3.2"
 reqwest = { version = "0.13.5", default-features = false }
-rpassword = "7.5.5"
+rpassword = "8.0.0"
 crossterm = "0.29.0"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std"] }
@@ -143,13 +143,13 @@ signal-hook = "0.3.18"
 tiktoken-rs = "=0.12.1"
 terminal_ui = { package = "prodex-terminal-ui", path = "crates/prodex-terminal-ui", version = "0.180.1" }
 tiny_http = "0.12.0"
-tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal", "time"] }
+tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 toml = "1.2.3"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
-uuid = { version = "1.29.3", features = ["serde", "v7"] }
+uuid = { version = "1.30.0", features = ["serde", "v7"] }
 url = "2.5.9"
 zeroize = "1.9.2"
-zstd = "0.14.5"
+zstd = "0.14.6"
 
 [features]
 default = []
