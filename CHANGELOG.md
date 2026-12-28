@@ -2,33 +2,69 @@
 
 Generated from conventional commits. Run `npm run changelog` to refresh.
 
+## 0.180.2 - 2026-12-28
+
+### Runtime
+
+- Preserve proxy settings, exclude redacted sessions and refresh resume on SIGCONT (`854760b`)
+
+### CLI
+
+- Preserve the selected Prodex profile and workspace across terminal restores (`050cae4`)
+
+### Deps
+
+- Refresh stable workspace and fuzz dependencies (`3495d0c`)
+- Merge Rust builder image update (#150) (`630278e`)
+- Merge Debian runtime image update (#149) (`3db9f43`)
+- Merge fuzz lockfile updates (#148) (`6b94944`)
+- Bump rust from `df62ac7` to `d8efef4` (`c8a8a9b`)
+- Bump debian from `8aa5a7b` to `faa19aa` (`2be3bff`)
+- Bump the fuzz-cargo group in /fuzz with 2 updates (`05998d7`)
+
+### Misc
+
+- Clean up expired session markers for exited processes (`dc99266`)
+- Reset saved full access on automatic Codex resume (`f5c17e5`)
+- Merge OSC 7577 session restore (#147) (`97f70be`)
+- Report interactive Prodex sessions to OSC 7577 terminals (`03b4695`)
+# Prodex 0.180.2
+
+Rex and kept Herdr Core terminals can reopen a local Codex conversation after
+a disconnect. Launch `prodex` or `prodex s` as usual.
+
+## New Features
+
+- Terminals that support OSC 7577 receive a resume command with the selected
+  profile, working directory and proxy settings. Switching conversations updates
+  the command. Quitting normally or pressing Ctrl+C clears it.
+- Prodex excludes remote sessions, custom upstream URLs, explicit provider API
+  keys and sessions protected by Presidio redaction from automatic restore.
+
+## Bug Fixes
+
+- After a Super or full-access launch, automatic restore uses `prodex run`
+  with on-request approvals and a workspace-write sandbox. Use `prodex s <id>`
+  to reopen the conversation in Super explicitly.
+- Housekeeping removes stale session markers once the owner has exited and
+  the files are more than a day old.
+
+## Changelog
+
+- Thanks to @TwistingTwists for contributing terminal restore in
+  [#147](https://github.com/christiandoxa/prodex/pull/147).
+- Updated Rust dependencies, container images and build tools, including
+  Dependabot changes from #148, #149 and #150.
+- Moved release note validation ahead of platform builds and removed redundant
+  npm installations from CI.
+
+Full Changelog: [0.180.1...0.180.2](https://github.com/christiandoxa/prodex/compare/0.180.1...0.180.2)
+
 ## 0.180.1 - 2026-12-23
 
 ### Misc
 
 - Distinguish past goals from current requests after compaction (`bc33fe1`)
-# Prodex 0.180.1
-
-This patch improves topic changes after a `/goal` in local Codex sessions.
-
-## New Features
-
-- Local `--url` sessions now label earlier messages that Codex restores before
-  the workspace instructions during context compaction. No new flags are needed.
-
-## Bug Fixes
-
-- A completed objective could look like a fresh request when Codex kept the
-  objective but omitted its completion record. Prodex marks that earlier
-  context for reference while keeping the latest request and new goals intact.
-
-## Changelog
-
-- Added regression coverage for Mistral and Qwen4 requests, including tool
-  results, new goals and conversations without a compaction boundary.
-- Retained the existing session format, context limits and Codex 0.180.0 support.
-
-Full Changelog: [0.180.0...0.180.1](https://github.com/christiandoxa/prodex/compare/0.180.0...0.180.1)
 
 ## 0.180.0 - 2026-12-23
 
@@ -108,20 +144,3 @@ Full Changelog: [0.180.0...0.180.1](https://github.com/christiandoxa/prodex/comp
 ## 0.177.0 - 2026-12-11
 
 - No grouped changes.
-
-## 0.176.0 - 2026-12-11
-
-### Docs
-
-- Document the 0.175.1 release (`94e2dad`)
-
-### Deps
-
-- Qualify Codex 0.177.0, Kiro 3.10.2 and Playwright 0.0.87 (`e9434ac`)
-- Qualify Codebase Memory MCP 0.13.0 and Kiro CLI 3.10.1 (`4c17207`)
-
-### Misc
-
-- Qualify Codex 0.176.0 and refresh release notes (`c248bd9`)
-- Use extracted document text to answer (`2fbe579`)
-- Discover image input and guide document reads (`40276fd`)
